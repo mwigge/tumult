@@ -51,6 +51,11 @@ COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/tumul
 # Tumult runs its script plugins from the binary. The folder stays for the
 # steps that name a plugin script by its path.
 COPY plugins/ /opt/tumult/plugins/
+# The tool policy of the Krönika stack (docker/docker-compose.kronika.yml
+# names it): its GameDay starts the rehearsal functions a service runs
+# only for an operator's entry. Owned by root with mode 0644 whatever the
+# umask of the checkout, as a policy file must be.
+COPY --chmod=0644 docker/policies/kronika.toon /etc/tumult/policies/kronika.toon
 # Semantic metric definitions used by `tumultd report` and the /report endpoint.
 COPY metrics/ /etc/kronika/metrics/
 

@@ -31,32 +31,34 @@ const GAMEDAY_RUNS: [&str; 2] = ["gameday-fallback.toon", "gameday-payday.toon"]
 /// Minutes between two lessons.
 const STEP_NS: i64 = 10 * 60 * NS;
 /// The values the lab fills in for a run (reslab/engine.py `_values`).
-const VALUES: [(&str, &str); 9] = [
-    ("python", "python3"),
-    ("helper", "resilience_activity.py"),
-    ("dr_helper", "dr_activity.py"),
-    ("shop_helper", "shop_activity.py"),
+const VALUES: [(&str, &str); 6] = [
     ("checkout", "http://shop:5000/checkout"),
     ("shop", "http://shop:5000"),
     ("orders", "http://dr-orders:8080"),
     ("payment", "http://chaos-target:5000"),
+    ("pg_primary", "http://lab-pg-primary:8008"),
     ("ledger", "orders.ledger"),
 ];
+/// The value Tumult fills in from the environment of the run, not the lab.
+const TOKEN: &str = "${secrets.lab.control_token}";
 
 fn resilience_lab() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../resilience-lab")
 }
 
 /// The experiment file `file` of the lab, with each value filled in as the
-/// lab fills it in: the quoted TOON string of the value.
+/// lab fills it in: the quoted TOON string of the value, or the value alone
+/// where it opens a quoted string.
 fn filled(file: &str) -> String {
     let path = resilience_lab().join("reslab/experiments").join(file);
     let mut text = std::fs::read_to_string(path).unwrap();
     for (name, value) in VALUES {
-        text = text.replace(&format!("${{{name}}}"), &format!("\"{value}\""));
+        text = text
+            .replace(&format!("\"${{{name}}}"), &format!("\"{value}"))
+            .replace(&format!("${{{name}}}"), &format!("\"{value}\""));
     }
     assert!(
-        !text.contains("${"),
+        !text.replace(TOKEN, "").contains("${"),
         "{file} names a value the lab does not fill in"
     );
     text

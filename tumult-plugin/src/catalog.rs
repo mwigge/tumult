@@ -202,6 +202,8 @@ mod tests {
                                 description: "an action of the test".into(),
                                 arguments: Vec::new(),
                                 programs: Vec::new(),
+                                on_a_service: crate::manifest::OnAService::default(),
+                                entry_names: None,
                             })
                             .collect(),
                         probes: vec![ScriptProbe {
@@ -210,6 +212,8 @@ mod tests {
                             description: "a probe of the test".into(),
                             arguments: Vec::new(),
                             programs: Vec::new(),
+                            on_a_service: crate::manifest::OnAService::default(),
+                            entry_names: None,
                         }],
                     },
                 })

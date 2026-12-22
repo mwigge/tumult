@@ -29,19 +29,28 @@ regulatory:
       evidence: The journal of the run, with the RTO and the RPO against their targets
   scenarios[1]: switchover
 
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+
 steady_state_hypothesis:
   title: The orders app takes orders and the standby holds the markers the primary confirmed
   probes[2]:
     - name: orders-app
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, health, ${orders}
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${orders}/health"
+          expect_status: 200
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "^200$"
+        pattern: "\"status\":200\\b"
     - name: orders-lost
       activity_type: probe
       provider:
@@ -75,10 +84,16 @@ method[7]:
   - name: pause-the-copy-to-the-standby
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, pause, lab-pg-standby
-      timeout_s: 40.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${pg_standby}/pause"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+        expect_status: 200
+        timeout_s: 30
   - name: write-while-the-standby-is-behind
     activity_type: action
     provider:
@@ -96,20 +111,32 @@ method[7]:
   - name: crash-the-primary
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, stop, lab-pg-primary, kill
-      timeout_s: 40.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${pg_primary}/stop"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          mode: kill
+        expect_status: 200
+        timeout_s: 30
   - name: orders-app-lost-the-primary
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, wait-down, ${orders}, "10"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-http
+      function: wait_until
+      arguments:
+        url: "${orders}/health"
+        expect_status: 503
+        interval_s: 0.5
+        deadline_s: 10
+        timeout_s: 3
     tolerance:
       type: regex
-      pattern: "^lost$"
+      pattern: "\"status\":503\\b"
     pause_after_s: 2.0
   - name: promote-the-standby
     activity_type: action
@@ -124,12 +151,18 @@ method[7]:
   - name: orders-app-writes-to-the-standby
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, writes-to, ${orders}, "30"
-      timeout_s: 35.0
+      type: native
+      plugin: tumult-http
+      function: wait_until
+      arguments:
+        url: "${orders}/health"
+        expect_status: 200
+        body_regex: "\"server\":\\s*\""
+        interval_s: 0.5
+        deadline_s: 30
+        timeout_s: 3
     tolerance:
       type: regex
-      pattern: "^lab-pg-standby:5432$"
+      pattern: "server\\\\\":\\s*\\\\\"lab-pg-standby:5432\\\\\""
 
 rollbacks[0]:

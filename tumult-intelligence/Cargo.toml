@@ -22,6 +22,8 @@ tumult-query = { path = "../tumult-query" }
 # Draft experiments: the starter and the builder of `tumult new`.
 tumult-authoring = { path = "../tumult-authoring" }
 indexmap = { workspace = true }
+# The tier a run of a generated draft gets.
+tumult-ingest = { path = "../tumult-ingest" }
 # The 30-day window after which an experiment is stale.
 tumult-risk = { path = "../tumult-risk" }
 serde = { workspace = true }
@@ -33,6 +35,10 @@ reqwest = { workspace = true }
 thiserror = { workspace = true }
 # Locked-down read-only DuckDB connection behind /api/ask (locked_reader).
 duckdb.workspace = true
+# The server log of a lake the generator can not read: the note names no path.
+tracing = { workspace = true }
+# The Unicode category of a character, for the cleaning of lake text.
+unicode-general-category = { workspace = true }
 
 [dev-dependencies]
 # Integration tests build synthetic analytics stores and plugin manifests.
@@ -43,6 +49,8 @@ tumult-core = { path = "../tumult-core" }
 tumult-plugin = { path = "../tumult-plugin" }
 toon-format = { workspace = true }
 serde_json = { workspace = true }
+# Captures the log events a test checks.
+tumult-otel = { path = "../tumult-otel" }
 
 [lints]
 workspace = true

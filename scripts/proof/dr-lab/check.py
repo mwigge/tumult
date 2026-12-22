@@ -40,7 +40,11 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = "tumult-demo"
-SHELL = "http://127.0.0.1:8088"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+SHELL = ports.url("LABS_PORT", "")
 LAB = SHELL + "/dr"
 DEMO_LEI = "529900T8BM49AURSDO55"
 LAB_LEI = "TMLT00LEARNLAB000165"
@@ -60,7 +64,7 @@ LESSONS = {
     "failover": (2, "completed", (1, 30), (3, 10)),
 }
 # The check of lessons 4 and 5 that reads where the orders app writes.
-WRITES_TO = "step.orders-app-writes-to-the-standby"
+WRITES_TO = "step.orders-app-writes-to-the-standby.body.server"
 # The one SLO of the orders app, and what tumult slo check may say of a run:
 # each lesson reads the orders app with its probe orders-app, and loses it
 # on purpose for a while.

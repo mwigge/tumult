@@ -53,6 +53,18 @@ pub trait StepFacts {
     fn plugin_source(&self, plugin: &str) -> Option<PluginSource>;
     /// The images that `plugin::function` starts.
     fn images(&self, plugin: &str, function: &str) -> Vec<Image>;
+    /// Whether the manifest of `plugin` marks `function` as one that runs
+    /// on a service only when the operator lists it, such as a function
+    /// that drops a database or loads the host of the service.
+    fn listed_on_a_service(&self, _plugin: &str, _function: &str) -> bool {
+        false
+    }
+    /// The argument whose value a `service_functions` entry of
+    /// `plugin::function` names, when its manifest binds its entries to
+    /// one. None by default.
+    fn entry_names(&self, _plugin: &str, _function: &str) -> Option<String> {
+        None
+    }
     /// The arguments of `plugin::function` that name a target. None by
     /// default.
     fn targets(&self, _plugin: &str, _function: &str) -> Vec<super::TargetArgument> {
@@ -183,6 +195,13 @@ pub enum Rule {
     Http(super::HttpRule),
     /// A native step whose function or argument name holds a placeholder.
     NativeNameFilled,
+    /// On a service, a function its manifest marks that no
+    /// `service_functions` entry allows: `entry` is the form the step
+    /// needs.
+    FunctionNotListed {
+        function: String,
+        entry: super::ServiceEntry,
+    },
     /// On a service, an argument that names a target no `targets` entry
     /// holds. It names the argument, never its value.
     TargetNotListed { argument: String },
@@ -198,7 +217,7 @@ pub enum Rule {
     TargetNotAPort { argument: String },
     /// On a service, a step that leaves out a target argument whose
     /// absence makes the function reach every address, under no
-    /// `any-address` entry of `targets` for that function.
+    /// `service_functions` entry `<function>:every-address`.
     TargetEveryAddress { argument: String, function: String },
     /// On a service, a step of `tumult-cloud` whose function no `cloud`
     /// entry lists.
@@ -329,7 +348,7 @@ impl std::fmt::Display for Rule {
             ),
             Self::ServiceStepVariableRefused => f.write_str(
                 "a step of this server may not set a setting of the operator (such as \
-                 TUMULT_K6_BINARY or TUMULT_KAFKA_DIR) in its env, nor TUMULT_RUN_DIR, \
+                 TUMULT_K6_BINARY or TUMULT_PUMBA_IMAGE) in its env, nor TUMULT_RUN_DIR, \
                  TUMULT_FILES_DIR or a TUMULT_CONFIG_ or TUMULT_SECRET_ name in its env or as an \
                  argument of a script, also under an allow_steps entry; the operator sets them \
                  in the environment of the service",
@@ -342,6 +361,13 @@ impl std::fmt::Display for Rule {
             Self::NativeNameFilled => f.write_str(
                 "a native step takes no placeholder in its function or in the name of an \
                  argument; only a value may be filled in",
+            ),
+            Self::FunctionNotListed { function, entry } => write!(
+                f,
+                "on a service, {function} runs only when the operator lists it in \
+                 service_functions of the tool policy. The operator adds it with: tumult tools \
+                 allow-function {}",
+                entry.command(function)
             ),
             Self::TargetNotListed { argument } => write!(
                 f,
@@ -367,8 +393,9 @@ impl std::fmt::Display for Rule {
             Self::TargetEveryAddress { argument, function } => write!(
                 f,
                 "on a service, a step of {function} without the argument {argument} reaches \
-                 every address: it runs only under the targets entry any-address:{function}. \
-                 An admin adds one with: tumult tools allow-target any-address:{function}"
+                 every address: it runs only under the entry {function}:every-address of \
+                 service_functions of the tool policy. The operator adds it with: tumult tools \
+                 allow-function {function} --for every-address"
             ),
             Self::CloudNotListed { function } => write!(
                 f,
@@ -527,6 +554,9 @@ impl ToolPolicy {
                 arguments,
                 ..
             } => {
+                // The entry of a marked function first: a caller without it
+                // learns nothing of the other lists.
+                let listed = self.judge_service_function(plugin, function, arguments, facts);
                 let source = facts.plugin_source(plugin);
                 let endpoint = if source == Some(PluginSource::Bundled) && plugin == LOAD_PLUGIN {
                     first_refusal(
@@ -544,8 +574,11 @@ impl ToolPolicy {
                     arguments,
                 );
                 first_refusal(
-                    first_refusal(first_refusal(folder, endpoint), images),
-                    targets,
+                    listed,
+                    first_refusal(
+                        first_refusal(folder, endpoint),
+                        first_refusal(images, targets),
+                    ),
                 )
             }
             Provider::Native {
@@ -570,6 +603,10 @@ impl ToolPolicy {
                         argument,
                         function: format!("{plugin}/{function}"),
                     });
+                }
+                let listed = self.judge_service_function(plugin, function, arguments, facts);
+                if matches!(listed, Verdict::Refused { .. }) {
+                    return listed;
                 }
                 if plugin == super::CLOUD_PLUGIN {
                     let cloud = self.judge_cloud(function, arguments);
@@ -604,7 +641,10 @@ impl ToolPolicy {
                 let images = self.judge_images(&facts.images(plugin, function));
                 let targets =
                     self.judge_targets(&format!("{plugin}/{function}"), &targets_of, arguments);
-                first_refusal(first_refusal(remote, images), targets)
+                first_refusal(
+                    listed,
+                    first_refusal(first_refusal(remote, images), targets),
+                )
             }
         }
     }
@@ -643,6 +683,57 @@ impl ToolPolicy {
             return Verdict::refused(Rule::EntryExpired { on: on.to_string() });
         }
         Verdict::admin("allow_steps", entry.added_by.as_ref())
+    }
+
+    /// On a service, a function its manifest marks runs only under a
+    /// `service_functions` entry that allows the step: the entry with the
+    /// value of the argument its manifest binds, else
+    /// `plugin/function:every-address` for a step that leaves out a target
+    /// whose absence reaches every address, else the plain
+    /// `plugin/function` or the wider `:every-address` one. The CLI runs it
+    /// as the user who starts it.
+    fn judge_service_function(
+        &self,
+        plugin: &str,
+        function: &str,
+        arguments: &std::collections::HashMap<String, serde_json::Value>,
+        facts: &dyn StepFacts,
+    ) -> Verdict {
+        if self.seat != Seat::Service || !facts.listed_on_a_service(plugin, function) {
+            return Verdict::PROVIDED;
+        }
+        let named = format!("{plugin}/{function}");
+        let every = format!("{named}:{}", super::EVERY_ADDRESS);
+        let targets = facts.targets(plugin, function);
+        let (entry, allowing) = if let Some(argument) = facts.entry_names(plugin, function) {
+            let value = arguments
+                .get(&argument)
+                .and_then(serde_json::Value::as_str)
+                .map(|value| format!("{named}:{value}"));
+            (
+                super::ServiceEntry::Value { argument },
+                Vec::from_iter(value),
+            )
+        } else if let Some(target) = super::targets::left_out_every_address(&targets, arguments) {
+            let argument = target.name.clone();
+            (super::ServiceEntry::EveryAddress { argument }, vec![every])
+        } else if targets.iter().any(|target| target.absent_all) {
+            (super::ServiceEntry::Plain, vec![named.clone(), every])
+        } else {
+            (super::ServiceEntry::Plain, vec![named.clone()])
+        };
+        if self
+            .file
+            .service_functions
+            .iter()
+            .any(|listed| allowing.contains(listed))
+        {
+            return Verdict::admin("service_functions", None);
+        }
+        Verdict::refused(Rule::FunctionNotListed {
+            function: named,
+            entry,
+        })
     }
 
     fn judge_source(&self, source: Option<PluginSource>) -> Verdict {
@@ -713,6 +804,12 @@ impl ToolPolicy {
         let tool = tool.unwrap_or_default();
         if let Some(rule) = exact_names(&inner, &declared_names(facts, tool, function)) {
             return Verdict::refused(rule);
+        }
+        // The entry of a marked function first: a caller without it learns
+        // nothing of the targets list.
+        let listed = self.judge_service_function(tool, function, &inner, facts);
+        if matches!(listed, Verdict::Refused { .. }) {
+            return listed;
         }
         let targets = self.judge_targets(
             &format!("{tool}/{function}"),

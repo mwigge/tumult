@@ -7,10 +7,13 @@
 #   TUMULT_K6_DURATION  - Test duration (default: 30s)
 #   TUMULT_K6_OUT       - Output format (default: json=k6-results.json in the
 #                         folder of the run)
-#   TUMULT_OTEL_ENDPOINT - If set, k6 exports OTLP metrics for trace correlation
+#   TUMULT_OTEL_ENDPOINT - If set, k6 sends its metrics there over OTLP gRPC,
+#                          as Tumult sends its own (such as
+#                          http://collector:4317; a path is not used)
 # Tumult gives the files that an argument names as paths in its folder for
-# files (TUMULT_FILES_DIR). The k6 it starts is the k6 of its PATH, and the
-# PID file is k6.pid in the folder that Tumult gives each run.
+# files (TUMULT_FILES_DIR). The k6 it starts is the k6 of its PATH, in a
+# session of its own that ends with the run, and the PID file is k6.pid in
+# the folder that Tumult gives each run.
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
@@ -50,10 +53,33 @@ fi
 # which would word-split and allow argument injection).
 set -- run --vus "${VUS}" --duration "${DURATION}" --out "${OUT}"
 
-# Add OTLP export if endpoint is configured
+# The output opentelemetry of k6 takes the address of a gRPC collector as
+# a host and a port, with no scheme: the port of the scheme when the URL
+# names none. Over http it sends with no TLS. A user and a password in the
+# URL are left out.
 if [ -n "${TUMULT_OTEL_ENDPOINT:-}" ]; then
-    set -- "$@" --out experimental-opentelemetry
-    export K6_OTEL_EXPORTER_OTLP_ENDPOINT="${TUMULT_OTEL_ENDPOINT}"
+    SCHEME="${TUMULT_OTEL_ENDPOINT%%://*}"
+    ADDRESS="${TUMULT_OTEL_ENDPOINT#*://}"
+    ADDRESS="${ADDRESS%%/*}"
+    ADDRESS="${ADDRESS##*@}"
+    case "${SCHEME}" in
+        http) PORT=80 ;;
+        https) PORT=443 ;;
+        *)
+            echo "error: TUMULT_OTEL_ENDPOINT must be an http or https URL" >&2
+            exit 1
+            ;;
+    esac
+    case "${ADDRESS}" in
+        *\]:*|[!\[]*:*) ;;
+        *) ADDRESS="${ADDRESS}:${PORT}" ;;
+    esac
+    set -- "$@" --out opentelemetry
+    export K6_OTEL_EXPORTER_PROTOCOL=grpc
+    export K6_OTEL_GRPC_EXPORTER_ENDPOINT="${ADDRESS}"
+    if [ "${SCHEME}" = http ]; then
+        export K6_OTEL_GRPC_EXPORTER_INSECURE=true
+    fi
 fi
 
 # k6 can fetch another k6 binary for the extensions that a script imports.
@@ -67,8 +93,19 @@ cleanup() { [ -z "${K6_PID}" ] || kill "${K6_PID}" 2>/dev/null; }
 trap cleanup INT TERM
 
 echo "starting k6: ${VUS} VUs, ${DURATION}, script=${SCRIPT}"
-k6 "$@" "${SCRIPT}" &
-K6_PID=$!
-# k6-stop removes the file only when it finds this second line.
-printf '%s\nwritten by k6-start\n' "${K6_PID}" > "${PIDFILE}"
+mkdir -p "${RUN_DIR}/sessions"
+rm -f "${PIDFILE}"
+# The k6 in a session of its own that the run claims, so the end of the
+# run ends it. The session writes the PID file.
+setsid sh "$(dirname "$0")/../lib/k6-session.sh" "${RUN_DIR}" "$@" "${SCRIPT}" </dev/null &
+I=0
+until { read -r K6_PID && read -r MARK && [ "${MARK}" = "written by k6-start" ]; } \
+    < "${PIDFILE}" 2>/dev/null; do
+    I=$(( I + 1 ))
+    if [ "${I}" -gt 50 ]; then
+        echo "error: k6 did not start within 5 s" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
 echo "k6 started (PID: ${K6_PID})"

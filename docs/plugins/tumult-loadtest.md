@@ -25,12 +25,14 @@ flowchart LR
 
 | Function | Kind | What it does | Arguments |
 |---|---|---|---|
-| `k6-start` | action | Starts k6 in the background and returns | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_out` (`json=` a file in the run folder), `otel_endpoint` |
+| `k6-start` | action | Starts k6 in the background, in a session that ends with the run | `k6_script` (required), `k6_vus` (10), `k6_duration` (`30s`), `k6_out` (`json=` a file in the run folder), `otel_endpoint` |
 | `k6-stop` | action | Stops the k6 that `k6-start` of the same run started | none |
 | `k6-metrics` | probe | JSON with `avg`, `min`, `max` and `count` of each k6 metric | `k6_results` (the file `k6-start` wrote) |
 
-With `otel_endpoint` set, k6 also sends its metrics over OTLP, so they sit
-next to the traces of the run. The endpoint follows the host rules of an
+With `otel_endpoint` set, k6 also sends its metrics over OTLP gRPC, so they
+sit next to the traces of the run. Give the gRPC port of the collector, such
+as `http://collector:4317`. k6 gets the host and the port, with no TLS for
+`http`; a path is not used. The endpoint follows the host rules of an
 HTTP step: on the daemon and MCP its host is in `http_hosts` (`tumult tools
 allow-host`), and on the CLI it is no metadata or link-local address.
 Install k6 first:
@@ -54,6 +56,12 @@ An `influxdb` address follows the host rules of an HTTP step, as
 `otel_endpoint` does. The operator can name any other output in
 `TUMULT_K6_OUT`. `k6-start` keeps its PID file in the folder of the run, and
 `k6-stop` of the same run reads it there.
+
+`k6-start` starts a small wrapper that leads a session of its own, and k6
+runs in that session. The wrapper claims the session in the folder of the
+run, with the time it started. When the run ends, Tumult ends every process
+of the session, also when the wrapper was killed alone, and also for a
+script from a load folder. `k6-stop` signals only that session.
 
 ## Example
 

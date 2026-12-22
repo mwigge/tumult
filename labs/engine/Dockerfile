@@ -66,19 +66,35 @@ COPY labs/engine/labs_app.py /app/labs_app.py
 # The lab table: which labs the shell hosts, at which path, and their resets.
 COPY labs/labs.json /app/labs.json
 # The tool policy of the labs (docker/policies/labs.toon) as the system
-# policy, owned by root as Tumult wants of a policy file. The labs run
+# policy, owned by root with mode 0644, as Tumult wants. The labs run
 # tumult on the CLI, where a plain request needs no entry; the list says
-# which hosts the lessons call, so a run on a service takes them too.
-# While this file is there the CLI does not read ~/.tumult/tools.toon, and
-# the tumult tools allow commands refuse to write it.
+# which hosts the lessons call, so a run on a service takes them too. A
+# step that sends the control token of the lab goes only to a listed host,
+# on the CLI too. While this file is there the CLI does not read
+# ~/.tumult/tools.toon, and the tumult tools allow commands refuse to
+# write it. The file allows no process step: the lessons run only the tools
+# of Tumult. It passes PGPASSWORD to the steps of the Postgres plugin, and
+# puts the PostgreSQL 16 client first on the path where the plugin finds
+# psql, pg_dump and pg_restore.
 # shop:5000: baseline, fault, regression, saturation, slo, soak, tail of
 #   the performance lab; budget-heavy, budget-small, gameday-fallback,
 #   gameday-payday, payday-failover, slow-third-party, timeout-and-fallback
 #   of the resilience lab
-# A step starts with a small environment: step_env passes the variables
-# the lab helpers read (LAB_*) and PGPASSWORD for psql, and step_path puts
-# the PostgreSQL 16 client first, as PATH does above.
-COPY docker/policies/labs.toon /etc/tumult/tools.toon
+# chaos-target:5000: bounded of the chaos lab; budget-heavy,
+#   gameday-fallback, slow-third-party, timeout-and-fallback of the
+#   resilience lab (the payment provider)
+# dr-orders:8080: backup-restore, failover, missed-target, rto-rpo,
+#   switchover of the DR lab; gameday-payday, payday-failover of the
+#   resilience lab
+# lab-pg-primary:8008: failover, switchover of the DR lab; gameday-payday,
+#   payday-failover of the resilience lab
+# lab-pg-standby:8008: failover of the DR lab
+# A step starts with a small environment: step_env passes PGPASSWORD to
+# the Postgres plugin, and step_path puts the PostgreSQL 16 client first,
+# as PATH does above. service_functions names the backup, and the drop
+# and the restore of the one database orders, of the DR lab: a service
+# needs them, the CLI of the engine does not.
+COPY --chmod=0644 docker/policies/labs.toon /etc/tumult/tools.toon
 
 USER 10001:10001
 EXPOSE 8000

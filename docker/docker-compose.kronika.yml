@@ -115,10 +115,20 @@ services:
       # They are off by default in a real install. Set
       # KRONIKA_ENTITY_EVENTS=off in .env to switch them off here.
       KRONIKA_ENTITY_EVENTS: ${KRONIKA_ENTITY_EVENTS:-on}
+      # The tool policy of this stack (docker/policies/kronika.toon, in the
+      # image by docker/Dockerfile.tumultd). It lists the rehearsal
+      # functions the experiments of demo/kronika start, which a service
+      # starts only for an entry of its operator.
+      TUMULT_TOOL_POLICY: /etc/tumult/policies/kronika.toon
     volumes:
       - tumult-kronika-data:/data
       - ../demo/kronika/org.yaml:/data/org.yaml:ro
       - ../demo/kronika/manifests:/data/manifests:ro
+    # The user kronika of the image, with a read-only root: it writes the
+    # lake volume and /tmp, where each run keeps its private folder.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
     healthcheck:
       # Exercise the authenticated store probe, not merely an HTTP listener.
       test: ["CMD-SHELL", "curl -sf -H \"Authorization: Bearer $${KRONIKA_BOOTSTRAP_TOKEN}\" http://localhost:4318/healthz"]

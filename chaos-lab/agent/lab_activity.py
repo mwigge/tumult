@@ -1,15 +1,13 @@
-"""Fixed activities called by Tumult. No user-generated command is executed."""
+"""The lab's own calls to the teaching API: its health, its reset, and the
+recovery sample the lab takes itself when a run ended without one.
 
-import ctypes
+The experiments measure with tumult-http sample; Tumult runs no program of
+the lab."""
+
 import json
 import math
-import os
-import signal
 import statistics
-import sys
-import tempfile
 import time
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -25,23 +23,8 @@ OPENER = build_opener(ProxyHandler({}), NoRedirect())
 SAMPLE_COUNT = 8
 SAMPLE_INTERVAL_S = 0.08
 THRESHOLD_MS = 200
+# The lease of a fault: the inject step of the experiment sends it.
 FAULT_DURATION_S = 12
-
-
-def atomic_json(path: Path, value: dict) -> None:
-    """Publish private evidence atomically."""
-    descriptor, name = tempfile.mkstemp(
-        prefix=path.name + ".", suffix=".tmp", dir=path.parent
-    )
-    temporary = Path(name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(value, handle, allow_nan=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def request(
@@ -91,55 +74,3 @@ def sample(target_url: str) -> dict:
         "healthy": errors == 0 and p95 <= THRESHOLD_MS,
         "samples": samples,
     }
-
-
-def bind_parent_lifetime() -> None:
-    """Linux containers must terminate helpers when their Tumult parent exits."""
-    if sys.platform != "linux":
-        raise RuntimeError("The lab activity runner requires a Linux container")
-    parent = os.getppid()
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
-        raise OSError(ctypes.get_errno(), "Cannot bind helper to Tumult lifetime")
-    if parent == 1 or os.getppid() != parent:
-        raise RuntimeError("Tumult exited before the activity could start")
-
-
-def main() -> int:
-    """Run one allowlisted experiment activity using private environment context."""
-    bind_parent_lifetime()
-    mode = sys.argv[1] if len(sys.argv) == 2 else ""
-    if mode not in {"baseline", "during", "recovery", "inject", "reset", "steady"}:
-        raise ValueError("Unknown activity")
-    folder = Path(os.environ["LAB_RUN_DIR"])
-    target = os.environ["LAB_TARGET_URL"]
-    if mode == "steady":
-        if (folder / "baseline.json").exists():
-            sys.stdout.write(json.dumps(sample(target)) + "\n")
-            return 0
-        mode = "baseline"
-    atomic_json(folder / "phase.json", {"phase": mode})
-    if mode in {"baseline", "during", "recovery"}:
-        result = sample(target)
-        atomic_json(folder / (mode + ".json"), result)
-        sys.stdout.write(json.dumps(result) + "\n")
-        return 1 if mode == "baseline" and not result["healthy"] else 0
-    payload = (
-        {"fault": os.environ["LAB_FAULT"], "duration_s": FAULT_DURATION_S}
-        if mode == "inject"
-        else {}
-    )
-    status, result = request(
-        target,
-        "/fault" if mode == "inject" else "/reset",
-        os.environ["LAB_CONTROL_TOKEN"],
-        payload,
-    )
-    if status != 200:
-        raise RuntimeError("Target control request failed with HTTP " + str(status))
-    sys.stdout.write(json.dumps(result) + "\n")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

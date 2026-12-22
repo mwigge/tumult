@@ -40,9 +40,10 @@ arguments to compare first.
      one run that `bob` approved and that is still running;
    - two schedules, two webhooks and a third user;
    - the HTML report of the last soak run;
-   - three DR runs of `config-service` against a lab of files
-     (`experiments/dr-lab/lab.sh`): one restores a backup and measures its
-     RTO and RPO, one does not recover, and one sees no outage;
+   - three DR runs of `config-service` against a store of files that
+     `tumult-rehearsal` keeps in the folder of each run: one restores a
+     backup and measures its RTO and RPO, one does not recover, and one
+     sees no outage;
    - DR exercises run by hand, tagged with the plan scenarios they tested,
      a failover drill of `config-db` that fulfils its plan with steps,
      actions, a file and a sign-off, and a planned backup;

@@ -10,7 +10,7 @@ mod lab;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -736,54 +736,28 @@ fn a_game_day_that_gets_sigint_while_it_waits_for_its_load_cuts_the_load() {
 const DEMO_GAMEDAY: &str = "demo/kronika/gamedays/platform-resilience.gameday.toon";
 const DEMO_STEPS: &str = "demo/kronika/experiments";
 const DEMO_EXPECTATIONS: &str = "demo/kronika/gamedays/expectations.json";
-/// The scratch area of the Krönika experiments.
-const KRONIKA_SCRATCH: &str = "/tmp/kd-demo";
-/// The files of the scratch area that hold the process id of a worker the
-/// demo `GameDay` starts.
-const WORKER_PIDS: [&str; 2] = ["api/worker.pid", "proc/worker.pid"];
-
 fn workspace_file(path: &str) -> String {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
     std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
 
-/// Ends the workers of the demo `GameDay` when it drops, so a test that fails
-/// leaves no process behind. A frozen worker is woken first.
-struct StopWorkers(PathBuf);
-
-impl Drop for StopWorkers {
-    fn drop(&mut self) {
-        for file in WORKER_PIDS {
-            let Ok(pid) = std::fs::read_to_string(self.0.join(file)) else {
-                continue;
-            };
-            for signal in ["-CONT", "-TERM"] {
-                let _ = Command::new("kill").args([signal, pid.trim()]).status();
-            }
-        }
-    }
-}
-
 /// Copy the demo `GameDay` and its experiments into the lab as
-/// `lab.gameday.toon`, with the scratch area moved into the lab. The
-/// scratch area of the lab.
-fn copy_demo_gameday(lab: &Lab) -> PathBuf {
-    let scratch = lab.path("kd-demo");
-    let moved = scratch.display().to_string();
+/// `lab.gameday.toon`, as they ship. Their steps work only in the folder
+/// of each run, which Tumult removes with the run, so the copy needs no
+/// change.
+fn copy_demo_gameday(lab: &Lab) {
     let text = workspace_file(DEMO_GAMEDAY);
     let gameday: GameDay = toon_format::decode_default(&text).expect("the GameDay is read");
     for step in &gameday.experiments {
         let name = step.path.display().to_string();
         let experiment = workspace_file(&format!("{DEMO_STEPS}/{name}"));
         assert!(
-            experiment.contains(KRONIKA_SCRATCH),
-            "{name} has no scratch area"
+            !experiment.contains("/tmp/"),
+            "{name} names a folder of the host"
         );
-        std::fs::write(lab.path(&name), experiment.replace(KRONIKA_SCRATCH, &moved))
-            .expect("experiment");
+        std::fs::write(lab.path(&name), experiment).expect("experiment");
     }
     std::fs::write(lab.path("lab.gameday.toon"), text).expect("game day");
-    scratch
 }
 
 /// What the demo check compares of a run of the `GameDay`: the facts of each
@@ -808,7 +782,7 @@ fn run_facts(run: &Journal) -> Value {
 #[test]
 fn the_demo_gameday_scores_what_its_expectations_say() {
     let lab = Lab::with_state("ok");
-    let _workers = StopWorkers(copy_demo_gameday(&lab));
+    copy_demo_gameday(&lab);
     let expectations: Value =
         serde_json::from_str(&workspace_file(DEMO_EXPECTATIONS)).expect("the expectations");
 

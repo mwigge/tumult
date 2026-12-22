@@ -314,6 +314,22 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 &name,
                 policy.as_deref(),
             )?,
+            ToolsAction::CheckHost { host, policy, seat } => {
+                commands::cmd_tools_check_host(&host, policy.as_deref(), seat.into())?;
+            }
+            ToolsAction::AllowFunction {
+                function,
+                value,
+                policy,
+            } => {
+                commands::cmd_tools_allow_function(
+                    &function,
+                    value.as_deref(),
+                    &commands::AllowLoadFolderOptions {
+                        policy: policy.as_deref(),
+                    },
+                )?;
+            }
             ToolsAction::AllowTarget { target, policy } => {
                 commands::cmd_tools_allow_target(&target, policy.as_deref())?;
             }
@@ -357,6 +373,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             agent_model,
             agent_timeout,
             generate_experiments,
+            limit,
         } => {
             let options = tumult_intelligence::RecommendOptions {
                 store_path: match store_path {
@@ -368,6 +385,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 model,
                 include_draft: !no_draft,
                 format: format.into(),
+                limit: limit.map(usize::from),
             };
             let agent_args = agent.map(|agent| commands::AgentArgs {
                 agent,

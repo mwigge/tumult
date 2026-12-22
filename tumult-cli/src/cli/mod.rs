@@ -394,6 +394,10 @@ pub(crate) enum Commands {
         /// directory (requires --agent)
         #[arg(long, value_name = "DIR", requires = "agent")]
         generate_experiments: Option<PathBuf>,
+        /// How many suggested experiments to build, 1 to 50 (default 10),
+        /// the most urgent first
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=50))]
+        limit: Option<u8>,
     },
     /// List agent CLI adapters (install, version, and auth state)
     Agents,

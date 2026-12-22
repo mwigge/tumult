@@ -85,6 +85,12 @@ evidence.
 
 ![A database on the Star Map, with its technology and the critical functions that reach it](../images/3.0/screenshots/starmap-ext-peer.png)
 
+## How Tumult suggests an experiment
+
+[How Tumult suggests an experiment](suggested-experiments.md) shows how
+`tumult recommend` picks a fault for a target by rules, says why, and
+writes a draft that passes every check.
+
 ## Pages
 
 - [How a run works](../guides/execution-flow.md): its steps and data.

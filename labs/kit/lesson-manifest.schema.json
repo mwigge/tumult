@@ -6,7 +6,7 @@
       "description": "A test of one fact of the run's journal, such as its status.",
       "properties": {
         "fact": {
-          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, a number of the load result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, load.latency_p99_ms, load.error_rate, load.total_requests), rto_measured_s, rpo_measured_s, what the windows of the load saw of the outage (windows.during_outage, windows.with_errors_during_outage, windows.cover_outage), objectives.<objective id>, step.<name of a step of the method>: the text the step printed, or slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, valid_events, rts_met or band_at_start>: what the run cost an SLO it names, and the band of its test advice when the run started. The result of tumult slo check on the SLO file of the lab target: slo_check.result (met, missed or nothing_to_judge), slo_check.attainment, slo_check.good_events, slo_check.valid_events, and the test advice of the run, slo_check.band (room, care, protect or freeze) and slo_check.reason. A GameDay journal gives the facts of the day (gameday.score, gameday.pass_rate, gameday.recovery, gameday.load_impact, gameday.compliance, gameday.runs, gameday.stopped, gameday.passed), the load facts of its shared load, and run.<n>.<fact> for each of its runs. exit_code is the exit code of the Tumult command of the run.",
+          "description": "A journal fact: status, hypothesis_before, hypothesis_after, rollbacks, rollback_failures, load_result, a number of the load result (load.throughput_rps, load.latency_p50_ms, load.latency_p95_ms, load.latency_p99_ms, load.error_rate, load.total_requests), rto_measured_s, rpo_measured_s, what the windows of the load saw of the outage (windows.during_outage, windows.with_errors_during_outage, windows.cover_outage), objectives.<objective id>, step.<name of a step of the method>: the text the step printed, step.<name>.body.<key>: a value of the JSON body a tumult-http step got, with a .<key> for each object it is in, or slo.<SLO id>.<budget_burned, downtime_seen_s, bad_events, valid_events, rts_met or band_at_start>: what the run cost an SLO it names, and the band of its test advice when the run started. The result of tumult slo check on the SLO file of the lab target: slo_check.result (met, missed or nothing_to_judge), slo_check.attainment, slo_check.good_events, slo_check.valid_events, and the test advice of the run, slo_check.band (room, care, protect or freeze) and slo_check.reason. A GameDay journal gives the facts of the day (gameday.score, gameday.pass_rate, gameday.recovery, gameday.load_impact, gameday.compliance, gameday.runs, gameday.stopped, gameday.passed), the load facts of its shared load, and run.<n>.<fact> for each of its runs. exit_code is the exit code of the Tumult command of the run.",
           "title": "Fact",
           "type": "string"
         },
@@ -24,6 +24,11 @@
         "value": {
           "description": "One value, or a list of values for `in`.",
           "title": "Value"
+        },
+        "missing": {
+          "default": null,
+          "description": "Only for step.<name>.body.<key>: the value the fact reads as when the object the key is in is there and leaves the key out, such as 0 for a count. When that object is not there, the check fails.",
+          "title": "Missing"
         }
       },
       "required": [

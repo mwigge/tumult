@@ -125,6 +125,16 @@ impl NativeExecutor for WindowsExecutor {
         "tumult-windows"
     }
 
+    /// Each one acts on the machine Tumult runs on.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[
+            "process_kill",
+            "cpu_stress",
+            "network_blackhole",
+            "network_blackhole_rollback",
+        ]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }
@@ -222,6 +232,19 @@ impl NativeExecutor for WindowsExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            WindowsExecutor.listed_on_a_service(),
+            [
+                "process_kill",
+                "cpu_stress",
+                "network_blackhole",
+                "network_blackhole_rollback",
+            ]
+        );
+    }
 
     #[test]
     fn the_blackhole_names_its_remote_host_as_a_target() {

@@ -660,6 +660,7 @@ fn every_field_sets_each_field_of_each_type_under_an_experiment() {
         max_concurrent_faults,
         method,
         rollbacks,
+        rollbacks_only_after_method: _,
         estimate: _,
         baseline: _,
         load: _,

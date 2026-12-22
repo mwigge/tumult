@@ -62,7 +62,11 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+SHELL = os.environ.get("LABS_URL", ports.url("LABS_PORT"))
 MANIFEST = Path(__file__).resolve().parents[3] / "resilience-lab/reslab/lessons.json"
 LESSONS = json.loads(MANIFEST.read_text())["lessons"]
 EVIDENCE = "Read the evidence"

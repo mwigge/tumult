@@ -7,6 +7,7 @@ actions[8]:
   - name: kill-container
     script: actions/kill-container.sh
     description: Kill a running container (SIGKILL)
+    fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[4]:
       - name: container_id
@@ -33,6 +34,7 @@ actions[8]:
   - name: stop-container
     script: actions/stop-container.sh
     description: Gracefully stop a container
+    fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[4]:
       - name: container_id
@@ -60,6 +62,7 @@ actions[8]:
   - name: pause-container
     script: actions/pause-container.sh
     description: Pause a running container (freeze all processes)
+    fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[2]:
       - name: container_id
@@ -97,6 +100,7 @@ actions[8]:
   - name: limit-cpu
     script: actions/limit-cpu.sh
     description: Inject CPU resource limit on a container
+    fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[4]:
       - name: container_id
@@ -125,6 +129,7 @@ actions[8]:
   - name: limit-memory
     script: actions/limit-memory.sh
     description: Inject memory resource limit on a container
+    fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[3]:
       - name: container_id
@@ -167,6 +172,7 @@ actions[8]:
   - name: restart-container
     script: actions/restart-container.sh
     description: Restart a container with a grace period
+    fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[3]:
       - name: container_id
@@ -191,6 +197,7 @@ probes[3]:
   - name: container-status
     script: probes/container-status.sh
     description: Check if a container is running
+    fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[2]:
       - name: container_id

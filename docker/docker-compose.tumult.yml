@@ -16,9 +16,21 @@ services:
       dockerfile: docker/Dockerfile.tumult-mcp
     ports:
       - "3100:3100"
+    # User 10001 of the image, with a read-only root. It writes the lake
+    # (tumult-store, the same volume as before 3.1.2, now in the home of
+    # that user), the workspace and /tmp. DOCKER_SOCKET_GID is the group
+    # of the Docker socket: `stat -c %g /var/run/docker.sock` in a
+    # container that mounts it.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    depends_on:
+      tumult-mcp-volumes:
+        condition: service_completed_successfully
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - tumult-store:/root/.tumult
+      - tumult-store:/home/tumult/.tumult
       # The tools read and write files in the workspace only: the examples,
       # the GameDays and the journals of the runs.
       - tumult-workspace:/workspace
@@ -35,6 +47,24 @@ services:
       TUMULT_OTEL_ENABLED: "true"
     networks:
       - tumult-e2e
+
+  # Gives the volumes of tumult-mcp to its user before it starts. Before
+  # 3.1.2 it ran as root, so its volumes hold files that root owns. It may
+  # change owners and nothing else.
+  tumult-mcp-volumes:
+    image: ghcr.io/mwigge/tumult-mcp:latest
+    user: "0:0"
+    entrypoint: []
+    command: ["chown", "-R", "10001:10001", "/home/tumult/.tumult", "/workspace"]
+    volumes:
+      - tumult-store:/home/tumult/.tumult
+      - tumult-workspace:/workspace
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
 
 volumes:
   tumult-store:

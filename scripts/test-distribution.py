@@ -227,7 +227,7 @@ class DistributionTests(unittest.TestCase):
             service = self.compose_service(path, "tumult-mcp")
             yield (
                 path.relative_to(ROOT).as_posix(),
-                "/root",
+                "/home/tumult",
                 re.search(r"^      TUMULT_MCP_WORKSPACE: (.+)$", service, re.M),
                 re.findall(r"^      - [^\s:]+:(/[^:\s]+)", service, re.M),
             )

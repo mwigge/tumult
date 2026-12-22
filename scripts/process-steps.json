@@ -21,52 +21,14 @@
  "container step that takes any state": {
   "examples": 2
  },
- "database change": {
-  "labs": 3
- },
- "database drop of the restore lesson (no function drops a database)": {
-  "examples": 1,
-  "labs": 3
- },
- "hold of a length the proof sets": {
-  "proofs+shots": 1
- },
  "host facts of the starter template (no tool of Tumult reads them)": {
   "templates": 3
  },
- "host stress": {
-  "kronika demo": 1
- },
- "lab control call with a secret (a secret goes only to a listed host, and lab tests run the shop on loopback at random ports)": {
-  "labs": 22
- },
- "lab step that puts a path after a lab value": {
-  "docs": 1,
-  "labs": 12
- },
- "lab step that writes lab evidence": {
-  "labs": 5,
-  "test data": 5
- },
- "lab step whose output a guard reads": {
-  "labs": 1
- },
- "lab step whose output a lesson checks": {
-  "labs": 9
- },
  "local file work": {
-  "docs": 2,
-  "kronika demo": 24,
-  "proofs+shots": 21,
-  "test data": 31
+  "docs": 2
  },
- "local worker process": {
-  "examples": 6,
-  "kronika demo": 16
- },
- "placeholder or host facts": {
-  "kronika demo": 2,
-  "proofs+shots": 7
+ "proof harness with its own operator entry": {
+  "proofs+shots": 2
  },
  "query time the shell measures (no function times a query)": {
   "docs": 1
@@ -77,8 +39,14 @@
  "redis-cli in the post on the format (it shows the process provider, and a key outside tumult:)": {
   "docs": 2
  },
+ "refused step a security page shows from start to fix (the page then moves it to tumult-http)": {
+  "docs": 1
+ },
  "tc through sudo (the plugin runs tc as the user of Tumult)": {
   "examples": 3,
   "templates": 3
+ },
+ "tests of the process provider (recorded runs, and tests that start a process step under their own allow_steps entry)": {
+  "test data": 31
  }
 }

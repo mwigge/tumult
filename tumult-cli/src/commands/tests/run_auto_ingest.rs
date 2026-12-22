@@ -91,6 +91,7 @@ async fn run_bails_when_experiment_does_not_complete() {
             background: false,
             label_selector: None,
         }],
+        rollbacks_only_after_method: false,
         rollbacks: vec![],
         estimate: None,
         baseline: None,

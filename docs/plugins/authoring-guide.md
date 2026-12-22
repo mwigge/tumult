@@ -46,11 +46,19 @@ actions[1]:
   - name: kill-worker
     script: actions/kill-worker.sh
     description: Kill an nginx worker process
+    programs[2]: head,pgrep
+    arguments[1]:
+      - name: worker_pid
+        type: integer
+        min: 2
+        max: 4194304
+        description: "The pid of the worker (default: the first worker)"
 
 probes[1]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active nginx connections
+    programs[2]: awk,curl
 ```
 
 | Field | What it holds |
@@ -60,13 +68,16 @@ probes[1]:
 | `description` | One line about the plugin |
 | `actions` | The faults. Each has a `name`, a `script` and a `description`. The list may be empty: `actions[0]:` |
 | `probes` | The readings, with the same three fields. The list may be empty. |
+| `arguments` | Of an action or a probe: each argument it takes, with its type. A step that gives another is refused. None declared means it takes none |
+| `programs` | Of an action or a probe: the programs its script starts. None declared means it finds no program, only the builtins of the shell |
 
-All fields are required. A `script` path starts at the plugin folder and
-must stay inside it. Name an action with a verb and a noun
-(`kill-worker`), and a probe with a noun (`connection-count`).
+`name`, `version`, `description`, `actions` and `probes` are required. A
+`script` path starts at the plugin folder and must stay inside it. Name an
+action with a verb and a noun (`kill-worker`), and a probe with a noun
+(`connection-count`). The fields of an argument, with a worked plugin, are
+in [How to add a tool](../security/add-a-tool.md#the-fields-of-an-argument).
 
-An action or a probe can also list `programs`: the programs its script
-starts, such as `programs[2]: grep,nginx`. A step finds only those. Each
+A step finds only the programs its function lists. Each
 one comes from the path of the steps: the folders the operator lists under
 `step_path` in the tool policy, or else the system path,
 `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. A process
@@ -111,7 +122,10 @@ process it started there. A process that leaves the group, with `setsid`,
 lives on. Write its pid to a file in `TUMULT_RUN_DIR`, the folder of the
 run of the plugin, and end it in the
 stop function of the plugin, as `entropy-drain` and `stop-entropy-drain`
-of tumult-timewarp do. Tumult keeps at most 8 MiB of each output stream.
+of tumult-timewarp do. A bundled plugin also writes an empty file named
+for the pid in `sessions/` of that folder, and the process stays the
+leader of its session with a script of the plugin as its command. Tumult
+then ends the session when the run ends. Tumult keeps at most 8 MiB of each output stream.
 
 An action, `actions/kill-worker.sh`:
 

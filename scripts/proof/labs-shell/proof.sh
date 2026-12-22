@@ -160,7 +160,7 @@ check() {
 }
 
 browser() {
-    echo "a learner in the browser: http://127.0.0.1:8088/ and the chaos lab" | tee -a "$checklog"
+    echo "a learner in the browser: http://127.0.0.1:$(python3 "$repo/scripts/proof/ports.py" LABS_PORT)/ and the chaos lab" | tee -a "$checklog"
     if "$browser_python" -B "$here/browser.py" "$work/browser-run$run" \
         >"$work/browser-run$run.log" 2>&1; then
         echo "ok   the chaos lab runs a lesson in the browser and shows its journal checks" | tee -a "$checklog"

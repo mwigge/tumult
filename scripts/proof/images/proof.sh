@@ -13,7 +13,8 @@
 #   bash scripts/proof/images/proof.sh pull [run-number]
 #     make demo of a clean clone at the tag of a release pulls the images
 #     of that release. The proof clones this checkout and checks out
-#     PROOF_TAG (default v3.1.0). A release before 3.1.1 has the old start
+#     PROOF_TAG (by default the newest release of CHANGELOG.md, so the
+#     default follows each release). A release before 3.1.1 has the old start
 #     script: the proof puts scripts/demo-up.sh of this checkout in the
 #     clone, commits it and moves the tag onto that commit, in the clone
 #     only. So the clone is clean at the tag of its version. Then
@@ -21,8 +22,7 @@
 #     pulls and builds only the rest; tumult, tumult-kronika:latest and
 #     tumult-mcp:demo are the images of the release, for the architecture
 #     of this Docker; tumultd and tumult-mcp run them; Krönika answers.
-#     v3.1.0 has amd64 images only: on Apple silicon, run it with
-#     PROOF_TAG=v3.1.1 once that release is out.
+#     v3.1.0 has amd64 images only: on Apple silicon, name a later one.
 #
 # Needs docker with compose v2 and buildx, git and python3. The pull part
 # starts the compose project tumult-demo, so its ports must be free. A
@@ -105,8 +105,13 @@ https_part() {
 
 # ── pull ───────────────────────────────────────────────────────
 
+# The newest release of CHANGELOG.md: its first heading with a date.
+newest_release() {
+    sed -n 's/^## \[\([0-9]*\.[0-9]*\.[0-9]*\)\] - [0-9-]*$/\1/p' "$repo/CHANGELOG.md" | head -1
+}
+
 project=tumult-demo
-tag="${PROOF_TAG:-v3.1.0}"
+tag="${PROOF_TAG:-v$(newest_release)}"
 clone="$work/clone-run$run"
 
 # Whether the host can take the stack: no project tumult-demo in the way.

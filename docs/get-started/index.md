@@ -24,6 +24,10 @@ flowchart TD
 To learn in a browser first, or to see the whole platform with demo data,
 see [other ways to run](other-ways-to-run.md).
 
+The addresses on these pages use the default ports of the stack. A setting
+in `.env`, such as `LABS_PORT`, moves a port: `.env.example` lists them
+all, and `make demo` prints the addresses it uses.
+
 ## 1. Install
 
 You need Git, Make, Docker with Compose v2 and the Buildx plugin (Docker

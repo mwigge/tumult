@@ -20,7 +20,7 @@ method_results[6]{name,activity_type,status,started_at_ns,duration_ms,output,tra
   "hold-while-payments-are-slow",probe,succeeded,1797276060445458375,13052,"{\"held_s\": 13.0}","",""
   "keep-payments-slow",action,succeeded,1797276073497655610,47,slow for 15 s,"",""
   "hold-for-the-load",probe,succeeded,1797276073545298950,14047,"{\"held_s\": 14.0}","",""
-  "how-the-shop-paid",probe,succeeded,1797276087592709815,47,waited,"",""
+  "how-the-shop-paid",probe,succeeded,1797276087592709815,47,"{\"body\":\"{\\\"payment\\\": {\\\"fallbacks\\\": 0}}\",\"body_truncated\":false,\"host\":\"shop\",\"port\":5000,\"status\":200,\"time_ms\":4}","",""
 rollback_results[1]{name,activity_type,status,started_at_ns,duration_ms,output,trace_id,span_id}:
   "end-the-slow-payments",action,succeeded,1797276088545174339,48,reset,"",""
 rollback_failures: 0

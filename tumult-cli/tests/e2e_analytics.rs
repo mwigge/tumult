@@ -66,6 +66,7 @@ async fn e2e_run_analyze_export() {
             label_selector: None,
         }],
         rollbacks: vec![],
+        rollbacks_only_after_method: false,
         estimate: Some(Estimate {
             expected_outcome: ExpectedOutcome::Recovered,
             expected_recovery_s: Some(5.0),

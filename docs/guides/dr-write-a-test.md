@@ -35,8 +35,8 @@ All other fields are in the [experiment format](experiment-format.md#the-section
 | 1 | `write-before-the-backup` | action | `tumult-db-postgres` `write-markers` | Writes 3 markers, and notes each in the ledger |
 | 2 | `back-up-the-database` | action | `tumult-db-postgres` `backup` | Backs up the database `orders` |
 | 3 | `write-after-the-backup` | action | `tumult-db-postgres` `write-markers` | Writes more markers, which the backup misses |
-| 4 | `lose-the-database` | action | `psql` | Drops the database |
-| 5 | `orders-app-lost-the-database` | probe | the lab helper | Waits until the app is down, must print `lost` |
+| 4 | `lose-the-database` | action | `psql` | Drops the database. The one process step of the labs: the policy of the labs image lists it |
+| 5 | `orders-app-lost-the-database` | probe | `tumult-http` `wait_until` | Waits until the app answers 503, at most 10 s |
 | 6 | `restore-the-backup` | action | `tumult-db-postgres` `restore` | Restores the backup |
 
 The head of the file, with the targets and the RPO probe:
@@ -71,13 +71,16 @@ steady_state_hypothesis:
     - name: orders-app
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, health, ${orders}
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${orders}/health"
+          expect_status: 200
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "^200$"
+        pattern: "\"status\":200\\b"
     - name: orders-lost
       activity_type: probe
       provider:

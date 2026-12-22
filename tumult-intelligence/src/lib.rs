@@ -5,6 +5,7 @@ mod agent;
 mod context;
 mod error;
 mod findings;
+pub mod generator;
 mod recommend;
 mod render;
 mod report;

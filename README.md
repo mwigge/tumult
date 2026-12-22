@@ -50,6 +50,7 @@ flowchart LR
 | `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 1.9 GB |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 100 MB |
 | `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB | 20 MB |
+| `tumult-mcp-volumes` | Gives the volumes of `tumult-mcp` to its user, then stops | none | 64 MB | stops when done |
 | `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | 6 MB |
 | `demo-traffic` | Steady load on the order service | none | 128 MB | 2 MB |
 | `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | 17 MB |
@@ -491,6 +492,14 @@ the release ships SBOMs. Read [SECURITY.md](SECURITY.md) to report a flaw,
 and the [security assessment](docs/security-assessment.md) for what was
 checked and what was not. Its [Pentest](docs/security-assessment.md#pentest)
 section says what an AI pentester found in Krönika, and what we did.
+
+An experiment runs only the tools Tumult provides. Anything else, and on a
+daemon each host, target and value of the host a run may reach, is listed
+by an admin in one [tool policy file](docs/security/tool-policy-file.md).
+A daemon starts a function that drops data or loads its host only when
+its operator lists it.
+Read [what an experiment may run](docs/security/what-an-experiment-may-run.md),
+and [set up a daemon after the upgrade](docs/security/daemon-after-the-upgrade.md).
 
 ## Documentation
 

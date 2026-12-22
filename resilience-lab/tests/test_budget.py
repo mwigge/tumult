@@ -99,14 +99,10 @@ def test_the_small_test_injects_no_fault_and_every_band_allows_it(lesson):
     assert experiment["load"]["vus"] == 1
     assert experiment["rollbacks"] == []
     steps = [
-        (
-            "hold"
-            if step["provider"].get("plugin") == "tumult-hold"
-            else step["provider"]["arguments"][1]
-        )
+        (step["provider"]["plugin"], step["provider"]["function"])
         for step in experiment["method"]
     ]
-    assert steps == ["hold", "paid"]
+    assert steps == [("tumult-hold", "hold"), ("tumult-http", "check")]
     assert "scenarios" not in experiment["regulatory"]
 
 

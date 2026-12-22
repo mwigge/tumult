@@ -1,5 +1,5 @@
 title: disk pressure — usage detected and reclaimed
-description: Fill a chunk of the scratch filesystem, verify the pressure is observed, then reclaim it; rollback reclaims on deviation
+description: Fill 40 MiB of the file system that holds the folder of the run, verify the pressure is observed, then reclaim it; rollback reclaims on deviation
 
 tags[2]: resource, resilience
 kind: robustness
@@ -14,9 +14,11 @@ steady_state_hypothesis:
     - name: disk-usage-ok
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "df -P /tmp | awk 'NR==2{print $5}' | tr -d '%'"
+        type: script
+        plugin: tumult-rehearsal
+        function: disk-used
+        arguments:
+          area: disk
         timeout_s: 5.0
       tolerance:
         type: range
@@ -27,16 +29,22 @@ method[3]:
   - name: fill-disk
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "mkdir -p /tmp/kd-demo/disk && dd if=/dev/zero of=/tmp/kd-demo/disk/fill.bin bs=1M count=40 2>/dev/null; echo filled"
+      type: script
+      plugin: tumult-rehearsal
+      function: fill
+      arguments:
+        area: disk
+        name: fill.bin
+        mebibytes: 40
       timeout_s: 20.0
   - name: verify-usage-observed
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "df -P /tmp | awk 'NR==2{print $5}' | tr -d '%'"
+      type: script
+      plugin: tumult-rehearsal
+      function: disk-used
+      arguments:
+        area: disk
       timeout_s: 5.0
     tolerance:
       type: range
@@ -45,16 +53,22 @@ method[3]:
   - name: reclaim-disk
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "rm -f /tmp/kd-demo/disk/fill.bin; echo reclaimed"
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: disk
+        name: fill.bin
       timeout_s: 5.0
 
 rollbacks[1]:
   - name: reclaim-disk-on-deviation
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "rm -f /tmp/kd-demo/disk/fill.bin; echo reclaimed"
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: disk
+        name: fill.bin
       timeout_s: 5.0

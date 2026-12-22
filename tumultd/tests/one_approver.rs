@@ -405,23 +405,26 @@ async fn a_policy_file_that_is_not_taken_refuses_the_run_and_the_api_names_no_pa
     assert!(log.contains("tool_policy.not_taken"), "{log}");
 }
 
-/// A tool policy file the operator names must be there: the daemon does
-/// not start without it.
-#[test]
-fn the_daemon_does_not_start_when_the_named_tool_policy_file_is_missing() {
-    let dir = tempfile::tempdir().expect("a temp dir");
-    std::fs::create_dir_all(dir.path().join("metrics")).expect("a metrics folder");
-    let missing = dir.path().join("no-such-tools.toon");
-    let log = dir.path().join("tumultd.log");
+/// Start the daemon in `dir` with the tool policy file `named`, and the
+/// system file `system` when given; how it ended within the bound, and
+/// what it said.
+fn start_that_ends(
+    dir: &Path,
+    named: &Path,
+    system: Option<&Path>,
+) -> (Option<std::process::ExitStatus>, String) {
+    std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
+    let log = dir.join("tumultd.log");
     let out = File::create(&log).expect("a log file");
-    let mut process = Command::new(env!("CARGO_BIN_EXE_tumultd"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tumultd"));
+    command
         .arg("serve")
         .arg("--tool-policy")
-        .arg(&missing)
-        .current_dir(dir.path())
-        .env("HOME", dir.path())
-        .env("TUMULT_LAKE_PATH", dir.path().join("lake.duckdb"))
-        .env("KRONIKA_METRICS_DIR", dir.path().join("metrics"))
+        .arg(named)
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
+        .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
         .env("KRONIKA_LAKE_INTERVAL", "off")
         .env(
             "KRONIKA_OTLP_GRPC_ADDR",
@@ -432,6 +435,7 @@ fn the_daemon_does_not_start_when_the_named_tool_policy_file_is_missing() {
             format!("127.0.0.1:{}", free_port()),
         )
         .env_remove("TUMULT_TOOL_POLICY")
+        .env_remove("TUMULT_TEST_SYSTEM_POLICY")
         .env_remove("KRONIKA_DB")
         .env_remove("KRONIKA_TLS_CERT")
         .env_remove("KRONIKA_TLS_KEY")
@@ -440,9 +444,11 @@ fn the_daemon_does_not_start_when_the_named_tool_policy_file_is_missing() {
         .env_remove("RUST_LOG")
         .stdin(std::process::Stdio::null())
         .stdout(out.try_clone().expect("a log file"))
-        .stderr(out)
-        .spawn()
-        .expect("start tumultd");
+        .stderr(out);
+    if let Some(system) = system {
+        command.env("TUMULT_TEST_SYSTEM_POLICY", system);
+    }
+    let mut process = command.spawn().expect("start tumultd");
     let deadline = Instant::now() + WITHIN;
     let ended = loop {
         if let Some(status) = process.try_wait().expect("the daemon process") {
@@ -456,11 +462,47 @@ fn the_daemon_does_not_start_when_the_named_tool_policy_file_is_missing() {
         // sleep: poll interval of a bounded wait for the daemon to stop.
         std::thread::sleep(Duration::from_millis(50));
     };
+    (ended, std::fs::read_to_string(&log).expect("the log"))
+}
 
-    let said = std::fs::read_to_string(&log).expect("the log");
+/// A tool policy file the operator names must be there: the daemon does
+/// not start without it.
+#[test]
+fn the_daemon_does_not_start_when_the_named_tool_policy_file_is_missing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let missing = dir.path().join("no-such-tools.toon");
+
+    let (ended, said) = start_that_ends(dir.path(), &missing, None);
+
     assert!(
         ended.is_some_and(|status| !status.success()),
         "{ended:?} {said}"
     );
     assert!(said.contains("does not exist"), "{said}");
+}
+
+/// Beside the system file, a file the operator names would not rule: the
+/// daemon does not start, and says which file rules.
+#[test]
+fn the_daemon_does_not_start_when_a_named_tool_policy_file_is_beside_the_system_file() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let system = dir.path().join("etc").join("tools.toon");
+    let named = dir.path().join("srv").join("tools.toon");
+    for file in [&system, &named] {
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+        std::fs::write(file, "").expect("a policy file");
+    }
+
+    let (ended, said) = start_that_ends(dir.path(), &named, Some(&system));
+
+    assert!(
+        ended.is_some_and(|status| !status.success()),
+        "{ended:?} {said}"
+    );
+    assert!(said.contains(&system.display().to_string()), "{said}");
+    assert!(said.contains(&named.display().to_string()), "{said}");
+    assert!(
+        said.contains(&format!("Only {} rules", system.display())),
+        "{said}"
+    );
 }

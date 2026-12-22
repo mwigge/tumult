@@ -87,7 +87,11 @@ pub async fn reconcile_orphans(
             );
         let outcome = if execution_started {
             let prepared = prepare_orphan(&orphan, &toon, sources);
-            attempt_orphan_rollback(ingest, &run_id, prepared, factory, "orphan recovery").await
+            if injected_nothing(&prepared, db_path, &run_id) {
+                OrphanOutcome::NothingExecuted
+            } else {
+                attempt_orphan_rollback(ingest, &run_id, prepared, factory, "orphan recovery").await
+            }
         } else {
             OrphanOutcome::NothingExecuted
         };
@@ -100,6 +104,39 @@ pub async fn reconcile_orphans(
         .await;
     }
     Ok(count)
+}
+
+/// Whether the orphan `run_id` rolls back only once its method started and
+/// its method never started: its audit holds no
+/// [`super::worker::METHOD_STARTED`]. Its target is as the run found it. An
+/// orphan whose plan or audit can not be read is rolled back.
+fn injected_nothing(
+    prepared: &Result<(tumult_core::types::Experiment, HashMap<String, String>), String>,
+    db_path: &Path,
+    run_id: &str,
+) -> bool {
+    let Ok((experiment, _)) = prepared else {
+        return false;
+    };
+    if !experiment.rollbacks_only_after_method {
+        return false;
+    }
+    let trail = Store::at(db_path)
+        .read_only()
+        .and_then(|reader| reader.run_audit_trail(run_id));
+    match trail {
+        Ok(trail) => !trail
+            .iter()
+            .any(|row| row["event"] == super::worker::METHOD_STARTED),
+        Err(error) => {
+            tracing::error!(
+                name: "runs.orphan.audit_unreadable",
+                { resilience.run.id = %run_id, error.message = %error },
+                "the audit of an orphan can not be read; it is rolled back"
+            );
+            false
+        }
+    }
 }
 
 /// Write the state `outcome` leaves the run `run_id` in; `completed` says

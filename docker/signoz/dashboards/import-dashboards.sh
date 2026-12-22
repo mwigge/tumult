@@ -109,6 +109,12 @@ for f in "${DASHBOARD_DIR}"/*.json; do
   if [[ "$http_code" == "200" || "$http_code" == "201" ]]; then
     echo "OK (HTTP ${http_code})"
     success=$((success + 1))
+  elif [[ "$http_code" == "401" || "$http_code" == "403" ]]; then
+    # A new SigNoz has no account, so it refuses every dashboard: stop at
+    # the first with what to do, not once per dashboard.
+    echo "refused (HTTP ${http_code})"
+    echo "SigNoz at ${SIGNOZ_URL} asks for a sign-in, so no dashboard was imported: make your account at ${SIGNOZ_URL}, then run SIGNOZ_EMAIL=<email> SIGNOZ_PASSWORD=<password> make dashboards (or put both in .env for make demo)." >&2
+    exit 1
   else
     echo "FAILED (HTTP ${http_code})"
     head -c 300 "$RESPONSE" 2>/dev/null && echo

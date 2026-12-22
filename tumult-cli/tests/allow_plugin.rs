@@ -274,24 +274,30 @@ fn allow_plugin_refuses_a_folder_with_no_manifest_and_writes_nothing() {
 }
 
 #[test]
-fn allow_plugin_of_a_bundled_name_says_the_bundled_plugin_runs() {
+fn allow_plugin_refuses_a_plugin_with_the_name_of_a_plugin_of_tumult_and_writes_nothing() {
     let lab = Lab::without_admin("ok");
-    let folder = lab.path("admin-plugins").join("tumult-process");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join("plugin.toon"),
-        MANIFEST.replace("lab-target", "tumult-process"),
-    )
-    .unwrap();
+    for name in ["tumult-process", "tumult-ssh"] {
+        let folder = lab.path("admin-plugins").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("plugin.toon"),
+            MANIFEST.replace("lab-target", name),
+        )
+        .unwrap();
 
-    let output = allow_plugin(&lab, &["admin-plugins/tumult-process"]);
+        let output = allow_plugin(&lab, &[&format!("admin-plugins/{name}")]);
 
-    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
-    let said = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        said.contains("the bundled plugin of that name runs"),
-        "{said}"
-    );
+        let said = fatal_error(&output.stderr);
+        assert!(!output.status.success(), "{name}: {said}");
+        assert!(
+            said.contains(&format!(
+                "the plugin '{name}' of an admin folder takes the name of a plugin of Tumult, so \
+                 it is refused"
+            )),
+            "{name}: {said}"
+        );
+    }
+    assert!(!lab.path(".tumult/tools.toon").exists());
 }
 
 /// A `plugins` folder beside the experiment with a plugin of a bundled
@@ -476,8 +482,8 @@ fn a_changed_admin_copy_of_a_bundled_plugin_leaves_the_bundled_plugin_to_run() {
     )
     .unwrap();
     std::fs::write(folder.join("probes/exists.sh"), "echo copy\n").unwrap();
-    let allowed = allow_plugin(&lab, &["admin-plugins/own-process"]);
-    assert!(allowed.status.success(), "{}", fatal_error(&allowed.stderr));
+    // An entry of a file of an older Tumult: allow-plugin refuses the name.
+    lab.allow_the_plugins_in("admin-plugins");
     std::fs::write(folder.join("probes/exists.sh"), "echo changed\n").unwrap();
 
     let output = run(&lab, &experiment(&bundled_step(), &leave_marker()));

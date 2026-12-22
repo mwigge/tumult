@@ -359,6 +359,17 @@ impl Setup {
         Server::start_with(&self.workspace, &self.home, &self.lake, env)
     }
 
+    /// The `tumult-mcp` program of this setup, with the variables of `env`
+    /// set, for a test that reads what the server says when it ends.
+    pub fn command(&self, env: &[(&str, &str)]) -> Command {
+        program(&self.workspace, &self.home, &self.lake, env)
+    }
+
+    /// The tool policy file the operator of a test server names.
+    pub fn named_policy(&self) -> PathBuf {
+        admin_of(&self.home).join(".tumult").join("tools.toon")
+    }
+
     /// [`Setup::server_with`], without the handshake.
     pub fn bare_server(&self, env: &[(&str, &str)]) -> Server {
         Server::spawn(&self.workspace, &self.home, &self.lake, env, &[])
