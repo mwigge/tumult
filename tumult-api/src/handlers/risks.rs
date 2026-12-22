@@ -37,7 +37,7 @@ use tumult_risk::{
 use super::starmap::{self, Window};
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, unavailable, ApiError};
-use crate::sql_util::{bound_rows, env_trace_exists, internal, now_ns, with_reader};
+use crate::sql_util::{bound_rows, env_trace_exists, internal, now_ns, read_then_build};
 use crate::ApiState;
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
@@ -569,8 +569,8 @@ pub(crate) async fn scan_for(
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
     let binding = state.score_runtime().binding();
-    with_reader(&state.db_path, move |reader| {
-        let inputs = gather(
+    let read = move |reader: &Reader| {
+        gather(
             reader,
             as_of_ns,
             as_of_ns - PEER_WINDOW_NS,
@@ -578,11 +578,13 @@ pub(crate) async fn scan_for(
             manifests_dir.as_deref(),
             &params,
             &binding,
-        )?;
+        )
+    };
+    let scan = |inputs: Inputs| {
         let report = tumult_risk::scan(&inputs);
         Ok((inputs, report))
-    })
-    .await
+    };
+    read_then_build(&state.db_path, read, scan).await
 }
 
 pub(crate) async fn risks(

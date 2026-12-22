@@ -6,7 +6,9 @@ mod caller;
 mod dispatch;
 mod enact;
 mod executor;
+mod facts;
 mod output_schema;
+mod prompts;
 mod rate_limit;
 mod resources;
 mod schema;
@@ -74,6 +76,11 @@ pub struct TumultHandler {
     /// of the operator. It is set when the server starts; no call names
     /// it.
     pub(crate) tool_policy: tumult_core::tool_policy::Reader,
+    /// Where the facts of the analyst tools and of the resources come from.
+    pub(crate) facts: crate::facts::Source,
+    /// The places of the calls that wait for the facts, apart from those
+    /// of the other tools.
+    pub(crate) facts_places: facts::FactsPlaces,
 }
 
 impl Default for TumultHandler {
@@ -86,6 +93,8 @@ impl Default for TumultHandler {
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
             tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
+            facts: crate::facts::Source::Lake,
+            facts_places: facts::FactsPlaces::default(),
         }
     }
 }
@@ -102,6 +111,8 @@ impl TumultHandler {
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
             tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
+            facts: crate::facts::Source::Lake,
+            facts_places: facts::FactsPlaces::default(),
         }
     }
 
@@ -116,6 +127,8 @@ impl TumultHandler {
             enact_lock: enact::EnactLock::new(),
             rate_limiter: rate_limit::RateLimiter::from_env(),
             tool_policy: tumult_core::tool_policy::Reader::Service { operator: None },
+            facts: crate::facts::Source::Lake,
+            facts_places: facts::FactsPlaces::default(),
         }
     }
 

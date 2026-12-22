@@ -14,8 +14,8 @@ Tumult can inject faults into an agent to see how it copes.
 ```mermaid
 flowchart LR
     accTitle: Two ways AI agents meet Tumult
-    accDescr: An agent drives Tumult through the MCP server. Tumult tests an agent by injecting faults between the agent and its model.
-    a1[Your AI agent] -->|MCP tools| t1[Tumult runs and reads experiments]
+    accDescr: An agent asks Tumult for facts and drives it through the MCP server. Tumult tests an agent by injecting faults between the agent and its model.
+    a1[Your AI agent] -->|MCP tools| t1[Tumult answers from its facts,<br/>and runs experiments]
     t2[Tumult] -->|faults, through a proxy| a2[The AI agent under test]
 ```
 
@@ -27,3 +27,19 @@ flowchart LR
 | What you get | A run in the lake, like any other | A score, and a verdict for each contract, such as `valid_json` |
 | What limits it | The role of its token and the tool policy | The proxy listens on `127.0.0.1` by default |
 | Read | [MCP guide](mcp-guide.md), [Agentic recommendations](agentic-recommendations.md) | [Agentic quickstart](agentic-quickstart.md), [live clients](agentic-live-clients.md), [observability](agentic-observability.md) |
+
+## Ask your agent
+
+Connect the [MCP server](mcp-guide.md#start-the-server), then ask in your own
+words. The agent answers from the lake and links each fact.
+
+| You ask | What the agent calls | What you get |
+|---|---|---|
+| "What broke, what is due, and what should we test next?" | `tumult_risks`, `tumult_due` | Three short lists. See the [worked example](mcp-guide.md#a-worked-example) |
+| "What did last night's run find?" | `tumult_run_findings` | The objectives it broke and what it cost each SLO |
+| "Did the fix help?" | `tumult_compare_runs` | Each value that changed |
+| "What proof do we have for Article 25?" | `tumult_evidence` | The runs, and what is missing |
+
+The six [prompts](mcp-guide.md#prompts) of the server start the common jobs.
+No tool in this table starts, changes or approves anything. The agent sees
+what you may see, in your environments only.

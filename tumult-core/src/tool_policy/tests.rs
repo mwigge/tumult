@@ -1445,6 +1445,62 @@ fn the_open_file_is_compared_with_the_file_at_the_path() {
     assert!(!file::same_file(&open, &std::fs::metadata(&two).unwrap()));
 }
 
+/// A file that never stands still is refused after ten reads, and one that
+/// stands still at the tenth is taken.
+#[test]
+fn a_policy_that_never_stands_still_is_refused() {
+    let read = |stands_at: usize| {
+        let mut reads = 0;
+        let found = file::read_until_it_stands(std::path::Path::new("tools.toon"), || {
+            reads += 1;
+            Ok(if reads == stands_at {
+                file::Found::Bytes(vec![1])
+            } else {
+                file::Found::Replaced
+            })
+        });
+        (reads, found)
+    };
+    let (reads, refused) = read(11);
+    assert_eq!(reads, 10);
+    assert!(
+        matches!(&refused, Err(PolicyError::Unreadable { reason, .. })
+            if reason == "the file changed while it was read"),
+        "{refused:?}"
+    );
+    assert_eq!(read(10).1.unwrap(), Some(vec![1]));
+}
+
+/// An admin who runs `tumult tools allow-step` puts a new file in the place
+/// of the old one. A run that starts at that moment reads one of the two.
+#[cfg(unix)]
+#[test]
+fn a_policy_that_is_replaced_while_it_is_read_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    let next = dir.path().join("next");
+    let put = || {
+        write_policy(&next, TOUCH, 0o600);
+        std::fs::rename(&next, &path).unwrap();
+    };
+    put();
+    let refused = std::thread::scope(|scope| {
+        let admin = scope.spawn(|| {
+            for _ in 0..1_000 {
+                put();
+                // sleep: the time between two commands of an admin, cut short
+                std::thread::sleep(std::time::Duration::from_micros(300));
+            }
+        });
+        let mut refused = Vec::new();
+        while !admin.is_finished() {
+            refused.extend(file::read_policy_bytes(&path).err());
+        }
+        refused
+    });
+    assert!(refused.is_empty(), "{}: {:?}", refused.len(), refused[0]);
+}
+
 /// The policy file is opened without waiting: the open file keeps the
 /// flag, so a FIFO put at the path after the check does not hold the start.
 #[cfg(unix)]

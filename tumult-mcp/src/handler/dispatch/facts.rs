@@ -1,0 +1,162 @@
+//! Dispatch bodies for the tools that answer from the facts of Tumult: each
+//! call is a question, read from its arguments, and an answer.
+
+use rmcp::model::CallToolRequestParams;
+
+use crate::error::ToolError;
+use crate::facts::{self, Answer, Asked, Facts, LatestRuns, Refused};
+use crate::handler::schema::{CompareRunsTool, DueTool, EvidenceTool, RisksTool, RunFindingsTool};
+use crate::handler::CallToolError;
+
+use super::{parse_args, ToolOutput};
+
+/// How many risks `tumult_risks` gives when a call names no number, and at
+/// most.
+const RISKS: u64 = 20;
+const MOST_RISKS: u64 = 100;
+
+/// Whether `tool` answers from the facts.
+pub(super) fn is_one(tool: &str) -> bool {
+    matches!(
+        tool,
+        "tumult_risks"
+            | "tumult_due"
+            | "tumult_run_findings"
+            | "tumult_compare_runs"
+            | "tumult_evidence"
+    )
+}
+
+/// What a call asks, its arguments checked.
+pub(super) enum Question {
+    /// The first of the risks of an environment.
+    Risks(Option<String>, usize),
+    Due(DueTool),
+    /// One run.
+    Run(String),
+    /// The latest runs.
+    Runs(RunFindingsTool),
+    Compare(CompareRunsTool),
+    Evidence(EvidenceTool),
+}
+
+impl Question {
+    /// What the call `params` asks.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CallToolError`] for an argument the tool does not take.
+    pub(super) fn of(params: &CallToolRequestParams) -> Result<Self, CallToolError> {
+        match params.name.as_ref() {
+            "tumult_risks" => {
+                let args: RisksTool = parse_args(params)?;
+                Ok(Self::Risks(args.environment, risks_limit(args.limit)?))
+            }
+            "tumult_due" => parse_args(params).map(Self::Due),
+            "tumult_run_findings" => runs_asked(parse_args(params)?),
+            "tumult_compare_runs" => parse_args(params).map(Self::Compare),
+            "tumult_evidence" => parse_args(params).map(Self::Evidence),
+            other => Err(CallToolError::unknown_tool(other)),
+        }
+    }
+
+    /// The answer from `facts`.
+    pub(super) async fn answer(&self, facts: &Facts<'_>) -> Result<Answer, Refused> {
+        match self {
+            Self::Risks(environment, limit) => {
+                facts::risks(facts, environment.as_deref(), *limit).await
+            }
+            Self::Due(args) => facts::due(facts, args.environment.as_deref()).await,
+            Self::Run(id) => facts::run_findings(facts, id).await,
+            Self::Runs(args) => {
+                let asked = LatestRuns {
+                    outcome: args.outcome.as_deref(),
+                    target: args.target.as_deref(),
+                    environment: args.environment.as_deref(),
+                };
+                facts::latest_runs(facts, &asked).await
+            }
+            Self::Compare(args) => facts::compare(facts, &args.before, &args.after).await,
+            Self::Evidence(args) => {
+                let asked = Asked {
+                    article: &args.article,
+                    lei: args.lei.as_deref(),
+                    function: args.function.as_deref(),
+                    environment: args.environment.as_deref(),
+                    year: args.year.as_deref(),
+                };
+                facts::evidence(facts, &asked).await
+            }
+        }
+    }
+}
+
+/// The number of risks a call asks for with `limit`.
+fn risks_limit(limit: Option<u64>) -> Result<usize, CallToolError> {
+    let limit = limit.unwrap_or(RISKS);
+    if !(1..=MOST_RISKS).contains(&limit) {
+        return Err(CallToolError::invalid_arguments(
+            "limit",
+            Some(format!("limit is 1 to {MOST_RISKS}")),
+        ));
+    }
+    usize::try_from(limit)
+        .map_err(|e| CallToolError::invalid_arguments("limit", Some(e.to_string())))
+}
+
+/// One run when `args` names one, else the latest.
+fn runs_asked(args: RunFindingsTool) -> Result<Question, CallToolError> {
+    let filters = [&args.outcome, &args.target, &args.environment];
+    if args.run_id.is_some() && filters.iter().any(|filter| filter.is_some()) {
+        return Err(CallToolError::invalid_arguments(
+            "run_id",
+            Some("run_id names one run; outcome, target and environment filter the list".into()),
+        ));
+    }
+    Ok(match args.run_id {
+        Some(id) => Question::Run(id),
+        None => Question::Runs(args),
+    })
+}
+
+/// `answer` as the result of a tool.
+pub(super) fn output(answer: Result<Answer, Refused>) -> Result<ToolOutput, ToolError> {
+    let (report, links) = answer?.into_report();
+    Ok(ToolOutput::from(report).with_links(links))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tool that is taken for one of the facts would run without a place
+    /// of the other tools, and nothing would bound how many run at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn only_the_tools_with_an_answer_of_the_facts_take_a_place_of_the_facts() {
+        let handler = crate::handler::TumultHandler::with_auth(
+            std::env::temp_dir(),
+            crate::handler::McpAuth::none(),
+        );
+        let listed = handler
+            .handle_list_tools_request(None, crate::handler::test_support::stub_runtime())
+            .await
+            .expect("the tools are listed")
+            .tools;
+        let mut of_the_facts: Vec<&str> = listed
+            .iter()
+            .map(|tool| tool.name.as_ref())
+            .filter(|name| is_one(name))
+            .collect();
+        of_the_facts.sort_unstable();
+        assert_eq!(
+            of_the_facts,
+            [
+                "tumult_compare_runs",
+                "tumult_due",
+                "tumult_evidence",
+                "tumult_risks",
+                "tumult_run_findings"
+            ]
+        );
+    }
+}

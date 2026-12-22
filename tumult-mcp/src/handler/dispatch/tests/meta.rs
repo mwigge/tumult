@@ -47,8 +47,13 @@ fn all_tools_listed() {
         ManualCreateDraftTool::tool(),
         ManualPlansListTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
     ];
-    assert_eq!(tools.len(), 44);
+    assert_eq!(tools.len(), 49);
 }
 
 #[test]
@@ -110,6 +115,11 @@ fn tool_names_follow_convention() {
         ManualCreateDraftTool::tool(),
         ManualPlansListTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
     ];
     for tool in &tools {
         assert!(
@@ -228,6 +238,11 @@ async fn list_tools_round_trip_returns_all_registered_tools() {
         "tumult_manual_create_draft",
         "tumult_manual_plans_list",
         "tumult_whoami",
+        "tumult_risks",
+        "tumult_due",
+        "tumult_run_findings",
+        "tumult_compare_runs",
+        "tumult_evidence",
     ];
     let names: Vec<&str> = result.tools.iter().map(|t| t.name.as_ref()).collect();
     assert_eq!(
@@ -354,6 +369,11 @@ fn tool_annotations_reflect_tool_behavior() {
         RecommendInjectionTool::tool(),
         AutopilotStatusTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
     ];
     for tool in &read_only {
         let a = tool

@@ -11,9 +11,9 @@
 use std::path::Path;
 use std::process::Command;
 
-use tumult_lake::{AnalyticsError, AnalyticsStore, LockError};
+use tumult_lake::{AnalyticsError, AnalyticsStore, LockError, Store};
 
-/// Env var carrying the child's mode: `write` or `read`.
+/// Env var carrying the child's mode: `write`, `write-store` or `read`.
 const CHILD_MODE: &str = "TUMULT_STORE_CONCURRENCY_MODE";
 /// Env var carrying the store path the child should open.
 const CHILD_PATH: &str = "TUMULT_STORE_CONCURRENCY_PATH";
@@ -38,6 +38,10 @@ fn concurrency_child_worker() {
                 println!("{MARK}WRITE_LAKE_IN_USE");
             }
             Err(AnalyticsError::StoreLocked { .. }) => println!("{MARK}WRITE_STORE_LOCKED"),
+            Err(e) => println!("{MARK}WRITE_OTHER_ERR::{e}"),
+        },
+        "write-store" => match Store::open(path) {
+            Ok(_) => println!("{MARK}WRITE_OK"),
             Err(e) => println!("{MARK}WRITE_OTHER_ERR::{e}"),
         },
         "read" => match AnalyticsStore::open_read_only(path) {
@@ -132,6 +136,77 @@ fn a_writer_is_told_the_store_is_locked_while_another_process_reads_it() {
     drop(reader);
 }
 
+/// A reader of another process that lets go in time costs the writer a wait
+/// and not its write. The lake is not said to be in use while it waits: the
+/// writer lock is free between two tries.
+#[test]
+fn a_writer_waits_for_a_reader_of_another_process_to_let_go() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("analytics.duckdb");
+    drop(AnalyticsStore::open(&db_path).unwrap());
+    let reader = AnalyticsStore::open_read_only(&db_path).unwrap();
+
+    let outcomes = std::thread::scope(|scope| {
+        let writers = ["write", "write-store"].map(|mode| {
+            let db_path = &db_path;
+            scope.spawn(move || run_child(mode, db_path))
+        });
+        // sleep: longer than an open for reading waits, shorter than one
+        // for writing
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        drop(reader);
+        writers.map(|writer| writer.join().expect("the child ends"))
+    });
+
+    assert_eq!(outcomes, ["WRITE_OK", "WRITE_OK"]);
+}
+
+/// A writer that waits for a reader waits for the next writer too, such as
+/// one more run that ends: the lock is let go when that one has written.
+#[test]
+fn a_writer_that_waits_for_a_reader_waits_for_a_writer_that_comes_between() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("analytics.duckdb");
+    drop(AnalyticsStore::open(&db_path).unwrap());
+    let reader = AnalyticsStore::open_read_only(&db_path).unwrap();
+    let second = std::time::Duration::from_secs(1);
+
+    let outcome = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| run_child("write", &db_path));
+        // sleep: the child has met the reader
+        std::thread::sleep(3 * second);
+        // The child holds the lock for the moment of each of its tries.
+        let between = loop {
+            if let Ok(lock) = tumult_lake::LakeLock::acquire(&db_path) {
+                break lock;
+            }
+        };
+        drop(reader);
+        // sleep: the child meets the writer lock
+        std::thread::sleep(second);
+        drop(between);
+        writer.join().expect("the child ends")
+    });
+
+    assert_eq!(outcome, "WRITE_OK");
+}
+
+/// A process that holds the writer lock, as tumultd does, is named at once:
+/// a command beside it does not wait.
+#[test]
+fn a_writer_does_not_wait_for_a_process_that_holds_the_writer_lock() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("analytics.duckdb");
+    let writer = AnalyticsStore::open(&db_path).unwrap();
+
+    let started = std::time::Instant::now();
+    let outcome = run_child("write", &db_path);
+
+    assert_eq!(outcome, "WRITE_LAKE_IN_USE");
+    assert!(started.elapsed() < std::time::Duration::from_secs(8));
+    drop(writer);
+}
+
 /// Only a lock conflict is a locked store: a store that is not there fails
 /// with the error of `DuckDB`.
 #[test]
@@ -141,4 +216,21 @@ fn a_missing_store_is_not_a_locked_store() {
         Ok(_) => panic!("a missing store must not open"),
         Err(error) => assert!(matches!(error, AnalyticsError::DuckDb(_)), "{error}"),
     }
+}
+
+/// Only a lock is worth a wait: a file that is no lake is told at once.
+#[test]
+fn a_writer_does_not_wait_for_a_file_that_is_no_lake() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("no-lake.duckdb");
+    std::fs::write(&path, "this is a plain text and no database at all").unwrap();
+
+    let started = std::time::Instant::now();
+    let refused = AnalyticsStore::open(&path).map(drop);
+
+    assert!(
+        matches!(refused, Err(AnalyticsError::DuckDb(_))),
+        "{refused:?}"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }

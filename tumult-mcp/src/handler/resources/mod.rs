@@ -10,6 +10,9 @@
 //! - `tumult://gameday/{filename}` — `.gameday.toon` campaign files, read
 //!   as raw TOON text.
 //!
+//! Beside the files there are the facts of [`crate::facts::places`], each
+//! with an address of its own.
+//!
 //! `resources/list` enumerates the workspace root (flat, matching the URI
 //! scheme's filename-only addressing) and paginates with an opaque base64
 //! cursor over the sorted entry offset.
@@ -42,14 +45,21 @@ pub(crate) const RESOURCE_LINKS_MAX: usize = 50;
 // ── Handler logic (called from the ServerHandler impl) ────────
 
 impl TumultHandler {
-    /// One page of workspace resources, starting at the offset encoded in
-    /// `cursor` (or the beginning when absent).
+    /// One page of resources, starting at the offset encoded in `cursor` (or
+    /// the beginning when absent): the files of the workspace, when `files`
+    /// says the caller may read them, then the facts there is one of.
     pub(crate) fn list_resources_page(
         &self,
         cursor: Option<&str>,
+        files: bool,
     ) -> Result<ListResourcesResult, ErrorData> {
         let offset = cursor.map(decode_cursor).transpose()?.unwrap_or(0);
-        let all = self.enumerate_workspace_resources()?;
+        let mut all = if files {
+            self.enumerate_workspace_resources()?
+        } else {
+            Vec::new()
+        };
+        all.extend(crate::facts::places::fixed_resources());
         let total = all.len();
         let end = total.min(offset.saturating_add(RESOURCES_PAGE_SIZE));
         let resources: Vec<Resource> = if offset >= total {

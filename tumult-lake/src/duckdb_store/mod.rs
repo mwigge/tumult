@@ -47,8 +47,9 @@ use duckdb::{params, Connection};
 use crate::error::AnalyticsError;
 use crate::instance::{self, Access};
 use crate::sql;
+use crate::write_open::{self, NotOpened};
 
-/// Total attempts a write/read open makes before reporting the store as locked.
+/// Total attempts an open for reading makes before reporting the store as locked.
 /// A single retry window absorbs the brief moment another process holds the
 /// store while finishing a write; a persistent holder still fails fast.
 const OPEN_ATTEMPTS: u32 = 3;
@@ -206,7 +207,9 @@ impl AnalyticsStore {
     /// initialises/migrates the schema. Use it for ingest and every other
     /// write path. The store holds the share until it is dropped.
     ///
-    /// While another process holds the writer lock, this fails at once
+    /// While another process reads the lake, this waits up to 10 seconds
+    /// for it to let go. While another one holds the writer lock, it fails
+    /// at once
     /// with [`AnalyticsError::WriterLock`]. For read-only access that works
     /// beside a writer, use [`AnalyticsStore::open_read_only`].
     ///
@@ -227,8 +230,14 @@ impl AnalyticsStore {
                 let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
             }
         }
-        let lock = crate::LakeLock::acquire(path)?;
-        let (conn, share) = open_with_retry(path, || instance::connect(path, Access::ReadWrite))?;
+        let (lock, conn, share) =
+            write_open::open_to_write(path).map_err(|refused| match refused {
+                NotOpened::Lock(error) => AnalyticsError::WriterLock(error),
+                NotOpened::Held => AnalyticsError::StoreLocked {
+                    path: path.to_path_buf(),
+                },
+                NotOpened::DuckDb(error) => AnalyticsError::from(error),
+            })?;
         let store = Self {
             conn,
             _share: Some(share),

@@ -81,7 +81,7 @@ fn private_home(dir: &std::path::Path) -> tumult_test_utils::EnvGuard {
 /// Assert `structured` conforms to the schema advertised for `tool_name`:
 /// every required property is present and no undeclared keys appear.
 fn assert_conforms(tool_name: &str, structured: &serde_json::Value) {
-    let schema = output_schema_for(tool_name)
+    let schema = listed_output_schema(tool_name)
         .unwrap_or_else(|| panic!("'{tool_name}' must advertise an output schema"));
     let properties = schema["properties"].as_object().unwrap();
     let structured = structured.as_object().unwrap();

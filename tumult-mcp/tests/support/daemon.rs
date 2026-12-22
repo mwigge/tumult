@@ -3,11 +3,13 @@
 
 use std::path::Path;
 
-/// A daemon with an operator and a viewer, each with a token for MCP.
+/// A daemon with an operator and a viewer for every environment and a
+/// viewer for `staging` only, each with a token for MCP.
 pub struct Daemon {
     pub url: String,
     pub operator: String,
     pub viewer: String,
+    pub of_staging: String,
     _runtime: tokio::runtime::Runtime,
 }
 
@@ -16,7 +18,8 @@ fn user_with_a_token(writer: &tumult_lake::Writer, name: &str, role: &str) -> St
     let user = tumult_lake::UserRow {
         id: format!("u-{name}"),
         username: name.into(),
-        password_hash: tumult_auth::hash_password("a long test password").unwrap(),
+        // No one signs in with a password here, and a real hash is slow.
+        password_hash: "none".into(),
         role: role.into(),
         must_change: false,
         disabled: false,
@@ -40,7 +43,8 @@ fn user_with_a_token(writer: &tumult_lake::Writer, name: &str, role: &str) -> St
 }
 
 impl Daemon {
-    /// Serve the API over a new lake in `dir`.
+    /// Serve the API over the lake `daemon.duckdb` in `dir`, a new one when
+    /// it is not there.
     pub fn start(dir: &Path) -> Self {
         std::fs::create_dir_all(dir).unwrap();
         let lake = dir.join("daemon.duckdb");
@@ -48,6 +52,10 @@ impl Daemon {
         let writer = store.writer().unwrap();
         let operator = user_with_a_token(&writer, "olga", "operator");
         let viewer = user_with_a_token(&writer, "vera", "viewer");
+        let of_staging = user_with_a_token(&writer, "sam", "viewer");
+        writer
+            .set_user_env_scopes("u-sam", &["staging".to_string()])
+            .unwrap();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -88,6 +96,7 @@ impl Daemon {
             url,
             operator,
             viewer,
+            of_staging,
             _runtime: runtime,
         }
     }

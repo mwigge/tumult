@@ -54,7 +54,7 @@ use tumult_lake::Reader;
 
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, ApiError};
-use crate::sql_util::{internal, now_ns, with_reader};
+use crate::sql_util::{internal, now_ns, read_then_build, with_reader};
 use crate::ApiState;
 
 #[derive(Deserialize)]
@@ -266,6 +266,29 @@ async fn document(
         + Send
         + 'static,
 ) -> Result<Json<Value>, ApiError> {
+    kept(state, scope, |scope| {
+        with_reader(&state.db_path, move |reader| {
+            let loaded = match load(reader, &scope)? {
+                Ok(loaded) => loaded,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            let matrix = Matrix::build(&loaded.inputs, &scope.params);
+            build(reader, &scope, &loaded, &matrix)
+        })
+    })
+    .await
+}
+
+/// The document `make` gives for `scope`, stamped, or the one made for the
+/// same request a moment ago.
+async fn kept<F>(
+    state: &ApiState,
+    scope: Scope,
+    make: impl FnOnce(Scope) -> F,
+) -> Result<Json<Value>, ApiError>
+where
+    F: std::future::Future<Output = Result<Result<Value, Refusal>, ApiError>>,
+{
     let runtime = Arc::clone(state.score_runtime());
     let (key, generation) = (scope.key.clone(), scope.generation);
     let stamp = scope.stamp.clone();
@@ -274,16 +297,7 @@ async fn document(
     if let Some(doc) = hit {
         return Ok(Json(doc));
     }
-    let outcome = with_reader(&state.db_path, move |reader| {
-        let loaded = match load(reader, &scope)? {
-            Ok(loaded) => loaded,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
-        let matrix = Matrix::build(&loaded.inputs, &scope.params);
-        build(reader, &scope, &loaded, &matrix)
-    })
-    .await?;
-    let mut doc = outcome?;
+    let mut doc = make(scope).await??;
     stamp.apply(&mut doc);
     if let Some(year) = year {
         name_year(&mut doc, year);
@@ -321,9 +335,17 @@ pub(crate) async fn article(
     let key = tumult_core::compliance::article_key(&key).map_or(key, str::to_owned);
     let scope = scope(&state, &principal, &q, "article", Some(&key))?;
     let entity = q.entity;
-    document(&state, scope, move |_, _, loaded, matrix| {
-        let doc = report::article(loaded, matrix, &key, entity.as_deref());
-        Ok(doc.map_err(|e: ReportError| Refusal::Missing(e.to_string())))
+    kept(&state, scope, |scope| {
+        let params = Arc::clone(&scope.params);
+        let read = move |reader: &Reader| load(reader, &scope);
+        let build = move |loaded: Result<Loaded, Refusal>| {
+            Ok(loaded.and_then(|loaded| {
+                let matrix = Matrix::build(&loaded.inputs, &params);
+                report::article(&loaded, &matrix, &key, entity.as_deref())
+                    .map_err(|e: ReportError| Refusal::Missing(e.to_string()))
+            }))
+        };
+        read_then_build(&state.db_path, read, build)
     })
     .await
 }
