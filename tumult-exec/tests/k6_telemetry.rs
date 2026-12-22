@@ -25,9 +25,9 @@ fn recording_k6(bench: &Bench) {
             .find(|path| path.exists())
             .expect("the tool on the machine")
     });
-    std::fs::write(
+    tumult_test_utils::write_executable(
         &k6,
-        format!(
+        &format!(
             "#!/bin/sh\n{env} | {grep} '^K6_OTEL_' | {sort} > {otel}.part\n\
              printf '%s\\n' \"$@\" > {args}\n{mv} {otel}.part {otel}\n",
             env = env.display(),
@@ -37,10 +37,7 @@ fn recording_k6(bench: &Bench) {
             otel = otel.display(),
             args = args.display()
         ),
-    )
-    .expect("the stand-in");
-    std::fs::set_permissions(&k6, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("mode");
+    );
 }
 
 /// The arguments and the `K6_OTEL_` variables of the k6 that one

@@ -636,9 +636,7 @@ async fn judged_and_timed(server: &HttpStub, pattern: &str) -> (String, Duration
     let answer = request::perform(&call, &url, &cli(), &Names::default())
         .await
         .unwrap();
-    let begun = tumult_test_utils::cpu_time_of_this_thread();
-    let said = call.judge(&answer, 1).unwrap_err();
-    (said, tumult_test_utils::cpu_time_of_this_thread() - begun)
+    tumult_test_utils::cpu_time_of(|| call.judge(&answer, 1).unwrap_err())
 }
 
 #[cfg(unix)]

@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-/// The processor time this thread has used so far.
+/// Runs `work` on this thread, and gives its result and the processor time it
+/// took. What `work` does on other threads does not count.
 ///
 /// For a test that bounds what some code costs. The time on a clock also
 /// counts how long the thread waited for a processor, which on a busy
@@ -10,9 +11,15 @@ use std::time::Duration;
 ///
 /// # Panics
 ///
-/// When the system does not tell.
-#[must_use]
-pub fn cpu_time_of_this_thread() -> Duration {
+/// When the system does not tell the processor time.
+pub fn cpu_time_of<T>(work: impl FnOnce() -> T) -> (T, Duration) {
+    let begun = used();
+    let done = work();
+    (done, used().saturating_sub(begun))
+}
+
+/// The processor time this thread has used so far.
+fn used() -> Duration {
     let mut used = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -31,15 +38,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_time_of_a_thread_counts_its_work_and_not_its_sleep() {
-        let begun = cpu_time_of_this_thread();
+    fn the_time_of_some_work_counts_its_work_and_not_its_sleep() {
         // sleep: the time that must not count
-        std::thread::sleep(Duration::from_millis(200));
-        let slept = cpu_time_of_this_thread() - begun;
-        while cpu_time_of_this_thread() - begun < Duration::from_millis(100) {
-            std::hint::spin_loop();
-        }
+        let ((), slept) = cpu_time_of(|| std::thread::sleep(Duration::from_millis(200)));
+        let (sum, worked) =
+            cpu_time_of(|| (0..5_000_000_u64).map(std::hint::black_box).sum::<u64>());
 
         assert!(slept < Duration::from_millis(100), "{slept:?}");
+        assert!(worked > Duration::from_micros(100), "{worked:?} for {sum}");
     }
 }

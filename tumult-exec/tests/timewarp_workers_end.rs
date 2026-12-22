@@ -42,9 +42,7 @@ fn tools(bench: &Bench) {
         .into_iter()
         .find(|path| std::path::Path::new(path).exists())
         .expect("sleep on the machine");
-    let dd = bench.write("bin/dd", &format!("#!/bin/sh\nexec {sleep} 600\n"));
-    std::fs::set_permissions(&dd, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("mode");
+    tumult_test_utils::fake_bin(bench.path("bin"), "dd", &format!("exec {sleep} 600"));
 }
 
 /// The field `at` after the name in parentheses of `/proc/<pid>/stat`.

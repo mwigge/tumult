@@ -786,20 +786,11 @@ async fn spawn_shell_server(bin: PathBuf, got: PathBuf) -> u16 {
 /// A folder with the stand-in `pgrep`, which records its arguments in
 /// `calls` and says it found the process 4242.
 fn stand_ins(dir: &tempfile::TempDir) -> (PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt as _;
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).expect("bin");
     let calls = dir.path().join("calls");
-    let pgrep = bin.join("pgrep");
-    std::fs::write(
-        &pgrep,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho 4242\n",
-            calls.display()
-        ),
-    )
-    .expect("pgrep");
-    std::fs::set_permissions(&pgrep, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let body = format!("printf '%s\\n' \"$@\" >> '{}'\necho 4242", calls.display());
+    tumult_test_utils::fake_bin(&bin, "pgrep", &body);
     (bin, calls)
 }
 

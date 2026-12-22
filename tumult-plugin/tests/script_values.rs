@@ -51,7 +51,7 @@ impl Bench {
             "#!/bin/sh\nprintf '%s\\n' '{name}' \"$@\" '--end--' >> '{}'\n{then}\n",
             calls.display()
         );
-        tumult_test_utils::write_executable(&self.path("bin").join(name), &body);
+        tumult_test_utils::write_executable(self.path("bin").join(name), &body);
     }
 
     /// A program of the test at `name`, outside `bin`: it leaves the file

@@ -32,16 +32,13 @@ fn waiting_k6(bench: &Bench) -> std::path::PathBuf {
         .expect("sleep on the machine");
     let k6 = bench.path("bin/k6");
     std::fs::remove_file(&k6).expect("the k6 of the bench");
-    std::fs::write(
+    tumult_test_utils::write_executable(
         &k6,
-        format!(
+        &format!(
             "#!/bin/sh\necho $$ > {}\nexec >/dev/null 2>&1 </dev/null\nexec {sleep} 600\n",
             seen.display()
         ),
-    )
-    .expect("the stand-in");
-    std::fs::set_permissions(&k6, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("mode");
+    );
     seen
 }
 
