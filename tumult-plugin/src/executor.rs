@@ -210,6 +210,10 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
 /// kills the process group of the script, like a timeout does, so
 /// children the script started do not outlive it.
 ///
+/// The step ends when the script exited and its output came to its end. A
+/// process the script left that holds the output keeps the step running,
+/// at most until the timeout or the stop; it is read no further then.
+///
 /// # Errors
 ///
 /// Returns [`ExecutorError::ScriptNotFound`] if the script path does not exist.
@@ -277,20 +281,11 @@ pub async fn execute_script_on<S: std::hash::BuildHasher>(
 
     let mut child = tumult_spawn::alone(|| cmd.spawn()).map_err(ExecutorError::ExecutionFailed)?;
 
-    // Drain the pipes concurrently with waiting: a script whose output
-    // exceeds the OS pipe buffer would otherwise block on write and be
-    // killed as a false timeout.
-    let stdout_task = child
-        .stdout
-        .take()
-        .map(|out| tokio::spawn(read_capped(out, "stdout")));
-    let stderr_task = child
-        .stderr
-        .take()
-        .map(|err| tokio::spawn(read_capped(err, "stderr")));
-
-    let status = match wait_for_exit(&mut child, timeout, stop).await {
-        Waited::Exited(status) => status.map_err(ExecutorError::ExecutionFailed)?,
+    let (status, stdout, stderr) = match wait_for_end(&mut child, timeout, stop).await {
+        Waited::Ended(status, stdout, stderr) => {
+            let status = status.map_err(ExecutorError::ExecutionFailed)?;
+            (status, stdout, stderr)
+        }
         Waited::TimedOut(duration) => {
             end_child(&mut child).await;
             log_timed_out(&path_str, duration);
@@ -305,10 +300,6 @@ pub async fn execute_script_on<S: std::hash::BuildHasher>(
             return Err(ExecutorError::Stopped);
         }
     };
-
-    // The reader tasks finish at EOF once the process group is dead.
-    let stdout = collect_output(stdout_task, "stdout").await;
-    let stderr = collect_output(stderr_task, "stderr").await;
 
     let exit_status = match status.code() {
         Some(n) => ScriptExitStatus::Code(n),
@@ -333,19 +324,39 @@ pub async fn execute_script_on<S: std::hash::BuildHasher>(
 /// How the wait for a script ended.
 #[cfg(not(windows))]
 enum Waited {
-    Exited(std::io::Result<std::process::ExitStatus>),
+    /// The script exited and its output came to its end.
+    Ended(
+        std::io::Result<std::process::ExitStatus>,
+        Captured,
+        Captured,
+    ),
     TimedOut(Duration),
     Stopped,
 }
 
-/// Wait until the script exits, `timeout` passes or `stop` completes,
-/// whichever comes first.
+/// Wait until the script ended with its output, `timeout` passes or `stop`
+/// completes, whichever comes first. A process the script left can hold its
+/// output after the script exited: the time and the stop count then too.
+///
+/// The output is read to its end before the script is reaped. So a script
+/// that exited while its output is still held keeps its pid, and the signal
+/// to its process group after a timeout or a stop reaches no other group.
+/// The pipes are drained while the script runs: one whose output exceeds
+/// the pipe buffer of the system would otherwise block on a write.
 #[cfg(not(windows))]
-async fn wait_for_exit(
+async fn wait_for_end(
     child: &mut tokio::process::Child,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Waited {
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let ended = async {
+        let (stdout, stderr) = tokio::join!(
+            read_optional(stdout, "stdout"),
+            read_optional(stderr, "stderr")
+        );
+        Waited::Ended(child.wait().await, stdout, stderr)
+    };
     let timed_out = async {
         match timeout {
             Some(duration) => {
@@ -356,7 +367,7 @@ async fn wait_for_exit(
         }
     };
     tokio::select! {
-        status = child.wait() => Waited::Exited(status),
+        ended = ended => ended,
         duration = timed_out => Waited::TimedOut(duration),
         () = stop => Waited::Stopped,
     }
@@ -504,22 +515,15 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
     captured
 }
 
-/// Collects a reader task's output. A reader that panicked or was cancelled
-/// yields empty output and is logged.
+/// [`read_capped`] of a pipe; nothing for a child without one.
 #[cfg(not(windows))]
-async fn collect_output(
-    task: Option<tokio::task::JoinHandle<Captured>>,
+async fn read_optional<R: tokio::io::AsyncRead + Unpin>(
+    reader: Option<R>,
     stream: &'static str,
 ) -> Captured {
-    let Some(handle) = task else {
-        return Captured::default();
-    };
-    match handle.await {
-        Ok(captured) => captured,
-        Err(error) => {
-            log_reader_failed(stream, &error);
-            Captured::default()
-        }
+    match reader {
+        Some(reader) => read_capped(reader, stream).await,
+        None => Captured::default(),
     }
 }
 
@@ -543,19 +547,6 @@ fn log_truncated(stream: &'static str, bytes_total: usize) {
         name: "plugin.script.output.truncated",
         { process.stream = stream, max_bytes = OUTPUT_CAP, bytes_total },
         "script output exceeded the capture limit and was truncated"
-    );
-}
-
-#[cfg(not(windows))]
-fn log_reader_failed(stream: &'static str, error: &tokio::task::JoinError) {
-    tracing::warn!(
-        name: "plugin.script.output.reader_failed",
-        {
-            process.stream = stream,
-            error.type = "join",
-            error.message = %error,
-        },
-        "script output reader did not finish, captured output is empty"
     );
 }
 
@@ -1361,21 +1352,6 @@ mod tests {
         assert!(!captured.truncated);
         assert_eq!(captured.into_text(), "hello\n");
         assert!(logs.events.is_empty(), "{}", logs.raw);
-    }
-
-    #[tokio::test]
-    async fn a_reader_task_that_dies_is_logged_and_yields_empty_output() {
-        let dead = tokio::spawn(std::future::pending::<Captured>());
-        dead.abort();
-        let logs = capture(tracing::Level::DEBUG);
-        let captured = collect_output(Some(dead), "stdout").await;
-        let logs = logs.snapshot();
-
-        assert!(captured.bytes.is_empty());
-        let event = &logs.named("plugin.script.output.reader_failed")[0];
-        assert_eq!(event["level"], "WARN");
-        assert_eq!(event["process.stream"], "stdout");
-        assert!(event["error.message"].is_string(), "{event}");
     }
 
     #[tokio::test]
