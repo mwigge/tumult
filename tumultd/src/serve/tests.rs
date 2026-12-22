@@ -1185,7 +1185,7 @@ async fn the_daemon_tells_a_browser_what_a_page_a_report_and_an_answer_may_do() 
     std::fs::create_dir_all(dir.path().join("reports/v2")).unwrap();
     let kept = "<p>kept</p><script>a()</script>";
     std::fs::write(dir.path().join("reports/kept.html"), kept).unwrap();
-    std::fs::write(dir.path().join("reports/v2/kept.html"), kept).unwrap();
+    std::fs::write(dir.path().join("reports/v2/KRK-kept.html"), kept).unwrap();
     let (grpc, grpc_port) = loopback_listener().await;
     let (http, http_port) = loopback_listener().await;
     daemon_env(&mut env, dir.path(), grpc_port, http_port);
@@ -1232,7 +1232,7 @@ async fn the_daemon_tells_a_browser_what_a_page_a_report_and_an_answer_may_do() 
     for path in [
         "/report?metric=experiment_count",
         "/api/reports/kept.html",
-        "/api/reports/v2/kept/html",
+        "/api/reports/v2/KRK-kept/html",
     ] {
         let (status, told, body) = told(http_port, path, true).await;
         assert_eq!(status, 200, "{path}: {body}");

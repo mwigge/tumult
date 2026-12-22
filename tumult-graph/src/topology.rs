@@ -536,9 +536,10 @@ mod tests {
     #[test]
     fn a_file_has_a_most_services_and_dependencies() {
         let services = |count: usize| -> String {
-            (0..count)
+            let blocks: Vec<String> = (0..count)
                 .map(|n| format!("[[service]]\nname=\"s{n}\"\n"))
-                .collect()
+                .collect();
+            blocks.concat()
         };
         assert!(parse_topology(&services(5_000)).is_ok());
         assert_eq!(
