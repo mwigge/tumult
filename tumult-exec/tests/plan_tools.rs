@@ -64,6 +64,12 @@ fn no_file() -> ProviderExecutor {
     executor(Arc::new(ToolPolicy::without_file()))
 }
 
+/// A folder of one test. It is not in `TMPDIR`: a test of this file points
+/// that at a folder that has to stay empty.
+fn a_folder() -> tempfile::TempDir {
+    tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
+}
+
 fn mode(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt as _;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
@@ -130,7 +136,7 @@ fn a_tool_that_runs_on_another_host_is_a_tool_of_the_plan() {
 
 #[test]
 fn a_changed_k6_script_of_the_admin_changes_the_tools_and_a_bundled_one_names_its_plugin() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let folder = dir.path().join("load");
     std::fs::create_dir(&folder).unwrap();
     let file = folder.join("orders.js");
@@ -198,7 +204,7 @@ fn a_changed_k6_script_of_the_admin_changes_the_tools_and_a_bundled_one_names_it
 #[test]
 fn the_refusals_of_a_plan_are_found_with_no_private_copy_and_none_is_left_out() {
     let mut env = tumult_test_utils::EnvGuard::lock();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let temp = dir.path().join("temp");
     std::fs::create_dir(&temp).unwrap();
     let k6 = dir.path().join("k6");
@@ -281,7 +287,7 @@ fn needing(dir: &Path, program: &str, step_path: &[&Path]) -> Arc<ToolPolicy> {
 #[test]
 fn a_plan_is_clear_to_start_only_where_its_programs_are() {
     use tumult_exec::check::{check_under, clear_to_start, missing_programs, CheckError};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let programs = dir.path().join("programs");
     std::fs::create_dir(&programs).unwrap();
     let step = plan(vec![script("acme", "say", json!({}))]);
@@ -313,7 +319,7 @@ fn a_plan_is_clear_to_start_only_where_its_programs_are() {
 
 #[test]
 fn each_plugin_folder_left_out_is_told_once() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let policy = needing(dir.path(), "sh", &[]);
     std::fs::write(dir.path().join("acme/actions/say.sh"), "echo changed\n").unwrap();
     let mut told = Vec::new();
@@ -358,7 +364,7 @@ fn process(program: &str, arguments: &[&str]) -> Activity {
 
 #[test]
 fn a_process_step_names_its_program_and_the_files_of_its_arguments_by_their_place() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let programs = dir.path().join("programs");
     std::fs::create_dir(&programs).unwrap();
     tumult_test_utils::write_executable(programs.join("a-program"), "exit 0\n");
@@ -416,7 +422,7 @@ fn a_process_step_names_its_program_and_the_files_of_its_arguments_by_their_plac
 #[test]
 fn the_lists_of_the_policy_that_choose_what_starts_are_bound_and_no_other() {
     let experiment = plan(vec![native("tumult-hold", "noop", json!({"text": "x"}))]);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let settings = |file: PolicyFile| {
         let path = dir.path().join("tools.toon");
         std::fs::write(&path, file.to_toon().unwrap()).unwrap();
@@ -459,7 +465,7 @@ fn the_lists_of_the_policy_that_choose_what_starts_are_bound_and_no_other() {
 
 #[test]
 fn a_folder_of_k6_scripts_that_may_not_be_used_refuses_the_plan_and_names_no_folder() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let folder = dir.path().join("load");
     std::fs::create_dir(&folder).unwrap();
     let file = folder.join("orders.js");
@@ -521,7 +527,7 @@ impl ActivityExecutor for ChangingOnTheProbe {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn k6_starts_from_the_bytes_that_were_read_when_the_plan_was_cleared() {
     let mut env = tumult_test_utils::EnvGuard::lock();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let seen = dir.path().join("seen");
     let k6 = dir.path().join("k6");
     tumult_test_utils::write_executable(
@@ -643,7 +649,7 @@ fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
         );
     }
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let programs = dir.path().join("programs");
     std::fs::create_dir(&programs).unwrap();
     let listed = needing(dir.path(), "sh", &[&programs]);
@@ -657,7 +663,7 @@ fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
 
 #[test]
 fn on_a_service_a_missing_load_tool_names_no_folder_and_no_setting() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = a_folder();
     let policy = listing_scripts(dir.path(), dir.path());
     assert_eq!(
         missing_load(&LoadTool::Oha, &policy),
