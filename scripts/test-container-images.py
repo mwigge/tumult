@@ -639,6 +639,15 @@ class ComposeHardeningTests(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertIn("\n    read_only: true\n", service(DEMO, name))
 
+    def test_the_debug_pages_of_the_collector_stay_in_its_container(self):
+        # They show the traces that pass, and nothing in the stacks reads
+        # them.
+        config = (ROOT / "docker/tumult-collector/config.yaml").read_text()
+        pages = re.search(
+            r"^  zpages:\n(?:    #.*\n)*    endpoint: (\S+)$", config, re.M
+        )
+        self.assertEqual(pages[1], "127.0.0.1:55679")
+
     def test_the_ssh_key_of_the_demo_goes_to_the_user_of_tumult_mcp(self):
         command = re.search(
             r'^      - "(cp /test_key .+)"$', service(DEMO, "demo-sshd"), re.M
