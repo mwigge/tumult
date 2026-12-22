@@ -77,9 +77,11 @@ fn bundled(name: &str) -> String {
 
 /// The policy of a service that lists the folder of k6 scripts `folder`.
 fn listing_scripts(dir: &Path, folder: &Path) -> Arc<ToolPolicy> {
-    let path = tumult_test_utils::write_tool_policy(&dir.join("policy"), []);
-    let mut file = PolicyFile::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
-    file.load_scripts = vec![folder.to_path_buf()];
+    let path = dir.join("tools.toon");
+    let file = PolicyFile {
+        load_scripts: vec![folder.to_path_buf()],
+        ..PolicyFile::default()
+    };
     std::fs::write(&path, file.to_toon().unwrap()).unwrap();
     let reader = Reader::Service {
         operator: Some(path),
@@ -197,7 +199,9 @@ fn the_refusals_of_a_plan_are_found_with_no_private_copy_and_none_is_left_out() 
     let dir = tempfile::tempdir().unwrap();
     let temp = dir.path().join("temp");
     std::fs::create_dir(&temp).unwrap();
-    env.set("TMPDIR", &temp);
+    let k6 = dir.path().join("k6");
+    std::fs::write(&k6, "").unwrap();
+    env.set("TMPDIR", &temp).set("TUMULT_K6_BINARY", &k6);
     let mut experiment = plan(vec![
         script("tumult-process", "process-exists", json!({"pid": "1"})),
         script("no-such-plugin", "say", json!({})),
@@ -219,6 +223,18 @@ fn the_refusals_of_a_plan_are_found_with_no_private_copy_and_none_is_left_out() 
     );
     experiment.load = load(LoadTool::K6, Path::new("examples/http-api.js"));
     assert_eq!(no_file().refusals_of(&experiment).len(), 1);
+    // The program of the load is gone: a name on no path, or no file.
+    let ok = Experiment {
+        load: experiment.load.clone(),
+        ..ok
+    };
+    assert_eq!(no_file().refusals_of(&ok), []);
+    for gone in ["no-such-program", "/no/such/k6"] {
+        env.set("TUMULT_K6_BINARY", gone);
+        let refusals = no_file().refusals_of(&ok);
+        let words = "the load needs the program k6, and Tumult did not find it";
+        assert_eq!(refusals, [PlanRefusal::NotTaken(words.into())], "{gone}");
+    }
     let made: Vec<_> = std::fs::read_dir(&temp).unwrap().collect();
     assert!(made.is_empty(), "a file was written: {made:?}");
 }
