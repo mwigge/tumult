@@ -29,8 +29,8 @@ fn stat(pid: u32) -> Vec<String> {
     rest.split_whitespace().map(str::to_string).collect()
 }
 
-/// sleep: a started process execs a moment later.
 fn a_moment() {
+    // sleep: a started process execs a moment later.
     std::thread::sleep(Duration::from_millis(300));
 }
 

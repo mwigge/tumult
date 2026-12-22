@@ -328,8 +328,7 @@ pub(crate) fn warn_of_hidden_processes() {
 fn hides_processes(mountinfo: &str) -> bool {
     mountinfo
         .lines()
-        .filter(|line| line.split(' ').nth(4) == Some("/proc"))
-        .next_back()
+        .rfind(|line| line.split(' ').nth(4) == Some("/proc"))
         .and_then(|line| line.rsplit(' ').next())
         .is_some_and(|options| {
             options

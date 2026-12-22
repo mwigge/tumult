@@ -292,6 +292,16 @@ const CLAIMED_AND_SILENT: &str = "setsid python3 -c 'import os\n\
      os.execve(\"/bin/sleep\", [\"sleep\", \"300\"], {})' >/dev/null 2>&1 </dev/null &\n\
      sleep 1\n";
 
+/// The private folders of runs in the temp folder of the daemon.
+fn kept_folders(lab: &Lab) -> Vec<String> {
+    std::fs::read_dir(lab.path().join("tmp"))
+        .expect("the temp folder of the daemon")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("tumult-run-plugins-"))
+        .collect()
+}
+
 /// The claims of a run that waits outlive its executor: neither a retry nor
 /// the next start takes a folder that is gone for "nothing is left".
 #[tokio::test(flavor = "multi_thread")]
@@ -303,10 +313,15 @@ async fn a_claimed_session_that_shows_nothing_is_not_forgotten() {
         let left = lab.process("left").await;
         let detail = daemon.settled(&lab.operator, &run).await;
         assert_waits(&detail, "it ends");
+        assert_eq!(kept_folders(&lab).len(), 1, "its claims stay");
 
         let path = format!("/api/runs/{run}/retry-rollback");
         let daemon = if restart {
             daemon.crash();
+            // A cleaner of the temp folder came by.
+            for folder in kept_folders(&lab) {
+                std::fs::remove_dir_all(lab.path().join("tmp").join(folder)).expect("it goes");
+            }
             let daemon = Daemon::start(lab.path()).await;
             let detail = daemon.settled(&lab.operator, &run).await;
             assert!(left.lives(), "{detail}");
@@ -322,6 +337,7 @@ async fn a_claimed_session_that_shows_nothing_is_not_forgotten() {
         // A person ends it, and the answer says that nobody could check.
         let said = answer["note"].as_str().unwrap_or_default();
         assert!(said.contains("nobody could check"), "{answer}");
+        assert_eq!(kept_folders(&lab), Vec::<String>::new(), "the run is over");
     }
 }
 

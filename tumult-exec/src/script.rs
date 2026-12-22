@@ -183,12 +183,6 @@ pub(super) fn execute_script_provider(
     ));
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     match result {
-        Err(ExecutorError::NotEnded { why, pid }) => ActivityOutcome {
-            success: false,
-            output: None,
-            error: Some(format!("{why}; {}", stuck.note(pid))),
-            duration_ms,
-        },
         Ok(result) => {
             let success = result.succeeded();
             let stdout = result.stdout.trim();
@@ -224,9 +218,18 @@ pub(super) fn execute_script_provider(
         Err(e) => ActivityOutcome {
             success: false,
             output: None,
-            error: Some(e.to_string()),
+            error: Some(words_of(&e, stuck)),
             duration_ms,
         },
+    }
+}
+
+/// The words on `error` for the reader of the step. A script that still runs
+/// is noted as `stuck` and named.
+fn words_of(error: &ExecutorError, stuck: &crate::process::StuckSteps) -> String {
+    match error {
+        ExecutorError::NotEnded { why, pid } => format!("{why}; {}", stuck.note(*pid)),
+        other => other.to_string(),
     }
 }
 

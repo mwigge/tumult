@@ -108,7 +108,9 @@ impl ActivityExecutor for Leaves {
 
     fn end_own(&self) -> Result<(), NotEnded> {
         if self.end == End::StopInTheLook {
-            self.stop.cancel();
+            if self.looks.fetch_add(1, Ordering::SeqCst) == self.from {
+                self.stop.cancel();
+            }
             return Ok(());
         }
         if self.looks.fetch_add(1, Ordering::SeqCst) < self.from {
@@ -289,11 +291,21 @@ fn a_late_stop_undoes_the_fault_and_says_what_is_left() {
 /// run still looks at what it left gets the rollback it asks for.
 #[test]
 fn a_stop_in_the_look_of_a_run_that_passed_undoes_the_fault() {
-    for after_the_method_only in [false, true] {
-        let leaves = Leaves::new(End::StopInTheLook, 0);
+    let tell = Control {
+        name: "tell".into(),
+        provider: step("tell", ActivityType::Action).provider,
+    };
+    // With a control the run looks once more, after the control heard its end.
+    for (after_the_method_only, look, controls) in [
+        (false, 0, Vec::new()),
+        (true, 0, Vec::new()),
+        (false, 1, vec![tell]),
+    ] {
+        let leaves = Leaves::new(End::StopInTheLook, look);
         let executor: Arc<dyn ActivityExecutor> = leaves.clone();
         let experiment = Experiment {
             rollbacks_only_after_method: after_the_method_only,
+            controls,
             ..experiment()
         };
 

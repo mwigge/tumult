@@ -4328,6 +4328,37 @@ async fn a_recovery_stores_its_own_traces_with_the_run() {
     assert!(plan["definition"].is_object(), "{plan}");
 }
 
+/// A run that waits and whose claims count for the next look says so in its
+/// plan: a folder that is gone then is no proof.
+#[tokio::test]
+async fn the_claims_that_an_executor_kept_are_marked_in_the_plan_of_its_run() {
+    for open in [false, true] {
+        let fx = fixture().await;
+        crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(Tracing {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&fx.executed),
+                delay: Duration::ZERO,
+            },
+            traces: Ok(tumult_core::runner::RunTraces {
+                open,
+                ..traces_of_a_run()
+            }),
+            left: Ok(()),
+            asked: Asked::default(),
+        });
+
+        super::places::keep_claims(&fx.ingest, "traced", &executor).await;
+
+        let runs = Store::at(&fx.db_path)
+            .read_only()
+            .unwrap()
+            .active_runs()
+            .unwrap();
+        assert_eq!(runs[0]["recovery_plan_json"]["traces"]["open"], open);
+    }
+}
+
 /// A recovery that can not be found after a crash runs its rollback, for
 /// the fault may be active, and does not say that it is done.
 #[tokio::test]
