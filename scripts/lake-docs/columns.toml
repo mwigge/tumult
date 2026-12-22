@@ -253,7 +253,8 @@ consumed_at_ns = { meaning = "When the approval was used to start the run, in ns
 break_glass = { meaning = "True when an admin started the run without the approval.", example = "false" }
 break_glass_by = { meaning = "The admin who did so.", example = "NULL" }
 break_glass_justification = { meaning = "The reason the admin gave.", example = "NULL" }
-tools = { meaning = "The tools of the plan, as a JSON object: the digest of the files of a script plugin, or the version a native plugin is built in. NULL on requests stored before schema v36, until their approval.", example = "{\"tumult-process\":\"9c1f...\"}" }
+tools = { meaning = "The tools of the plan, as a JSON object: the digest of each script plugin, k6 folder, program and file, or of the daemon for a native plugin. NULL on requests stored before schema v36, until their approval.", example = "{\"tumult-process\":\"9c1f...\"}" }
+binding = { meaning = "The number of what the request binds: 1 at first, one more each time a change bound it again. A release names the number its reader saw.", example = "1" }
 
 [approval_decisions]
 page = "daemon"

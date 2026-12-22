@@ -38,21 +38,30 @@ pub(crate) const DECISION_OF: &str = "SELECT approver FROM approval_decisions \
 pub(crate) const VOID_APPROVALS: &str = "UPDATE approval_decisions SET decision = 'voided' \
     WHERE run_id = ? AND decision = 'approved'";
 
-/// Count the request of the run `?` with the pin `?`.
-pub(crate) const COUNT_PINNED: &str = "SELECT COUNT(*) FROM approval_requests \
-    WHERE run_id = ? AND pin_hash = ?";
+/// Count the request of the run `?` with the pin `?` and the binding number
+/// `?`.
+pub(crate) const COUNT_BOUND: &str = "SELECT COUNT(*) FROM approval_requests \
+    WHERE run_id = ? AND pin_hash = ? AND binding = ?";
+
+/// Count the approvals of the run `?` that stand at `?`: given, not void,
+/// and in the time of the request, on a run no one rejected.
+pub(crate) const COUNT_STANDING: &str = "SELECT COUNT(*) FROM approval_decisions d \
+    JOIN approval_requests q ON q.run_id = d.run_id \
+    WHERE d.run_id = ? AND d.decision = 'approved' AND q.expires_at_ns >= ? \
+    AND NOT EXISTS (SELECT 1 FROM approval_decisions r \
+    WHERE r.run_id = d.run_id AND r.decision = 'rejected')";
 
 /// Bind the request of a run to what its plan is now, unless it was used or
 /// bound anew in the meantime. A break-glass start of the old plan is
-/// void too.
+/// void too. The number of the binding goes up.
 pub(crate) const BIND_AGAIN: &str = "UPDATE approval_requests SET pin_hash = ?, \
-    tools = CAST(? AS JSON), tier = ?, break_glass = FALSE, break_glass_by = NULL, \
+    tools = CAST(? AS JSON), tier = ?, binding = binding + 1, break_glass = FALSE, break_glass_by = NULL, \
     break_glass_justification = NULL \
     WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL";
 
 /// Bind the tools of a request that was stored before schema v36.
 pub(crate) const BIND_TOOLS: &str = "UPDATE approval_requests SET pin_hash = ?, \
-    tools = CAST(? AS JSON) \
+    tools = CAST(? AS JSON), binding = binding + 1 \
     WHERE run_id = ? AND pin_hash = ? AND tools IS NULL AND consumed_at_ns IS NULL";
 
 /// Who asked for the run `?`: the actor of its first event.
@@ -107,7 +116,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         QUEUE,
         REQUESTER,
         DECISION_OF,
-        COUNT_PINNED,
+        COUNT_BOUND,
+        COUNT_STANDING,
         VOID_APPROVALS,
         BIND_AGAIN,
         BIND_TOOLS,

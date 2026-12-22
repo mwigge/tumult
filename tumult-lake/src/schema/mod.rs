@@ -181,7 +181,7 @@
 //! `tokens.kind`, `api` or `mcp`, `api` on the rows stored before v35.
 //!
 //! v36 binds an approval to the tools of its plan and names the people of a
-//! run, step 36 of `crate::migrate`: `approval_requests.tools`, and
+//! run, step 36 of `crate::migrate`: `approval_requests.tools` and `binding`, and
 //! `experiments.requested_by`, `approved_by` and `break_glass_by`, all NULL
 //! on the rows stored before v36.
 //!

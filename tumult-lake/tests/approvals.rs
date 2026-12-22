@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use tumult_lake::approvals::{
-    approval_pin, decision, ApprovalDecision, ApprovalRequest, CanonicalPin, NewBinding,
+    approval_pin, decision, ApprovalDecision, ApprovalRequest, BoundTo, CanonicalPin, NewBinding,
+    Release,
 };
 use tumult_lake::{
     run_state, NewRun, Refusal, RegisteredDefinition, Store, StoreError, StoreErrorKind,
@@ -433,11 +434,9 @@ fn a_run_bound_again_loses_its_approval_and_waits_and_the_same_person_may_approv
     writer
         .execute("DELETE FROM run_execution_pins", [])
         .unwrap();
-    assert_eq!(writer.require_pin("run-1", "pin-1").map_err(|_| ()), Ok(()));
 
     writer.bind_again(&rebinding("run-1", "pin-1")).unwrap();
 
-    assert!(writer.require_pin("run-1", "pin-1").is_err());
     let reader = store.read_only().unwrap();
     assert_eq!(
         reader.run_get("run-1").unwrap().unwrap()["state"],
@@ -445,6 +444,7 @@ fn a_run_bound_again_loses_its_approval_and_waits_and_the_same_person_may_approv
     );
     let request = reader.approval_request("run-1").unwrap().unwrap();
     assert_eq!(request["pin_hash"], "pin-2");
+    assert_eq!(request["binding"], 2, "the binding goes up");
     assert_eq!(request["tools"], serde_json::json!({"a": "2"}));
     assert_eq!(request["tier"], "T3");
     assert_eq!(request["expires_at_ns"], 20, "the time to approve stays");
@@ -522,24 +522,266 @@ fn a_run_that_moved_on_is_not_bound_again() {
     );
 }
 
+/// A release of `run_id` by someone who read `pin` with the number
+/// `binding`.
+fn release(run_id: &str, pin: &str, binding: i64) -> Release {
+    Release {
+        run_id: run_id.into(),
+        shown: BoundTo {
+            pin: pin.into(),
+            binding,
+        },
+        missing_tools: None,
+        detail: Some("read it".into()),
+        actor: Some("bob".into()),
+    }
+}
+
+/// The decision of `approver` on `run_id`, in the time of its request.
+fn approval(run_id: &str, approver: &str) -> ApprovalDecision {
+    decision(run_id, approver, decision::APPROVED)
+}
+
+/// A secret keeps the pin, so only the number tells the two bindings apart.
+fn same_pin(run_id: &str) -> NewBinding {
+    NewBinding {
+        pin_hash: "pin-1".into(),
+        ..rebinding(run_id, "pin-1")
+    }
+}
+
 #[test]
-fn a_request_of_an_older_version_gets_its_tools_once() {
+fn a_release_is_stored_only_for_the_binding_that_was_read() {
     let (_d, store) = fixture();
     let writer = store.writer().unwrap();
-    writer.insert_approval_request(&request("run-1")).unwrap();
-    let tools = params_map(&[("a", "1")]);
+    waiting(&writer, "run-1");
+    writer.bind_again(&same_pin("run-1")).unwrap();
+    let approve = |release: &Release| writer.approve_as_read(&approval("run-1", "bob"), release);
+    let glass = |release: &Release| writer.break_glass_as_read("root", "it is down", release);
 
-    assert!(writer.bind_tools("run-1", "other", "p", &tools).is_err());
+    for old in [release("run-1", "pin-1", 1), release("run-1", "pin-0", 2)] {
+        for refused in [approve(&old), glass(&old)] {
+            assert!(
+                matches!(
+                    refused,
+                    Err(StoreError::Refused {
+                        reason: Refusal::BoundAgain
+                    })
+                ),
+                "{refused:?}"
+            );
+        }
+    }
+    let reader = store.read_only().unwrap();
+    assert!(reader.approval_decisions("run-1").unwrap().is_empty());
+    let request = reader.approval_request("run-1").unwrap().unwrap();
+    assert_eq!(request["break_glass"], false);
+
+    approve(&release("run-1", "pin-1", 2)).unwrap();
+    // The same person may start it again, while the queue was full.
+    approve(&release("run-1", "pin-1", 2)).unwrap();
+    let reader = store.read_only().unwrap();
+    assert_eq!(reader.approval_decisions("run-1").unwrap().len(), 1);
+    assert!(reader.verify_run_audit_chain("run-1").unwrap());
+}
+
+/// The replay of a race: the approval is stored, a changed secret binds the
+/// request again under the same pin, and the first dispatch goes on.
+#[test]
+fn a_run_starts_only_under_an_approval_that_stands_for_its_binding() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    let in_time = |writer: &tumult_lake::Writer| {
+        writer
+            .execute(
+                "UPDATE approval_requests SET expires_at_ns = 9223372036854775807",
+                [],
+            )
+            .unwrap();
+    };
+    waiting(&writer, "run-1");
+    in_time(&writer);
+    let shown = |binding| BoundTo {
+        pin: "pin-1".into(),
+        binding,
+    };
+    let start = |binding| writer.begin_run_execution("run-1", "{}", Some(&shown(binding)), None);
+    let queue = || {
+        writer.set_run_state("run-1", "queued").unwrap();
+        writer.claim_run("run-1").unwrap();
+    };
     writer
-        .bind_tools("run-1", "abc123", "pin-2", &tools)
+        .approve_as_read(&approval("run-1", "bob"), &release("run-1", "pin-1", 1))
         .unwrap();
-    let again = writer.bind_tools("run-1", "pin-2", "pin-3", &tools);
+    writer.bind_again(&same_pin("run-1")).unwrap();
+    queue();
 
-    assert!(again.is_err(), "the tools are bound");
+    assert!(start(1).is_err(), "the binding of before");
+    assert!(start(2).is_err(), "its approval is void");
+
+    writer
+        .insert_approval_decision(&approval("run-1", "bob"))
+        .unwrap();
+    start(2).unwrap();
+    let run = store
+        .read_only()
+        .unwrap()
+        .run_get("run-1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(run["state"], "running");
+}
+
+#[test]
+fn the_glass_is_not_broken_where_an_approval_stands() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let glass = || writer.break_glass_as_read("root", "it is down", &release("run-1", "pin-1", 1));
+    writer
+        .approve_as_read(&approval("run-1", "bob"), &release("run-1", "pin-1", 1))
+        .unwrap();
+    let ends = |at: i64| {
+        let sql = format!("UPDATE approval_requests SET expires_at_ns = {at}");
+        writer.execute(&sql, []).unwrap();
+    };
+
+    ends(i64::MAX);
+    let refused = glass().unwrap_err();
+    assert!(
+        matches!(&refused, StoreError::Refused { reason: Refusal::ApprovalStands { run_id } } if run_id == "run-1"),
+        "{refused:?}"
+    );
+    // An approval that ran out starts nothing any more.
+    ends(20);
+    glass().unwrap();
+    let people = store.read_only().unwrap().run_people("run-1").unwrap();
+    assert_eq!(people.break_glass_by.as_deref(), Some("root"));
+}
+
+#[test]
+fn a_rejected_run_names_no_approver() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    writer
+        .approve_as_read(&approval("run-1", "bob"), &release("run-1", "pin-1", 1))
+        .unwrap();
+    writer
+        .insert_pending_approval_decision(&decision("run-1", "carol", decision::REJECTED))
+        .unwrap();
+
+    let people = store.read_only().unwrap().run_people("run-1").unwrap();
+
+    assert_eq!(people.approved_by, None);
+    assert_eq!(people.requested_by.as_deref(), Some("alice"));
+}
+
+#[test]
+fn a_request_of_an_older_version_gets_its_tools_with_its_approval() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    writer
+        .execute("UPDATE approval_requests SET tools = NULL", [])
+        .unwrap();
+    let tools = params_map(&[("a", "1")]);
+    let with_tools = Release {
+        missing_tools: Some(("pin-2".into(), tools)),
+        ..release("run-1", "pin-1", 1)
+    };
+
+    writer
+        .approve_as_read(&approval("run-1", "bob"), &with_tools)
+        .unwrap();
+
     let request = store.read_only().unwrap().approval_request("run-1");
     let request = request.unwrap().unwrap();
     assert_eq!(request["pin_hash"], "pin-2");
+    assert_eq!(request["binding"], 2);
     assert_eq!(request["tools"], serde_json::json!({"a": "1"}));
+}
+
+#[test]
+fn a_rollback_with_other_tools_than_the_approved_ones_is_in_the_audit_trail() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let note = |tools: &[(&str, &str)]| {
+        writer
+            .note_tools_of_rollback("run-1", &params_map(tools))
+            .unwrap();
+        let trail = store.read_only().unwrap().run_audit_trail("run-1").unwrap();
+        trail
+            .iter()
+            .filter(|row| row["event"] == "rollback_tools_changed")
+            .map(|row| row["detail"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    assert!(note(&[("a", "1")]).is_empty(), "as approved");
+    assert!(note(&[]).is_empty(), "a tool of the method only");
+    assert_eq!(
+        note(&[("a", "2"), ("b", "1")]),
+        ["the rollback uses the tools of now; not as approved: a, b"]
+    );
+}
+
+/// The daemon stores the id of the evidence before the first step, so a
+/// journal someone sends with it is refused in every state of the run.
+#[test]
+fn a_journal_with_the_id_of_a_run_of_the_daemon_is_refused_and_the_own_one_takes_its_place() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    writer.set_run_state("run-1", "queued").unwrap();
+    writer.claim_run("run-1").unwrap();
+    writer
+        .begin_run_execution("run-1", "{}", None, Some("exp-1"))
+        .unwrap();
+    let journal = |title: &str| {
+        let mut journal = tumult_lake::duckdb_store::sample_journal(
+            "exp-1",
+            tumult_core::types::ExperimentStatus::Completed,
+        );
+        journal.experiment_title = title.into();
+        journal
+    };
+    let import = || writer.import_journal(&journal("forged"), None);
+    let refused = |result: Result<bool, StoreError>| {
+        assert!(
+            matches!(
+                &result,
+                Err(StoreError::Refused { reason: Refusal::RunOfTheDaemon { experiment_id } })
+                    if experiment_id == "exp-1"
+            ),
+            "{result:?}"
+        );
+    };
+    refused(import());
+
+    // A row that came in some other way gives way to the one of the daemon.
+    assert!(writer.ingest_journal(&journal("forged"), None).unwrap());
+    let steps = |store: &Store| {
+        let reader = store.read_only().unwrap();
+        let sql = "SELECT (SELECT title FROM experiments) AS title, \
+                   (SELECT count(*) FROM activity_results) AS steps";
+        reader.query_json_rows(sql).unwrap()[0].clone()
+    };
+    let before = steps(&store);
+    assert!(writer.store_own_journal(&journal("own"), None).unwrap());
+    let after = steps(&store);
+    assert_eq!(after["title"], "own");
+    assert_eq!(after["steps"], before["steps"], "no step is there twice");
+    writer
+        .finish_run("run-1", "passed", Some("exp-1"), None, None)
+        .unwrap();
+    refused(import());
+
+    let mut other = journal("other");
+    other.experiment_id = "exp-2".into();
+    assert!(!writer.store_own_journal(&other, None).unwrap());
+    assert!(!writer.import_journal(&other, None).unwrap(), "known");
 }
 
 #[test]
@@ -561,4 +803,27 @@ fn a_run_that_needs_no_approval_names_only_who_asked() {
 
     assert_eq!(people.requested_by.as_deref(), Some("olga"));
     assert_eq!((people.approved_by, people.break_glass_by), (None, None));
+}
+
+#[test]
+fn a_request_that_waits_from_an_older_lake_is_bound_for_the_first_time() {
+    let (dir, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    for sql in [
+        "ALTER TABLE approval_requests DROP COLUMN tools",
+        "ALTER TABLE approval_requests DROP COLUMN binding",
+        "UPDATE schema_meta SET value = 35 WHERE key = 'version'",
+        "DELETE FROM schema_ledger WHERE step = 36",
+    ] {
+        writer.execute(sql, []).unwrap();
+    }
+    drop((writer, store));
+
+    let store = Store::open(&dir.path().join("kronika.duckdb")).unwrap();
+    let request = store.read_only().unwrap().approval_request("run-1");
+    let request = request.unwrap().unwrap();
+
+    assert_eq!(request["binding"], 1);
+    assert!(request["tools"].is_null());
 }

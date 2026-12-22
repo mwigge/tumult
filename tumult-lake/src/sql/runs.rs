@@ -48,6 +48,12 @@ pub(crate) fn mark_started() -> String {
 pub(crate) const CLAIM: &str =
     "UPDATE runs SET state = 'validating' WHERE id = ? AND state = 'queued'";
 
+/// Count the runs of this daemon whose evidence has the id `?`. A run that
+/// `tumult gameday run` ran came in with its campaign and is none.
+pub(crate) const COUNT_OWN_EVIDENCE: &str = "SELECT COUNT(*) FROM runs r \
+    WHERE r.experiment_id = ? AND NOT EXISTS (SELECT 1 FROM run_audit a \
+    WHERE a.run_id = r.id AND a.event = 'imported')";
+
 /// Let the run `?` wait for an approval again. It has run no step.
 pub(crate) const WAIT_AGAIN: &str = "UPDATE runs SET state = 'pending_approval' \
     WHERE id = ? AND started_at_ns IS NULL \
@@ -56,9 +62,14 @@ pub(crate) const WAIT_AGAIN: &str = "UPDATE runs SET state = 'pending_approval' 
 pub(crate) const DROP_EXECUTION_PIN: &str = "DELETE FROM run_execution_pins WHERE run_id = ?";
 
 pub(crate) const BEGIN_EXECUTION: &str =
-    "UPDATE runs SET state = 'running', started_at_ns = ? WHERE id = ? AND state = 'validating'";
+    "UPDATE runs SET state = 'running', started_at_ns = ?, experiment_id = ? \
+    WHERE id = ? AND state = 'validating'";
 
-pub(crate) const CONSUME_PINNED_APPROVAL: &str = "UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL AND (break_glass = TRUE OR expires_at_ns >= ?)";
+/// Use the approval of the run `?` that binds the pin `?` with the number
+/// `?`: a break-glass, or an approval that stands and is in time.
+pub(crate) const CONSUME_PINNED_APPROVAL: &str = "UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND binding = ? AND consumed_at_ns IS NULL \
+    AND (break_glass = TRUE OR (expires_at_ns >= ? AND EXISTS (SELECT 1 FROM approval_decisions d \
+    WHERE d.run_id = approval_requests.run_id AND d.decision = 'approved')))";
 
 pub(crate) const INSERT_RECOVERY_PLAN: &str =
     "INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON))";
@@ -174,6 +185,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         set_state(),
         mark_started(),
         CLAIM,
+        COUNT_OWN_EVIDENCE,
         WAIT_AGAIN,
         DROP_EXECUTION_PIN,
         BEGIN_EXECUTION,

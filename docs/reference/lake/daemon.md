@@ -82,7 +82,8 @@ One row per run that waits for, or got, an approval. A run of tier T0 never asks
 | `break_glass` | `BOOLEAN` | no | True when an admin started the run without the approval. Default `false`. | `false` |
 | `break_glass_by` | `VARCHAR` | yes | The admin who did so. | `NULL` |
 | `break_glass_justification` | `VARCHAR` | yes | The reason the admin gave. | `NULL` |
-| `tools` | `JSON` | yes | The tools of the plan, as a JSON object: the digest of the files of a script plugin, or the version a native plugin is built in. NULL on requests stored before schema v36, until their approval. | `{"tumult-process":"9c1f..."}` |
+| `tools` | `JSON` | yes | The tools of the plan, as a JSON object: the digest of each script plugin, k6 folder, program and file, or of the daemon for a native plugin. NULL on requests stored before schema v36, until their approval. | `{"tumult-process":"9c1f..."}` |
+| `binding` | `BIGINT` | yes | The number of what the request binds: 1 at first, one more each time a change bound it again. A release names the number its reader saw. Default `1`. | `1` |
 
 ## `approval_decisions`
 

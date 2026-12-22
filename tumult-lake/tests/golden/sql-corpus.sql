@@ -2021,17 +2021,23 @@ ALTER TABLE tokens ADD COLUMN IF NOT EXISTS kind VARCHAR DEFAULT 'api';
 -- Step 36: an approval binds the tools of its plan, and a run names its
 -- people. approval_requests.tools is a JSON object of each tool the plan
 -- uses and its digest, NULL on a request stored before this step: its next
--- approval stores it. The experiments columns name who asked for a run of
+-- approval stores it. approval_requests.binding counts what the request was
+-- bound to: 1 when it was made, and one more each time a change bound it
+-- again. The experiments columns name who asked for a run of
 -- the daemon, who approved it and who broke the glass, NULL on every other
 -- run and on the rows stored before this step. Like the DDL of step 26,
 -- each statement is IF NOT EXISTS.
 ALTER TABLE approval_requests ADD COLUMN IF NOT EXISTS tools JSON;
+ALTER TABLE approval_requests ADD COLUMN IF NOT EXISTS binding BIGINT DEFAULT 1;
 ALTER TABLE experiments ADD COLUMN IF NOT EXISTS requested_by VARCHAR;
 ALTER TABLE experiments ADD COLUMN IF NOT EXISTS approved_by VARCHAR;
 ALTER TABLE experiments ADD COLUMN IF NOT EXISTS break_glass_by VARCHAR;
 
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
+
+-- tumult-lake/src/sql/analytics.rs:DELETE_EXPERIMENT
+DELETE FROM experiments WHERE experiment_id = ?;
 
 -- tumult-lake/src/sql/analytics.rs:AGENTIC_RUN_EXISTS
 SELECT count(*) FROM agentic_runs WHERE run_id = ?;
@@ -2138,17 +2144,20 @@ SELECT requested_by FROM approval_requests WHERE run_id = ?;
 -- tumult-lake/src/sql/approvals.rs:DECISION_OF
 SELECT approver FROM approval_decisions WHERE run_id = ? AND approver = ? AND decision <> 'voided';
 
--- tumult-lake/src/sql/approvals.rs:COUNT_PINNED
-SELECT COUNT(*) FROM approval_requests WHERE run_id = ? AND pin_hash = ?;
+-- tumult-lake/src/sql/approvals.rs:COUNT_BOUND
+SELECT COUNT(*) FROM approval_requests WHERE run_id = ? AND pin_hash = ? AND binding = ?;
+
+-- tumult-lake/src/sql/approvals.rs:COUNT_STANDING
+SELECT COUNT(*) FROM approval_decisions d JOIN approval_requests q ON q.run_id = d.run_id WHERE d.run_id = ? AND d.decision = 'approved' AND q.expires_at_ns >= ? AND NOT EXISTS (SELECT 1 FROM approval_decisions r WHERE r.run_id = d.run_id AND r.decision = 'rejected');
 
 -- tumult-lake/src/sql/approvals.rs:VOID_APPROVALS
 UPDATE approval_decisions SET decision = 'voided' WHERE run_id = ? AND decision = 'approved';
 
 -- tumult-lake/src/sql/approvals.rs:BIND_AGAIN
-UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), tier = ?, break_glass = FALSE, break_glass_by = NULL, break_glass_justification = NULL WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL;
+UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), tier = ?, binding = binding + 1, break_glass = FALSE, break_glass_by = NULL, break_glass_justification = NULL WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL;
 
 -- tumult-lake/src/sql/approvals.rs:BIND_TOOLS
-UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON) WHERE run_id = ? AND pin_hash = ? AND tools IS NULL AND consumed_at_ns IS NULL;
+UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), binding = binding + 1 WHERE run_id = ? AND pin_hash = ? AND tools IS NULL AND consumed_at_ns IS NULL;
 
 -- tumult-lake/src/sql/approvals.rs:ASKED_BY
 SELECT actor FROM run_audit WHERE run_id = ? AND event IN ('requested', 'enqueued') ORDER BY at_ns LIMIT 1;
@@ -2862,6 +2871,9 @@ UPDATE runs SET state = ?, started_at_ns = ?, experiment_id = COALESCE(?, experi
 -- tumult-lake/src/sql/runs.rs:CLAIM
 UPDATE runs SET state = 'validating' WHERE id = ? AND state = 'queued';
 
+-- tumult-lake/src/sql/runs.rs:COUNT_OWN_EVIDENCE
+SELECT COUNT(*) FROM runs r WHERE r.experiment_id = ? AND NOT EXISTS (SELECT 1 FROM run_audit a WHERE a.run_id = r.id AND a.event = 'imported');
+
 -- tumult-lake/src/sql/runs.rs:WAIT_AGAIN
 UPDATE runs SET state = 'pending_approval' WHERE id = ? AND started_at_ns IS NULL AND state IN ('pending_approval', 'queued', 'validating');
 
@@ -2869,10 +2881,10 @@ UPDATE runs SET state = 'pending_approval' WHERE id = ? AND started_at_ns IS NUL
 DELETE FROM run_execution_pins WHERE run_id = ?;
 
 -- tumult-lake/src/sql/runs.rs:BEGIN_EXECUTION
-UPDATE runs SET state = 'running', started_at_ns = ? WHERE id = ? AND state = 'validating';
+UPDATE runs SET state = 'running', started_at_ns = ?, experiment_id = ? WHERE id = ? AND state = 'validating';
 
 -- tumult-lake/src/sql/runs.rs:CONSUME_PINNED_APPROVAL
-UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL AND (break_glass = TRUE OR expires_at_ns >= ?);
+UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND binding = ? AND consumed_at_ns IS NULL AND (break_glass = TRUE OR (expires_at_ns >= ? AND EXISTS (SELECT 1 FROM approval_decisions d WHERE d.run_id = approval_requests.run_id AND d.decision = 'approved')));
 
 -- tumult-lake/src/sql/runs.rs:INSERT_RECOVERY_PLAN
 INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON));

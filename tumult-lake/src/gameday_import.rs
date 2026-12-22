@@ -181,7 +181,8 @@ impl Writer {
     ///
     /// # Errors
     /// Returns an error when the campaign holds more runs than the GameDay
-    /// has experiments, or when a statement fails. Nothing is stored then.
+    /// has experiments, when one of them is a run of the daemon, or when a
+    /// statement fails. Nothing is stored then.
     pub fn import_gameday(
         &self,
         import: &GameDayImport<'_>,
@@ -194,6 +195,9 @@ impl Writer {
                 campaign.runs.len(),
                 import.steps.len()
             )));
+        }
+        for run in &campaign.runs {
+            self.refuse_a_run_of_the_daemon(&run.experiment_id)?;
         }
         crate::with_tx(&self.conn, || {
             let mut steps = Vec::with_capacity(import.steps.len());

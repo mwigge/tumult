@@ -133,6 +133,28 @@ pub struct ApprovalRequest {
     pub tools: Option<BTreeMap<String, String>>,
 }
 
+/// What a request binds, as the one who releases its run read it: the pin
+/// and the number of the binding. The pin stays the same when a secret
+/// changes; the number goes up with every new binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundTo {
+    pub pin: String,
+    pub binding: i64,
+}
+
+/// A release of a waiting run: what the person read, the tools a request
+/// of an older version gets with it, and its audit event.
+#[derive(Debug, Clone)]
+pub struct Release {
+    pub run_id: String,
+    pub shown: BoundTo,
+    /// The pin and the tools of a request stored before schema v36.
+    pub missing_tools: Option<(String, BTreeMap<String, String>)>,
+    /// The detail of the audit event.
+    pub detail: Option<String>,
+    pub actor: Option<String>,
+}
+
 /// What the request of a run that waits, or was about to start, binds from
 /// now on: see [`Writer::bind_again`].
 #[derive(Debug, Clone)]
@@ -366,41 +388,132 @@ impl Writer {
         })
     }
 
-    /// Refuse a release of a run whose request does not have the pin `pin`
-    /// any more: it was bound anew after the one who releases it read it.
-    /// Call it on the serialized writer, before the decision is stored.
+    /// Approve a waiting run by `decision` and write the audit event, in one
+    /// transaction with the check that the request still binds what the
+    /// approver read. An approval of the same person on record stands.
     ///
     /// # Errors
-    /// Returns [`StoreError::TransitionRefused`] when the request has another
-    /// pin.
-    pub fn require_pin(&self, run_id: &str, pin: &str) -> Result<(), StoreError> {
-        let found: usize =
-            self.conn
-                .query_row(sql::approvals::COUNT_PINNED, params![run_id, pin], |row| {
-                    row.get(0)
-                })?;
-        crate::runs::require_transition(found, run_id)
+    /// Returns [`StoreError::Refused`] when the run does not wait, when the
+    /// request changed since it was read, or for a self-approval.
+    pub fn approve_as_read(
+        &self,
+        decision: &ApprovalDecision,
+        release: &Release,
+    ) -> Result<(), StoreError> {
+        crate::with_tx(&self.conn, || {
+            self.release_as_read(release)?;
+            match self.insert_approval_decision(decision) {
+                Err(StoreError::Refused {
+                    reason: Refusal::AlreadyDecided { .. },
+                }) => {}
+                recorded => recorded?,
+            }
+            self.insert_run_audit(
+                &release.run_id,
+                "approved",
+                release.detail.as_deref(),
+                release.actor.as_deref(),
+            )
+        })
     }
 
-    /// Bind `tools` to a request that was stored before schema v36, whose
-    /// pin was `old_pin`. The approval that follows covers them.
+    /// Let `by` start a waiting run without an approval, for
+    /// `justification`, and write the audit event: as
+    /// [`Self::approve_as_read`], in one transaction with its checks.
     ///
     /// # Errors
-    /// Returns [`StoreError::TransitionRefused`] when the request has tools,
-    /// was used or has another pin.
-    pub fn bind_tools(
+    /// As [`Self::approve_as_read`], and [`Refusal::ApprovalStands`] when an
+    /// approval of the run stands.
+    pub fn break_glass_as_read(
+        &self,
+        by: &str,
+        justification: &str,
+        release: &Release,
+    ) -> Result<(), StoreError> {
+        crate::with_tx(&self.conn, || {
+            self.release_as_read(release)?;
+            let run_id = &release.run_id;
+            if self.count(
+                sql::approvals::COUNT_STANDING,
+                params![run_id, crate::runs::now_ns()],
+            )? > 0
+            {
+                return Err(StoreError::Refused {
+                    reason: Refusal::ApprovalStands {
+                        run_id: run_id.clone(),
+                    },
+                });
+            }
+            self.mark_break_glass(run_id, by, justification)?;
+            self.insert_run_audit(
+                run_id,
+                "overridden",
+                release.detail.as_deref(),
+                release.actor.as_deref(),
+            )
+        })
+    }
+
+    /// Refuse a release of a run that does not wait, or whose request binds
+    /// something else than what the person read; then give a request of an
+    /// older version its tools. Caller owns the enclosing transaction.
+    fn release_as_read(&self, release: &Release) -> Result<(), StoreError> {
+        let Release { run_id, shown, .. } = release;
+        self.require_pending_approval(run_id)?;
+        let bound = self.count(
+            sql::approvals::COUNT_BOUND,
+            params![run_id, shown.pin, shown.binding],
+        )?;
+        if bound != 1 {
+            return Err(StoreError::Refused {
+                reason: Refusal::BoundAgain,
+            });
+        }
+        let Some((pin, tools)) = &release.missing_tools else {
+            return Ok(());
+        };
+        let tools = serde_json::to_string(tools)?;
+        let given = self.conn.execute(
+            sql::approvals::BIND_TOOLS,
+            params![pin, tools, run_id, shown.pin],
+        )?;
+        crate::runs::require_transition(given, run_id)
+    }
+
+    /// Write the audit event `rollback_tools_changed` when a tool of `now`,
+    /// the tools of the rollback of the run `run_id`, is not the one its
+    /// request binds. A run whose request knows no tools gets none.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails.
+    pub fn note_tools_of_rollback(
         &self,
         run_id: &str,
-        old_pin: &str,
-        pin_hash: &str,
-        tools: &BTreeMap<String, String>,
+        now: &BTreeMap<String, String>,
     ) -> Result<(), StoreError> {
-        let tools = serde_json::to_string(tools)?;
-        let bound = self.conn.execute(
-            sql::approvals::BIND_TOOLS,
-            params![pin_hash, tools, run_id, old_pin],
-        )?;
-        crate::runs::require_transition(bound, run_id)
+        let stored = self.query_json_rows_bound(sql::approvals::REQUEST, &[run_id])?;
+        let Some(bound) = stored.first().and_then(|row| row["tools"].as_object()) else {
+            return Ok(());
+        };
+        let changed: Vec<&str> = now
+            .iter()
+            .filter(|(name, digest)| {
+                bound.get(*name).and_then(serde_json::Value::as_str) != Some(digest.as_str())
+            })
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if changed.is_empty() {
+            return Ok(());
+        }
+        let detail = format!(
+            "the rollback uses the tools of now; not as approved: {}",
+            changed.join(", ")
+        );
+        self.insert_run_audit(run_id, "rollback_tools_changed", Some(&detail), None)
+    }
+
+    fn count(&self, sql: &str, params: impl duckdb::Params) -> Result<i64, StoreError> {
+        Ok(self.conn.query_row(sql, params, |row| row.get(0))?)
     }
 
     /// Override only while the run still awaits approval.
@@ -483,15 +596,14 @@ impl Reader {
             });
         };
         let break_glass_by = text(&request["break_glass_by"]);
-        // Break-glass starts a run without the approval.
-        let approved_by = if break_glass_by.is_some() {
-            None
-        } else {
-            self.approval_decisions(run_id)?
-                .iter()
-                .rfind(|decision| decision["decision"] == decision::APPROVED)
-                .and_then(|decision| text(&decision["approver"]))
-        };
+        let decisions = self.approval_decisions(run_id)?;
+        let last = |what: &str| decisions.iter().rfind(|one| one["decision"] == what);
+        // Break-glass starts a run without the approval, and a rejected run
+        // never started.
+        let released = break_glass_by.is_none() && last(decision::REJECTED).is_none();
+        let approved_by = last(decision::APPROVED)
+            .filter(|_| released)
+            .and_then(|decision| text(&decision["approver"]));
         Ok(RunPeople {
             requested_by: text(&request["requested_by"]),
             approved_by,

@@ -59,6 +59,7 @@ column approval_requests 11 break_glass BOOLEAN NOT NULL DEFAULT false
 column approval_requests 12 break_glass_by VARCHAR NULL
 column approval_requests 13 break_glass_justification VARCHAR NULL
 column approval_requests 14 tools JSON NULL
+column approval_requests 15 binding BIGINT NULL DEFAULT 1
 table autopilot_change_events
 column autopilot_change_events 1 service_id VARCHAR NOT NULL
 column autopilot_change_events 2 at_ns BIGINT NOT NULL

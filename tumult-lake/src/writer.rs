@@ -282,6 +282,55 @@ impl Writer {
             .map_err(|e| StoreError::Internal(e.to_string()))
     }
 
+    /// Store a journal that someone sent, as [`Self::ingest_journal`] does,
+    /// unless its id is the one of a run of this daemon, in any state: the
+    /// daemon stores the journal of its own run.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::Refused`] for a journal of a run of the daemon,
+    /// and an error if the insert or Arrow conversion fails.
+    pub fn import_journal(
+        &self,
+        journal: &tumult_core::types::Journal,
+        experiment: Option<&tumult_core::types::Experiment>,
+    ) -> Result<bool, StoreError> {
+        self.refuse_a_run_of_the_daemon(&journal.experiment_id)?;
+        self.ingest_journal(journal, experiment)
+    }
+
+    /// Refuse to take evidence with the id `experiment_id` from outside when
+    /// a run of this daemon has it.
+    pub(crate) fn refuse_a_run_of_the_daemon(&self, experiment_id: &str) -> Result<(), StoreError> {
+        let own: i64 = self.conn.query_row(
+            crate::sql::runs::COUNT_OWN_EVIDENCE,
+            duckdb::params![experiment_id],
+            |row| row.get(0),
+        )?;
+        if own == 0 {
+            return Ok(());
+        }
+        Err(StoreError::Refused {
+            reason: crate::error::Refusal::RunOfTheDaemon {
+                experiment_id: experiment_id.to_string(),
+            },
+        })
+    }
+
+    /// Store the journal of a run of this daemon. A journal with its id that
+    /// the daemon did not write gives way to it. Returns whether one did.
+    ///
+    /// # Errors
+    /// Returns an error if a statement or the Arrow conversion fails. The
+    /// lake is as it was then.
+    pub fn store_own_journal(
+        &self,
+        journal: &tumult_core::types::Journal,
+        experiment: Option<&tumult_core::types::Experiment>,
+    ) -> Result<bool, StoreError> {
+        crate::duckdb_store::store_own_journal(&self.conn, journal, experiment)
+            .map_err(|e| StoreError::Internal(e.to_string()))
+    }
+
     /// Replace the declared topology with `delta`, in one transaction: the
     /// services and `depends_on` edges of a topology file, as
     /// `tumult topology import` stores them. A second import of the same
