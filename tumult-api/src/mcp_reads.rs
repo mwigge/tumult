@@ -93,7 +93,7 @@ mod tests {
         let mut opened = Vec::new();
         for (method, template, role) in ROUTE_TABLE {
             // A real path of the route: `{id}` is one segment.
-            let path = template.replace('{', "x").replace('}', "x");
+            let path = template.replace(['{', '}'], "x");
             if opens(method, &path) {
                 assert_eq!((*method, *role), ("GET", Role::Viewer), "{template}");
                 opened.push(*template);
