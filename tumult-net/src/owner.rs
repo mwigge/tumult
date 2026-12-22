@@ -161,13 +161,43 @@ mod tests {
         run.forget(listen, daemon).await.expect("a second time");
     }
 
+    /// The shared pidfile goes only while it names the proxy that ended, and
+    /// what can not be removed is an error.
+    #[tokio::test]
+    async fn the_end_of_a_proxy_leaves_the_pidfile_of_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = RunFolder::new(dir.path());
+        // Held to the end, so no other test has the address.
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listen = held.local_addr().unwrap();
+        let shared = pidfile_path(listen);
+        let ended = Daemon {
+            pid: 4242,
+            start: None,
+        };
+        for (named, stays) in [("4242", false), ("4243", true)] {
+            run.take(listen, ended).unwrap();
+            std::fs::write(&shared, named).unwrap();
+
+            run.forget(listen, ended).await.unwrap();
+
+            assert_eq!(shared.exists(), stays, "{named}");
+        }
+        std::fs::remove_file(&shared).unwrap();
+        std::fs::create_dir(run.claim(ended)).unwrap();
+        assert!(run.forget(listen, ended).await.is_err());
+    }
+
     #[test]
     fn a_record_without_a_pid_is_an_error_and_no_missing_proxy() {
         let dir = tempfile::tempdir().unwrap();
         let run = RunFolder::new(dir.path());
         let listen = addr("127.0.0.1:1");
         std::fs::write(run.record(listen), "word\n").unwrap();
-
         assert!(run.proxy_on(listen).is_err());
+
+        let other = addr("127.0.0.1:2");
+        std::fs::create_dir(run.record(other)).unwrap();
+        assert!(run.proxy_on(other).is_err(), "it can not be read");
     }
 }

@@ -89,12 +89,11 @@ mod system {
         if now.start.is_none() || now != daemon {
             return Ok(false);
         }
-        let environment = match std::fs::read(format!("/proc/{}/environ", daemon.pid)) {
-            Ok(environment) => environment,
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                return Err(not_stopped(daemon.pid, "its environment can not be read"))
+        let Ok(environment) = std::fs::read(format!("/proc/{}/environ", daemon.pid)) else {
+            if Daemon::that_runs(daemon.pid).start.is_none() {
+                return Ok(false);
             }
-            Err(_) => return Ok(false),
+            return Err(not_stopped(daemon.pid, "its environment can not be read"));
         };
         let mut named = format!("{RUN_DIR}=").into_bytes();
         named.extend_from_slice(folder.as_os_str().as_bytes());

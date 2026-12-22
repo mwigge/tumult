@@ -21,9 +21,12 @@ pub(super) fn end(daemon: Daemon, _folder: &Path) -> Result<End, NetError> {
             return Err(not_stopped(daemon.pid, &why));
         }
         let begun = Instant::now();
-        while begun.elapsed() < within {
+        loop {
             if !ps_shows_proxyd(daemon.pid) {
                 return Ok(End::Stopped);
+            }
+            if begun.elapsed() >= within {
+                break;
             }
             // sleep: an ended process is gone a moment later.
             std::thread::sleep(Duration::from_millis(50));

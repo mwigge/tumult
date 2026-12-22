@@ -4143,6 +4143,7 @@ struct Tracing {
     traces: Result<tumult_core::runner::RunTraces, String>,
     left: Result<(), NotEnded>,
     asked: Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>,
+    forgotten: Asked,
 }
 
 impl ActivityExecutor for Tracing {
@@ -4161,6 +4162,14 @@ impl ActivityExecutor for Tracing {
 
     fn end_own(&self) -> Result<(), NotEnded> {
         self.left.clone()
+    }
+
+    fn holds_claims(&self, _traces: &tumult_core::runner::RunTraces) -> bool {
+        true
+    }
+
+    fn forget(&self, traces: &tumult_core::runner::RunTraces) {
+        self.forgotten.lock().unwrap().push(traces.clone());
     }
 }
 
@@ -4185,6 +4194,17 @@ fn traces_of_a_run() -> tumult_core::runner::RunTraces {
 type Asked = Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>;
 
 fn tracing_factory(fx: &Fixture, left: Result<(), NotEnded>) -> (ExecutorFactory, Asked) {
+    let (factory, asked, _) = tracing_factory_that_forgets(fx, left);
+    (factory, asked)
+}
+
+/// [`tracing_factory`], with the traces whose folders were removed.
+fn tracing_factory_that_forgets(
+    fx: &Fixture,
+    left: Result<(), NotEnded>,
+) -> (ExecutorFactory, Asked, Asked) {
+    let forgotten = Asked::default();
+    let gone = Arc::clone(&forgotten);
     let asked = Asked::default();
     let (executed, kept) = (Arc::clone(&fx.executed), Arc::clone(&asked));
     let factory: ExecutorFactory = Arc::new(move |_| {
@@ -4196,9 +4216,10 @@ fn tracing_factory(fx: &Fixture, left: Result<(), NotEnded>) -> (ExecutorFactory
             traces: Ok(traces_of_a_run()),
             left: left.clone(),
             asked: Arc::clone(&kept),
+            forgotten: Arc::clone(&gone),
         })
     });
-    (factory, asked)
+    (factory, asked, forgotten)
 }
 
 /// Run the definition of `fx` as the worker does, then put the run back to
@@ -4322,7 +4343,11 @@ async fn a_recovery_stores_its_own_traces_with_the_run() {
         .active_runs()
         .unwrap();
     let plan = &waiting[0]["recovery_plan_json"];
-    let own = serde_json::json!(traces_of_a_run());
+    // Each place was not clean, so its claims count for the next look.
+    let own = serde_json::json!(tumult_core::runner::RunTraces {
+        open: true,
+        ..traces_of_a_run()
+    });
     assert_eq!(plan["traces"], own, "the traces of the run stay");
     assert_eq!(plan["recoveries"], serde_json::json!([own]));
     assert!(plan["definition"].is_object(), "{plan}");
@@ -4346,6 +4371,7 @@ async fn the_claims_that_an_executor_kept_are_marked_in_the_plan_of_its_run() {
             }),
             left: Ok(()),
             asked: Asked::default(),
+            forgotten: Asked::default(),
         });
 
         super::places::keep_claims(&fx.ingest, "traced", &executor).await;
@@ -4356,6 +4382,98 @@ async fn the_claims_that_an_executor_kept_are_marked_in_the_plan_of_its_run() {
             .active_runs()
             .unwrap();
         assert_eq!(runs[0]["recovery_plan_json"]["traces"]["open"], open);
+    }
+}
+
+/// An executor whose second judge of the plan, the one of the runner, panics.
+struct Panics {
+    judged: std::sync::atomic::AtomicUsize,
+    looked: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ActivityExecutor for Panics {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        unreachable!("no step runs: {}", activity.name)
+    }
+
+    fn clear_plan(
+        &self,
+        _experiment: &tumult_core::types::Experiment,
+    ) -> Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    > {
+        let before = self
+            .judged
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(before, 0, "the runner of this test panics");
+        Ok(None)
+    }
+
+    fn end_own(&self) -> Result<(), NotEnded> {
+        self.looked.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// Nobody settles a run whose runner panicked: the worker looks at what it
+/// left, and the run waits.
+#[tokio::test]
+async fn a_run_whose_runner_panicked_is_looked_at_and_waits() {
+    let fx = fixture().await;
+    insert_queued(&fx, "panics").await;
+    let looked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = Arc::clone(&looked);
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Panics {
+            judged: std::sync::atomic::AtomicUsize::new(0),
+            looked: Arc::clone(&seen),
+        })
+    });
+    let semaphore = Arc::new(Semaphore::new(1));
+    let item = WorkItem {
+        run_id: "panics".into(),
+        request: request(),
+        approval_pin: None,
+        _permit: semaphore.try_acquire_owned().unwrap(),
+    };
+
+    process(item, &shared(&fx), &factory).await;
+
+    assert!(looked.load(std::sync::atomic::Ordering::SeqCst));
+    let run = run_row(&fx, "panics");
+    assert_eq!(run["state"], run_state::ROLLBACK_PENDING, "{run}");
+}
+
+/// The folders of a run go when it is over or a person closes it, and stay
+/// while it waits.
+#[tokio::test]
+async fn the_folders_of_a_run_go_once_it_is_over() {
+    let runs = || Err(NotEnded::StillRuns("it still runs".into()));
+    for (left, close, gone) in [(Ok(()), false, 2), (runs(), false, 0), (runs(), true, 3)] {
+        let fx = fixture().await;
+        crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+        let (factory, _, forgotten) = tracing_factory_that_forgets(&fx, left);
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+        if close {
+            assert!(forgotten.lock().unwrap().is_empty(), "the run waits");
+            super::reconcile::retry_rollback(
+                &fx.ingest,
+                &fx.db_path,
+                &factory,
+                &no_server_sources(),
+                "traced",
+                Some("admin-7"),
+                true,
+            )
+            .await
+            .unwrap();
+        }
+
+        // The run, each recovery that left something, and the last one.
+        assert_eq!(forgotten.lock().unwrap().len(), gone, "close: {close}");
     }
 }
 
@@ -4375,6 +4493,7 @@ async fn a_recovery_that_can_not_store_its_traces_does_not_complete() {
             traces: Err("no folder".into()),
             left: Ok(()),
             asked: Asked::default(),
+            forgotten: Asked::default(),
         })
     });
 
