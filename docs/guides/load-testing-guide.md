@@ -75,13 +75,17 @@ tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
 chmod a-w /srv/tumult/load /srv/tumult/load/*.js
 ```
 
+Tumult refuses to list these folders:
+
+| Refused | Folders |
+|---|---|
+| The root and the system | `/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib*`, `/var`, `/boot`, `/root`, and `/home` itself |
+| The kernel and devices | `/proc`, `/sys`, `/dev`, or a pseudo file system |
+
 `scripts/gameday-demo.sh` makes `examples/k6` read-only while its server
-runs. It first checks that the folder holds only the scripts git tracks,
-as the index has them. A run that is killed leaves the folder read-only;
-put it back with `chmod u+w examples/k6 examples/k6/*.js`. Tumult refuses to list
-the root folder, a system folder (`/etc`, `/usr`, `/bin`, `/sbin`,
-`/lib*`, `/var`, `/boot`, `/root` or `/home` itself) and a folder of the
-kernel or of devices (`/proc`, `/sys`, `/dev`, or a pseudo file system).
+runs, after it checked that the folder holds only the scripts git tracks. A
+run that is killed leaves it read-only; put it back with
+`chmod u+w examples/k6 examples/k6/*.js`.
 
 ## When the load runs
 
@@ -189,37 +193,37 @@ nfr[2]:
     threshold: 10
 ```
 
-- A drift needs at least four windows, one in each quarter. A window in
-  which nothing was answered is not kept, so a drift does not see it.
-- The recovery needs a window before the spike and one after it. A window
-  that started during the spike is neither.
-- With too few windows the verdict is `inconclusive`, with the reason
-  `too few load windows to judge`.
-- When no window after the spike is back in the band, the objective is
-  `breached`. The verdict says `recovered: false`, and its `observed` is
-  the time from the end of the spike to the end of the load. The true time
-  is longer.
-- `tumult validate` refuses a drift on a load that is not a soak, and the
-  recovery on a load that is not a spike with `sample_interval_s`.
+| What the load kept | The verdict |
+|---|---|
+| Fewer than four windows for a drift, one in each quarter | `inconclusive`: `too few load windows to judge` |
+| No window before the spike, or none after it | The same. A window that started during the spike is neither |
+| No window after the spike back in the band | `breached`, with `recovered: false`. Its `observed` is the time from the end of the spike to the end of the load. The true time is longer |
+| A window in which nothing was answered | Not kept, so a drift does not see it |
+
+`tumult validate` refuses a drift on a load that is not a soak, and the
+recovery on a load that is not a spike with `sample_interval_s`.
 
 ## Where the numbers go
 
-- The journal keeps the `load_result`, with planned and completed windows.
-- The lake keeps each oha window as `probe_samples` series in the `during`
-  phase: `load.throughput_rps`, `load.latency_p50_ms`, `load.latency_p95_ms`,
-  `load.latency_p99_ms`, `load.error_rate` and `load.window_s`.
-- [Objectives](objectives.md) read the `load.*` metrics, and the
-  [performance verdict](performance-regression.md) compares the p95 of each
-  window between builds.
-- The [DORA score](dora-rows.md#what-counts-as-a-capacity-test) counts a
-  load that ran its whole plan, with an objective on latency, throughput
-  or capacity judged, for Art. 9 of RTS 2024/1774.
-- With `OTEL_EXPORTER_OTLP_ENDPOINT` set, k6 also sends its metrics to that
-  collector over OTLP gRPC, as Tumult sends its own: the output
-  `opentelemetry` of k6. It gets the host and port of the URL, with no TLS
-  for `http`. It gets no header, so a collector that wants a token does not
-  take them. This needs k6 1.4.0 or newer, the first with an output of that
-  name. An older k6 refuses to start while the variable is set.
+| Where | What it holds |
+|---|---|
+| The journal | `load_result`, with planned and completed windows |
+| `probe_samples` in the lake, phase `during` | Each oha window: `load.throughput_rps`, `load.latency_p50_ms`, `load.latency_p95_ms`, `load.latency_p99_ms`, `load.error_rate` and `load.window_s` |
+| [Objectives](objectives.md) | A verdict on the `load.*` metrics |
+| The [performance verdict](performance-regression.md) | The p95 of each window, build against build |
+| The [DORA score](dora-rows.md#what-counts-as-a-capacity-test) | Art. 9 of RTS 2024/1774: a load that ran its whole plan, with an objective on latency, throughput or capacity judged |
+| Your collector | The metrics of k6 itself, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set |
+
+### Metrics of k6 in your collector
+
+k6 sends its metrics over OTLP gRPC, with its output `opentelemetry`, to the
+collector Tumult sends its own to.
+
+| Point | Detail |
+|---|---|
+| Address | The host and port of the URL, with no TLS for `http` |
+| Token | k6 gets no header, so a collector that wants a token does not take its metrics |
+| Version | k6 1.4.0 or newer. An older k6 refuses to start while the variable is set |
 
 To start k6 as a step of the method instead, see the
 [tumult-loadtest](../plugins/tumult-loadtest.md) plugin.
