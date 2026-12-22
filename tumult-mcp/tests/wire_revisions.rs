@@ -126,7 +126,7 @@ fn discover_names_the_server_and_the_revisions_it_takes() {
         }
         assert_eq!(
             found["capabilities"],
-            json!({ "resources": {}, "tools": {} })
+            json!({ "prompts": {}, "resources": {}, "tools": {} })
         );
         let server = &found["_meta"]["io.modelcontextprotocol/serverInfo"];
         assert_eq!(server["name"], "tumult-mcp", "{answer}");

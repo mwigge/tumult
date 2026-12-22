@@ -79,14 +79,25 @@ async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of
         }
     }
 
-    let mut expected: Vec<String> = tumult_api::mcp_reads::READS
-        .iter()
-        .map(|route| format!("GET {route}"))
-        .collect();
-    expected.extend(["GET /api/mcp/principal", "POST /api/runs"].map(str::to_string));
     opened.sort();
-    expected.sort();
-    assert_eq!(opened, expected);
+    // Written out, not taken from the code: a route more is a decision.
+    assert_eq!(
+        opened,
+        [
+            "GET /api/dora/{article}",
+            "GET /api/dr",
+            "GET /api/experiments",
+            "GET /api/experiments/{id}",
+            "GET /api/gamedays/board",
+            "GET /api/gamedays/{id}/scoreboard",
+            "GET /api/mcp/principal",
+            "GET /api/risks",
+            "GET /api/slos",
+            "GET /api/slos/{id}/runs",
+            "GET /api/starmap",
+            "POST /api/runs",
+        ]
+    );
     let (status, me) = get_auth(&srv.base, "/api/me", &mcp).await;
     assert_eq!((status, &me["authenticated"]), (200, &json!(false)), "{me}");
 }

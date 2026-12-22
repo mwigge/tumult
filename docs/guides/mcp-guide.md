@@ -317,11 +317,11 @@ The agent calls `tumult_risks` and `tumult_due` with
 
 ```json
 { "facts": { "risks": [
-    { "id": "r_5f0c2b7e91d4", "rule": "objective_breached", "severity": "high",
+    { "id": "r_af101dba80d7cd08", "rule": "objective_breached", "severity": "high",
       "title": "Restart db-prod breached objective errors",
       "detail": "The latest run of Restart db-prod observed 0.25 against a threshold of 0.05 (blocking objective).",
       "recommended_kind": "chaos", "evidence": ["run-prod-2"] } ] },
-  "links": ["tumult://risk/r_5f0c2b7e91d4", "tumult://run/run-prod-2"],
+  "links": ["tumult://risk/r_af101dba80d7cd08", "tumult://run/run-prod-2"],
   "cut": [] }
 ```
 
@@ -341,7 +341,7 @@ answers:
 |---|---|---|
 | Broke | `db-prod` failed 25 % of requests during a restart, against 5 %. It cost a quarter of the error budget. | `tumult://run/run-prod-2` |
 | Due | The DR test of `db-prod` is overdue. No run has tested the SLO `checkout-latency`. | `tumult://dr-due` |
-| Next | A DR test of `db-prod`, then the restart again after the fix. Compare the two runs with `tumult_compare_runs`. | `tumult://risk/r_5f0c2b7e91d4` |
+| Next | A DR test of `db-prod`, then the restart again after the fix. Compare the two runs with `tumult_compare_runs`. | `tumult://risk/r_af101dba80d7cd08` |
 
 ### Evidence for a DORA article
 

@@ -534,7 +534,10 @@ fn a_client_lists_the_prompts_and_gets_one() {
     assert_eq!(prompts.len(), 6, "{listed}");
 
     let asked = json!({ "name": "analyse-run", "arguments": { "run_id": "r-1" } });
-    let got = http.ask(None, &[], "prompts/get", &asked).json();
+    let got = http
+        .ask(None, &[], "prompts/get", &asked)
+        .message(&json!(1))
+        .expect("an answer");
     let messages = got["result"]["messages"].as_array().expect("the messages");
     assert_eq!(messages[0]["role"], "user", "{got}");
     assert_eq!(

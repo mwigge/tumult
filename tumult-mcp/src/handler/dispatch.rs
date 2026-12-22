@@ -661,8 +661,8 @@ impl TumultHandler {
             fact: None,
             meta: params.meta.as_ref(),
             arguments: [
-                ("name".to_string(), params.name.clone().into()),
                 ("arguments".to_string(), given.into()),
+                ("name".to_string(), params.name.clone().into()),
             ]
             .into_iter()
             .collect(),
