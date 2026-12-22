@@ -444,6 +444,35 @@ fn the_steps_past_the_cap_are_not_said_to_be_read_and_give_no_digest() {
 }
 
 #[test]
+fn only_the_newest_20_runs_of_an_article_get_a_digest_and_the_others_say_why() {
+    let setup = Setup::new();
+    facts_lake::make(&setup.lake);
+    write(&setup, |writer| {
+        for n in 0..20_i64 {
+            let run = journal(
+                &format!("new-{n}"),
+                "Many",
+                now() - DAY + n * SECOND,
+                ExperimentStatus::Completed,
+                &one_step(),
+            );
+            store(writer, &run, "prod");
+        }
+    });
+    let mut server = setup.server_with(&[NO_RATE_LIMIT]);
+    let answer = answer_of(&server.call("tumult_evidence", json!({ "article": ARTICLE })));
+    let runs = answer["facts"]["runs"].as_array().unwrap();
+    assert!(runs.len() > 20, "{answer}");
+    for (at, run) in runs.iter().enumerate() {
+        assert_eq!(run["facts_sha256"].is_string(), at < 20, "{at}: {run}");
+        let why = run["no_sha256"].as_str().unwrap_or_default();
+        assert_eq!(why.contains("newest 20"), at >= 20, "{at}: {run}");
+    }
+    let said = format!("runs with facts_sha256: the first 20 of {}", runs.len());
+    assert!(cut_says(&answer, &said), "{answer}");
+}
+
+#[test]
 fn a_run_with_another_ending_or_title_has_another_digest() {
     let at = now() - DAY;
     let digest = |title: &str, status: ExperimentStatus| {

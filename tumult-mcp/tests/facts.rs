@@ -239,6 +239,7 @@ fn each_answer_tells_what_a_person_asks() {
     let due = facts_of(&server.call("tumult_due", json!({ "environment": "prod" })));
     assert_eq!(due["facts"]["dr_tests"][0]["system"], "db-prod", "{due}");
     assert_eq!(due["facts"]["dr_tests"][0]["state"], "overdue", "{due}");
+    assert_eq!(due["cut"], json!([]), "every SLO was read: {due}");
     let slos = due["facts"]["slo_tests"].as_array().expect("the SLOs");
     let late: Vec<_> = slos
         .iter()
@@ -319,6 +320,7 @@ fn each_answer_tells_what_a_person_asks() {
 
     let evidence = facts_of(&server.call("tumult_evidence", json!({ "article": "25" })));
     let facts = &evidence["facts"];
+    assert_eq!(evidence["cut"], json!([]), "every run was read");
     let first = &facts["runs"][0];
     assert!(
         first["facts_sha256"]
