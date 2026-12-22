@@ -521,9 +521,19 @@ pub struct RunConfig {
     /// The tool policy of the run. The load starts only with a load tool it
     /// clears.
     pub tool_policy: std::sync::Arc<crate::tool_policy::ToolPolicy>,
+    /// The id the run and its journal get. `None` makes a new one. The
+    /// daemon gives the id it stored with the run before the first step.
+    pub experiment_id: Option<String>,
 }
 
 impl RunConfig {
+    /// The id of a run of this configuration.
+    pub(crate) fn id_of_the_run(&self) -> String {
+        self.experiment_id
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
+    }
+
     /// The configuration of a run judged by `tool_policy`, with the other
     /// settings at their defaults. A caller gives the policy its executor
     /// judges the steps with, so the load block is judged by the same one.
@@ -538,6 +548,7 @@ impl RunConfig {
             version_resolver: None,
             slos: Vec::new(),
             tool_policy,
+            experiment_id: None,
         }
     }
 

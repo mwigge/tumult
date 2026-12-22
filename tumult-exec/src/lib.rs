@@ -27,8 +27,11 @@ use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
 
 pub mod check;
 mod copies;
+mod digests;
 mod environment;
 mod hold;
+mod k6_imports;
+mod load_folder;
 mod native;
 pub mod policy;
 mod process;
@@ -40,6 +43,7 @@ use native::execute_native;
 use process::execute_process;
 use script::execute_script_provider;
 
+pub use digests::of_this_build;
 pub use hold::{HoldExecutor, MAX_HOLD, PLUGIN as HOLD_PLUGIN};
 pub use native::registry as native_registry;
 
@@ -73,6 +77,8 @@ pub struct ProviderExecutor {
     plugins: OnceLock<DiscoveryReport>,
     /// The private copy of the plugins the run uses.
     copies: copies::RunCopies,
+    /// The folders of k6 scripts the run uses, and their private copies.
+    load_folders: load_folder::LoadFolders,
     /// The folder of the run and the small environment of its steps.
     environment: environment::RunEnvironment,
 }
@@ -132,6 +138,7 @@ impl ProviderExecutor {
             today,
             plugins: OnceLock::new(),
             copies: copies::RunCopies::default(),
+            load_folders: load_folder::LoadFolders::default(),
         }
     }
 
@@ -342,6 +349,7 @@ impl ProviderExecutor {
                         copies: &self.copies,
                         base,
                         policy: &self.policy,
+                        load_folders: &self.load_folders,
                         programs: &self.environment.path_of_programs(),
                     },
                     plugins,
@@ -602,6 +610,7 @@ impl ActivityExecutor for ProviderExecutor {
         if let Some(root) = script::bundled_load_root(self.plugins(), &self.copies) {
             places.bundled.push(root);
         }
+        places.copied = self.load_folders.copies();
         places
     }
 
@@ -618,12 +627,21 @@ impl ActivityExecutor for ProviderExecutor {
             .err()
             .into_iter()
             .chain(self.lacks_programs(experiment))
+            .chain(self.tools_of(experiment).err())
             .chain(load_script())
             .collect()
     }
 
     fn tools_of(&self, experiment: &Experiment) -> Result<BTreeMap<String, String>, PlanRefusal> {
-        Ok(tools::tools_of(experiment, &self.policy, self.plugins()))
+        let path = self.environment.path_of_programs();
+        tools::tools_of(
+            experiment,
+            &self.policy,
+            self.plugins(),
+            &self.load_folders,
+            &path,
+        )
+        .map_err(PlanRefusal::NotTaken)
     }
 
     /// The verdict on the plan, then the private copy of each script
@@ -646,6 +664,11 @@ impl ActivityExecutor for ProviderExecutor {
         }
         if let Some(refusal) = self.lacks_programs(experiment) {
             return Err(refusal);
+        }
+        for (_, script) in tools::load_scripts_of(experiment) {
+            self.load_folders
+                .copy_for(&self.policy, &script)
+                .map_err(PlanRefusal::NotTaken)?;
         }
         for step in &admin_steps {
             tracing::warn!(

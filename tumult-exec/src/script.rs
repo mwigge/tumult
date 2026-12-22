@@ -25,6 +25,8 @@ pub(super) struct OfTheRun<'a> {
     pub(super) base: &'a tumult_core::spawn::environment::StepEnvironment,
     /// The tool policy of the run, which names the folders of load scripts.
     pub(super) policy: &'a ToolPolicy,
+    /// The folders of load scripts the run read, and their copies.
+    pub(super) load_folders: &'a crate::load_folder::LoadFolders,
     /// The path the programs of its steps are looked up on.
     pub(super) programs: &'a std::ffi::OsStr,
 }
@@ -67,6 +69,7 @@ pub(super) fn execute_script_provider(
         copies,
         base,
         policy,
+        load_folders,
         programs: lookup,
     } = *run;
     let start = std::time::Instant::now();
@@ -150,7 +153,8 @@ pub(super) fn execute_script_provider(
         Ok(root) => root,
         Err(reason) => return refused(reason),
     };
-    if let Err(reason) = settle_load_script(policy, discovered, &root, &mut arguments) {
+    if let Err(reason) = settle_load_script(policy, load_folders, discovered, &root, &mut arguments)
+    {
         return refused(reason);
     }
     let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
@@ -336,9 +340,11 @@ pub(crate) fn bundled_load_root(
 /// path the rule of the tool policy takes
 /// ([`ToolPolicy::load_script`]), the rule of the `load:` block. The files
 /// of the bundled plugin, in the copy `root` of the run, are bundled
-/// scripts.
+/// scripts, and a script of a listed folder is the one in the copy of the
+/// run.
 fn settle_load_script(
     policy: &ToolPolicy,
+    load_folders: &crate::load_folder::LoadFolders,
     discovered: &DiscoveredPlugin,
     root: &std::path::Path,
     arguments: &mut HashMap<String, String>,
@@ -355,6 +361,10 @@ fn settle_load_script(
     };
     let places = LoadPlaces {
         bundled: vec![root.to_path_buf()],
+        copied: load_folders
+            .copy_for(policy, std::path::Path::new(&given))?
+            .into_iter()
+            .collect(),
         ..LoadPlaces::of_this_process()
     };
     let path = policy.load_script(std::path::Path::new(&given), &places)?;
@@ -405,6 +415,7 @@ mod tests {
 
         let settled = settle_load_script(
             &ToolPolicy::without_file(),
+            &crate::load_folder::LoadFolders::default(),
             &plugin,
             std::path::Path::new("/srv/copy"),
             &mut arguments,

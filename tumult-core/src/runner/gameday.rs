@@ -287,6 +287,8 @@ pub fn run_gameday_with_wiring(
             version_resolver: config.version_resolver.clone(),
             slos: config.slos.clone(),
             tool_policy: config.tool_policy.clone(),
+            // Each experiment of the day is a run of its own.
+            experiment_id: None,
         };
         let wiring = wiring(index, experiment);
         match run_experiment(experiment, &wiring.executor, &wiring.controls, &exp_config) {

@@ -39,6 +39,18 @@ pub struct LoadPlaces {
     pub files: Option<PathBuf>,
     /// The folders of bundled scripts.
     pub bundled: Vec<PathBuf>,
+    /// The copies the run made of folders of the `load_scripts` list.
+    pub copied: Vec<LoadCopy>,
+}
+
+/// The private copy a run made of a folder of load scripts: k6 starts from
+/// it, so the files that run are the files that were digested.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadCopy {
+    /// The listed folder, with every link followed.
+    pub listed: PathBuf,
+    /// Its copy.
+    pub copy: PathBuf,
 }
 
 impl LoadPlaces {
@@ -49,6 +61,18 @@ impl LoadPlaces {
             work: std::env::current_dir().ok(),
             files: files_folder(),
             bundled: Vec::new(),
+            copied: Vec::new(),
+        }
+    }
+
+    /// `path` of the listed folder `listed` in the copy of that folder, or
+    /// as it is when the run made no copy.
+    fn in_the_copy(&self, listed: &Path, path: PathBuf) -> PathBuf {
+        let copy = self.copied.iter().find(|copy| copy.listed == listed);
+        let relative = path.strip_prefix(listed);
+        match (copy, relative) {
+            (Some(copy), Ok(relative)) => copy.copy.join(relative),
+            _ => path,
         }
     }
 }
@@ -67,7 +91,8 @@ pub fn files_folder() -> Option<PathBuf> {
 impl ToolPolicy {
     /// The full path of the load script `given`, with every link followed,
     /// when the rule of the seat takes it. A relative `given` is read from
-    /// each place in turn.
+    /// each place in turn. A script of a listed folder that the run copied
+    /// is given as the file of the copy.
     ///
     /// # Errors
     ///
@@ -104,22 +129,25 @@ impl ToolPolicy {
                 guarded(&path).map_err(|reason| on_the_service(given, CHANGEABLE, &reason))?;
                 read_only(&real, &path)
                     .map_err(|reason| on_the_service(given, WRITABLE, &reason))?;
-                return Ok(path);
+                return Ok(places.in_the_copy(&real, path));
             }
         }
         bundled().ok_or_else(|| refusal(given, "it is not in a folder of load_scripts"))
     }
 
-    /// The SHA-256 of the file [`Self::load_script`] finds for `given`.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::load_script`], and when the file can not be read.
-    pub fn load_script_digest(&self, given: &Path, places: &LoadPlaces) -> Result<String, String> {
-        let path = self.load_script(given, places)?;
-        let bytes = std::fs::read(&path)
-            .map_err(|_| format!("the load script {} can not be read", given.display()))?;
-        Ok(super::file::sha256_hex(&bytes))
+    /// The folder of the `load_scripts` list, with every link followed, that
+    /// holds the load script `given` on a service. `None` for a bundled
+    /// script and on the CLI.
+    #[must_use]
+    pub fn load_folder_of(&self, given: &Path) -> Option<PathBuf> {
+        if self.seat == Seat::Cli {
+            return None;
+        }
+        self.file
+            .load_scripts
+            .iter()
+            .find(|folder| inside(folder, given).is_some())
+            .and_then(|folder| std::fs::canonicalize(folder).ok())
     }
 }
 

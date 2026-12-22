@@ -95,18 +95,12 @@ fn a_plan_names_each_tool_of_its_steps_and_rollbacks_once() {
         script("tumult-process", "process-exists", json!({"pid": "1"})),
         script("tumult-process", "process-exists", json!({"pid": "2"})),
         script("no-such-plugin", "say", json!({})),
-        step(Provider::Process {
-            path: "true".into(),
-            arguments: vec![],
-            env: HashMap::new(),
-            timeout_s: None,
-        }),
     ]);
     experiment.rollbacks = vec![native("tumult-hold", "noop", json!({"text": "x"}))];
 
     let tools = no_file().tools_of(&experiment).unwrap();
 
-    let built_in = format!("built in, version {}", env!("CARGO_PKG_VERSION"));
+    let built_in = format!("built in, {}", tumult_exec::of_this_build());
     let named: Vec<(&str, &str)> = tools
         .iter()
         .map(|(name, digest)| (name.as_str(), digest.as_str()))
@@ -173,12 +167,12 @@ fn a_changed_k6_script_of_the_admin_changes_the_tools_and_a_bundled_one_names_it
 
     assert_eq!(first.len(), 1, "{first:?}");
     assert_ne!(
-        first["k6 script of the load"],
-        second["k6 script of the load"]
+        first["k6 scripts of the load"],
+        second["k6 scripts of the load"]
     );
     assert_eq!(
-        by_step["k6 script of method step 1"],
-        second["k6 script of the load"]
+        by_step["k6 scripts of method step 1"],
+        second["k6 scripts of the load"]
     );
     assert_eq!(by_step["tumult-loadtest"], bundled("tumult-loadtest"));
     assert_eq!(bundled_script.len(), 1, "{bundled_script:?}");
@@ -339,4 +333,261 @@ fn the_shared_load_of_a_gameday_needs_its_program() {
         Some("the load needs the program oha, and Tumult did not find it")
     );
     assert_eq!(missing_program_of_the_day(&day(json!(null)), &policy), None);
+}
+
+fn process(program: &str, arguments: &[&str]) -> Activity {
+    step(Provider::Process {
+        path: program.into(),
+        arguments: arguments.iter().map(|text| (*text).to_string()).collect(),
+        env: HashMap::new(),
+        timeout_s: None,
+    })
+}
+
+#[test]
+fn a_process_step_names_its_program_and_the_files_of_its_arguments_by_their_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let programs = dir.path().join("programs");
+    std::fs::create_dir(&programs).unwrap();
+    tumult_test_utils::write_executable(programs.join("a-program"), "exit 0\n");
+    let policy = needing(dir.path(), "sh", &[&programs]);
+    let script = dir.path().join("fault.sh");
+    std::fs::write(&script, "one").unwrap();
+    let text = script.to_str().unwrap();
+    let option = format!("--file={text}");
+    let experiment = plan(vec![
+        process(
+            "a-program",
+            &["-c", text, &option, dir.path().to_str().unwrap()],
+        ),
+        process(text, &["--file=/no/such/file"]),
+    ]);
+    let tools = || executor(policy.clone()).tools_of(&experiment).unwrap();
+
+    let first = tools();
+    std::fs::write(&script, "two").unwrap();
+    let second = tools();
+
+    let of_steps: Vec<&str> = first
+        .keys()
+        .map(String::as_str)
+        .filter(|name| name.contains("method step"))
+        .collect();
+    assert_eq!(
+        of_steps,
+        [
+            "file 2 of method step 1",
+            "file 3 of method step 1",
+            "the program of method step 1",
+            "the program of method step 2",
+        ]
+    );
+    assert!(
+        !format!("{first:?}").contains("fault.sh"),
+        "no value: {first:?}"
+    );
+    let changed: Vec<&str> = first
+        .iter()
+        .filter(|(name, digest)| second.get(*name) != Some(*digest))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            "file 2 of method step 1",
+            "file 3 of method step 1",
+            "the program of method step 2",
+        ]
+    );
+}
+
+#[test]
+fn the_lists_of_the_policy_that_choose_what_starts_are_bound_and_no_other() {
+    let experiment = plan(vec![native("tumult-hold", "noop", json!({"text": "x"}))]);
+    let dir = tempfile::tempdir().unwrap();
+    let settings = |file: PolicyFile| {
+        let path = dir.path().join("tools.toon");
+        std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+        let reader = Reader::Service {
+            operator: Some(path),
+        };
+        let policy = Arc::new(ToolPolicy::load(&reader).unwrap());
+        let mut tools = executor(policy).tools_of(&experiment).unwrap();
+        tools.remove("the settings of the tool policy")
+    };
+    let image = "docker.io/library/alpine@sha256:".to_string() + &"a".repeat(64);
+    let lists = [
+        PolicyFile {
+            step_path: vec!["/usr/bin".into()],
+            ..PolicyFile::default()
+        },
+        PolicyFile {
+            step_env: vec!["REGION".into()],
+            ..PolicyFile::default()
+        },
+        PolicyFile {
+            images: vec![image],
+            ..PolicyFile::default()
+        },
+    ];
+
+    let digests: std::collections::BTreeSet<String> = lists
+        .into_iter()
+        .map(|file| settings(file).expect("the list is bound"))
+        .collect();
+
+    assert_eq!(digests.len(), 3);
+    let other = PolicyFile {
+        http_hosts: vec!["orders.example".into()],
+        targets: vec!["orders.example".into()],
+        ..PolicyFile::default()
+    };
+    assert_eq!(settings(other), None);
+}
+
+#[test]
+fn a_folder_of_k6_scripts_that_may_not_be_used_refuses_the_plan_and_names_no_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("load");
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("orders.js");
+    std::fs::write(&file, "const users = open('/etc/passwd');").unwrap();
+    mode(&file, 0o444);
+    mode(&folder, 0o555);
+    let policy = listing_scripts(dir.path(), &folder);
+    let experiment = Experiment {
+        load: Some(load(&LoadTool::K6, &file)),
+        ..plan(vec![])
+    };
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_K6_BINARY", "/bin/sh");
+
+    let executor = executor(policy);
+    let tools = executor.tools_of(&experiment).unwrap_err();
+    let refusals = executor.refusals_of(&experiment);
+    let cleared = executor.clear_plan(&experiment).unwrap_err();
+    mode(&folder, 0o755);
+
+    assert_eq!(refusals, [tools.clone()]);
+    assert_eq!(cleared, tools);
+    let text = tools.to_string();
+    assert!(text.contains("names a file outside the folder"), "{text}");
+    assert!(!text.contains(dir.path().to_str().unwrap()), "{text}");
+}
+
+/// The executor of a run whose files change while the probe before the load
+/// runs.
+struct ChangingOnTheProbe {
+    inner: ProviderExecutor,
+    change: Box<dyn Fn() + Send + Sync>,
+}
+
+impl ActivityExecutor for ChangingOnTheProbe {
+    fn execute(&self, activity: &Activity) -> tumult_core::runner::ActivityOutcome {
+        (self.change)();
+        self.inner.execute(activity)
+    }
+
+    fn clear_plan(
+        &self,
+        experiment: &Experiment,
+    ) -> Result<Option<tumult_core::tool_policy::ToolPolicyRecord>, PlanRefusal> {
+        self.inner.clear_plan(experiment)
+    }
+
+    fn tool_policy(&self) -> Arc<ToolPolicy> {
+        self.inner.tool_policy()
+    }
+
+    fn load_places(&self) -> tumult_core::tool_policy::LoadPlaces {
+        self.inner.load_places()
+    }
+}
+
+/// k6 gets the script and the module that were there when the plan was
+/// cleared, though both changed before the load started.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k6_starts_from_the_bytes_that_were_read_when_the_plan_was_cleared() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen");
+    let k6 = dir.path().join("k6");
+    tumult_test_utils::write_executable(
+        &k6,
+        &format!(
+            "#!/bin/sh\nfor last in \"$@\"; do :; done\n\
+             cat \"$last\" \"${{last%/*}}/lib/x.js\" > '{}'\necho \"$last\" >> '{}'\n",
+            seen.display(),
+            seen.display()
+        ),
+    );
+    env.set("TUMULT_K6_BINARY", &k6);
+    let folder = dir.path().join("listed");
+    let (script, module) = (folder.join("orders.js"), folder.join("lib/x.js"));
+    std::fs::create_dir_all(folder.join("lib")).unwrap();
+    std::fs::write(&script, "import './lib/x.js'; // one\n").unwrap();
+    std::fs::write(&module, "// module one\n").unwrap();
+    let close = |open: bool| {
+        let (file, dir) = if open { (0o644, 0o755) } else { (0o444, 0o555) };
+        for (path, bits) in [
+            (&folder, dir),
+            (&folder.join("lib"), dir),
+            (&script, file),
+            (&module, file),
+        ] {
+            mode(path, bits);
+        }
+    };
+    close(false);
+    let policy = listing_scripts(dir.path(), &folder);
+    let probe = Activity {
+        activity_type: tumult_core::types::ActivityType::Probe,
+        ..native("tumult-hold", "noop", json!({"text": "up"}))
+    };
+    let experiment = Experiment {
+        load: Some(load(&LoadTool::K6, &script)),
+        steady_state_hypothesis: Some(tumult_core::types::Hypothesis {
+            title: "it is up".into(),
+            probes: vec![probe],
+        }),
+        ..plan(vec![native("tumult-hold", "noop", json!({"text": "x"}))])
+    };
+    let (files, folders) = (
+        [script.clone(), module.clone()],
+        [folder.clone(), folder.join("lib")],
+    );
+    let changing = ChangingOnTheProbe {
+        inner: executor(policy.clone()),
+        change: Box::new(move || {
+            folders.iter().for_each(|folder| mode(folder, 0o755));
+            for file in &files {
+                mode(file, 0o644);
+                std::fs::write(file, "// changed\n").unwrap();
+                mode(file, 0o444);
+            }
+            folders.iter().for_each(|folder| mode(folder, 0o555));
+        }),
+    };
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(changing);
+
+    let run = tokio::task::spawn_blocking(move || {
+        tumult_core::runner::run_experiment(
+            &experiment,
+            &executor,
+            &Arc::new(tumult_core::controls::ControlRegistry::new()),
+            &tumult_core::runner::RunConfig::new(policy),
+        )
+    });
+    run.await.unwrap().unwrap();
+    close(true);
+
+    let seen = std::fs::read_to_string(seen).unwrap();
+    assert!(
+        seen.starts_with("import './lib/x.js'; // one\n// module one\n"),
+        "{seen}"
+    );
+    assert!(
+        !seen.contains(folder.to_str().unwrap()),
+        "it started the source: {seen}"
+    );
 }

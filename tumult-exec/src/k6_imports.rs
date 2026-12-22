@@ -1,0 +1,258 @@
+//! Which files a k6 script names. k6 runs from a private copy of the folder
+//! of its script, and a script may name files of that folder only: a path
+//! of the host, or one that climbs out of the folder, is refused before
+//! the run.
+//!
+//! This reads the calls as they are written: `import`, `export … from`,
+//! `require()` and `open()` with a text. A path that a value makes can not
+//! be read here, so it is refused too. A script that hides a call behind
+//! another name is not found out: the admin who lists the folder trusts
+//! its scripts.
+
+/// Refuse the file `path` of a folder of load scripts, whose text is
+/// `bytes`, when it is a script that names a file outside the folder.
+///
+/// # Errors
+///
+/// Returns why, in words with no path.
+pub(crate) fn check(path: &str, bytes: &[u8]) -> Result<(), String> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
+    if !matches!(extension, Some("js" | "mjs" | "cjs" | "ts")) {
+        return Ok(());
+    }
+    let folders = path.matches('/').count();
+    let text = String::from_utf8_lossy(bytes);
+    let tokens = tokens(&text);
+    for (at, token) in tokens.iter().enumerate() {
+        let Token::Word(word) = token else { continue };
+        let before = at.checked_sub(1).and_then(|at| tokens.get(at));
+        // `file.open(…)` is a method, and `function open(…)` its own code.
+        let own = matches!(before, Some(Token::Mark('.')))
+            || matches!(before, Some(Token::Word(word)) if word == "function");
+        let after = tokens.get(at + 1);
+        match (word.as_str(), after) {
+            ("from" | "import", Some(Token::Text(named))) => {
+                inside(named.as_deref(), folders)?;
+            }
+            ("import" | "require" | "open", Some(Token::Mark('('))) if !own => {
+                match (tokens.get(at + 2), tokens.get(at + 3)) {
+                    (Some(Token::Mark(')')), _) => {}
+                    (Some(Token::Text(named)), Some(Token::Mark(')' | ','))) => {
+                        inside(named.as_deref(), folders)?;
+                    }
+                    _ => inside(None, folders)?,
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Refuse the path `named` of a file `folders` folders deep in the tree,
+/// when it is outside the tree, or `None`, a path a value makes.
+fn inside(named: Option<&str>, folders: usize) -> Result<(), String> {
+    let Some(named) = named else {
+        return Err(
+            "a script in it makes the path of a file from a value, so the files it reads are \
+             not known; write each path as a text"
+                .into(),
+        );
+    };
+    let outside = || {
+        "a script in it names a file outside the folder; keep each file it imports or opens in \
+         the folder"
+            .to_string()
+    };
+    let lower = named.trim_start().to_ascii_lowercase();
+    if lower.starts_with('/') || lower.starts_with('\\') || lower.starts_with("file:") {
+        return Err(outside());
+    }
+    // A module of k6 or of the web names no file.
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Ok(());
+    }
+    let mut depth = folders;
+    for part in named.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => depth = depth.checked_sub(1).ok_or_else(outside)?,
+            _ => depth += 1,
+        }
+    }
+    Ok(())
+}
+
+/// A part of a script, as far as this module needs it.
+#[derive(Debug, PartialEq, Eq)]
+enum Token {
+    Word(String),
+    /// A text; `None` for a template with a value in it, and for a text
+    /// with an escape, which may hide a path.
+    Text(Option<String>),
+    Mark(char),
+}
+
+/// The parts of the script `text`, without its comments and its regular
+/// expressions.
+fn tokens(text: &str) -> Vec<Token> {
+    let mut tokens = Vec::new();
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
+        match c {
+            c if c.is_whitespace() => {}
+            '/' if rest.peek() == Some(&'/') => while rest.next_if(|c| *c != '\n').is_some() {},
+            '/' if rest.peek() == Some(&'*') => {
+                rest.next();
+                let mut last = ' ';
+                while let Some(c) = rest.next() {
+                    if last == '*' && c == '/' {
+                        break;
+                    }
+                    last = c;
+                }
+            }
+            '/' if starts_an_expression(tokens.last()) => skip_expression(&mut rest),
+            '"' | '\'' | '`' => tokens.push(Token::Text(text_until(&mut rest, c))),
+            c if is_of_a_word(c) => {
+                let mut word = c.to_string();
+                while let Some(c) = rest.next_if(|c| is_of_a_word(*c)) {
+                    word.push(c);
+                }
+                tokens.push(Token::Word(word));
+            }
+            c => tokens.push(Token::Mark(c)),
+        }
+    }
+    tokens
+}
+
+fn is_of_a_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+/// Whether a `/` after `before` starts a regular expression: after a value
+/// it divides.
+fn starts_an_expression(before: Option<&Token>) -> bool {
+    match before {
+        None => true,
+        Some(Token::Mark(mark)) => !matches!(mark, ')' | ']' | '}'),
+        Some(Token::Word(word)) => matches!(word.as_str(), "return" | "typeof" | "case" | "in"),
+        Some(Token::Text(_)) => false,
+    }
+}
+
+/// Skip a regular expression after its first `/`: it ends at the next `/`
+/// that is not escaped and not in a class, or with the line.
+fn skip_expression(rest: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    let mut class = false;
+    while let Some(c) = rest.next_if(|c| *c != '\n') {
+        match c {
+            '\\' => {
+                rest.next();
+            }
+            '[' => class = true,
+            ']' => class = false,
+            '/' if !class => return,
+            _ => {}
+        }
+    }
+}
+
+/// The text up to the closing `quote`.
+fn text_until(rest: &mut std::iter::Peekable<std::str::Chars<'_>>, quote: char) -> Option<String> {
+    let mut text = Some(String::new());
+    while let Some(c) = rest.next() {
+        if c == quote {
+            return text;
+        }
+        if c == '\\' {
+            rest.next();
+            text = None;
+            continue;
+        }
+        if quote == '`' && c == '$' && rest.peek() == Some(&'{') {
+            text = None;
+        }
+        if let Some(text) = &mut text {
+            text.push(c);
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at_the_top(script: &str) -> Result<(), String> {
+        check("load.js", script.as_bytes())
+    }
+
+    #[test]
+    fn a_script_names_modules_of_k6_and_files_of_its_folder() {
+        for fine in [
+            "import http from 'k6/http';",
+            "import { check } from \"k6\";\nimport './lib/x.js';",
+            "import x from 'https://jslib.k6.io/k6-utils/1.4.0/index.js';",
+            "const data = open('./data/../data/users.csv', 'b');",
+            "const x = require(`./x.js`); const m = await import('./m.js');",
+            "export { a } from './a.js';",
+            // Not the call of k6.
+            "file.open(name); function open(name) {} http.request.require(x); open();",
+            // A comment, a text and an expression name nothing.
+            "// import '/etc/a'\n/* open('/etc/b') **/ const s = \"open('/etc/c')\";",
+            "const r = /['\"/]open(/; const h = a / b; import './x.js';",
+            "const r = s.replace(/[/']/g, ''); import './x.js';",
+        ] {
+            assert_eq!(at_the_top(fine), Ok(()), "{fine}");
+        }
+    }
+
+    #[test]
+    fn a_path_of_the_host_or_out_of_the_folder_is_refused() {
+        for outside in [
+            "import '/etc/a.js';",
+            "import x from \"file:///etc/a.js\";",
+            "export * from '../a.js';",
+            "const x = open('/etc/passwd');",
+            "const x = open('./a/../../b');",
+            "const x = require('..\\\\b');",
+            "const r = a / b; open('/etc/passwd'); const s = c / d;",
+            "/* a */ open('FILE:///etc/passwd');",
+        ] {
+            let refused = at_the_top(outside).unwrap_err();
+            assert!(!refused.contains("etc"), "{refused}");
+        }
+        let refused = at_the_top("open('../x')").unwrap_err();
+        assert!(refused.contains("outside the folder"), "{refused}");
+    }
+
+    #[test]
+    fn a_path_a_value_makes_is_refused() {
+        for made in [
+            "open(name)",
+            "open(`./${name}.csv`)",
+            "open('./a' + name)",
+            "require(__ENV.LIB)",
+            "import('./' + x)",
+            "open('\\x2fetc')",
+        ] {
+            let refused = at_the_top(made).unwrap_err();
+            assert!(refused.contains("write each path as a text"), "{made}");
+        }
+    }
+
+    #[test]
+    fn a_module_may_climb_as_far_as_the_top_of_the_folder() {
+        let climbs = b"import '../../a.js'";
+        assert_eq!(check("one/two/x.js", climbs), Ok(()));
+        assert!(check("one/x.js", climbs).is_err());
+        for kind in ["x.ts", "x.mjs", "x.cjs"] {
+            assert!(check(kind, climbs).is_err(), "{kind}");
+        }
+        assert_eq!(check("notes.md", climbs), Ok(()), "k6 runs no such file");
+        assert_eq!(check("js", climbs), Ok(()));
+    }
+}

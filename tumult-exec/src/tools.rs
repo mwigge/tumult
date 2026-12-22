@@ -2,11 +2,13 @@
 //! besides the plan. It only reads.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use tumult_core::tool_policy::{LoadPlaces, Place, ToolPolicy};
 use tumult_core::types::{Experiment, LoadTool, Provider};
 use tumult_plugin::discovery::DiscoveryReport;
 
+use crate::load_folder::LoadFolders;
 use crate::script::{LOAD_PLUGIN, LOAD_SCRIPT};
 
 /// Each tool the plan of `experiment` uses, by its name:
@@ -14,65 +16,109 @@ use crate::script::{LOAD_PLUGIN, LOAD_SCRIPT};
 /// - a script plugin, with the digest of its tree: the manifest and every
 ///   script. So is the plugin that a `run_tool` step runs on another host,
 ///   and the bundled load plugin when the load runs one of its scripts;
-/// - a native plugin, with the version of the binary it is built in;
-/// - a k6 script of a folder of the admin, with the digest of the file.
+/// - a native plugin, with the digest of the binary it is built in;
+/// - the k6 scripts of a load or a `k6-start` step, with the digest of
+///   every file of the listed folder;
+/// - the program of a `process` step on `path`, the path of the programs of
+///   the steps, and each argument that names a file that is there;
+/// - the parts of the tool policy that choose what a step starts.
 ///
 /// A plugin that `plugins` does not hold has no entry: the plan is refused
-/// for it, and the entry it gets once it is there is a change. A `process`
-/// step has none either: the policy file of the admin names its program.
+/// for it, and the entry it gets once it is there is a change. An entry of
+/// a step names its place and not its value, which may be a secret.
+///
+/// # Errors
+///
+/// Returns why a folder of k6 scripts may not be used, in words that name
+/// no folder of the host.
 pub(crate) fn tools_of(
     experiment: &Experiment,
     policy: &ToolPolicy,
     plugins: &DiscoveryReport,
-) -> BTreeMap<String, String> {
+    load_folders: &LoadFolders,
+    path: &std::ffi::OsStr,
+) -> Result<BTreeMap<String, String>, String> {
     let mut tools = Tools {
-        policy,
         plugins,
-        named: BTreeMap::new(),
+        path,
+        named: settings_of(policy).into_iter().collect(),
     };
     for (place, provider) in Place::providers_of(experiment) {
         tools.add(place, provider);
     }
-    if let Some(load) = experiment.load.as_ref().filter(|l| l.tool == LoadTool::K6) {
-        tools.add_load_script(Place::Load, &load.script);
+    for (place, script) in load_scripts_of(experiment) {
+        match load_folders.digest_for(policy, &script)? {
+            Some(digest) => {
+                tools.named.insert(format!("k6 scripts of {place}"), digest);
+            }
+            None => tools.add_script_plugin(LOAD_PLUGIN),
+        }
     }
-    tools.named
+    Ok(tools.named)
+}
+
+/// The k6 script of the load and of each `k6-start` step of `experiment`,
+/// with its place.
+pub(crate) fn load_scripts_of(experiment: &Experiment) -> Vec<(Place, PathBuf)> {
+    let load = experiment
+        .load
+        .as_ref()
+        .filter(|load| load.tool == LoadTool::K6)
+        .map(|load| (Place::Load, load.script.clone()));
+    let steps = Place::providers_of(experiment)
+        .into_iter()
+        .filter_map(|(place, provider)| match provider {
+            Provider::Script {
+                plugin, arguments, ..
+            } if plugin == LOAD_PLUGIN => {
+                let script = arguments.get(LOAD_SCRIPT)?.as_str()?;
+                Some((place, PathBuf::from(script)))
+            }
+            _ => None,
+        });
+    load.into_iter().chain(steps).collect()
+}
+
+/// The lists of the tool policy that choose which program, variable or
+/// image a step gets, under one digest. The other lists only allow a step,
+/// and each step is judged again when the run starts. `None` when the
+/// lists are empty.
+fn settings_of(policy: &ToolPolicy) -> Option<(String, String)> {
+    let file = policy.file();
+    if file.step_path.is_empty() && file.step_env.is_empty() && file.images.is_empty() {
+        return None;
+    }
+    let lists = serde_json::json!([file.step_path, file.step_env, file.images]);
+    let digest = crate::digests::of_text(&lists.to_string());
+    Some(("the settings of the tool policy".into(), digest))
 }
 
 struct Tools<'a> {
-    policy: &'a ToolPolicy,
     plugins: &'a DiscoveryReport,
+    path: &'a std::ffi::OsStr,
     named: BTreeMap<String, String>,
 }
 
 impl Tools<'_> {
     fn add(&mut self, place: Place, provider: &Provider) {
-        let text = |value: Option<&serde_json::Value>| {
-            value.and_then(serde_json::Value::as_str).map(str::to_owned)
-        };
         match provider {
-            Provider::Script {
-                plugin, arguments, ..
-            } => {
-                self.add_script_plugin(plugin);
-                let script = text(arguments.get(LOAD_SCRIPT));
-                if let Some(script) = script.filter(|_| plugin == LOAD_PLUGIN) {
-                    self.add_load_script(place, script.as_ref());
-                }
-            }
+            Provider::Script { plugin, .. } => self.add_script_plugin(plugin),
             Provider::Native {
                 plugin,
                 function,
                 arguments,
             } => {
-                let built_in = format!("built in, version {}", env!("CARGO_PKG_VERSION"));
+                let built_in = format!("built in, {}", crate::digests::of_this_build());
                 self.named.insert(plugin.clone(), built_in);
                 let remote = plugin == "tumult-ssh" && function == tumult_ssh::RUN_TOOL;
-                if let Some(inner) = text(arguments.get("plugin")).filter(|_| remote) {
-                    self.add_script_plugin(&inner);
+                let inner = arguments.get("plugin").and_then(serde_json::Value::as_str);
+                if let Some(inner) = inner.filter(|_| remote) {
+                    self.add_script_plugin(inner);
                 }
             }
-            Provider::Process { .. } => {}
+            Provider::Process {
+                path, arguments, ..
+            } => self.add_process(place, path, arguments),
         }
     }
 
@@ -83,18 +129,23 @@ impl Tools<'_> {
         }
     }
 
-    /// The k6 script `given` of the step at `place`: a file in a folder of
-    /// the admin, else a file of the bundled load plugin. The entry names
-    /// its place, as the script may hold a filled value.
-    fn add_load_script(&mut self, place: Place, given: &std::path::Path) {
-        let digest = self
-            .policy
-            .load_script_digest(given, &LoadPlaces::of_this_process());
-        match digest {
-            Ok(digest) => {
-                self.named.insert(format!("k6 script of {place}"), digest);
+    /// The program of the `process` step at `place`, and each of its
+    /// arguments that names a regular file, alone or after a `=` as in
+    /// `--file=x`. A file that those files open themselves is not known.
+    fn add_process(&mut self, place: Place, program: &str, arguments: &[String]) {
+        let digest = crate::digests::program(program, self.path)
+            .and_then(|program| crate::digests::of_file(&program));
+        if let Some(digest) = digest {
+            self.named.insert(format!("the program of {place}"), digest);
+        }
+        for (at, argument) in arguments.iter().enumerate() {
+            let named = std::iter::once(argument.as_str())
+                .chain(argument.split_once('=').map(|(_, value)| value))
+                .find_map(|name| crate::digests::of_file(Path::new(name)));
+            if let Some(digest) = named {
+                self.named
+                    .insert(format!("file {} of {place}", at + 1), digest);
             }
-            Err(_) => self.add_script_plugin(LOAD_PLUGIN),
         }
     }
 }
