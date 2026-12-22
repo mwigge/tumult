@@ -234,3 +234,27 @@ fn check_copy(tree: &Path, plugin: &DiscoveredPlugin) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only a run that a service traces claims its load: a crash of any
+    /// other has nobody to look at the claim.
+    #[test]
+    fn only_a_traced_run_has_a_folder_for_the_claim_of_its_load() {
+        let copies = RunCopies::default();
+        assert_eq!(copies.load_claims().expect("no folder is made"), None);
+
+        let folder = copies.traced_folder().expect("the private folder");
+        let claims = copies.load_claims().expect("the folder of the claims");
+
+        assert_eq!(claims, Some(folder.join("load/run/sessions")));
+        assert_eq!(
+            crate::sessions::claims_in(&folder),
+            [folder.join("load/run/sessions")]
+        );
+        drop(copies);
+        assert!(!folder.exists(), "the folder goes with the run");
+    }
+}

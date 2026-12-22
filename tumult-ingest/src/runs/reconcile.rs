@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tumult_core::runner::{ActivityExecutor, NotEnded};
-use tumult_core::types::{Experiment, Provider};
+use tumult_core::types::{Experiment, LoadTool, Provider};
 use tumult_lake::{rollback_status, run_state, Store};
 
 use super::queue::{build_controls, prepare_rollback, ServerSources};
@@ -282,7 +282,12 @@ fn may_leave_a_process(orphan: &serde_json::Value) -> bool {
     let Ok(definition) = tumult_core::engine::parse_experiment(toon) else {
         return true;
     };
-    definition.load.is_some()
+    // No version starts jmeter: it has no adapter.
+    let loads = definition
+        .load
+        .as_ref()
+        .is_some_and(|load| load.tool != LoadTool::Jmeter);
+    loads
         || tumult_core::tool_policy::Place::providers_of(&definition)
             .iter()
             .any(|(_, provider)| !matches!(provider, Provider::Native { .. }))

@@ -4404,3 +4404,44 @@ async fn a_run_of_an_earlier_version_is_checked_by_whether_it_starts_a_program()
         assert_eq!(run["state"], serde_json::json!(want), "{toon}: {run}");
     }
 }
+
+/// An executor that can make no folder to trace its run by.
+struct Untraceable(RecordingExecutor);
+
+impl ActivityExecutor for Untraceable {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.0.execute(activity)
+    }
+
+    fn traces(&self) -> Result<Option<tumult_core::runner::RunTraces>, String> {
+        Err("the folder of the run could not be made".into())
+    }
+}
+
+/// A run that nobody could find after a crash does not start.
+#[tokio::test]
+async fn a_run_that_can_not_be_traced_fails_before_its_first_step() {
+    let fx = fixture().await;
+    insert_queued(&fx, "untraced").await;
+    let semaphore = Arc::new(Semaphore::new(1));
+    let item = WorkItem {
+        run_id: "untraced".into(),
+        request: request(),
+        approval_pin: None,
+        _permit: semaphore.try_acquire_owned().unwrap(),
+    };
+    let executed = Arc::clone(&fx.executed);
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Untraceable(RecordingExecutor {
+            executed: Arc::clone(&executed),
+            delay: Duration::ZERO,
+        }))
+    });
+
+    process(item, &shared(&fx), &factory).await;
+
+    let run = run_row(&fx, "untraced");
+    assert_eq!(run["state"], serde_json::json!(run_state::FAILED), "{run}");
+    assert_eq!(run["error"], "the folder of the run could not be made");
+    assert!(fx.executed.lock().unwrap().is_empty());
+}

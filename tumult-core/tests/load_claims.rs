@@ -13,7 +13,7 @@ use tumult_core::controls::ControlRegistry;
 use tumult_core::runner::{
     run_experiment, ActivityExecutor, ActivityOutcome, RunConfig, SamplingConfig,
 };
-use tumult_core::tool_policy::LoadPlaces;
+use tumult_core::tool_policy::{LoadPlaces, Seat, ToolPolicy};
 use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, Guard, LoadConfig, LoadTool, Tolerance,
 };
@@ -219,7 +219,7 @@ fn a_run_that_ends_in_any_way_ends_its_claimed_load_once_and_leaves_no_claim() {
             let executor: Arc<dyn ActivityExecutor> = service.clone();
             let config = RunConfig {
                 cancellation_token: Some(stop),
-                ..RunConfig::without_policy_file()
+                ..RunConfig::new(Arc::new(ToolPolicy::without_file().on_seat(Seat::Cli)))
             };
 
             let ran = experiment(tool.clone(), end);

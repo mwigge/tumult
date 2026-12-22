@@ -43,8 +43,9 @@ rollbacks[1]:
 ";
 
 /// The programs the steps start, from the system folders.
-const PROGRAMS: [&str; 11] = [
-    "cat", "dirname", "head", "mkdir", "python3", "rm", "sed", "setsid", "sh", "sleep", "wc",
+const PROGRAMS: [&str; 12] = [
+    "cat", "dirname", "head", "mkdir", "python3", "rm", "sed", "setsid", "sh", "sleep", "tail",
+    "wc",
 ];
 
 fn on_the_machine(program: &str) -> PathBuf {
@@ -323,14 +324,27 @@ async fn the_recovery_after_a_crash_ends_the_load_block_of_its_run() {
         ("k6", "examples/http-api.js"),
         ("oha", "http://shop.invalid/"),
     ] {
-        // The daemon of today gives no sign that it claimed the load, so
-        // this waits for the process only.
+        // Right after the process started, so the crash can come before its
+        // claim is written too: its environment then tells.
         let crashed = crashed_in(&with_a_load_block(tool, script), tool, |_| true).await;
+
+        // A claim beside it, of a pid that was given again.
+        let mut other = std::process::Command::new("setsid")
+            .args(["sleep", "600"])
+            .spawn()
+            .expect("a process of another session");
+        let sessions = private_folder(crashed.dir.path()).join("load/run/sessions");
+        std::fs::create_dir_all(&sessions).expect("the claims of the load");
+        std::fs::write(sessions.join(other.id().to_string()), "1\n").expect("a claim");
 
         let daemon = Daemon::start(crashed.dir.path()).await;
         let detail = daemon.settled(&crashed.operator, &crashed.run).await;
+        let other_ran = other.try_wait().expect("ask").is_none();
+        let _ = other.kill();
+        let _ = other.wait();
 
         assert!(!crashed.k6.lives(), "{tool} still sends load: {detail}");
+        assert!(other_ran, "a process the run did not start was signalled");
         assert_eq!(detail["run"]["state"], run_state::ABORTED, "{detail}");
         assert!(audit(&detail).contains(&"rollback_completed"), "{detail}");
     }

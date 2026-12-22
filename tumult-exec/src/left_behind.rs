@@ -447,4 +447,26 @@ mod tests {
         assert_eq!(claimed, std::collections::BTreeSet::from([pid]));
         assert!(given_again.is_empty(), "{given_again:?}");
     }
+
+    /// A `process` step has no folder of claims. The folder of its `HOME`
+    /// shows that it comes from the run.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_step_that_still_runs_is_found_by_the_folder_of_its_home() {
+        let folder = private_folder();
+        let home = private_folder();
+        let mut process = std::process::Command::new("sleep")
+            .arg("60")
+            .env("HOME", home.path().join("home"))
+            .spawn()
+            .expect("a process step");
+
+        let said = end(&traces_of(folder.path(), Some(home.path().to_path_buf())));
+
+        let ended = process.try_wait().expect("ask").is_some();
+        let _ = process.kill();
+        let _ = process.wait();
+        assert!(!ended, "a process without a claim was signalled");
+        assert_eq!(said, Err(NotEnded::StillRuns(STILL_RUNS.to_string())));
+    }
 }
