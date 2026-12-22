@@ -1,8 +1,9 @@
 # Minimal SSH server for Tumult e2e testing.
 # Accepts key-based auth only. No password auth.
 #
-# The Pumba stress steps of the lab examples also start this image, as
-# tumult-sshd:lab, for its stress-ng at /stress-ng. The default
+# The examples proof also gives this image, as tumult-sshd:lab, to the
+# Pumba stress steps on a machine where the default one can not run. It
+# holds a stress-ng at /stress-ng. The default
 # stress-ng image of Pumba picks its code by CPU model, and it stopped
 # with SIGILL on a runner where AVX-512 could not run. Alpine builds
 # stress-ng with musl, which does not pick code that way.
