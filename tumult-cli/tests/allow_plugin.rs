@@ -501,3 +501,58 @@ fn a_changed_admin_copy_of_a_bundled_plugin_leaves_the_bundled_plugin_to_run() {
     assert_eq!(record.plugins[0].name, "tumult-process");
     assert_eq!(record.plugins[0].origin, "bundled");
 }
+
+/// The warnings of `output`, in order.
+fn warnings(output: &Output) -> Vec<String> {
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter_map(|line| line.strip_prefix("warning: "))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn allow_plugin_warns_of_each_function_of_an_old_manifest_that_lacks_a_program_or_an_argument() {
+    let lab = Lab::without_admin("ok");
+    let folder = write_plugin(&lab, "\"${TUMULT_QUEUE:?} $(date +%s)\"");
+
+    let output = allow_plugin(&lab, &[folder.to_str().expect("utf-8")]);
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    let warned = warnings(&output);
+    assert_eq!(warned.len(), 2, "{warned:?}");
+    assert!(
+        warned[0].starts_with("the function 'take-down' declares no program"),
+        "{warned:?}"
+    );
+    assert!(
+        warned[1].starts_with("the function 'take-down' reads TUMULT_QUEUE, which"),
+        "{warned:?}"
+    );
+    assert_eq!(allowed_plugins(&lab).len(), 1, "the plugin is allowed");
+    // The same command again changes nothing and still warns.
+    let again = allow_plugin(&lab, &[folder.to_str().expect("utf-8")]);
+    assert_eq!(warnings(&again), warned);
+}
+
+#[test]
+fn allow_plugin_warns_of_nothing_when_the_manifest_declares_what_the_script_uses() {
+    let lab = Lab::without_admin("ok");
+    let folder = write_plugin(&lab, "\"${TUMULT_QUEUE:?} $(date +%s)\"");
+    let declared = MANIFEST.replace(
+        "    description: change the target\n",
+        "    description: change the target
+    programs[1]: date
+    arguments[1]:
+      - name: queue
+        type: text
+        required: true
+",
+    );
+    std::fs::write(folder.join("plugin.toon"), declared).expect("manifest");
+
+    let output = allow_plugin(&lab, &[folder.to_str().expect("utf-8")]);
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    assert!(warnings(&output).is_empty(), "{:?}", warnings(&output));
+}

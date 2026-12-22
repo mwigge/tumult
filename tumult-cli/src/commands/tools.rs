@@ -264,7 +264,8 @@ fn files_a_seat_reads(seat: tumult_core::tool_policy::Seat) -> Result<Vec<PathBu
 /// folder and the digest its tree has now. An entry of the same folder
 /// with another digest is replaced; one with the same digest is kept as it
 /// is. The file is written with the lock, the temp file, the owner and the
-/// mode rules of `allow-step`.
+/// mode rules of `allow-step`. A warning names each function whose manifest
+/// leaves out what its steps need: see [`super::plugin_gaps`].
 ///
 /// # Errors
 ///
@@ -282,6 +283,7 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
     // before they pass.
     let found = tumult_plugin::discovery::admin_plugin(&folder, &digest)
         .map_err(|refused| anyhow::anyhow!(refused.reason))?;
+    let gaps = super::plugin_gaps::gaps(&folder, &found.manifest)?;
     let name = found.manifest.name;
     let path = match options.policy {
         Some(path) => path.to_path_buf(),
@@ -327,6 +329,9 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
     };
     if let Some(made) = made {
         crate::outln!("{made}");
+    }
+    for gap in &gaps {
+        crate::errln!("warning: {gap}");
     }
     Ok(())
 }
