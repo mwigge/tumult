@@ -155,7 +155,7 @@ async fn a_gameday_with_a_load_script_outside_the_workspace_runs_nothing() {
         let result = fenced
             .run_day(&day(&load("k6", script), &["test.toon"]))
             .await;
-        fenced.assert_nothing_ran(&result, &format!("load script {script}"));
+        fenced.assert_nothing_ran(&result, "the load script is refused");
     }
 }
 
