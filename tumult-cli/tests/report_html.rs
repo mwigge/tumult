@@ -15,8 +15,9 @@ use lab::{
     UNTIL_SEEN,
 };
 use report_page::{
-    between, card, card_labels, chart_script, columns, failed_rows, has_section, report,
-    report_command, report_of, row, rows, section, words, written, GENERATED_TEXT,
+    between, card, card_labels, chart_script, chart_script_source, columns, failed_rows,
+    has_section, report, report_command, report_of, row, rows, section, words, written,
+    GENERATED_TEXT,
 };
 use tumult_core::types::{ExperimentStatus, HypothesisResult, Journal};
 use tumult_test_utils::assert_kept;
@@ -53,10 +54,29 @@ fn the_report_of_a_recorded_run_is_the_one_kept_with_the_tests() {
     // The script of the charts is kept in a file of its own, and the report
     // of the next version is the same report.
     let html = report_of(&lab, &recorded)
+        .replace(&chart_script_source(), "'{sha256 of the script}'")
         .replace(&chart_script(), "{report-charts.js}")
         .replace(version, "<strong>Tumult</strong> v{version}");
 
     assert_kept(&kept_at, &html);
+}
+
+/// A saved report has no header, so the file says what it may do: its own
+/// script draws the charts, no other runs, and nothing is loaded.
+#[test]
+fn a_report_names_the_one_script_it_may_run() {
+    let lab = Lab::with_state("ok");
+    let recorded = workspace().join("examples/recorded/api-saturation.journal.toon");
+
+    let html = report_of(&lab, &recorded);
+
+    let policy = format!(
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
+         script-src {}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">",
+        chart_script_source()
+    );
+    let at = html.find(&policy).expect("a policy with the hash");
+    assert!(at < html.find("<title>").unwrap());
 }
 
 #[test]
