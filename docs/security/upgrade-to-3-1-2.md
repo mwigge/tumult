@@ -1,0 +1,109 @@
+---
+title: Upgrade from 3.1.1 to 3.1.2
+parent: Security
+nav_order: 0.5
+summary: "Every change of 3.1.2 that asks something of you: what changes, who it touches and what to do"
+---
+
+# Upgrade from 3.1.1 to 3.1.2
+
+3.1.2 is stricter about what may run and who may ask for it. The lake keeps
+schema v34, so no data moves. Some files and settings need a change from
+you. This page has one row for each.
+
+```mermaid
+flowchart LR
+    accTitle: The upgrade in five steps
+    accDescr: Check your experiments with the new CLI. List what they need in the tool policy file. Back up the lake. Replace the services and start them. Run one experiment in a test environment. A refused run names what to list, so you go back to the list.
+    check[Check your experiments] --> list[List what they need]
+    list --> backup[Stop and back up]
+    backup --> replace[Replace and start]
+    replace --> try[Run one test]
+    try -->|refused| list
+```
+
+## Find your rows
+
+| You | Read |
+|---|---|
+| Run `tumult` in a terminal or in CI | [Experiments](#experiments) |
+| Run the daemon `tumultd` (Krönika) | [Experiments](#experiments), [The daemon](#the-daemon) |
+| Run the MCP server | [Experiments](#experiments), [The daemon](#the-daemon) for the tool policy, [The MCP server](#the-mcp-server) |
+| Use the Docker images or a clone | [Images and compose files](#images-and-compose-files) too |
+
+## Do it
+
+1. Install the new `tumult` CLI, and check each experiment with it. It
+   runs nothing:
+
+   ```bash
+   for file in experiments/*.toon; do tumult validate "$file" || echo "refused: $file"; done
+   ```
+
+2. Do what your rows below say.
+3. Wait until no run is active. Stop `tumultd` and the MCP server.
+4. Back up the lake: `tumult store backup --output <dir>`.
+5. Replace the services or their images, and start them.
+6. Check `GET /readyz` of the daemon: `"schema": 34`.
+7. Run one experiment in a test environment. A refused run starts no step,
+   and its error names what to list.
+
+## Experiments
+
+These rows touch everyone who writes or runs an experiment, on every seat.
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| A `process` step runs only when an admin listed that exact step | Experiments with `type: process`, such as `sh` or `curl` | Use a tool of Tumult, such as [`tumult-http`](../plugins/tumult-http.md). Or `tumult tools allow-step <experiment> <activity>` |
+| An SSH command runs only when an admin listed it | Steps of `tumult-ssh` `execute` | `tumult tools allow-step <experiment> <activity>` |
+| Your own plugins load only from a listed folder. `./plugins`, `~/.tumult/plugins` and `TUMULT_PLUGIN_PATH` are no longer read | Anyone with a plugin of their own | Declare its arguments and programs in its manifest, then `tumult tools allow-plugin <folder>`. Again after each change of its files. See [How to add a tool](add-a-tool.md) |
+| An experiment can not name a program or an image that a plugin starts | Steps with `k6_binary`, `kafka_dir`, `faketime_cmd`, `target_cmd`, `pumba_image`, `stress_image`, or `image` of a Kubernetes fault | Remove the argument. For an image, set [its variable](../plugins/index.md#what-only-the-operator-names) and list the image under `images`. For a program outside the system path, list its folder under [`step_path`](tool-policy-file.md) |
+| A plugin refuses an argument it does not declare, or a value outside its limits | Steps with old or misspelled arguments, such as `broker_host`, `tw_state_dir`, `k6_pidfile` | Remove or mend the argument the refusal names. `tumult discover --plugin <name>` lists the right ones |
+| A file that a step names stays in one folder, `~/.tumult/files` | `backup_path`, `ledger_path`, `k6_out`, `k6_results` | Use a plain file name, or set `TUMULT_FILES_DIR` to your folder. See [Files of a step](../plugins/index.md#files-of-a-step) |
+| A step starts with a small environment, and `HOME` is a folder of its run | Steps that need `DOCKER_HOST`, `KUBECONFIG`, `PGPASSFILE` or a file of your home | `tumult tools allow-step-env <NAME>`. See [the table by tool](../guides/variables-and-secrets.md#after-the-upgrade) |
+| k6 no longer downloads another k6 for a script that needs an extension | k6 scripts that import an extension | Build a k6 with the extension and name it in `TUMULT_K6_BINARY`. See [Load testing](../guides/load-testing-guide.md) |
+| A script step runs 3600 seconds at most | Steps with a longer `timeout_s` | Lower it, or split the step |
+| `tumult-process` takes a `name` as the whole name, wants 6 characters in a `pattern`, and signals one process | Steps that kill or freeze by name | Write the whole name. For more than one process, set `count` |
+| Two templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
+| The scaffold takes a URL to probe, not a command | Callers that send `probe_command` | Send `probe_url` |
+
+## The daemon
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| A run reaches only the hosts, containers, namespaces and cloud functions you list. A function that drops data or loads the host needs an entry too | Every daemon and every MCP server | Follow [Set up a daemon after the upgrade](daemon-after-the-upgrade.md): four steps, with each list and its command |
+| One person approves a run. For tier T3 that person is an admin, and never the one who asked | Teams that had two approvers for T3 | Have two people who can take part: one asks, an admin approves. A run that waits from 3.1.1 needs one approval now |
+| One person verifies a manual record. `manual_required_signoffs` has no effect | Org files with that setting | Remove it. `tumult org check` warns while it is there |
+
+## The MCP server
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| Over HTTP the server answers only to host names it knows | Clients that call it by any name but `localhost` | Name each host in `TUMULT_MCP_ALLOWED_HOSTS`. See [Host names](../guides/mcp-guide.md#host-names) |
+| The tools read and write files in one folder, the workspace | Everyone who keeps experiments beside the server | Copy them to the workspace, and change the paths your clients send. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
+| `tumult_topology_import` needs the role `admin` | Callers with `TUMULT_MCP_TOKEN`, which is an operator | Name an admin token in an [auth file](../guides/mcp-guide.md#tokens-and-roles) |
+| Over HTTP, `never` and `no_ingest` are off | Callers that leave a fault in place, or keep a run out of the lake | Stop using them, or allow them by name in `TUMULT_MCP_HTTP_ALLOW` |
+| A tool refuses an argument it does not know | Clients that send extra arguments | Remove the argument the error names |
+| `tumult_report` writes a new file only | Callers that wrote over an old report | Give each report a new name |
+| The server takes one request in a message, and some error codes are new | Clients of your own that send batches or read error codes | Send requests one by one. The codes are in the [changelog](https://github.com/mwigge/tumult/blob/main/CHANGELOG.md) |
+
+## Images and compose files
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| `tumult` and `tumult-mcp` run as user 10001, not root | Your own compose files and `docker run` lines | Mount the lake at `/home/tumult/.tumult`, not `/root/.tumult`, and give the volume to 10001. The compose files of the repository do both |
+| `tumult-mcp` reaches Docker through the group of the socket | Your own compose files that mount the socket | Set `group_add` to the group of the socket. `make demo` does it for you |
+| The `tumult` image is slim: no compiler, and only the programs its tools start | Images built on top of it, and runs that use k6, oha or the Kafka tools | Add what you need in your own image. See [which image runs which tools](../plugins/index.md#which-image-runs-which-tools) |
+| The test targets are the compose project `tumult-targets`, not `docker` | Scripts that call `docker compose -p docker` | Use the new name. `make up-targets` stops the old project and keeps its data |
+
+## Go back
+
+The lake keeps its schema, so a 3.1.1 build reads the version it knows. Put back the old
+binaries or images, and the old settings. If you moved the volume of the
+lake, 3.1.1 looks for it in `/root/.tumult`.
+
+## Next
+
+- [What an experiment may run](what-an-experiment-may-run.md)
+- [Set up a daemon after the upgrade](daemon-after-the-upgrade.md)
+- [The tool policy file](tool-policy-file.md)

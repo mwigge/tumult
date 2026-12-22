@@ -10,7 +10,8 @@ summary: "The steps an operator takes after the upgrade to 3.1.2, so the runs of
 From 3.1.2 the daemon and the MCP server run only the tools Tumult
 provides, and reach only what the operator lists. A run that worked on
 3.1.1 may now be refused before its first step. These four steps list what
-your runs need.
+your runs need. For every other change of the upgrade, see
+[Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md).
 
 ```mermaid
 flowchart LR
