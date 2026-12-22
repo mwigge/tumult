@@ -84,6 +84,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The rollback of a built experiment of `tumult-network` `partition-host`, `tumult-kafka` `partition-broker` and `tumult-db-postgres` `stop-primary` is their undo function.
 - Docs: "How Tumult suggests an experiment", with the fit table and how each fault ends, which a test keeps the same as the manifests.
 - `tumult tools check-host` takes `--policy <file>` and `--seat cli|service`, so an operator can check the file of a daemon with the rules of a service. It takes the file as a run does, and with `--seat service` it reads the system file, never the file in the home.
+- Docs: [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md): one row for each change an operator must act on, with who it touches and what to do.
 
 ### Changed
 
@@ -252,6 +253,8 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The proofs, `demo/proof/validate.py` and `make dashboards` follow the port settings of `.env`, read by one helper, `scripts/proof/ports.py`.
 - The image proof takes the newest release of `CHANGELOG.md` as its default `PROOF_TAG`.
 - CONTRIBUTING.md has the release order: `install.sh`, the image scans and the scan of the whole history run before the tag.
+- Docs: the README and the landing page tell three stories: the learn labs, the way from an SLI to DORA evidence, and how Tumult stays safe. They have less text, a picture for each story and one link to go deeper. The service tables of the README fold.
+- Docs: the diagrams of the evidence loop, the labs and the path from SLI to DORA have shorter labels that stay inside their boxes. On a phone a diagram of the landing page scrolls sideways at a size you can read.
 
 ### Removed
 
