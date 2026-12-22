@@ -343,3 +343,19 @@ async fn a_dry_run_of_an_execution_bound_elsewhere_is_refused_with_its_rule() {
     assert_eq!(rules(&body), [("execution.not_bound", "run")], "{body}");
     assert_eq!(body["tier"], Value::Null, "{body}");
 }
+
+/// The fingerprint can help to guess a weak secret: only an admin of every
+/// environment sees it.
+#[tokio::test]
+async fn only_an_admin_of_every_environment_sees_the_fingerprint_of_a_dry_run() {
+    let p = people(spawn_server().await).await;
+    let scoped = add_scoped_token(&p.srv, "petra", "admin", &["dev"]).await;
+    let registry_id = register(&p.srv.base, &p.olga, RUN_TOON).await;
+
+    for (token, sees) in [(&p.root, true), (&p.olga, false), (&scoped, false)] {
+        let ask = json!({"registry_id": registry_id, "env": "dev"});
+        let (_, body) = post_auth(&p.srv.base, "/api/runs/dry-run", token, ask).await;
+        assert_eq!(body["valid"], true, "{body}");
+        assert_eq!(body["binding_hash"].is_string(), sees, "{body}");
+    }
+}

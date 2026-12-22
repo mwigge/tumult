@@ -197,3 +197,24 @@ async fn an_approval_of_a_run_that_names_no_slo_is_not_held() {
 
     assert_started(&srv.base, &run_id).await;
 }
+
+/// A dry run says so before anyone asks for the run, in the same words.
+#[tokio::test]
+async fn a_dry_run_names_the_slo_in_freeze_that_would_hold_the_approval() {
+    let srv = spawn_server_with_definitions(&[NAMING]).await;
+    keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
+    let toon = json!({"toon": NAMING});
+    let (_, body) = post(&srv.base, "/api/runs/validate", toon).await;
+    let ask = json!({"registry_id": body["registry_id"], "env": "prod"});
+
+    let (_, body) = post(&srv.base, "/api/runs/dry-run", ask).await;
+
+    let hold = &body["refusals"][0];
+    assert_eq!(hold["rule"], RULE, "{body}");
+    assert_eq!(hold["stops"], "approval", "{body}");
+    let reason = hold["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("the SLO orders-availability is in freeze and its policy holds such runs"),
+        "{body}"
+    );
+}
