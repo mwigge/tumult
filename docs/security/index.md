@@ -12,31 +12,34 @@ summary: "Where to read how Tumult keeps runs, people, agents and secrets safe, 
 This section is the one place to start on security. Each page below says
 what Tumult does, and what an operator does.
 
+## What stops a run on a service
+
+```mermaid
+flowchart TD
+  accTitle: The checks a run passes on the daemon
+  accDescr: A person, an agent or a script asks the daemon for a run. First the token or the login gives the role. Then the risk tier says who must approve, and a binding can lower it. Then the tool policy judges every step. Then the server values say what the run may read. A run that fails one check does not start.
+  ask["A person, an agent or a script<br/>asks for a run"] --> who["Who asks?<br/>The token or login gives the role"]
+  who --> tier["May it run now?<br/>The risk tier, a binding, an approval"]
+  tier --> steps["May each step run?<br/>The tool policy"]
+  steps --> values["What may it read?<br/>The server values"]
+  values --> run["The run starts"]
+```
+
+| The question | Page |
+|---|---|
+| Who asks, and who may approve? | [Runs, approvals and roles](../architecture/runs-and-approvals.md): run states, risk tiers and sign-in |
+| What does each way to start a run check? | [How a run starts](../guides/how-a-run-starts.md) |
+| Which targets may the daemon touch? | [Execution bindings](../guides/execution-bindings.md) |
+| May each step run? | [What an experiment may run](what-an-experiment-may-run.md) |
+| What may a run read of its host? | [Server values](server-values.md) |
+| Which values may a file not set? | [What only the operator names](../plugins/index.md#what-only-the-operator-names) |
+
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
 
 ## Upgrade
 
-- [Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md): one row for each
-  change that asks something of you.
-
-## How each release is checked
-
-- [Security assessment](../security-assessment.md): what the source of
-  Tumult does for security, what was scanned, what CI checks on every
-  change, and what was not checked.
-- [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md):
-  the supported versions, and how to report a flaw.
-
-## Who may run what
-
-- [Runs, approvals and roles](../architecture/runs-and-approvals.md): run
-  states, risk tiers, who may approve a run, and how sign-in works.
-- [How a run starts](../guides/how-a-run-starts.md): every way a run
-  starts, and what each way checks.
-- [Execution bindings](../guides/execution-bindings.md): which targets the
-  daemon may touch.
-- [What only the operator names](../plugins/index.md#what-only-the-operator-names):
-  the parts of a step that an experiment file may not set.
+[Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md) has one row for each
+change that asks something of you.
 
 ## What an experiment may run
 
@@ -48,17 +51,15 @@ what Tumult does, and what an operator does.
 | [How to add a tool](add-a-tool.md) | Add a script plugin of your own, from nothing to a run |
 | [Server values](server-values.md) | See what a run on a service may read, and where a value may land |
 
-## Agents and MCP
+## Agents, deployment and releases
 
-- [MCP guide](../guides/mcp-guide.md): the tools, tokens and roles, the
-  clients and origins, and the safety of the MCP server.
-
-## Deploy and keep secrets
-
-- [Production deployment](../guides/production-deployment.md): deploy the
-  daemon and the MCP server safely.
-- [Variables and secrets](../guides/variables-and-secrets.md): run one
-  experiment file in many places, with no secret in it.
+| Page | Read it to |
+|---|---|
+| [MCP guide](../guides/mcp-guide.md) | See the tools, tokens and roles, the clients and origins, and the safety of the MCP server |
+| [Production deployment](../guides/production-deployment.md) | Deploy the daemon and the MCP server safely |
+| [Variables and secrets](../guides/variables-and-secrets.md) | Run one experiment file in many places, with no secret in it |
+| [Security assessment](../security-assessment.md) | See what each release was scanned for, what CI checks on every change, and what was not checked |
+| [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md) | See the supported versions, and how to report a flaw |
 
 ## Report a flaw
 
