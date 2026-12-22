@@ -393,6 +393,7 @@ limits of its address.
 |---|---|---|
 | Rate of one user, or of all who share one token | 20 a second, bursts of 60 | `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off), `TUMULT_MCP_RATE_LIMIT_BURST` |
 | Calls one user has open at once | 8, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_CALLS_AT_ONCE` (`0` for no bound) |
+| Tool calls that run at once for all users | 10, then the next waits until one ends | |
 | Questions to the daemon open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
 | Of those, questions of one known user | a quarter (8 of 32), then the next waits up to 2 seconds, then 503 | |
 | Of those, questions for tokens not known | half, then the next waits up to 2 seconds, then 503 | |
@@ -403,9 +404,13 @@ limits of its address.
 | Tokens for MCP made for one user | 10 a minute, then 429 with `Retry-After`, from the daemon | |
 
 The calls a user has open and the questions to the daemon are two bounds.
-The first counts tool calls in flight, from the request until the end of the
-answer. The second counts only the short question about the token, before
-the call starts.
+The first counts tool calls in flight. A call counts until its tool ends,
+also when the caller has gone. The second counts only the short question
+about the token, before the call starts.
+
+All users share the 10 calls that run at once. With the default of 8, one
+user can not fill them. `TUMULT_MCP_CALLS_AT_ONCE` at `0`, or at 10 or more,
+lets one user fill them, and then the tools of every other user wait.
 
 The address is the peer address of the connection, never a header. An IPv6
 address counts by its /64. The server keeps addresses in memory only, and
