@@ -1278,3 +1278,38 @@ fn the_nearest_rank_of_eight_times_is_the_highest_for_p95_and_the_fourth_for_p50
     assert!((nearest_rank(&times, 0.5) - 4.0).abs() < f64::EPSILON);
     assert!((nearest_rank(&[3.0, 9.0], 0.95) - 9.0).abs() < f64::EPSILON);
 }
+
+#[tokio::test]
+async fn pad_path_makes_the_path_longer_and_leaves_the_host_and_the_query() {
+    let server = HttpStub::start(|_| Reply::text(414, "too long"));
+    let long = |pad: serde_json::Value| {
+        serde_json::json!({
+            "url": server.url("/checkout/1?q=2"),
+            "pad_path": pad,
+            "expect_status": "4xx",
+        })
+    };
+
+    call("check", long(serde_json::json!(3))).await.unwrap();
+    call("check", long(serde_json::json!(0))).await.unwrap();
+    call("send", long(serde_json::json!(60_000))).await.unwrap();
+
+    let asked = server.requests();
+    assert!(asked[0].contains("/checkout/1999?q=2"), "{}", asked[0]);
+    assert!(asked[1].contains("/checkout/1?q=2"), "{}", asked[1]);
+    let nines = asked[2].chars().filter(|c| *c == '9').count();
+    assert!(nines >= 60_000, "{nines} digits");
+}
+
+#[tokio::test]
+async fn pad_path_has_a_limit_and_wait_until_does_not_take_it() {
+    let with = |pad: serde_json::Value| {
+        serde_json::json!({"url": "http://127.0.0.1:1/", "pad_path": pad})
+    };
+    for wrong in [serde_json::json!(60_001), serde_json::json!(-1)] {
+        let refused = call("check", with(wrong)).await.unwrap_err();
+        assert!(refused.contains("from 0 to 60000"), "{refused}");
+    }
+    let refused = call("wait_until", with(serde_json::json!(1))).await;
+    assert!(refused.unwrap_err().contains("does not take"));
+}

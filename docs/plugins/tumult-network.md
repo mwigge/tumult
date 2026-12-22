@@ -43,7 +43,9 @@ have their own pages.
 | `partition-host` | Drops all traffic to and from an address with `iptables` | `target_ip` (required), `direction`: `both`, `ingress` or `egress` (`both`) |
 | `partition-host-rollback` | Removes those rules. Safe to run twice. | `target_ip`, `direction` |
 
-`tc` and `iptables` need Linux and root. The `/etc/hosts` faults also work
+`tc` and `iptables` need Linux and root. No tool of Tumult calls `sudo`, so
+start Tumult with it: `sudo "$(command -v tumult)" run examples/network-latency.toon`.
+A container needs the capability `NET_ADMIN`. The `/etc/hosts` faults also work
 on macOS and in a container, but need write access to `/etc/hosts`.
 
 A DNS name travels in a packet as labels with lengths, not as dotted text,

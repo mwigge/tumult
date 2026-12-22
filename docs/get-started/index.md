@@ -105,7 +105,10 @@ gives the same hash. Now try more:
 |---|---|
 | Kill PostgreSQL connections | `tumult run gamedays/pg-connection-kill.toon --journal-path postgres.journal.toon` |
 | Add 200 ms network delay | `tumult run examples/pumba-latency.toon --journal-path pumba.journal.toon` |
-| Stress a host over SSH | `make ssh-key`, then `tumult run examples/ssh-remote.toon --journal-path ssh.journal.toon` |
+| Delay the loopback interface of a Linux host | `sudo "$(command -v tumult)" run examples/network-latency.toon --journal-path network.journal.toon` |
+
+`examples/ssh-remote.toon` runs commands on another host. You
+[allow each command first](../plugins/tumult-ssh.md#allow-a-command-first).
 
 A PostgreSQL failover to a standby and a restore that measures its RPO
 need the demo stack: `make demo-check` runs
