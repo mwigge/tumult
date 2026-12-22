@@ -48,6 +48,22 @@ pub fn run_orphan_rollback(
     )
 }
 
+/// Whether `experiment` rolls back only once its method started, and no
+/// step of its method started: the target is as the run found it. It goes
+/// by the steps, not by what stopped the run: a step that started and was
+/// ended at once may have left its fault, so it is undone. A skipped step
+/// was stopped before its provider got it.
+#[must_use]
+pub fn injected_nothing(
+    experiment: &Experiment,
+    method_results: &[crate::types::ActivityResult],
+) -> bool {
+    experiment.rollbacks_only_after_method
+        && method_results
+            .iter()
+            .all(|result| result.status == ActivityStatus::Skipped)
+}
+
 /// Run an experiment through the five-phase lifecycle with the
 /// probe-sampling cadence of its `recovery` block (see
 /// [`SamplingConfig::for_experiment`]).
@@ -320,13 +336,17 @@ fn run_cleared(
         drop(load_span_guard);
 
         let rollback_started = Instant::now();
-        let rollback_results = run_rollbacks(
-            experiment,
-            executor,
-            controls,
-            &config.rollback_strategy,
-            true,
-        );
+        let rollback_results = if injected_nothing(experiment, &method_results) {
+            Vec::new()
+        } else {
+            run_rollbacks(
+                experiment,
+                executor,
+                controls,
+                &config.rollback_strategy,
+                true,
+            )
+        };
         halt.rollback_ms = elapsed_ms(&rollback_started);
 
         let status = ExperimentStatus::Halted;
@@ -367,13 +387,17 @@ fn run_cleared(
         let load_result = load::stop_load(load_handle, load_executor.as_ref(), LoadEnd::Abort);
         drop(load_span_guard);
 
-        let rollback_results = run_rollbacks(
-            experiment,
-            executor,
-            controls,
-            &config.rollback_strategy,
-            true,
-        );
+        let rollback_results = if injected_nothing(experiment, &method_results) {
+            Vec::new()
+        } else {
+            run_rollbacks(
+                experiment,
+                executor,
+                controls,
+                &config.rollback_strategy,
+                true,
+            )
+        };
 
         let status = ExperimentStatus::Interrupted;
         let analysis = compute_analysis(experiment, &status, None, None);
