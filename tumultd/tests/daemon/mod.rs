@@ -76,10 +76,17 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Start the daemon on the lake in `dir` and wait until it serves. Its
-    /// temp folder is `tmp` in `dir`, and its tool policy `tools.toon` in
-    /// `dir`, when that is there.
+    /// Start the daemon on the lake in `dir` and wait until it serves.
     pub async fn start(dir: &Path) -> Self {
+        let mut daemon = Self::spawn(dir);
+        daemon.serves(dir).await;
+        daemon
+    }
+
+    /// Start the daemon on the lake in `dir`. It serves once it recovered
+    /// the runs of an earlier one. Its temp folder is `tmp` in `dir`, and
+    /// its tool policy `tools.toon` in `dir`, when that is there.
+    pub fn spawn(dir: &Path) -> Self {
         for folder in ["metrics", "tmp"] {
             std::fs::create_dir_all(dir.join(folder)).expect("a folder");
         }
@@ -127,14 +134,18 @@ impl Daemon {
         if tools.exists() {
             command.arg("--tool-policy").arg(tools);
         }
-        let mut daemon = Self {
+        Self {
             process: command.spawn().expect("start tumultd"),
             base: format!("http://127.0.0.1:{http_port}"),
             http: reqwest::Client::new(),
-        };
+        }
+    }
+
+    /// Wait until the daemon serves.
+    pub async fn serves(&mut self, dir: &Path) {
         let deadline = Instant::now() + WITHIN;
-        while !daemon.answers().await {
-            let exited = daemon.process.try_wait().expect("the daemon process");
+        while !self.answers().await {
+            let exited = self.process.try_wait().expect("the daemon process");
             assert!(exited.is_none(), "the daemon exited: {exited:?}");
             assert!(
                 Instant::now() < deadline,
@@ -144,7 +155,6 @@ impl Daemon {
             // sleep: poll interval of a bounded wait for the daemon to serve.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        daemon
     }
 
     async fn answers(&self) -> bool {
