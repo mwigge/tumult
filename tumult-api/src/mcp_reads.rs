@@ -36,7 +36,7 @@ pub const READS: &[&str] = &[
 ];
 
 /// The largest answer [`read`] gives, in bytes.
-pub const MAX_ANSWER_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_ANSWER_BYTES: usize = 16_777_216;
 
 /// Whether a request to `method` and `path` is one of [`READS`]: the route
 /// that takes it is, not only a path that looks like it.
