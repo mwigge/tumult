@@ -316,3 +316,25 @@ fn every_shipped_file_and_template_runs_with_no_policy_file_and_only_ssh_needs_a
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn the_starter_of_tumult_init_runs_to_its_end_in_a_new_home_and_sees_its_fault() {
+    let lab = Lab::without_admin("ok");
+    let made = lab.tumult(&["init"]);
+    assert!(made.status.success(), "{}", fatal_error(&made.stderr));
+
+    let output = lab.tumult(&["run", "experiment.toon", "--no-ingest"]);
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    let journal = lab.journal(&output);
+    assert_eq!(
+        journal.status,
+        tumult_core::types::ExperimentStatus::Completed
+    );
+    let during = lab::result(&journal.method_results, "file-is-gone");
+    assert_eq!(during.output.as_deref().map(str::trim), Some("missing"));
+    assert!(
+        journal.rollback_results.is_empty(),
+        "the method puts the file back itself"
+    );
+}
