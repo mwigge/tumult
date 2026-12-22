@@ -159,6 +159,13 @@ fn a_changed_k6_script_of_the_admin_changes_the_tools_and_a_bundled_one_names_it
     mode(&folder, 0o555);
     let second = tools(&file);
     let bundled_script = tools(Path::new("examples/http-api.js"));
+    // The argument of another plugin is no load script.
+    let other = script(
+        "tumult-process",
+        "process-exists",
+        json!({"k6_script": file}),
+    );
+    let of_other = executor(policy.clone()).tools_of(&plan(vec![other]));
     let step = json!({"k6_script": file, "vus": "1"});
     let by_step = executor(policy.clone())
         .tools_of(&plan(vec![script("tumult-loadtest", "k6-start", step)]))
@@ -175,6 +182,7 @@ fn a_changed_k6_script_of_the_admin_changes_the_tools_and_a_bundled_one_names_it
         second["k6 scripts of the load"]
     );
     assert_eq!(by_step["tumult-loadtest"], bundled("tumult-loadtest"));
+    assert_eq!(of_other.unwrap().len(), 1);
     assert_eq!(bundled_script.len(), 1, "{bundled_script:?}");
     assert_eq!(
         bundled_script["tumult-loadtest"],

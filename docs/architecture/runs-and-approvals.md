@@ -250,7 +250,12 @@ page showed, and says when the request changed and what changed.
 An approval does not see:
 
 - a file that a program or a script of a `process` step opens itself
+- the bytes of a file over 256 MiB that a `process` step names: its size and
+  the time it changed are bound
 - a module that a k6 script loads from an `https` address
+- a file of the host that a k6 script opens through another name for `open`:
+  the check reads the calls as they are written, so list a folder only when
+  you trust its scripts
 - a program that a plugin starts, such as `psql`: a new version of it starts
   under the old approval
 

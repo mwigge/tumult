@@ -392,4 +392,21 @@ mod tests {
         std::fs::write(dir.path().join("one-more"), "").unwrap();
         assert!(words(&dir).contains("2000 files or 64 MiB"));
     }
+
+    #[test]
+    fn a_link_or_a_fifo_that_took_the_place_of_a_file_is_not_waited_for() {
+        let dir = folder(&[("a.js", "one")]);
+        let link = dir.path().join("link.js");
+        std::os::unix::fs::symlink("a.js", &link).unwrap();
+        assert!(open_plain(&link).is_err());
+
+        let fifo = dir.path().join("fifo.js");
+        let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: the path is a valid C string; mkfifo has no other needs.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (done, opened) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(open_plain(&fifo).is_ok()));
+        let opened = opened.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(opened, Ok(true), "the open waits for a writer");
+    }
 }

@@ -196,6 +196,7 @@ mod tests {
             "import http from 'k6/http';",
             "import { check } from \"k6\";\nimport './lib/x.js';",
             "import x from 'https://jslib.k6.io/k6-utils/1.4.0/index.js';",
+            "import 'http://a/../../../x.js'; import 'https://a/../../../x.js';",
             "const data = open('./data/../data/users.csv', 'b');",
             "const x = require(`./x.js`); const m = await import('./m.js');",
             "export { a } from './a.js';",
@@ -254,5 +255,37 @@ mod tests {
         }
         assert_eq!(check("notes.md", climbs), Ok(()), "k6 runs no such file");
         assert_eq!(check("js", climbs), Ok(()));
+    }
+
+    #[test]
+    fn a_comment_and_an_expression_are_no_part_of_a_script_and_a_division_is() {
+        let of = |script: &str| -> String {
+            let shown = |token: &Token| match token {
+                Token::Word(word) => word.clone(),
+                Token::Text(text) => format!("<{}>", text.as_deref().unwrap_or("?")),
+                Token::Mark(mark) => mark.to_string(),
+            };
+            let parts: Vec<String> = tokens(script).iter().map(shown).collect();
+            parts.join(" ")
+        };
+        for (script, parts) in [
+            ("a // b\nc", "a c"),
+            ("a /* b / * c **/ d", "a d"),
+            ("a_b $c d1", "a_b $c d1"),
+            ("/a'b/ c", "c"),
+            ("x = /a'b/ ; c", "x = ; c"),
+            ("return /a'b/ ; c", "return ; c"),
+            ("/a\\/'b/ ; c", "; c"),
+            ("/[/']/ ; c", "; c"),
+            ("/[a]'/ ; c", "; c"),
+            ("(/a\nb/ c", "( b / c"),
+            ("a / b", "a / b"),
+            ("(a) / b", "( a ) / b"),
+            ("'a' / b", "<a> / b"),
+            ("'a$b' `c$d` `e{f`", "<a$b> <c$d> <e{f>"),
+            ("'${a}' `${a}` 'b\\'c'", "<${a}> <?> <?>"),
+        ] {
+            assert_eq!(of(script), parts, "{script}");
+        }
     }
 }
