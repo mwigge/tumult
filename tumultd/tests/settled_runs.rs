@@ -313,6 +313,8 @@ async fn a_claimed_session_that_shows_nothing_is_not_forgotten() {
         let left = lab.process("left").await;
         let detail = daemon.settled(&lab.operator, &run).await;
         assert_waits(&detail, "it ends");
+        // sleep: the executor of the run goes a moment after its last state.
+        tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(kept_folders(&lab).len(), 1, "its claims stay");
 
         let path = format!("/api/runs/{run}/retry-rollback");
@@ -337,6 +339,8 @@ async fn a_claimed_session_that_shows_nothing_is_not_forgotten() {
         // A person ends it, and the answer says that nobody could check.
         let said = answer["note"].as_str().unwrap_or_default();
         assert!(said.contains("nobody could check"), "{answer}");
+        // sleep: so does the executor of the retry.
+        tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(kept_folders(&lab), Vec::<String>::new(), "the run is over");
     }
 }

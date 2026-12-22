@@ -133,6 +133,25 @@ mod tests {
         assert_eq!(stat_from(b"7 (x) S 3 4 5"), None);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn this_process_is_found_in_the_proc_of_the_system() {
+        let me = i32::try_from(std::process::id()).unwrap();
+        // SAFETY: both take numbers only and can not fail for this process.
+        let (parent, session) = unsafe { (libc::getppid(), libc::getsid(0)) };
+
+        let stat = stat_of(me).expect("this process");
+
+        assert_eq!(
+            (stat.parent, stat.session, stat.ended),
+            (parent, session, false)
+        );
+        assert!(stat.start > 1, "{stat:?}");
+        assert_eq!(start_of(me), Some(stat.start));
+        let name = std::fs::read_to_string("/proc/self/comm").unwrap();
+        assert_eq!(text_of("self", "comm"), Some(name));
+    }
+
     #[test]
     fn a_text_that_is_no_text_is_read_with_a_mark() {
         let proc = tempfile::tempdir().unwrap();

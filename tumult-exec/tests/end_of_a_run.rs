@@ -104,11 +104,20 @@ fn a_service_without_a_policy_still_says_what_a_run_left() {
         tumult_exec::executor_under(&Err("not taken".into()), std::collections::HashMap::new());
 
     let said = no_policy.end_left_behind(&traces);
+    let without_a_claim = no_policy.holds_claims(&traces);
+    let sessions = traces.folder.join("0/run/sessions");
+    std::fs::create_dir_all(&sessions).expect("the claims");
+    std::fs::write(sessions.join("4242"), "1\n").expect("a claim");
+    let with_a_claim = no_policy.holds_claims(&traces);
     end(pid);
 
     let Err(NotEnded::StillRuns(text)) = said else {
         panic!("{said:?}");
     };
     assert!(!text.contains(&pid.to_string()), "{text}");
+    assert_eq!((without_a_claim, with_a_claim), (false, true));
     assert_eq!(no_policy.end_left_behind(&traces), Ok(()));
+    no_policy.forget(&traces);
+    let home = traces.home.expect("the folder of the home");
+    assert!(!traces.folder.exists() && !home.exists(), "the run is over");
 }

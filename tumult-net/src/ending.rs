@@ -112,7 +112,7 @@ mod system {
             // A pidfd can be read once its process ended.
             match poll(&mut [PollFd::new(held, PollFlags::IN)], Some(&timeout)) {
                 Ok(ready) => return Ok(ready > 0),
-                Err(Errno::INTR) if !left.is_zero() => {}
+                Err(Errno::INTR) => {}
                 Err(error) => return Err(std::io::Error::from(error).into()),
             }
         }
@@ -165,6 +165,30 @@ mod system {
             }
         }
 
+        /// A program that may not be read may be the proxy or another one: it
+        /// gets no signal, and the stop does not say that it is done.
+        #[test]
+        fn a_process_that_hides_its_environment_does_not_tell() {
+            const HIDES: &str = "import ctypes, time\n\
+                ctypes.CDLL(None).prctl(4, 0)\n\
+                print('hidden', flush=True)\n\
+                time.sleep(60)";
+            let mut child = Command::new("python3")
+                .args(["-c", HIDES])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut line = String::new();
+            let output = child.stdout.take().unwrap();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(output), &mut line).unwrap();
+            let daemon = Daemon::that_runs(child.id());
+
+            let said = end(daemon, Path::new("/tmp/run-ab"));
+
+            assert!(!ended(child), "it was signalled");
+            assert!(matches!(said, Err(NetError::NotStopped { .. })), "{said:?}");
+        }
+
         #[test]
         fn a_daemon_that_is_gone_was_over() {
             let (child, daemon) = sleeper(Some(Path::new("/tmp/run-ab")));
@@ -192,58 +216,12 @@ mod system {
     }
 }
 
-/// Another Unix has no hold on a process: `ps` tells the proxy by its name.
+/// Another Unix. Linux compiles it for the tests.
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
+mod other_unix;
 #[cfg(all(unix, not(target_os = "linux")))]
-mod system {
-    use std::path::Path;
-    use std::time::{Duration, Instant};
-
-    use rustix::process::{kill_process, Pid, Signal};
-
-    use super::{not_stopped, Daemon, End, NetError, ENDS_WITHIN};
-    use crate::actions::ps_shows_proxyd;
-
-    pub(super) fn end(daemon: Daemon, _folder: &Path) -> Result<End, NetError> {
-        let Some(pid) = i32::try_from(daemon.pid).ok().and_then(Pid::from_raw) else {
-            return Ok(End::WasOver);
-        };
-        if !ps_shows_proxyd(daemon.pid) {
-            return Ok(End::WasOver);
-        }
-        for (signal, within) in [Signal::TERM, Signal::KILL].into_iter().zip(ENDS_WITHIN) {
-            if let Err(error) = kill_process(pid, signal) {
-                let why = std::io::Error::from(error).to_string();
-                return Err(not_stopped(daemon.pid, &why));
-            }
-            let begun = Instant::now();
-            while begun.elapsed() < within {
-                if !ps_shows_proxyd(daemon.pid) {
-                    return Ok(End::Stopped);
-                }
-                // sleep: an ended process is gone a moment later.
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        }
-        Err(not_stopped(daemon.pid, "it did not end after SIGKILL"))
-    }
-}
+use other_unix as system;
 
 #[cfg(not(unix))]
-mod system {
-    use std::path::Path;
-
-    use super::{not_stopped, Daemon, End, NetError};
-
-    pub(super) fn end(daemon: Daemon, _folder: &Path) -> Result<End, NetError> {
-        let ended = std::process::Command::new("taskkill")
-            .args(["/F", "/PID", &daemon.pid.to_string()])
-            .output()?;
-        if ended.status.success() {
-            return Ok(End::Stopped);
-        }
-        Err(not_stopped(
-            daemon.pid,
-            &String::from_utf8_lossy(&ended.stderr),
-        ))
-    }
-}
+#[path = "ending/not_unix.rs"]
+mod system;

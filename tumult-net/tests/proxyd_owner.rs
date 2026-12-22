@@ -47,6 +47,14 @@ async fn a_proxy_leads_a_session_its_run_claims_and_another_run_leaves_it_alone(
     let serves = TcpStream::connect(listen).is_ok();
     let stopped = stop_proxy(RunFolder::new(&own), listen).await;
     let after = stat_of(pid).filter(|stat| !stat.ended);
+    for _ in 0..100 {
+        if stat_of(pid).is_none() {
+            break;
+        }
+        // sleep: poll interval; the thread that waits for it reaps it soon.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let zombie = stat_of(pid);
     let again = stop_proxy(RunFolder::new(&own), listen).await;
 
     assert!(started.contains(&format!("(pid {pid})")), "{started}");
@@ -69,6 +77,7 @@ async fn a_proxy_leads_a_session_its_run_claims_and_another_run_leaves_it_alone(
         "{stopped}"
     );
     assert_eq!(after, None, "it still runs");
+    assert_eq!(zombie, None, "it is reaped");
     assert!(again
         .expect("a second stop")
         .contains("no chaos proxy of this run"));

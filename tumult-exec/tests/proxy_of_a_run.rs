@@ -110,6 +110,8 @@ async fn the_rollback_of_another_run_leaves_a_proxy_alone_and_its_own_run_ends_i
     assert!(started.success, "{started:?}");
     assert!(!refused.success, "{refused:?}");
     assert!(undone.success, "it has nothing to undo: {undone:?}");
+    let words = undone.output.clone().unwrap_or_default();
+    assert!(words.contains("belongs to another run"), "{words}");
     assert!(after_the_other, "another run stopped the proxy: {undone:?}");
     assert_eq!(of_the_other, Ok(()));
     assert!(after_its_end, "the end of another run ended the proxy");

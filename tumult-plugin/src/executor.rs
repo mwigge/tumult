@@ -650,8 +650,16 @@ const REKILL_PAUSE: Duration = Duration::from_millis(5);
 /// children the script spawned don't survive the shell; fall back to killing
 /// only the direct child where there are no process groups. Reaps the child,
 /// and says whether it ended.
-#[cfg(unix)]
+#[cfg(not(windows))]
 async fn end_child(child: &mut tokio::process::Child) -> bool {
+    #[cfg(not(unix))]
+    return child.kill().await.is_ok();
+    #[cfg(unix)]
+    end_group(child).await
+}
+
+#[cfg(unix)]
+async fn end_group(child: &mut tokio::process::Child) -> bool {
     let group = child.id();
     if let Some(pid) = group {
         // An error is a group with no process left in it.
@@ -688,12 +696,6 @@ async fn reap_group(
     #[cfg(not(target_os = "macos"))]
     let _ = group;
     ended
-}
-
-/// Non-Unix counterpart of [`end_child`].
-#[cfg(not(any(unix, windows)))]
-async fn end_child(child: &mut tokio::process::Child) -> bool {
-    child.kill().await.is_ok()
 }
 
 /// Send `SIGKILL` to the process group whose id is `pid` (the shell is

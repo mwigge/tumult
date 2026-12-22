@@ -504,7 +504,7 @@ pub async fn stop_proxy(run: RunFolder<'_>, listen: SocketAddr) -> Result<String
     };
     let ended = ending::end(daemon, run).await?;
     run.forget(listen, daemon).await?;
-    crate::telemetry::event_proxy_stopped((ended == End::Stopped).then_some(daemon.pid));
+    crate::telemetry::event_proxy_stopped(Some(daemon.pid));
     let how = match ended {
         End::Stopped => "stopped",
         End::WasOver => "ended already",

@@ -29,14 +29,14 @@ enum End {
     /// Its step fails.
     Fail,
     Normal,
-    /// A stop comes while the run looks at what it left.
-    StopInTheLook,
 }
 
 /// An executor whose run always left something, from look number `from` on.
 struct Leaves {
     end: End,
     from: usize,
+    /// A stop comes in this look, and nothing is ever left.
+    stop_in_look: Option<usize>,
     stop: CancellationToken,
     looks: AtomicUsize,
     /// The step of the method runs.
@@ -46,9 +46,18 @@ struct Leaves {
 
 impl Leaves {
     fn new(end: End, from: usize) -> Arc<Self> {
+        Self::with(end, from, None)
+    }
+
+    fn stopped_in_look(end: End, look: usize) -> Arc<Self> {
+        Self::with(end, 0, Some(look))
+    }
+
+    fn with(end: End, from: usize, stop_in_look: Option<usize>) -> Arc<Self> {
         Arc::new(Self {
             end,
             from,
+            stop_in_look,
             stop: CancellationToken::new(),
             looks: AtomicUsize::new(0),
             under_way: AtomicBool::new(false),
@@ -107,8 +116,8 @@ impl ActivityExecutor for Leaves {
     }
 
     fn end_own(&self) -> Result<(), NotEnded> {
-        if self.end == End::StopInTheLook {
-            if self.looks.fetch_add(1, Ordering::SeqCst) == self.from {
+        if let Some(look) = self.stop_in_look {
+            if self.looks.fetch_add(1, Ordering::SeqCst) == look {
                 self.stop.cancel();
             }
             return Ok(());
@@ -199,13 +208,9 @@ impl LoadExecutor for NoLoad {
     }
 }
 
-/// A run whose load does not start has no journal. What its probes left is
-/// ended all the same.
-#[test]
-fn a_run_whose_load_does_not_start_is_settled_too() {
-    let leaves = Leaves::new(End::Normal, 0);
-    let executor: Arc<dyn ActivityExecutor> = leaves.clone();
-    let experiment = Experiment {
+/// The experiment with a load that [`NoLoad`] does not start.
+fn with_a_load() -> Experiment {
+    Experiment {
         load: Some(LoadConfig {
             tool: LoadTool::Oha,
             script: "http://127.0.0.1:9/".into(),
@@ -215,7 +220,16 @@ fn a_run_whose_load_does_not_start_is_settled_too() {
             profile: None,
         }),
         ..experiment()
-    };
+    }
+}
+
+/// A run whose load does not start has no journal. What its probes left is
+/// ended all the same.
+#[test]
+fn a_run_whose_load_does_not_start_is_settled_too() {
+    let leaves = Leaves::new(End::Normal, 0);
+    let executor: Arc<dyn ActivityExecutor> = leaves.clone();
+    let experiment = with_a_load();
 
     let ended = run_experiment(
         &experiment,
@@ -236,6 +250,7 @@ fn a_run_whose_load_does_not_start_is_settled_too() {
     let caller = error.for_caller(None);
     assert!(caller.contains("it still runs"), "{caller}");
     assert!(!caller.contains("no load"), "{caller}");
+    assert_eq!(error.with_values(&experiment), full);
     assert!(leaves.seen.lock().unwrap().contains(&"steady".to_string()));
     assert_eq!(leaves.looks.load(Ordering::SeqCst), 1);
 }
@@ -287,21 +302,32 @@ fn a_late_stop_undoes_the_fault_and_says_what_is_left() {
     assert_eq!(left_of(&results), Some("it still runs"));
 }
 
-/// The run passed, so no rollback was due. A stop that is accepted while the
-/// run still looks at what it left gets the rollback it asks for.
-#[test]
-fn a_stop_in_the_look_of_a_run_that_passed_undoes_the_fault() {
-    let tell = Control {
+/// A control that runs a step at the end of the run: the run then looks once
+/// more, after the control heard its end.
+fn a_control() -> Control {
+    Control {
         name: "tell".into(),
         provider: step("tell", ActivityType::Action).provider,
-    };
-    // With a control the run looks once more, after the control heard its end.
-    for (after_the_method_only, look, controls) in [
-        (false, 0, Vec::new()),
-        (true, 0, Vec::new()),
-        (false, 1, vec![tell]),
+    }
+}
+
+/// A stop that is accepted while the run still looks at what it left gets the
+/// rollback it asks for, once, and none that already ran runs again.
+#[test]
+fn a_stop_in_a_look_undoes_the_fault_once() {
+    let none = || Vec::new();
+    let told = || vec![a_control()];
+    for (end, controls, look, after_the_method_only, status) in [
+        (End::Normal, none(), 0, false, ExperimentStatus::Interrupted),
+        (End::Normal, none(), 0, true, ExperimentStatus::Interrupted),
+        (End::Normal, told(), 1, false, ExperimentStatus::Interrupted),
+        // These rolled back already.
+        (End::Fail, none(), 0, false, ExperimentStatus::Interrupted),
+        (End::Fail, told(), 2, false, ExperimentStatus::Interrupted),
+        (End::Halt, told(), 2, false, ExperimentStatus::Halted),
     ] {
-        let leaves = Leaves::new(End::StopInTheLook, look);
+        let what = format!("{end:?} {look} {after_the_method_only}");
+        let leaves = Leaves::stopped_in_look(end, look);
         let executor: Arc<dyn ActivityExecutor> = leaves.clone();
         let experiment = Experiment {
             rollbacks_only_after_method: after_the_method_only,
@@ -317,15 +343,64 @@ fn a_stop_in_the_look_of_a_run_that_passed_undoes_the_fault() {
         )
         .expect("a journal");
 
-        assert_eq!(journal.status, ExperimentStatus::Interrupted);
-        assert!(rolled_back(&journal.rollback_results), "the fault stays");
-        let undone = leaves
-            .seen
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|step| *step == "undo")
-            .count();
-        assert_eq!(undone, 1);
+        assert_eq!(journal.status, status, "{what}");
+        assert!(rolled_back(&journal.rollback_results), "{what}");
+        let seen = leaves.seen.lock().unwrap();
+        let undone = seen.iter().filter(|step| *step == "undo").count();
+        assert_eq!(undone, 1, "{what}");
     }
+}
+
+/// Without a rollback, or before its method, a run has nothing to undo.
+#[test]
+fn a_stop_in_a_look_with_nothing_to_undo_changes_nothing_more() {
+    let leaves = Leaves::stopped_in_look(End::Normal, 0);
+    let executor: Arc<dyn ActivityExecutor> = leaves.clone();
+    let without_a_rollback = Experiment {
+        rollbacks: Vec::new(),
+        ..experiment()
+    };
+    let controls = Arc::new(ControlRegistry::new());
+
+    let journal = run_experiment(&without_a_rollback, &executor, &controls, &leaves.config())
+        .expect("a journal");
+
+    assert_eq!(journal.status, ExperimentStatus::Interrupted);
+    assert_eq!(leaves.looks.load(Ordering::SeqCst), 1);
+
+    let leaves = Leaves::stopped_in_look(End::Normal, 1);
+    let executor: Arc<dyn ActivityExecutor> = leaves.clone();
+    let told = Experiment {
+        controls: vec![a_control()],
+        ..with_a_load()
+    };
+    let config = RunConfig {
+        load_executor: Some(Arc::new(NoLoad)),
+        ..leaves.config()
+    };
+
+    let ended = run_experiment(&told, &executor, &controls, &config);
+
+    assert!(ended.is_err(), "the load does not start");
+    assert_eq!(leaves.looks.load(Ordering::SeqCst), 2);
+    assert!(!leaves.seen.lock().unwrap().contains(&"undo".to_string()));
+}
+
+/// An executor that starts no program holds no claim.
+#[test]
+fn an_executor_without_programs_holds_no_claim() {
+    struct Plain;
+    impl ActivityExecutor for Plain {
+        fn execute(&self, activity: &Activity) -> ActivityOutcome {
+            unreachable!("no step runs: {}", activity.name)
+        }
+    }
+    let traces = tumult_core::runner::RunTraces {
+        folder: "/nowhere".into(),
+        home: None,
+        since: None,
+        open: false,
+        pids: None,
+    };
+    assert!(!Plain.holds_claims(&traces));
 }

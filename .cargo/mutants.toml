@@ -42,6 +42,8 @@ exclude_re = [
     # nothing and succeeds (a journal with no objectives takes that path),
     # so `>=` stores the same rows as `>`.
     "tumult-lake/src/duckdb_store/ingest\\.rs.*replace > with >= in ingest_journal_inner",
+    # This file is for Windows: Linux does not compile it.
+    "tumult-net/src/ending/not_unix\\.rs",
     # The twins of is_proxyd_process for other systems than Linux are not
     # compiled on Linux. The lines pin them, so the Linux one is still
     # mutated; if a line moves, the twin shows as missed again.
@@ -84,6 +86,9 @@ exclude_re = [
     # A claim that is a file of another user needs root to make, and the kernel
     # gives descriptor 0 to nobody while a test has its input.
     "tumult-exec/src/reach\\.rs.*replace (\\|\\| with && in start_in|< with <= in open)",
+    # The defaults of `holds_claims` and `forget` do nothing already, so the
+    # change is the same code.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(holds_claims -> bool with false|forget with \\(\\))",
     # `setsid` fails only for a process that leads a group already, and a
     # process that was just forked leads none: no test can make it fail.
     "tumult-core/src/runner/claim\\.rs.*delete - in lead_a_session",
