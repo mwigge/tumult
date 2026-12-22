@@ -95,8 +95,8 @@ mod tests {
         let folder = proc.join(pid.to_string());
         std::fs::create_dir(&folder).unwrap();
         let zeros = "0 ".repeat(15);
-        let stat = format!("{pid} (a name) S {parent} {pid} {pid} {zeros}{start} 0 0\n");
-        std::fs::write(folder.join("stat"), stat).unwrap();
+        let line = format!("{pid} (a name) S {parent} {pid} {pid} {zeros}{start} 0 0\n");
+        std::fs::write(folder.join("stat"), line).unwrap();
         assert_eq!(stat_in(proc, pid).unwrap().start, start);
     }
 
