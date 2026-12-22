@@ -7,7 +7,7 @@ actions[15]:
   - name: write-file
     script: actions/write-file.sh
     description: "Write a file of an area (as a control too)"
-    programs[7]: dirname,du,find,flock,mkdir,mv,wc
+    programs[9]: dirname,du,find,"flock?",mkdir,mv,rmdir,sleep,wc
     arguments[4]:
       - name: area
         type: text
@@ -31,7 +31,7 @@ actions[15]:
   - name: copy-file
     script: actions/copy-file.sh
     description: "Copy a file of an area to another name (as a control too)"
-    programs[8]: cp,dirname,du,find,flock,mkdir,mv,wc
+    programs[10]: cp,dirname,du,find,"flock?",mkdir,mv,rmdir,sleep,wc
     arguments[4]:
       - name: area
         type: text
@@ -56,7 +56,7 @@ actions[15]:
   - name: move-file
     script: actions/move-file.sh
     description: "Move a file of an area to another name, such as an endpoint out of reach"
-    programs[2]: dirname,mv
+    programs[3]: dirname,mv,uname
     arguments[4]:
       - name: area
         type: text
@@ -80,7 +80,7 @@ actions[15]:
   - name: make-folder
     script: actions/make-folder.sh
     description: "Make a folder in an area (as a control too)"
-    programs[6]: dirname,du,find,flock,mkdir,wc
+    programs[8]: dirname,du,find,"flock?",mkdir,rmdir,sleep,wc
     arguments[3]:
       - name: area
         type: text
@@ -119,7 +119,7 @@ actions[15]:
   - name: clear-files
     script: actions/clear-files.sh
     description: "Remove the files of an area whose names start with a prefix (as a control too)"
-    programs[7]: dirname,du,find,flock,mkdir,rm,wc
+    programs[9]: dirname,du,find,"flock?",mkdir,rm,rmdir,sleep,wc
     arguments[3]:
       - name: area
         type: text
@@ -139,7 +139,7 @@ actions[15]:
   - name: set-line
     script: actions/set-line.sh
     description: "Set the line KEY=VALUE of a file of an area, such as a bad setting"
-    programs[8]: awk,dirname,du,find,flock,mkdir,mv,wc
+    programs[10]: awk,dirname,du,find,"flock?",mkdir,mv,rmdir,sleep,wc
     arguments[4]:
       - name: area
         type: text
@@ -165,7 +165,7 @@ actions[15]:
     script: actions/fill.sh
     description: "Fill a file of an area with zeros: disk pressure on the file system of the run"
     on_a_service: listed
-    programs[7]: dd,dirname,du,find,flock,mkdir,wc
+    programs[9]: dd,dirname,du,find,"flock?",mkdir,rmdir,sleep,wc
     arguments[3]:
       - name: area
         type: text
@@ -187,7 +187,7 @@ actions[15]:
     script: actions/make-files.sh
     description: "Make files PREFIX1 to PREFIXn of an area at once, as a pool of batch jobs"
     on_a_service: listed
-    programs[7]: dirname,du,find,flock,mkdir,sleep,wc
+    programs[8]: dirname,du,find,"flock?",mkdir,rmdir,sleep,wc
     arguments[4]:
       - name: area
         type: text
@@ -215,7 +215,7 @@ actions[15]:
     script: actions/start-worker.sh
     description: "Start the bundled stand-in worker of an area; it beats into the file beat (as a control too)"
     on_a_service: listed
-    programs[14]: cat,date,dirname,du,find,flock,mkdir,mv,ps,rm,setsid,sh,sleep,wc
+    programs[15]: cat,date,dirname,du,find,"flock?",mkdir,mv,ps,rm,rmdir,setsid,sh,sleep,wc
     arguments[4]:
       - name: area
         type: text
@@ -302,7 +302,7 @@ actions[15]:
   - name: write-markers
     script: actions/write-markers.sh
     description: "Write markers to a store of an area, and each one the store has to a ledger (as a control too)"
-    programs[8]: date,dirname,du,find,flock,mkdir,sleep,wc
+    programs[9]: date,dirname,du,find,"flock?",mkdir,rmdir,sleep,wc
     arguments[6]:
       - name: area
         type: text

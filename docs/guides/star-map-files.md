@@ -92,6 +92,8 @@ is an entity on the map, also with no telemetry, and a gap when nothing
 tests it. It needs its legal entity in `legal_entities`, and an `org_unit`
 that is a path of the `nodes`.
 
+![The Star Map with the function cif-0005 open: tier critical, no evidence, known from a declaration only](../images/3.0/screenshots/starmap-register.png)
+
 This file passes `tumult org check` and `POST /api/org`:
 
 ```yaml

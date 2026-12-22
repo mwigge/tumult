@@ -33,10 +33,11 @@ flowchart TD
   [Clients of a TLS daemon](#clients-of-a-tls-daemon). Set both or
   neither: one alone, a missing file or a bad pair stops the start. Or leave
   them unset, bind to `127.0.0.1` and end TLS at a proxy (gRPC needs HTTP/2).
-- **Give the MCP server tokens.** It binds `127.0.0.1` by default and will not
-  serve HTTP on another address without auth. Never expose `:3100` to the
-  internet; put a TLS proxy in front, and name the hosts your clients use in
-  [`TUMULT_MCP_ALLOWED_HOSTS`](mcp-guide.md#host-names).
+- **Give the MCP server a daemon.** With `TUMULT_DAEMON_URL` it asks the daemon
+  who each token names. It binds `127.0.0.1` by default and will not serve
+  HTTP on another address without a daemon or a shared token. Never expose
+  `:3100` to the internet; put a TLS proxy in front, and name the hosts your
+  clients use in [`TUMULT_MCP_ALLOWED_HOSTS`](mcp-guide.md#host-names).
 - **Verify SSH host keys** with the default `verify` policy; `accept-any` is
   for throwaway labs only. See [tumult-ssh](../plugins/tumult-ssh.md).
 
@@ -73,9 +74,15 @@ export OTEL_EXPORTER_OTLP_CERTIFICATE=/etc/tumult/ca.pem
 
 ### MCP tokens and roles
 
-The MCP server reads a TOML file from `--auth-config`, `TUMULT_MCP_AUTH_CONFIG`
-or `~/.tumult/mcp-auth.toml` (mode `600`). Without a file,
-`TUMULT_MCP_TOKEN` is one token with the operator role.
+Over HTTP, set `TUMULT_DAEMON_URL` and let each user give their agent a
+[token for MCP](mcp-guide.md#tokens-for-agents). The daemon keeps the tokens;
+the server keeps none.
+
+The older way is a shared token. Over HTTP it only reads in this release,
+whatever its role, and it goes in the next. The server reads a TOML file from
+`--auth-config`, `TUMULT_MCP_AUTH_CONFIG` or `~/.tumult/mcp-auth.toml` (mode
+`600`). Without a file, `TUMULT_MCP_TOKEN` is one token with the operator
+role.
 
 ```toml
 [[tokens]]                  # one block per token
@@ -83,11 +90,8 @@ token = "<viewer-secret>"   # openssl rand -hex 32
 role  = "viewer"            # viewer, operator, approver or admin
 ```
 
-Over HTTP these shared tokens only read in this release, whatever their
-role. Set `TUMULT_DAEMON_URL` and give each agent a
-[token for MCP](mcp-guide.md#tokens-for-agents) of its user. An unknown
-token is refused. An unknown role, or a file that cannot be read, stops the
-start with an error.
+An unknown token is refused. An unknown role, or a file that cannot be read,
+stops the start with an error.
 
 ## Deploy
 
@@ -255,11 +259,21 @@ Create the first admin with `tumultd create-admin` while the service is stopped.
 
 ### MCP server
 
+Deploy the daemon first. Both files point the server at it, and hold no
+token of a caller: each user makes a
+[token for MCP](mcp-guide.md#tokens-for-agents) and gives it to their agent.
+The server has one token of its own, `TUMULT_DAEMON_TOKEN`: an API token of
+an operator with no environments, for the journals of its runs.
+
 - **systemd:** `deploy/systemd/tumult-mcp.service` runs `tumult mcp serve` on
-  `127.0.0.1:3100` with `TUMULT_MCP_TOKEN` from `/etc/tumult/mcp.env`.
+  `127.0.0.1:3100`, beside `tumultd.service` on the same host. Its own token
+  is in `/etc/tumult/mcp.env`.
 - **Kubernetes:** `deploy/k8s/tumult-mcp.yaml` binds `0.0.0.0` for the
-  Service, safe only because the `tumult-mcp-token` secret is required. Its
-  health check is `GET /health` on the port plus one.
+  Service, safe only because the daemon checks each token. Its own token is
+  the secret `tumult-mcp-daemon-token`. It sets `TUMULT_DAEMON_INSECURE=1`,
+  since the Service of the daemon is plain HTTP inside the cluster: remove it
+  when the daemon has TLS. Its health check is `GET /health` on the port plus
+  one.
 
 Both give the server a [workspace](mcp-guide.md#the-workspace) apart from the
 lake: `/var/lib/tumult-workspace`, and the claim `tumult-workspace` at
@@ -285,7 +299,10 @@ Kubernetes. When you upgrade:
    of an admin user.
 4. When a caller over HTTP needs `no_ingest` or the rollback strategy
    `never`, set `TUMULT_MCP_HTTP_ALLOW`.
-5. Set `TUMULT_MCP_ALLOWED_HOSTS` to the [host names](mcp-guide.md#host-names)
+5. Set `TUMULT_DAEMON_URL`, and give each caller that starts runs a token for
+   MCP. A shared token only reads. On Kubernetes, make the secret
+   `tumult-mcp-daemon-token` first; `tumult-mcp-token` is no longer read.
+6. Set `TUMULT_MCP_ALLOWED_HOSTS` to the [host names](mcp-guide.md#host-names)
    your clients use. A request to any other name but localhost is refused.
 
 ### The images

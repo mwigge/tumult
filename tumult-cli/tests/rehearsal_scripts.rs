@@ -1253,3 +1253,147 @@ fn every_rehearsal_action_refuses_each_file_the_worker_keeps() {
         ]
     );
 }
+
+/// The program `name` of this machine.
+fn program_here(name: &str) -> PathBuf {
+    ["/usr/bin", "/bin"]
+        .iter()
+        .map(|dir| Path::new(dir).join(name))
+        .find(|path| path.exists())
+        .unwrap_or_else(|| panic!("no {name}"))
+}
+
+/// The programs a rehearsal step gets on macOS: no `flock`, a `du` with no
+/// `-b` and a `mv` with no `-T`. The others are those of this machine.
+fn programs_of_macos(folder: &Path) {
+    std::fs::create_dir(folder).expect("programs");
+    for name in [
+        "cp", "dirname", "find", "head", "mkdir", "rm", "rmdir", "sh", "sleep", "wc",
+    ] {
+        std::os::unix::fs::symlink(program_here(name), folder.join(name)).expect("link");
+    }
+    let refuses = |option: &str, program: &str| {
+        format!(
+            "#!/bin/sh\ncase \"$1\" in -*{option}*) echo \"illegal option $1\" >&2; exit 64 ;; esac\n\
+             exec {} \"$@\"\n",
+            program_here(program).display()
+        )
+    };
+    let du = refuses("b", "du");
+    let mv = refuses("T", "mv");
+    for (name, text) in [
+        ("du", du.as_str()),
+        ("mv", mv.as_str()),
+        ("uname", "#!/bin/sh\necho Darwin\n"),
+    ] {
+        tumult_test_utils::write_executable(folder.join(name), text);
+    }
+}
+
+/// Run `relative` in `run` with only the programs of `path`.
+fn run_on(run: &Run, path: &Path, relative: &str, env: &[(&str, &str)]) -> (i32, String, String) {
+    let mut command = Command::new("/bin/sh");
+    command
+        .arg(script(relative))
+        .current_dir(run.dir.path())
+        .env_clear()
+        .env("PATH", path)
+        .env("TUMULT_RUN_DIR", run.folder())
+        .envs(env.iter().copied());
+    let output = command.output().expect("run sh");
+    (
+        output.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+    )
+}
+
+#[test]
+fn on_macos_a_file_is_written_moved_and_moved_back_and_no_lock_is_left() {
+    let run = Run::new();
+    let macos = run.dir.path().join("programs");
+    programs_of_macos(&macos);
+    let step = |relative: &str, env: &[(&str, &str)]| {
+        let mut all = vec![("TUMULT_AREA", "starter")];
+        all.extend_from_slice(env);
+        let (code, stdout, stderr) = run_on(&run, &macos, relative, &all);
+        assert_eq!(code, 0, "{relative}: {stderr}");
+        assert!(!run.folder().join("rehearsal.held").exists(), "{relative}");
+        stdout
+    };
+    let state = || step("probes/file-state.sh", &[("TUMULT_NAME", "service")]);
+    let moved = |from: &str, to: &str| {
+        step(
+            "actions/move-file.sh",
+            &[("TUMULT_FROM", from), ("TUMULT_TO", to)],
+        )
+    };
+
+    let text = ("TUMULT_TEXT", "ready");
+    assert_eq!(
+        step("actions/write-file.sh", &[("TUMULT_NAME", "service"), text]),
+        "written\n"
+    );
+    assert_eq!(state(), "present\n");
+    assert_eq!(moved("service", "service.away"), "moved\n");
+    assert_eq!(state(), "missing\n");
+    assert_eq!(moved("service.away", "service"), "moved\n");
+    assert_eq!(state(), "present\n");
+    assert_eq!(
+        step("probes/read-file.sh", &[("TUMULT_NAME", "service")]),
+        "ready\n"
+    );
+}
+
+#[test]
+fn on_macos_the_files_of_a_run_hold_at_most_1024_mib_and_a_refusal_gives_the_lock_back() {
+    let run = Run::new();
+    let macos = run.dir.path().join("programs");
+    programs_of_macos(&macos);
+    std::fs::create_dir_all(run.area("disk")).expect("an area");
+    // Two sparse files: their sizes count, not the blocks they take.
+    for name in ["one", "two"] {
+        let file = std::fs::File::create(run.area("disk").join(name)).expect("a file");
+        file.set_len(512 * 1024 * 1024).expect("a size");
+    }
+    let env = [
+        ("TUMULT_AREA", "disk"),
+        ("TUMULT_NAME", "three"),
+        ("TUMULT_TEXT", "x"),
+    ];
+
+    let (code, _, stderr) = run_on(&run, &macos, "actions/write-file.sh", &env);
+
+    assert_ne!(code, 0);
+    assert!(stderr.contains("at most 1024 MiB"), "{stderr}");
+    assert!(!run.folder().join("rehearsal.held").exists());
+    std::fs::remove_file(run.area("disk").join("two")).expect("room");
+    let (code, _, stderr) = run_on(&run, &macos, "actions/write-file.sh", &env);
+    assert_eq!(code, 0, "{stderr}");
+}
+
+#[test]
+fn on_macos_a_step_waits_for_the_lock_of_another_step() {
+    let run = Run::new();
+    let macos = run.dir.path().join("programs");
+    programs_of_macos(&macos);
+    let held = run.folder().join("rehearsal.held");
+    std::fs::create_dir(&held).expect("the lock of another step");
+    let given_back = std::thread::spawn({
+        let held = held.clone();
+        move || {
+            // sleep: the other step holds the lock this long.
+            std::thread::sleep(Duration::from_millis(500));
+            std::fs::remove_dir(held).expect("give it back");
+        }
+    });
+
+    let started = Instant::now();
+    let env = [("TUMULT_AREA", "cfg"), ("TUMULT_NAME", "app.conf")];
+    let (code, _, stderr) = run_on(&run, &macos, "actions/write-file.sh", &env);
+
+    given_back.join().expect("the other step");
+    assert_eq!(code, 0, "{stderr}");
+    assert!(started.elapsed() >= Duration::from_millis(400), "no wait");
+    assert!(!held.exists());
+}

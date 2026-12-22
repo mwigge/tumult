@@ -87,6 +87,10 @@
           "name": "max_concurrent_faults",
           "type": "number"
         },
+{
+          "name": "rollbacks_only_after_method",
+          "type": "true, false"
+        },
         {
           "name": "configuration",
           "type": "map"
@@ -105,7 +109,7 @@
       ],
       "sublabel": "one .toon file",
       "tag": "root",
-      "width": 250
+      "width": 350
     },
     {
       "id": "nfr",

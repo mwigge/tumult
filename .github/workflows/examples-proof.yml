@@ -26,6 +26,9 @@ on:
       - "gamedays/**"
       - "scripts/proof/**"
       - "scripts/check-proof-journals.py"
+      - "scripts/run-examples-proof.sh"
+      - "plugins/**"
+      - "docs/plugins/tumult-ssh.md"
       - "labs/kit/labkit/journal_reader.py"
       - "docker/docker-compose.yml"
       - "docker/Dockerfile.sshd"
@@ -101,56 +104,24 @@ jobs:
 
       - name: Start the lab and the demo app
         working-directory: docker
-        env:
-          # The demo file needs the token of tumult-mcp to load; this job
-          # starts no tumult-mcp, so a value no one can use is enough.
-          TUMULT_MCP_TOKEN: examples-proof-starts-no-mcp
         run: |
           docker compose up -d --wait postgres redis kafka mysql sshd
           docker compose -f docker-compose.demo.yml up -d --wait demo-postgres demo-app
-          # The experiments run this Pumba, pinned by digest. Their stress steps
-          # start the sshd image of the lab, so Pumba pulls no stress-ng image.
+          # The tumult-pumba steps run this Pumba, pinned by digest.
           docker pull ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057
           # ssh-remote logs in to the lab SSH server with the key of its image.
           docker cp "$(docker compose ps -q sshd):/test_key" /tmp/tumult-test-key
           chmod 600 /tmp/tumult-test-key
           docker ps --format "  {{.Names}} ({{.Status}})"
 
-      # A run that ends non-zero does not stop the loop: the gate below reads
-      # every journal, and some runs are expected to end that way.
-      - name: Run the experiments
+      # A run that ends non-zero does not stop the script: the gate below
+      # reads every journal, and some runs are expected to end that way.
+      - name: Run the experiments and the GameDays
         run: |
-          mkdir -p examples/recorded
-          python3 scripts/check-proof-journals.py --proof examples-proof \
-            --list examples/expectations.json > "$RUNNER_TEMP/experiments"
-          while read -r file; do
-            name="${file%.toon}"
-            # The journal in the checkout is removed first, so the gate cannot
-            # read one that this run did not write.
-            rm -f "examples/recorded/$name.journal.toon"
-            run=("$TUMULT" run "examples/$file" --journal-path "examples/recorded/$name.journal.toon" --no-ingest)
-            # dns-redirect-chaos edits /etc/hosts, so it runs as root.
-            if [ "$name" = dns-redirect-chaos ]; then
-              run=(sudo -E env "PATH=$PATH" "${run[@]}")
-            fi
-            echo "::group::$name"
-            "${run[@]}" < /dev/null || echo "$name ended with exit code $?"
-            echo "::endgroup::"
-          done < "$RUNNER_TEMP/experiments"
-          # The run as root leaves a journal only root can read.
+          mkdir -p "$RUNNER_TEMP/proof"
+          scripts/run-examples-proof.sh "$RUNNER_TEMP/proof"
+          # The runs as root leave journals only root can read.
           sudo chown -R "$(id -u):$(id -g)" examples/recorded
-
-      # A GameDay writes its journal next to its definition. The journal in
-      # the checkout is removed first, so the gate cannot read one that this
-      # run did not write.
-      - name: Run the GameDays
-        run: |
-          for gameday in gamedays/*.gameday.toon; do
-            rm -f "${gameday%.toon}.journal.toon"
-            echo "::group::$gameday"
-            "$TUMULT" gameday run "$gameday" < /dev/null || echo "$gameday ended with exit code $?"
-            echo "::endgroup::"
-          done
 
       - name: Gate, every journal holds what its expectations entry says
         run: |
@@ -173,8 +144,6 @@ jobs:
       - name: Tear down
         if: always()
         working-directory: docker
-        env:
-          TUMULT_MCP_TOKEN: examples-proof-starts-no-mcp
         run: |
           docker compose -f docker-compose.demo.yml down -v
           docker compose down -v

@@ -105,9 +105,10 @@ which nobody signs in as. The DR lab holds a token of `learner` too: it
 enters the record of [a drill by hand](dr-lesson-manual-drill.md) as
 `learner`, and `reviewer` verifies it in Krönika. It enters the plan of
 the fix in [Read it like an auditor](dr-lesson-auditor.md) as `learner`
-too. The labs hold no token of `reviewer`. The service `lab-setup` makes the three lab
-users each time the stack starts, and keeps a user that is there with its
-password. `make demo-reset` deletes them with all the data.
+too. The labs hold no token of `reviewer`. The tour calls tumult-mcp as
+`demo-tour`, which nobody signs in as either. The service `lab-setup` makes
+these users each time the stack starts, and keeps a user that is there with
+its password. `make demo-reset` deletes them with all the data.
 
 ## Next
 

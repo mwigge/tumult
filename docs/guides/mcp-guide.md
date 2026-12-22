@@ -30,7 +30,7 @@ flowchart TD
 ```bash
 tumult mcp serve                                   # stdio, for a local client
 tumult mcp serve --transport http --port 3100      # Streamable HTTP on 127.0.0.1
-TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_DAEMON_URL='https://tumultd.example.org:4318' \
   tumult mcp serve --transport http --host 0.0.0.0 --port 3100
 ```
 
@@ -288,6 +288,10 @@ curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
   -d '{"name": "claude code", "kind": "mcp"}'
 ```
 
+In the demo stack,
+[`make mcp-token`](https://github.com/mwigge/tumult/blob/main/demo/README.md#your-own-ai-agent)
+does it in one step.
+
 The answer holds the token once. Set it in the client as a header:
 
 ```json
@@ -504,7 +508,7 @@ count, and there is no wildcard. An entry that is not a host name stops the
 start.
 
 ```bash
-TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_DAEMON_URL='https://tumultd.example.org:4318' \
 TUMULT_MCP_ALLOWED_HOSTS='mcp.example.org,192.0.2.7' \
   tumult mcp serve --transport http --host 0.0.0.0 --port 3100
 ```
@@ -531,7 +535,7 @@ the server uses it to keep web pages out:
   each one in full, with scheme and port when it has one:
 
 ```bash
-TUMULT_MCP_TOKEN='replace-with-a-secret' \
+TUMULT_DAEMON_URL='https://tumultd.example.org:4318' \
 TUMULT_MCP_ALLOWED_ORIGINS='https://mcp.example.org' \
   tumult mcp serve --transport http --host 0.0.0.0 --port 3100
 ```

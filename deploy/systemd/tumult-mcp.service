@@ -3,10 +3,18 @@
 #
 #   install:  cp deploy/systemd/tumult-mcp.service /etc/systemd/system/
 #             install -Dm600 /dev/stdin /etc/tumult/mcp.env <<'EOF'
-#               TUMULT_MCP_TOKEN=<a long random secret>
+#               TUMULT_DAEMON_TOKEN=<an API token of an operator of the daemon>
 #               OTEL_EXPORTER_OTLP_ENDPOINT=http://your-collector:4317   # optional
 #             EOF
 #             systemctl daemon-reload && systemctl enable --now tumult-mcp
+#
+# It asks the daemon of tumultd.service, on this host, who the token of each
+# caller names. Each user makes a token for MCP in the daemon and gives it to
+# their agent: see "Tokens for agents" in docs/guides/mcp-guide.md. No token of
+# a caller is kept here. TUMULT_DAEMON_TOKEN is of the server itself: it sends
+# the journals of its runs. For a daemon on another host, set TUMULT_DAEMON_URL
+# in mcp.env to its https address. Without a daemon a server like this one only
+# reads.
 #
 # The server binds LOCALHOST only; terminate TLS and authenticate ingress at a
 # reverse proxy (nginx/Caddy) in front of it. A proxy that keeps the host name of
@@ -15,13 +23,14 @@
 
 [Unit]
 Description=Tumult MCP server
-After=network-online.target
+After=network-online.target tumultd.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-# A strong bearer token is MANDATORY. The server refuses to serve HTTP on a
-# non-loopback address without one; here it binds localhost regardless.
+# The daemon that says who each token names. With it, every request needs a
+# token, on localhost too. A value in mcp.env wins.
+Environment=TUMULT_DAEMON_URL=http://127.0.0.1:4318
 EnvironmentFile=/etc/tumult/mcp.env
 ExecStart=/usr/local/bin/tumult mcp serve --transport http --host 127.0.0.1 --port 3100
 Restart=on-failure

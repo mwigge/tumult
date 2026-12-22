@@ -22,7 +22,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("slo-dora-check.py")
 TOKEN = "kro_0123456789abcdef0123456789abcdef"
-MCP_TOKEN = "0123456789abcdef0123456789abcdef"
+MCP_TOKEN = "kro_0123456789abcdef0123456789abcdef"
 SLO = "api-worker-jobs-availability"
 LATENCY = "api-worker-jobs-latency"
 RUN = "run-of-the-slo-example"
@@ -200,7 +200,7 @@ class SloDoraCheckTests(unittest.TestCase):
                 "--wait",
                 "0",
             ],
-            env={"TUMULT_DAEMON_TOKEN": TOKEN, "TUMULT_MCP_TOKEN": MCP_TOKEN},
+            env={"TUMULT_DAEMON_TOKEN": TOKEN, "MCP_TOKEN": MCP_TOKEN},
             capture_output=True,
             text=True,
             timeout=60,

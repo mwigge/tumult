@@ -43,15 +43,12 @@ pub enum ParamKind {
     /// A whole number from `min` to `max`.
     Whole { min: i64, max: i64 },
     /// A duration from `min_ms` to `max_ms` milliseconds: 1 to 6 digits
-    /// with no leading zero and a unit of `s`, `m` or `h`; when `millis`,
-    /// for `tc`, which reads no `m` or `h`, a unit of `ms` or `s`.
+    /// with no leading zero and a unit of `s`, `m` or `h`.
     Duration {
         /// The shortest duration, in milliseconds.
         min_ms: u64,
         /// The longest duration, in milliseconds.
         max_ms: u64,
-        /// Whether the tool reads `ms` and `s` only.
-        millis: bool,
     },
     /// A size: 1 to 6 digits and an optional `K`, `M` or `G`.
     Size,
@@ -95,11 +92,9 @@ impl ParamKind {
                     && (unsigned == "0" || !unsigned.starts_with('0'))
                     && value.parse::<i64>().is_ok_and(|n| (min..=max).contains(&n))
             }
-            Self::Duration {
-                min_ms,
-                max_ms,
-                millis,
-            } => duration_ms(value, millis).is_some_and(|ms| (min_ms..=max_ms).contains(&ms)),
+            Self::Duration { min_ms, max_ms } => {
+                duration_ms(value).is_some_and(|ms| (min_ms..=max_ms).contains(&ms))
+            }
             Self::Size => {
                 let number = value.strip_suffix(['K', 'M', 'G']).unwrap_or(value);
                 digits(number, 6)
@@ -155,19 +150,10 @@ impl ParamKind {
             Self::Host => "a host name or an address in its plain form".into(),
             Self::Port => "a port from 1 to 65535".into(),
             Self::Whole { min, max } => format!("a whole number from {min} to {max}"),
-            Self::Duration {
-                min_ms,
-                max_ms,
-                millis: false,
-            } => format!(
+            Self::Duration { min_ms, max_ms } => format!(
                 "a duration from {} to {}, such as 30s or 5m",
-                shown_ms(min_ms, false),
-                shown_ms(max_ms, false)
-            ),
-            Self::Duration { min_ms, max_ms, .. } => format!(
-                "a duration from {} to {} in ms or s, such as 100ms or 2s",
-                shown_ms(min_ms, true),
-                shown_ms(max_ms, true)
+                shown_ms(min_ms),
+                shown_ms(max_ms)
             ),
             Self::Size => "a size such as 256M".into(),
             Self::Name => "a name of letters, digits, '_', '.' and '-'".into(),
@@ -181,13 +167,9 @@ impl ParamKind {
 }
 
 /// The milliseconds of the duration `value`: 1 to 6 digits with no leading
-/// zero and a unit of `s`, `m` or `h`, or of `ms` or `s` when `millis`.
-fn duration_ms(value: &str, millis: bool) -> Option<u64> {
-    let units: &[(&str, u64)] = if millis {
-        &[("ms", 1), ("s", 1_000)]
-    } else {
-        &[("s", 1_000), ("m", 60_000), ("h", 3_600_000)]
-    };
+/// zero and a unit of `s`, `m` or `h`.
+fn duration_ms(value: &str) -> Option<u64> {
+    let units: [(&str, u64); 3] = [("s", 1_000), ("m", 60_000), ("h", 3_600_000)];
     units.iter().find_map(|(unit, factor)| {
         let number = value.strip_suffix(unit)?;
         let plain = (1..=6).contains(&number.len())
@@ -197,12 +179,11 @@ fn duration_ms(value: &str, millis: bool) -> Option<u64> {
     })
 }
 
-/// `ms` milliseconds in the largest unit that holds it whole, of `ms` and
-/// `s` only when `millis`.
-fn shown_ms(ms: u64, millis: bool) -> String {
+/// `ms` milliseconds in the largest unit that holds it whole.
+fn shown_ms(ms: u64) -> String {
     match ms {
-        _ if !millis && ms.is_multiple_of(3_600_000) => format!("{}h", ms / 3_600_000),
-        _ if !millis && ms.is_multiple_of(60_000) => format!("{}m", ms / 60_000),
+        _ if ms.is_multiple_of(3_600_000) => format!("{}h", ms / 3_600_000),
+        _ if ms.is_multiple_of(60_000) => format!("{}m", ms / 60_000),
         _ if ms.is_multiple_of(1_000) => format!("{}s", ms / 1_000),
         _ => format!("{ms}ms"),
     }
@@ -254,13 +235,12 @@ const NET_LATENCY_PARAMS: &[TemplateParam] = &[
         ParamKind::Name
     ),
     param!(
-        "delay",
-        "100ms",
-        "Added latency in ms or s, as tc netem reads it",
-        ParamKind::Duration {
-            min_ms: 1,
-            max_ms: 60_000,
-            millis: true,
+        "delay_ms",
+        "100",
+        "Added latency in milliseconds",
+        ParamKind::Whole {
+            min: 1,
+            max: 60_000
         }
     ),
 ];
@@ -354,7 +334,6 @@ const SSH_STRESS_PARAMS: &[TemplateParam] = &[
         ParamKind::Duration {
             min_ms: 1_000,
             max_ms: 3_600_000,
-            millis: false,
         }
     ),
 ];
@@ -443,8 +422,9 @@ const AGENTIC_SMOKE_PARAMS: &[TemplateParam] = &[
     ),
 ];
 
-/// The name of the starter template: a first experiment that reads the
-/// local system and injects no fault. `tumult init` writes it.
+/// The name of the starter template: a first experiment that takes a file of
+/// its own run away and puts it back, so it runs on any machine. `tumult
+/// init` writes it.
 pub const STARTER: &str = "starter";
 
 /// All curated templates, in a stable order.
@@ -453,14 +433,14 @@ pub fn all_templates() -> Vec<Template> {
     vec![
         Template {
             name: STARTER,
-            description: "A first experiment: read the local system, inject no fault",
+            description: "A first experiment: take a file away, see it gone, put it back. Needs nothing but Tumult",
             domain: Domain::Other,
             params: &[],
             body: include_str!("templates/starter.toon"),
         },
         Template {
             name: "net-latency",
-            description: "Add network latency (tc netem) and verify connectivity survives",
+            description: "Add network latency (tc netem, Linux with root) and verify connectivity survives",
             domain: Domain::Network,
             params: NET_LATENCY_PARAMS,
             body: include_str!("templates/net-latency.toon"),
@@ -760,17 +740,35 @@ mod tests {
     }
 
     #[test]
-    fn the_starter_reads_the_local_system_and_injects_no_fault() {
+    fn the_starter_shows_each_part_of_an_experiment_with_the_rehearsal_plugin_only() {
         let experiment = starter().unwrap();
 
-        assert!(experiment.steady_state_hypothesis.is_some());
-        assert_eq!(experiment.method.len(), 2);
-        assert!(experiment
-            .method
+        let steady = experiment.steady_state_hypothesis.as_ref().unwrap();
+        assert_eq!(steady.probes.len(), 1);
+        let kinds: Vec<_> = experiment.method.iter().map(|s| &s.activity_type).collect();
+        assert_eq!(
+            kinds,
+            [
+                &ActivityType::Action,
+                &ActivityType::Probe,
+                &ActivityType::Action
+            ],
+            "a fault, a probe during it and the repair"
+        );
+        assert_eq!(experiment.rollbacks.len(), 1);
+        let providers = steady
+            .probes
             .iter()
-            .all(|step| step.activity_type == ActivityType::Probe
-                && matches!(step.provider, Provider::Process { .. })));
-        assert!(experiment.rollbacks.is_empty());
+            .chain(&experiment.method)
+            .chain(&experiment.rollbacks)
+            .map(|step| &step.provider)
+            .chain(experiment.controls.iter().map(|control| &control.provider));
+        for provider in providers {
+            assert!(
+                matches!(provider, Provider::Script { plugin, .. } if plugin == "tumult-rehearsal"),
+                "{provider:?}"
+            );
+        }
     }
 
     #[test]
@@ -785,7 +783,7 @@ mod tests {
                 if plugin == "lab-target" && function == "read"),
             "{first:?}"
         );
-        assert_eq!(experiment.method.len(), 3);
+        assert_eq!(experiment.method.len(), 1 + starter().unwrap().method.len());
     }
 
     #[test]
@@ -1003,42 +1001,44 @@ mod tests {
     }
 
     #[test]
-    fn the_latency_template_runs_tc_through_sudo_as_before_and_its_reset_fails_when_tc_fails() {
+    fn the_latency_template_delays_and_resets_the_interface_with_the_network_plugin() {
         let template = find_template("net-latency").unwrap();
         let experiment = template
             .instantiate(&HashMap::from([
                 ("iface".to_string(), "eth1".to_string()),
-                ("delay".to_string(), "250ms".to_string()),
+                ("delay_ms".to_string(), "250".to_string()),
             ]))
             .unwrap();
-        let line = |name: &str| {
+        let step = |name: &str| {
             experiment
                 .method
                 .iter()
                 .chain(&experiment.rollbacks)
                 .find(|step| step.name == name)
                 .map(|step| match &step.provider {
-                    Provider::Process {
-                        path, arguments, ..
-                    } => format!("{path} {}", arguments.join(" | ")),
+                    Provider::Script {
+                        plugin,
+                        function,
+                        arguments,
+                        ..
+                    } => {
+                        assert_eq!(plugin, "tumult-network");
+                        (function.clone(), arguments.clone())
+                    }
                     other => panic!("{name}: {other:?}"),
                 })
                 .unwrap()
         };
 
-        assert_eq!(
-            line("add-latency"),
-            "sh -c | sudo tc qdisc add dev \"$1\" root netem delay \"$2\" && echo added \
-             | net-latency | eth1 | 250ms"
-        );
-        assert_eq!(
-            line("reset-tc"),
-            "sh -c | sudo tc qdisc del dev \"$1\" root && echo reset | net-latency | eth1"
-        );
-        assert_eq!(
-            line("ensure-tc-reset"),
-            "sh -c | sudo tc qdisc del dev \"$1\" root 2>/dev/null || true | net-latency | eth1"
-        );
+        let (function, arguments) = step("add-latency");
+        assert_eq!(function, "add-latency");
+        assert_eq!(arguments["interface"], "eth1");
+        assert_eq!(arguments["delay_ms"].to_string().trim_matches('"'), "250");
+        for reset in ["reset-tc", "ensure-tc-reset"] {
+            let (function, arguments) = step(reset);
+            assert_eq!(function, "reset-tc");
+            assert_eq!(arguments["interface"], "eth1");
+        }
     }
 
     #[test]
@@ -1173,12 +1173,11 @@ mod tests {
         ] {
             assert!(!takes("ssh-stress", "duration", value), "{value}");
         }
-        for value in ["1ms", "100ms", "60s"] {
-            assert!(takes("net-latency", "delay", value), "{value}");
+        for value in ["1", "100", "60000"] {
+            assert!(takes("net-latency", "delay_ms", value), "{value}");
         }
-        // tc reads `ms` and `s`; it reads no `m` and no `h`.
-        for value in ["0ms", "61s", "1m", "2m", "1h"] {
-            assert!(!takes("net-latency", "delay", value), "{value}");
+        for value in ["0", "60001", "100ms", "1s"] {
+            assert!(!takes("net-latency", "delay_ms", value), "{value}");
         }
         let describe = |template: &str, param: &str| {
             find_template(template)
@@ -1190,19 +1189,13 @@ mod tests {
             describe("ssh-stress", "duration"),
             "a duration from 1s to 1h, such as 30s or 5m"
         );
-        assert_eq!(
-            describe("net-latency", "delay"),
-            "a duration from 1ms to 60s in ms or s, such as 100ms or 2s"
-        );
         let from_none = ParamKind::Duration {
             min_ms: 0,
             max_ms: 90_000,
-            millis: true,
         };
         let minutes = ParamKind::Duration {
             min_ms: 60_000,
             max_ms: 120_000,
-            millis: false,
         };
         assert_eq!(
             minutes.describe(),
@@ -1210,10 +1203,6 @@ mod tests {
         );
         assert!(from_none.takes("0s"));
         assert!(!from_none.takes("00s"));
-        assert_eq!(
-            from_none.describe(),
-            "a duration from 0s to 90s in ms or s, such as 100ms or 2s"
-        );
     }
 
     #[test]

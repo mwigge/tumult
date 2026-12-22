@@ -124,10 +124,11 @@ INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
 # What the journal of each experiment of the Krönika seed must hold.
 SEED_EXPECTATIONS="${REPO_ROOT}/demo/kronika/experiments/expectations.json"
 # The Tour step From SLO to DORA: its example runs through tumult-mcp, with
-# the operator token of tumult-mcp, as the Tour runs it. Its journal is
+# the token for MCP of demo-tour, as the Tour runs it. Its journal is
 # judged by the same expectations file, under the proof demo-check.
 SLO_DORA_CHECK="${REPO_ROOT}/scripts/slo-dora-check.py"
 SLO_DORA_WAIT="${SLO_DORA_WAIT:-60}"
+TOUR_TOKEN_FILE=/lab-daemon/demo-tour.token
 
 # Journals and run logs of this check. See the header.
 WORK=""
@@ -347,6 +348,16 @@ check_seed() {
 }
 
 # ── Sweep ─────────────────────────────────────────────────────────
+# `tumult run` in the container is the CLI: it reads no TUMULT_TOOL_POLICY,
+# only the file in its home. Give it the policy of the demo, for the SSH
+# commands of demo-ssh, which need an exact entry on the CLI too.
+give_the_cli_the_demo_policy() {
+  # shellcheck disable=SC2016 # the shell of the container fills these in
+  $COMPOSE exec -T tumult-mcp sh -c \
+    'umask 077 && mkdir -p "$HOME/.tumult" && cp "$TUMULT_TOOL_POLICY" "$HOME/.tumult/tools.toon"' \
+    </dev/null >"${WORK}/cli-policy.log" 2>&1
+}
+
 # Run one experiment in the demo and bring its journal out. The journal of
 # an earlier run is removed first, so a run that writes none leaves none.
 # $2 is the directory of the experiment in the container, and $3 the
@@ -391,6 +402,9 @@ sweep() {
   fi
   echo "Running the fault sweep (${#SWEEP[@]} experiments)..."
   local name
+  if ! give_the_cli_the_demo_policy; then
+    complain "sweep: the CLI of tumult-mcp could not get the demo policy: $(tail -1 "${WORK}/cli-policy.log")"
+  fi
   for name in "${SWEEP[@]}"; do
     run_experiment "$name"
   done
@@ -561,12 +575,13 @@ assert_slo_to_dora() {
     fail "slo: cannot make a directory for the journal"
     return 1
   fi
-  token="${TUMULT_MCP_TOKEN:-$(env_value TUMULT_MCP_TOKEN)}"
+  # lab-setup wrote it to a volume that only labs reads.
+  token="$($COMPOSE exec -T labs cat "$TOUR_TOKEN_FILE" </dev/null 2>/dev/null)" || token=""
   if [[ -z "$token" ]]; then
-    fail "slo: .env has no TUMULT_MCP_TOKEN, the token of tumult-mcp. Run make demo: it writes one."
+    fail "slo: labs has no ${TOUR_TOKEN_FILE}, the token for tumult-mcp. See: $COMPOSE logs lab-setup"
     return 1
   fi
-  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" TUMULT_MCP_TOKEN="$token" \
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" MCP_TOKEN="$token" \
     python3 "$SLO_DORA_CHECK" "$KRONIKA_URL" --mcp "$MCP_URL" \
     --journal "${WORK}/slo/api-worker-jobs-slo.journal.toon" --wait "$SLO_DORA_WAIT" 2>&1)" || rc=1
   if [[ -z "$out" ]]; then

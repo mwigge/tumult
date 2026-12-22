@@ -52,6 +52,8 @@ we did about each.
   files that were checked.
 - After the upgrade to 3.1.2, a daemon lists what its runs need:
   [Set up a daemon after the upgrade](docs/security/daemon-after-the-upgrade.md).
+  Every other change is in
+  [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md).
 
 ## Reporting a Vulnerability
 

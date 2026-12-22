@@ -424,6 +424,29 @@ class ImageUserTests(unittest.TestCase):
                     self.assertNotIn("--chown", line)
         self.assertGreaterEqual(copied, 3)
 
+    def test_the_folder_of_each_policy_file_is_made_before_the_file(self):
+        # BuildKit gives a folder that COPY makes the mode of --chmod. 0644
+        # on a folder lets no user but root in, so Tumult could not read its
+        # policy and refused every run. The tumult-mcp image runs as the user
+        # of its base, so the base makes the folder.
+        for image in dockerfiles():
+            _, lines = runtime(image)
+            before = runtime(CLI_IMAGE)[1] if image == MCP_IMAGE else []
+            for at, line in enumerate(lines):
+                if not (line.startswith("COPY ") and "policies/" in line):
+                    continue
+                folder = Path(line.split()[-1]).parent.as_posix()
+                made = " ".join([*before, *lines[:at]])
+                with self.subTest(image=image.relative_to(ROOT).as_posix()):
+                    self.assertRegex(
+                        made,
+                        (
+                            rf"install -d -m 0755 /etc/tumult.*{re.escape(folder)}(\s|$)"
+                            if folder != "/etc/tumult"
+                            else r"install -d -m 0755 /etc/tumult(\s|$)"
+                        ),
+                    )
+
     def test_no_image_has_the_system_policy_beside_a_named_one(self):
         # Tumult does not start when the system policy file is there and
         # TUMULT_TOOL_POLICY names another. Only the labs image has the

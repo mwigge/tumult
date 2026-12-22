@@ -43,7 +43,8 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
     && apt-get install -y --no-install-recommends curl ca-certificates \
         docker.io openssh-client wget psmisc procps stress-ng tini \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --user-group --uid 10001 kronika
+    && useradd --create-home --user-group --uid 10001 kronika \
+    && install -d -m 0755 /etc/tumult /etc/tumult/policies
 
 COPY --from=builder /build/target/release/tumultd /usr/local/bin/tumultd
 COPY --from=builder /build/target/release/tumult /usr/local/bin/tumult

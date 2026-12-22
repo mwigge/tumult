@@ -17,7 +17,7 @@ Or directly (standard-library Python only):
 ```bash
 python3 demo/proof/validate.py
 # override the target if needed:
-MCP_URL=http://host:3100 TUMULT_MCP_TOKEN=... python3 demo/proof/validate.py
+MCP_URL=http://host:3100 MCP_TOKEN=kro_... python3 demo/proof/validate.py
 ```
 
 It exits non-zero if any check fails.

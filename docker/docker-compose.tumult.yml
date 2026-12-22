@@ -7,6 +7,14 @@
 #   docker compose -f docker-compose.tumult.yml up -d
 #   # or via start.sh:
 #   ./start.sh tumult
+#
+# This file starts no daemon. Such a server only reads: it takes the shared
+# token TUMULT_MCP_TOKEN, which can not start a run. To run experiments, name
+# a tumultd that this container reaches, and turn the shared token off:
+#   TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318 TUMULT_MCP_TOKEN= \
+#     ./start.sh tumult
+# Each user then makes a token for MCP in that daemon and gives it to their
+# agent: see "Tokens for agents" in docs/guides/mcp-guide.md.
 
 services:
   tumult-mcp:
@@ -42,7 +50,16 @@ services:
       # works. To call it from another machine, name the address or the host
       # of this machine in TUMULT_MCP_ALLOWED_HOSTS.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
+      # The daemon that says who each token names. Empty: the server only
+      # reads. It must be https, or on a network you trust with
+      # TUMULT_MCP_DAEMON_INSECURE=1.
+      TUMULT_DAEMON_URL: ${TUMULT_MCP_DAEMON_URL:-}
+      TUMULT_DAEMON_INSECURE: ${TUMULT_MCP_DAEMON_INSECURE:-}
+      # The token of the server itself, an operator of that daemon, for the
+      # journals of its runs.
+      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-}
+      # The shared token. It only reads. Set it to nothing to turn it off.
+      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}
       TUMULT_OTEL_ENABLED: "true"
     networks:

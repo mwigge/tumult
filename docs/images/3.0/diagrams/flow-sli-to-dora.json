@@ -60,7 +60,7 @@
       "lane": "measure",
       "col": 0,
       "type": "backend",
-      "label": "1. Pick an SLI",
+      "label": "1. Pick SLI",
       "sublabel": "what users feel",
       "sources": [
         {
@@ -75,8 +75,8 @@
       "lane": "measure",
       "col": 1,
       "type": "frontend",
-      "label": "2. Set an SLO",
-      "sublabel": "target, window, budget",
+      "label": "2. Set SLO",
+      "sublabel": "and its budget",
       "sources": [
         {
           "path": "tumult-core/src/slo/mod.rs",
@@ -91,7 +91,7 @@
       "col": 1,
       "type": "security",
       "label": "Test advice",
-      "sublabel": "room, care, protect, freeze",
+      "sublabel": "how hard",
       "sources": [
         {
           "path": "tumult-api/src/handlers/slos.rs",
@@ -106,7 +106,7 @@
       "col": 2,
       "type": "backend",
       "label": "3. Test it",
-      "sublabel": "slo: id in an objective",
+      "sublabel": "names the SLO",
       "sources": [
         {
           "path": "tumult-core/src/runner/mod.rs",
@@ -120,8 +120,8 @@
       "lane": "test",
       "col": 3,
       "type": "database",
-      "label": "4. Read the evidence",
-      "sublabel": "band at start, budget burned",
+      "label": "4. Evidence",
+      "sublabel": "what it cost",
       "sources": [
         {
           "path": "tumult-core/src/journal.rs",
@@ -136,7 +136,7 @@
       "col": 3,
       "type": "frontend",
       "label": "5. SLO page",
-      "sublabel": "Tests of this SLO",
+      "sublabel": "its tests",
       "sources": [
         {
           "path": "web/src/routes/slos/+page.svelte",
@@ -150,7 +150,7 @@
       "lane": "evidence",
       "col": 4,
       "type": "frontend",
-      "label": "5. DORA view",
+      "label": "5. DORA",
       "sublabel": "Art. 24 and 25",
       "sources": [
         {
@@ -165,8 +165,8 @@
       "lane": "evidence",
       "col": 5,
       "type": "cloud",
-      "label": "6. Export for DORA",
-      "sublabel": "B_06.01, OSCAL, R6",
+      "label": "6. Export",
+      "sublabel": "for a reader",
       "sources": [
         {
           "path": "tumult-compliance/src/dora/export.rs",
@@ -194,7 +194,7 @@
       "id": "advice-run",
       "from": "advice",
       "to": "run",
-      "label": "a test the band allows",
+      "label": "sets the size",
       "variant": "emphasis"
     },
     {

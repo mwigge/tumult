@@ -10,6 +10,7 @@
 #   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
 #   make demo-down       Stop the demo stack and delete all its data
 #   make demo-check      Delete all the data of the demo stack, start it again and check it
+#   make mcp-token       Make a token for your own AI agent, for tumult-mcp of the demo
 #   make lab-reset LAB=chaos   Start one learn lab of the demo stack again from new; Krönika keeps its runs
 #   make lab-check       Delete all the data of the demo stack, start it again and check every learn lab
 #   make ui, ui-down, ui-reset   The same as demo, demo-stop and demo-reset
@@ -38,7 +39,8 @@ COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-stop demo-reset demo-down demo-check lab-reset lab-check \
+        demo demo-stop demo-reset demo-down demo-check mcp-token lab-reset \
+        lab-check \
         ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
@@ -106,15 +108,19 @@ demo:
 demo-check:
 	@bash scripts/demo-check.sh --mode full
 
-# Stop every service of the stack and keep the data in its volumes. Stopping
-# needs no MCP token, so a .env of before the token still stops the stack.
+# Stop every service of the stack and keep the data in its volumes.
 demo-stop:
-	TUMULT_MCP_TOKEN=stop $(COMPOSE_DEMO) --profile forecast down
+	$(COMPOSE_DEMO) --profile forecast down
 
 # Delete all the data of the stack and start it again. The way back in when
 # the password of admin is lost: admin signs in with the password of .env.
 demo-reset:
 	@sh scripts/demo-up.sh --reset
+
+# Give your own AI agent a token for tumult-mcp of the running stack. It
+# prints the token once, with the settings of an MCP client.
+mcp-token:
+	@python3 scripts/mcp-token.py
 
 # Start one learn lab again from new: remove the services and the volumes
 # that the lab table (labs/labs.json) gives the lab, and start the services
@@ -146,7 +152,7 @@ demo-proof:
 # The profile forecast too, so forecastd goes as well, with all the data of
 # the stack: the demo, SigNoz and Krönika.
 demo-down:
-	TUMULT_MCP_TOKEN=stop $(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
+	$(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
 
 down:
 	$(COMPOSE_FULL) --profile classic down 2>/dev/null || true

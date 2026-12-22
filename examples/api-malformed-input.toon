@@ -68,13 +68,14 @@ method[4]:
   - name: far-too-long
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "id=$(head -c 100000 /dev/zero | tr '\\0' 9); curl -s -o /dev/null -w '%{http_code}' -m 8 http://127.0.0.1:8080/checkout/$id"
-      timeout_s: 10.0
-    tolerance:
-      type: regex
-      pattern: "^4[0-9][0-9]$"
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://127.0.0.1:8080/checkout/9"
+        pad_path: 60000
+        expect_status: "4xx"
+        timeout_s: 8
     pause_after_s: 60.0
 
 rollbacks[0]:

@@ -123,7 +123,7 @@ ends[8]:
     by: itself
     after: "after its duration, 5 s by default"
     killed: "the server ends DEBUG SLEEP on its own timer"
-never[159]:
+never[160]:
   - plugin: tumult-agentic
     function: smoke
     reason: "it tests an agent with a pack a person picks"
@@ -352,6 +352,9 @@ never[159]:
   - plugin: tumult-net
     function: reachable
     reason: "it opens a port, not the health a check reads"
+  - plugin: tumult-net
+    function: answers
+    reason: "it asks a port one greeting; the probe of the tool reads the health"
   - plugin: tumult-net
     function: start_proxy
     reason: "it starts the proxy of the other tumult-net faults"
