@@ -48,7 +48,11 @@ fn once_written(path: &Path) -> String {
         if text.ends_with('\n') {
             return text;
         }
-        assert!(begun.elapsed() < Duration::from_secs(10), "{path:?}");
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "no {}",
+            path.display()
+        );
         // sleep: the stand-in writes in the background.
         std::thread::sleep(Duration::from_millis(10));
     }
