@@ -263,10 +263,12 @@ async fn invoke_errors_on_an_undecodable_response_body() {
 
 #[tokio::test]
 async fn invoke_errors_when_the_endpoint_is_unreachable() {
-    // Bind and immediately drop a listener to get an address nothing serves.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    drop(listener);
+    // Bound and never told to listen: the address refuses each connection.
+    let closed = tokio::net::TcpSocket::new_v4().expect("a socket");
+    closed
+        .bind("127.0.0.1:0".parse().expect("an address"))
+        .expect("bind");
+    let addr = closed.local_addr().expect("addr");
     let adapter = HttpAgentAdapter::new(format!("http://{addr}/agent"))
         .with_timeout(Duration::from_millis(500));
 

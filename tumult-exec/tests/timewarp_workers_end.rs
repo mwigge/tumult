@@ -8,11 +8,11 @@ mod bench;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use bench::Bench;
 use tumult_core::tool_policy::{PolicyFile, Reader, Seat, ToolPolicy};
 use tumult_exec::ProviderExecutor;
+use tumult_test_utils::until;
 
 /// An executor on a service whose operator lists both workers.
 fn executor(bench: &Bench) -> ProviderExecutor {
@@ -42,9 +42,7 @@ fn tools(bench: &Bench) {
         .into_iter()
         .find(|path| std::path::Path::new(path).exists())
         .expect("sleep on the machine");
-    let dd = bench.write("bin/dd", &format!("#!/bin/sh\nexec {sleep} 600\n"));
-    std::fs::set_permissions(&dd, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("mode");
+    tumult_test_utils::fake_bin(bench.path("bin"), "dd", &format!("exec {sleep} 600"));
 }
 
 /// The field `at` after the name in parentheses of `/proc/<pid>/stat`.
@@ -118,26 +116,40 @@ fn lives(pid: &str) -> bool {
     stat_field(pid, 0).is_some_and(|state| state != "Z")
 }
 
+/// The command line of the process `pid`.
+fn command_line(pid: &str) -> String {
+    std::fs::read(format!("/proc/{pid}/cmdline"))
+        .map(|line| String::from_utf8_lossy(&line).replace('\0', " "))
+        .unwrap_or_default()
+}
+
+/// The [`workers`] once `count` of them wait in the stand-in for `dd`,
+/// which starts in the background.
+fn workers_once_reading(bench: &Bench, count: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    let reading = until(|| {
+        found = workers(bench);
+        let waits = |pid: &&String| command_line(pid).ends_with("sleep 600 ");
+        found.iter().filter(waits).count() >= count
+    });
+    assert!(reading, "the workers read nothing: {found:?}");
+    found
+}
+
 fn ended_with_the_run(function: &str, arguments: &[(&str, &str)]) -> Vec<String> {
     let bench = Bench::new();
     tools(&bench);
     let executor = executor(&bench);
     let outcome = bench::script_with(&executor, "tumult-timewarp", function, arguments);
     assert!(outcome.success, "{outcome:?}");
-    // sleep: the workers start in the background.
-    std::thread::sleep(Duration::from_millis(300));
-    let found = workers(&bench);
+    let found = workers_once_reading(&bench, 2);
     assert!(
         found.len() >= 4,
         "two workers, each with its tools: {found:?}"
     );
 
     drop(executor);
-    let dropped = Instant::now();
-    while found.iter().any(|pid| lives(pid)) && dropped.elapsed() < Duration::from_secs(2) {
-        // sleep: the ended processes are reaped by their parent.
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let _ = all_end(&found);
     let left: Vec<String> = found.into_iter().filter(|pid| lives(pid)).collect();
     for pid in &left {
         let pid: i32 = pid.parse().expect("a pid");
@@ -167,14 +179,9 @@ fn the_end_of_a_run_ends_the_workers_of_rng_pressure() {
     assert!(left.is_empty(), "the end of the run left {left:?}");
 }
 
-/// Whether every pid of `pids` is gone, or a zombie, within 2 s.
+/// Whether every pid of `pids` ends: is gone, or a zombie.
 fn all_end(pids: &[String]) -> bool {
-    let started = Instant::now();
-    while pids.iter().any(|pid| lives(pid)) && started.elapsed() < Duration::from_secs(2) {
-        // sleep: an ended process is reaped by its parent a moment later.
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    !pids.iter().any(|pid| lives(pid))
+    until(|| !pids.iter().any(|pid| lives(pid)))
 }
 
 /// End what a failed check left: processes this test started.
@@ -205,10 +212,8 @@ fn a_reader_whose_leader_was_killed_alone_ends_with_the_run() {
         let executor = executor(&bench);
         let outcome = bench::script_with(&executor, "tumult-timewarp", function, &arguments);
         assert!(outcome.success, "{outcome:?}");
-        // sleep: the workers start in the background.
-        std::thread::sleep(Duration::from_millis(300));
+        let found = workers_once_reading(&bench, 1);
         let leaders = leaders(&bench);
-        let found = workers(&bench);
         assert!(found.len() > leaders.len(), "{function}: {found:?}");
 
         for leader in &leaders {
@@ -239,31 +244,23 @@ fn stop_entropy_drain_signals_only_the_groups_of_its_run() {
         &[("drain_workers", "1"), ("drain_duration", "600")],
     );
     assert!(outcome.success, "{outcome:?}");
-    // sleep: the workers start in the background.
-    std::thread::sleep(Duration::from_millis(300));
-    let found = workers(&bench);
+    let found = workers_once_reading(&bench, 1);
     // A process of a session of its own, which a stale line of the pid file
     // names.
     let mut other = std::process::Command::new("setsid")
         .args(["sleep", "30"])
         .spawn()
         .expect("a sleep in a session of its own");
-    // sleep: setsid execs sleep, which then leads its session.
-    std::thread::sleep(Duration::from_millis(200));
+    let other_pid = other.id().to_string();
+    let leads = || stat_field(&other_pid, 3).as_ref() == Some(&other_pid);
+    assert!(until(leads), "setsid made no session");
     let file = pid_file(&bench);
     let mut lines = std::fs::read_to_string(&file).expect("the pid file");
     lines.push_str(&other.id().to_string());
     lines.push('\n');
     std::fs::write(&file, lines).expect("the stale line");
 
-    let lines: Vec<String> = found
-        .iter()
-        .map(|pid| {
-            std::fs::read(format!("/proc/{pid}/cmdline"))
-                .map(|line| String::from_utf8_lossy(&line).replace('\0', " "))
-                .unwrap_or_default()
-        })
-        .collect();
+    let lines: Vec<String> = found.iter().map(|pid| command_line(pid)).collect();
     let stop = bench::script_with(&executor, "tumult-timewarp", "stop-entropy-drain", &[]);
     let ended = all_end(&found);
     let other_lives = other.try_wait().expect("ask").is_none();

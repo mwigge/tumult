@@ -139,13 +139,22 @@ async fn once(
     rules: &HttpRules,
     resolver: &dyn Resolve,
 ) -> Result<String, String> {
-    let attempt = async {
-        let answer = request::perform(call, url, rules, resolver)
-            .await
-            .map_err(|failure| failure.to_string())?;
-        judged(call, answer, 1).await
-    };
-    tokio::time::timeout(call.timeout, attempt)
+    let started = tokio::time::Instant::now();
+    // The request ends at the same timeout by itself, with words of its own.
+    let answer = request::perform(call, url, rules, resolver)
+        .await
+        .map_err(|failure| failure.to_string())?;
+    judged_in_time(call, answer, started).await
+}
+
+/// The judge of the one `answer` of a step that started at `started`, which
+/// ends when the `timeout_s` of the step is over.
+async fn judged_in_time(
+    call: &Arc<Call>,
+    answer: request::Answer,
+    started: tokio::time::Instant,
+) -> Result<String, String> {
+    tokio::time::timeout_at(started + call.timeout, judged(call, answer, 1))
         .await
         .map_err(|_| PAST_THE_TIMEOUT.to_string())?
 }

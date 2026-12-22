@@ -6,7 +6,6 @@
 //! lake in a temporary folder and on loopback ports.
 
 use std::fs::File;
-use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -22,16 +21,10 @@ const BOOTSTRAP_TOKEN: &str = "kro_bootstrap_token_0123456789abcdef";
 /// The password the admin chooses at the first sign in.
 const CHOSEN_PASSWORD: &str = "the-chosen-password-2";
 
+mod ports;
+
 /// How long the daemon has to serve.
 const WITHIN: Duration = Duration::from_secs(60);
-
-/// A loopback port nobody listens on right now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free loopback port")
-        .port()
-}
 
 /// A running `tumultd serve` with the bootstrap settings.
 struct Daemon {
@@ -44,7 +37,6 @@ impl Daemon {
     async fn start(dir: &Path, http: &reqwest::Client) -> Self {
         std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
         let log = File::create(dir.join("tumultd.log")).expect("a log file");
-        let http_port = free_port();
         let process = Command::new(env!("CARGO_BIN_EXE_tumultd"))
             .arg("serve")
             .current_dir(dir)
@@ -52,11 +44,8 @@ impl Daemon {
             .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
             .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
             .env("KRONIKA_LAKE_INTERVAL", "off")
-            .env(
-                "KRONIKA_OTLP_GRPC_ADDR",
-                format!("127.0.0.1:{}", free_port()),
-            )
-            .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+            .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+            .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
             .env("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD", BOOTSTRAP_PASSWORD)
             .env("KRONIKA_BOOTSTRAP_TOKEN", BOOTSTRAP_TOKEN)
             .env_remove("KRONIKA_DB")
@@ -72,8 +61,10 @@ impl Daemon {
             .expect("start tumultd");
         let mut daemon = Self {
             process,
-            base: format!("http://127.0.0.1:{http_port}"),
+            base: String::new(),
         };
+        let port = ports::http_port(&dir.join("tumultd.log"), &mut daemon.process);
+        daemon.base = format!("http://127.0.0.1:{port}");
         let deadline = Instant::now() + WITHIN;
         loop {
             let answer = http.get(format!("{}/api/me", daemon.base)).send().await;

@@ -451,9 +451,11 @@ impl ApiState {
         self
     }
 
-    /// Replace the forecasting sidecar's circuit breaker.
-    #[cfg(test)]
-    pub(crate) fn with_forecast_breaker(mut self, breaker: forecast::breaker::Breaker) -> Self {
+    /// Replace the forecasting sidecar's circuit breaker. For tests, which
+    /// give it a clock they move rather than sleep.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_forecast_breaker(mut self, breaker: forecast::breaker::Breaker) -> Self {
         self.forecast_breaker = Arc::new(breaker);
         self
     }

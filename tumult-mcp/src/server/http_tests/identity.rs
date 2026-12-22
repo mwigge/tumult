@@ -802,8 +802,8 @@ async fn a_shared_token_of_the_form_of_the_daemon_stops_the_start_beside_a_daemo
     let options = crate::server::ServeOptions {
         transport: crate::server::Transport::Http,
         host: "127.0.0.1".into(),
-        port: super::free_port(),
-        health_port: Some(super::free_port()),
+        port: 0,
+        health_port: Some(0),
         workspace: Some(home.path().to_path_buf()),
         tool_policy: Some(tumult_test_utils::write_tool_policy(
             &home.path().join(".admin/.tumult"),
