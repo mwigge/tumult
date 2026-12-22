@@ -327,6 +327,7 @@ fn oha_stand_in() -> (tempfile::TempDir, EnvGuard) {
     let tools = tempfile::TempDir::new().expect("tools directory");
     let oha = tools.path().join("oha-stand-in.sh");
     tumult_test_utils::write_executable(&oha, OHA_STAND_IN);
+    tumult_test_utils::take_interrupts();
     let mut env = EnvGuard::lock();
     env.set("TUMULT_OHA_BINARY", &oha);
     (tools, env)

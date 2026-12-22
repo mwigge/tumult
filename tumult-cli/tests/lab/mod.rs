@@ -114,6 +114,7 @@ impl Lab {
     pub fn oha_stand_in(&self) -> PathBuf {
         let oha = self.path("oha-stand-in.sh");
         tumult_test_utils::write_executable(&oha, OHA_STAND_IN);
+        tumult_test_utils::take_interrupts();
         oha
     }
 

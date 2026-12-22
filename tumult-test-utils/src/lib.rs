@@ -10,6 +10,7 @@
 //! | [`assert_kept`] | always | compare a text with the file kept in the repository; `TUMULT_BLESS=1` keeps the new text |
 //! | [`HttpStub`], [`Reply`] | always | an HTTP server on `127.0.0.1` and a port of the system, that keeps each request it got |
 //! | [`fake_bin`], [`write_executable`] | always, Unix | an executable file that can be spawned at once, without the "Text file busy" race |
+//! | [`take_interrupts`] | always, Unix | a stand-in script can trap `SIGINT`, also when the tests run as a background job |
 //! | [`capture_spans`], [`capture_spans_async`] | `otel` | the spans a piece of code finished, isolated per test |
 //! | [`MetricCapture`] | `otel` | a private meter provider whose counters, gauges and histograms can be read back |
 //! | [`action`], [`background_action`], [`minimal_experiment`] | `builders` (default) | experiment fixtures for runner tests |
@@ -29,6 +30,8 @@ mod env;
 mod exec;
 mod golden;
 mod http_stub;
+#[cfg(unix)]
+mod interrupt;
 mod leak;
 #[cfg(feature = "otel")]
 mod otel;
@@ -49,6 +52,8 @@ pub use env::EnvGuard;
 pub use exec::{fake_bin, write_executable};
 pub use golden::{assert_kept, BLESS};
 pub use http_stub::{HttpStub, Reply};
+#[cfg(unix)]
+pub use interrupt::take_interrupts;
 pub use leak::{overlap_guesses, overlap_guesses_as_config, parts_beyond};
 #[cfg(feature = "otel")]
 pub use otel::{

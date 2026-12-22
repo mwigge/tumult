@@ -50,6 +50,9 @@ duckdb = { workspace = true, optional = true }
 # aws-lc-rs: the rustls provider the daemon uses; no second one.
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"], optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }

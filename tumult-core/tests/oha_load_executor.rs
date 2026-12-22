@@ -551,6 +551,7 @@ fn abort_of_a_flat_load_keeps_the_partial_evidence_and_marks_it() {
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_oha(&mut env, &dir, FAKE_OHA_PARTIAL_ON_SIGINT);
+    tumult_test_utils::take_interrupts();
 
     let executor = OhaLoadExecutor::default();
     let handle = executor.start(&config(None, 600.0)).expect("starts");
