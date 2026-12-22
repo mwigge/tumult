@@ -264,3 +264,40 @@ fn a_program_that_starts_its_own_name_in_a_new_process_runs() {
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "inner\nouter\n");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_on_a_mount_without_exec_is_told_from_one_where_a_file_may_run() {
+    // Linux mounts /proc with noexec; the folder of this test runs programs.
+    let run = tempfile::tempdir().unwrap();
+    let probe = stand_in(run.path(), "probe", "exit 0");
+    assert!(!files_may_run_in(Path::new("/proc/self")));
+    assert_eq!(
+        files_may_run_in(run.path()),
+        std::process::Command::new(probe).status().is_ok()
+    );
+}
+
+#[test]
+fn where_no_file_may_run_the_entry_of_a_program_is_a_link_to_it() {
+    let tools = tempfile::tempdir().unwrap();
+    let run = tempfile::tempdir().unwrap();
+    let tool = stand_in(tools.path(), "tool", "echo from the tool: $1");
+    let folder = run.path().join("programs");
+    make_folder(&folder).unwrap();
+
+    make_entries(
+        &["tool".into(), "absent?".into()],
+        &folder,
+        &joined(&[tools.path()]),
+        false,
+    )
+    .unwrap();
+
+    let entry = folder.join("tool");
+    assert_eq!(std::fs::read_link(&entry).unwrap(), tool);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    let (code, said, _) = run_for_a_while(&entry, run.path());
+    assert_eq!(code, Some(0));
+    assert!(said.starts_with("from the tool:"), "{said}");
+}

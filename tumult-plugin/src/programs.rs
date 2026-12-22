@@ -12,6 +12,9 @@
 //! macOS the system path starts with `/opt/homebrew/bin`, a folder that the
 //! user who installed Homebrew owns.
 //!
+//! Where the folder of the run is on a mount with `noexec`, no script in it
+//! may start: there each entry is a link to its program.
+//!
 //! An entry `a|b` names alternatives: the script starts the one that is
 //! there, and at least one must be. A name that ends in `?` gets an entry
 //! when it is there, and refuses nothing when it is not: its script starts
@@ -145,11 +148,27 @@ pub fn link_programs(programs: &[String], folder: &Path) -> std::io::Result<()> 
 /// Returns the error of the file system when the folder or an entry cannot
 /// be made.
 pub fn link_programs_on(programs: &[String], folder: &Path, path: &OsStr) -> std::io::Result<()> {
+    make_folder(folder)?;
+    make_entries(programs, folder, path, files_may_run_in(folder))
+}
+
+/// Make `folder`, and the folders above it, for its owner only.
+fn make_folder(folder: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(folder)?;
+    builder.create(folder)
+}
+
+/// Make the entries of `programs` in `folder`: a script for each, or a
+/// link where `scripts_run` says that no file of the folder may run.
+fn make_entries(
+    programs: &[String],
+    folder: &Path,
+    path: &OsStr,
+    scripts_run: bool,
+) -> std::io::Result<()> {
     for text in programs {
         for name in entry(text).names {
             let Some(program) = found_on(name, path) else {
@@ -159,10 +178,82 @@ pub fn link_programs_on(programs: &[String], folder: &Path, path: &OsStr) -> std
             if entry.symlink_metadata().is_ok() {
                 continue;
             }
-            write_wrapper(&program, &entry)?;
+            if scripts_run {
+                write_wrapper(&program, &entry)?;
+            } else {
+                link(&program, &entry)?;
+            }
         }
     }
     Ok(())
+}
+
+/// Whether the system starts a file that lies in `folder`. A mount with
+/// `noexec` does not, as a hardened host and the containers of Tumult have
+/// it for `/tmp`. A folder nothing can be told of counts as one that does:
+/// a step then fails with the words of the system.
+#[cfg(unix)]
+fn files_may_run_in(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    let Ok(folder) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return true;
+    };
+    no_exec_of(&folder) != Some(true)
+}
+
+#[cfg(not(unix))]
+fn files_may_run_in(_folder: &Path) -> bool {
+    true
+}
+
+/// Whether the mount of `folder` has `noexec`; `None` when the system does
+/// not say.
+#[cfg(target_os = "linux")]
+fn no_exec_of(folder: &std::ffi::CStr) -> Option<bool> {
+    let mut mount = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `folder` ends with a zero byte, and the call fills `mount`
+    // before it gives 0.
+    let mount = unsafe {
+        if libc::statvfs(folder.as_ptr(), mount.as_mut_ptr()) != 0 {
+            return None;
+        }
+        mount.assume_init()
+    };
+    Some(mount.f_flag & libc::ST_NOEXEC != 0)
+}
+
+#[cfg(target_os = "macos")]
+fn no_exec_of(folder: &std::ffi::CStr) -> Option<bool> {
+    let mut mount = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `folder` ends with a zero byte, and the call fills `mount`
+    // before it gives 0.
+    let mount = unsafe {
+        if libc::statfs(folder.as_ptr(), mount.as_mut_ptr()) != 0 {
+            return None;
+        }
+        mount.assume_init()
+    };
+    Some(mount.f_flags & libc::MNT_NOEXEC as u32 != 0)
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+fn no_exec_of(_folder: &std::ffi::CStr) -> Option<bool> {
+    None
+}
+
+/// Make `entry` a link to `program`. The system starts the program where
+/// it lies, so this works on a mount with `noexec`. A program that is a
+/// script and finds its files beside itself does not find them then, and
+/// nothing stops one that starts its own name again: only a script as an
+/// entry does both.
+#[cfg(unix)]
+fn link(program: &Path, entry: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(program, entry)
+}
+
+#[cfg(not(unix))]
+fn link(program: &Path, entry: &Path) -> std::io::Result<()> {
+    write_wrapper(program, entry)
 }
 
 /// Write at `entry` a script that starts `program` with the arguments it

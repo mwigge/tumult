@@ -318,8 +318,11 @@ them, and no step can install a program.
 | `tumult-mcp` | `tumult`, 10001, of the `tumult` image | Its home, the journals or `/workspace`, `/tmp` | Mounted in the demo and in `docker/docker-compose.tumult.yml` |
 | `tumultd` | `kronika`, 10001 | `/data` (the lake), `/tmp` | Not mounted |
 
-- `/tmp` is a tmpfs that may run programs: each run keeps the private copy
-  of its plugins there.
+- `/tmp` is a tmpfs: each run keeps the private copy of its plugins there.
+  It may be mounted with `noexec`. A step then starts its programs through
+  links to where they are installed. A program that is a script and looks
+  for its files beside itself, such as the Kafka tools, needs a `/tmp`
+  without `noexec`, or a `TMPDIR` on such a mount.
 - The policy files in an image, such as `/etc/tumult/policies/demo.toon`,
   belong to root with mode 0644. The service reads them and can not change
   them, as the tool policy asks.
