@@ -742,6 +742,10 @@ impl WindowHost for WindowRunner {
             // … and give up on one that never comes, as a timeout error.
             .arg("-t")
             .arg(oha_duration(request_timeout.as_secs_f64()))
+            // The policy cleared the host of this URL only, so oha follows
+            // no answer to another one, whatever its version does.
+            .arg("--redirect")
+            .arg("0")
             .arg(&self.url)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
