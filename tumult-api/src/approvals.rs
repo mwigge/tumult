@@ -38,7 +38,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_autopilot::gate;
 use tumult_ingest::approvals::{evaluate_t3_gate, introspect, GateOutcome};
-use tumult_ingest::runs::{held_by, DispatchError, Held, Reread};
+use tumult_ingest::runs::{held_by, DispatchError, Held, Refusal as PlanRefusal, Reread};
 use tumult_ingest::{Batch, RunQueue};
 use tumult_lake::approvals::decision;
 use tumult_lake::{
@@ -380,8 +380,8 @@ impl BoundNow {
 /// Read the plan and the tools of the waiting run `id` again, for the
 /// person `actor` who releases it. When one of them changed since the
 /// request, bind the request to what they are now and refuse with a 409:
-/// the person has not seen them. A plan that can not be read any more is a
-/// 422.
+/// the person has not seen them. A run that could not start, or whose plan
+/// can not be read any more, is a 422.
 async fn bound_now(
     state: &ApiState,
     queue: &RunQueue,
@@ -411,6 +411,11 @@ async fn bound_now(
             })
         }
         Ok(Reread::Changed { changed, rebind }) => (changed, rebind),
+        Ok(Reread::Refused(refusals)) => {
+            let reasons = PlanRefusal::all_in_words(&refusals);
+            log_refusal(id, "plan_can_not_start", &reasons);
+            return Err(crate::runs::can_not_start(&refusals));
+        }
         Err(reason) => {
             log_refusal(id, "plan_not_readable", &reason);
             return Err(unprocessable(json!({"error": reason})));

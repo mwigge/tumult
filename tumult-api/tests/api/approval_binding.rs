@@ -72,9 +72,34 @@ impl Tools {
         );
         let script = format!("echo {word} >> '{}'\n", self.mark().display());
         write(&folder.join("actions/say.sh"), &script);
+        self.list();
+    }
+
+    /// Allow the plugin with the tree it has now.
+    fn list(&self) {
+        let folder = self.plugin();
         let policy = self.dir.path().join("policy");
         std::fs::create_dir_all(&policy).expect("the folder of the policy");
         let _listed = tumult_test_utils::tool_policy_allowing_plugins(&policy, &[&folder], []);
+    }
+
+    /// List the plugin with a program that no machine has.
+    pub(crate) fn need_a_missing_program(&self) {
+        let manifest = self.plugin().join("plugin.toon");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest");
+        let needs = text.replace(
+            "    description: Write a word\n",
+            "    description: Write a word\n    programs[1]: no-such-program\n",
+        );
+        assert_ne!(needs, text);
+        write(&manifest, &needs);
+        self.list();
+    }
+
+    /// Withdraw the entry of the plugin.
+    pub(crate) fn unlist(&self) {
+        let policy = self.dir.path().join("policy");
+        let _none = tumult_test_utils::tool_policy_allowing_plugins(&policy, &[], []);
     }
 
     /// The folder of the host that no answer may name.
@@ -222,6 +247,30 @@ async fn break_glass_starts_no_tool_that_changed_since_the_request() {
     assert_eq!(done["run"]["requested_by"], "olga", "{done}");
     assert_eq!(done["run"]["approved_by"], Value::Null, "{done}");
     assert_eq!(done["run"]["break_glass_by"], "root", "{done}");
+}
+
+/// The admin withdrew the entry of the plugin while the run waited: no one
+/// is asked to approve a run that can not start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_run_that_can_not_start_any_more_is_not_approved_and_keeps_waiting() {
+    let tools = Tools::new();
+    let (p, run_id) = waiting_run(&tools).await;
+    let base = &p.srv.base;
+    tools.unlist();
+
+    let (status, body) = approve(base, &p.root, &run_id).await;
+
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(body["refusals"][0]["rule"], "definition", "{body}");
+    assert!(body["error"].as_str().unwrap().contains("admin-plugin"));
+    let waiting = detail(base, &p.olga, &run_id).await;
+    assert_eq!(waiting["run"]["state"], "pending_approval", "{waiting}");
+    assert_eq!(waiting["approval"]["decisions"], json!([]), "{waiting}");
+    assert!(!events(&waiting).contains(&"request_changed"), "{waiting}");
+
+    tools.write("first");
+    let (status, body) = approve(base, &p.root, &run_id).await;
+    assert_eq!(status, 200, "the entry is back: {body}");
 }
 
 /// The request says which tools the approval binds, and no folder of the

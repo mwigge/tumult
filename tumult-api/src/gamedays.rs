@@ -78,6 +78,11 @@ pub async fn validate(
         if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment, toon).await? {
             return Err(bad_request(format!("experiment {path:?}: {refusal}")));
         }
+        let refusals = crate::runs::refusals_of(&state, toon, &HashMap::new(), &experiment).await?;
+        if !refusals.is_empty() {
+            let reasons = tumult_ingest::runs::Refusal::all_in_words(&refusals);
+            return Err(bad_request(format!("experiment {path:?}: {reasons}")));
+        }
     }
 
     // Register each experiment (content-hash dedup, kind NULL = experiment).
@@ -355,6 +360,17 @@ pub async fn start_campaign(
             &HashMap::new(),
         )
         .map_err(bad_request)?;
+        // Every experiment is judged before the first one runs.
+        let refusals = crate::runs::refusals_of(
+            &state,
+            &definition.definition_toon,
+            &HashMap::new(),
+            &experiment,
+        )
+        .await?;
+        if !refusals.is_empty() {
+            return Err(crate::runs::can_not_start(&refusals));
+        }
         tumult_ingest::execution_policy::classify_execution(
             &state.db_path,
             &experiment,

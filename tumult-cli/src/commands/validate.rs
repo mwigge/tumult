@@ -104,6 +104,11 @@ pub fn cmd_validate<S: BuildHasher>(
         Err(warning) => crate::outln!("{warning}"),
     }
 
+    // This machine may not be the one that runs the file.
+    if let Some(missing) = tumult_exec::check::missing_programs(&experiment, &policy) {
+        crate::outln!("Programs: WARNING — a run on this machine is refused: {missing}");
+    }
+
     crate::outln!("\nValidation passed.");
     Ok(())
 }
@@ -232,6 +237,16 @@ pub(crate) fn tool_policy() -> Result<Arc<ToolPolicy>> {
 /// admin allows a step.
 pub(crate) fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
     Ok(tumult_exec::check::clear_plan(experiment, policy)?)
+}
+
+/// [`clear_plan`] of a run that starts here, or of its dry run: a program
+/// that is not on this machine refuses the plan too.
+///
+/// # Errors
+///
+/// As [`clear_plan`], and for a missing program.
+pub(crate) fn clear_to_start(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
+    Ok(tumult_exec::check::clear_to_start(experiment, policy)?)
 }
 
 /// What `tumult validate` and a dry run say of the tool policy: that each

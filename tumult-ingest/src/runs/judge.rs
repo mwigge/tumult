@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use tumult_core::types::Experiment;
 
 use super::binding::Tools;
+use super::queue::prepare_run;
 use super::worker::check_stored;
 use super::RunQueue;
 
@@ -29,6 +30,22 @@ impl Refusal {
             reason: reason.into(),
         }
     }
+
+    /// The reasons of `refusals`, one a line.
+    #[must_use]
+    pub fn all_in_words(refusals: &[Self]) -> String {
+        let reasons: Vec<&str> = refusals.iter().map(|r| r.reason.as_str()).collect();
+        reasons.join("\n")
+    }
+}
+
+/// The error of a preparation for a caller: a refusal of the values of the
+/// host is made of fixed words and names, any other may quote a value.
+pub(super) fn safe_error(error: String) -> String {
+    if error.starts_with("sources:") {
+        return error;
+    }
+    "the plan of this run can not be resolved any more".into()
 }
 
 /// The rule of a definition that fails the checks of `tumult validate`.
@@ -63,5 +80,40 @@ impl RunQueue {
         // Tools that can not be known are refused above.
         let tools = executor.tools_of(filled).unwrap_or_default();
         (refusals, tools)
+    }
+
+    /// Judge the stored definition `definition_toon` as a run of it with the
+    /// values `vars` would be when it starts: filled in, its steps judged
+    /// and its programs looked for. A campaign asks it for each of its
+    /// experiments before the first one starts.
+    ///
+    /// # Errors
+    /// Returns every reason, in words that hold no value of the host.
+    pub(crate) fn judge_stored(
+        &self,
+        definition_toon: &str,
+        vars: &HashMap<String, String>,
+    ) -> Result<(), String> {
+        check_stored(&self.shared, definition_toon, vars)?;
+        let (written, filled) = self.written_and_filled(definition_toon, vars)?;
+        let (refusals, _) = self.judge_plan(definition_toon, vars, &written, &filled);
+        if refusals.is_empty() {
+            return Ok(());
+        }
+        Err(Refusal::all_in_words(&refusals))
+    }
+
+    /// The definition as written, and filled in with `vars` and the values
+    /// of the host. The error holds no value.
+    fn written_and_filled(
+        &self,
+        definition_toon: &str,
+        vars: &HashMap<String, String>,
+    ) -> Result<(Experiment, Experiment), String> {
+        let written = tumult_core::engine::parse_experiment(definition_toon)
+            .map_err(|_| "the definition can not be read".to_string())?;
+        let (filled, _) =
+            prepare_run(definition_toon, vars, &self.shared.sources).map_err(safe_error)?;
+        Ok((written, filled))
     }
 }

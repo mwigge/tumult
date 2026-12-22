@@ -46,7 +46,9 @@ fn default_env() -> String {
 /// [`crate::approvals`]. The definition is re-validated here, so an invalid
 /// definition now fails with 400 at request time instead of failing the run
 /// at dispatch; so does one whose objective names a retired SLO, or one the
-/// lake does not keep. A GameDay is a 422: it starts on its own page. The
+/// lake does not keep. A run that could not start, as the tool policy
+/// refuses a step or a program is missing, is a 422 with each refusal, so
+/// no one is asked to approve it. A GameDay is a 422: it starts on its own page. The
 /// `enqueued`/`requested` audit event records the authenticated principal
 /// as actor. A scoped principal may only launch into its own environments:
 /// any other `env` is a 403.
@@ -73,6 +75,10 @@ pub async fn create(
             .map_err(bad_request)?;
     if let Some(refusal) = super::slo_refusal(&state, &experiment, &def.definition_toon).await? {
         return Err(bad_request(refusal));
+    }
+    let refusals = super::refusals_of(&state, &def.definition_toon, &req.vars, &experiment).await?;
+    if !refusals.is_empty() {
+        return Err(super::can_not_start(&refusals));
     }
     if let Some(expected) = req.execution_hash.as_deref() {
         let actual = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)

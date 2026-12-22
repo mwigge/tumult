@@ -734,6 +734,11 @@ fn missing_programs_of(
             script::missing_programs(plugin, function, missing, path, policy)
         })
         .collect();
+    let load = experiment
+        .load
+        .as_ref()
+        .and_then(|load| check::missing_load_program(load, path));
+    let reasons: Vec<String> = reasons.into_iter().chain(load).collect();
     (!reasons.is_empty()).then(|| reasons.join("; "))
 }
 

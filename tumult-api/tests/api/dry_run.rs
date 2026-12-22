@@ -7,7 +7,7 @@ use tumult_lake::Store;
 
 use crate::approval_binding::{Tools, PLUGIN_TOON};
 use crate::common::*;
-use crate::one_approver::{approve, ask_t3, ended, people, register, People};
+use crate::one_approver::{people, register, People};
 
 async fn asked(tools: &Tools) -> People {
     people(spawn_server_under_the_policy_file(tools.policy_file()).await).await
@@ -103,26 +103,25 @@ rollbacks[1]:
 ";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_dry_run_names_each_refusal_with_its_rule_and_the_run_is_refused_for_it() {
+async fn each_way_to_ask_for_a_plan_names_the_same_refusals_with_their_rules() {
     let tools = Tools::new();
     let p = asked(&tools).await;
     let base = &p.srv.base;
+    let registry_id = register_directly(&p, REFUSED_TOON).await;
+    let ask = json!({"registry_id": registry_id, "env": "dev"});
     let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
 
-    let (registry_id, body) = dry_run(&p, &p.olga, REFUSED_TOON).await;
+    let (_, body) = post_auth(base, "/api/runs/dry-run", &p.olga, ask.clone()).await;
 
     let logs = capture.snapshot();
     assert_eq!(body["valid"], true, "{body}");
     assert_eq!(body["allowed"], false, "{body}");
-    assert_eq!(
-        rules(&body),
-        [
-            ("definition", "run"),
-            ("tool.process_not_listed", "run"),
-            ("tool.plugin_not_provided", "run"),
-        ],
-        "{body}"
-    );
+    let expected = [
+        ("definition", "run"),
+        ("tool.process_not_listed", "run"),
+        ("tool.plugin_not_provided", "run"),
+    ];
+    assert_eq!(rules(&body), expected, "{body}");
     let reasons = body["refusals"].to_string();
     assert!(reasons.contains("activity 'free-step'"), "{body}");
     assert!(reasons.contains("activity 'unknown-tool'"), "{body}");
@@ -134,16 +133,101 @@ async fn a_dry_run_names_each_refusal_with_its_rule_and_the_run_is_refused_for_i
     );
     assert_eq!(line["tumult.run.allowed"], false);
 
-    // The run it speaks of ends with the first of these refusals.
-    let run_id = ask_t3(base, &p.olga, &registry_id, "dev").await;
-    let (status, approved) = approve(base, &p.root, &run_id).await;
-    assert_eq!(status, 200, "{approved}");
-    let done = ended(base, &p.olga, &run_id).await;
-    assert_eq!(done["run"]["state"], "failed", "{done}");
+    // No one is asked to approve the run, and validate stores no such plan.
+    let before = rows_of_runs(&p);
+    let (status, asked) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    assert_eq!(status, 422, "{asked}");
+    let toon = json!({"toon": REFUSED_TOON.replace("title: steps", "title: more steps")});
+    let (status, validated) = post_auth(base, "/api/runs/validate", &p.olga, toon).await;
+    assert_eq!((status, &validated["valid"]), (200, &json!(false)));
+    for answer in [&asked, &validated] {
+        let named: Vec<&str> = answer["refusals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|refusal| refusal["rule"].as_str().unwrap())
+            .collect();
+        assert_eq!(named, expected.map(|(rule, _)| rule), "{answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(error.contains("activity 'free-step'"), "{answer}");
+    }
+    assert_eq!(rows_of_runs(&p), before);
+}
+
+/// A placeholder has no value before the run gives it, so validate leaves
+/// the steps to the dry run and the request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn validate_judges_the_steps_once_every_placeholder_has_a_value() {
+    let tools = Tools::new();
+    let p = asked(&tools).await;
+    let toon = REFUSED_TOON.replace("arguments[1]: free", "arguments[1]: \"${word}\"");
+    let path = "/api/runs/validate";
+
+    let open = json!({"toon": toon});
+    let (_, open) = post_auth(&p.srv.base, path, &p.olga, open).await;
+    let filled = json!({"toon": toon, "vars": {"word": "free"}});
+    let (_, filled) = post_auth(&p.srv.base, path, &p.olga, filled).await;
+
     assert_eq!(
-        done["run"]["error"], body["refusals"][0]["reason"],
-        "{done}"
+        (&open["valid"], &open["judged"]),
+        (&json!(true), &json!(false))
     );
+    assert_eq!(filled["valid"], false, "{filled}");
+}
+
+/// The program of a step is not on the machine of the daemon.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_program_refuses_a_plan_and_names_the_function_and_the_program_only() {
+    let tools = Tools::new();
+    tools.need_a_missing_program();
+    let p = asked(&tools).await;
+    let registry_id = register_directly(&p, PLUGIN_TOON).await;
+    let ask = json!({"registry_id": registry_id, "env": "dev"});
+
+    let (_, body) = post_auth(&p.srv.base, "/api/runs/dry-run", &p.olga, ask.clone()).await;
+    let (status, asked) = post_auth(&p.srv.base, "/api/runs", &p.olga, ask).await;
+
+    assert_eq!(rules(&body), [("tool.not_ready", "run")], "{body}");
+    let reason = body["refusals"][0]["reason"].as_str().unwrap();
+    assert!(reason.contains("admin-plugin/say needs"), "{body}");
+    assert!(reason.contains("no-such-program"), "{body}");
+    assert!(!reason.contains("/usr"), "it names no folder: {body}");
+    assert_eq!(status, 422, "{asked}");
+    assert_eq!(asked["error"], reason, "{asked}");
+}
+
+/// Every experiment of a GameDay is judged before the first one starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_with_an_experiment_that_can_not_start_is_not_valid_and_does_not_start() {
+    let tools = Tools::new();
+    let p = asked(&tools).await;
+    let base = &p.srv.base;
+    let day = json!({
+        "toon": "title: a day\nexperiments[2]:\n  - path: one.toon\n  - path: two.toon\n",
+        "experiments": {"one.toon": PLUGIN_TOON, "two.toon": REFUSED_TOON},
+    });
+    let path = "/api/gamedays/validate";
+
+    let (status, body) = post_auth(base, path, &p.olga, day.clone()).await;
+
+    assert_eq!(status, 400, "{body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.starts_with("experiment \"two.toon\""), "{body}");
+    assert!(error.contains("activity 'free-step'"), "{body}");
+
+    // It was valid once, and then the admin withdrew the plugin.
+    let mut runs = day;
+    let other = PLUGIN_TOON.replace("title: one", "title: another");
+    runs["experiments"]["two.toon"] = json!(other);
+    let (status, body) = post_auth(base, path, &p.olga, runs).await;
+    assert_eq!(status, 200, "{body}");
+    let id = body["gameday_registry_id"].as_str().unwrap();
+    tools.unlist();
+    let before = rows_of_runs(&p);
+    let start = format!("/api/gamedays/{id}/runs");
+    let (status, body) = post_auth(base, &start, &p.olga, json!({"env": "dev"})).await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(rows_of_runs(&p), before);
 }
 
 /// The policy file is there and can not be taken: no tool is known.
@@ -205,17 +289,17 @@ async fn register_directly(p: &People, toon: &str) -> String {
     exec_write(&p.srv, move |writer| {
         writer
             .register_definition(&tumult_lake::RegisteredDefinition {
-                id: "reg-secret".into(),
-                name: "a plan with a secret".into(),
+                id: "reg-direct".into(),
+                name: "a stored plan".into(),
                 definition_toon: toon,
-                content_hash: "hash-secret".into(),
+                content_hash: "hash-direct".into(),
                 registered_at_ns: 0,
                 registered_by: None,
             })
             .map_err(|e| e.to_string())
     })
     .await;
-    "reg-secret".into()
+    "reg-direct".into()
 }
 
 /// A rule of the autopilot policy holds the approval, not the request.

@@ -16,6 +16,7 @@ use tumult_core::tool_policy::PlanRefusal;
 use tumult_core::types::Experiment;
 use tumult_lake::{approval_pin, CanonicalPin, NewBinding, Reader};
 
+use super::judge::{safe_error, Refusal};
 use super::queue::{prepare_run, RunRequest};
 use super::Shared;
 use crate::execution_policy::{classify_execution, execution_hash};
@@ -168,6 +169,8 @@ pub(super) fn rebinding(
 /// request is read again.
 #[derive(Debug)]
 pub enum Reread {
+    /// The run could not start: these rules refuse its plan now.
+    Refused(Vec<Refusal>),
     /// The request binds what is there now, under the pin `pin`.
     Same { pin: String },
     /// The request was stored before schema v36: it binds the plan, and
@@ -215,12 +218,21 @@ impl super::RunQueue {
         let shared = &self.shared;
         let (request, stored) = stored_request(reader, run_id)?;
         let (experiment, injected) =
-            prepare_run(&request.definition_toon, &request.vars, &shared.sources).map_err(
-                |error| match error.starts_with("sources:") {
-                    true => error,
-                    false => "the plan of this run can not be resolved any more".to_string(),
-                },
-            )?;
+            prepare_run(&request.definition_toon, &request.vars, &shared.sources)
+                .map_err(safe_error)?;
+        // A plan that can not start is not approved. What changed is told
+        // once the plan may run again.
+        let written = tumult_core::engine::parse_experiment(&request.definition_toon)
+            .map_err(|_| "the definition can not be read".to_string())?;
+        let (refusals, _) = self.judge_plan(
+            &request.definition_toon,
+            &request.vars,
+            &written,
+            &experiment,
+        );
+        if !refusals.is_empty() {
+            return Ok(Reread::Refused(refusals));
+        }
         let executor = (shared.factory)(HashMap::new());
         let now = Binding::of(&request, &experiment, &injected, executor.as_ref())
             .map_err(|refusal| refusal.to_string())?;

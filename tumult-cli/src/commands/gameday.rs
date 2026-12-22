@@ -147,6 +147,9 @@ pub async fn cmd_gameday_run(
         .unwrap_or_else(|| std::path::Path::new("."));
     let no_vars: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let policy = super::tool_policy()?;
+    if let Some(missing) = tumult_exec::check::missing_program_of_the_day(&gameday, &policy) {
+        bail!("refused gameday: {}: {missing}", gameday_path.display());
+    }
     let slos = super::run::read_slo_files(slo_files)?;
     let mut experiments = Vec::with_capacity(gameday.experiments.len());
     let mut wirings = Vec::with_capacity(gameday.experiments.len());
@@ -187,9 +190,9 @@ pub async fn cmd_gameday_run(
         };
         super::run::validate_filled_in(&experiment)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
-        // The tool policy judges each plan as it runs, before the first
-        // experiment of the day.
-        super::clear_plan(&experiment, &policy)
+        // The tool policy judges each plan as it runs, and each program is
+        // looked for, before the first experiment of the day.
+        super::clear_to_start(&experiment, &policy)
             .with_context(|| format!("refused experiment: {}", exp_path.display()))?;
         // Each SLO an objective names must be in a file of --slo.
         super::run::check_slos_named(&experiment, &slos)

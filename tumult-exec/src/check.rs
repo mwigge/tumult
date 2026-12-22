@@ -417,6 +417,78 @@ pub fn clear_plan_on(
     )
 }
 
+/// [`clear_plan`] of a run that is to start on this machine, or of its dry
+/// run: a program that a step or the load needs and that is not here
+/// refuses the plan too, before the first fault. The caller asks for every
+/// experiment of a `GameDay` before the first one starts.
+///
+/// # Errors
+///
+/// As [`clear_plan`], and [`CheckError::Refused`] for a missing program.
+pub fn clear_to_start(
+    experiment: &Experiment,
+    policy: &ToolPolicy,
+) -> Result<Vec<String>, CheckError> {
+    let admin = clear_plan(experiment, policy)?;
+    match missing_programs(experiment, policy) {
+        None => Ok(admin),
+        Some(reason) => Err(CheckError::Refused {
+            full: reason.clone(),
+            refusal: PlanRefusal::NotTaken(reason),
+        }),
+    }
+}
+
+/// Which programs of the steps and the load of `experiment` are not on this
+/// machine, in words, or `None` when they all are. For `tumult validate` it
+/// is a warning: the machine that checks a file may not be the one that
+/// runs it. On a service the text names no folder.
+#[must_use]
+pub fn missing_programs(experiment: &Experiment, policy: &ToolPolicy) -> Option<String> {
+    let plugins = crate::policy::plugins_of(policy);
+    crate::missing_programs_of(experiment, &plugins, &path_of_the_programs(policy), policy)
+}
+
+/// Why the load tool of `load` can not start: its program, or the one the
+/// operator names for it, is not on `path`, the path of the programs of
+/// the steps, where the driver looks for it. It names the tool only.
+pub(crate) fn missing_load_program(
+    load: &tumult_core::types::LoadConfig,
+    path: &std::ffi::OsStr,
+) -> Option<String> {
+    use tumult_core::types::LoadTool;
+    let (tool, setting) = match load.tool {
+        LoadTool::K6 => ("k6", "TUMULT_K6_BINARY"),
+        LoadTool::Oha => ("oha", "TUMULT_OHA_BINARY"),
+        // The tool policy refuses it by its own rule.
+        LoadTool::Jmeter => return None,
+    };
+    let program = std::env::var(setting).unwrap_or_else(|_| tool.to_string());
+    let found = if program.contains('/') {
+        std::path::Path::new(&program).is_file()
+    } else {
+        tumult_plugin::programs::found_on(&program, path).is_some()
+    };
+    (!found).then(|| format!("the load needs the program {tool}, and Tumult did not find it"))
+}
+
+/// Why the shared load of a `GameDay` can not start on this machine: its
+/// program is not here. It is `None` for a day without a load.
+#[must_use]
+pub fn missing_program_of_the_day(
+    day: &tumult_core::types::GameDay,
+    policy: &ToolPolicy,
+) -> Option<String> {
+    let load = day.load.as_ref()?;
+    missing_load_program(load, &path_of_the_programs(policy))
+}
+
+/// The path the programs of the steps are looked up on under `policy`.
+fn path_of_the_programs(policy: &ToolPolicy) -> std::ffi::OsString {
+    let folders = Some(policy.step_path()).filter(|folders| !folders.is_empty());
+    tumult_plugin::programs::path_of_the_steps(folders.as_deref())
+}
+
 /// The verdict on the load: a tool Tumult provides, and an `oha` URL the
 /// host rules let it reach.
 fn judge_load(policy: &ToolPolicy, load: &tumult_core::types::LoadConfig) -> Verdict {

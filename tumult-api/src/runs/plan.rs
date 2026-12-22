@@ -141,7 +141,12 @@ async fn answer_of(
     let execution_hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
         .map_err(crate::error::bad_request)?;
 
-    let (judged, tools) = judged(state, req, def, &resolved).await?;
+    let judged = super::judged(state, toon, &req.vars, &resolved).await?;
+    // A daemon without a run queue runs nothing.
+    let (judged, tools) = judged.unwrap_or_else(|| {
+        let refusal = Refusal::new("run_queue.off", "run queue is not wired");
+        (vec![refusal], Tools::new())
+    });
     let mut refusals: Vec<Value> = judged.iter().map(|one| stopping("run", one)).collect();
     let context = context_of(state, principal, req, &resolved, &injected).await?;
     if let Some(error) = context["error"].as_str() {
@@ -188,32 +193,6 @@ async fn answer_of(
         answer["binding_hash"] = json!(execution_hash);
     }
     Ok(answer)
-}
-
-/// Every refusal the plan `resolved` would get when it starts, by the
-/// checks of the run queue, and its tools. A daemon without a run queue
-/// runs nothing.
-async fn judged(
-    state: &ApiState,
-    req: &DryRunRequest,
-    def: &RegisteredDefinition,
-    resolved: &Experiment,
-) -> Result<(Vec<Refusal>, Tools), ApiError> {
-    let Some(queue) = state.runs_handle().cloned() else {
-        let refusal = Refusal::new("run_queue.off", "run queue is not wired");
-        return Ok((vec![refusal], Tools::new()));
-    };
-    let written = tumult_core::engine::parse_experiment(&def.definition_toon)
-        .map_err(|_| crate::error::bad_request("the definition can not be read"))?;
-    let (toon, vars, resolved) = (
-        def.definition_toon.clone(),
-        req.vars.clone(),
-        resolved.clone(),
-    );
-    // It reads the plugin folders of the admin.
-    tokio::task::spawn_blocking(move || queue.judge_plan(&toon, &vars, &written, &resolved))
-        .await
-        .map_err(|e| crate::sql_util::internal(format!("dry run task failed: {e}")))
 }
 
 /// The `execution_context` of the answer: the tier of the run in the
