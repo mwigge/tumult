@@ -249,7 +249,8 @@ impl NativeExecutor for NetExecutor {
         }
 
         match function {
-            "reachable" | "measured_latency" | "answers" => probe(function, args).await,
+            "reachable" | "measured_latency" => probe(function, args).await,
+            "answers" => answers(args).await,
             // The rollback only needs the listen address.
             "stop_proxy" => actions::stop_proxy(arg_addr(args, "listen")?)
                 .await
@@ -339,31 +340,39 @@ fn as_prob(args: &NativeArgs, key: &str) -> Result<f64, NativeError> {
 }
 
 /// Run the probe `function` against the `host` and `port` arguments.
-/// `reachable` and `answers` give `true` or `false`; `measured_latency`
-/// gives the handshake time in milliseconds.
+/// `reachable` gives `true` or `false`; `measured_latency` gives the
+/// handshake time in milliseconds.
 async fn probe(function: &str, args: &NativeArgs) -> Result<String, NativeError> {
-    let host = arg_str(args, "host")?;
-    let port = arg_num::<u16>(args, "port")?.ok_or_else(|| NativeError::MissingArgument {
-        argument: "port".to_string(),
-    })?;
+    let (host, port) = endpoint(args)?;
     if function == "reachable" {
         return probes::reachable(host, port)
             .await
             .map(|up| up.to_string())
             .map_err(NativeError::execution);
     }
-    if function == "answers" {
-        let question = probes::greeting(arg_str(args, "greeting")?)
-            .ok_or_else(|| NativeError::invalid_argument("greeting", "expected redis-ping"))?;
-        let wait = wait_of(args)?;
-        return Ok(probes::answers(host, port, question, wait)
-            .await
-            .to_string());
-    }
     probes::measured_latency(host, port)
         .await
         .map(|millis| millis.to_string())
         .map_err(NativeError::execution)
+}
+
+/// Whether the `host` and `port` arguments answer the greeting the step
+/// picks: `true` or `false`.
+async fn answers(args: &NativeArgs) -> Result<String, NativeError> {
+    let (host, port) = endpoint(args)?;
+    let question = probes::greeting(arg_str(args, "greeting")?)
+        .ok_or_else(|| NativeError::invalid_argument("greeting", "expected redis-ping"))?;
+    let up = probes::answers(host, port, question, wait_of(args)?).await;
+    Ok(up.to_string())
+}
+
+/// The `host` and `port` arguments of a probe.
+fn endpoint(args: &NativeArgs) -> Result<(&str, u16), NativeError> {
+    let host = arg_str(args, "host")?;
+    let port = arg_num::<u16>(args, "port")?.ok_or_else(|| NativeError::MissingArgument {
+        argument: "port".to_string(),
+    })?;
+    Ok((host, port))
 }
 
 /// The seconds of `wait_s`, more than 0 and at most [`MAX_WAIT`].
