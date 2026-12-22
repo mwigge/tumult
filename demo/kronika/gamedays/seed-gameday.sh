@@ -110,8 +110,13 @@ while :; do
   esac
   [ "$(date +%s)" -lt "$deadline" ] || fail "campaign $CID still $state after ${GAMEDAY_WAIT_S}s"
   for rid in $(call GET /approvals "$APPROVER_AUTH" | grep -o '"run_id":"[^"]*"' | cut -d'"' -f4); do
-    call GET "/runs/$rid" "$AUTH" | grep -q "\"gameday_id\":\"$CID\"" || continue
-    printf '{"note":"demo seed: reviewed campaign step"}' > "$WORK/note.json"
+    call GET "/runs/$rid" "$AUTH" > "$WORK/waiting.json"
+    grep -q "\"gameday_id\":\"$CID\"" "$WORK/waiting.json" || continue
+    # An approval says which state of the request it is for.
+    pin=$(field pin_hash < "$WORK/waiting.json")
+    binding=$(grep -o '"binding":[0-9]*' "$WORK/waiting.json" | head -n 1 | cut -d: -f2)
+    printf '{"note":"demo seed: reviewed campaign step","pin":"%s","binding":%s}' \
+      "$pin" "$binding" > "$WORK/note.json"
     call POST "/runs/$rid/approve" "$APPROVER_AUTH" "$WORK/note.json" > /dev/null
     approved=$((approved + 1))
     echo "=== seed: approved campaign step $rid (second person)"

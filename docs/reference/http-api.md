@@ -147,9 +147,11 @@ once rolled back, or `rollback_pending` when the rollback failed.
 
    ![A run page that waits for approval](../images/3.0/screenshots/run-pending-approval.png)
 
-3. Another admin: `POST /api/runs/8b7e.../approve` with `{"note": "ok"}`
-   gives `200`, `"state": "queued"`. `GET /api/runs/8b7e...` returns
-   `run`, `audit` and `approval`.
+3. Another admin reads `GET /api/runs/8b7e...`: `run`, `audit` and
+   `approval`, whose `request` has a `pin_hash` and a `binding`. Then
+   `POST /api/runs/8b7e.../approve` with
+   `{"note": "ok", "pin": "5b1c...", "binding": 1}` gives `200`,
+   `"state": "queued"`.
 
 ### Save an SLO
 
@@ -250,19 +252,19 @@ new events are sent.
 | `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
-| `POST /api/runs/dry-run` | operator | The plan of a registered definition, with nothing run. Secret values are masked. |
+| `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. |
 | `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
 | `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
-| `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. |
+| `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. A run that ended, or waits for its rollback, is a 409 with its `state`. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
 | `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |
 | `GET /api/approvals` | viewer | The runs that wait for approval. |
-| `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. |
+| `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. A plan or a tool that changed since the request, or since you read it, is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
-| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. |
+| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. A run that an approval on record can start already is a 409. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
 | `GET /api/schedules` | viewer | The schedules. |
 | `POST /api/schedules` | operator | Make a schedule. |
@@ -303,7 +305,7 @@ new events are sent.
 | `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. |
 | `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
-| `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. |
+| `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. The id of a run of the daemon itself is a 409. |
 | `POST /api/import/gameday` | operator | Store a GameDay that `tumult gameday run` ran, after the journals of its runs, as a campaign of the GameDays page. It joins a GameDay of the same text, or registers it. Answers `imported` (`false` for a campaign the lake has), `gameday_registry_id` and `campaign_id`. Not for a user with environment scopes. |
 | `POST /api/roi/imports` | operator | Import the register of information in the body: a report package as a zip, or one table file. Query: `name` (the file name), `lei` (needed for a table file). At most 64 MiB. Answers `outcome` (`created` or `duplicate`), the rows of each template, the warnings and the register in force (`in_force`); a refused file is a 400. Not for a user with environment scopes. See [Import the register of information](../guides/dora-register.md#import-the-register-of-information). |
 | `DELETE /api/roi/imports/{id}` | operator | Remove an import of the register of information with each of its rows. Answers the register in force after it (`in_force`); an unknown id is a 404. Not for a user with environment scopes. See [The register in force](../guides/dora-register.md#the-register-in-force). |
@@ -496,9 +498,9 @@ Scopes are `env_scopes` or `environments`.
 | `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
 | `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
 | `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run: when the inputs changed since, the run is a 409. |
-| `POST /api/runs/{id}/approve` | `{"note"?}`. Any other field is a 422. |
+| `POST /api/runs/{id}/approve` | `{"note"?, "pin", "binding"}`: `pin_hash` and `binding` of the request you read, in `approval.request` of `GET /api/runs/{id}`. Any other field is a 422. |
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
-| `POST /api/runs/{id}/break-glass` | `{"justification"}`, 10 characters or more |
+| `POST /api/runs/{id}/break-glass` | `{"justification", "pin", "binding"}`: 10 characters or more, and what `approve` takes |
 | `POST /api/runs/{id}/stop`, `POST /api/runs/stop-all`, `POST /api/runs/{id}/retry-rollback` | none |
 | `POST /api/schedules` | `{"name", "registry_id", "interval_s", "vars"?, "env"?, "target"?}`. `interval_s` is 60 or more. |
 | `POST /api/schedules/{id}/enable` | `{"enabled": true}` or `false` |
@@ -520,7 +522,10 @@ One person approves a run. `approver_role` is `admin` for T3, else
 |---|---|
 | 200, `"state": "queued"` | The run starts. |
 | 403 | You asked for the run, you lack the role or the environment, or the run has no execution binding and your access has environment scopes. Nothing is recorded. |
-| 409 | The run does not wait for approval, or its request changed or expired. |
+| 409 | The run does not wait for approval, or its request expired. |
+| 409, `reason` `changed` | The plan or a tool changed. The list `changed` names what. The request binds it as it is now: read it and approve again. |
+| 409, `reason` `read_again` | `pin` or `binding` is missing, or is not the one of now. The answer has `pin`, `binding` and `tools` as they are. |
+| 422 with `refusals` | The run could not start as things are now. The run keeps waiting. |
 | 422 with `rule` and `reason` | A rule of a tier T3 run holds it. The run keeps waiting. |
 | 422 without a `rule` | The autopilot policy file of the daemon did not load, so no T3 run can be approved. |
 | 429 | The run queue is full. Approve again later. |

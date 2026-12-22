@@ -19,11 +19,13 @@ use axum::response::IntoResponse;
 /// The names of the run events a webhook can take: every `event` the
 /// daemon writes to the audit trail of a run. A webhook only gets the
 /// events it names, so a name outside this list would never fire.
-pub const RUN_EVENTS: [&str; 26] = [
+pub const RUN_EVENTS: [&str; 30] = [
     "enqueued",
     "requested",
     "requested_context",
+    "request_changed",
     "approved",
+    "approval_voided",
     "gate_veto",
     "overridden",
     "dispatch_queued",
@@ -37,6 +39,8 @@ pub const RUN_EVENTS: [&str; 26] = [
     "execution_failed",
     "orphan_detected",
     "rollback_started",
+    "rollback_tools_changed",
+    "files_bound_again",
     "rollback_completed",
     "rollback_failed",
     "rollback_pending",

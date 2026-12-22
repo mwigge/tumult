@@ -50,6 +50,9 @@
     const canStop = $derived(
         me ? !me.auth_required || (me.authenticated && !!me.role && me.role !== 'viewer') : false,
     );
+    // A run has the id of its evidence from its start, so a run that failed
+    // before it stored any has an id and no evidence.
+    let noEvidence = $state(false);
     const active = $derived(detail !== null && ACTIVE_RUN_STATES.has(detail.run.state));
 
     // The actor of the triggering (enqueued) audit event, else the first
@@ -82,6 +85,7 @@
         let lateTicks = 0;
         detail = null;
         telemetry = null;
+        noEvidence = false;
         error = null;
         scope = null;
         scopeFailed = false;
@@ -121,6 +125,8 @@
                     // Terminal but spans not ingested yet: bounded grace polling.
                     lateTicks += 1;
                     timer = setTimeout(poll, 2000);
+                } else if (!telemetry) {
+                    noEvidence = true;
                 }
             } catch (e) {
                 if (cancelled) return;
@@ -176,8 +182,10 @@
     {/if}
 
     <Panel title="Telemetry" style="margin-bottom: var(--space-4)">
-        {#if !run.experiment_id}
+        {#if !run.experiment_id || (active && !telemetry)}
             <State kind="empty">Telemetry appears once the run starts executing.</State>
+        {:else if !telemetry && noEvidence}
+            <State kind="empty">This run stored no evidence.</State>
         {:else if !telemetry}
             <State kind="loading" height={200} />
         {:else if telemetry.spans.length === 0}
@@ -198,6 +206,7 @@
         runId={id}
         runState={run.state}
         approval={detail.approval}
+        audit={detail.audit}
         {canDecide}
         {isAdmin}
     />

@@ -5,7 +5,12 @@
 //! End-to-end tests for the query API: a seeded store served on an ephemeral
 //! port, every endpoint exercised over HTTP.
 
+#[cfg(unix)]
+mod approval_binding;
 mod approval_hints;
+#[cfg(unix)]
+mod approval_review;
+mod approval_ways_out;
 mod ask_llm;
 mod auth_approvals;
 mod authoring;
@@ -19,6 +24,8 @@ mod dora_test_types;
 mod dr;
 mod dr_lab_evidence;
 mod dr_reports;
+#[cfg(unix)]
+mod dry_run;
 mod endpoints;
 mod entities;
 mod error_shape;

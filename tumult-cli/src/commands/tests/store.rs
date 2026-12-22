@@ -114,6 +114,7 @@ fn store_backup_creates_parquet_files() {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         })
         .unwrap();
     drop(store);
@@ -171,6 +172,7 @@ fn store_purge_removes_old_data() {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         })
         .unwrap();
 
@@ -207,6 +209,7 @@ fn store_purge_removes_old_data() {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         })
         .unwrap();
 
@@ -265,6 +268,7 @@ fn store_stats_reports_counts() {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         })
         .unwrap();
 

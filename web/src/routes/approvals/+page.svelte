@@ -4,6 +4,7 @@
     import { offersApprove } from '#lib/approval.js';
     import { paramsText } from '#lib/run-params.js';
     import type { ApprovalQueueRow, MeResponse } from '#lib/types.js';
+    import BoundTools from '#lib/components/BoundTools.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -19,6 +20,14 @@
     // Per-row action feedback: errors stick until the next attempt.
     let rowErrors: Record<string, string> = $state({});
     let busy = $state(false);
+    // The binding of each request the reader saw first. The page polls, so a
+    // request can change under the reader.
+    let readBindings: Record<string, number> = $state({});
+
+    function keep(queue: ApprovalQueueRow[]) {
+        rows = queue;
+        for (const row of queue) readBindings[row.run_id] ??= row.binding;
+    }
 
     // Approvers and admins may decide, and an admin approves tier T3. The
     // server enforces it regardless; this only hides buttons the role cannot
@@ -49,7 +58,7 @@
             try {
                 const r = await api.approvals();
                 if (cancelled) return;
-                rows = r.queue;
+                keep(r.queue);
                 error = null;
             } catch (e) {
                 if (cancelled) return;
@@ -69,14 +78,15 @@
     async function refresh() {
         try {
             const r = await api.approvals();
-            rows = r.queue;
+            keep(r.queue);
             error = null;
         } catch (e) {
             if (!rows) error = String(e);
         }
     }
 
-    async function decide(runId: string, approve: boolean) {
+    async function decide(row: ApprovalQueueRow, approve: boolean) {
+        const runId = row.run_id;
         if (busy) return;
         busy = true;
         const errs = { ...rowErrors };
@@ -84,7 +94,7 @@
         rowErrors = errs;
         try {
             const note = notes[runId]?.trim() || undefined;
-            await (approve ? api.approveRun(runId, note) : api.rejectRun(runId, note));
+            await (approve ? api.approveRun(runId, row, note) : api.rejectRun(runId, note));
             await refresh();
         } catch (e) {
             rowErrors = { ...rowErrors, [runId]: String(e) };
@@ -194,15 +204,15 @@
                                 {#if offersApprove({ canDecide, isAdmin }, row.approver_role, row.cannot_approve)}
                                     <button
                                         class="btn"
-                                        onclick={() => decide(row.run_id, true)}
-                                        disabled={busy}
+                                        onclick={() => decide(row, true)}
+                                        disabled={busy || row.binding !== readBindings[row.run_id]}
                                     >
                                         Approve
                                     </button>
                                 {/if}
                                 <button
                                     class="btn danger"
-                                    onclick={() => decide(row.run_id, false)}
+                                    onclick={() => decide(row, false)}
                                     disabled={busy}
                                 >
                                     Reject
@@ -210,11 +220,26 @@
                             </td>
                         {/if}
                     </tr>
-                    {#if rowErrors[row.run_id] || row.cannot_approve}
+                    {#if rowErrors[row.run_id] || row.cannot_approve || row.binding > 1}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>
                                 {#if row.cannot_approve}
                                     <span class="blocked-text">{row.cannot_approve.hint}</span>
+                                {/if}
+                                {#if row.binding > 1}
+                                    <span class="blocked-text">
+                                        This request changed after the run was asked for.
+                                        <a href="/runs/{row.run_id}">Read what changed</a>
+                                        {#if row.binding !== readBindings[row.run_id]}
+                                            <button
+                                                class="btn"
+                                                onclick={() =>
+                                                    (readBindings[row.run_id] = row.binding)}
+                                            >
+                                                I read the change
+                                            </button>
+                                        {/if}
+                                    </span>
                                 {/if}
                                 {#if rowErrors[row.run_id]}
                                     <span class="err-text">{rowErrors[row.run_id]}</span>
@@ -233,6 +258,8 @@
                                     <div>
                                         <h2>Pin hash</h2>
                                         <div class="mono dim hash">{row.pin_hash}</div>
+                                        <h2>Tools</h2>
+                                        <BoundTools tools={row.tools} binding={row.binding} />
                                         {#if row.target}
                                             <h2>Target</h2>
                                             <div class="dim">{row.target}</div>

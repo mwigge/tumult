@@ -1,4 +1,5 @@
 use crate::common::*;
+use crate::one_approver::shown_with;
 use serde_json::{json, Value};
 use tumult_lake::{LogRow, MetricSumRow, SpanRow, Store};
 
@@ -137,7 +138,7 @@ async fn approval_t1_flow_end_to_end() {
         &srv.base,
         &format!("/api/runs/{run_id}/approve"),
         &admin,
-        json!({}),
+        shown_with(&srv.base, &admin, &run_id, json!({})).await,
     )
     .await;
     assert_eq!(status, 403, "{body}");
@@ -151,7 +152,7 @@ async fn approval_t1_flow_end_to_end() {
         &srv.base,
         &format!("/api/runs/{run_id}/approve"),
         &anna,
-        json!({"note": "looks safe"}),
+        shown_with(&srv.base, &anna, &run_id, json!({"note": "looks safe"})).await,
     )
     .await;
     assert_eq!(status, 200, "{body}");
@@ -221,7 +222,7 @@ async fn approval_reject_makes_run_terminal() {
         &srv.base,
         &format!("/api/runs/{run_id}/approve"),
         &anna,
-        json!({}),
+        shown_with(&srv.base, &anna, &run_id, json!({})).await,
     )
     .await;
     assert_eq!(status, 409, "{body}");
@@ -415,7 +416,7 @@ async fn approval_endpoints_enforce_roles() {
             &srv.base,
             &format!("/api/runs/{run_id}/approve"),
             token,
-            json!({}),
+            shown_with(&srv.base, token, &run_id, json!({})).await,
         )
         .await;
         assert_eq!(status, 403, "{name} must not approve");
@@ -425,7 +426,13 @@ async fn approval_endpoints_enforce_roles() {
         &srv.base,
         &format!("/api/runs/{run_id}/break-glass"),
         &anna,
-        json!({"justification": "prod is down, need signal now"}),
+        shown_with(
+            &srv.base,
+            &anna,
+            &run_id,
+            json!({"justification": "prod is down, need signal now"}),
+        )
+        .await,
     )
     .await;
     assert_eq!(status, 403, "approver must not break glass");
@@ -444,7 +451,13 @@ async fn break_glass_dispatches_and_opens_retrospective_debt() {
         &srv.base,
         &format!("/api/runs/{run_id}/break-glass"),
         &admin,
-        json!({"justification": "short"}),
+        shown_with(
+            &srv.base,
+            &admin,
+            &run_id,
+            json!({"justification": "short"}),
+        )
+        .await,
     )
     .await;
     assert_eq!(status, 400, "justification under 10 chars");
@@ -453,7 +466,13 @@ async fn break_glass_dispatches_and_opens_retrospective_debt() {
         &srv.base,
         &format!("/api/runs/{run_id}/break-glass"),
         &admin,
-        json!({"justification": "prod is down, need signal now"}),
+        shown_with(
+            &srv.base,
+            &admin,
+            &run_id,
+            json!({"justification": "prod is down, need signal now"}),
+        )
+        .await,
     )
     .await;
     assert_eq!(status, 200, "{body}");

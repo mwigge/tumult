@@ -4,11 +4,10 @@ use std::path::Path;
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
 use tumult_core::slo::{named_slos, note_advice_at_start, SloDefinition, TestAdvice};
-use tumult_core::types::{Experiment, ExperimentStatus, Journal};
-use tumult_lake::{
-    approval_pin, rollback_status, run_state, AdviceAtStart, CanonicalPin, Store, StoreError,
-};
+use tumult_core::types::{Experiment, ExperimentStatus, Journal, RunPeople};
+use tumult_lake::{rollback_status, run_state, AdviceAtStart, NewBinding, Store, StoreError};
 
+use super::binding::{rebinding, Binding, SeenBy};
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
 use super::slos::slos_for_run;
@@ -52,7 +51,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     let WorkItem {
         run_id,
         request,
-        approval_pin: expected_pin_opt,
+        mut approval,
         _permit: permit,
     } = item;
     // Dequeued: the waiting-queue slot frees now, not when the run ends.
@@ -83,7 +82,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    if let Err(reason) = verify_approval(shared, &run_id, &request, expected_pin_opt.as_deref()) {
+    if let Err(reason) = verify_approval(shared, &run_id, approval.is_some()) {
         crate::daemon_metrics::run_failed();
         let id = run_id.clone();
         if let Err(error) = exec_write(ingest, move |writer| {
@@ -103,8 +102,11 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    if let Err(error) = check_stored(shared, &request.definition_toon, &request.vars) {
-        record_failure(ingest, &run_id, &error).await;
+    // A stored plan that fails its check may have changed after its
+    // approval: that is told below, and the run waits for a new one.
+    let refused = check_stored(shared, &request.definition_toon, &request.vars).err();
+    if let Some(error) = refused.as_ref().filter(|_| approval.is_none()) {
+        record_failure(ingest, &run_id, error).await;
         return;
     }
 
@@ -116,17 +118,12 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             return;
         }
     };
-    let plan = match RecoveryPlan::capture(&request.definition_toon, &request.vars, &policy) {
-        Ok(plan) => plan,
-        Err(error) => {
-            record_failure(ingest, &run_id, &error).await;
-            return;
-        }
-    };
-    let (experiment, injected_env) = match plan.prepare(&policy) {
+    let prepared = RecoveryPlan::capture(&request.definition_toon, &request.vars, &policy)
+        .and_then(|plan| plan.prepare(&policy).map(|prepared| (plan, prepared)));
+    let (plan, (experiment, injected_env)) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
-            record_failure(ingest, &run_id, &error).await;
+            record_failure(ingest, &run_id, &refused.unwrap_or(error)).await;
             return;
         }
     };
@@ -136,6 +133,40 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // which the API gives back, is made from fixed words and the names of
     // the experiment as written; the full text goes to the log.
     let written = plan.written();
+    // The values of the run stay in the fingerprint of its approval; a
+    // step gets a value of the server only where its own argument or env
+    // value names it, so the executor adds no variable.
+    let executor = factory(std::collections::HashMap::new());
+    // The approval is checked against the tools this executor will run.
+    match changed_since_the_request(
+        shared,
+        &run_id,
+        &request,
+        (&experiment, &injected_env, written),
+        &executor,
+    ) {
+        Ok(Bound::Same) => {}
+        Ok(Bound::Changed(rebind)) => {
+            void_the_approval(ingest, &run_id, *rebind).await;
+            return;
+        }
+        Ok(Bound::FilesUnderGlass(rebind)) => {
+            approval = Some(rebind.bound());
+            let written = store_write(ingest, move |writer| writer.bind_files_again(&rebind));
+            if let Err(error) = written.await {
+                record_failure(ingest, &run_id, &error.to_string()).await;
+                return;
+            }
+        }
+        Err(error) => {
+            record_failure(ingest, &run_id, &refused.unwrap_or(error)).await;
+            return;
+        }
+    }
+    if let Some(error) = refused {
+        record_failure(ingest, &run_id, &error).await;
+        return;
+    }
     let checked = (|| {
         validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)
             .map_err(Refused::fixed)?;
@@ -146,19 +177,19 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         })?;
         // The tool policy judges the whole plan, its values filled in. The
         // runner judges it again and records the policy in the journal.
-        // The values of the run stay in the fingerprint above; a step gets
-        // a value of the server only where its own argument or env value
-        // names it, so the executor adds no variable.
-        let executor = factory(std::collections::HashMap::new());
         executor
             .clear_plan(&experiment)
             .map_err(|refusal| Refused {
                 caller: refusal.named_in(written),
                 full: refusal.named_in(&experiment),
             })?;
-        Ok::<_, Refused>((slos, executor))
+        let people = people_of(shared, &run_id).map_err(|error| Refused {
+            caller: "who asked for the run and who approved it can not be read".into(),
+            full: error.to_string(),
+        })?;
+        Ok::<_, Refused>((slos, people))
     })();
-    let (slos, executor) = match checked {
+    let (slos, people) = match checked {
         Ok(checked) => checked,
         Err(refused) => {
             tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %refused.full, "the filled plan is refused");
@@ -181,10 +212,13 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
     let id = run_id.clone();
-    let pin = expected_pin_opt.clone();
+    // The id of the evidence is stored before the first step, so no import
+    // can bring a journal with it.
+    let experiment_id = uuid::Uuid::new_v4().to_string();
+    let evidence = experiment_id.clone();
     if let Err(error) = exec_write(ingest, move |writer| {
         writer
-            .begin_run_execution(&id, &plan_json, pin.as_deref())
+            .begin_run_execution(&id, &plan_json, approval.as_ref(), Some(&evidence))
             .map_err(|e| e.to_string())
     })
     .await
@@ -208,6 +242,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             &shared.db_path,
         ))),
         slos,
+        experiment_id: Some(experiment_id),
         // The load block is judged by the policy the executor judges each
         // step with.
         ..RunConfig::new(executor.tool_policy())
@@ -222,6 +257,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     let journal = match result {
         Ok(Ok(mut journal)) => {
             note_advice_at_start(&mut journal.slo_impacts, &advice);
+            journal.people = Some(people);
             journal
         }
         Ok(Err(e)) => {
@@ -340,25 +376,91 @@ pub(super) fn check_stored_slos(shared: &Shared, definition_toon: &str) -> Resul
         .map_err(|e| e.to_string())
 }
 
-/// Validate the approved immutable request before claiming its execution slot.
-fn verify_approval(
+/// What the approval of a run binds, against what is about to run.
+enum Bound {
+    /// The same, or the run needed no approval.
+    Same,
+    /// Something changed: the run waits for a new approval of this binding.
+    Changed(Box<NewBinding>),
+    /// An admin broke the glass, and only files that `process` arguments
+    /// name changed: the run binds them as they are now and goes on.
+    FilesUnderGlass(Box<NewBinding>),
+}
+
+/// Whether the plan or a tool of a run that waited for an approval changed
+/// since it was asked for, against what `executor` is about to run.
+fn changed_since_the_request(
     shared: &Shared,
     run_id: &str,
     request: &super::RunRequest,
-    expected_pin: Option<&str>,
-) -> Result<(), String> {
-    let Some(expected_pin) = expected_pin else {
-        return Ok(());
+    (experiment, injected, written): (
+        &Experiment,
+        &std::collections::HashMap<String, String>,
+        &Experiment,
+    ),
+    executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
+) -> Result<Bound, String> {
+    let reader = Store::at(&shared.db_path)
+        .read_only()
+        .map_err(|e| e.to_string())?;
+    let stored = reader.approval_request(run_id).map_err(|e| e.to_string())?;
+    let Some(stored) = stored else {
+        return Ok(Bound::Same);
     };
-    let params: BTreeMap<String, String> = request.vars.clone().into_iter().collect();
-    let actual = approval_pin(&CanonicalPin {
-        definition_toon: &request.definition_toon,
-        params: &params,
-        env: &request.env,
-        target: request.target.as_deref(),
-    });
-    if actual != expected_pin {
-        return Err(format!("approval pin mismatch (approved {expected_pin}, resolves to {actual}) — definition, params, env or target edited after approval"));
+    let stored_hash = reader
+        .run_execution_hash(run_id)
+        .map_err(|e| e.to_string())?;
+    let now = Binding::of(request, experiment, injected, executor.as_ref())
+        .map_err(|refusal| refusal.to_string())?;
+    let changed = now.changes(request, &stored, stored_hash.as_deref(), written);
+    if changed.words.is_empty() {
+        return Ok(Bound::Same);
+    }
+    let plan = (experiment, injected);
+    let rebind = rebinding(
+        shared,
+        request,
+        plan,
+        &stored,
+        now,
+        &changed,
+        SeenBy::Worker,
+    )?;
+    let glass = stored["break_glass"].as_bool().unwrap_or(false);
+    Ok(if glass && changed.files_only {
+        Bound::FilesUnderGlass(Box::new(rebind))
+    } else {
+        Bound::Changed(Box::new(rebind))
+    })
+}
+
+/// Let the run `run_id` wait for a new approval, bound to `rebind`. A stop
+/// that came first keeps the run as it is.
+async fn void_the_approval(ingest: &IngestWriter, run_id: &str, rebind: NewBinding) {
+    tracing::warn!(
+        name: "run.approval.voided",
+        { resilience.run.id = %run_id, reason = %rebind.detail },
+        "a plan or a tool changed after the approval; the run waits for a new one"
+    );
+    let stored = store_write(ingest, move |writer| writer.bind_again(&rebind)).await;
+    if let Err(error) = stored {
+        // It changes nothing of a run that a stop ended.
+        let error = format!("the void approval could not be stored: {error}");
+        record_failure(ingest, run_id, &error).await;
+    }
+}
+
+/// Who asked for the run `run_id` and who let it start, for its journal.
+fn people_of(shared: &Shared, run_id: &str) -> Result<RunPeople, StoreError> {
+    Store::at(&shared.db_path).read_only()?.run_people(run_id)
+}
+
+/// Check that the approval of a run can still be used before its execution
+/// slot is claimed: it is there, unused and in time. What it binds is
+/// checked with the executor of the run ([`changed_since_the_request`]).
+fn verify_approval(shared: &Shared, run_id: &str, gated: bool) -> Result<(), String> {
+    if !gated {
+        return Ok(());
     }
     let req = Store::at(&shared.db_path)
         .read_only()
@@ -544,9 +646,17 @@ async fn record_completion(
         }
         // Evidence must commit before a terminal state excludes this run from
         // recovery. If the second write fails the conservative retry is safe.
-        writer
-            .ingest_journal(&journal, Some(&experiment))
+        let held = writer
+            .store_own_journal(&journal, Some(&experiment))
             .map_err(|e| e.to_string())?;
+        if held {
+            tracing::warn!(
+                name: "run.journal.took_its_place",
+                { resilience.run.id = %id, resilience.experiment.id = %experiment_id },
+                "the lake held a journal under the id of this run; the one of the daemon took \
+                 its place"
+            );
+        }
         writer
             .finish_run(&id, &state, Some(&experiment_id), Some(&rb), None)
             .map_err(|e| e.to_string())

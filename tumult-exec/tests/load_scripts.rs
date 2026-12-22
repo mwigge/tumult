@@ -73,8 +73,10 @@ fn on_a_service_a_k6_step_starts_a_bundled_script_or_one_in_a_listed_folder() {
     let (taken, error, calls) = start(&bench, &service, &listed.display().to_string());
     std::fs::set_permissions(folder, mode(0o755)).unwrap();
     assert!(taken, "{error}");
-    let real = std::fs::canonicalize(&listed).expect("the real path");
-    assert!(calls[0].ends_with(&real.display().to_string()), "{calls:?}");
+    // From the private copy of the listed folder, not from its source.
+    assert!(calls[0].ends_with("/load/load.js"), "{calls:?}");
+    let source = bench.text("listed");
+    assert!(!calls[0].contains(&source), "{calls:?}");
 
     let out_of_listed = format!("{}/../other.js", bench.text("listed"));
     for refused in ["other.js", out_of_listed.as_str(), "/etc/hostname"] {

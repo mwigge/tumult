@@ -290,7 +290,10 @@ RUN_ID=$(py 'print(d["run_id"])' <"$WORK/run.json")
 # break-glass, which the daemon audits.
 owns "$DPID" "${DAEMON_PORTS[1]}" || fail "the daemon on ${DAEMON_PORTS[1]} is no longer the one this run started"
 if [[ "$(py 'print(d["state"])' <"$WORK/run.json")" == pending_approval ]]; then
-    post "/api/runs/$RUN_ID/break-glass" '{"justification":"forecast proof run on a private throwaway daemon"}' >"$WORK/break-glass.json"
+    # A release says which state of the request it is for.
+    SHOWN=$(curl -fs "$URL/api/runs/$RUN_ID" |
+        py 'r=d["approval"]["request"]; print("\"pin\":\"%s\",\"binding\":%d" % (r["pin_hash"], r["binding"]))')
+    post "/api/runs/$RUN_ID/break-glass" "{\"justification\":\"forecast proof run on a private throwaway daemon\",$SHOWN}" >"$WORK/break-glass.json"
     py 'assert d["break_glass"] is True and d["state"]=="queued", d' <"$WORK/break-glass.json"
 fi
 finished() {

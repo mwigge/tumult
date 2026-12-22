@@ -263,6 +263,43 @@ pub enum Rule {
     },
 }
 
+impl Rule {
+    /// The name of the rule, for a program that reads a refusal. It stays
+    /// the same when the text of the rule changes.
+    #[must_use]
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::ProcessNotListed => "tool.process_not_listed",
+            Self::EntryExpired { .. } => "tool.entry_expired",
+            Self::PluginNotProvided => "tool.plugin_not_provided",
+            Self::RemoteNotListed => "tool.remote_not_listed",
+            Self::RemoteHostNotListed => "tool.remote_host_not_listed",
+            Self::ImageNotListed => "tool.image_not_listed",
+            Self::LoadToolNotProvided => "tool.load_tool_not_provided",
+            Self::ControlVariableSet => "tool.control_variable_set",
+            Self::StepVariableRefused => "tool.step_variable_refused",
+            Self::ServiceStepVariableRefused => "tool.service_step_variable_refused",
+            Self::Http(_) => "tool.http",
+            Self::NativeNameFilled => "tool.native_name_filled",
+            Self::FunctionNotListed { .. } => "tool.function_not_listed",
+            Self::TargetNotListed { .. } => "tool.target_not_listed",
+            Self::TargetMetadata { .. } => "tool.target_metadata",
+            Self::TargetNotAHost { .. } => "tool.target_not_a_host",
+            Self::TargetNotAPort { .. } => "tool.target_not_a_port",
+            Self::TargetEveryAddress { .. } => "tool.target_every_address",
+            Self::CloudNotListed { .. } => "tool.cloud_not_listed",
+            Self::CloudDestroys { .. } => "tool.cloud_destroys",
+            Self::ClusterWide => "tool.cluster_wide",
+            Self::NoopServerValue => "tool.noop_server_value",
+            Self::NetworkPolicyNamespace => "tool.network_policy_namespace",
+            Self::ArgumentNameTwice { .. } => "tool.argument_name_twice",
+            Self::ArgumentNameCase { .. } => "tool.argument_name_case",
+            Self::ArgumentForm { .. } => "tool.argument_form",
+            Self::ArgumentNotDeclared { .. } => "tool.argument_not_declared",
+        }
+    }
+}
+
 /// The native plugin that reaches the Kubernetes cluster of the service.
 const KUBERNETES_PLUGIN: &str = "tumult-kubernetes";
 

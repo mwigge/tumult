@@ -325,14 +325,17 @@ fn assert_an_upgrade_keeps_the_runs(version: i64) {
 
     let experiments = columns_of(&store, "experiments");
     assert_eq!(
-        experiments[experiments.len() - 6..],
+        experiments[experiments.len() - 9..],
         [
             "version_shares",
             "impact_observed",
             "outage_started_at_ns",
             "recovered_at_ns",
             "mttr_s",
-            "dora_scenarios"
+            "dora_scenarios",
+            "requested_by",
+            "approved_by",
+            "break_glass_by"
         ]
     );
     let verdicts = columns_of(&store, "nfr_verdicts");

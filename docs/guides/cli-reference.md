@@ -203,6 +203,16 @@ the experiment. So do the MCP tools and the daemon, see
 `configuration` or `secrets` value that is not set is only a warning here,
 as it may be set when the run starts. A run stops on it.
 
+A program that a step or the load needs and that is not on this machine is
+a warning too, as another machine may run the file:
+
+```text
+Programs: WARNING, a run on this machine is refused: the function tumult-loadtest/k6-start needs the program k6, ...
+```
+
+`tumult run`, also in a dry run, and `tumult gameday run` refuse it, before
+the first step of the run or of the first experiment of the day.
+
 ## tumult discover
 
 `tumult discover [--plugin <PLUGIN>]` lists the script plugins a run may
@@ -455,7 +465,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v36, newer than this build supports (v35); restore it with the build that made it, or a later one
+the backup holds a lake at schema v37, newer than this build supports (v36); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and

@@ -22,6 +22,7 @@ mod registry;
 mod runnable;
 
 use crate::error::ApiError;
+use tumult_ingest::runs::{Refusal, Tools};
 use tumult_lake::RegisteredDefinition;
 
 use crate::error::{bad_request, not_found};
@@ -94,6 +95,54 @@ pub(crate) async fn slo_refusal(
         "a run names an SLO that is not in use"
     );
     Ok(Some(caller))
+}
+
+/// Every refusal a run of the definition `toon` with the values `vars` would
+/// get when it starts, and the tools it uses: `resolved` is its plan with
+/// its values filled in. The run queue judges it with the executor of a
+/// run, as the seat that runs it, and looks for its programs. `None` when
+/// the daemon has no run queue. Validate, the dry run, a request and a
+/// GameDay all ask it, so they refuse the same plans.
+pub(crate) async fn judged(
+    state: &ApiState,
+    toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+    resolved: &tumult_core::types::Experiment,
+) -> Result<Option<(Vec<Refusal>, Tools)>, ApiError> {
+    let Some(queue) = state.runs_handle().cloned() else {
+        return Ok(None);
+    };
+    let written = tumult_core::engine::parse_experiment(toon)
+        .map_err(|_| bad_request("the definition can not be read"))?;
+    let (toon, vars, resolved) = (toon.to_string(), vars.clone(), resolved.clone());
+    // It reads the plugin folders of the admin.
+    tokio::task::spawn_blocking(move || queue.judge_plan(&toon, &vars, &written, &resolved))
+        .await
+        .map(Some)
+        .map_err(|e| crate::sql_util::internal(format!("judge task failed: {e}")))
+}
+
+/// The refusals of [`judged`] alone: none when the plan may start.
+pub(crate) async fn refusals_of(
+    state: &ApiState,
+    toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+    resolved: &tumult_core::types::Experiment,
+) -> Result<Vec<Refusal>, ApiError> {
+    let judged = judged(state, toon, vars, resolved).await?;
+    Ok(judged.map(|(refusals, _)| refusals).unwrap_or_default())
+}
+
+/// The 422 of a run that could not start: every reason, and each refusal
+/// with its rule.
+pub(crate) fn can_not_start(refusals: &[Refusal]) -> ApiError {
+    use axum::response::IntoResponse;
+    let body = serde_json::json!({
+        "error": Refusal::all_in_words(refusals),
+        "refusals": refusals,
+    });
+    let status = axum::http::StatusCode::UNPROCESSABLE_ENTITY;
+    (status, axum::Json(body)).into_response().into()
 }
 
 /// Preparation failures may contain a resolved credential in a parser diagnostic.

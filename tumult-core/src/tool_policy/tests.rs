@@ -1893,15 +1893,16 @@ fn on_a_service_a_load_script_is_a_file_in_a_listed_folder_or_a_bundled_one() {
         work: Some(other.clone()),
         files: Some(other.clone()),
         bundled: vec![bundled.clone()],
+        copied: Vec::new(),
     };
     let real = |path: &Path| std::fs::canonicalize(path).unwrap();
 
     assert_eq!(
-        policy.load_script(Path::new("load.js"), &places),
+        policy.find_load_script(Path::new("load.js"), &places),
         Ok(real(&listed.join("load.js")))
     );
     assert_eq!(
-        policy.load_script(&listed.join("load.js"), &places),
+        policy.find_load_script(&listed.join("load.js"), &places),
         Ok(real(&listed.join("load.js")))
     );
     assert_eq!(
@@ -1927,6 +1928,45 @@ fn on_a_service_a_load_script_is_a_file_in_a_listed_folder_or_a_bundled_one() {
 
 #[cfg(unix)]
 #[test]
+fn a_script_of_a_folder_the_run_copied_is_the_file_of_the_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let real = std::fs::canonicalize(temp.path()).unwrap();
+    let (first, second) = (
+        script_folder(&real, "first", 0o755),
+        script_folder(&real, "second", 0o755),
+    );
+    let _kept = ReadOnly::of(&first);
+    let _kept_too = ReadOnly::of(&second);
+    let policy = listing_load_folders(Seat::Service, &[&first, &second]);
+    let copy = real.join("copy");
+    let places = LoadPlaces {
+        work: None,
+        files: None,
+        bundled: Vec::new(),
+        copied: vec![LoadCopy {
+            listed: second.clone(),
+            copy: copy.clone(),
+        }],
+    };
+    let script = |folder: &Path| policy.load_script(&folder.join("load.js"), &places);
+
+    assert_eq!(script(&second), Ok(copy.join("load.js")));
+    let refused = script(&first).unwrap_err();
+    assert!(refused.contains("no private copy"), "{refused}");
+    assert_eq!(
+        policy.find_load_script(&first.join("load.js"), &places),
+        Ok(first.join("load.js"))
+    );
+    let folder_of = |given: PathBuf| policy.load_folder_of(&given).map(|(folder, _)| folder);
+    assert_eq!(folder_of(second.join("load.js")), Some(second.clone()));
+    assert_eq!(folder_of("load.js".into()), Some(first.clone()));
+    assert_eq!(folder_of(real.join("other/load.js")), None);
+    let cli = listing_load_folders(Seat::Cli, &[&second]);
+    assert_eq!(cli.load_folder_of(&second.join("load.js")), None);
+}
+
+#[cfg(unix)]
+#[test]
 fn on_the_cli_a_load_script_is_a_file_in_the_working_folder_or_the_files_folder() {
     let temp = tempfile::tempdir().unwrap();
     let work = script_folder(temp.path(), "work", 0o755);
@@ -1940,6 +1980,7 @@ fn on_the_cli_a_load_script_is_a_file_in_the_working_folder_or_the_files_folder(
         work: Some(work.clone()),
         files: Some(files.clone()),
         bundled: Vec::new(),
+        copied: Vec::new(),
     };
     let real = |path: &Path| std::fs::canonicalize(path).unwrap();
 
@@ -2562,13 +2603,15 @@ fn on_a_service_a_load_script_the_service_could_change_is_refused() {
         std::fs::Permissions::from_mode(0o444),
     )
     .unwrap();
-    assert!(policy.load_script(Path::new("load.js"), &places).is_ok());
+    assert!(policy
+        .find_load_script(Path::new("load.js"), &places)
+        .is_ok());
     // The service may write a folder between the script and the listed
     // one; the script itself is read-only.
     refused("deeper/load.js");
     let deeper = ReadOnly::of(&listed.join("deeper"));
     assert!(policy
-        .load_script(Path::new("deeper/load.js"), &places)
+        .find_load_script(Path::new("deeper/load.js"), &places)
         .is_ok());
     drop((deeper, folder));
 }

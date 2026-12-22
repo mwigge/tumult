@@ -58,6 +58,8 @@ column approval_requests 10 consumed_at_ns BIGINT NULL
 column approval_requests 11 break_glass BOOLEAN NOT NULL DEFAULT false
 column approval_requests 12 break_glass_by VARCHAR NULL
 column approval_requests 13 break_glass_justification VARCHAR NULL
+column approval_requests 14 tools JSON NULL
+column approval_requests 15 binding BIGINT NULL DEFAULT 1
 table autopilot_change_events
 column autopilot_change_events 1 service_id VARCHAR NOT NULL
 column autopilot_change_events 2 at_ns BIGINT NOT NULL
@@ -143,6 +145,9 @@ column experiments 22 outage_started_at_ns BIGINT NULL
 column experiments 23 recovered_at_ns BIGINT NULL
 column experiments 24 mttr_s DOUBLE NULL
 column experiments 25 dora_scenarios VARCHAR NULL
+column experiments 26 requested_by VARCHAR NULL
+column experiments 27 approved_by VARCHAR NULL
+column experiments 28 break_glass_by VARCHAR NULL
 table forecasts
 column forecasts 1 series_key VARCHAR NOT NULL
 column forecasts 2 model VARCHAR NOT NULL
@@ -903,4 +908,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 35
+schema_meta version 36

@@ -104,6 +104,11 @@ pub(crate) const STEPS: &[Step] = &[
         name: "token kind",
         action: Action::Sql(include_str!("../../migrations/V35__token_kind.sql")),
     },
+    Step {
+        number: 36,
+        name: "approval binding",
+        action: Action::Sql(include_str!("../../migrations/V36__approval_binding.sql")),
+    },
 ];
 
 /// One schema step.

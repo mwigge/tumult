@@ -49,14 +49,7 @@ fn checked_gameday(toon: &str) -> Result<tumult_core::types::GameDay, ApiError> 
     }
     let gameday: tumult_core::types::GameDay = toon_format::decode_default(toon)
         .map_err(|e| bad_request(format!("gameday does not parse: {e}")))?;
-    if gameday.experiments.is_empty() {
-        return Err(bad_request("gameday has no experiments"));
-    }
-    tumult_core::engine::validate_gameday_requirements(&gameday)
-        .map_err(|e| bad_request(e.to_string()))?;
-    if let Some(plan) = &gameday.plan {
-        plan.check().map_err(bad_request)?;
-    }
+    tumult_core::engine::check_gameday(&gameday).map_err(bad_request)?;
     Ok(gameday)
 }
 
@@ -84,6 +77,11 @@ pub async fn validate(
                 .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
         if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment, toon).await? {
             return Err(bad_request(format!("experiment {path:?}: {refusal}")));
+        }
+        let refusals = crate::runs::refusals_of(&state, toon, &HashMap::new(), &experiment).await?;
+        if !refusals.is_empty() {
+            let reasons = tumult_ingest::runs::Refusal::all_in_words(&refusals);
+            return Err(bad_request(format!("experiment {path:?}: {reasons}")));
         }
     }
 
@@ -224,7 +222,7 @@ pub async fn import(
             "gameday_registry_id": stored.gameday_id,
             "campaign_id": stored.campaign_id,
         }))),
-        Some(Err(e)) => Err(internal(e.to_string())),
+        Some(Err(e)) => Err(crate::error::store_error(e)),
         None => Err(internal("gameday import did not run".into())),
     }
 }
@@ -362,6 +360,17 @@ pub async fn start_campaign(
             &HashMap::new(),
         )
         .map_err(bad_request)?;
+        // Every experiment is judged before the first one runs.
+        let refusals = crate::runs::refusals_of(
+            &state,
+            &definition.definition_toon,
+            &HashMap::new(),
+            &experiment,
+        )
+        .await?;
+        if !refusals.is_empty() {
+            return Err(crate::runs::can_not_start(&refusals));
+        }
         tumult_ingest::execution_policy::classify_execution(
             &state.db_path,
             &experiment,

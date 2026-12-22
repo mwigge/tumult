@@ -70,7 +70,7 @@ environment and the target of the request. No one edits a file.
 | | An approval | A binding in the file |
 |---|---|---|
 | Holds for | That run. The next run of the same plan waits again | Every run of the plan, until you remove it |
-| When a value, a configuration or a secret of the plan changes | The run ends `failed` and no step starts. Ask for a new run | The new plan is unbound. Review it and add its fingerprint |
+| When a value, a configuration, a secret, a tool or a file of the plan changes | No step starts and the run [waits for a new approval](../architecture/runs-and-approvals.md#what-an-approval-binds) | The new plan is unbound. Review it and add its fingerprint |
 | Where it is kept | The audit trail of the run, with the name of the admin | The bindings file |
 | Use it for | A plan you run now and then | A plan that runs again and again, a schedule, a GameDay, or a user with environment scopes |
 

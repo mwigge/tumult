@@ -368,6 +368,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
+        experiment_id: None,
         tool_policy,
     };
 
@@ -1133,6 +1134,8 @@ objective:
         .unwrap();
         let journal_path = dir.path().join("journal.toon");
         let mut env = tumult_test_utils::EnvGuard::lock();
+        // The program is there, so the plan is clear, and it can not start.
+        std::fs::write(dir.path().join("no-oha"), "").unwrap();
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
         let tools = Ok(crate::tools::test_support::tools_in_with_hosts(

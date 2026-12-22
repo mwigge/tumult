@@ -431,6 +431,7 @@ mod tests {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         }
     }
 

@@ -80,8 +80,8 @@ The size limits of the gRPC port are in
 | Who may write? | One process at a time. It holds the lock `lake.duckdb.lock`, and a running daemon holds it all the time |
 | What if the daemon runs? | A CLI command that writes stops with an error. One that only reads works. Import through `TUMULT_DAEMON_URL`, and get a report from `GET /report` |
 | Who can read the file? | Its owner only. DuckDB does not encrypt it, so keep it on an encrypted disk |
-| Which schema? | v35 since 3.1.2. `GET /readyz` shows it |
-| What does an upgrade do? | It copies the lake file first, such as `lake.duckdb.v34-to-v35.bak`, then runs each missing step in one transaction. A build does not write a lake that a newer build made |
+| Which schema? | v36 since 3.1.2. `GET /readyz` shows it |
+| What does an upgrade do? | It copies the lake file first, such as `lake.duckdb.v34-to-v36.bak`, then runs each missing step in one transaction. A build does not write a lake that a newer build made |
 | Is there an export? | Every 24 hours (`KRONIKA_LAKE_INTERVAL`), to Parquet files without users, sessions and tokens. Nothing is deleted by itself |
 
 Take `tumult store backup` before an upgrade too: the copy is on the same

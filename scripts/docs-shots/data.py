@@ -366,9 +366,14 @@ def governed(stack: Stack) -> dict:
 def running(stack: Stack, registry_id: str) -> str:
     """A run that bob approved and that holds its fault until it is stopped."""
     run_id = request_run(stack, registry_id, STOP_HOLD_S)
+    request = stack.admin.get(f"/api/runs/{run_id}")["approval"]["request"]
     approver(stack).post(
         f"/api/runs/{run_id}/approve",
-        {"note": "reviewed the pause window with the team"},
+        {
+            "note": "reviewed the pause window with the team",
+            "pin": request["pin_hash"],
+            "binding": request["binding"],
+        },
     )
     wait_state(stack, run_id, "running")
     log(f"run {run_id} is running")

@@ -135,7 +135,9 @@ mod webhooks;
 mod writer;
 
 #[cfg(feature = "duckdb")]
-pub use approvals::{approval_pin, ApprovalDecision, ApprovalRequest, CanonicalPin};
+pub use approvals::{
+    approval_pin, ApprovalDecision, ApprovalRequest, BoundTo, CanonicalPin, NewBinding, Release,
+};
 #[cfg(feature = "duckdb")]
 pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_API, TOKEN_FOR_MCP};
 pub use backend::{AnalyticsBackend, StoreStats};

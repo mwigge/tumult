@@ -1036,3 +1036,77 @@ fn the_system_file_named_with_policy_works_while_a_file_in_the_home_is_beside_it
         .contains("orders:8080"));
     assert_eq!(std::fs::read_to_string(&own).unwrap(), "");
 }
+
+/// A plugin of the admin in `lab` whose action needs a program that no
+/// machine has, listed in the policy of the home of the lab.
+fn a_step_whose_program_is_missing(lab: &Lab) -> &'static str {
+    let folder = lab.path("acme");
+    std::fs::create_dir_all(folder.join("actions")).expect("the plugin folder");
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: acme\nversion: 0.1.0\ndescription: A plugin\nactions[1]:\n  - name: say\n    \
+         script: actions/say.sh\n    description: Say it\n    \
+         programs[1]: no-such-program\nprobes[0]:\n",
+    )
+    .expect("the manifest");
+    std::fs::write(folder.join("actions/say.sh"), "echo here\n").expect("the script");
+    let (ok, _, error) = tumult(lab, &["tools", "allow-plugin", "acme"]);
+    assert!(ok, "{error}");
+    "title: a step without its program\nmethod[1]:\n  - name: say-it\n    \
+     activity_type: action\n    provider:\n      type: script\n      plugin: acme\n      \
+     function: say\n"
+}
+
+#[test]
+fn a_missing_program_is_a_warning_for_validate_and_refuses_a_dry_run_and_a_run() {
+    let lab = Lab::without_admin("ok");
+    let toon = a_step_whose_program_is_missing(&lab);
+    std::fs::write(lab.path("experiment.toon"), toon).expect("experiment");
+
+    let (valid, text, error) = tumult(&lab, &["validate", "experiment.toon"]);
+    let (dry, _, dry_error) = tumult(&lab, &["run", "experiment.toon", "--dry-run"]);
+    let (ran, _, run_error) = tumult(&lab, &["run", "experiment.toon", "--no-ingest"]);
+
+    assert!(valid, "{error}");
+    assert!(text.contains("Programs: WARNING"), "{text}");
+    assert!(text.contains("no-such-program"), "{text}");
+    for (went, error) in [(dry, dry_error), (ran, run_error)] {
+        assert!(!went, "it went ahead");
+        assert!(error.contains("acme/say needs the program no-such-program"));
+    }
+    assert!(!lab.path("journal.toon").exists());
+}
+
+#[test]
+fn a_gameday_with_a_missing_program_runs_none_of_its_experiments() {
+    let lab = Lab::without_admin("ok");
+    let missing = a_step_whose_program_is_missing(&lab);
+    let runs = "title: it can run\nmethod[1]:\n  - name: say\n    activity_type: action\n    \
+                provider:\n      type: native\n      plugin: tumult-hold\n      \
+                function: noop\n      arguments:\n        text: the-first-ran\n";
+    std::fs::write(lab.path("one.toon"), runs).expect("experiment");
+    std::fs::write(lab.path("two.toon"), missing).expect("experiment");
+    let day = |load: &str| {
+        let text = format!(
+            "title: a day\n{load}experiments[2]:\n  - path: one.toon\n  - path: two.toon\n"
+        );
+        std::fs::write(lab.path("a.gameday.toon"), text).expect("game day");
+        let output = lab
+            .command(&["gameday", "run", "a.gameday.toon", "--no-ingest"])
+            .env("TUMULT_OHA_BINARY", "no-such-oha")
+            .output()
+            .expect("run tumult");
+        assert!(!output.status.success(), "the day went ahead");
+        assert!(!lab.path("a.gameday.journal.toon").exists());
+        fatal_error(&output.stderr)
+    };
+
+    let step = day("");
+    let load =
+        "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/\"\n  vus: 1\n  duration_s: 1.0\n";
+    let load = day(load);
+
+    assert!(step.contains("two.toon"), "{step}");
+    assert!(step.contains("no-such-program"), "{step}");
+    assert!(load.contains("the load needs the program oha"), "{load}");
+}

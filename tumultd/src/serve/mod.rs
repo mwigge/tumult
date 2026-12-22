@@ -465,6 +465,9 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
     // under the tool policy, read again for each run.
     announce_tool_policy(&tool_policy);
+    // The build an approval binds a native plugin to, read while the file
+    // of this process is the one that started.
+    std::thread::spawn(tumult_exec::of_this_build);
     let run_factory: tumult_ingest::runs::ExecutorFactory = {
         let reader = tool_policy.clone();
         std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env))
@@ -785,15 +788,13 @@ fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::R
         // The log names the file; the caller learns the rule and the line,
         // and no path.
         let policy = tumult_exec::take_policy(&reader)?;
-        let discovery = tumult_exec::policy::plugins_of(&policy);
-        for warning in &discovery.warnings {
+        let warn = |warning: &str| {
             tracing::warn!(
                 name: "runs.plugin_discovery.warning",
                 { warning = %warning },
                 "a script plugin was left out"
             );
-        }
-        tumult_exec::check::check_experiment(experiment, vars, &discovery)
-            .map_err(|e| e.to_string())
+        };
+        tumult_exec::check::check_under(experiment, vars, &policy, warn).map_err(|e| e.to_string())
     })
 }

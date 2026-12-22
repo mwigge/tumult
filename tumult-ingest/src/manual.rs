@@ -102,11 +102,13 @@ impl<'a> ManualImporter<'a> {
 
     /// Store a tumult journal JSON document as its run, the same way
     /// `POST /api/import/journal` stores a journal sent without its
-    /// definition. Returns the runs stored: none when the lake holds the
+    /// definition, so none of a run of the daemon and with no names of who asked for the run and who
+    /// approved it. Returns the runs stored: none when the lake holds the
     /// run already.
     fn import_journal(&self, content: &str) -> Result<usize, IngestError> {
-        let journal: Journal = serde_json::from_str(content)?;
-        let stored = self.writer.ingest_journal(&journal, None)?;
+        let mut journal: Journal = serde_json::from_str(content)?;
+        journal.people = None;
+        let stored = self.writer.import_journal(&journal, None)?;
         Ok(usize::from(stored))
     }
 
@@ -223,6 +225,25 @@ mod tests {
             .query_json_rows(&format!("SELECT count(*) AS c FROM {table}"))
             .unwrap();
         rows[0]["c"].as_u64().unwrap()
+    }
+
+    #[test]
+    fn an_imported_journal_names_no_approver() {
+        let (_d, store) = temp_store();
+        let mut journal: serde_json::Value =
+            serde_json::from_str(&journal_json("exp-1", None)).unwrap();
+        journal["people"] = serde_json::json!({"requested_by": "olga", "approved_by": "root"});
+
+        import_text(&store, &journal.to_string());
+
+        let reader = store.read_only().unwrap();
+        let rows = reader
+            .query_json_rows("SELECT requested_by, approved_by FROM experiments")
+            .unwrap();
+        assert_eq!(
+            rows,
+            [serde_json::json!({"requested_by": null, "approved_by": null})]
+        );
     }
 
     #[test]
