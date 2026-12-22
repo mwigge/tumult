@@ -1,0 +1,101 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "What stands between a request and a fault",
+    "output": "flow-safe-run.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "56563ef2c4cf1793f1e3d31e7b650e794ca1602d"
+    },
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person" },
+        "security": { "label": "Check or stop" },
+        "backend": { "label": "Step runs" },
+        "database": { "label": "Stored data" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "people", "label": "People" },
+    { "id": "checks", "label": "Checks" },
+    { "id": "run", "label": "The run" }
+  ],
+  "mainPath": ["ask", "tier", "approve", "plan", "fault", "undo", "audit"],
+  "nodes": [
+    {
+      "id": "ask",
+      "lane": "people",
+      "col": 0,
+      "type": "frontend",
+      "label": "Ask to run",
+      "sublabel": "in Krönika",
+      "sources": [{ "path": "tumult-api/src/runs/mod.rs", "line": 1, "end_line": 20 }]
+    },
+    {
+      "id": "tier",
+      "lane": "checks",
+      "col": 1,
+      "type": "security",
+      "label": "Risk tier",
+      "sublabel": "T1 to T3 wait",
+      "sources": [{ "path": "tumult-api/src/runs/plan.rs", "line": 1, "end_line": 20 }]
+    },
+    {
+      "id": "approve",
+      "lane": "people",
+      "col": 2,
+      "type": "frontend",
+      "label": "Approval",
+      "sublabel": "another person",
+      "sources": [{ "path": "tumult-api/src/runs/control.rs", "line": 1, "end_line": 20 }]
+    },
+    {
+      "id": "plan",
+      "lane": "checks",
+      "col": 3,
+      "type": "security",
+      "label": "Plan check",
+      "sublabel": "rollbacks too",
+      "sources": [{ "path": "tumult-exec/src/check.rs", "line": 1, "end_line": 20 }]
+    },
+    {
+      "id": "fault",
+      "lane": "run",
+      "col": 3,
+      "type": "backend",
+      "label": "Fault runs",
+      "sublabel": "checked again",
+      "sources": [{ "path": "tumult-ingest/src/runs/worker.rs", "line": 1, "end_line": 20 }]
+    },
+    {
+      "id": "undo",
+      "lane": "run",
+      "col": 4,
+      "type": "backend",
+      "label": "Rollbacks",
+      "sublabel": "on a stop too",
+      "sources": [{ "path": "tumult-core/src/runner/mod.rs", "line": 1, "end_line": 20 }]
+    },
+    {
+      "id": "audit",
+      "lane": "run",
+      "col": 5,
+      "type": "database",
+      "label": "Audit log",
+      "sublabel": "who did what",
+      "sources": [{ "path": "tumult-ingest/src/runs/mod.rs", "line": 1, "end_line": 20 }]
+    }
+  ],
+  "edges": [
+    { "id": "ask-tier", "from": "ask", "to": "tier", "variant": "emphasis" },
+    { "id": "tier-approve", "from": "tier", "to": "approve", "variant": "emphasis" },
+    { "id": "approve-plan", "from": "approve", "to": "plan", "variant": "emphasis" },
+    { "id": "plan-fault", "from": "plan", "to": "fault", "label": "allowed", "variant": "emphasis" },
+    { "id": "fault-undo", "from": "fault", "to": "undo", "variant": "emphasis" },
+    { "id": "undo-audit", "from": "undo", "to": "audit", "variant": "emphasis" }
+  ]
+}

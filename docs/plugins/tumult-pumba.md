@@ -60,8 +60,20 @@ another stress-ng image for `stress-container` in `TUMULT_STRESS_IMAGE`. An
 experiment [cannot](index.md#what-only-the-operator-names). The default
 stress-ng is `ghcr.io/alexei-led/stress-ng:0.20.01`, pinned by digest. It
 picks its code by CPU model and can stop with `SIGILL` on a VM without
-AVX-512. A stress-ng built on Alpine does not. That is why the lab
-examples use the SSH server image of the lab, `tumult-sshd:lab`.
+AVX-512. A stress-ng built on Alpine does not.
+
+On such a machine, use another image. `make up-targets` builds
+`tumult-sshd:lab`, which holds an Alpine stress-ng. List it under
+[`images`](../security/tool-policy-file.md#images) of the tool policy, then
+name it:
+
+```bash
+export TUMULT_STRESS_IMAGE=tumult-sshd:lab
+tumult run examples/api-saturation.toon
+```
+
+Pumba pulls the default image. It does not pull an image of the operator
+that is on the machine already.
 
 ## Example
 

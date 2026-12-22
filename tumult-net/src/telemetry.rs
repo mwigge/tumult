@@ -116,6 +116,16 @@ pub(crate) fn begin_measured_latency(host: &str, port: u16) -> SpanGuard {
     )
 }
 
+pub(crate) fn begin_answers(host: &str, port: u16) -> SpanGuard {
+    net_span(
+        "net.probe.answers",
+        vec![
+            KeyValue::new("net.peer.name", host.to_string()),
+            KeyValue::new("net.peer.port", i64::from(port)),
+        ],
+    )
+}
+
 // ── Events ──────────────────────────────────────────────────
 
 pub(crate) fn event_proxy_started(pid: u32) {
@@ -256,6 +266,11 @@ mod tests {
         assert_span(
             || begin_measured_latency("example.com", 443),
             "net.probe.latency",
+            &peer,
+        );
+        assert_span(
+            || begin_answers("example.com", 443),
+            "net.probe.answers",
             &peer,
         );
     }

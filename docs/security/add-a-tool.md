@@ -195,6 +195,10 @@ $ tumult tools allow-plugin /srv/tumult/plugins/acme-spool --reason "acme mailer
 The tool policy ~/.tumult/tools.toon now allows the plugin 'acme-spool' in /srv/tumult/plugins/acme-spool with the tree 5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f.
 ```
 
+The command warns about each function that declares no program, and about
+each `TUMULT_` argument a script reads that its manifest does not declare. It
+writes the entry all the same: add what is missing, then run it again.
+
 For the daemon or MCP, add `--policy` with the file of the operator. The
 folder, each file and folder in it and each folder above it belong to you
 or root, and no one else may write them:

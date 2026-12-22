@@ -1750,9 +1750,11 @@ class DemoCheckGameDayTests(unittest.TestCase):
             shells = [c["args"][-1] for c in checkout.calls() if "sh" in c["args"]]
             left = checkout.left_behind()
         self.assertEqual(status, 0, output)
-        self.assertEqual(len(shells), 1, shells)
+        # The CLI of the container gets the policy of the demo, then runs.
+        self.assertEqual(len(shells), 2, shells)
+        self.assertIn('cp "$TUMULT_TOOL_POLICY" "$HOME/.tumult/tools.toon"', shells[0])
         self.assertIn(
-            f"tumult gameday run /tmp/demo-check-gameday/{GAMEDAY}", shells[0]
+            f"tumult gameday run /tmp/demo-check-gameday/{GAMEDAY}", shells[1]
         )
         self.assertIn("GameDay score 0.81, 0.75 recovery", output)
         for line in ("", ": freeze.toon", ": partition.toon"):

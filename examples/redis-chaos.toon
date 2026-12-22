@@ -48,13 +48,17 @@ method[5]:
   - name: no-answer-while-paused
     activity_type: probe
     provider:
-      type: process
-      path: bash
-      arguments[2]: "-c", "exec 3<>/dev/tcp/127.0.0.1/16379 && printf 'PING\\r\\n' >&3 && timeout 2 head -c 5 <&3 || echo no-answer"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-net
+      function: answers
+      arguments:
+        host: "127.0.0.1"
+        port: 16379
+        greeting: redis-ping
+        wait_s: 2
     tolerance:
-      type: regex
-      pattern: "no-answer"
+      type: exact
+      value: false
   - name: unpause-redis
     activity_type: action
     provider:

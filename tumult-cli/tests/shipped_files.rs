@@ -195,3 +195,149 @@ fn every_template_passes_validate_and_a_dry_run() {
     assert!(refused.is_empty(), "refused:\n{}", refused.join("\n"));
     assert!(templates.len() > 10, "only {} templates", templates.len());
 }
+
+/// The folders a new user runs files from, read to any depth, so a file
+/// added later is judged too.
+const RUN_BY_A_USER: &[&str] = &["demo", "examples", "gamedays"];
+
+/// The files and templates that need an entry of the tool policy, each with
+/// the reason. Only an SSH command may be here: it runs on another host, so
+/// an admin lists the exact command. Move any other step to a tool.
+const NEEDS_AN_ENTRY: &[(&str, &str)] = &[
+    (
+        "demo/experiments/demo-ssh.toon",
+        "commands on demo-sshd: docker/policies/demo.toon holds the entries",
+    ),
+    (
+        "examples/ssh-remote.toon",
+        "commands on the SSH server of the lab: its description names the entries",
+    ),
+    (
+        "template ssh-stress",
+        "commands on a host the user names: its description names the entries",
+    ),
+];
+
+/// What the policy says of an SSH command no entry lists.
+const NO_SSH_ENTRY: &str = "an SSH command runs only under an exact allow_remote entry";
+
+/// Every experiment and `GameDay` file under `folder`, by its path from the
+/// root. A recorded journal is no file to run.
+fn files_to_run(folder: &Path, found: &mut Vec<String>) {
+    let entries = std::fs::read_dir(folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
+    for entry in entries {
+        let path = entry.expect("a directory entry").path();
+        if path.is_dir() {
+            files_to_run(&path, found);
+            continue;
+        }
+        let name = path.to_string_lossy();
+        if name.ends_with(".toon") && !name.ends_with(".journal.toon") {
+            let from_root = path.strip_prefix(workspace_root()).expect("a shipped file");
+            found.push(from_root.to_string_lossy().into_owned());
+        }
+    }
+}
+
+/// The experiments that the `GameDay` file at `path` runs, by file name.
+fn experiments_of(path: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(path).expect("a GameDay file");
+    text.lines()
+        .filter_map(|line| line.trim_start().strip_prefix("- path: "))
+        .map(|named| named.rsplit('/').next().unwrap_or(named).to_string())
+        .collect()
+}
+
+/// The error of `tumult validate` when it refuses the file at
+/// `path`, in a home with no tool policy file, or `None` when it passes.
+fn refused_in_a_new_home(file: &str, path: &Path) -> Option<String> {
+    let lab = Lab::without_admin("ok");
+    let mut command = lab.command(&["validate", path.to_str().expect("a path in UTF-8")]);
+    for (_, name, value) in CONFIGURATION.iter().filter(|(listed, ..)| *listed == file) {
+        command.env(name, value);
+    }
+    let output = command.output().expect("run tumult");
+    (!output.status.success()).then(|| fatal_error(&output.stderr))
+}
+
+#[test]
+fn every_shipped_file_and_template_runs_with_no_policy_file_and_only_ssh_needs_an_entry() {
+    let mut files = Vec::new();
+    for folder in RUN_BY_A_USER {
+        files_to_run(&workspace_root().join(folder), &mut files);
+    }
+    files.sort();
+    let lab = Lab::without_admin("ok");
+    let mut to_run: Vec<(String, PathBuf)> = files
+        .into_iter()
+        .map(|file| (file.clone(), workspace_root().join(file)))
+        .collect();
+    for template in tumult_authoring::templates::all_templates() {
+        let path = lab.path(&format!("{}.toon", template.name));
+        let out = path.to_str().expect("a path in UTF-8");
+        let written = lab.tumult(&["new", "--from", template.name, "--out", out]);
+        assert!(written.status.success(), "{}", fatal_error(&written.stderr));
+        to_run.push((format!("template {}", template.name), path));
+    }
+    assert!(to_run.len() > 60, "only {} files", to_run.len());
+
+    let mut wrong = Vec::new();
+    for (file, path) in &to_run {
+        // `validate` reads no GameDay. Its experiments are judged here, each
+        // as a file of its own, so each must be one of the files.
+        if file.ends_with(".gameday.toon") {
+            for named in experiments_of(path) {
+                if !to_run
+                    .iter()
+                    .any(|(judged, _)| judged.ends_with(&format!("/{named}")))
+                {
+                    wrong.push(format!("{file} runs {named}, which is not judged"));
+                }
+            }
+            continue;
+        }
+        let needs_an_entry = NEEDS_AN_ENTRY.iter().any(|(listed, _)| listed == file);
+        match refused_in_a_new_home(file, path) {
+            None if needs_an_entry => {
+                wrong.push(format!("{file} needs no entry: take it off the list"));
+            }
+            Some(why)
+                if needs_an_entry
+                    && why
+                        .lines()
+                        .filter(|line| line.starts_with("  activity "))
+                        .all(|line| line.contains(NO_SSH_ENTRY))
+                    && why.contains(NO_SSH_ENTRY) => {}
+            None => {}
+            Some(why) => wrong.push(format!("{file}: {why}")),
+        }
+    }
+    for (listed, _) in NEEDS_AN_ENTRY {
+        if !to_run.iter().any(|(file, _)| file == listed) {
+            wrong.push(format!("{listed} is listed and does not ship"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_starter_of_tumult_init_runs_to_its_end_in_a_new_home_and_sees_its_fault() {
+    let lab = Lab::without_admin("ok");
+    let made = lab.tumult(&["init"]);
+    assert!(made.status.success(), "{}", fatal_error(&made.stderr));
+
+    let output = lab.tumult(&["run", "experiment.toon", "--no-ingest"]);
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    let journal = lab.journal(&output);
+    assert_eq!(
+        journal.status,
+        tumult_core::types::ExperimentStatus::Completed
+    );
+    let during = lab::result(&journal.method_results, "file-is-gone");
+    assert_eq!(during.output.as_deref().map(str::trim), Some("missing"));
+    assert!(
+        journal.rollback_results.is_empty(),
+        "the method puts the file back itself"
+    );
+}

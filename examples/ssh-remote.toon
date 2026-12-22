@@ -1,5 +1,5 @@
 title: SSH remote execution — stress test via SSH
-description: Execute commands on a remote host via SSH, including stress-ng
+description: "Execute commands on a remote host via SSH, including stress-ng. Each command needs an entry of the tool policy first: tumult tools allow-step examples/ssh-remote.toon ssh-check, then the same for ssh-uname and for ssh-cpu-stress"
 
 tags[2]: ssh, stress
 kind: robustness

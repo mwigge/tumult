@@ -14,6 +14,11 @@ what Tumult does, and what an operator does.
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
 
+## Upgrade
+
+- [Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md): one row for each
+  change that asks something of you.
+
 ## How each release is checked
 
 - [Security assessment](../security-assessment.md): what the source of

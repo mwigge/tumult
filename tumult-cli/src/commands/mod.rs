@@ -22,6 +22,7 @@ mod mcp;
 mod new;
 mod org;
 mod perf;
+mod plugin_gaps;
 mod query_guard;
 mod recommend;
 mod report;

@@ -377,9 +377,14 @@ rollbacks[1]:
 Arguments of every function: `mysql_host` (`localhost`), `mysql_port`
 (`3306`), `mysql_user` (`root`), `mysql_password` (empty).
 
+`kill-connections` and `connection-count` also take `container_id` in place
+of `mysql_host` and `mysql_port`: they run the `mysql` client inside that
+container, so the machine that runs Tumult needs none. `runtime` is `docker`
+(the default) or `podman`.
+
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
-| `kill-connections` | action | Kills the connections to a database and prints how many it killed | `mysql_database` (required) |
+| `kill-connections` | action | Kills the connections to a database and prints how many it killed | `mysql_database` (required), `only_idle` (false) |
 | `lock-table` | action | Holds `LOCK TABLES ... WRITE` | `mysql_database`, `mysql_table` (required), `duration` in seconds (10) |
 | `connection-count` | probe | The number of connections | |
 

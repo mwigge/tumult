@@ -46,6 +46,14 @@ flowchart TD
   `tumult tools allow-function tumult-rehearsal/fill`. They use the disk,
   a CPU or a process of the service. The CLI needs no entry.
 
+## Linux and macOS
+
+The steps that work on files run on both. `start-worker` needs `setsid` and
+`burn-cpu` needs `timeout`, which macOS does not have: Tumult names the
+missing program before the first step. On macOS a step that is killed while
+it writes can leave the lock of the run behind. The next step that writes
+then fails after 60 seconds, and says so.
+
 ## Faults
 
 | Action | What it does | Arguments |

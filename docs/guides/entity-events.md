@@ -70,7 +70,7 @@ After 12:30 the view says `gone` and the Star Map dims the pod. A later
 state makes it live again. Each outcome is counted in
 [`tumultd_entity_events_total`](#metrics).
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/starmap-liveness-dimmed.png, the Star Map with one live workload and one gone workload drawn dimmed, and the drawer of the gone one. -->
+![The Star Map with the deployment checkout-v1 open: entity events reported it deleted, so it is drawn grey with a dashed ring](../images/3.0/screenshots/starmap-deployments.png)
 
 ## Switch it on
 

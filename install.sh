@@ -172,8 +172,8 @@ fi
 # ── Verify ─────────────────────────────────────────────────────
 #
 # Verify against a self-contained experiment that ships with every checkout:
-# `tumult init` scaffolds a template built only on `uname`/`sh`/`echo` (no
-# Docker, no network), so this succeeds on a clean clone with only Rust present.
+# `tumult init` writes the starter, which works on a file in the folder of its
+# run (no Docker, no network, no root), so this succeeds on a clean clone with only Rust present.
 # (The old code ran `experiment.toon`, which is produced by `tumult init` and is
 # NOT committed — so a fresh clone failed here.)
 
