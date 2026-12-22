@@ -825,7 +825,7 @@ class DistributionTests(unittest.TestCase):
 
     def test_dashboard_import_defaults_to_the_published_signoz_port(self):
         compose = (ROOT / "docker/docker-compose.observability.yml").read_text()
-        ui = re.search(r'^\s+- "(\d+):8080"\s+# SigNoz UI$', compose, re.M)[1]
+        ui = re.search(r':(\d+):8080"\s+# SigNoz UI$', compose, re.M)[1]
         script = (ROOT / "docker/signoz/dashboards/import-dashboards.sh").read_text()
         default = re.search(r'^SIGNOZ_URL="\$\{1:-([^}]+)\}"$', script, re.M)[1]
         self.assertEqual(default, f"http://localhost:{ui}")

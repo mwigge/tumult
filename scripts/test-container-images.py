@@ -819,6 +819,53 @@ class TargetsProjectTests(unittest.TestCase):
         self.assertNotIn("-p docker", workflow)
 
 
+def published_ports(path):
+    """Each entry under a `ports:` of a compose file, without its quotes
+    and its comment."""
+    found = []
+    lines = iter(path.read_text().splitlines())
+    for line in lines:
+        if not re.match(r"^ +ports:", line):
+            continue
+        # The block form only, so that no other form is missed here.
+        assert line.strip() == "ports:", f"{path.name}: {line.strip()}"
+        indent = len(line) - len(line.lstrip())
+        for entry in lines:
+            text = entry.strip()
+            if text.startswith("#"):
+                continue
+            if not text or len(entry) - len(entry.lstrip()) <= indent:
+                break
+            assert text.startswith("- "), f"{path.name}: {text}"
+            found.append(text[2:].split(" #", 1)[0].strip().strip("\"'"))
+    return found
+
+
+class PublishedPortTests(unittest.TestCase):
+    """A port of a stack is for this machine, unless its operator names
+    another address."""
+
+    # The demo is one stack for one machine: no setting opens it.
+    FIXED = {DEMO, KRONIKA, LABS}
+    SETTING = "${TUMULT_BIND_ADDRESS:-127.0.0.1}"
+    PORT = r"(\d+|\$\{[A-Z_]+:-\d+\}):\d+"
+
+    def test_each_published_port_is_on_loopback_by_default(self):
+        files = sorted((ROOT / "docker").glob("docker-compose*.y*ml"))
+        self.assertLessEqual(self.FIXED, set(files))
+        for path in files:
+            address = "127.0.0.1" if path in self.FIXED else self.SETTING
+            for port in published_ports(path):
+                with self.subTest(file=path.name, port=port):
+                    self.assertRegex(port, rf"^{re.escape(address)}:{self.PORT}$")
+
+    def test_the_test_reads_every_port_of_the_stacks(self):
+        # A reader that finds nothing would pass every file.
+        for path, count in ((TARGETS, 5), (TUMULT, 1), (DEMO, 6)):
+            with self.subTest(file=path.name):
+                self.assertEqual(len(published_ports(path)), count)
+
+
 def load_ports():
     spec = importlib.util.spec_from_file_location(
         "ports", ROOT / "scripts/proof/ports.py"

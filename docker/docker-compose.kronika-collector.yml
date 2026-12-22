@@ -19,8 +19,8 @@ services:
       - ./otel-collector-kronika.yaml:/etc/otelcol-contrib/config.yaml:ro
       - /tmp/otel-dev-export:/tmp/export
     ports:
-      - "14317:4317"   # OTLP/gRPC into the collector (host port 14317)
-      - "14318:4318"   # OTLP/HTTP into the collector (host port 14318)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:14317:4317"   # OTLP/gRPC into the collector (host port 14317)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:14318:4318"   # OTLP/HTTP into the collector (host port 14318)
     extra_hosts:
       # Where the collector forwards: tumultd on the host.
       - "tumultd.host:host-gateway"

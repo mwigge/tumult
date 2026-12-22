@@ -245,18 +245,19 @@ Measured use in all: 2.1 GB.
 
 The install also starts test targets for `tumult run examples/...`
 (`make up-targets`). They have no memory limit, and their ports are open on
-every address of the machine.
+127.0.0.1 only. `TUMULT_BIND_ADDRESS`
+[changes the address](docker/README.md#who-can-reach-the-ports).
 
 <details>
 <summary>The test targets</summary>
 
 | Service | What it is for | Port | Memory limit |
 |---|---|---|---|
-| `postgres` | PostgreSQL 16, a target to test | `15432` | none |
-| `redis` | Redis 7, a target to test | `16379` | none |
-| `mysql` | MySQL 8, a target to test | `13306` | none |
-| `kafka` | Kafka 3.8, a target to test | `19092` | none |
-| `sshd` | An SSH server, a target to test | `12222` | none |
+| `postgres` | PostgreSQL 16, a target to test | `127.0.0.1:15432` | none |
+| `redis` | Redis 7, a target to test | `127.0.0.1:16379` | none |
+| `mysql` | MySQL 8, a target to test | `127.0.0.1:13306` | none |
+| `kafka` | Kafka 3.8, a target to test | `127.0.0.1:19092` | none |
+| `sshd` | An SSH server, a target to test | `127.0.0.1:12222` | none |
 
 </details>
 

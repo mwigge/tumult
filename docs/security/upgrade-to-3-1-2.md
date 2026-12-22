@@ -152,6 +152,7 @@ Every field is in [How to add a tool](add-a-tool.md).
 | The demo stack no longer reads `TUMULT_MCP_TOKEN` | Your own client of the MCP server of the demo | `make mcp-token` prints a token for your agent. You may delete the old line from `.env` |
 | `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Make the token of the server itself, and give each user a token for MCP. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
 | The test targets are the compose project `tumult-targets`, not `docker` | Scripts that call `docker compose -p docker` | Use the new name. `make up-targets` stops the old project and keeps its data |
+| The test targets, the MCP server, SigNoz and the Grafana stack of `docker/` publish their ports on 127.0.0.1 | Who reaches these stacks from another machine, or from a container through the address of the host | Set `TUMULT_BIND_ADDRESS` to an address of the host, and a strong `TUMULT_MCP_TOKEN` first. A container joins the network `tumult-e2e` instead |
 | `make demo` and `install.sh` show the passwords on a terminal only | Scripts that read a password from their output | Read `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` from `.env` |
 
 ## Go back

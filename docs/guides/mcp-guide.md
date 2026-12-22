@@ -522,6 +522,11 @@ A proxy such as Caddy passes the name its client used: name that one. The
 compose files and the Kubernetes file of this repository already name the hosts
 their own clients use.
 
+The compose files publish the server on 127.0.0.1. For a client on another
+machine, `docker/docker-compose.tumult.yml` takes the address to publish on
+from `TUMULT_BIND_ADDRESS`. Set a strong `TUMULT_MCP_TOKEN` first, or name a
+daemon and turn the shared token off.
+
 ## Clients and origins
 
 A browser adds an `Origin` header to the requests a web page sends. Over HTTP

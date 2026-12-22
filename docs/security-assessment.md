@@ -241,11 +241,14 @@ An empty cell means this pass has no note on it.
 | Compose file | Port 3100 of MCP | Docker socket in the MCP container | Tokens and passwords |
 |---|---|---|---|
 | `docker/docker-compose.demo.yml` | On 127.0.0.1 only | Mounted, writable | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
-| `docker/docker-compose.tumult.yml` | On every address of the host | Mounted, writable | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
+| `docker/docker-compose.tumult.yml` | On 127.0.0.1, unless `TUMULT_BIND_ADDRESS` names another address | Mounted, writable | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
 | `docker/docker-compose.kronika.yml` | | | Needs its passwords and tokens set. Its ports are on 127.0.0.1 only |
 
-- Run `docker/docker-compose.tumult.yml` on a trusted machine, set a strong
-  token, or name a daemon and turn the shared token off.
+- Before you set `TUMULT_BIND_ADDRESS`, set a strong `TUMULT_MCP_TOKEN`, or
+  name a daemon and turn the shared token off. See
+  [who can reach the ports](https://github.com/mwigge/tumult/blob/main/docker/README.md#who-can-reach-the-ports).
+- The test targets, SigNoz and the Grafana stack follow the same variable and
+  are on 127.0.0.1 without it.
 - The demo and test compose files use fixed passwords: `demo`, `tumult` and
   `tumult_test`.
 
