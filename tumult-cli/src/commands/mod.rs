@@ -111,8 +111,7 @@ pub use validate::{cmd_discover, cmd_validate, list_the_plugins_a_run_may_use};
 // Crate-internal helpers referenced by sibling submodules via `super::…`.
 pub(crate) use init::print_dry_run;
 pub(crate) use validate::{
-    check_experiment, clear_to_start, read_experiment, tool_policy, tool_verdict_lines,
-    validate_path_no_symlink,
+    check_experiment, clear_to_start, read_experiment, tool_policy, validate_path_no_symlink,
 };
 
 #[cfg(test)]

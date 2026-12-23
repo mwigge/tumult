@@ -98,7 +98,7 @@ pub fn cmd_validate<S: BuildHasher>(
         Err(e) => crate::outln!("Secrets: WARNING — {e}"),
     }
     match &admin {
-        Ok(admin) => tool_verdict_lines(admin)
+        Ok(admin) => tumult_exec::plan_text::tool_verdict_lines(admin)
             .iter()
             .for_each(|line| crate::outln!("{line}")),
         Err(warning) => crate::outln!("{warning}"),
@@ -247,25 +247,6 @@ pub(crate) fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result
 /// As [`clear_plan`], and for a missing program.
 pub(crate) fn clear_to_start(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
     Ok(tumult_exec::check::clear_to_start(experiment, policy)?)
-}
-
-/// What `tumult validate` and a dry run say of the tool policy: that each
-/// step is a tool Tumult provides, or which steps run under an entry of
-/// the admin.
-pub(crate) fn tool_verdict_lines(admin: &[String]) -> Vec<String> {
-    if admin.is_empty() {
-        return vec!["Tool policy: every step is a tool Tumult provides".to_string()];
-    }
-    std::iter::once(format!(
-        "Tool policy: {} under an entry of the admin:",
-        if admin.len() == 1 {
-            "1 step runs".to_string()
-        } else {
-            format!("{} steps run", admin.len())
-        }
-    ))
-    .chain(admin.iter().map(|line| format!("  {line}")))
-    .collect()
 }
 
 /// `tumult validate` speaks the experiment schema; a `GameDay` file

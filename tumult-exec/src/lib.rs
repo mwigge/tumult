@@ -33,6 +33,7 @@ mod hold;
 mod k6_imports;
 mod load_folder;
 mod native;
+pub mod plan_text;
 pub mod policy;
 mod process;
 mod script;
