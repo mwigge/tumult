@@ -388,3 +388,109 @@ async fn a_user_with_scopes_reads_the_plan_in_the_environment_of_the_run() {
     let (status, refused) = post_auth(&srv.base, "/api/runs/dry-run", &token, ask).await;
     assert_eq!(status, 403, "{refused}");
 }
+
+/// The map of the blast radius of `focus` in `env`.
+async fn view(srv: &TestServer, token: Option<&str>, focus: &str, env: &str) -> Value {
+    let path = format!("/api/starmap?view=blast&focus={focus}&env={env}");
+    let (status, map) = match token {
+        Some(token) => get_auth(&srv.base, &path, token).await,
+        None => get(&srv.base, &path).await,
+    };
+    assert_eq!(status, 200, "{map}");
+    map
+}
+
+fn sorted(rows: &Value, key: &str) -> Vec<String> {
+    let mut found: Vec<String> = rows
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| row[key].as_str().expect("text").to_string())
+        .collect();
+    found.sort();
+    found
+}
+
+/// The view of the map holds the target, what the answer for the page of a
+/// run names, the other node of the name, and only the edges of the walk.
+#[tokio::test]
+async fn the_view_of_a_blast_radius_draws_what_the_page_of_the_run_names() {
+    let srv = demo_map().await;
+    let said = asked(&srv, None, "demo-postgres", "demo").await;
+
+    let map = view(&srv, None, "svc:demo-postgres", "demo").await;
+
+    assert_eq!(map["focus_found"], true, "{map}");
+    assert_eq!(
+        sorted(&map["nodes"], "id"),
+        [
+            "svc:demo-app",
+            "svc:demo-postgres",
+            "svc:demo-traffic",
+            "svc:order-archive",
+            "sys:demo/demo-postgres",
+        ]
+    );
+    assert_eq!(
+        sorted(&map["edges"], "id"),
+        [
+            "svc:demo-app|depends_on|svc:demo-postgres",
+            "svc:demo-traffic|depends_on|svc:demo-app",
+            "svc:order-archive|depends_on|svc:demo-postgres",
+        ]
+    );
+    let blast = &map["blast"];
+    for one in said[0]["dependants"].as_array().unwrap() {
+        let id = one["id"].as_str().unwrap();
+        assert_eq!(blast["steps"][id], one["hops"], "{map}");
+    }
+    assert_eq!(blast["steps"].as_object().unwrap().len(), 3);
+    for key in ["total", "direct", "depth", "map_env"] {
+        assert_eq!(blast[key], said[0][key], "{key}: {map}");
+    }
+    assert_eq!(blast["same"], json!(["sys:demo/demo-postgres"]));
+    assert_eq!(blast["parts"], json!([]));
+    let floating = map["nodes"].as_array().unwrap();
+    assert!(
+        floating.iter().all(|node| node["parent"].is_null()),
+        "{map}"
+    );
+    assert_eq!(map["counts"]["nodes"], 5);
+}
+
+#[tokio::test]
+async fn the_view_of_a_blast_radius_keeps_to_the_scopes_and_the_environment() {
+    let srv = two_environments().await;
+    let token = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    for (token, env, only) in [
+        (Some(token.as_str()), "demo", "svc:demo-shop"),
+        (None, "prod", "svc:secret-shop"),
+    ] {
+        let map = view(&srv, token, "ext:shop-db", env).await;
+        assert_eq!(sorted(&map["nodes"], "id"), ["ext:shop-db", only], "{map}");
+        assert_eq!(map["blast"]["total"], 1);
+    }
+    let demo = demo_map().await;
+    let scoped = add_scoped_token(&demo, "demo-only", "viewer", &["demo"]).await;
+    let map = view(&demo, Some(&scoped), "svc:demo-postgres", "demo").await;
+    assert_eq!(map["focus_found"], false, "it names no environment: {map}");
+    assert_eq!(map["nodes"], json!([]));
+    assert!(map.get("blast").is_none(), "{map}");
+    let refused = "/api/starmap?view=blast&focus=ext:shop-db&env=prod";
+    let (status, body) = get_auth(&srv.base, refused, &token).await;
+    assert_eq!(status, 403, "{body}");
+}
+
+#[tokio::test]
+async fn a_view_is_the_blast_radius_of_a_node_or_a_bad_request() {
+    let srv = demo_map().await;
+    for query in ["view=blast", "view=other&focus=svc:demo-app"] {
+        let (status, body) = get(&srv.base, &format!("/api/starmap?{query}")).await;
+        assert_eq!(status, 400, "{query}: {body}");
+    }
+    // The two views of one node are two answers of the cache.
+    let map = view(&srv, None, "svc:demo-app", "demo").await;
+    assert_eq!(map["blast"]["total"], 1, "{map}");
+    let (_, around) = get(&srv.base, "/api/starmap?focus=svc:demo-app&env=demo").await;
+    assert!(around.get("blast").is_none(), "{around}");
+}
