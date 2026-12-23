@@ -619,14 +619,26 @@ impl Reader {
         Ok(rows.first().map(row_to_definition))
     }
 
-    /// List registered definitions, newest first (metadata only — the UI's
-    /// registry picker; the `.toon` source comes from
-    /// [`Self::registry_definition`]).
+    /// What the run queue can run, newest first (metadata only; the `.toon`
+    /// source comes from [`Self::registry_definition`]): at most `limit`
+    /// files, and beside them at most `limit` drafts of the environments
+    /// `envs`, of every one when there are none in the list. A draft has its
+    /// `draft`, with the `id` and the `environment`; a file has `null`.
     ///
     /// # Errors
-    /// Returns an error if the query fails.
-    pub fn registry_list(&self, limit: u32) -> Result<Vec<serde_json::Value>, StoreError> {
-        self.query_json_rows(&sql::runs::definitions(limit))
+    /// Returns an error if a query fails.
+    pub fn runnable_definitions(
+        &self,
+        limit: u32,
+        envs: &[String],
+    ) -> Result<Vec<serde_json::Value>, StoreError> {
+        let mut rows = self.query_json_rows(&sql::runs::files(limit))?;
+        for row in &mut rows {
+            row["draft"] = serde_json::Value::Null;
+        }
+        rows.extend(self.listed_drafts(limit, envs)?);
+        rows.sort_by_key(|row| std::cmp::Reverse(row["registered_at_ns"].as_i64()));
+        Ok(rows)
     }
 
     /// List runs, newest first; `state` filters to one state.

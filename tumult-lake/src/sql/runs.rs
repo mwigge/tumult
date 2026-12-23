@@ -141,15 +141,16 @@ pub(crate) fn active_campaign() -> String {
 /// The registry definition `?`.
 pub(crate) const DEFINITION: &str = "SELECT * FROM run_registry WHERE id = ?";
 
-/// The first registry definition with the content hash `?`.
-pub(crate) const DEFINITION_BY_HASH: &str =
-    "SELECT * FROM run_registry WHERE content_hash = ? ORDER BY registered_at_ns LIMIT 1";
+/// The first registry definition with the content hash `?`. A draft with the
+/// same text is another row: its text is no file.
+pub(crate) const DEFINITION_BY_HASH: &str = "SELECT * FROM run_registry \
+    WHERE content_hash = ? AND kind IS DISTINCT FROM 'draft' ORDER BY registered_at_ns LIMIT 1";
 
-/// The registry definitions, newest first, without their source.
-pub(crate) fn definitions(limit: u32) -> String {
+/// The registered experiment files, newest first, without their source.
+pub(crate) fn files(limit: u32) -> String {
     format!(
         "SELECT id, name, content_hash, registered_at_ns, registered_by \
-         FROM run_registry ORDER BY registered_at_ns DESC LIMIT {limit}"
+         FROM run_registry WHERE kind IS NULL ORDER BY registered_at_ns DESC LIMIT {limit}"
     )
 }
 
@@ -215,7 +216,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         active_campaign(),
         DEFINITION,
         DEFINITION_BY_HASH,
-        definitions(50),
+        files(50),
         runs(true, 50),
         runs(false, 50),
         RUN,

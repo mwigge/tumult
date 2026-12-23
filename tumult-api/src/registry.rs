@@ -29,7 +29,9 @@ pub(crate) struct Registration {
 }
 
 /// Register one definition by content hash (dedup: an identical TOON lands
-/// on the existing row, reported with `registered: false`). `gameday`
+/// on the existing row, reported with `registered: false`). A draft with the
+/// same text is no such row: the file gets one of its own, as when there were
+/// no draft, and the draft stays as it is. `gameday`
 /// selects the registry `kind` (`'gameday'` vs the NULL experiment
 /// default). The dedup lookup runs before the wired-ness check so a dedup
 /// hit answers even when the API has no ingest handle; `not_wired` is the
@@ -49,13 +51,6 @@ pub(crate) async fn register_definition(
     })
     .await?;
     if let Some(def) = existing {
-        if register_a_draft(state, &def.id).await? {
-            return Ok(Registration {
-                id: def.id,
-                name: def.name,
-                registered: true,
-            });
-        }
         return Ok(Registration {
             id: def.id,
             name: def.name,
@@ -92,31 +87,4 @@ pub(crate) async fn register_definition(
         .await
         .map_err(|e| internal(e.to_string()))?;
     Ok(registration)
-}
-
-/// Someone gives the text of the draft `id` as a file of their own: from now
-/// on it is a definition as any other. Whether it was only a draft.
-async fn register_a_draft(state: &ApiState, id: &str) -> Result<bool, ApiError> {
-    let known = id.to_string();
-    let is_draft = with_reader(&state.db_path, move |reader| {
-        let drafts = reader.draft_definitions().map_err(|e| e.to_string())?;
-        Ok(drafts.contains_key(&known))
-    })
-    .await?;
-    if !is_draft {
-        return Ok(false);
-    }
-    let Some(ingest) = state.ingest_handle() else {
-        return Err(unavailable(
-            "run registration is not wired (no ingest handle)",
-        ));
-    };
-    let id = id.to_string();
-    ingest
-        .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
-            writer.register_draft(&id).map_err(|e| e.to_string())
-        })))
-        .await
-        .map_err(|e| internal(e.to_string()))?;
-    Ok(true)
 }

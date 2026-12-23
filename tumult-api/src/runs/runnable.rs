@@ -6,10 +6,8 @@
 
 use std::collections::HashSet;
 
-use serde_json::{json, Value};
 use tumult_lake::{Reader, RegisteredDefinition};
 
-use crate::auth::Principal;
 use crate::error::{unprocessable, ApiError};
 use crate::sql_util::with_reader;
 use crate::ApiState;
@@ -23,30 +21,6 @@ fn runnable_ids(reader: &Reader) -> Result<HashSet<String>, String> {
         .iter()
         .filter_map(|row| row["id"].as_str().map(str::to_string))
         .collect())
-}
-
-/// Up to `limit` of the newest definitions, as the registry lists them,
-/// that the run queue can run. A draft says so, and only those who see its
-/// environment get it.
-pub(crate) fn runnable_definitions(
-    reader: &Reader,
-    principal: &Principal,
-    limit: u32,
-) -> Result<Vec<Value>, String> {
-    let runnable = runnable_ids(reader)?;
-    let drafts = reader.draft_definitions().map_err(|e| e.to_string())?;
-    let mut rows = reader.registry_list(limit).map_err(|e| e.to_string())?;
-    rows.retain(|row| {
-        row["id"].as_str().is_some_and(|id| {
-            let draft = drafts.get(id);
-            runnable.contains(id) && draft.is_none_or(|d| principal.env_allowed(&d.environment))
-        })
-    });
-    for row in &mut rows {
-        let draft = row["id"].as_str().and_then(|id| drafts.get(id));
-        row["draft"] = json!(draft);
-    }
-    Ok(rows)
 }
 
 /// A 422 for `def` when the run queue cannot run it, as a run, a dry run

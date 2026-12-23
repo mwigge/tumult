@@ -150,7 +150,8 @@ pub use changes::{ChangeFilter, ChangeSource, ServiceChange};
 #[cfg(feature = "duckdb")]
 pub use dr::{DrScope, DrTestFilter, DrTestPosition, DEFAULT_DR_EXERCISE_TYPES};
 pub use drafts::{
-    DraftOf, KeptDraft, NewDraft, StoredDraft, DRAFT_WINDOW_NS, MAX_DRAFTS, MAX_DRAFT_BYTES,
+    asked_last, draft_definition_id, DraftOf, KeptDraft, NewDraft, StoredDraft, DRAFT_WINDOW_NS,
+    MAX_DRAFTS, MAX_DRAFT_BYTES,
 };
 #[cfg(feature = "duckdb")]
 pub use entities::{

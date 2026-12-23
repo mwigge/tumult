@@ -2034,9 +2034,12 @@ ALTER TABLE experiments ADD COLUMN IF NOT EXISTS approved_by VARCHAR;
 ALTER TABLE experiments ADD COLUMN IF NOT EXISTS break_glass_by VARCHAR;
 
 -- tumult-lake/migrations/V37__experiment_drafts.sql
--- Step 37: the drafts of experiments, one row a version. A draft is a
--- definition of run_registry with the kind 'draft': the row there has its
--- text and its hash, and this row says who asked for it, through which
+-- Step 37: the drafts of experiments. A draft is a definition of
+-- run_registry with the kind 'draft', which has the text and its hash and an
+-- id of its own: a file with the same text is another row. A row here says
+-- that a version was asked for: the first row of a version made it, and a
+-- later row with the same version asks for its text again, so the newest row
+-- of a draft names the version that was asked for last. It says who asked for it, through which
 -- client, for which environment, from which candidate and why. drafted_by_id
 -- is the id of the user, client the name the client of an agent gave itself,
 -- NULL when no agent asked. reasons_json is what the generator said of the
@@ -2332,19 +2335,19 @@ INSERT INTO experiment_drafts (id, version, kind, registry_id, environment, cand
 SELECT count(*) FROM experiment_drafts WHERE drafted_by_id = ? AND drafted_at_ns > ?;
 
 -- tumult-lake/src/sql/drafts.rs:VERSIONS
-SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.id = ? ORDER BY d.version DESC;
+SELECT d.*, r.name, r.content_hash, r.definition_toon, max(d.drafted_at_ns) OVER (PARTITION BY d.id, d.version) AS asked_at_ns FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.id = ? QUALIFY row_number() OVER (PARTITION BY d.id, d.version ORDER BY d.drafted_at_ns) = 1 ORDER BY d.version DESC;
 
 -- tumult-lake/src/sql/drafts.rs:IN_ENVIRONMENTS
-SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE $1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment) ORDER BY d.drafted_at_ns DESC, d.id, d.version DESC;
+SELECT d.*, r.name, r.content_hash, r.definition_toon, max(d.drafted_at_ns) OVER (PARTITION BY d.id, d.version) AS asked_at_ns FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE $1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment) QUALIFY row_number() OVER (PARTITION BY d.id, d.version ORDER BY d.drafted_at_ns) = 1 ORDER BY asked_at_ns DESC, d.id, d.version DESC;
 
 -- tumult-lake/src/sql/drafts.rs:OF_DEFINITION
-SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.registry_id = ? ORDER BY d.drafted_at_ns, d.id;
+SELECT d.*, r.name, r.content_hash, r.definition_toon, max(d.drafted_at_ns) OVER (PARTITION BY d.id, d.version) AS asked_at_ns FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE r.content_hash = (SELECT k.content_hash FROM run_registry AS k WHERE k.id = ? LIMIT 1) QUALIFY row_number() OVER (PARTITION BY d.id, d.version ORDER BY d.drafted_at_ns) = 1 ORDER BY d.drafted_at_ns, d.id;
 
 -- tumult-lake/src/sql/drafts.rs:DRAFT_DEFINITIONS
-SELECT d.registry_id, min(d.environment) AS environment, min_by(d.id, d.drafted_at_ns) AS id FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE r.kind = 'draft' GROUP BY d.registry_id;
+SELECT d.registry_id, min(d.environment) AS environment, min_by(d.version, d.drafted_at_ns) AS version, min_by(d.id, d.drafted_at_ns) AS id FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE r.kind = 'draft' GROUP BY d.registry_id;
 
--- tumult-lake/src/sql/drafts.rs:REGISTER_DRAFT
-UPDATE run_registry SET kind = NULL WHERE id = ? AND kind = 'draft';
+-- tumult-lake/src/sql/drafts.rs:listed(500)
+SELECT r.id, r.name, r.content_hash, r.registered_at_ns, r.registered_by, min(d.environment) AS environment, min_by(d.version, d.drafted_at_ns) AS version, min_by(d.id, d.drafted_at_ns) AS draft FROM run_registry AS r INNER JOIN experiment_drafts AS d ON r.id = d.registry_id WHERE r.kind = 'draft' AND ($1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment)) GROUP BY r.id, r.name, r.content_hash, r.registered_at_ns, r.registered_by ORDER BY r.registered_at_ns DESC LIMIT 500;
 
 -- tumult-lake/src/sql/entities.rs:COUNT_VERSIONS
 SELECT count(*) FROM entity_versions;
@@ -2977,10 +2980,10 @@ SELECT r.id FROM runs r WHERE r.registry_id = ? AND r.gameday_id IS NULL AND r.s
 SELECT * FROM run_registry WHERE id = ?;
 
 -- tumult-lake/src/sql/runs.rs:DEFINITION_BY_HASH
-SELECT * FROM run_registry WHERE content_hash = ? ORDER BY registered_at_ns LIMIT 1;
+SELECT * FROM run_registry WHERE content_hash = ? AND kind IS DISTINCT FROM 'draft' ORDER BY registered_at_ns LIMIT 1;
 
--- tumult-lake/src/sql/runs.rs:definitions(50)
-SELECT id, name, content_hash, registered_at_ns, registered_by FROM run_registry ORDER BY registered_at_ns DESC LIMIT 50;
+-- tumult-lake/src/sql/runs.rs:files(50)
+SELECT id, name, content_hash, registered_at_ns, registered_by FROM run_registry WHERE kind IS NULL ORDER BY registered_at_ns DESC LIMIT 50;
 
 -- tumult-lake/src/sql/runs.rs:runs(true, 50)
 SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.state = ? ORDER BY r.queued_at_ns DESC LIMIT 50;

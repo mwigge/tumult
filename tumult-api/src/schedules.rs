@@ -73,25 +73,19 @@ pub async fn list(
     Extension(principal): Extension<Principal>,
 ) -> Result<Json<Value>, ApiError> {
     let rows = with_reader(&state.db_path, move |reader| {
-        let names: HashMap<String, String> = reader
-            .registry_list(500)
-            .map_err(|e| e.to_string())?
-            .iter()
-            .filter_map(|d| {
-                Some((
-                    d["id"].as_str()?.to_string(),
-                    d["name"].as_str()?.to_string(),
-                ))
-            })
-            .collect();
         let mut out = Vec::new();
         for s in reader.list_schedules().map_err(|e| e.to_string())? {
             if !principal.env_allowed(&s.env) {
                 continue;
             }
+            let definition = reader
+                .registry_definition(&s.registry_id)
+                .map_err(|e| e.to_string())?;
             out.push(schedule_json(
                 &s,
-                names.get(&s.registry_id).map(String::as_str),
+                definition
+                    .as_ref()
+                    .map(|definition| definition.name.as_str()),
             ));
         }
         Ok(out)

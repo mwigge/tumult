@@ -23,6 +23,9 @@ pub struct ValidateRequest {
     vars: HashMap<String, String>,
 }
 
+/// The most files the registry lists, and the most drafts beside them.
+const LISTED: u32 = 500;
+
 /// `GET /api/registry` — registered definitions (metadata only), newest
 /// first: the UI's registry picker. It lists only what the run queue can
 /// run, so a GameDay is not on it. A definition that is only a draft has its
@@ -33,7 +36,9 @@ pub async fn registry_list(
     Extension(principal): Extension<Principal>,
 ) -> Result<Json<Value>, ApiError> {
     let rows = with_reader(&state.db_path, move |reader| {
-        super::runnable::runnable_definitions(reader, &principal, 500)
+        reader
+            .runnable_definitions(LISTED, &principal.env_scopes)
+            .map_err(|e| e.to_string())
     })
     .await?;
     Ok(Json(json!({"count": rows.len(), "definitions": rows})))

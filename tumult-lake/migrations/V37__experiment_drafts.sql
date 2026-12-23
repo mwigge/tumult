@@ -1,6 +1,9 @@
--- Step 37: the drafts of experiments, one row a version. A draft is a
--- definition of run_registry with the kind 'draft': the row there has its
--- text and its hash, and this row says who asked for it, through which
+-- Step 37: the drafts of experiments. A draft is a definition of
+-- run_registry with the kind 'draft', which has the text and its hash and an
+-- id of its own: a file with the same text is another row. A row here says
+-- that a version was asked for: the first row of a version made it, and a
+-- later row with the same version asks for its text again, so the newest row
+-- of a draft names the version that was asked for last. It says who asked for it, through which
 -- client, for which environment, from which candidate and why. drafted_by_id
 -- is the id of the user, client the name the client of an agent gave itself,
 -- NULL when no agent asked. reasons_json is what the generator said of the

@@ -3,8 +3,8 @@
 //! registers.
 
 use tumult_lake::{
-    KeptDraft, NewDraft, Refusal, RegisteredDefinition, Store, StoreError, DRAFT_WINDOW_NS,
-    MAX_DRAFTS, MAX_DRAFT_BYTES,
+    asked_last, draft_definition_id, DraftOf, KeptDraft, NewDraft, Refusal, RegisteredDefinition,
+    Store, StoreError, DRAFT_WINDOW_NS, MAX_DRAFTS, MAX_DRAFT_BYTES,
 };
 
 const NOW: i64 = 1_800_000_000_000_000_000;
@@ -53,7 +53,7 @@ fn refusal(result: Result<KeptDraft, StoreError>) -> Refusal {
 }
 
 #[test]
-fn the_same_text_is_one_version_and_another_text_is_the_next() {
+fn the_same_text_is_one_version_and_the_draft_is_what_was_asked_for_last() {
     let (_dir, store) = lake();
     let writer = store.writer().unwrap();
     let keep = |text: &str, at| {
@@ -65,13 +65,23 @@ fn the_same_text_is_one_version_and_another_text_is_the_next() {
     assert_eq!(keep("title: a", NOW), kept(1, true));
     assert_eq!(keep("title: a", NOW + 1), kept(1, false));
     assert_eq!(keep("title: b", NOW + 2), kept(2, true));
-    assert_eq!(keep("title: a", NOW + 3), kept(1, false));
+    let versions = || {
+        let reader = store.read_only().unwrap();
+        reader.draft_versions("draft-1").unwrap()
+    };
+    let now = || asked_last(&versions()).unwrap().version;
+    assert_eq!(now(), 2);
+    // The older text again is what the draft is now, also when the clock of
+    // the machine went back.
+    assert_eq!(keep("title: a", NOW - 5), kept(1, false));
+    assert_eq!(now(), 1);
+    assert_eq!(keep("title: a", NOW + 9), kept(1, false));
+    assert_eq!(versions()[1].asked_at_ns, NOW + 3, "asked twice is one row");
+    assert_eq!(keep("title: b", NOW - 9), kept(2, false));
+    assert_eq!(now(), 2);
+    assert_eq!(asked_last(&[]), None);
 
-    let versions = store
-        .read_only()
-        .unwrap()
-        .draft_versions("draft-1")
-        .unwrap();
+    let versions = versions();
     let texts: Vec<_> = versions
         .iter()
         .map(|v| (v.version, v.definition_toon.as_str(), v.drafted_at_ns))
@@ -81,6 +91,12 @@ fn the_same_text_is_one_version_and_another_text_is_the_next() {
     assert_ne!(versions[0].registry_id, versions[1].registry_id);
     assert_eq!(versions[0].client.as_deref(), Some("claude-code"));
     assert_eq!(versions[0].reasons_json, r#"{"why":[]}"#);
+    let reader = store.read_only().unwrap();
+    assert_eq!(
+        reader.drafts_in(&[]).unwrap(),
+        versions,
+        "the last one first"
+    );
 }
 
 #[test]
@@ -109,7 +125,7 @@ fn the_drafts_of_an_environment_come_the_newest_first() {
 }
 
 #[test]
-fn a_draft_is_told_apart_from_a_definition_until_a_person_registers_it() {
+fn two_users_who_draft_one_text_have_a_draft_each() {
     let (_dir, store) = lake();
     let writer = store.writer().unwrap();
     let file = definition("title: file", NOW);
@@ -124,34 +140,49 @@ fn a_draft_is_told_apart_from_a_definition_until_a_person_registers_it() {
 
     let reader = store.read_only().unwrap();
     let drafts = reader.draft_definitions().unwrap();
-    assert_eq!(drafts.len(), 1, "{drafts:?}");
-    assert_eq!(drafts[&text.id].environment, "staging");
-    assert_eq!(drafts[&text.id].id, "draft-1", "the first one");
-    let of_it = reader.drafts_of_definition(&text.id).unwrap();
+    let id = draft_definition_id(&text.content_hash);
+    let first = DraftOf {
+        id: "draft-1".into(),
+        version: 1,
+        environment: "staging".into(),
+    };
+    assert_eq!(drafts, [(id.clone(), first)].into());
+    let of_it = reader.drafts_of_definition(&id).unwrap();
     let ids: Vec<&str> = of_it.iter().map(|d| d.id.as_str()).collect();
     assert_eq!(ids, ["draft-1", "draft-2"]);
-
-    writer.register_draft(&text.id).unwrap();
-    let reader = store.read_only().unwrap();
-    assert!(reader.draft_definitions().unwrap().is_empty());
-    assert_eq!(reader.draft_versions("draft-1").unwrap().len(), 1);
 }
 
 #[test]
-fn a_draft_of_a_text_that_a_person_registered_leaves_it_registered() {
+fn a_file_and_a_draft_with_one_text_are_two_definitions() {
     let (_dir, store) = lake();
     let writer = store.writer().unwrap();
     let mut file = definition("title: a", NOW);
     file.id = "reg-of-a-file".into();
     writer.register_definition(&file).unwrap();
 
-    let made = writer.keep_draft(&draft("draft-1"), &definition("title: a", NOW));
+    for (id, text) in [("draft-1", "title: a"), ("draft-2", "title: b")] {
+        let made = writer.keep_draft(&draft(id), &definition(text, NOW));
+        assert_eq!(made.unwrap(), kept(1, true));
+    }
 
-    assert_eq!(made.unwrap(), kept(1, true));
     let reader = store.read_only().unwrap();
-    assert!(reader.draft_definitions().unwrap().is_empty());
-    let version = &reader.draft_versions("draft-1").unwrap()[0];
-    assert_eq!(version.registry_id, "reg-of-a-file");
+    let found = |text: &str| {
+        let hash = tumult_lake::definition_hash(text);
+        let file = reader.registry_by_hash(&hash).unwrap();
+        file.map(|file| file.id)
+    };
+    assert_eq!(found("title: a").as_deref(), Some("reg-of-a-file"));
+    assert_eq!(found("title: b"), None, "a draft is no file");
+    assert_eq!(reader.draft_definitions().unwrap().len(), 2);
+    let own = &reader.draft_versions("draft-1").unwrap()[0].registry_id;
+    assert_ne!(own, "reg-of-a-file");
+    assert_ne!(*own, file.id);
+    // The file leads to the draft with its text.
+    for id in ["reg-of-a-file", own] {
+        let drafts = reader.drafts_of_definition(id).unwrap();
+        assert_eq!(drafts.len(), 1, "{id}");
+        assert_eq!(drafts[0].id, "draft-1");
+    }
 }
 
 #[test]
@@ -168,11 +199,15 @@ fn a_user_makes_only_so_many_drafts_in_a_day() {
         refusal(one_more(NOW + 100)),
         Refusal::TooManyDrafts { most: MAX_DRAFTS }
     );
-    // What the user has already is still found, and another user has a share
-    // of their own.
-    let first = definition("title: 0", NOW + 100);
-    let found = writer.keep_draft(&draft("draft-1"), &first).unwrap();
-    assert_eq!(found, kept(1, false));
+    // What the draft is now is still found. An older text again is a row, so
+    // it counts. Another user has a share of their own.
+    let again = |text: &str| writer.keep_draft(&draft("draft-1"), &definition(text, NOW + 100));
+    let last = format!("title: {}", MAX_DRAFTS - 1);
+    assert_eq!(again(&last).unwrap(), kept(MAX_DRAFTS, false));
+    assert_eq!(
+        refusal(again("title: 0")),
+        Refusal::TooManyDrafts { most: MAX_DRAFTS }
+    );
     let mut other = draft("draft-2");
     other.drafted_by_id = "u-otto".into();
     let theirs = writer.keep_draft(&other, &definition("title: theirs", NOW + 100));

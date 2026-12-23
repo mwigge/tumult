@@ -11,9 +11,11 @@
 //!   the checks of `POST /api/runs/validate`.
 //! * `GET /api/drafts/{id}` (Viewer): a draft with its text, its reasons, its
 //!   versions, what a person has to do, and what came of it
-//!   ([`crate::backlog`]).
+//!   ([`crate::backlog`]). `version` names one; without it the answer is the
+//!   version that was asked for last, as the answer that made it said.
 //!
-//! A draft is a definition of the registry with the kind `draft`. Who sees
+//! A draft is a definition of the registry with the kind `draft`, beside a
+//! file of the same text that someone registers. Who sees
 //! its environment sees it; to anyone else it does not exist, here, in the
 //! registry and in a request for a run. It is asked for as any run is, in
 //! its own environment only. Making one starts nothing and approves nothing.
@@ -173,7 +175,7 @@ async fn keep(
     };
     let hash = tumult_lake::definition_hash(toon);
     let definition = RegisteredDefinition {
-        id: tumult_lake::definition_id(&hash),
+        id: tumult_lake::draft_definition_id(&hash),
         name: name.to_string(),
         definition_toon: toon.to_string(),
         content_hash: hash,
@@ -215,14 +217,21 @@ fn log_the_draft(principal: &Principal, draft: &NewDraft, kept: &KeptDraft) {
     );
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DraftQuery {
+    version: Option<i64>,
+}
+
 /// `GET /api/drafts/{id}`: see the module docs.
 pub(crate) async fn detail(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
+    Query(query): Query<DraftQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let versions = versions_of(&state, &principal, &id).await?;
-    let mut answer = shown(&state, &principal, &versions, None)?;
+    let mut answer = shown(&state, &principal, &versions, query.version)?;
     answer["came_of_it"] = crate::backlog::of_the_draft(&state, &principal, &versions).await?;
     Ok(Json(answer))
 }
@@ -252,17 +261,22 @@ async fn versions_of(
     Ok(versions)
 }
 
-/// The version `version` of a draft, else its newest, as the API answers it.
+/// The version `version` of a draft, else the one that was asked for last, as
+/// the API answers it.
 fn shown(
     state: &ApiState,
     principal: &Principal,
     versions: &[StoredDraft],
     version: Option<i64>,
 ) -> Result<Value, ApiError> {
-    let draft = versions
-        .iter()
-        .find(|draft| version.is_none_or(|version| draft.version == version))
-        .ok_or_else(|| internal("a draft has no version".to_string()))?;
+    let draft = match version {
+        Some(version) => versions
+            .iter()
+            .find(|draft| draft.version == version)
+            .ok_or_else(|| not_found(format!("the draft has no version {version}")))?,
+        None => tumult_lake::asked_last(versions)
+            .ok_or_else(|| internal("a draft has no version".to_string()))?,
+    };
     let reasons: Value =
         serde_json::from_str(&draft.reasons_json).map_err(|e| internal(e.to_string()))?;
     let experiment = tumult_core::engine::parse_experiment(&draft.definition_toon)
@@ -311,6 +325,7 @@ fn shown(
         "bound": bound.as_ref().ok(),
         "next": next_of(draft, bound.as_ref().ok().copied(), !principal.env_scopes.is_empty()),
         "versions": kept,
+        "newest_version": versions.first().map(|newest| newest.version),
     }))
 }
 

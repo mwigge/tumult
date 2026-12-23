@@ -228,7 +228,10 @@ async fn a_draft_is_seen_only_by_those_who_see_its_environment() {
     assert!(listed(&of_sam) && !listed(&of_pia), "{of_pia}");
     let row = of_sam["definitions"].as_array().unwrap().iter();
     let row = row.clone().find(|row| row["id"] == registry_id).unwrap();
-    assert_eq!(row["draft"], json!({"id": id, "environment": "staging"}));
+    assert_eq!(
+        row["draft"],
+        json!({"id": id, "version": 1, "environment": "staging"})
+    );
     let unknown = |id: &str| json!({"error": format!("unknown registry id {id:?}")});
     let (status, body) = get_auth(base, &format!("/api/registry/{registry_id}"), &pia).await;
     assert_eq!((status, body), (404, unknown(registry_id)));
@@ -367,29 +370,244 @@ async fn a_user_who_made_the_most_drafts_of_a_day_is_told_so() {
     );
 }
 
-/// The text of a draft that someone gives as a file is a definition as any
-/// other: the draft hides it no more.
+/// The text of a hidden draft, given as a file by one who does not see it: a
+/// file of their own, as when there were no draft. The draft stays one.
 #[tokio::test]
-async fn a_person_registers_the_text_of_a_draft() {
+async fn one_who_does_not_see_a_draft_registers_its_text_as_their_own_file() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let pia = add_scoped_token(&p.srv, "pia", "operator", &["prod"]).await;
+    let sam = add_scoped_token(&p.srv, "sam", "operator", &["staging"]).await;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let toon = made["definition_toon"].as_str().unwrap();
+    let of_draft = format!("/api/registry/{}", made["registry_id"].as_str().unwrap());
+    let seen_by_sam = get_auth(base, &of_draft, &sam).await;
+    assert_eq!(seen_by_sam.0, 200);
+
+    let validate = || post_auth(base, "/api/runs/validate", &pia, json!({ "toon": toon }));
+    let (_, first) = validate().await;
+    let (_, second) = validate().await;
+
+    assert_eq!(
+        (&first["registered"], &second["registered"]),
+        (&json!(true), &json!(false))
+    );
+    let own = format!("/api/registry/{}", first["registry_id"].as_str().unwrap());
+    let (status, file) = get_auth(base, &own, &pia).await;
+    assert_eq!(
+        (status, &file["definition"]["registered_by"]),
+        (200, &json!("pia"))
+    );
+    let ask = |id: &Value| json!({"registry_id": id, "env": "prod", "target": "cache"});
+    let (status, dry) =
+        post_auth(base, "/api/runs/dry-run", &pia, ask(&first["registry_id"])).await;
+    assert_eq!((status, &dry["valid"]), (200, &json!(true)), "{dry}");
+
+    // The draft is as it was: hidden from pia, in staging only.
+    let unknown = get_auth(base, &of_draft, &pia).await;
+    assert_eq!(unknown.0, 404, "{unknown:?}");
+    assert_eq!(get_auth(base, &of_draft, &sam).await, seen_by_sam);
+    let elsewhere = post_auth(
+        base,
+        "/api/runs/dry-run",
+        &p.olga,
+        ask(&made["registry_id"]),
+    )
+    .await;
+    assert_eq!(elsewhere.0, 422, "{elsewhere:?}");
+}
+
+/// The same for a `GameDay` whose step has the text of a hidden draft.
+#[tokio::test]
+async fn a_gameday_of_one_who_does_not_see_a_draft_leaves_it_a_draft() {
     let p = lab().await;
     let base = &p.srv.base;
     let pia = add_scoped_token(&p.srv, "pia", "operator", &["prod"]).await;
     let candidate = hang(&p, &p.olga, "staging").await;
     let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
-    let toon = made["definition_toon"].as_str().unwrap();
+    let day = "title: day\nexperiments[1]:\n  - path: \"a.toon\"\n    compliance_maps[0]:\n\
+               scoring:\n  pass_threshold: 0.75\n  mttr_target_s: 30\n  recovery_required: true\n";
+    let body = json!({ "toon": day, "experiments": { "a.toon": made["definition_toon"] } });
 
-    let body = json!({ "toon": toon });
-    let (_, valid) = post_auth(base, "/api/runs/validate", &pia, body).await;
+    let (status, valid) = post_auth(base, "/api/gamedays/validate", &pia, body).await;
 
+    assert_eq!(status, 200, "{valid}");
+    let of_draft = format!("/api/registry/{}", made["registry_id"].as_str().unwrap());
+    assert_eq!(get_auth(base, &of_draft, &pia).await.0, 404);
+    let step = valid["experiments"][0]["registry_id"].as_str().unwrap();
+    let (_, step) = get_auth(base, &format!("/api/registry/{step}"), &pia).await;
+    assert_eq!(step["definition"]["registered_by"], "pia", "{step}");
+}
+
+/// The declared topology names no environment, so the Star Map hides it from
+/// a user with environments. The generator does too, also in the draft that a
+/// user who sees everything makes for one of these environments.
+#[tokio::test]
+async fn a_declared_service_that_the_map_hides_is_named_nowhere() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let sam = add_scoped_token(&p.srv, "sam", "operator", &["staging"]).await;
+    let declared = "[[service]]\nname = \"cache\"\n\n[[service]]\n\
+                    name = \"ledger-of-prod\"\ndepends_on = [\"cache\"]\n";
+    let answer = reqwest::Client::new()
+        .post(format!("{base}/api/topology"))
+        .bearer_auth(&p.root)
+        .header("content-type", "application/toml")
+        .body(declared)
+        .send()
+        .await
+        .unwrap();
+    assert!(answer.status().is_success());
+    let named = |body: &Value| body.to_string().contains("ledger-of-prod");
+    let (_, map) = get_auth(base, "/api/starmap", &sam).await;
+    assert!(!named(&map), "the rule of the map: {map}");
+    let (_, all) = get_auth(base, "/api/candidates?limit=50", &p.olga).await;
+    assert!(named(&all), "one who sees everything reads it: {all}");
+
+    let of_olga = draft(&p, &p.olga, &hang(&p, &p.olga, "staging").await, json!({}))
+        .await
+        .1;
+    let of_sam = draft(&p, &sam, &hang(&p, &sam, "staging").await, json!({}))
+        .await
+        .1;
+    assert!(!named(&of_sam), "{of_sam}");
+    let mut paths = vec![
+        "/api/candidates?limit=50".to_string(),
+        "/api/backlog".to_string(),
+    ];
+    for made in [of_olga, of_sam] {
+        paths.push(format!("/api/drafts/{}", made["id"].as_str().unwrap()));
+    }
+    for path in paths {
+        let (status, body) = get_auth(base, &path, &sam).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert!(!named(&body), "{path}: {body}");
+    }
+}
+
+/// The text of `made`, its version and its id in the registry.
+fn what_runs(made: &Value) -> [&Value; 3] {
+    [
+        &made["version"],
+        &made["registry_id"],
+        &made["definition_toon"],
+    ]
+}
+
+#[tokio::test]
+async fn a_draft_is_the_version_that_was_asked_for_last() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let mut answers = Vec::new();
+    for (duration, version) in [("1", 1), ("60", 2), ("1", 1), ("1", 1), ("60", 2), ("1", 1)] {
+        let (_, made) = draft(&p, &p.olga, &candidate, json!({ "duration": duration })).await;
+        assert_eq!(made["version"], version, "{made}");
+        let toon = made["definition_toon"].as_str().unwrap();
+        assert!(toon.contains(&format!("duration: {duration}\n")), "{toon}");
+        let path = format!("/api/drafts/{}", made["id"].as_str().unwrap());
+        let (_, read) = get_auth(base, &path, &p.olga).await;
+        assert_eq!(what_runs(&read), what_runs(&made), "asked for {duration}");
+        let (_, backlog) = get_auth(base, "/api/backlog", &p.olga).await;
+        assert_eq!(backlog["drafts"][0]["version"], version, "{backlog}");
+        answers.push(made);
+    }
+    assert_eq!(answers[5]["versions"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_draft_is_read_by_the_number_of_its_version() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let pia = add_scoped_token(&p.srv, "pia", "operator", &["prod"]).await;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, first) = draft(&p, &p.olga, &candidate, json!({ "duration": "1" })).await;
+    let (_, second) = draft(&p, &p.olga, &candidate, json!({ "duration": "2" })).await;
+    let id = first["id"].as_str().unwrap();
+    for made in [&first, &second] {
+        let path = format!("/api/drafts/{id}?version={}", made["version"]);
+        let (status, read) = get_auth(base, &path, &p.olga).await;
+        assert_eq!((status, what_runs(&read)), (200, what_runs(made)));
+        assert_eq!(read["newest_version"], 2, "{read}");
+    }
+    for unknown in ["0", "3"] {
+        let path = format!("/api/drafts/{id}?version={unknown}");
+        let (status, body) = get_auth(base, &path, &p.olga).await;
+        assert_eq!(status, 404, "{body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("version"),
+            "{body}"
+        );
+        let hidden = get_auth(base, &path, &pia).await;
+        let invented = get_auth(base, "/api/drafts/draft-0?version=1", &pia).await;
+        assert_eq!(hidden, invented);
+    }
+}
+
+#[tokio::test]
+async fn drafts_and_gamedays_take_no_place_of_a_file_in_the_registry() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let sam = add_scoped_token(&p.srv, "sam", "operator", &["staging"]).await;
+    draft(&p, &sam, &hang(&p, &sam, "staging").await, json!({})).await;
+    exec_write(&p.srv, |writer| {
+        for statement in [
+            "INSERT INTO run_registry (id, name, definition_toon, content_hash, \
+             registered_at_ns, registered_by, kind) \
+             SELECT concat('reg-', kind, n), 'x', 'title: x', concat(kind, n), \
+             9000000000000000000 + n, 'x', kind \
+             FROM generate_series(1, 600) AS t (n), (VALUES ('draft'), ('gameday')) AS k (kind)",
+            "INSERT INTO experiment_drafts SELECT concat('draft-', n), 1, 'experiment', \
+             concat('reg-draft', n), 'prod', 'c', 'x', 'u-x', NULL, '{}', n \
+             FROM generate_series(1, 600) AS t (n)",
+        ] {
+            writer.execute(statement, []).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await;
+    for (who, drafts) in [(&sam, 1), (&p.olga, 500)] {
+        let (_, body) = get_auth(base, "/api/registry", who).await;
+        let rows = body["definitions"].as_array().unwrap();
+        let of_drafts = rows.iter().filter(|row| !row["draft"].is_null()).count();
+        assert_eq!((rows.len() - of_drafts, of_drafts), (2, drafts));
+        let newest_first = rows.is_sorted_by_key(|r| -r["registered_at_ns"].as_i64().unwrap());
+        assert!(newest_first);
+    }
+}
+
+/// The text of a draft for staging, which someone also gave as a file and ran
+/// in prod: a run for those who see prod.
+#[tokio::test]
+async fn a_run_of_the_same_text_in_a_hidden_environment_is_not_told() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let sam = add_scoped_token(&p.srv, "sam", "viewer", &["staging"]).await;
+    let (_, made) = draft(&p, &p.olga, &hang(&p, &p.olga, "staging").await, json!({})).await;
+    let file = register(base, &p.olga, made["definition_toon"].as_str().unwrap()).await;
+    let ask = json!({ "registry_id": file, "env": "prod", "target": "cache" });
+    let (status, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    assert_eq!(status, 202, "{run}");
+    let run = run["run_id"].as_str().unwrap();
+    end_run(&p, run, "deviated", "exp-hidden").await;
+
+    let page = format!("/api/drafts/{}", made["id"].as_str().unwrap());
+    for (who, runs) in [(&p.olga, 1), (&sam, 0)] {
+        let (_, backlog) = get_auth(base, "/api/backlog", who).await;
+        let (_, page) = get_auth(base, &page, who).await;
+        for came in [&backlog["drafts"][0]["came_of_it"], &page["came_of_it"]] {
+            assert_eq!(came["runs"].as_array().unwrap().len(), runs, "{came}");
+        }
+        let (_, all) = get_auth(base, "/api/candidates?env=staging&limit=50", who).await;
+        let told = format!("{backlog}{page}{all}");
+        assert_eq!(told.contains(run), runs == 1, "{told}");
+        assert_eq!(told.contains("it broke in the run"), runs == 1, "{told}");
+    }
+    let (_, seen) = get_auth(base, &format!("/api/runs/{run}"), &p.olga).await;
     assert_eq!(
-        valid["registered"], true,
-        "as when it were not there: {valid}"
-    );
-    assert_eq!(valid["registry_id"], made["registry_id"]);
-    let id = register(base, &pia, toon).await;
-    assert_eq!(
-        get_auth(base, &format!("/api/registry/{id}"), &pia).await.0,
-        200
+        seen["run"]["draft"]["id"], made["id"],
+        "the run names its draft"
     );
 }
 

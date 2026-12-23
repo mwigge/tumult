@@ -195,6 +195,7 @@ async fn answer_of(
             "rollbacks": experiment.rollbacks,
             "rollbacks_only_after_method": experiment.rollbacks_only_after_method,
             "controls": experiment.controls,
+            "load": experiment.load,
             "regulatory": experiment.regulatory,
             "blast_radius": experiment.blast_radius,
             "scope": scope_of(&experiment),

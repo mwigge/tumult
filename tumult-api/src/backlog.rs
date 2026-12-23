@@ -45,12 +45,13 @@ pub(crate) struct BacklogQuery {
     risk: Option<String>,
 }
 
-/// One draft with all its versions, the newest first.
+/// One draft with all its versions, one or more.
 struct Drafted(Vec<StoredDraft>);
 
 impl Drafted {
-    fn newest(&self) -> &StoredDraft {
-        &self.0[0]
+    /// The version that was asked for last: what the draft is now.
+    fn now(&self) -> &StoredDraft {
+        tumult_lake::asked_last(&self.0).unwrap_or(&self.0[0])
     }
 }
 
@@ -123,18 +124,18 @@ pub(crate) async fn backlog(
 
 /// Whether `query` asks for the draft `drafted` with its `runs`.
 fn picked(query: &BacklogQuery, drafted: &Drafted, runs: &[RunOfADraft]) -> bool {
-    let newest = drafted.newest();
+    let now = drafted.now();
     let is = |asked: &Option<String>, value: &str| asked.as_deref().is_none_or(|a| a == value);
     let of_the_run = query.run.as_deref().is_none_or(|asked| {
         runs.iter()
             .any(|run| run.id == asked || run.experiment_id.as_deref() == Some(asked))
     });
-    is(&query.draft, &newest.id)
-        && is(&query.candidate, &newest.candidate)
+    is(&query.draft, &now.id)
+        && is(&query.candidate, &now.candidate)
         && query
             .target
             .as_deref()
-            .is_none_or(|asked| target_of(newest).as_deref() == Some(asked))
+            .is_none_or(|asked| target_of(now).as_deref() == Some(asked))
         && of_the_run
 }
 
@@ -155,7 +156,7 @@ async fn drafts_with_runs(
     with_reader(&state.db_path, move |reader| {
         let mut drafts: Vec<Drafted> = Vec::new();
         for version in reader.drafts_in(&envs).map_err(|e| e.to_string())? {
-            match drafts.iter_mut().find(|d| d.newest().id == version.id) {
+            match drafts.iter_mut().find(|d| d.0[0].id == version.id) {
                 Some(drafted) => drafted.0.push(version),
                 None => drafts.push(Drafted(vec![version])),
             }
@@ -180,7 +181,7 @@ fn runs_among(
     let mut found: Vec<RunOfADraft> = versions
         .iter()
         .flat_map(|version| {
-            let of_it = runs.get(&version.registry_id).into_iter().flatten();
+            let of_it = runs.get(&version.content_hash).into_iter().flatten();
             of_it.map(|run| RunOfADraft {
                 version: version.version,
                 ..run.clone()
@@ -191,7 +192,8 @@ fn runs_among(
     found
 }
 
-/// Every run of a draft in the environments `scopes`, by its definition.
+/// Every run of the text of a draft in the environments `scopes`, by the hash
+/// of that text.
 fn runs_of(
     reader: &Reader,
     scopes: &[String],
@@ -207,20 +209,23 @@ fn runs_of(
             queued_at_ns: row["queued_at_ns"].as_i64().unwrap_or_default(),
             ended_at_ns: row["ended_at_ns"].as_i64(),
         };
-        let registry_id = text("registry_id").unwrap_or_default();
-        runs.entry(registry_id).or_default().push(run);
+        let hash = text("content_hash").unwrap_or_default();
+        runs.entry(hash).or_default().push(run);
     }
     Ok(runs)
 }
 
-/// The runs of the drafts in the environments `scopes`.
+/// The runs in the environments `scopes` of the text of a draft: of the draft
+/// itself, and of a file that someone registered with the same text.
 fn runs_sql(scopes: &[String]) -> Bound {
     let mut binds = Binds::new();
     let predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
     let sql = format!(
-        "SELECT r.id, r.registry_id, r.state, r.experiment_id, r.queued_at_ns, r.ended_at_ns \
-         FROM runs r {} \
-         WHERE EXISTS (SELECT 1 FROM experiment_drafts d WHERE d.registry_id = r.registry_id) \
+        "SELECT r.id, g.content_hash, r.state, r.experiment_id, r.queued_at_ns, r.ended_at_ns \
+         FROM runs r INNER JOIN run_registry g ON g.id = r.registry_id {} \
+         WHERE EXISTS (SELECT 1 FROM experiment_drafts d \
+             INNER JOIN run_registry t ON t.id = d.registry_id \
+             WHERE t.content_hash = g.content_hash) \
            AND ({predicate})",
         crate::auth::scopes::run_telemetry_join()
     );
@@ -244,17 +249,17 @@ async fn open_risks(
 
 /// A draft and what came of it.
 fn row_of(drafted: &Drafted, runs: &[RunOfADraft], risks: &[Risk]) -> Value {
-    let newest = drafted.newest();
+    let now = drafted.now();
     json!({
-        "draft": newest.id,
-        "version": newest.version,
-        "name": newest.name,
-        "kind": newest.kind,
-        "environment": newest.environment,
-        "target": target_of(newest),
-        "candidate": newest.candidate,
-        "drafted_by": newest.drafted_by,
-        "drafted_at_ns": newest.drafted_at_ns,
+        "draft": now.id,
+        "version": now.version,
+        "name": now.name,
+        "kind": now.kind,
+        "environment": now.environment,
+        "target": target_of(now),
+        "candidate": now.candidate,
+        "drafted_by": now.drafted_by,
+        "drafted_at_ns": now.drafted_at_ns,
         "came_of_it": came_of(runs, risks),
     })
 }
@@ -404,11 +409,11 @@ pub(crate) async fn by_candidate(
 ) -> Result<BTreeMap<String, Vec<Value>>, ApiError> {
     let mut drafts: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for (drafted, runs) in drafts_with_runs(state, principal, envs).await? {
-        let newest = drafted.newest();
+        let now = drafted.now();
         drafts
-            .entry(newest.candidate.clone())
+            .entry(now.candidate.clone())
             .or_default()
-            .push(json!({ "id": newest.id, "says": in_a_sentence(&runs) }));
+            .push(json!({ "id": now.id, "says": in_a_sentence(&runs) }));
     }
     Ok(drafts)
 }
