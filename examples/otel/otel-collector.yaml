@@ -18,8 +18,11 @@
 receivers:
   otlp:
     protocols:
+      # The default is localhost, which no other container reaches.
       grpc:
+        endpoint: 0.0.0.0:4317
       http:
+        endpoint: 0.0.0.0:4318
 
 processors:
   resource:
