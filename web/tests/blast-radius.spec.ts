@@ -207,6 +207,19 @@ test('the map is asked once while the page reads the run again', async ({ page }
     expect(asked.dryRuns).toHaveLength(1);
 });
 
+test('a long answer says how many it leaves out, and which the map may not show', async ({
+    page,
+}) => {
+    await mock(page, nodes([{ ...SERVICE, total: 13, beyond_the_view: 2 }]));
+    await page.goto('/runs/run-1');
+    const map = page.getByTestId('map-dependants');
+    await expect(map).toContainText('13 systems depend on demo-postgres, 2 of them directly.');
+    await expect(map).toContainText('And 10 more.');
+    await expect(map).toContainText(
+        '2 of them are more than 4 steps away, so the map may not show them.',
+    );
+});
+
 test('a target with no known dependant says so and promises nothing', async ({ page }) => {
     await mock(page, nodes([SYSTEM]));
     await page.goto('/runs/run-1');

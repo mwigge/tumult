@@ -50,8 +50,8 @@ pub struct TargetNode {
     pub total: usize,
     /// How many of them depend on it directly.
     pub direct: usize,
-    /// How many of them are further from it than the largest `depth` of
-    /// the map shows.
+    /// How many of them are more steps from it than the largest `depth` of
+    /// the map, so that a map with its focus on this node may not show them.
     pub beyond_the_view: usize,
     /// The `depth` at which a map with its focus on this node shows the
     /// others.
@@ -264,8 +264,8 @@ impl<'g> Map<'g> {
 struct Step<'g> {
     node: &'g StarNode,
     hops: usize,
-    /// The most steps of the map from the target to it: the edges of the
-    /// walk are on every map that shows the node.
+    /// The steps of the map from the target to it along the walk. The map
+    /// may know a shorter way.
     away: u8,
     through: Option<&'g str>,
 }
@@ -419,16 +419,17 @@ mod tests {
         );
     }
 
-    /// The map draws a service under one system only, so the way from the
-    /// other one is long.
+    /// The steps to the parts of a system count too: `far` is three calls
+    /// from `checkout`, which is two steps from its system.
     #[test]
-    fn what_a_focus_on_the_system_does_not_show_is_counted_beyond_the_view() {
+    fn the_way_to_a_part_of_a_system_counts_for_what_is_out_of_view() {
         let mut inputs = a_system_with_a_caller();
-        inputs.services.push(part_of("another", Some("api")));
+        inputs.services[0] = part_of("shop", Some("api"));
+        inputs.depends = depends(&[("near", "front"), ("far", "near")]).depends;
         let found = nodes(&inputs, EVERY, "shop");
-        assert_eq!(labels(&found[0]), ["front"]);
+        assert_eq!(labels(&found[0]), ["front", "near", "far"]);
         assert_eq!(found[0].beyond_the_view, 1);
-        assert_eq!(found[0].depth, 1);
+        assert_eq!(found[0].depth, MAX_DEPTH);
     }
 
     #[test]

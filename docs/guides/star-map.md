@@ -284,7 +284,7 @@ has:
 | `total`, `direct` | How many nodes depend on it, and how many of them directly |
 | `dependants` | The 10 nearest, each with its `hops` and the node it goes `through` |
 | `depth`, `map_env` | The depth and the environment with which the map shows them. `map_env` is `null` when one of them names no environment |
-| `beyond_the_view` | How many are more than 4 steps away on the map |
+| `beyond_the_view` | How many are more than 4 steps away, so that the map may not show them |
 
 - A target that is not on the map has no nodes.
 - No dependant means that the map knows of none, not that there is none.

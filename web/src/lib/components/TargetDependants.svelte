@@ -83,8 +83,10 @@
                 {/if}
                 {#if node.beyond_the_view > 0}
                     <p class="hint">
-                        {node.beyond_the_view} of them {node.beyond_the_view === 1 ? 'is' : 'are'} too
-                        far away for one view of the map.
+                        {node.beyond_the_view} of them {node.beyond_the_view === 1 ? 'is' : 'are'} more
+                        than 4 steps away, so the map may not show {node.beyond_the_view === 1
+                            ? 'it'
+                            : 'them'}.
                     </p>
                 {/if}
                 <p>
