@@ -124,6 +124,55 @@ fn the_drafts_of_an_environment_come_the_newest_first() {
     assert!(ids(&["lab"]).is_empty());
 }
 
+/// Files and drafts have a share each, and each says what it is.
+#[test]
+fn the_list_of_what_can_run_holds_files_and_drafts_and_no_gameday() {
+    let (_dir, store) = lake();
+    let writer = store.writer().unwrap();
+    for n in 0..3 {
+        let file = definition(&format!("title: file {n}"), NOW + 10 * n);
+        writer.register_definition(&file).unwrap();
+        let text = definition(&format!("title: draft {n}"), NOW + 10 * n + 5);
+        let mut draft = draft(&format!("draft-{n}"));
+        draft.environment = if n == 2 { "prod" } else { "staging" }.into();
+        writer.keep_draft(&draft, &text).unwrap();
+    }
+    let day = definition("title: day", NOW + 99);
+    writer.register_gameday_definition(&day).unwrap();
+    let reader = store.read_only().unwrap();
+    let listed = |limit: u32, envs: &[&str]| -> Vec<(i64, serde_json::Value)> {
+        let envs: Vec<String> = envs.iter().map(ToString::to_string).collect();
+        let rows = reader.runnable_definitions(limit, &envs).unwrap();
+        rows.into_iter()
+            .map(|row| {
+                assert_eq!(row.as_object().unwrap().len(), 6, "{row}");
+                (
+                    row["registered_at_ns"].as_i64().unwrap() - NOW,
+                    row["draft"].clone(),
+                )
+            })
+            .collect()
+    };
+    let file = serde_json::Value::Null;
+    let draft = |id: &str, environment: &str| serde_json::json!({ "id": id, "version": 1, "environment": environment });
+    assert_eq!(
+        listed(2, &[]),
+        [
+            (25, draft("draft-2", "prod")),
+            (20, file.clone()),
+            (15, draft("draft-1", "staging")),
+            (10, file.clone()),
+        ]
+    );
+    let of_staging = [
+        (15, draft("draft-1", "staging")),
+        (10, file.clone()),
+        (5, draft("draft-0", "staging")),
+        (0, file.clone()),
+    ];
+    assert_eq!(listed(9, &["staging"])[1..], of_staging);
+}
+
 #[test]
 fn two_users_who_draft_one_text_have_a_draft_each() {
     let (_dir, store) = lake();

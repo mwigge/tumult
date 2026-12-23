@@ -21,6 +21,7 @@ load:
   script: "http://127.0.0.1:9/"
   vus: 10
   duration_s: 30.0
+  max_rps: 20
 estimate:
   expected_outcome: recovered
   expected_recovery_s: 20.0
@@ -95,7 +96,7 @@ Recovery targets: RTO 900s, RPO 60s
 Objectives (1):
   - p95 (latency, major): load.latency_p95_ms lte 200
 
-Load: oha http://127.0.0.1:9/ (10 users, 30s, flat)
+Load: oha http://127.0.0.1:9/ (10 users, at most 20 requests a second, 30s, flat)
 
 Phase 0 \u{2014} Estimate:
   Expected outcome: Recovered

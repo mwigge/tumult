@@ -366,6 +366,13 @@ fn a_busy_service_gets_a_draft_of_a_load_that_the_daemon_would_run() {
     let seen = facts(&olga.call("tumult_dry_run", &json!({ "draft": made["draft"] })));
     assert_eq!(seen["allowed"], true, "{seen}");
     assert_eq!(seen["needs_approval"], true, "a load acts: {seen}");
+    // The plan says the rate, and that one address gets all of it.
+    assert_eq!(seen["plan"]["load"]["max_rps"], 20, "{seen}");
+    let radius = seen["plan"]["scope"]["blast_radius"].to_string();
+    assert!(
+        radius.contains("at most 20 requests a second, all to http://cart.shop"),
+        "{radius}"
+    );
 }
 
 /// The dry run was of the version before: the plan is not the one a person
