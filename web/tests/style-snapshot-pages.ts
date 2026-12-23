@@ -208,6 +208,28 @@ const draft = {
             drafted_at_ns: NOW_NS - 3600e9,
         },
     ],
+    came_of_it: {
+        says: 'Tested: it broke in the run run-1, which ended deviated. No run since shows a fix.',
+        runs: [
+            {
+                run_id: 'run-1',
+                version: 1,
+                state: 'deviated',
+                experiment_id: 'exp-1',
+                queued_at_ns: NOW_NS - 1800e9,
+                ended_at_ns: NOW_NS - 1700e9,
+            },
+        ],
+        risks: [
+            {
+                id: 'r_1',
+                rule: 'latest_run_failed',
+                severity: 'high',
+                title: 'The latest run failed: simulate-hang on cache',
+            },
+        ],
+        retest: { of_run: 'run-1', state: 'due', by_run: null },
+    },
 };
 
 const definition = {

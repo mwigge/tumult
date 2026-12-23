@@ -149,6 +149,11 @@
         </b>
     </Panel>
     <Panel variant="meta" title="Registry"><b class="mono">{run.registry_id}</b></Panel>
+    {#if run.draft}
+        <Panel variant="meta" title="Draft">
+            <b><a href="/drafts/{run.draft.id}">version {run.draft.version}</a></b>
+        </Panel>
+    {/if}
 </MetaRow>
 
 <style>

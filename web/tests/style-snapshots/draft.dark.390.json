@@ -253,7 +253,7 @@
       "padding": "16px",
       "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #2 > h2[heading] \"WHY THIS TEST\"": {
+    "div.shell > main[main].main > div.panel #2 > h2[heading] \"WHAT CAME OF IT\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -261,6 +261,102 @@
       "text-transform": "uppercase",
       "display": "block",
       "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > p[paragraph]": {
+      "display": "block",
+      "margin": "13px 0px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"RUN\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"STATE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VERSION\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ASKED FOR\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell].mono \"run-1\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell].mono \"run-1\" > a[link] \"run-1\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"deviated\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"deviated\" > span.badge.fail": {
+      "color": "rgb(251, 80, 78)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.208627 0.13498 0.154118)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"1\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"30m ago\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > h3[heading] \"Open risks that rest on these runs\"": {
+      "font-size": "15.21px",
+      "font-weight": "600",
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel #2 > ul[list]": {
       "display": "block",
@@ -277,10 +373,6 @@
       "display": "inline",
       "margin": "8px 0px 0px"
     },
-    "div.shell > main[main].main > div.panel #2 > p[paragraph]": {
-      "display": "block",
-      "margin": "13px 0px"
-    },
     "div.shell > main[main].main > div.panel #3": {
       "display": "block",
       "background-color": "rgb(21, 27, 33)",
@@ -292,7 +384,7 @@
       "padding": "16px",
       "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #3 > h2[heading] \"PLANNED BLAST RADIUS\"": {
+    "div.shell > main[main].main > div.panel #3 > h2[heading] \"WHY THIS TEST\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -301,49 +393,24 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.panel #3 > div.scope": {
-      "display": "block"
-    },
-    "div.shell > main[main].main > div.panel #3 > div.scope > div.note": {
-      "color": "rgb(139, 152, 165)",
+    "div.shell > main[main].main > div.panel #3 > ul[list]": {
       "display": "block",
-      "border-left": "2px solid rgb(245, 158, 11)",
-      "padding": "4px 12px",
+      "padding": "0px 0px 0px 20px",
       "margin": "0px 0px 8px"
     },
-    "div.shell > main[main].main > div.panel #3 > div.scope > ul[list]": {
-      "display": "block",
-      "padding": "0px 0px 0px 24px",
-      "margin": "4px 0px"
+    "div.shell > main[main].main > div.panel #3 > ul[list] > li[listitem]": {
+      "display": "list-item"
     },
-    "div.shell > main[main].main > div.panel #3 > div.scope > ul[list] > li[listitem]": {
-      "display": "list-item",
-      "padding": "4px 0px"
-    },
-    "div.shell > main[main].main > div.panel #3 > div.scope > ul[list] > li[listitem] > span.mono": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.panel #3 > div.scope > ul[list] > li[listitem] > span.meta.mono": {
-      "color": "rgb(127, 140, 151)",
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "12px",
-      "display": "inline",
-      "margin": "0px 0px 0px 8px"
-    },
-    "div.shell > main[main].main > div.panel #3 > div.scope > ul[list] > li[listitem] > span.targets.mono": {
-      "color": "rgb(245, 158, 11)",
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "12px",
-      "display": "inline",
-      "margin": "0px 0px 0px 8px"
-    },
-    "div.shell > main[main].main > div.panel #3 > div.scope > div.hint": {
+    "div.shell > main[main].main > div.panel #3 > ul[list] > li[listitem] > span.hint.mono": {
       "color": "rgb(139, 152, 165)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
-      "display": "block",
+      "display": "inline",
       "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > p[paragraph]": {
+      "display": "block",
+      "margin": "13px 0px"
     },
     "div.shell > main[main].main > div.panel #4": {
       "display": "block",
@@ -356,7 +423,7 @@
       "padding": "16px",
       "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #4 > h2[heading] \"WHAT THE FAULT SETS\"": {
+    "div.shell > main[main].main > div.panel #4 > h2[heading] \"PLANNED BLAST RADIUS\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -365,88 +432,49 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.panel #4 > table[table].data": {
-      "display": "table"
+    "div.shell > main[main].main > div.panel #4 > div.scope": {
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > thead[rowgroup]": {
-      "display": "table-header-group"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > thead[rowgroup] > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ARGUMENT\"": {
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.note": {
       "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
+      "display": "block",
+      "border-left": "2px solid rgb(245, 158, 11)",
+      "padding": "4px 12px",
+      "margin": "0px 0px 8px"
     },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VALUE\"": {
+    "div.shell > main[main].main > div.panel #4 > div.scope > ul[list]": {
+      "display": "block",
+      "padding": "0px 0px 0px 24px",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > ul[list] > li[listitem]": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > ul[list] > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > ul[list] > li[listitem] > span.meta.mono": {
+      "color": "rgb(127, 140, 151)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > ul[list] > li[listitem] > span.targets.mono": {
+      "color": "rgb(245, 158, 11)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.hint": {
       "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"WHERE IT CAME FROM\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tbody": {
-      "display": "table-row-group"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row] > td[cell].mono \"duration\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row] > td[cell].mono \"20\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row] > td[cell] \"the one who asked for the draft\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row] #2": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row] #2 > td[cell].mono \"redis_host\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row] #2 > td[cell].mono \"cache.shop\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #4 > table[table].data > tr[row] #2 > td[cell] \"the definition cache drill\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 0px"
     },
     "div.shell > main[main].main > div.panel #5": {
       "display": "block",
@@ -459,7 +487,7 @@
       "padding": "16px",
       "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #5 > h2[heading] \"THE EXPERIMENT\"": {
+    "div.shell > main[main].main > div.panel #5 > h2[heading] \"WHAT IT SETS\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -468,10 +496,88 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.panel #5 > pre.mono": {
+    "div.shell > main[main].main > div.panel #5 > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ARGUMENT\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VALUE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"WHERE IT CAME FROM\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row] > td[cell].mono \"duration\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "12px",
-      "display": "block"
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row] > td[cell].mono \"20\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row] > td[cell] \"the one who asked for the draft\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row] #2 > td[cell].mono \"redis_host\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row] #2 > td[cell].mono \"cache.shop\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #5 > table[table].data > tr[row] #2 > td[cell] \"the definition cache drill\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
     },
     "div.shell > main[main].main > div.panel #6": {
       "display": "block",
@@ -481,9 +587,10 @@
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "border-left": "1px solid rgb(36, 45, 54)",
       "border-radius": "6px",
-      "padding": "16px"
+      "padding": "16px",
+      "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #6 > h2[heading] \"VERSIONS\"": {
+    "div.shell > main[main].main > div.panel #6 > h2[heading] \"THE EXPERIMENT\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -492,16 +599,40 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data": {
+    "div.shell > main[main].main > div.panel #6 > pre.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #7": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.panel #7 > h2[heading] \"VERSIONS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #7 > table[table].data": {
       "display": "table"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > thead[rowgroup]": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup]": {
       "display": "table-header-group"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > thead[rowgroup] > tr[row]": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VERSION\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VERSION\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -511,7 +642,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"HASH\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"HASH\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -521,7 +652,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DEFINITION\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DEFINITION\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -531,7 +662,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DRAFTED\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DRAFTED\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -541,60 +672,60 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tbody": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tbody": {
       "display": "table-row-group"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row]": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] > td[cell] \"2\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell] \"2\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] > td[cell].mono \"bbbbbbbb\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell].mono \"bbbbbbbb\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] > td[cell].mono \"reg-draft-2\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell].mono \"reg-draft-2\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] > td[cell] \"1m ago\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell] \"1m ago\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] #2": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] #2 > td[cell] \"1\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"1\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] #2 > td[cell].mono \"aaaaaaaa\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell].mono \"aaaaaaaa\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] #2 > td[cell].mono \"reg-draft-1\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell].mono \"reg-draft-1\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > table[table].data > tr[row] #2 > td[cell] \"1h ago\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"1h ago\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #6 > p[paragraph].hint": {
+    "div.shell > main[main].main > div.panel #7 > p[paragraph].hint": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "block",

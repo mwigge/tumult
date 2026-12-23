@@ -1504,6 +1504,23 @@ export interface DraftDetail extends DraftVersion {
     bound: boolean | null;
     next: string[];
     versions: DraftVersion[];
+    came_of_it: DraftOutcome;
+}
+
+/** What came of a draft: its runs, the open risks that rest on them, and the
+    re-test of the last run that broke something. */
+export interface DraftOutcome {
+    says: string;
+    runs: {
+        run_id: string;
+        version: number;
+        state: RunExecState;
+        experiment_id: string | null;
+        queued_at_ns: number;
+        ended_at_ns: number | null;
+    }[];
+    risks: { id: string; rule: string; severity: string; title: string }[];
+    retest: { of_run: string; state: 'due' | 'held'; by_run: string | null } | null;
 }
 
 /** `GET /api/registry/{id}` — one definition including the TOON source. */
@@ -1610,6 +1627,8 @@ export interface RunRow {
     started_at_ns: number | null;
     ended_at_ns: number | null;
     definition_name: string | null;
+    /** The draft it is a run of; the detail of a run has it. */
+    draft?: { id: string; version: number } | null;
 }
 
 /** `GET /api/runs/{id}` audit entry (oldest first). */

@@ -9,6 +9,7 @@ import {
     planToon,
     rfc3339,
     stepPath,
+    stepsOfLink,
 } from './gameday-plan';
 
 // The daemon's own test decodes this file as a GameDay
@@ -108,5 +109,18 @@ describe('the GameDay that the planning form writes', () => {
             'The agenda item "Briefing" comes before the one above it.',
             'The agenda item "Debrief" is after the end of the day.',
         ]);
+    });
+});
+
+describe('a link of a drafted GameDay', () => {
+    it('gives its experiments in order and leaves out one that is not there', () => {
+        const known = [
+            { id: 'reg-a', name: 'Queue loss' },
+            { id: 'reg-b', name: 'Cache stampede' },
+        ];
+        const steps = (query: string) =>
+            stepsOfLink(new URLSearchParams(query), known).map((step) => step.registryId);
+        expect(steps('experiments=reg-b,reg-x,reg-a')).toEqual(['reg-b', 'reg-a']);
+        expect(steps('')).toEqual([]);
     });
 });

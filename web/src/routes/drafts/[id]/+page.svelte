@@ -12,6 +12,7 @@
     import Panel from '#lib/components/Panel.svelte';
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import State from '#lib/components/State.svelte';
+    import StatusBadge from '#lib/components/StatusBadge.svelte';
 
     const id = $derived(page.params.id ?? '');
 
@@ -88,6 +89,42 @@
         <a href={newRunHref(draft)}>open it in New run →</a>
     </Panel>
 
+    <Panel
+        title="What came of it"
+        style="margin-bottom: var(--space-4)"
+        data-testid="draft-outcome"
+        scroll
+    >
+        <p>{draft.came_of_it.says}</p>
+        {#if draft.came_of_it.runs.length > 0}
+            <table class="data">
+                <thead>
+                    <tr><th>Run</th><th>State</th><th>Version</th><th>Asked for</th></tr>
+                </thead>
+                <tbody>
+                    {#each draft.came_of_it.runs as run (run.run_id)}
+                        <tr>
+                            <td class="mono">
+                                <a href="/runs/{run.run_id}">{shortId(run.run_id)}</a>
+                            </td>
+                            <td><StatusBadge status={run.state} /></td>
+                            <td>{run.version}</td>
+                            <td title={fmtTs(run.queued_at_ns)}>{fmtAgo(run.queued_at_ns)}</td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+        {/if}
+        {#if draft.came_of_it.risks.length > 0}
+            <h3>Open risks that rest on these runs</h3>
+            <ul>
+                {#each draft.came_of_it.risks as risk (risk.id)}
+                    <li>{risk.title} <span class="hint mono">{risk.rule}</span></li>
+                {/each}
+            </ul>
+        {/if}
+    </Panel>
+
     <Panel title="Why this test" style="margin-bottom: var(--space-4)" data-testid="draft-why">
         <ul>
             {#each draft.reasons.why as why, i (i)}
@@ -105,7 +142,7 @@
         {/if}
     </Panel>
 
-    <Panel title="What the fault sets" style="margin-bottom: var(--space-4)" scroll>
+    <Panel title="What it sets" style="margin-bottom: var(--space-4)" scroll>
         <table class="data" data-testid="draft-values">
             <thead>
                 <tr><th>Argument</th><th>Value</th><th>Where it came from</th></tr>

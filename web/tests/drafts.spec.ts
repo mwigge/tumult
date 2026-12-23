@@ -20,6 +20,13 @@ test('the page of a draft says who it is for, why, and what a person has to do',
     await expect(page.getByTestId('draft-next').getByRole('listitem')).toHaveCount(2);
     await expect(page.getByTestId('draft-values')).toContainText('the one who asked');
     await expect(page.getByTestId('draft-text')).toContainText('kind: chaos');
+    const outcome = page.getByTestId('draft-outcome');
+    await expect(outcome).toContainText('No run since shows a fix.');
+    await expect(outcome.getByRole('link', { name: 'run-1' })).toHaveAttribute(
+        'href',
+        '/runs/run-1',
+    );
+    await expect(outcome).toContainText('latest_run_failed');
     // Nothing on the page approves, binds or starts.
     await expect(page.locator('main').getByRole('button')).toHaveCount(0);
 });
@@ -60,4 +67,24 @@ test('New run opens with the draft, its environment and its target', async ({ pa
     await expect(page.getByLabel('Target')).toHaveValue('cache');
     const back = page.getByRole('link', { name: 'draft for staging' });
     await expect(back).toHaveAttribute('href', '/drafts/draft-1');
+});
+
+test('the page of a run leads back to its draft', async ({ page }) => {
+    const base = targetOf('run').api['/api/runs/run-1'] as { run: Record<string, unknown> };
+    const run = { ...base.run, draft: { id: 'draft-1', version: 2 } };
+    await show(page, targetOf('run', { api: { '/api/runs/run-1': { ...base, run } } }));
+
+    const link = page.getByRole('link', { name: 'version 2' });
+    await expect(link).toHaveAttribute('href', '/drafts/draft-1');
+});
+
+test('Plan a GameDay starts with the experiments a draft of a day links', async ({ page }) => {
+    const target = targetOf('gamedays');
+    const known = (target.api['/api/registry'] as { definitions: { id: string; name: string }[] })
+        .definitions;
+    const [first] = known;
+    const path = `/gamedays?experiments=${first.id},reg-unknown`;
+    await show(page, { ...target, path });
+
+    await expect(page.locator('.step-name')).toHaveText([first.name]);
 });

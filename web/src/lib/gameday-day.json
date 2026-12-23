@@ -1,0 +1,14 @@
+{
+  "durationMin": 120,
+  "aim": "gold",
+  "passThreshold": 0.75,
+  "mttrTargetS": 30,
+  "recoveryRequired": true,
+  "roles": ["facilitator", "responders", "observers", "scribe"],
+  "agenda": [
+    { "atMin": 0, "title": "Briefing: goal, steps, roles, how to stop" },
+    { "atMin": 15, "title": "Play: run the campaign and respond" },
+    { "atMin": 90, "title": "Score: open the scoreboard together" },
+    { "atMin": 100, "title": "Debrief: what failed, what was slow, the fixes" }
+  ]
+}
