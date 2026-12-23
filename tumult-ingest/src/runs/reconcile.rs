@@ -202,6 +202,9 @@ async fn recovered(
     let stored = places.store(ingest, orphan).await;
     let undo = if ran {
         audit(ingest, run_id, "rollback_started", Some(asked.why()), None).await;
+        if let Ok(stored) = &prepared {
+            note_changed_tools(ingest, run_id, &stored.experiment, executor).await;
+        }
         Undo::of(prepared, executor)
     } else {
         Undo::default()
@@ -544,6 +547,35 @@ pub(crate) async fn retry_rollback(
         OrphanOutcome::Unchecked { text, .. } => RetriedRollback::Unchecked(text),
         OrphanOutcome::RollbackFailed(_) => RetriedRollback::StillPending,
     })
+}
+
+/// A rollback of a run of an earlier process runs with the tools of now: a
+/// fault may be active, so a changed tool does not hold it. Write each tool
+/// that is not the one the run was approved with to its audit trail.
+async fn note_changed_tools(
+    ingest: &IngestWriter,
+    run_id: &str,
+    experiment: &Experiment,
+    executor: &Arc<dyn ActivityExecutor>,
+) {
+    // A method step that the tool policy refuses by now does not run.
+    let rollback = Experiment {
+        rollbacks: experiment.rollbacks.clone(),
+        ..Experiment::default()
+    };
+    // Without its tools the rollback is refused, and says why itself.
+    let Ok(now) = executor.tools_of(&rollback) else {
+        return;
+    };
+    let id = run_id.to_string();
+    let written = exec_write(ingest, move |writer| {
+        writer
+            .note_tools_of_rollback(&id, &now)
+            .map_err(|e| e.to_string())
+    });
+    if let Err(error) = written.await {
+        tracing::error!(%run_id, %error, "rollback tools audit failed");
+    }
 }
 
 /// The outcome of a stored rollback that can not run, because of `error`:

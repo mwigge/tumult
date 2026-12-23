@@ -61,6 +61,7 @@ import type {
     ReportTemplate,
     RunDetail,
     RunEvent,
+    ShownRequest,
     RunImpact,
     RunRow,
     ScaffoldRequest,
@@ -617,11 +618,13 @@ export const api = {
 
     approvals: () => get<{ count: number; queue: ApprovalQueueRow[] }>('/api/approvals'),
 
-    approveRun: (id: string, note?: string) =>
+    // An approval and a break-glass send what the page showed, so the
+    // daemon refuses them when the request changed in the meantime.
+    approveRun: (id: string, shown: ShownRequest, note?: string) =>
         send<{ run_id: string; state: 'queued' | 'pending_approval' }>(
             'POST',
             `/api/runs/${encodeURIComponent(id)}/approve`,
-            { note: note ?? null },
+            { note: note ?? null, pin: shown.pin_hash, binding: shown.binding },
         ),
 
     rejectRun: (id: string, note?: string) =>
@@ -631,11 +634,11 @@ export const api = {
             { note: note ?? null },
         ),
 
-    breakGlass: (id: string, justification: string) =>
+    breakGlass: (id: string, shown: ShownRequest, justification: string) =>
         send<{ run_id: string; state: 'queued'; break_glass: boolean }>(
             'POST',
             `/api/runs/${encodeURIComponent(id)}/break-glass`,
-            { justification },
+            { justification, pin: shown.pin_hash, binding: shown.binding },
         ),
 
     // --- Admin: user management -------------------------------------------------

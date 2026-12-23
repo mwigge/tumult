@@ -59,7 +59,7 @@ users.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. |
+| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. For port 0, here or for gRPC, the system picks a free port, and the log line `daemon.listening` names it. |
 | `KRONIKA_OTLP_GRPC_ADDR` | `0.0.0.0:4317` | The OTLP/gRPC and OTel-Arrow listener. |
 | `KRONIKA_INGEST_TOKEN` | unset | The bearer token that OTLP senders must send. Without it, a listener on an address that is not loopback stops the start. |
 | `KRONIKA_TLS_CERT`, `KRONIKA_TLS_KEY` | unset | PEM files. Set both, and both listeners serve TLS. |
@@ -127,10 +127,12 @@ A new webhook gets only the events that come after it is made.
   state it ended in, such as `passed`, `deviated`, `failed`, `aborted`,
   `rejected` or `expired`.
 - These are all the event names: `enqueued`, `requested`,
-  `requested_context`, `approved`, `gate_veto`, `overridden`,
-  `dispatch_queued`, `dispatch_refused`, `validating`, `consumed`,
+  `requested_context`, `request_changed`, `approved`, `approval_voided`,
+  `gate_veto`, `overridden`, `dispatch_queued`, `dispatch_refused`,
+  `validating`, `consumed`,
   `started`, `campaign_started`, `stop_requested`, `stopping`,
   `execution_failed`, `orphan_detected`, `rollback_started`,
+  `rollback_tools_changed`, `files_bound_again`,
   `rollback_completed`, `rollback_failed`, `rollback_pending`, `passed`,
   `deviated`, `failed`, `aborted`, `rejected` and `expired`.
 - `events` of the webhook keeps only the names it lists. An empty list

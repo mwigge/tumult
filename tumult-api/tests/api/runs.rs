@@ -74,7 +74,7 @@ pub(crate) async fn enqueue_approved(base: &str, registry_id: &str) -> String {
     let run_id = body["run_id"].as_str().unwrap().to_string();
     let resp = client
         .post(format!("{base}/api/runs/{run_id}/approve"))
-        .json(&json!({}))
+        .json(&crate::one_approver::shown_without_sign_in(base, &run_id).await)
         .send()
         .await
         .unwrap();

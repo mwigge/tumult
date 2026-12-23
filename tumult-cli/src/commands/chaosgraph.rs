@@ -164,6 +164,7 @@ mod tests {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         };
         store
             .ingest_journal_with_experiment(&journal, Some(&exp))

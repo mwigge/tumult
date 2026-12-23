@@ -1086,11 +1086,12 @@ impl LoadExecutor for OhaLoadExecutor {
         let folder = Arc::new(self.environment.make()?);
         let mut probe = std::process::Command::new(&binary);
         driver_environment::apply(&mut probe, &folder);
-        let probe = probe
+        probe
             .arg("--version")
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+            .stderr(std::process::Stdio::null());
+        let probe = crate::spawn::alone(|| probe.spawn()).and_then(|mut child| child.wait());
         if let Err(e) = probe {
             return Err(format!("failed to start oha ({binary}): {e}"));
         }

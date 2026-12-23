@@ -114,7 +114,33 @@ impl Lab {
     pub fn oha_stand_in(&self) -> PathBuf {
         let oha = self.path("oha-stand-in.sh");
         tumult_test_utils::write_executable(&oha, OHA_STAND_IN);
+        tumult_test_utils::take_interrupts();
         oha
+    }
+
+    /// As the admin of the lab, list a folder with a stand-in for each
+    /// program a bundled tool or a load needs, so a dry run finds them
+    /// whatever this machine has. No stand-in does anything.
+    pub fn list_stand_in_programs(&self) {
+        let folder = self.path("programs");
+        std::fs::create_dir_all(&folder).expect("the folder of the stand-ins");
+        let bundled = tumult_plugin::discovery::bundled();
+        let declared = bundled.plugins.iter().flat_map(|plugin| {
+            let actions = plugin.manifest.actions.iter().flat_map(|a| &a.programs);
+            actions.chain(plugin.manifest.probes.iter().flat_map(|p| &p.programs))
+        });
+        let names = declared.flat_map(|entry| entry.trim_end_matches('?').split('|'));
+        for name in names.chain(["k6", "oha"]) {
+            tumult_test_utils::write_executable(folder.join(name), "exit 1\n");
+        }
+        let path = self.path(".tumult/tools.toon");
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("the policy folder");
+        let mut file = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| tumult_core::tool_policy::PolicyFile::from_bytes(&bytes).ok())
+            .unwrap_or_default();
+        file.step_path = vec![folder.display().to_string()];
+        std::fs::write(&path, file.to_toon().expect("TOON")).expect("the policy file");
     }
 
     pub fn tumult(&self, args: &[&str]) -> Output {

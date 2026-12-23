@@ -47,6 +47,8 @@ pub async fn registry_detail(
 /// and register the definition (content-hash dedup) so it can be dry-run or
 /// enqueued by `registry_id`. A definition whose objective names a retired
 /// SLO, or one the lake does not keep, is not valid and is not registered.
+/// Nor is one the daemon could not start: the answer then has each refusal
+/// with its rule.
 pub async fn validate(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -65,11 +67,19 @@ pub async fn validate(
     if let Some(refusal) = super::slo_refusal(&state, &experiment, &req.toon).await? {
         return Ok(Json(json!({"valid": false, "error": refusal})));
     }
-
+    // A placeholder that no value fills ends here, so the judge gets a plan
+    // with every value.
     let preview = match super::preview_experiment(&req.toon, &req.vars) {
         Ok(preview) => preview,
         Err(e) => return Ok(Json(json!({"valid": false, "error": e}))),
     };
+    let refusals = super::refusals_of(&state, &req.toon, &req.vars, &experiment).await?;
+    if !refusals.is_empty() {
+        let error = tumult_ingest::runs::Refusal::all_in_words(&refusals);
+        return Ok(Json(
+            json!({"valid": false, "error": error, "refusals": refusals}),
+        ));
+    }
     // Register through the single-writer channel (content-hash dedup).
     // The authenticated principal when auth is enabled; "api" while open.
     let registration = crate::registry::register_definition(

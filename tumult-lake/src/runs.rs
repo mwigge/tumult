@@ -129,7 +129,7 @@ pub struct NewRun {
     pub actor: Option<String>,
 }
 
-fn now_ns() -> i64 {
+pub(crate) fn now_ns() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as i64)
@@ -368,25 +368,30 @@ impl Writer {
 
     /// Atomically persist cleanup bindings, consume approval and mark execution
     /// started. No provider may run unless this transaction commits.
+    /// `experiment_id` is the id the evidence of the run gets: from here on
+    /// no import may bring a journal with it.
     ///
     /// # Errors
-    /// Returns an error for cancellation, expired/consumed approval or store failure.
+    /// Returns an error for cancellation, an approval that expired, was used,
+    /// was voided or binds something else than `approval`, or store failure.
     pub fn begin_run_execution(
         &self,
         run_id: &str,
         plan_json: &str,
-        approval_pin: Option<&str>,
+        approval: Option<&crate::BoundTo>,
+        experiment_id: Option<&str>,
     ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
             let now = now_ns();
-            let changed = self
-                .conn
-                .execute(sql::runs::BEGIN_EXECUTION, params![now, run_id])?;
+            let changed = self.conn.execute(
+                sql::runs::BEGIN_EXECUTION,
+                params![now, experiment_id, run_id],
+            )?;
             require_transition(changed, run_id)?;
-            if let Some(pin) = approval_pin {
+            if let Some(crate::BoundTo { pin, binding }) = approval {
                 let changed = self.conn.execute(
                     sql::runs::CONSUME_PINNED_APPROVAL,
-                    params![now, run_id, pin, now],
+                    params![now, run_id, pin, binding, now],
                 )?;
                 require_transition(changed, run_id)?;
                 self.insert_run_audit(run_id, "consumed", Some(pin), None)?;
@@ -667,7 +672,7 @@ pub(crate) fn row_to_definition(v: &serde_json::Value) -> RegisteredDefinition {
     }
 }
 
-fn require_transition(changed: usize, run_id: &str) -> Result<(), StoreError> {
+pub(crate) fn require_transition(changed: usize, run_id: &str) -> Result<(), StoreError> {
     if changed != 1 {
         return Err(StoreError::TransitionRefused {
             run_id: run_id.to_string(),

@@ -30,12 +30,6 @@ fn invalid_arguments_end_with_one_structured_error_on_stderr() {
     assert!(events[0]["error.message"].is_string(), "{stderr}");
 }
 
-/// A loopback address nothing is bound to (bound once, then released).
-fn free_addr() -> std::net::SocketAddr {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
-    listener.local_addr().expect("local addr")
-}
-
 #[tokio::test]
 async fn the_daemon_log_outlives_readiness_and_is_removed_by_the_rollback() {
     use tumult_net::actions::{start_proxy, stop_proxy};
@@ -43,7 +37,7 @@ async fn the_daemon_log_outlives_readiness_and_is_removed_by_the_rollback() {
     // Held to the end of the test: the rollback locates the daemon too.
     let mut env = tumult_test_utils::EnvGuard::lock();
     env.set("TUMULT_NET_PROXYD", env!("CARGO_BIN_EXE_tumult-net-proxyd"));
-    let listen = free_addr();
+    let listen = tumult_test_utils::unused_addr();
     let key = listen.to_string().replace(['.', ':'], "-");
     let folder = tempfile::tempdir().expect("the folder of a run");
     let run = tumult_net::RunFolder::new(folder.path());
@@ -53,7 +47,7 @@ async fn the_daemon_log_outlives_readiness_and_is_removed_by_the_rollback() {
     start_proxy(
         run,
         listen,
-        free_addr(),
+        tumult_test_utils::unused_addr(),
         tumult_net::FaultProfile::default(),
     )
     .await

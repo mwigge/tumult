@@ -15,6 +15,9 @@ pub const HOW_TO_ALLOW: &str =
 pub const HOW_TO_ALLOW_HOST: &str =
     "An admin allows HTTP steps to one host with: tumult tools allow-host <host>";
 
+/// The rule of [`PlanRefusal::NotTaken`] in [`PlanRefusal::lines_in`].
+pub const NOT_TAKEN: &str = "tool.not_ready";
+
 /// Where a provider stands in the plan of an experiment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
@@ -32,7 +35,33 @@ pub enum Place {
     Load,
 }
 
+/// Each argument of a `process` step of `written` by the name an approval
+/// binds its file under ([`Place::file_argument`]), in the words of the
+/// experiment as written: a value that is filled in is not named.
+#[must_use]
+pub fn file_arguments(written: &Experiment) -> std::collections::BTreeMap<String, String> {
+    let mut named = std::collections::BTreeMap::new();
+    for (place, provider) in Place::providers_of(written) {
+        let crate::types::Provider::Process { arguments, .. } = provider else {
+            continue;
+        };
+        for (at, argument) in arguments.iter().enumerate() {
+            let owner = place.owner_in(written);
+            let words = format!("the file of the argument '{argument}' of {owner}");
+            named.insert(place.file_argument(at), words);
+        }
+    }
+    named
+}
+
 impl Place {
+    /// The name under which an approval binds the file that the argument at
+    /// the index `at` of the `process` step here names.
+    #[must_use]
+    pub fn file_argument(self, at: usize) -> String {
+        format!("file {} of {self}", at + 1)
+    }
+
     /// Every provider of `experiment` in the order a check reports them:
     /// the method, the rollbacks and the probes of the steady state, then
     /// the guards and the controls. The load is not one of them.
@@ -137,6 +166,23 @@ impl PlanRefusal {
         self.render(|place| place.owner_in(experiment))
     }
 
+    /// Each refused step alone: the name of its rule ([`Rule::id`]) and its
+    /// line, with the step named as `experiment` names it. A policy that
+    /// was not taken is one line under [`NOT_TAKEN`].
+    #[must_use]
+    pub fn lines_in(&self, experiment: &Experiment) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NotTaken(reason) => vec![(NOT_TAKEN, reason.clone())],
+            Self::Steps(steps) => steps
+                .iter()
+                .map(|step| {
+                    let owner = step.place.owner_in(experiment);
+                    (step.rule.id(), format!("{owner}: {}", step.rule))
+                })
+                .collect(),
+        }
+    }
+
     fn render(&self, owner: impl Fn(Place) -> String) -> String {
         let steps = match self {
             Self::NotTaken(reason) => return reason.clone(),
@@ -185,6 +231,27 @@ impl std::error::Error for PlanRefusal {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_refused_step_is_one_line_with_the_name_of_its_rule() {
+        let refusal = PlanRefusal::Steps(vec![
+            step(0, Rule::ProcessNotListed),
+            step(1, Rule::ClusterWide),
+        ]);
+
+        let lines = refusal.lines_in(&plan());
+
+        let owner = Place::Method(0).owner_in(&plan());
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].0, "tool.process_not_listed");
+        assert_eq!(lines[0].1, format!("{owner}: {}", Rule::ProcessNotListed));
+        assert_eq!(lines[1].0, "tool.cluster_wide");
+        let not_taken = PlanRefusal::NotTaken("no policy".into());
+        assert_eq!(
+            not_taken.lines_in(&plan()),
+            [("tool.not_ready", "no policy".to_string())]
+        );
+    }
 
     fn plan() -> Experiment {
         crate::engine::parse_experiment(
@@ -251,5 +318,23 @@ mod tests {
             )
         );
         assert!(refusal.to_string().contains("the step at method step 2"));
+    }
+
+    #[test]
+    fn the_file_of_an_argument_is_named_by_the_argument_as_written() {
+        let written = crate::engine::parse_experiment(
+            "title: x\nmethod[1]:\n  - name: look\n    activity_type: action\n    provider:\n      \
+             type: process\n      path: sh\n      arguments[2]: \"-c\",\"${log}\"\n",
+        )
+        .unwrap();
+
+        let named = file_arguments(&written);
+
+        assert_eq!(named.len(), 2);
+        assert_eq!(
+            named[&Place::Method(0).file_argument(1)],
+            "the file of the argument '${log}' of activity 'look'"
+        );
+        assert!(named.contains_key("file 1 of method step 1"), "{named:?}");
     }
 }

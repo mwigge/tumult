@@ -283,6 +283,8 @@ const approval: ApprovalRequest = {
     target: 'cluster-a',
     quorum_required: 1,
     approver_role: 'approver',
+    binding: 1,
+    tools: { 'tumult-process': 'b'.repeat(64) },
     requested_by: 'operator',
     requested_at_ns: NOW_NS - HOUR_NS,
     expires_at_ns: NOW_NS + DAY_NS,

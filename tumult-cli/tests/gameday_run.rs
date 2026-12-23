@@ -533,14 +533,24 @@ fn a_game_day_waits_for_its_load_and_no_longer() {
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{printed}");
     let journal = journal(&lab);
-    // The game day lasts as long as its load, not as the run and the load
-    // one after the other: five seconds.
+    // The game day lasts as long as its load: it waited for all of it.
     assert!(
-        (3.0..5.0).contains(&journal.duration_s),
+        journal.duration_s >= 3.0,
         "the game day took {}s for a load of 3s",
         journal.duration_s
     );
     let load = journal.load_result.expect("the load left its result");
+    // The run and the load went on beside each other, not one after the
+    // other. The times of the journal say so however slow the machine is.
+    let run = &journal.experiment_journals[0];
+    assert!(
+        load.started_at_ns < run.ended_at_ns && run.started_at_ns < load.ended_at_ns,
+        "the load ran from {} to {}, the run from {} to {}",
+        load.started_at_ns,
+        load.ended_at_ns,
+        run.started_at_ns,
+        run.ended_at_ns
+    );
     assert_eq!(load.execution.planned_windows, Some(3));
     assert_eq!(load.execution.completed_windows, Some(3));
     assert!(!load.execution.aborted, "{:?}", load.execution);
@@ -1018,8 +1028,10 @@ fn a_game_day_without_a_lake_keeps_no_band_and_says_why() {
 #[test]
 fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
     let lab = Lab::with_state("ok");
-    // The second experiment declares a load whose tool is not there: its
-    // run ends before its first step, and the game day stops.
+    // The second experiment declares a load whose program is there and can
+    // not start: its run ends before its first step, and the game day stops.
+    let broken = lab.path("broken-oha");
+    tumult_test_utils::write_executable(&broken, "#!/no/such/interpreter\n");
     write_gameday(
         &lab,
         &[
@@ -1044,7 +1056,7 @@ fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
 
     let output = lab
         .command(&["gameday", "run", "lab.gameday.toon", "--no-ingest"])
-        .env("TUMULT_OHA_BINARY", lab.path("no-oha"))
+        .env("TUMULT_OHA_BINARY", &broken)
         .output()
         .expect("run tumult");
 

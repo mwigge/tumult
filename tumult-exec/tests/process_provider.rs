@@ -235,13 +235,18 @@ fn assert_descendant_pipe_timeout() {
     let start = std::time::Instant::now();
     // The shell exits immediately. Its child retains stdout/stderr, so a
     // timeout covering only wait() never bounds the subsequent pipe drain.
-    let outcome = execute(&sh("sleep 2 & exit 0", Some(0.1)));
+    let outcome = execute(&sh("sleep 30 & exit 0", Some(0.1)));
     assert!(
         !outcome.success,
         "an inherited pipe must not bypass the execution timeout"
     );
     assert!(outcome.error.unwrap().contains("timed out"));
-    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    // The child holds the pipes for 30 seconds.
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(15),
+        "the step waited for the child: {:?}",
+        start.elapsed()
+    );
 }
 
 #[cfg(unix)]

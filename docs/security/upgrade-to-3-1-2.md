@@ -8,7 +8,7 @@ summary: "Every change of 3.1.2 that asks something of you: what changes, who it
 # Upgrade from 3.1.1 to 3.1.2
 
 3.1.2 is stricter about what may run and who may ask for it. The lake
-moves from schema v34 to v35 when the new build opens it. Some files and
+moves from schema v34 to v36 when the new build opens it. Some files and
 settings need a change from you. This page has one row for each.
 
 ```mermaid
@@ -43,10 +43,10 @@ flowchart LR
 2. Do what your rows below say.
 3. Wait until no run is active. Stop `tumultd` and the MCP server.
 4. Back up the lake: `tumult store backup --output <dir>`. The first open
-   also copies the lake to `lake.duckdb.v34-to-v35.bak` beside it, so keep
+   also copies the lake to `lake.duckdb.v34-to-v36.bak` beside it, so keep
    as much disk free as the lake takes.
 5. Replace the services or their images, and start them.
-6. Check `GET /readyz` of the daemon: `"schema": 35`.
+6. Check `GET /readyz` of the daemon: `"schema": 36`.
 7. Run one experiment in a test environment. A refused run starts no step,
    and its error names what to list.
 
@@ -67,6 +67,7 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 | k6 no longer downloads another k6 for a script that needs an extension | k6 scripts that import an extension | Build a k6 with the extension. For a `load:` block, name it in `TUMULT_K6_BINARY`. For a `k6-start` step, install it as `k6` in the system path. See [Load testing](../guides/load-testing-guide.md) |
 | A script step runs 3600 seconds at most | Steps with a longer `timeout_s` | Lower it, or split the step |
 | `tumult-process` takes a `name` as the whole name, wants 6 characters in a `pattern`, and signals one process | Steps that kill or freeze by name | Write the whole name. For more than one process, set `count` |
+| `tumult run`, its `--dry-run` and `tumult gameday run` refuse a plan when a program of a step is missing | CI jobs that dry-run on a machine without the tools | Use `tumult validate` there: it warns and goes on |
 | Four templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `net-latency` takes `delay_ms`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
 | The scaffold takes a URL to probe, not a command | Callers that send `probe_command` | Send `probe_url` |
 
@@ -124,6 +125,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 | A run reaches only the hosts, containers, namespaces and cloud functions you list. A function that drops data or loads the host needs an entry too | Every daemon and every MCP server | Follow [Set up a daemon after the upgrade](daemon-after-the-upgrade.md): four steps, with each list and its command |
 | There is one tool policy file. The system file beside a named file is an error, and nothing starts | A host with a system file and a file named by `--policy` or `TUMULT_TOOL_POLICY`. For the CLI, a file in the home folder counts too | Keep one, and move the other away. The error names both. See [The tool policy file](tool-policy-file.md) |
 | One person approves a run. For tier T3 that person is an admin, and never the one who asked | Teams that had two approvers for T3 | Have two people who can take part: one asks, an admin approves. A run that waits from 3.1.1 needs one approval now |
+| An approval holds for one exact plan: its steps, environment, target and tools. A change to any of them voids it | Teams that change a plugin while a run waits. After an upgrade of the daemon, a waiting run may ask again | Approve the run again. The page of the run says what changed |
+| The daemon checks each step of a plan before it takes the request | Callers of the API that sent a plan the policy refuses, or whose program is missing. They get a 422 now, where the run failed later | Read `refusals` in the answer. `POST /api/runs/dry-run` gives them without a request |
 | One person verifies a manual record. `manual_required_signoffs` has no effect | Org files with that setting | Remove it. `tumult org check` warns while it is there |
 
 ## The MCP server
@@ -153,8 +156,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 
 ## Go back
 
-A 3.1.1 build refuses a lake of schema v35. Stop Tumult, copy
-`lake.duckdb.v34-to-v35.bak` to a new name and point `TUMULT_LAKE_PATH` at
+A 3.1.1 build refuses a lake of schema v36. Stop Tumult, copy
+`lake.duckdb.v34-to-v36.bak` to a new name and point `TUMULT_LAKE_PATH` at
 it. Then put the old binaries or images and the old settings back. Runs
 made after the upgrade are not in that copy. If you moved the volume of
 the lake, 3.1.1 looks for it in `/root/.tumult`.

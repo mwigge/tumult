@@ -26,7 +26,7 @@ fn a_plan_is_written_in_place_of_the_one_the_run_has() {
     }
     for id in ["planned", "other"] {
         writer
-            .begin_run_execution(id, r#"{"n":1}"#, None)
+            .begin_run_execution(id, r#"{"n":1}"#, None, None)
             .expect("a run with a plan");
     }
 

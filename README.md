@@ -178,8 +178,8 @@ Go deeper: [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 From 3.1.1, read
 [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md): one row for
-each change that asks something of you. 3.1.2 moves the lake from v34 to v35.
-Back up the lake first: a 3.1.1 build refuses a v35 lake.
+each change that asks something of you. 3.1.2 moves the lake from v34 to v36.
+Back up the lake first: a 3.1.1 build refuses a v36 lake.
 
 From an older version, read the
 [release notes](https://tumult.rs/releases/) of each version on the way, and

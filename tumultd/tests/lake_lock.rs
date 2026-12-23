@@ -5,23 +5,17 @@
 //! lake in a temporary folder and on loopback ports.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use tumult_lake::{LockError, Store, StoreError};
 
+mod ports;
+
 /// What the error of a refused write says.
 const IN_USE: &str = "in use by another Tumult process";
-
-/// A loopback port nobody listens on right now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free loopback port")
-        .port()
-}
 
 /// `tumultd` with `args`, on the lake in `dir` and with a clean environment.
 fn tumultd(dir: &Path, args: &[&str]) -> Command {
@@ -32,14 +26,8 @@ fn tumultd(dir: &Path, args: &[&str]) -> Command {
         .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
         .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
         .env("KRONIKA_LAKE_INTERVAL", "off")
-        .env(
-            "KRONIKA_OTLP_GRPC_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
-        .env(
-            "KRONIKA_OTLP_HTTP_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
+        .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+        .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
         .env_remove("KRONIKA_DB")
         .env_remove("KRONIKA_INGEST_TOKEN")
         .env_remove("KRONIKA_REPORT_INTERVAL")
@@ -63,69 +51,41 @@ fn http_get(port: u16, path: &str) -> std::io::Result<String> {
     Ok(answer)
 }
 
-/// How often a daemon is started on fresh ports. A port that was free
-/// when the test picked it can be taken by another process before the
-/// daemon binds it.
-const START_TRIES: u32 = 5;
-
-/// What a daemon writes when one of its ports was taken.
-const PORT_TAKEN: &str = "Address already in use";
-
 /// A running `tumultd serve`.
 struct Daemon {
     process: Child,
 }
 
 impl Daemon {
-    /// Start the daemon on the lake in `dir` and wait until it serves. A
-    /// start that lost a port to another process is tried again on new
-    /// ports.
+    /// Start the daemon on the lake in `dir` and wait until it serves.
     fn start(dir: &Path) -> Self {
         std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
-        let mut tries = 1;
-        loop {
-            match Self::try_start(dir) {
-                Ok(daemon) => return daemon,
-                Err(written) if written.contains(PORT_TAKEN) && tries < START_TRIES => {
-                    tries += 1;
-                }
-                Err(written) => panic!("the daemon exited before it served: {written}"),
-            }
-        }
-    }
-
-    /// Start the daemon once and wait until it serves. When it exits
-    /// first, what it wrote to stderr.
-    fn try_start(dir: &Path) -> Result<Self, String> {
-        let http_port = free_port();
-        let stderr_path = dir.join("tumultd.stderr");
-        let stderr = std::fs::File::create(&stderr_path).expect("a file for the daemon stderr");
+        let log = dir.join("tumultd.stderr");
         let process = tumultd(dir, &["serve"])
-            .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
             .stdout(Stdio::null())
-            .stderr(stderr)
+            .stderr(std::fs::File::create(&log).expect("a file for the daemon stderr"))
             .spawn()
             .expect("start tumultd");
         let mut daemon = Self { process };
+        let port = ports::http_port(&log, &mut daemon.process);
         let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            // An API request opens a reader of the daemon's own, as the
-            // web UI does all the time.
-            if http_get(http_port, "/api/experiments").is_ok_and(|a| a.contains(" 200 OK")) {
-                return Ok(daemon);
-            }
-            if let Some(status) = daemon.process.try_wait().expect("the daemon process") {
-                let written = std::fs::read_to_string(&stderr_path).unwrap_or_default();
-                return Err(format!("{status}: {written}"));
-            }
+        // An API request opens a reader of the daemon's own, as the web UI
+        // does all the time.
+        while !http_get(port, "/api/experiments").is_ok_and(|a| a.contains(" 200 OK")) {
+            let ended = daemon.process.try_wait().expect("the daemon process");
+            let written = std::fs::read_to_string(&log).unwrap_or_default();
+            assert!(
+                ended.is_none(),
+                "the daemon ended with {ended:?}: {written}"
+            );
             assert!(
                 Instant::now() < deadline,
-                "the daemon did not serve within 60 s: {}",
-                std::fs::read_to_string(&stderr_path).unwrap_or_default()
+                "the daemon did not serve within 60 s: {written}"
             );
             // sleep: poll interval of a bounded wait for the daemon to serve.
             std::thread::sleep(Duration::from_millis(100));
         }
+        daemon
     }
 
     /// Kill the daemon, as a crash or `kill -9` ends it.

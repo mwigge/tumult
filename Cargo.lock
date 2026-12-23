@@ -8037,6 +8037,7 @@ dependencies = [
  "tracing",
  "tumult-otel",
  "tumult-plugin",
+ "tumult-spawn",
  "tumult-test-utils",
 ]
 
@@ -8283,6 +8284,7 @@ dependencies = [
  "russh",
  "rustix 1.1.6",
  "serde_json",
+ "sha2 0.11.3",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -8673,6 +8675,7 @@ version = "3.1.1"
 dependencies = [
  "duckdb",
  "indexmap",
+ "libc",
  "opentelemetry",
  "opentelemetry-proto",
  "opentelemetry_sdk",
@@ -8687,6 +8690,7 @@ dependencies = [
  "tumult-lake",
  "tumult-otlp",
  "tumult-plugin",
+ "tumult-spawn",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ mod bench;
 use std::time::{Duration, Instant};
 
 use bench::Bench;
+use tumult_test_utils::until;
 
 /// Whether the process `pid` runs and is no zombie.
 fn lives(pid: i32) -> bool {
@@ -31,17 +32,27 @@ fn waiting_k6(bench: &Bench) -> std::path::PathBuf {
         .expect("sleep on the machine");
     let k6 = bench.path("bin/k6");
     std::fs::remove_file(&k6).expect("the k6 of the bench");
-    std::fs::write(
+    tumult_test_utils::write_executable(
         &k6,
-        format!(
+        &format!(
             "#!/bin/sh\necho $$ > {}\nexec >/dev/null 2>&1 </dev/null\nexec {sleep} 600\n",
             seen.display()
         ),
-    )
-    .expect("the stand-in");
-    std::fs::set_permissions(&k6, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("mode");
+    );
     seen
+}
+
+/// The pid the k6 of [`waiting_k6`] writes to `seen` when it starts.
+fn pid_said(seen: &std::path::Path) -> i32 {
+    let mut pid = None;
+    let said = until(|| {
+        // The shell makes the file before it writes the line.
+        let text = std::fs::read_to_string(seen).unwrap_or_default();
+        pid = text.strip_suffix('\n').and_then(|pid| pid.parse().ok());
+        pid.is_some()
+    });
+    assert!(said, "the k6 did not start");
+    pid.expect("a pid")
 }
 
 #[test]
@@ -57,25 +68,11 @@ fn the_k6_of_k6_start_ends_with_the_run() {
         &[("k6_script", "examples/http-api.js")],
     );
     assert!(start.success, "{start:?}");
-    let begun = Instant::now();
-    while !seen.exists() && begun.elapsed() < Duration::from_secs(2) {
-        // sleep: the k6 starts in the background.
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let pid: i32 = std::fs::read_to_string(&seen)
-        .expect("the k6 started")
-        .trim()
-        .parse()
-        .expect("a pid");
+    let pid = pid_said(&seen);
     let ran = lives(pid);
 
     drop(executor);
-    let dropped = Instant::now();
-    while lives(pid) && dropped.elapsed() < Duration::from_secs(2) {
-        // sleep: an ended process is reaped by its parent a moment later.
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let left = lives(pid);
+    let left = !until(|| !lives(pid));
     if left {
         // Safety: the stand-in this test started, left by a failed check.
         unsafe {
@@ -149,16 +146,7 @@ fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
     );
     std::fs::set_permissions(bench.path("listed"), mode(0o755)).expect("mode");
     assert!(start.success, "{start:?}");
-    let begun = Instant::now();
-    while !seen.exists() && begun.elapsed() < Duration::from_secs(2) {
-        // sleep: the k6 starts in the background.
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let pid: i32 = std::fs::read_to_string(&seen)
-        .expect("the k6 started")
-        .trim()
-        .parse()
-        .expect("a pid");
+    let pid = pid_said(&seen);
     let leader = session_of(pid);
     // A process of another session, and a claim of its pid with another
     // start time, as a pid the system gave again.
@@ -176,19 +164,10 @@ fn a_k6_of_a_load_folder_ends_with_the_run_when_its_leader_was_killed_alone() {
     unsafe {
         libc::kill(leader, libc::SIGKILL);
     }
-    let killed = Instant::now();
-    while lives(leader) && killed.elapsed() < Duration::from_secs(2) {
-        // sleep: a killed process is reaped a moment later.
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    assert!(until(|| !lives(leader)), "the killed leader still runs");
 
     drop(executor);
-    let dropped = Instant::now();
-    while lives(pid) && dropped.elapsed() < Duration::from_secs(2) {
-        // sleep: an ended process is reaped by its parent a moment later.
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let left = lives(pid);
+    let left = !until(|| !lives(pid));
     let other_ran = other.try_wait().expect("ask").is_none();
     let _ = other.kill();
     let _ = other.wait();
@@ -234,16 +213,7 @@ fn k6_stop_signals_only_the_claimed_session_of_the_k6_of_its_run() {
         &[("k6_script", "examples/http-api.js")],
     );
     assert!(start.success, "{start:?}");
-    let begun = Instant::now();
-    while !seen.exists() && begun.elapsed() < Duration::from_secs(2) {
-        // sleep: the k6 starts in the background.
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let pid: i32 = std::fs::read_to_string(&seen)
-        .expect("the k6 started")
-        .trim()
-        .parse()
-        .expect("a pid");
+    let pid = pid_said(&seen);
     // A k6.pid that names the unrelated process, and a claim of it: with
     // another start time, as a stale one, and with its own, as a forged one.
     let run = run_folder(&bench);

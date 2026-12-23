@@ -325,6 +325,7 @@ fn execution_pin_is_private_and_portable_audit_remains_verifiable() {
                 requested_by: "alice".into(),
                 requested_at_ns: 1,
                 expires_at_ns: i64::MAX,
+                tools: None,
             };
             writer
                 .insert_gated_run_with_context(&run, &request, None, Some(&context))
@@ -405,6 +406,7 @@ fn a_run_and_the_agent_that_asked_for_it_are_kept_together_or_not_at_all() {
                 requested_by: "olga".into(),
                 requested_at_ns: 1,
                 expires_at_ns: i64::MAX,
+                tools: None,
             };
             writer.insert_gated_run_by_agent(&run, &request, None, None, agent)
         } else {

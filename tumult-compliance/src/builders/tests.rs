@@ -65,6 +65,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 requested_by: "carol".into(),
                 requested_at_ns: BASE_NS,
                 expires_at_ns: BASE_NS + HOUR_NS,
+                tools: None,
             },
             Some("tier T3 quorum 2"),
         )
@@ -97,6 +98,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 requested_by: "frank".into(),
                 requested_at_ns: BASE_NS + DAY_NS,
                 expires_at_ns: BASE_NS + DAY_NS + HOUR_NS,
+                tools: None,
             },
             Some("tier T1 quorum 1"),
         )

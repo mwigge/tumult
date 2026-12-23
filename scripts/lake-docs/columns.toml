@@ -39,6 +39,9 @@ outage_started_at_ns = { meaning = "When the first failing probe sample after th
 recovered_at_ns = { meaning = "When the first passing sample after the last failure started, in ns since 1970 UTC. NULL when there was no outage or no full recovery.", example = "NULL" }
 mttr_s = { meaning = "The time to recovery, in seconds, from the outage seen to the recovery seen.", example = "NULL" }
 dora_scenarios = { meaning = "The plan scenarios of RTS 2024/1774 the run tests, as a JSON list of ids. NULL when it names none.", example = "[\"power_outage\"]" }
+requested_by = { meaning = "Who asked the daemon for the run. NULL on a run the daemon did not run, and on rows stored before schema v36.", example = "olga" }
+approved_by = { meaning = "Who approved the run. NULL when it needed no approval, and when an admin started it by break-glass.", example = "root" }
+break_glass_by = { meaning = "The admin who started the run without an approval.", example = "NULL" }
 
 [activity_results]
 page = "runs"
@@ -239,7 +242,7 @@ row = "One row per run that waits for, or got, an approval. A run of tier T0 nev
 [approval_requests.columns]
 run_id = { meaning = "The run that needs the approval, runs.id.", example = "run-seed-1" }
 tier = { meaning = "The risk tier of the run: T1, T2 or T3.", example = "T2" }
-pin_hash = { meaning = "The SHA-256 of what is approved: the experiment text, its variables, the environment and the target. A change after the approval makes the run refused.", example = "abc123" }
+pin_hash = { meaning = "The SHA-256 of what is approved: the experiment text, its variables, the environment, the target and the tools. A change after the approval voids it, and the run waits for a new one.", example = "abc123" }
 env = { meaning = "The environment the run is for.", example = "staging" }
 target = { meaning = "The target the run is for, when it names one.", example = "NULL" }
 quorum_required = { meaning = "How many approvals release the run. New requests store 1. Requests of T3 from before 3.1.2 may store 2.", example = "1" }
@@ -250,6 +253,8 @@ consumed_at_ns = { meaning = "When the approval was used to start the run, in ns
 break_glass = { meaning = "True when an admin started the run without the approval.", example = "false" }
 break_glass_by = { meaning = "The admin who did so.", example = "NULL" }
 break_glass_justification = { meaning = "The reason the admin gave.", example = "NULL" }
+tools = { meaning = "The tools of the plan, as a JSON object: the digest of each script plugin, k6 folder, program and file, or of the daemon for a native plugin. NULL on requests stored before schema v36, until their approval.", example = "{\"tumult-process\":\"9c1f...\"}" }
+binding = { meaning = "The number of what the request binds: 1 at first, one more each time a change bound it again. A release names the number its reader saw.", example = "1" }
 
 [approval_decisions]
 page = "daemon"
@@ -258,7 +263,7 @@ row = "One row per decision of an approver on a request."
 [approval_decisions.columns]
 run_id = { meaning = "The run the decision is on, runs.id.", example = "run-seed-1" }
 approver = { meaning = "The user who decided. Never the one who asked for the run.", example = "bob" }
-decision = { meaning = "approved or rejected.", example = "approved" }
+decision = { meaning = "approved, rejected, or voided: an approval that no longer counts, since the plan or a tool changed after it.", example = "approved" }
 note = { meaning = "What the approver wrote with the decision.", example = "NULL" }
 decided_at_ns = { meaning = "When the decision was made, in ns since 1970 UTC.", example = "1767225650000000000" }
 

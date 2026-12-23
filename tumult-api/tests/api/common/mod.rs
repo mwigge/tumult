@@ -547,6 +547,31 @@ pub async fn spawn_server_with_forecast_sidecar(
     .await
 }
 
+/// [`spawn_server_with_forecast_sidecar`], where the time of the cool-down
+/// passes only when the test adds seconds to the clock handed back.
+pub async fn spawn_server_with_forecast_clock(
+    url: &str,
+    cooldown: std::time::Duration,
+) -> (TestServer, Arc<std::sync::atomic::AtomicU64>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tumult_api::forecast::breaker::{Breaker, Clock};
+    let url = url.to_string();
+    let ahead_s = Arc::new(AtomicU64::new(0));
+    let ahead = Arc::clone(&ahead_s);
+    let started = std::time::Instant::now();
+    let clock =
+        Clock::new(move || started + std::time::Duration::from_secs(ahead.load(Ordering::SeqCst)));
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    let srv = spawn(factory, ORG_YAML, &[], move |state| {
+        state
+            .with_forecast_url(Some(url))
+            .expect("a usable sidecar URL")
+            .with_forecast_breaker(Breaker::new(cooldown).with_clock(clock))
+    })
+    .await;
+    (srv, ahead_s)
+}
+
 async fn spawn_server_with_factory(factory: tumult_ingest::runs::ExecutorFactory) -> TestServer {
     spawn(factory, ORG_YAML, &[], |state| state).await
 }
@@ -622,6 +647,29 @@ pub async fn spawn_server_reading(sources: tumult_ingest::runs::ServerSources) -
     .await
 }
 
+/// The test server with the executor, the check and the sources of the
+/// daemon, under the tool policy file `policy_file`, read again for each
+/// run. A plan is tier T3 there: no binding names it.
+pub async fn spawn_server_under_the_policy_file(policy_file: PathBuf) -> TestServer {
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(policy_file),
+    };
+    let (for_steps, for_check) = (reader.clone(), reader.clone());
+    spawn_checking(
+        Arc::new(move |env| tumult_exec::for_service(&for_steps, env)),
+        ORG_YAML,
+        &[],
+        |state| state,
+        Arc::new(move || tumult_exec::take_policy(&reader)),
+        Arc::new(move |experiment, vars| {
+            let policy = tumult_exec::take_policy(&for_check)?;
+            tumult_exec::check::check_under(experiment, vars, &policy, |_| ())
+                .map_err(|e| e.to_string())
+        }),
+    )
+    .await
+}
+
 async fn spawn(
     factory: tumult_ingest::runs::ExecutorFactory,
     org_yaml: &str,
@@ -638,6 +686,18 @@ async fn spawn_with_sources(
     definitions: &[&str],
     tune: impl FnOnce(tumult_api::ApiState) -> tumult_api::ApiState,
     sources: tumult_ingest::runs::ServerSources,
+) -> TestServer {
+    let check = tumult_ingest::runs::definition_check();
+    spawn_checking(factory, org_yaml, definitions, tune, sources, check).await
+}
+
+async fn spawn_checking(
+    factory: tumult_ingest::runs::ExecutorFactory,
+    org_yaml: &str,
+    definitions: &[&str],
+    tune: impl FnOnce(tumult_api::ApiState) -> tumult_api::ApiState,
+    sources: tumult_ingest::runs::ServerSources,
+    check: tumult_ingest::runs::RunCheck,
 ) -> TestServer {
     let tmp = tempfile::TempDir::new().unwrap();
     let db_path = tmp.path().join("k.duckdb");
@@ -705,7 +765,7 @@ async fn spawn_with_sources(
             sweep_interval: std::time::Duration::from_secs(3600),
         },
         factory,
-        tumult_ingest::runs::definition_check(),
+        check,
         sources,
     );
     let state = tumult_api::ApiState::new(

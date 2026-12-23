@@ -193,11 +193,10 @@ async fn a_load_script_of_a_gameday_runs_only_from_a_folder_the_operator_listed(
     std::fs::set_permissions(&folder, read_only(0o755)).unwrap();
 
     let log = std::fs::read_to_string(fenced.log_of("k6")).expect("k6 was started");
-    let script = script.canonicalize().unwrap();
-    assert!(
-        log.trim_end().ends_with(script.to_str().unwrap()),
-        "k6 got: {log}"
-    );
+    // From the private copy of the listed folder, not from its source.
+    let folder = folder.canonicalize().unwrap();
+    assert!(log.trim_end().ends_with("/load/load.js"), "k6 got: {log}");
+    assert!(!log.contains(folder.to_str().unwrap()), "k6 got: {log}");
 }
 
 /// A day follows the rule an experiment follows: the policy judges its k6

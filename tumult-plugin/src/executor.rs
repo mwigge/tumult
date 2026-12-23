@@ -1031,12 +1031,12 @@ mod tests {
     #[cfg(unix)]
     fn a_group_of_two(seconds: u32) -> (tokio::process::Child, tokio::process::Child) {
         let sleeper = |group: i32| {
-            tokio::process::Command::new("/bin/sh")
+            let mut command = tokio::process::Command::new("/bin/sh");
+            command
                 .args(["-c", &format!("sleep {seconds}")])
                 .process_group(group)
-                .kill_on_drop(true)
-                .spawn()
-                .unwrap()
+                .kill_on_drop(true);
+            tumult_spawn::alone(|| command.spawn()).unwrap()
         };
         let shell = sleeper(0);
         let group = i32::try_from(shell.id().unwrap()).unwrap();
@@ -1095,11 +1095,9 @@ mod tests {
     async fn the_reap_of_a_group_that_is_gone_ends_at_once() {
         // A group with no process left gets no more signals: its id may
         // name another group later.
-        let mut shell = tokio::process::Command::new("/bin/sh")
-            .args(["-c", "exit 0"])
-            .process_group(0)
-            .spawn()
-            .unwrap();
+        let mut command = tokio::process::Command::new("/bin/sh");
+        command.args(["-c", "exit 0"]).process_group(0);
+        let mut shell = tumult_spawn::alone(|| command.spawn()).unwrap();
         let group = shell.id();
         let started = tokio::time::Instant::now();
 

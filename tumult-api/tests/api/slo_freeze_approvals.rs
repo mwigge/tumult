@@ -13,7 +13,7 @@ use crate::common::*;
 
 /// One fault with a rollback and an objective that names the SLO
 /// `orders-availability`. In `prod` it is tier T3.
-const NAMING: &str = "
+pub(crate) const NAMING: &str = "
 title: slo freeze approval experiment
 nfr[1]:
   - id: errors
@@ -50,6 +50,14 @@ const FREEZE_HOLDS: &str = "policy:\n  freeze_holds: true\n";
 const SPENT: u64 = 900;
 /// 7 bad of 1,000 events: 30 % of the budget left, so the SLO is in care.
 const CARE: u64 = 993;
+
+/// A server whose policy lets every rule pass, with the SLO of [`NAMING`]
+/// in freeze.
+pub(crate) async fn server_in_freeze() -> TestServer {
+    let srv = spawn_server_with_autopilot_policy(POLICY, &[]).await;
+    keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
+    srv
+}
 
 /// Keep the orders SLO with `policy` lines and `status`, with `good` of
 /// 1,000 events on its last complete day.
@@ -118,7 +126,8 @@ async fn t3_run(base: &str, toon: &str) -> String {
 }
 
 async fn approve(base: &str, run_id: &str) -> (u16, Value) {
-    post(base, &format!("/api/runs/{run_id}/approve"), json!({})).await
+    let shown = crate::one_approver::shown_without_sign_in(base, run_id).await;
+    post(base, &format!("/api/runs/{run_id}/approve"), shown).await
 }
 
 /// The approval of `run_id` is refused by the freeze rule, with a reason
@@ -196,4 +205,25 @@ async fn an_approval_of_a_run_that_names_no_slo_is_not_held() {
     let run_id = t3_run(&srv.base, RUN_TOON).await;
 
     assert_started(&srv.base, &run_id).await;
+}
+
+/// A dry run says so before anyone asks for the run, in the same words.
+#[tokio::test]
+async fn a_dry_run_names_the_slo_in_freeze_that_would_hold_the_approval() {
+    let srv = spawn_server_with_definitions(&[NAMING]).await;
+    keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
+    let toon = json!({"toon": NAMING});
+    let (_, body) = post(&srv.base, "/api/runs/validate", toon).await;
+    let ask = json!({"registry_id": body["registry_id"], "env": "prod"});
+
+    let (_, body) = post(&srv.base, "/api/runs/dry-run", ask).await;
+
+    let hold = &body["refusals"][0];
+    assert_eq!(hold["rule"], RULE, "{body}");
+    assert_eq!(hold["stops"], "approval", "{body}");
+    let reason = hold["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("the SLO orders-availability is in freeze and its policy holds such runs"),
+        "{body}"
+    );
 }

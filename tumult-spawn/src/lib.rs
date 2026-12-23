@@ -12,17 +12,24 @@
 //! spawn of one falls between the two steps of another. The lock lives in
 //! this crate of its own so that every crate that spawns can take the same
 //! lock, also the crates that `tumult-core` does not reach.
+//!
+//! The same lock keeps a program that Tumult writes startable. A child holds
+//! a copy of every open file until it runs its own program, and the system
+//! starts no file that is open for writing ("Text file busy"). So a file that
+//! a step starts is written through [`alone`] too: no child is spawned while
+//! it is open.
 
 pub mod environment;
 pub mod proc;
 
 use std::sync::{Mutex, PoisonError};
 
-/// Held while a child process is spawned.
+/// Held while a child process is spawned, or a program is written.
 static SPAWN: Mutex<()> = Mutex::new(());
 
 /// Run `spawn` while no other spawn of [`alone`] runs, and give its result.
-/// `spawn` should only start the child: the next spawn waits for it.
+/// `spawn` should only start the child, or write the one file it starts: the
+/// next spawn waits for it.
 pub fn alone<T>(spawn: impl FnOnce() -> T) -> T {
     let _alone = SPAWN.lock().unwrap_or_else(PoisonError::into_inner);
     spawn()

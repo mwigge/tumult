@@ -6,11 +6,10 @@
 //! the test sees whether the daemon ran it.
 //!
 //! The step is a `process` step, so it runs only under an exact entry of
-//! the tool policy that the operator gives the daemon. The last test gives
-//! none, and an approved run of it is refused before its first step.
+//! the tool policy that the operator gives the daemon. Without one, no one
+//! is asked to approve the plan.
 
 use std::fs::File;
-use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -18,19 +17,13 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tumult_lake::{run_state, Store, TokenRow, UserRow};
 
+mod ports;
+
 /// How long the daemon has to serve, and a run to end.
 const WITHIN: Duration = Duration::from_secs(60);
 
 /// The file the step of the run writes.
 const MARK: &str = "the-step-ran";
-
-/// A loopback port nobody listens on right now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free loopback port")
-        .port()
-}
 
 /// An experiment whose one step writes [`MARK`] in `dir`. Nothing binds it
 /// to an environment, so a run of it is tier T3.
@@ -127,7 +120,6 @@ impl Daemon {
     async fn start(dir: &Path, policy: Option<&Path>) -> Self {
         std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
         let log = File::create(dir.join("tumultd.log")).expect("a log file");
-        let http_port = free_port();
         let mut command = Command::new(env!("CARGO_BIN_EXE_tumultd"));
         command
             .arg("serve")
@@ -136,11 +128,8 @@ impl Daemon {
             .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
             .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
             .env("KRONIKA_LAKE_INTERVAL", "off")
-            .env(
-                "KRONIKA_OTLP_GRPC_ADDR",
-                format!("127.0.0.1:{}", free_port()),
-            )
-            .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+            .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+            .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
             .env_remove("KRONIKA_AUTOPILOT_POLICY")
             .env_remove("KRONIKA_DB")
             .env_remove("KRONIKA_TLS_CERT")
@@ -166,9 +155,11 @@ impl Daemon {
         }
         let mut daemon = Self {
             process: command.spawn().expect("start tumultd"),
-            base: format!("http://127.0.0.1:{http_port}"),
+            base: String::new(),
             http: reqwest::Client::new(),
         };
+        let port = ports::http_port(&dir.join("tumultd.log"), &mut daemon.process);
+        daemon.base = format!("http://127.0.0.1:{port}");
         let deadline = Instant::now() + WITHIN;
         loop {
             let answer = daemon
@@ -210,6 +201,13 @@ impl Daemon {
             .json()
             .await
             .expect("a JSON answer")
+    }
+
+    /// What an approval of the run `id` says that the approver read.
+    async fn shown(&self, token: &str, id: &str) -> Value {
+        let detail = self.run(token, id).await;
+        let request = &detail["approval"]["request"];
+        json!({"pin": request["pin_hash"], "binding": request["binding"]})
     }
 
     /// Ask for a run of [`definition`] in `dev` as `token`; it waits.
@@ -270,7 +268,11 @@ async fn a_run_one_user_asks_for_and_one_admin_approves_starts_and_ends_in_the_l
     );
 
     let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
         .await;
 
     assert_eq!(status, 200, "{approved}");
@@ -316,11 +318,16 @@ async fn an_autopilot_policy_that_does_not_load_holds_every_t3_approval() {
     let admin = add_user(&lake, "root", "admin");
     let policy = dir.path().join("policy.toml");
     std::fs::write(&policy, "autopilot = [").expect("a broken policy");
+    allow_the_step(dir.path(), &definition(dir.path()));
     let daemon = Daemon::start(dir.path(), Some(&policy)).await;
     let id = daemon.ask(&operator, dir.path()).await;
 
     let (status, answer) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
         .await;
 
     assert_eq!(status, 422, "{answer}");
@@ -339,42 +346,44 @@ async fn an_autopilot_policy_that_does_not_load_holds_every_t3_approval() {
     assert!(!dir.path().join(MARK).exists(), "nothing ran");
 }
 
-/// No tool policy of the operator names the step, so the approved run
-/// fails before its first step, and the reason names the step and the
-/// rule. The run names a policy file of its own, in its configuration and
-/// in the environment of its step, that would allow it: the daemon does
-/// not read it.
+/// No tool policy of the operator names the step, so the daemon does not
+/// take the plan, no one is asked to approve it, and the reason names the
+/// step and the rule. The run names a policy file of its own, in its
+/// configuration and in the environment of its step, that would allow it:
+/// the daemon does not read it.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_approved_run_with_a_free_process_step_is_refused_before_its_first_step() {
+async fn a_plan_with_a_free_process_step_is_refused_before_anyone_approves_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let lake = dir.path().join("lake.duckdb");
     let operator = add_user(&lake, "olga", "operator");
-    let admin = add_user(&lake, "root", "admin");
     let own = dir.path().join("own");
     let toon = naming_its_own_policy(&definition(dir.path()), &own.join("tools.toon"));
     allow_the_step(&own, &toon);
     let daemon = Daemon::start(dir.path(), None).await;
-    let id = daemon.ask_for(&operator, &toon).await;
 
-    let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
-        .await;
+    // The step may not name a policy; with no name in it, it is not listed.
+    for (toon, rule) in [
+        (toon, "tool.step_variable_refused"),
+        (definition(dir.path()), "tool.process_not_listed"),
+    ] {
+        let (status, answer) = daemon
+            .post("/api/runs/validate", &operator, &json!({"toon": toon}))
+            .await;
 
-    assert_eq!(status, 200, "{approved}");
-    let done = daemon.ended(&operator, &id).await;
-    assert_eq!(done["run"]["state"], run_state::FAILED, "{done}");
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["valid"], false, "{answer}");
+        let refusal = &answer["refusals"][0];
+        assert_eq!(refusal["rule"], rule, "{answer}");
+        let reason = refusal["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains("activity 'write-a-file'"), "{answer}");
+    }
     assert!(!dir.path().join(MARK).exists(), "the free step ran");
-    let reason = done["run"]["error"].as_str().unwrap_or_default();
-    assert!(
-        reason.contains("activity 'write-a-file'") && reason.contains("tool policy"),
-        "the reason names the step and the rule: {done}"
-    );
     let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
     assert!(log.contains("tool_policy.none"), "{log}");
 }
 
-/// The tool policy file of the operator may be written by others, so it is
-/// not taken. The approved run fails before its first step; what a caller
+/// Others may write the tool policy file of the operator from a moment on
+/// while the run waits, so the daemon does not take it. No approval starts the run, and what a caller
 /// of the API reads names neither the file nor why.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_policy_file_that_is_not_taken_refuses_the_run_and_the_api_names_no_path() {
@@ -385,19 +394,38 @@ async fn a_policy_file_that_is_not_taken_refuses_the_run_and_the_api_names_no_pa
     let admin = add_user(&lake, "root", "admin");
     allow_the_step(dir.path(), &definition(dir.path()));
     let tools = dir.path().join("tools.toon");
-    std::fs::set_permissions(&tools, std::fs::Permissions::from_mode(0o666)).expect("a mode");
     let daemon = Daemon::start(dir.path(), None).await;
     let id = daemon.ask(&operator, dir.path()).await;
+    std::fs::set_permissions(&tools, std::fs::Permissions::from_mode(0o666)).expect("a mode");
 
     let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
+        .await;
+    let (_, validated) = daemon
+        .post(
+            "/api/runs/validate",
+            &operator,
+            &json!({"toon": definition(dir.path())}),
+        )
         .await;
 
-    let done = daemon.ended(&operator, &id).await;
-    let said = format!("{approved}{done}");
-    assert_eq!(done["run"]["state"], run_state::FAILED, "{status} {said}");
+    let waiting = daemon.run(&operator, &id).await;
+    let said = format!("{approved}{validated}{waiting}");
+    assert_eq!(status, 422, "{said}");
+    assert_eq!(
+        waiting["run"]["state"],
+        run_state::PENDING_APPROVAL,
+        "{said}"
+    );
     assert!(!dir.path().join(MARK).exists(), "the step ran");
-    assert!(said.contains(tumult_exec::POLICY_NOT_TAKEN), "{said}");
+    for answer in [&approved, &validated] {
+        let answer = answer.to_string();
+        assert!(answer.contains(tumult_exec::POLICY_NOT_TAKEN), "{answer}");
+    }
     for hidden in [tools.display().to_string(), "written by others".into()] {
         assert!(!said.contains(&hidden), "{said}");
     }
@@ -426,14 +454,8 @@ fn start_that_ends(
         .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
         .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
         .env("KRONIKA_LAKE_INTERVAL", "off")
-        .env(
-            "KRONIKA_OTLP_GRPC_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
-        .env(
-            "KRONIKA_OTLP_HTTP_ADDR",
-            format!("127.0.0.1:{}", free_port()),
-        )
+        .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+        .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
         .env_remove("TUMULT_TOOL_POLICY")
         .env_remove("TUMULT_TEST_SYSTEM_POLICY")
         .env_remove("KRONIKA_DB")

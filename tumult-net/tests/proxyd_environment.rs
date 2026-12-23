@@ -5,11 +5,6 @@
 
 use std::collections::BTreeSet;
 
-fn free_addr() -> std::net::SocketAddr {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
-    listener.local_addr().expect("local addr")
-}
-
 #[tokio::test]
 async fn the_proxy_daemon_gets_only_the_variables_of_its_log_and_its_run() {
     let mut env = tumult_test_utils::EnvGuard::lock();
@@ -30,8 +25,8 @@ async fn the_proxy_daemon_gets_only_the_variables_of_its_log_and_its_run() {
 
     let started = tumult_net::actions::start_proxy(
         tumult_net::RunFolder::new(dir.path()),
-        free_addr(),
-        free_addr(),
+        tumult_test_utils::unused_addr(),
+        tumult_test_utils::unused_addr(),
         tumult_net::FaultProfile::default(),
     )
     .await;

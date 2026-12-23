@@ -25,6 +25,8 @@ pub(super) struct OfTheRun<'a> {
     pub(super) base: &'a tumult_core::spawn::environment::StepEnvironment,
     /// The tool policy of the run, which names the folders of load scripts.
     pub(super) policy: &'a ToolPolicy,
+    /// The folders of load scripts the run read, and their copies.
+    pub(super) load_folders: &'a crate::load_folder::LoadFolders,
     /// The path the programs of its steps are looked up on.
     pub(super) programs: &'a std::ffi::OsStr,
     /// The programs of its steps that did not end.
@@ -69,19 +71,19 @@ pub(super) fn execute_script_provider(
         copies,
         base,
         policy,
+        load_folders,
         ..
     } = *run;
     let start = std::time::Instant::now();
+    let refused = |reason: String| ActivityOutcome {
+        success: false,
+        output: None,
+        error: Some(reason),
+        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+    };
     let timeout = match script_timeout(timeout_s) {
         Ok(timeout) => Some(timeout),
-        Err(reason) => {
-            return ActivityOutcome {
-                success: false,
-                output: None,
-                error: Some(reason),
-                duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-            };
-        }
+        Err(reason) => return refused(reason),
     };
 
     let warnings = if report.warnings.is_empty() {
@@ -90,11 +92,11 @@ pub(super) fn execute_script_provider(
         format!("; discovery warnings: {}", report.warnings.join("; "))
     };
 
-    if let Some(refused) = report.refusal_of(plugin) {
+    if let Some(refusal) = report.refusal_of(plugin) {
         return ActivityOutcome {
             success: false,
             output: None,
-            error: Some(refused.reason.clone()),
+            error: Some(refusal.reason.clone()),
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
     }
@@ -138,12 +140,6 @@ pub(super) fn execute_script_provider(
     };
     let script_rel = declared.script;
 
-    let refused = |reason: String| ActivityOutcome {
-        success: false,
-        output: None,
-        error: Some(reason),
-        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
-    };
     let mut arguments = match arguments_of_a_step(plugin, function, declared.arguments, arguments) {
         Ok(arguments) => arguments,
         Err(refused_argument) => return refused(refused_argument.to_string()),
@@ -152,7 +148,8 @@ pub(super) fn execute_script_provider(
         Ok(root) => root,
         Err(reason) => return refused(reason),
     };
-    if let Err(reason) = settle_load_script(policy, discovered, &root, &mut arguments) {
+    if let Err(reason) = settle_load_script(policy, load_folders, discovered, &root, &mut arguments)
+    {
         return refused(reason);
     }
     let missing = tumult_plugin::programs::missing_on(declared.programs, run.programs);
@@ -305,10 +302,10 @@ pub(crate) fn missing_programs(
 }
 
 /// The plugin whose `k6-start` step takes a load script.
-const LOAD_PLUGIN: &str = "tumult-loadtest";
+pub(crate) const LOAD_PLUGIN: &str = "tumult-loadtest";
 
 /// The argument that names the load script.
-const LOAD_SCRIPT: &str = "k6_script";
+pub(crate) const LOAD_SCRIPT: &str = "k6_script";
 
 /// How long a script step may run: its `timeout_s`, or
 /// [`SCRIPT_TIMEOUT_S`] when it gives none, and never more than
@@ -357,9 +354,11 @@ pub(crate) fn bundled_load_root(
 /// path the rule of the tool policy takes
 /// ([`ToolPolicy::load_script`]), the rule of the `load:` block. The files
 /// of the bundled plugin, in the copy `root` of the run, are bundled
-/// scripts.
+/// scripts, and a script of a listed folder is the one in the copy of the
+/// run.
 fn settle_load_script(
     policy: &ToolPolicy,
+    load_folders: &crate::load_folder::LoadFolders,
     discovered: &DiscoveredPlugin,
     root: &std::path::Path,
     arguments: &mut HashMap<String, String>,
@@ -376,6 +375,10 @@ fn settle_load_script(
     };
     let places = LoadPlaces {
         bundled: vec![root.to_path_buf()],
+        copied: load_folders
+            .copy_for(policy, std::path::Path::new(&given))?
+            .into_iter()
+            .collect(),
         ..LoadPlaces::of_this_process()
     };
     let path = policy.load_script(std::path::Path::new(&given), &places)?;
@@ -426,6 +429,7 @@ mod tests {
 
         let settled = settle_load_script(
             &ToolPolicy::without_file(),
+            &crate::load_folder::LoadFolders::default(),
             &plugin,
             std::path::Path::new("/srv/copy"),
             &mut arguments,

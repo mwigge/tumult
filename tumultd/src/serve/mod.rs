@@ -368,7 +368,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // A tool policy file the operator names must be there: no other file
     // takes its place.
     tool_policy.candidates()?;
-    let config = Config::from_env().map_err(anyhow::Error::msg)?;
+    let mut config = Config::from_env().map_err(anyhow::Error::msg)?;
     // Fail-closed: refuse a token-less OTLP ingest on a network interface.
     config.ensure_ingest_auth().map_err(anyhow::Error::msg)?;
     // A forecast URL the daemon can never use stops the start here, before
@@ -385,7 +385,6 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // nor the daemon trust the CA that signed it. It exports to a plaintext
     // listener on an ephemeral loopback port instead: network-facing ingest
     // stays TLS-only while self-telemetry keeps working.
-    // An unspecified public bind (0.0.0.0) exports via localhost.
     let internal_grpc_listener = if tls.is_some() {
         Some(
             tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -394,13 +393,6 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         )
     } else {
         None
-    };
-    let loopback = if let Some(listener) = &internal_grpc_listener {
-        format!("http://{}", listener.local_addr()?)
-    } else if config.otlp_grpc_addr.ip().is_unspecified() {
-        format!("http://127.0.0.1:{}", config.otlp_grpc_addr.port())
-    } else {
-        format!("http://{}", config.otlp_grpc_addr)
     };
     // When the ingest is token-guarded the loopback must authenticate too —
     // otherwise its spans are rejected (UNAUTHENTICATED) and silently dropped.
@@ -432,6 +424,18 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // addresses exits having started, and touched, nothing.
     let grpc_listener = bind(bound.grpc, config.otlp_grpc_addr, "gRPC server").await?;
     let http_listener = bind(bound.http, config.otlp_http_addr, "HTTP server").await?;
+    // For port 0 the system picked the ports; from here on they are known.
+    config.otlp_grpc_addr = grpc_listener.local_addr()?;
+    config.otlp_http_addr = http_listener.local_addr()?;
+    crate::events::listening(&config);
+    // An unspecified public bind (0.0.0.0) exports via localhost.
+    let loopback = if let Some(listener) = &internal_grpc_listener {
+        format!("http://{}", listener.local_addr()?)
+    } else if config.otlp_grpc_addr.ip().is_unspecified() {
+        format!("http://127.0.0.1:{}", config.otlp_grpc_addr.port())
+    } else {
+        format!("http://{}", config.otlp_grpc_addr)
+    };
 
     // The daemon's own telemetry starts only now that the address it is
     // exported to is bound: started earlier, a slow start (a large store
@@ -465,6 +469,9 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
     // under the tool policy, read again for each run.
     announce_tool_policy(&tool_policy);
+    // The build an approval binds a native plugin to, read while the file
+    // of this process is the one that started.
+    std::thread::spawn(tumult_exec::of_this_build);
     let run_factory: tumult_ingest::runs::ExecutorFactory = {
         let reader = tool_policy.clone();
         std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env))
@@ -785,15 +792,13 @@ fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::R
         // The log names the file; the caller learns the rule and the line,
         // and no path.
         let policy = tumult_exec::take_policy(&reader)?;
-        let discovery = tumult_exec::policy::plugins_of(&policy);
-        for warning in &discovery.warnings {
+        let warn = |warning: &str| {
             tracing::warn!(
                 name: "runs.plugin_discovery.warning",
                 { warning = %warning },
                 "a script plugin was left out"
             );
-        }
-        tumult_exec::check::check_experiment(experiment, vars, &discovery)
-            .map_err(|e| e.to_string())
+        };
+        tumult_exec::check::check_under(experiment, vars, &policy, warn).map_err(|e| e.to_string())
     })
 }

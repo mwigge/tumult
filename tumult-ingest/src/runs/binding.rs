@@ -1,0 +1,485 @@
+//! What an approval binds: the plan, its environment, its target and the
+//! tools it uses, each with its digest.
+//!
+//! The request of a run stores the binding. It is read again when a person
+//! approves the run or breaks the glass, and once more when the worker
+//! starts it, with the executor that runs the steps. When any of it
+//! changed, the run does not start: its approval is void, the request binds
+//! what the plan and the tools are now, and the run waits for a new
+//! approval.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde_json::Value;
+use tumult_core::runner::ActivityExecutor;
+use tumult_core::tool_policy::PlanRefusal;
+use tumult_core::types::Experiment;
+use tumult_lake::{approval_pin, BoundTo, CanonicalPin, NewBinding, Reader};
+
+use super::judge::{safe_error, Refusal};
+use super::queue::{prepare_run, RunRequest};
+use super::Shared;
+use crate::execution_policy::{classify_execution, execution_hash};
+
+/// The tools of a plan, by name, each with its digest.
+pub type Tools = BTreeMap<String, String>;
+
+/// What the approval of a run binds, as the plan and the tools are now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Binding {
+    /// The pin over the definition, its values, the environment, the target
+    /// and the tools.
+    pub(super) pin: String,
+    pub(super) tools: Tools,
+    /// The private fingerprint of the resolved plan. It never leaves the
+    /// daemon.
+    pub(super) execution_hash: String,
+}
+
+/// The pin of `request` with `tools`; `None` gives the pin of a request
+/// stored before schema v36.
+fn pin_of(request: &RunRequest, tools: Option<&Tools>) -> String {
+    let params: BTreeMap<String, String> = request.vars.clone().into_iter().collect();
+    approval_pin(&CanonicalPin {
+        definition_toon: &request.definition_toon,
+        params: &params,
+        env: &request.env,
+        target: request.target.as_deref(),
+        tools,
+    })
+}
+
+/// What changed since a request was bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changes {
+    /// One entry in plain words for each, and none when the approval binds
+    /// what is there now.
+    pub words: Vec<String>,
+    /// Nothing but files that `process` arguments name.
+    pub files_only: bool,
+}
+
+impl Binding {
+    /// The binding of `request`, whose resolved plan is `experiment` with
+    /// the values `injected`, and whose steps `executor` runs.
+    ///
+    /// # Errors
+    /// Returns the refusal when the tools of the plan can not be known.
+    pub(super) fn of(
+        request: &RunRequest,
+        experiment: &Experiment,
+        injected: &HashMap<String, String>,
+        executor: &dyn ActivityExecutor,
+    ) -> Result<Self, PlanRefusal> {
+        let tools = executor.tools_of(experiment)?;
+        Ok(Self {
+            pin: pin_of(request, Some(&tools)),
+            execution_hash: execution_hash(experiment, injected).map_err(PlanRefusal::NotTaken)?,
+            tools,
+        })
+    }
+
+    /// What changed since the stored approval request `stored`, whose run
+    /// has the private fingerprint `stored_hash`. The words name a tool and
+    /// never a value; the file of a `process` argument is named by the
+    /// argument as the experiment `written` has it. A request stored before
+    /// schema v36 knows no tools, so no tool of it changed.
+    pub(super) fn changes(
+        &self,
+        request: &RunRequest,
+        stored: &Value,
+        stored_hash: Option<&str>,
+        written: &Experiment,
+    ) -> Changes {
+        let bound = stored_tools(stored);
+        let files = tumult_core::tool_policy::file_arguments(written);
+        let mut changed = Vec::new();
+        if stored["pin_hash"].as_str() != Some(&pin_of(request, bound.as_ref())) {
+            changed.push("the plan".to_string());
+        } else if stored_hash != Some(&self.execution_hash) {
+            changed.push("a configuration or secret value of the plan".to_string());
+        }
+        let mut files_only = changed.is_empty();
+        if let Some(bound) = bound {
+            let named: std::collections::BTreeSet<&String> =
+                bound.keys().chain(self.tools.keys()).collect();
+            for name in named {
+                if bound.get(name) == self.tools.get(name) {
+                    continue;
+                }
+                files_only &= files.contains_key(name);
+                let words = files.get(name).cloned();
+                changed.push(words.unwrap_or_else(|| format!("the tool {name}")));
+            }
+        }
+        Changes {
+            words: changed,
+            files_only,
+        }
+    }
+}
+
+/// The tools the stored approval request `stored` binds, or `None` for one
+/// stored before schema v36.
+pub(super) fn stored_tools(stored: &Value) -> Option<Tools> {
+    let tools = stored["tools"].as_object()?;
+    Some(
+        tools
+            .iter()
+            .map(|(name, digest)| {
+                let digest = digest.as_str().unwrap_or_default();
+                (name.clone(), digest.to_string())
+            })
+            .collect(),
+    )
+}
+
+/// `changed` as one sentence part: `the plan and the tool x changed`.
+fn in_words(changed: &[String]) -> String {
+    match changed {
+        [one] => format!("{one} changed"),
+        [first @ .., last] => format!("{} and {last} changed", first.join(", ")),
+        [] => "nothing changed".into(),
+    }
+}
+
+/// Who saw that a request no longer binds what is there.
+pub(super) enum SeenBy {
+    /// The worker, before the first step of the run.
+    Worker,
+    /// The person who releases the run.
+    Person(Option<String>),
+}
+
+/// The new binding of the run of the stored request `stored`, for the
+/// change that `by` saw. The tier never gets lower than the one the run was
+/// asked for with.
+pub(super) fn rebinding(
+    shared: &Shared,
+    request: &RunRequest,
+    plan: (&Experiment, &HashMap<String, String>),
+    stored: &Value,
+    now: Binding,
+    changed: &Changes,
+    by: SeenBy,
+) -> Result<NewBinding, String> {
+    let (experiment, injected) = plan;
+    let tier = classify_execution(
+        &shared.db_path,
+        experiment,
+        injected,
+        &request.env,
+        request.target.as_deref(),
+        false,
+    )?;
+    let text = |key: &str| stored[key].as_str().unwrap_or_default().to_string();
+    let old = bound_to(stored);
+    let (event, actor, by_the_worker) = match by {
+        SeenBy::Worker => ("approval_voided", None, true),
+        SeenBy::Person(actor) => ("request_changed", actor, false),
+    };
+    Ok(NewBinding {
+        run_id: text("run_id"),
+        detail: format!(
+            "{} since the request: pin {} is void, the request binds pin {}",
+            in_words(&changed.words),
+            old.pin,
+            now.pin
+        ),
+        old,
+        by_the_worker,
+        tier: tier.as_str().max(text("tier").as_str()).to_string(),
+        pin_hash: now.pin,
+        tools: now.tools,
+        execution_hash: now.execution_hash,
+        event,
+        actor,
+    })
+}
+
+/// What a person who releases a waiting run finds when the binding of its
+/// request is read again.
+#[derive(Debug)]
+pub enum Reread {
+    /// The run could not start: these rules refuse its plan now.
+    Refused(Vec<Refusal>),
+    /// The request binds what is there now, under the pin `pin`.
+    Same { pin: String },
+    /// The request was stored before schema v36: it binds the plan, and
+    /// gets the tools of now with the approval.
+    WithoutTools { pin: String, tools: Tools },
+    /// Something changed: the request has to be bound again
+    /// ([`tumult_lake::Writer::bind_again`]) and released anew. Break-glass
+    /// binds files that changed ([`Changes::files_only`]) and goes on.
+    Changed {
+        changed: Changes,
+        rebind: Box<NewBinding>,
+    },
+}
+
+impl Reread {
+    /// The refusal of a release for what `changed`, in plain words.
+    #[must_use]
+    pub fn refusal(changed: &Changes) -> String {
+        let why = if changed.files_only {
+            ". A file that keeps changing can not be approved: let the program open it itself, \
+             or name a file that stands still"
+        } else {
+            ""
+        };
+        format!(
+            "{} since this run was asked for, so nothing was approved and no step ran. The run \
+             waits for a new approval: read it as it is now, then approve it{why}",
+            in_words(&changed.words)
+        )
+    }
+}
+
+impl super::RunQueue {
+    /// Read the binding of the waiting run `run_id` again: its plan, its
+    /// configuration and secrets, and its tools. `actor` is who releases
+    /// it. This reads only.
+    ///
+    /// # Errors
+    /// Returns why the plan or its tools can not be read now, in fixed words
+    /// that hold no value of the host.
+    pub fn read_binding_again(
+        &self,
+        reader: &Reader,
+        run_id: &str,
+        actor: Option<&str>,
+    ) -> Result<Reread, String> {
+        let shared = &self.shared;
+        let (request, stored) = stored_request(reader, run_id)?;
+        let (experiment, injected) =
+            prepare_run(&request.definition_toon, &request.vars, &shared.sources)
+                .map_err(safe_error)?;
+        // A plan that can not start is not approved. What changed is told
+        // once the plan may run again.
+        let written = tumult_core::engine::parse_experiment(&request.definition_toon)
+            .map_err(|_| "the definition can not be read".to_string())?;
+        let (refusals, _) = self.judge_plan(
+            &request.definition_toon,
+            &request.vars,
+            &written,
+            &experiment,
+        );
+        if !refusals.is_empty() {
+            return Ok(Reread::Refused(refusals));
+        }
+        let executor = (shared.factory)(HashMap::new());
+        let now = Binding::of(&request, &experiment, &injected, executor.as_ref())
+            .map_err(|refusal| refusal.to_string())?;
+        let stored_hash = reader
+            .run_execution_hash(run_id)
+            .map_err(|e| e.to_string())?;
+        let changed = now.changes(&request, &stored, stored_hash.as_deref(), &written);
+        if !changed.words.is_empty() {
+            let rebind = rebinding(
+                shared,
+                &request,
+                (&experiment, &injected),
+                &stored,
+                now,
+                &changed,
+                SeenBy::Person(actor.map(str::to_string)),
+            )?;
+            return Ok(Reread::Changed {
+                changed,
+                rebind: Box::new(rebind),
+            });
+        }
+        if stored["tools"].is_null() {
+            return Ok(Reread::WithoutTools {
+                pin: now.pin,
+                tools: now.tools,
+            });
+        }
+        Ok(Reread::Same { pin: now.pin })
+    }
+}
+
+/// What the stored approval request `stored` binds: its pin and the number
+/// of its binding.
+pub(super) fn bound_to(stored: &Value) -> BoundTo {
+    BoundTo {
+        pin: stored["pin_hash"].as_str().unwrap_or_default().to_string(),
+        binding: stored["binding"].as_i64().unwrap_or_default(),
+    }
+}
+
+/// The run `run_id` as it was asked for, from its stored rows, and its
+/// approval request.
+pub(super) fn stored_request(reader: &Reader, run_id: &str) -> Result<(RunRequest, Value), String> {
+    let run = reader
+        .run_get(run_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "the run is missing".to_string())?;
+    let stored = reader
+        .approval_request(run_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no approval request".to_string())?;
+    let definition = reader
+        .registry_definition(run["registry_id"].as_str().unwrap_or_default())
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "registry row missing".to_string())?;
+    let vars = run["params_json"]
+        .as_object()
+        .map(|params| {
+            params
+                .iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let request = RunRequest {
+        registry_id: definition.id,
+        definition_toon: definition.definition_toon,
+        vars,
+        env: stored["env"].as_str().unwrap_or("dev").to_string(),
+        target: stored["target"].as_str().map(str::to_string),
+    };
+    Ok((request, stored))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request() -> RunRequest {
+        RunRequest {
+            registry_id: "reg-1".into(),
+            definition_toon: "title: x".into(),
+            vars: HashMap::new(),
+            env: "dev".into(),
+            target: None,
+        }
+    }
+
+    fn tools(named: &[(&str, &str)]) -> Tools {
+        named
+            .iter()
+            .map(|(name, digest)| ((*name).to_string(), (*digest).to_string()))
+            .collect()
+    }
+
+    fn now(named: &[(&str, &str)]) -> Binding {
+        let tools = tools(named);
+        Binding {
+            pin: pin_of(&request(), Some(&tools)),
+            tools,
+            execution_hash: "hash".into(),
+        }
+    }
+
+    fn stored(named: &[(&str, &str)]) -> Value {
+        let tools = tools(named);
+        json!({"pin_hash": pin_of(&request(), Some(&tools)), "tools": tools})
+    }
+
+    #[test]
+    fn each_tool_that_changed_came_or_went_is_named_once() {
+        let was = stored(&[("a", "1"), ("b", "1"), ("c", "1")]);
+        let is = now(&[("a", "1"), ("b", "2"), ("d", "1")]);
+
+        let changed = is
+            .changes(&request(), &was, Some("hash"), &Experiment::default())
+            .words;
+
+        assert_eq!(changed, ["the tool b", "the tool c", "the tool d"]);
+        assert_eq!(
+            in_words(&changed),
+            "the tool b, the tool c and the tool d changed"
+        );
+    }
+
+    #[test]
+    fn a_request_binds_its_plan_its_environment_and_its_target() {
+        let was = stored(&[]);
+        assert!(now(&[])
+            .changes(&request(), &was, Some("hash"), &Experiment::default())
+            .words
+            .is_empty());
+        for other in [
+            RunRequest {
+                definition_toon: "title: y".into(),
+                ..request()
+            },
+            RunRequest {
+                vars: HashMap::from([("host".into(), "db-1".into())]),
+                ..request()
+            },
+            RunRequest {
+                env: "prod".into(),
+                ..request()
+            },
+            RunRequest {
+                target: Some("orders".into()),
+                ..request()
+            },
+        ] {
+            let changed = now(&[])
+                .changes(&other, &was, Some("hash"), &Experiment::default())
+                .words;
+            assert_eq!(changed, ["the plan"]);
+        }
+    }
+
+    #[test]
+    fn a_changed_value_of_the_host_is_named_without_the_value() {
+        let was = stored(&[]);
+        for hash in [Some("other"), None] {
+            assert_eq!(
+                now(&[])
+                    .changes(&request(), &was, hash, &Experiment::default())
+                    .words,
+                ["a configuration or secret value of the plan"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_request_of_an_older_version_binds_its_plan_and_no_tool() {
+        let was = json!({"pin_hash": pin_of(&request(), None), "tools": null});
+        let is = now(&[("a", "1")]);
+        assert!(is
+            .changes(&request(), &was, Some("hash"), &Experiment::default())
+            .words
+            .is_empty());
+        let other = json!({"pin_hash": "0".repeat(64), "tools": null});
+        assert_eq!(
+            is.changes(&request(), &other, Some("hash"), &Experiment::default())
+                .words,
+            ["the plan"]
+        );
+    }
+
+    /// Break-glass goes on only when nothing else changed.
+    #[test]
+    fn a_changed_file_next_to_another_change_is_not_a_change_of_files_only() {
+        let written = tumult_core::engine::parse_experiment(
+            "title: x\nmethod[1]:\n  - name: look\n    activity_type: action\n    provider:\n      \
+             type: process\n      path: sh\n      arguments[1]: a.log\n",
+        )
+        .unwrap();
+        let file = "file 1 of method step 1";
+        let was = stored(&[(file, "1"), ("a", "1")]);
+        let changes = |named: &[(&str, &str)], hash: &str| {
+            now(named).changes(&request(), &was, Some(hash), &written)
+        };
+
+        let alone = changes(&[(file, "2"), ("a", "1")], "hash");
+        assert_eq!(
+            alone.words,
+            ["the file of the argument 'a.log' of activity 'look'"]
+        );
+        assert!(alone.files_only);
+        assert!(!changes(&[(file, "2"), ("a", "1")], "other").files_only);
+        assert!(!changes(&[(file, "2"), ("a", "2")], "hash").files_only);
+        assert!(
+            changes(&[("a", "1")], "hash").files_only,
+            "the file is gone"
+        );
+    }
+}

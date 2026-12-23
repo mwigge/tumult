@@ -267,20 +267,21 @@ async fn wait_until_repeats_the_check_until_it_passes() {
 }
 
 #[tokio::test]
-async fn wait_until_fails_when_its_deadline_ends() {
+async fn wait_until_fails_when_its_next_check_would_pass_its_deadline() {
     let server = HttpStub::start(|_| Reply::text(503, "down"));
     let started = Instant::now();
 
     let failed = call(
         "wait_until",
-        serde_json::json!({"url": server.url("/"), "interval_s": 0.5, "deadline_s": 0.5}),
+        serde_json::json!({"url": server.url("/"), "interval_s": 30, "deadline_s": 30}),
     )
     .await
     .unwrap_err();
 
-    assert!(started.elapsed() < Duration::from_secs(3), "{failed}");
+    // It says so at once, and does not wait the interval out.
+    assert!(started.elapsed() < Duration::from_secs(20), "{failed}");
     assert!(
-        failed.starts_with("wait_until did not pass within 0.5 s"),
+        failed.starts_with("wait_until did not pass within 30 s after 1 attempts"),
         "{failed}"
     );
     assert!(
@@ -622,32 +623,36 @@ const COSTLY_PATTERNS: [&str; 7] = [
     "(?:a?){17}(?:a?){17}b",
 ];
 
-#[test]
-fn a_costly_body_regex_is_refused_or_ends_within_its_bound() {
+/// What the judge of `pattern` says about the longest body that is read, and
+/// the processor time it took on this thread.
+#[cfg(unix)]
+async fn judged_and_timed(server: &HttpStub, pattern: &str) -> (String, Duration) {
+    let rule = serde_json::json!({"url": server.url("/"), "body_regex": pattern});
+    let call = match parsed("check", rule) {
+        Ok(call) => call,
+        Err(refused) => return (refused, Duration::ZERO),
+    };
+    let url = server.url("/").parse().unwrap();
+    let answer = request::perform(&call, &url, &cli(), &Names::default())
+        .await
+        .unwrap();
+    tumult_test_utils::cpu_time_of(|| call.judge(&answer, 1).unwrap_err())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_costly_body_regex_is_refused_or_ends_within_its_bound() {
     let body = "a".repeat(BODY_READ_CAP);
     let server = HttpStub::start(move |_| Reply::text(200, &body));
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
     let mut slow = Vec::new();
     for pattern in COSTLY_PATTERNS {
-        let started = Instant::now();
+        let (failed, took) = judged_and_timed(&server, pattern).await;
 
-        let failed = runtime.block_on(call(
-            "check",
-            serde_json::json!({"url": server.url("/"), "timeout_s": 30, "body_regex": pattern}),
-        ));
-        let took = started.elapsed();
-
-        let failed = failed.unwrap_err();
         assert!(failed.contains("body_regex"), "{pattern}: {failed}");
         if took > Duration::from_secs(2) {
             slow.push(format!("{pattern}: {took:?}"));
         }
     }
-    // A rule that may still run is not waited for.
-    runtime.shutdown_background();
     assert!(slow.is_empty(), "{slow:?}");
 }
 
@@ -689,7 +694,8 @@ fn a_check_on_a_plain_thread_returns_at_its_timeout() {
         assert!(
             failed == PAST_THE_TIMEOUT
                 || failed.contains("body_regex")
-                || failed == "the request did not end within 1 s",
+                || failed == "the request did not end within 1 s"
+                || failed == "the request timed out",
             "{pattern}: {failed}"
         );
     }
@@ -1066,52 +1072,38 @@ async fn a_followed_redirect_keeps_or_changes_the_method_as_http_says() {
 }
 
 /// A judge that takes longer than the step may ends the step at its
-/// `timeout_s`, on a plain thread as a background step runs: the body is
-/// read at once, and its rule takes about a tenth of a second. Under load
-/// the read itself may pass the timeout first, so the step runs up to
-/// five times; it ends at a timeout each time, and at least once at the
-/// timeout of the step.
-#[test]
-fn a_body_rule_past_the_timeout_ends_the_step_at_its_timeout() {
+/// `timeout_s`. The rule on the body takes about a tenth of a second and the
+/// time of the step is over when it starts, so the step ends first however
+/// slow the machine is.
+#[tokio::test]
+async fn a_body_rule_past_the_timeout_ends_the_step_at_its_timeout() {
     let body = "a".repeat(tumult_core::tool_policy::BODY_REGEX_WINDOW);
     let server = HttpStub::start(move |_| Reply::text(200, &body));
-    let mut said_by_the_step = false;
-    for _ in 0..5 {
-        let url = server.url("/");
-        let (sent, said) = std::sync::mpsc::channel();
-        let started = Instant::now();
-        std::thread::spawn(move || {
-            let given = args(serde_json::json!({
-                "url": url,
-                "timeout_s": 0.03,
-                "body_regex": "(?:a|aa|aaa|b){12}c",
-            }));
-            let result = tumult_core::sync_bridge::sync_await(run(
-                "check",
-                &given,
-                &cli(),
-                &Names::default(),
-            ));
-            let _ = sent.send(result.map_err(|error| error.to_string()));
-        });
+    let rule = serde_json::json!({
+        "url": server.url("/"),
+        "body_regex": "(?:a|aa|aaa|b){12}c",
+        "timeout_s": 60,
+    });
+    let call = std::sync::Arc::new(parsed("check", rule).unwrap());
+    let url = server.url("/").parse().unwrap();
+    let (rules, names) = (cli(), Names::default());
+    let answered = || request::perform(&call, &url, &rules, &names);
+    let now = tokio::time::Instant::now();
+    let a_minute_ago = now.checked_sub(Duration::from_secs(60)).unwrap();
 
-        let failed = said
-            .recv_timeout(Duration::from_secs(20))
-            .expect("the step did not return")
-            .unwrap_err();
-        let took = started.elapsed();
+    let answer = answered().await.unwrap();
+    let past = judged_in_time(&call, answer, a_minute_ago)
+        .await
+        .unwrap_err();
+    let answer = answered().await.unwrap();
+    let in_time = judged_in_time(&call, answer, now).await;
 
-        assert!(
-            failed == PAST_THE_TIMEOUT || failed == "the request did not end within 0.03 s",
-            "{failed}"
-        );
-        assert!(took < Duration::from_secs(2), "{took:?}");
-        said_by_the_step |= failed == PAST_THE_TIMEOUT;
-        if said_by_the_step {
-            break;
-        }
-    }
-    assert!(said_by_the_step, "the timeout of the step never ended it");
+    assert_eq!(past, PAST_THE_TIMEOUT);
+    let missed = in_time.unwrap_err();
+    assert!(
+        missed.contains("body_regex"),
+        "the rule itself says no: {missed}"
+    );
 }
 
 /// `body_regex` sees the first 64 KiB of the body and no more; the other

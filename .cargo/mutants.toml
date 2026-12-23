@@ -47,7 +47,7 @@ exclude_re = [
     # The twins of is_proxyd_process for other systems than Linux are not
     # compiled on Linux. The lines pin them, so the Linux one is still
     # mutated; if a line moves, the twin shows as missed again.
-    "tumult-net/src/actions\\.rs:(457|463):5: replace is_proxyd_process -> bool",
+    "tumult-net/src/actions\\.rs:(458|465):5: replace is_proxyd_process -> std::io::Result<bool>",
     # The default of `probes` is an empty list. An empty leaked Vec is the
     # same empty list, so no test can tell the two apart.
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::probes -> &'static\\[&'static str\\] with Vec::leak\\(Vec::new\\(\\)\\)",
@@ -69,9 +69,11 @@ exclude_re = [
     # The default verdict of an executor on a plan is `Ok(None)`: the
     # mutant is the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::clear_plan -> .* with Ok\\(None\\)",
-    # The open flags of a file of a plugin tree are three different bits:
-    # `^` of them is the same number as `|`.
+    # The open flags of a file of a plugin tree, and of a folder of load
+    # scripts, are three different bits: `^` of them is the same number as
+    # `|`.
     "tumult-plugin/src/tree\\.rs.*replace \\| with \\^ in read_file",
+    "tumult-exec/src/load_folder\\.rs.*replace \\| with \\^ in open_plain",
     # A test makes files as the user that runs it, and a file owned by
     # another user than root needs root to make. The rule itself is
     # `owner_may_hold`, which its own tests pin.

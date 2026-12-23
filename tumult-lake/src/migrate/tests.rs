@@ -94,6 +94,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 35,
                 "9f92c365fccdf346ed63eca0456c5b69d0ffc8c933b38abba6c6c25e245c6a12".to_string()
             ),
+            (
+                36,
+                "c7671a65b918e74decd359f8329b61195d5ca72cfbb9ded214c3333493aad5f3".to_string()
+            ),
         ]
     );
 }
@@ -150,7 +154,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -198,7 +202,7 @@ fn a_lake_at_v28_runs_step_29_and_its_stored_verdicts_name_no_slo() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     let verdicts = reader
         .query_json_rows("SELECT nfr_id, observed, state, slo_id FROM nfr_verdicts")
         .unwrap();
@@ -250,7 +254,7 @@ fn a_lake_at_v29_runs_step_30_and_keeps_its_rows_with_no_incident() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     assert_eq!(reader.ict_register_version().unwrap(), Some(1));
     let lei = "529900T8BM49AURSDO55";
     assert!(reader.incident_imports(lei).unwrap().is_empty());
@@ -348,7 +352,7 @@ fn a_lake_at_v31_runs_step_32_and_keeps_its_incidents_with_no_roi_import() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     let lei = "529900T8BM49AURSDO55";
     assert_eq!(reader.incident_imports(lei).unwrap().len(), 1);
     assert!(reader.roi_imports(None).unwrap().is_empty());
@@ -401,7 +405,7 @@ fn a_lake_at_v32_runs_step_33_and_its_kept_reports_read_as_given() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     let versions = reader.incident_versions("529900T8BM49AURSDO55").unwrap();
     assert_eq!(versions.len(), 1);
     assert!(versions[0].report.time_given);
@@ -437,7 +441,7 @@ fn a_lake_at_v33_runs_step_34_and_its_kept_impacts_have_no_band_at_start() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     let rows = reader
         .query_json_rows("SELECT slo_id, bad_events, band_at_start FROM run_slo_impacts")
         .unwrap();
@@ -481,13 +485,55 @@ fn a_lake_at_v34_runs_step_35_and_its_kept_tokens_are_tokens_for_the_api() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35]);
+    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]);
     let rows = reader
         .query_json_rows("SELECT id, name, kind FROM tokens")
         .unwrap();
     assert_eq!(
         rows,
         [serde_json::json!({ "id": "t-1", "name": "deploy", "kind": "api" })]
+    );
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 35 made runs step 36 alone on its next
+/// open. The request that waits in it binds no tool, its run names no one,
+/// and its catalog is the catalog of a new lake.
+#[test]
+fn a_lake_at_v35_runs_step_36_and_its_waiting_request_binds_no_tool_yet() {
+    let v35_rows = "
+        INSERT INTO approval_requests (run_id, tier, pin_hash, env, quorum_required,
+            requested_by, requested_at_ns, expires_at_ns)
+        VALUES ('run-1', 'T3', 'pin-1', 'dev', 1, 'olga', 1, 2);
+        INSERT INTO experiments (experiment_id, title, status, started_at_ns, ended_at_ns,
+            duration_ms, method_step_count, rollback_count)
+        VALUES ('exp-1', 'an older run', 'completed', 1, 2, 1, 1, 0);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..10], None).unwrap();
+        conn.execute_batch(v35_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let request = reader.approval_request("run-1").unwrap().unwrap();
+    assert_eq!(request["pin_hash"], "pin-1");
+    assert!(request["tools"].is_null(), "{request}");
+    let rows = reader
+        .query_json_rows("SELECT requested_by, approved_by, break_glass_by FROM experiments")
+        .unwrap();
+    assert_eq!(
+        rows,
+        [serde_json::json!({
+            "requested_by": null, "approved_by": null, "break_glass_by": null
+        })]
     );
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));

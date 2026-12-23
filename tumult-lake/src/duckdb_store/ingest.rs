@@ -70,6 +70,31 @@ pub(crate) fn ingest_journal_with_experiment(
     }
 }
 
+/// Store `journal` in the place of whatever the lake holds under its id, in
+/// one transaction. Returns whether the lake held something.
+pub(crate) fn store_own_journal(
+    conn: &Connection,
+    journal: &Journal,
+    experiment: Option<&Experiment>,
+) -> Result<bool, AnalyticsError> {
+    let held = experiment_exists(conn, &journal.experiment_id)?;
+    if !held {
+        return ingest_journal_with_experiment(conn, journal, experiment).map(|_| false);
+    }
+    conn.execute_batch(sql::tx::BEGIN)?;
+    let stored = delete_run_rows(conn, &journal.experiment_id)
+        .and_then(|()| {
+            let id = params![journal.experiment_id];
+            conn.execute(sql::analytics::DELETE_EXPERIMENT, id)?;
+            ingest_journal_inner(conn, journal, experiment)
+        })
+        .and_then(|_| Ok(conn.execute_batch(sql::tx::COMMIT)?));
+    if stored.is_err() {
+        crate::store::rollback(conn);
+    }
+    stored.map(|()| true)
+}
+
 /// A table that holds rows of one run beside the run's `experiments` row,
 /// and the column that holds the run's id.
 pub(crate) struct RunTable {
@@ -258,6 +283,7 @@ impl AnalyticsStore {
     ///     target: None,
     ///     slo_impacts: vec![],
     ///     tool_policy: None,
+    ///     people: None,
     /// };
     ///
     /// store.ingest_journal(&journal).unwrap();
