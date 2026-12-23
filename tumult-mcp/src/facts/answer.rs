@@ -236,42 +236,32 @@ impl Shortened {
     fn shorten_by(&mut self, over: usize) -> bool {
         let had = size(&self.value);
         let most = had.saturating_sub(over);
-        self.take_rows(most);
+        let mut rounds = 0..MOST_ROUNDS;
+        while rounds.next().is_some() && self.take_rows(most) {}
         for chars in TEXT_CHARS {
-            if self.over(most) == 0 {
+            if size(&self.value) <= most {
                 break;
             }
             if cut_texts(&mut self.value, chars) {
                 self.text_chars = Some(chars);
             }
         }
-        for _ in 0..MOST_ROUNDS {
-            let Some(place) = largest(&self.value) else {
-                break;
-            };
-            if !self.take_from(&place, self.over(most)) {
-                break;
-            }
-        }
+        let mut rounds = 0..MOST_ROUNDS;
+        while rounds.next().is_some() && self.take_entries(most) {}
         size(&self.value) < had
     }
 
-    /// By how many bytes the facts are over `most`.
-    fn over(&self, most: usize) -> usize {
-        size(&self.value).saturating_sub(most)
+    /// Take the last rows off the longest list, as many as it takes for the
+    /// facts to be at most `most` bytes. Whether one went.
+    fn take_rows(&mut self, most: usize) -> bool {
+        let over = size(&self.value).saturating_sub(most);
+        longest_list(&self.value, "").is_some_and(|(_, place)| self.take_from(&place, over))
     }
 
-    /// Take the last rows off the longest lists until the facts are at most
-    /// `most` bytes, or each list has one row.
-    fn take_rows(&mut self, most: usize) {
-        for _ in 0..MOST_ROUNDS {
-            let Some((_, place)) = longest_list(&self.value, "") else {
-                return;
-            };
-            if !self.take_from(&place, self.over(most)) {
-                return;
-            }
-        }
+    /// The same with the last entries of whatever is largest.
+    fn take_entries(&mut self, most: usize) -> bool {
+        let over = size(&self.value).saturating_sub(most);
+        largest(&self.value).is_some_and(|place| self.take_from(&place, over))
     }
 
     /// Take the last entries off the list or object at `place` until `over`
