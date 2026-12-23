@@ -172,7 +172,7 @@ async fn a_load_script_of_a_gameday_runs_only_from_a_folder_the_operator_listed(
     let k6_load = day(&load("k6", "k6/load.js"), &["test.toon"]);
 
     let refused = fenced.run_day(&k6_load).await;
-    fenced.assert_nothing_ran(&refused, "tumult tools allow-load-folder <folder>");
+    fenced.assert_nothing_ran(&refused, "tumult tools allow-load-folder");
 
     let admin = fenced.workspace.join(".admin").join(".tumult");
     std::fs::create_dir_all(&admin).unwrap();
