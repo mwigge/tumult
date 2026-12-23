@@ -12,9 +12,9 @@
 //!
 //! What is trusted: the plan in the lake names the folder. Who can write the
 //! lake can name the folder of another run of this user, and its claims are
-//! then ended, or it is removed. Nothing else can be named: a folder is
-//! removed only when it is private to this user, has the name of a folder of
-//! a run, and is directly in the temp folder of this process.
+//! then ended, or it is removed. Nothing else can be named: claims are read
+//! and a folder is removed only when it is private to this user, has the name
+//! of a folder of a run, and is directly in the temp folder of this process.
 
 use std::io;
 use std::path::Path;
@@ -34,6 +34,8 @@ fn not_removed(path: &Path, error: &io::Error) {
 
 #[cfg(not(unix))]
 pub(crate) use elsewhere::{count_claims, forget, keep_claims_only};
+#[cfg(target_os = "linux")]
+pub(crate) use on_unix::is_of_a_run;
 #[cfg(unix)]
 pub(crate) use on_unix::{count_claims, forget, keep_claims_only};
 
@@ -151,16 +153,26 @@ mod on_unix {
         forget_in(&std::env::temp_dir(), path);
     }
 
-    pub(super) fn forget_in(temp: &Path, path: &Path) {
-        let is_of_a_run = path
+    /// Whether `path` is where this process makes the folder of a run:
+    /// directly in its temp folder, with such a name.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_of_a_run(path: &Path) -> bool {
+        is_of_a_run_in(&std::env::temp_dir(), path)
+    }
+
+    fn is_of_a_run_in(temp: &Path, path: &Path) -> bool {
+        let named = path
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with(PREFIX));
         // Both without their links: the temp folder itself may be one.
         let place = path.parent().map(Path::canonicalize);
-        let in_the_temp_folder =
-            matches!((place, temp.canonicalize()), (Some(Ok(place)), Ok(temp)) if place == temp);
-        if !is_of_a_run || !in_the_temp_folder {
+        named
+            && matches!((place, temp.canonicalize()), (Some(Ok(place)), Ok(temp)) if place == temp)
+    }
+
+    pub(super) fn forget_in(temp: &Path, path: &Path) {
+        if !is_of_a_run_in(temp, path) {
             return;
         }
         let removed = match OpenFolder::at(path) {

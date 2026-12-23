@@ -205,6 +205,7 @@ daemon. Its name starts with `tumult-run-plugins-`.
 | A later look finds nothing, or a person closes the run | It is removed |
 | It, or one of its claims, is gone while the run waits | "Can not tell": the run waits for a person. Keep a cleaner of the temp folder away from it |
 | It is gone after a crash, as with `PrivateTmp` under systemd | No reason to wait by itself. The daemon looks for a process with that folder in its environment, which every program of a step inherits. When it finds none, the run ends |
+| The daemon starts with another `TMPDIR` | "Can not tell": it reads and removes only folders in its own temp folder. Start it with the old one, then retry the rollback |
 
 A lake on a shared disk can move to another host. When both hosts have an
 `/etc/machine-id` and the two differ, the daemon can not tell what still runs

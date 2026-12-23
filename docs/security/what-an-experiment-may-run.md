@@ -269,14 +269,13 @@ What Tumult can see of the processes of a run has limits too:
   does, and by their documents nginx, PostgreSQL and Redis do too. A script
   that starts such a program must [claim its
   session](../plugins/authoring-guide.md).
-- A process that hides its environment in a control group of its own is not
-  seen either.
-- A program that starts its successor and ends, again and again within about
-  a millisecond, can be missed by every look.
-- A program that hides its environment, as `sudo` does, and that somebody
-  starts by hand in the same terminal while `tumult run` runs, can not be told
-  from one of the run, when its shell is newer than the run. The run then says
-  that it can not tell.
+
+| What a step or a person starts | What the look does |
+|---|---|
+| A process that hides its environment in a control group of its own | It misses it |
+| A program that starts its successor and ends, again and again within about a millisecond | It can miss it every time |
+| A program that hides its environment, as `sudo` does, started by hand in the terminal of `tumult run`, from a shell that is newer than the run | It can not tell it from one of the run, and the run says so |
+
 - With `/proc` mounted with `hidepid`, a process that a step starts as another
   user, as with `sudo`, can not be seen after its run. The daemon warns of it
   once in its log when it starts (`run.left_behind.proc_hides`).

@@ -174,9 +174,10 @@ fn end_from(
         Ran::Unknown => return Err(not_known("the run ran where no process of it can be seen")),
         ran => ran == Ran::Here,
     };
+    let known = crate::kept::is_of_a_run(&traces.folder);
     let sought = crate::reach::Sought {
         folder: Some(&traces.folder),
-        claims: here,
+        claims: here && known,
         home: traces.home.as_deref(),
         since: traces.since.filter(|_| here),
         group: traces
@@ -191,6 +192,9 @@ fn end_from(
     let counted = traces.open_claims.filter(|_| here).unwrap_or(0);
     if crate::kept::count_claims(&traces.folder) < counted {
         look.odd = look.odd.or(Some("claims of the run are gone"));
+    }
+    if here && !known {
+        look.odd = look.odd.or(Some("its folder is no folder of a run here"));
     }
     if look.is_clean() {
         return Ok(());
@@ -506,6 +510,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn private_folder() -> tempfile::TempDir {
         tempfile::Builder::new()
+            .prefix("tumult-run-")
             .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
             .tempdir()
             .expect("a private folder")
@@ -622,6 +627,28 @@ mod tests {
             assert!(!left.ended(), "{pids:?}");
             assert_eq!(said, want, "{pids:?}");
         }
+    }
+
+    /// The plan in the lake names a folder. Only one in the temp folder with
+    /// the name of a folder of a run is read; of another one nothing tells.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_that_is_not_of_a_run_is_not_read() {
+        let private = |builder: &mut tempfile::Builder<'_, '_>| {
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+            builder.permissions(mode).tempdir().expect("a folder")
+        };
+        let of_somebody = private(tempfile::Builder::new().prefix("another-"));
+        let deeper = of_somebody.path().join("tumult-run-deeper");
+        std::fs::create_dir(&deeper).expect("a folder");
+        let of_a_run = private_folder();
+
+        let said = [of_somebody.path(), &deeper, of_a_run.path()]
+            .map(|folder| end(&traces_of(folder, None, now()), Reader::Caller));
+
+        assert!(matches!(said[0], Err(NotEnded::Unknown(_))), "{said:?}");
+        assert!(matches!(said[1], Err(NotEnded::Unknown(_))), "{said:?}");
+        assert_eq!(said[2], Ok(()));
     }
 
     /// The claims of a folder that others may use are of nobody. What names
