@@ -9,7 +9,8 @@ pub(crate) const INSERT_DECISION: &str =
     "INSERT INTO approval_decisions (run_id, approver, decision, note, decided_at_ns) \
     VALUES (?,?,?,?,?)";
 
-pub(crate) const COUNT_PENDING_RUN: &str = "SELECT COUNT(*) FROM runs WHERE id = ? AND state = ?";
+/// Count the run `?` when it is in the state `?`.
+pub(crate) const COUNT_IN_STATE: &str = "SELECT COUNT(*) FROM runs WHERE id = ? AND state = ?";
 
 pub(crate) const CONSUME: &str = "UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ?";
 
@@ -117,7 +118,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         INSERT_REQUEST,
         INSERT_DECISION,
-        COUNT_PENDING_RUN,
+        COUNT_IN_STATE,
         CONSUME,
         BREAK_GLASS,
         QUEUE,

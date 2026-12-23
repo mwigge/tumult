@@ -13,7 +13,7 @@ use crate::approval_binding::{
 };
 use crate::approval_review::{allow_steps_of, asked, break_glass, change_policy, with_secret};
 use crate::common::*;
-use crate::one_approver::{approve, ask_t3, detail, ended, people, register, People};
+use crate::one_approver::{approve, ask_t3, detail, ended, people, register, shown_with, People};
 
 /// One `process` step that runs `sh` on the file `argument`.
 fn process_toon(argument: &Path) -> String {
@@ -124,6 +124,11 @@ async fn a_growing_log_holds_an_approval_by_its_name_and_no_break_glass() {
     grows(2);
     let (status, body) = break_glass(&p, &p.root, &run_id).await;
     assert_eq!(status, 200, "{body}");
+    let named = format!(
+        "the file of the argument '{}' of activity 'look'",
+        log.display()
+    );
+    assert_eq!(body["changed"], json!([named]), "{body}");
     grows(3);
     let_the_worker_go(&p, &ahead).await;
 
@@ -167,6 +172,43 @@ async fn a_change_before_the_start_stops_an_approved_file_and_a_plugin_under_bro
     assert_eq!(tools.said(), "");
 }
 
+/// The entry of the step ends between the release and the start. The file
+/// did not change, so the trail gives the reason of the policy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_entry_that_ended_before_the_start_is_named_and_no_file_is() {
+    for glass in [false, true] {
+        let tools = Tools::new();
+        let log = tools.policy_file().with_file_name("app.log");
+        write(&log, "true\n");
+        let toon = process_toon(&log);
+        allow_steps_of(&tools, &toon);
+        let (p, run_id) = asked(&tools, &toon).await;
+        let ahead = run_that_holds_the_worker(&p).await;
+        let (status, body) = if glass {
+            break_glass(&p, &p.root, &run_id).await
+        } else {
+            approve(&p.srv.base, &p.root, &run_id).await
+        };
+        assert_eq!(status, 200, "{body}");
+        change_policy(&tools, |policy| {
+            for entry in &mut policy.allow_steps {
+                entry.expires = Some("2020-01-01".into());
+            }
+        });
+
+        let_the_worker_go(&p, &ahead).await;
+
+        let waiting = waits_again(&p.srv.base, &p.olga, &run_id).await;
+        let voided = detail_of(&waiting, "approval_voided");
+        assert!(voided.contains("expired"), "{voided}");
+        assert!(!voided.contains("the file of"), "{voided}");
+        assert!(
+            voided.contains("is void, the request binds pin"),
+            "{voided}"
+        );
+    }
+}
+
 /// Another tool still stops the run, also next to a file.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_changed_file_lets_no_changed_program_through_a_broken_glass() {
@@ -208,31 +250,48 @@ async fn one_of_two_approvals(p: &People, run_id: &str, approver: &'static str) 
     .await;
 }
 
-/// How root gets the waiting run `run_id` going: `approve`, `break-glass`,
-/// or `neither`, when both say why and neither points to the other.
-async fn way_out(p: &People, run_id: &str, state: &str, before: &dyn Fn()) -> &'static str {
-    before();
-    let (approved, by_approval) = approve(&p.srv.base, &p.root, run_id).await;
-    if approved == 200 {
-        return "approve";
+/// How root gets the waiting run `run_id` going when they try the ways in
+/// the order `ways`: `approve`, `break-glass`, or `neither`, when both say
+/// why and neither points to the other.
+async fn way_out(
+    p: &People,
+    run_id: &str,
+    state: &str,
+    ways: [&'static str; 2],
+    before: &dyn Fn(),
+) -> &'static str {
+    let mut texts = Vec::new();
+    for way in ways {
+        before();
+        let (status, body) = if way == "approve" {
+            approve(&p.srv.base, &p.root, run_id).await
+        } else {
+            break_glass(p, &p.root, run_id).await
+        };
+        if status == 200 {
+            return way;
+        }
+        let text = body["error"].as_str().unwrap_or_default().to_string();
+        assert!(text.len() > 20, "{state}: {body}");
+        texts.push((way, text));
     }
-    before();
-    let (released, by_glass) = break_glass(p, &p.root, run_id).await;
-    if released == 200 {
-        return "break-glass";
+    for (way, text) in &texts {
+        let other = if *way == "approve" {
+            "break-glass"
+        } else {
+            "approve it"
+        };
+        assert!(!text.contains(other), "{state}: {texts:?}");
     }
-    let texts = [&by_approval, &by_glass].map(|body| body["error"].as_str().unwrap_or_default());
-    assert!(
-        texts.iter().all(|text| text.len() > 20),
-        "{state}: {texts:?}"
-    );
-    assert!(!texts[0].contains("break-glass"), "{state}: {texts:?}");
-    assert!(!texts[1].contains("approve it"), "{state}: {texts:?}");
     "neither"
 }
 
+const APPROVE_FIRST: [&str; 2] = ["approve", "break-glass"];
+const GLASS_FIRST: [&str; 2] = ["break-glass", "approve"];
+
 /// Walk the runs of `toon` that wait on `p`: with no approval, and with one
-/// of root and one of another admin on record.
+/// of root and one of another admin on record. The first three try an
+/// approval first, the last three break-glass.
 async fn walk(
     p: &People,
     toon: &str,
@@ -242,7 +301,8 @@ async fn walk(
 ) -> Vec<&'static str> {
     let registry_id = register(&p.srv.base, &p.olga, toon).await;
     let mut runs = Vec::new();
-    for approver in [None, Some("root"), Some("root2")] {
+    let approvers = [None, Some("root"), Some("root2")];
+    for approver in approvers.into_iter().chain(approvers) {
         let run_id = ask_t3(&p.srv.base, &p.olga, &registry_id, "prod").await;
         if let Some(approver) = approver {
             one_of_two_approvals(p, &run_id, approver).await;
@@ -251,8 +311,13 @@ async fn walk(
     }
     comes();
     let mut ways = Vec::new();
-    for run_id in runs {
-        ways.push(way_out(p, &run_id, state, before).await);
+    for (n, run_id) in runs.into_iter().enumerate() {
+        let order = if n < approvers.len() {
+            APPROVE_FIRST
+        } else {
+            GLASS_FIRST
+        };
+        ways.push(way_out(p, &run_id, state, order, before).await);
         if ways.last() != Some(&"neither") {
             ended(&p.srv.base, &p.olga, &run_id).await;
         }
@@ -266,7 +331,12 @@ const NOTHING: &dyn Fn() = &|| ();
 async fn a_run_no_rule_holds_is_approved_with_and_without_an_old_approval() {
     let p = people(spawn_server().await).await;
     let ways = walk(&p, RUN_TOON, "clear", NOTHING, NOTHING).await;
-    assert_eq!(ways, ["approve"; 3]);
+    let glass = "break-glass";
+    // An approval on record can start the run, so it needs no break-glass.
+    assert_eq!(
+        ways,
+        ["approve", "approve", "approve", glass, "approve", "approve"]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -281,7 +351,7 @@ async fn a_run_that_a_rule_holds_starts_by_break_glass_with_and_without_an_old_a
         ("frozen", &frozen, crate::slo_freeze_approvals::NAMING),
     ] {
         let ways = walk(p, toon, state, NOTHING, NOTHING).await;
-        assert_eq!(ways, ["break-glass"; 3], "{state}");
+        assert_eq!(ways, ["break-glass"; 6], "{state}");
     }
 }
 
@@ -294,7 +364,7 @@ async fn an_admin_who_asked_for_the_run_has_break_glass_next_to_an_old_approval(
     let run_id = ask_t3(&p.srv.base, &p.root, &registry_id, "prod").await;
     one_of_two_approvals(&p, &run_id, "root2").await;
 
-    let way = way_out(&p, &run_id, "their own run", NOTHING).await;
+    let way = way_out(&p, &run_id, "their own run", APPROVE_FIRST, NOTHING).await;
 
     assert_eq!(way, "break-glass");
     ended(&p.srv.base, &p.olga, &run_id).await;
@@ -316,7 +386,7 @@ async fn a_file_that_keeps_changing_leaves_break_glass_with_and_without_an_old_a
 
     let ways = walk(&p, &toon, "a growing file", NOTHING, &grows).await;
 
-    assert_eq!(ways, ["break-glass"; 3]);
+    assert_eq!(ways, ["break-glass"; 6]);
 }
 
 /// What no release can lift says what to do, and points to no other
@@ -326,7 +396,7 @@ async fn a_plan_that_can_not_run_says_so_to_both_ways_with_and_without_an_old_ap
     let tools = Tools::new();
     let p = people(spawn_server_under_the_policy_file(tools.policy_file()).await).await;
     let refused = walk(&p, PLUGIN_TOON, "refused", &|| tools.unlist(), NOTHING).await;
-    assert_eq!(refused, ["neither"; 3]);
+    assert_eq!(refused, ["neither"; 6]);
 
     let tools = Tools::new();
     let secrets = tools.secret_folder("one");
@@ -335,10 +405,96 @@ async fn a_plan_that_can_not_run_says_so_to_both_ways_with_and_without_an_old_ap
     let toon = with_secret(&secrets);
     let gone = || std::fs::remove_file(secrets.join("token")).unwrap();
     let unreadable = walk(&p, &toon, "no secret", &gone, NOTHING).await;
-    assert_eq!(unreadable, ["neither"; 3]);
+    assert_eq!(unreadable, ["neither"; 6]);
 }
 
 // ── A late rebind ──
+
+/// What root2, who saw a tool change, binds the waiting run `run_id` to.
+async fn rebind_of_root2(p: &People, run_id: &str) -> NewBinding {
+    let read = detail(&p.srv.base, &p.root, run_id).await["approval"]["request"].clone();
+    let reader = Store::at(&p.srv.db_path).read_only().unwrap();
+    let pin = read["pin_hash"].as_str().unwrap().to_string();
+    NewBinding {
+        run_id: run_id.to_string(),
+        old: tumult_lake::BoundTo {
+            pin: pin.clone(),
+            binding: read["binding"].as_i64().unwrap(),
+        },
+        pin_hash: pin,
+        tools: serde_json::from_value(read["tools"].clone()).unwrap(),
+        tier: "T3".into(),
+        execution_hash: reader.run_execution_hash(run_id).unwrap().unwrap(),
+        event: "request_changed",
+        detail: "a tool changed".into(),
+        actor: Some("root2".into()),
+        by_the_worker: false,
+    }
+}
+
+/// The approval of root is stored, and root2 binds the run again before it
+/// is queued: the run waits, and root is told to read it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rebind_between_the_approval_and_the_queue_leaves_the_run_waiting() {
+    let tools = Tools::new();
+    let (p, run_id) = waiting_run(&tools).await;
+    let base = &p.srv.base;
+    let rebind = rebind_of_root2(&p, &run_id).await;
+    let shown = shown_with(base, &p.root, &run_id, json!({})).await;
+    // The approval of root writes three times: the use of the token, the
+    // approval, and the queued run. A held writer keeps their order, and
+    // `block_in_place` lets the approval go on meanwhile.
+    let (token_used, first) = std::sync::mpsc::channel::<()>();
+    let (approved, second) = std::sync::mpsc::channel::<()>();
+    let hold = |until: std::sync::mpsc::Receiver<()>| {
+        exec_write(&p.srv, move |_| {
+            tokio::task::block_in_place(|| until.recv()).map_err(|e| e.to_string())
+        })
+    };
+    // sleep: each write is on the writer before the next one is sent
+    let at = |steps: u64| tokio::time::sleep(std::time::Duration::from_millis(500 * steps));
+
+    let approves = async {
+        at(1).await;
+        let path = format!("/api/runs/{run_id}/approve");
+        post_auth(base, &path, &p.root, shown).await
+    };
+    let holds_again = async {
+        at(2).await;
+        hold(second).await;
+    };
+    let rebinds = async {
+        // The approval reads the digests of the tools before it writes.
+        at(6).await;
+        exec_write(&p.srv, move |writer| {
+            // sleep: the dispatch reads the binding while the writer is held
+            tokio::task::block_in_place(|| {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            });
+            writer.bind_again(&rebind).map_err(|e| e.to_string())
+        })
+        .await;
+    };
+    let lets_go = async {
+        at(3).await;
+        token_used.send(()).unwrap();
+        at(4).await;
+        approved.send(()).unwrap();
+    };
+    let ((), (status, body), (), (), ()) =
+        tokio::join!(hold(first), approves, holds_again, rebinds, lets_go);
+
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["reason"], "read_again", "{body}");
+    assert_eq!(body["binding"], 2, "{body}");
+    let waiting = detail(base, &p.olga, &run_id).await;
+    assert_eq!(waiting["run"]["state"], "pending_approval", "{waiting}");
+    assert_eq!(waiting["approval"]["decisions"][0]["decision"], "voided");
+    assert!(!events(&waiting).contains(&"dispatch_queued"), "{waiting}");
+    assert_eq!(approve(base, &p.root, &run_id).await.0, 200);
+    let done = ended(base, &p.olga, &run_id).await;
+    assert_eq!(done["run"]["state"], "passed", "{done}");
+}
 
 /// Two admins release at once and a tool changes between what they read.
 /// The first queues the run; the rebind of the second comes after it.
@@ -348,25 +504,7 @@ async fn a_late_rebind_leaves_a_run_that_another_admin_released() {
     let (p, run_id) = waiting_run(&tools).await;
     let base = &p.srv.base;
     let ahead = run_that_holds_the_worker(&p).await;
-    let read = detail(base, &p.root, &run_id).await["approval"]["request"].clone();
-    let reader = Store::at(&p.srv.db_path).read_only().unwrap();
-    let execution_hash = reader.run_execution_hash(&run_id).unwrap().unwrap();
-    let pin = read["pin_hash"].as_str().unwrap().to_string();
-    let rebind = NewBinding {
-        run_id: run_id.clone(),
-        old: tumult_lake::BoundTo {
-            pin: pin.clone(),
-            binding: read["binding"].as_i64().unwrap(),
-        },
-        pin_hash: pin,
-        tools: serde_json::from_value(read["tools"].clone()).unwrap(),
-        tier: "T3".into(),
-        execution_hash,
-        event: "request_changed",
-        detail: "a tool changed".into(),
-        actor: Some("root2".into()),
-        by_the_worker: false,
-    };
+    let rebind = rebind_of_root2(&p, &run_id).await;
     assert_eq!(approve(base, &p.root, &run_id).await.0, 200);
 
     exec_write(&p.srv, move |writer| {

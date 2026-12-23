@@ -169,6 +169,9 @@ pub enum StopError {
 pub enum DispatchError {
     /// The run does not exist or is not waiting for approval.
     NotPending,
+    /// The request of the run was bound anew after its release: the run
+    /// waits for a new one.
+    BoundAgain,
     /// Waiting queue is at capacity — retry before the approval TTL lapses.
     Full,
     /// The approval itself does not clear dispatch (reason included):

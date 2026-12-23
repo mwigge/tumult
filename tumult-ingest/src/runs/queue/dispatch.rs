@@ -1,6 +1,6 @@
 //! Dispatch of approved gated runs (`RunQueue::dispatch_approved`).
 
-use tumult_lake::{run_state, Store, StoreError};
+use tumult_lake::{run_state, Refusal, Store, StoreError};
 
 use super::{DispatchError, RunQueue};
 use crate::runs::{now_ns, store_write, WorkItem};
@@ -14,7 +14,8 @@ impl RunQueue {
     /// through this one gate. One approval and no reject release a run,
     /// whatever quorum an older version stored with the request. Break-glass
     /// requests bypass the approval and the TTL (the override's whole point)
-    /// but never the check of the binding in the worker.
+    /// but never the check of the binding in the worker. A run whose request
+    /// was bound anew since it was read here stays waiting.
     ///
     /// # Errors
     /// See [`DispatchError`].
@@ -67,14 +68,17 @@ impl RunQueue {
             .clone()
             .try_acquire_owned()
             .map_err(|_| DispatchError::Full)?;
-        let id = run_id.to_string();
+        let (id, released) = (run_id.to_string(), approval.clone());
         store_write(&self.shared.ingest, move |writer| {
-            writer.set_run_state_with(&id, run_state::QUEUED, Some("dispatch_queued"), None, None)
+            writer.queue_as_released(&id, &released)
         })
         .await
         .map_err(|error| match error {
             // Another release, a reject or a stop came first.
             IngestError::Store(StoreError::TransitionRefused { .. }) => DispatchError::NotPending,
+            IngestError::Store(StoreError::Refused {
+                reason: Refusal::BoundAgain,
+            }) => DispatchError::BoundAgain,
             other => DispatchError::Store(other.to_string()),
         })?;
         let item = WorkItem {

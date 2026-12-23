@@ -478,6 +478,7 @@ async fn break_glass_dispatches_and_opens_retrospective_debt() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["state"], "queued", "{body}");
     assert_eq!(body["break_glass"], true, "{body}");
+    assert_eq!(body["changed"], json!([]), "{body}");
 
     let detail = await_terminal_run_auth(&srv.base, &admin, &run_id).await;
     assert_eq!(detail["run"]["state"], "passed", "{detail}");
@@ -502,6 +503,11 @@ async fn break_glass_dispatches_and_opens_retrospective_debt() {
         .unwrap_or_else(|| panic!("no retrospective draft in {drafts:?}"));
     assert_eq!(retro["entered_by"], "root");
     assert_eq!(retro["status"], "draft");
+    let method = retro["method"].as_str().unwrap();
+    assert!(
+        method.contains("its audit trail has the pin that ran"),
+        "{method}"
+    );
     // The review is an action the admin who broke the glass owns, not a
     // line of the older list of plain texts.
     assert_eq!(retro["action_items"], json!([]));

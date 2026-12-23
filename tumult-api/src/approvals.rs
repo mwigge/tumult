@@ -378,6 +378,8 @@ struct BoundNow {
     missing_tools: Option<tumult_ingest::runs::Tools>,
     /// The files a break-glass binds as they are now.
     files: Option<tumult_lake::NewBinding>,
+    /// Those files, in words.
+    changed: Vec<String>,
 }
 
 impl BoundNow {
@@ -476,6 +478,7 @@ async fn bound_now(
                 pin,
                 missing_tools: None,
                 files: None,
+                changed: Vec::new(),
             })
         }
         Ok(Reread::WithoutTools { pin, tools }) => {
@@ -483,6 +486,7 @@ async fn bound_now(
                 pin,
                 missing_tools: Some(tools),
                 files: None,
+                changed: Vec::new(),
             })
         }
         Ok(Reread::Changed { changed, rebind }) if glass && changed.files_only => {
@@ -490,6 +494,7 @@ async fn bound_now(
                 pin: rebind.pin_hash.clone(),
                 missing_tools: None,
                 files: Some(*rebind),
+                changed: changed.words,
             })
         }
         Ok(Reread::Changed { changed, rebind }) => (changed, rebind),
@@ -519,22 +524,26 @@ async fn bound_now(
 }
 
 /// Dispatch an approved (or break-glass-overridden) run and shape the
-/// response: 200 `queued`; a request that no longer clears dispatch (it was
-/// rejected, used or it expired in the meantime) → 409 with the reason;
-/// overload → 429; anything else 500.
+/// response: 200 `queued`, for a broken glass with the files that `changed`
+/// since the request; a request that no longer clears dispatch (it was
+/// rejected, used, bound anew or it expired in the meantime) → 409 with the
+/// reason; overload → 429; anything else 500.
 async fn dispatch_response(
+    state: &ApiState,
     queue: &RunQueue,
     id: &str,
-    break_glass: bool,
+    changed_under_glass: Option<Vec<String>>,
 ) -> Result<Response, ApiError> {
     match queue.dispatch_approved(id).await {
         Ok(()) => {
             let mut body = json!({"run_id": id, "state": run_state::QUEUED});
-            if break_glass {
+            if let Some(changed) = changed_under_glass {
                 body["break_glass"] = json!(true);
+                body["changed"] = json!(changed);
             }
             Ok((StatusCode::OK, Json(body)).into_response())
         }
+        Err(DispatchError::BoundAgain) => Err(read_again(state, id).await?),
         Err(DispatchError::Approval(reason)) => Err(conflict(json!({"error": reason}))),
         Err(DispatchError::Full) => Err((
             StatusCode::TOO_MANY_REQUESTS,
@@ -723,7 +732,7 @@ pub async fn approve(
     if let Err(error) = stored {
         return Err(not_released(&state, &id, error).await?);
     }
-    dispatch_response(queue, &id, false).await
+    dispatch_response(&state, queue, &id, None).await
 }
 
 // ---------------------------------------------------------------------------
@@ -791,7 +800,8 @@ pub struct BreakGlassRequest {
 /// override, opens a retrospective manual-evidence draft (unscored,
 /// status stays `draft`) as compliance debt, then dispatches. A plan or a
 /// tool that changed since the request is a 409, as for an approval, but the
-/// file of a `process` argument is bound as it is now. Another state of the
+/// file of a `process` argument is bound as it is now, and the 200 lists it
+/// in `changed`. It can be the script that runs. Another state of the
 /// request than the admin read is a 409, and so is an approval that stands
 /// and can start the run already. 403 for an admin with
 /// environment scopes on a run without a binding. 400 on a justification
@@ -820,7 +830,8 @@ pub async fn break_glass(
         return Err(read_again(&state, &id).await?);
     };
     let held = held_under_an_approval(&state, &id, &principal, &shown).await?;
-    let bound = bound_now(&state, queue, &id, principal.actor(), true).await?;
+    let mut bound = bound_now(&state, queue, &id, principal.actor(), true).await?;
+    let changed = std::mem::take(&mut bound.changed);
 
     // The override and its audit event.
     let why = req.justification.clone();
@@ -857,7 +868,8 @@ pub async fn break_glass(
         executed_at_ns: now_ns(),
         hypothesis: format!("Break-glass override was required: {}", req.justification),
         method: format!(
-            "Approval and TTL bypassed by break-glass dispatch of run {id} (pin {pin})"
+            "Approval and TTL bypassed by break-glass dispatch of run {id} (pin {pin} at that \
+             moment; its audit trail has the pin that ran)"
         ),
         outcome: ManualOutcome::Inconclusive,
         hypothesis_met: None,
@@ -899,7 +911,7 @@ pub async fn break_glass(
         return Err(internal(e.to_string()));
     }
 
-    dispatch_response(queue, &id, true).await
+    dispatch_response(&state, queue, &id, Some(changed)).await
 }
 
 /// Whether an approval of the waiting run `id` stands and `principal` could

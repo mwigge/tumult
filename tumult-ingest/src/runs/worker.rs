@@ -417,7 +417,7 @@ fn changed_since_the_request(
         return Ok(Bound::Same);
     }
     let plan = (experiment, injected);
-    let rebind = rebinding(
+    let mut rebind = rebinding(
         shared,
         request,
         plan,
@@ -426,6 +426,16 @@ fn changed_since_the_request(
         &changed,
         SeenBy::Worker,
     )?;
+    // A step that is refused now has no digests, which is no change of its
+    // files: the trail gives the reason of the policy.
+    let refusals: Vec<String> = executor
+        .refusals_of(experiment)
+        .iter()
+        .map(|refusal| refusal.named_in(written))
+        .collect();
+    if !refusals.is_empty() {
+        rebind.detail = rebind.voided_for(&refusals.join("\n"));
+    }
     let glass = stored["break_glass"].as_bool().unwrap_or(false);
     Ok(if glass && changed.files_only {
         Bound::FilesUnderGlass(Box::new(rebind))

@@ -2126,7 +2126,7 @@ INSERT INTO approval_requests (run_id, tier, pin_hash, env, target, quorum_requi
 -- tumult-lake/src/sql/approvals.rs:INSERT_DECISION
 INSERT INTO approval_decisions (run_id, approver, decision, note, decided_at_ns) VALUES (?,?,?,?,?);
 
--- tumult-lake/src/sql/approvals.rs:COUNT_PENDING_RUN
+-- tumult-lake/src/sql/approvals.rs:COUNT_IN_STATE
 SELECT COUNT(*) FROM runs WHERE id = ? AND state = ?;
 
 -- tumult-lake/src/sql/approvals.rs:CONSUME

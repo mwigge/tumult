@@ -258,8 +258,14 @@ step and the argument each time. Do one of these:
 - name a file that stands still
 
 Break-glass does start such a run. It binds each such file as it is at that
-moment, and once more when the run starts. The audit trail gets
+moment, and once more when the run starts. The 200 lists the files that
+changed since the request in `changed`, and the audit trail gets
 `files_bound_again` with the argument. Any other change still stops it.
+
+**The file can be the script itself.** For `sh fault.sh`, the script is an
+argument like any other. Break-glass runs the text that `fault.sh` has when
+the run starts, also when no one read it. Read the file before you break the
+glass, and let only an admin write to it.
 
 #### What an approval does not see
 

@@ -184,6 +184,15 @@ pub struct NewBinding {
 }
 
 impl NewBinding {
+    /// The detail of the audit event of this binding, for `reason`.
+    #[must_use]
+    pub fn voided_for(&self, reason: &str) -> String {
+        format!(
+            "{reason}: pin {} is void, the request binds pin {}",
+            self.old.pin, self.pin_hash
+        )
+    }
+
     /// What the request binds once this is stored.
     #[must_use]
     pub fn bound(&self) -> BoundTo {
@@ -368,7 +377,7 @@ impl Writer {
 
     fn require_pending_approval(&self, run_id: &str) -> Result<(), StoreError> {
         let pending: i64 = self.conn.query_row(
-            sql::approvals::COUNT_PENDING_RUN,
+            sql::approvals::COUNT_IN_STATE,
             params![run_id, crate::run_state::PENDING_APPROVAL],
             |row| row.get(0),
         )?;
@@ -460,7 +469,8 @@ impl Writer {
     ///
     /// # Errors
     /// As [`Self::approve_as_read`], and [`Refusal::ApprovalStands`] when an
-    /// approval of the run stands.
+    /// approval of the run stands and can start it: no rule holds the run,
+    /// and no file changed since the request.
     pub fn break_glass_as_read(
         &self,
         by: &str,
@@ -474,7 +484,7 @@ impl Writer {
                 sql::approvals::COUNT_STANDING,
                 params![run_id, crate::runs::now_ns()],
             )?;
-            if standing > 0 && !release.held {
+            if standing > 0 && !release.held && release.files.is_none() {
                 return Err(StoreError::Refused {
                     reason: Refusal::ApprovalStands {
                         run_id: run_id.clone(),
@@ -517,11 +527,52 @@ impl Writer {
     /// let the run go on: the request binds [`NewBinding::bound`] now.
     ///
     /// # Errors
-    /// Returns [`StoreError::Refused`] when the request was used or bound
-    /// anew in the meantime or its glass is not broken, and an error if a
-    /// write fails.
+    /// Returns [`StoreError::TransitionRefused`] when the worker does not
+    /// have the run in its hands any more, as after a stop,
+    /// [`StoreError::Refused`] when the request was used or bound anew in the
+    /// meantime or its glass is not broken, and an error if a write fails.
     pub fn bind_files_again(&self, new: &NewBinding) -> Result<(), StoreError> {
-        crate::with_tx(&self.conn, || self.bind_files(new))
+        crate::with_tx(&self.conn, || {
+            let validating = self.count(
+                sql::approvals::COUNT_IN_STATE,
+                params![new.run_id, crate::run_state::VALIDATING],
+            )?;
+            crate::runs::require_transition(
+                usize::try_from(validating).unwrap_or_default(),
+                &new.run_id,
+            )?;
+            self.bind_files(new)
+        })
+    }
+
+    /// Queue the released run `run_id`, whose request binds `released`, and
+    /// write the audit event, in one transaction with the check that it
+    /// still binds that.
+    ///
+    /// # Errors
+    /// Returns [`StoreError::TransitionRefused`] when the run does not wait
+    /// any more, [`StoreError::Refused`] when its request was bound anew
+    /// after the release was read, and an error if a write fails.
+    pub fn queue_as_released(&self, run_id: &str, released: &BoundTo) -> Result<(), StoreError> {
+        crate::with_tx(&self.conn, || {
+            let queued = crate::run_state::QUEUED;
+            let changed = self
+                .conn
+                .execute(&sql::runs::set_state(), params![queued, run_id, queued])?;
+            crate::runs::require_transition(changed, run_id)?;
+            self.require_bound_to(run_id, released)?;
+            self.insert_run_audit(run_id, "dispatch_queued", None, None)
+        })
+    }
+
+    /// Refuse a write when the request of the run `run_id` binds something
+    /// else than `read`.
+    fn require_bound_to(&self, run_id: &str, read: &BoundTo) -> Result<(), StoreError> {
+        let bound = self.count(
+            sql::approvals::COUNT_BOUND,
+            params![run_id, read.pin, read.binding],
+        )?;
+        require_bound(usize::try_from(bound).unwrap_or_default())
     }
 
     /// Refuse a release of a run that does not wait, or whose request binds
@@ -530,11 +581,7 @@ impl Writer {
     fn release_as_read(&self, release: &Release) -> Result<(), StoreError> {
         let Release { run_id, shown, .. } = release;
         self.require_pending_approval(run_id)?;
-        let bound = self.count(
-            sql::approvals::COUNT_BOUND,
-            params![run_id, shown.pin, shown.binding],
-        )?;
-        require_bound(usize::try_from(bound).unwrap_or_default())?;
+        self.require_bound_to(run_id, shown)?;
         let Some((pin, tools)) = &release.missing_tools else {
             return Ok(());
         };

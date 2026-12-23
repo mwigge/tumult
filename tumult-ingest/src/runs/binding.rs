@@ -178,14 +178,9 @@ pub(super) fn rebinding(
         SeenBy::Worker => ("approval_voided", None, true),
         SeenBy::Person(actor) => ("request_changed", actor, false),
     };
-    Ok(NewBinding {
+    let mut rebind = NewBinding {
         run_id: text("run_id"),
-        detail: format!(
-            "{} since the request: pin {} is void, the request binds pin {}",
-            in_words(&changed.words),
-            old.pin,
-            now.pin
-        ),
+        detail: String::new(),
         old,
         by_the_worker,
         tier: tier.as_str().max(text("tier").as_str()).to_string(),
@@ -194,7 +189,10 @@ pub(super) fn rebinding(
         execution_hash: now.execution_hash,
         event,
         actor,
-    })
+    };
+    let why = format!("{} since the request", in_words(&changed.words));
+    rebind.detail = rebind.voided_for(&why);
+    Ok(rebind)
 }
 
 /// What a person who releases a waiting run finds when the binding of its

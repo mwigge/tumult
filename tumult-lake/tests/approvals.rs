@@ -892,6 +892,44 @@ fn a_person_binds_only_a_run_that_still_waits() {
     writer.bind_again(&rebinding("run-1", "pin-1")).unwrap();
 }
 
+/// The number is compared where the state is written: a run that was bound
+/// again after its release was read stays waiting.
+#[test]
+fn a_run_is_queued_only_as_it_was_released() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    waiting(&writer, "run-1");
+    let released = |pin: &str, binding| BoundTo {
+        pin: pin.into(),
+        binding,
+    };
+    for other in [released("pin-1", 2), released("pin-2", 1)] {
+        let error = writer.queue_as_released("run-1", &other).unwrap_err();
+        assert!(is_bound_again(&error), "{error:?}");
+    }
+    let state = || {
+        let run = store.read_only().unwrap().run_get("run-1");
+        run.unwrap().unwrap()["state"].clone()
+    };
+    assert_eq!(state(), "pending_approval");
+
+    writer
+        .queue_as_released("run-1", &released("pin-1", 1))
+        .unwrap();
+
+    assert_eq!(state(), "queued");
+    let trail = store.read_only().unwrap().run_audit_trail("run-1").unwrap();
+    let queued = trail.iter().filter(|e| e["event"] == "dispatch_queued");
+    assert_eq!(queued.count(), 1);
+    let error = writer
+        .queue_as_released("run-1", &released("pin-1", 1))
+        .unwrap_err();
+    assert!(
+        matches!(error, StoreError::TransitionRefused { .. }),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn files_are_bound_again_only_while_the_glass_is_broken() {
     let (_d, store) = fixture();
@@ -902,9 +940,21 @@ fn files_are_bound_again_only_while_the_glass_is_broken() {
         detail: "the file of the argument 'x' changed".into(),
         ..rebinding("run-1", "pin-1")
     };
+    writer
+        .execute(
+            "UPDATE runs SET state = 'validating' WHERE id = 'run-1'",
+            [],
+        )
+        .unwrap();
     assert!(is_bound_again(
         &writer.bind_files_again(&files).unwrap_err()
     ));
+    writer
+        .execute(
+            "UPDATE runs SET state = 'pending_approval' WHERE id = 'run-1'",
+            [],
+        )
+        .unwrap();
     let glass = Release {
         files: Some(files.clone()),
         ..release("run-1", "pin-1", 1)
@@ -921,6 +971,23 @@ fn files_are_bound_again_only_while_the_glass_is_broken() {
         pin_hash: "pin-3".into(),
         ..files
     };
+    // The worker has the run in its hands, or a stop came before it.
+    for state in ["pending_approval", "queued", "aborted"] {
+        writer
+            .execute("UPDATE runs SET state = ? WHERE id = 'run-1'", [state])
+            .unwrap();
+        let error = writer.bind_files_again(&later).unwrap_err();
+        assert!(
+            matches!(error, StoreError::TransitionRefused { .. }),
+            "{state}: {error:?}"
+        );
+    }
+    writer
+        .execute(
+            "UPDATE runs SET state = 'validating' WHERE id = 'run-1'",
+            [],
+        )
+        .unwrap();
     writer.bind_files_again(&later).unwrap();
 
     assert_eq!(
