@@ -43,6 +43,14 @@ have their own pages.
 | `partition-host` | Drops all traffic to and from an address with `iptables` | `target_ip` (required), `direction`: `both`, `ingress` or `egress` (`both`) |
 | `partition-host-rollback` | Removes those rules. Safe to run twice. | `target_ip`, `direction` |
 
+An undo succeeds when there is nothing to remove. It fails, with the words
+of `tc` or `iptables`, when a rule is still there or can not be read, so a
+rollback without the rights does not look done. `block-dns-rollback` finds
+the rules of `block-dns` on any port. It needs the rights to read the rules
+also after a block of one name: nothing else shows that no rule is left. A
+rollback removes every copy of a rule, so a fault that was added twice goes
+too.
+
 `tc` and `iptables` need Linux and root. No tool of Tumult calls `sudo`, so
 start Tumult with it: `sudo "$(command -v tumult)" run examples/network-latency.toon`.
 A container needs the capability `NET_ADMIN`. The `/etc/hosts` faults also work

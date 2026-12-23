@@ -615,6 +615,33 @@
       "font-size": "12px",
       "display": "block"
     },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > h2[heading] \"TOOLS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "padding": "0px 0px 0px 16px",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\" > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\" > li[listitem] > span": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\" > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > h2[heading] \"TARGET\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",

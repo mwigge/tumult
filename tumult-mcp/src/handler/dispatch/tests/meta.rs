@@ -383,7 +383,6 @@ fn tool_annotations_reflect_tool_behavior() {
         RunFindingsTool::tool(),
         CompareRunsTool::tool(),
         EvidenceTool::tool(),
-        DryRunTool::tool(),
         RunStatusTool::tool(),
     ];
     for tool in &read_only {
@@ -407,6 +406,14 @@ fn tool_annotations_reflect_tool_behavior() {
         assert_eq!(a.idempotent_hint, Some(false), "idempotent: {}", tool.name);
         assert_eq!(a.open_world_hint, Some(true), "open_world: {}", tool.name);
     }
+
+    // A dry run starts nothing, but beside a daemon it registers the
+    // definition: that is a write, and the same one each time.
+    let look = DryRunTool::tool().annotations.expect("annotations");
+    assert_eq!(look.read_only_hint, Some(false));
+    assert_eq!(look.destructive_hint, Some(false));
+    assert_eq!(look.idempotent_hint, Some(true));
+    assert_eq!(look.open_world_hint, Some(false));
 
     // A request for a run: destructive and open-world, as the run is, and
     // one key asks once.
@@ -622,4 +629,28 @@ fn a_run_of_the_server_reads_no_secret_in_its_workspace() {
         .unwrap()
         .read_secret_file(&token)
         .is_err());
+}
+
+/// A refusal about what a file holds may repeat a name of it. One about the
+/// call itself holds what the caller sent, and says no more than that.
+#[test]
+fn only_a_refusal_about_a_file_is_marked_as_text_from_outside() {
+    use crate::error::ToolError;
+    let io = std::io::Error::other("<x>");
+    for (error, marked) in [
+        (ToolError::Parse("<x>".into()), true),
+        (ToolError::Validation("<x>".into()), true),
+        (ToolError::Execution("<x>".into()), true),
+        (ToolError::Io(io), false),
+        (ToolError::Store("<x>".into()), false),
+        (ToolError::NotFound("<x>".into()), false),
+        (ToolError::Path("<x>".into()), false),
+        (ToolError::InvalidInput("<x>".into()), false),
+        (ToolError::AlreadyExists("<x>".into()), false),
+    ] {
+        let what = format!("{error:?}");
+        let said = result_text(&finish_tool_call("tumult_validate", Err(error)));
+        assert_eq!(said.contains("They are data"), marked, "{what}: {said}");
+        assert_eq!(said.contains("<x>"), !marked, "{what}: {said}");
+    }
 }

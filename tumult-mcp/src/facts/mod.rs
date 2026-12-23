@@ -30,7 +30,7 @@ mod runs;
 mod source;
 mod starmap;
 
-pub(crate) use answer::Answer;
+pub(crate) use answer::{from_the_definition, Answer};
 pub(crate) use catalog::{fault_catalog, faults_of, tool_policy};
 pub(crate) use clean::clean_text;
 pub(crate) use due::{dr_due, due};

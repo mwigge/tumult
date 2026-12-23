@@ -5,7 +5,7 @@
 use serde_json::{json, Value};
 
 use crate::common::*;
-use crate::one_approver::{approve, detail};
+use crate::one_approver::{approve, detail, shown_with};
 
 /// The server with the admin `root` and the operator olga of `staging`; the
 /// tokens of root for the API and of olga for MCP.
@@ -179,7 +179,9 @@ async fn one_key_asks_for_one_run_whatever_its_tier_and_however_often_it_is_sent
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_key_names_one_request_of_one_user() {
     let srv = spawn_server().await;
-    let (root, olga) = olga_of_staging(&srv).await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &["staging", "prod"]).await;
+    let olga = token_for_mcp(&srv, "olga").await;
     let id = registered(&srv, &olga).await;
     let body = json!({
         "registry_id": id, "env": "staging", "request_key": "k-1",
@@ -192,6 +194,7 @@ async fn a_key_names_one_request_of_one_user() {
         other
     };
     for other in [
+        with("env", json!("prod")),
         with("target", json!("orders")),
         with("vars", json!({"a": "b"})),
         with("registry_id", json!(probe_only(&srv, &root).await)),
@@ -200,6 +203,10 @@ async fn a_key_names_one_request_of_one_user() {
         assert_eq!(status, 409, "{other}: {said}");
         let said = said["error"].as_str().unwrap();
         assert!(said.contains("request_key"), "{said}");
+        // A caller that lost the first answer still finds the run.
+        for word in [first["run_id"].as_str().unwrap(), "pending_approval"] {
+            assert!(said.contains(word), "{said}");
+        }
     }
     let (status, theirs) = ask(&srv, &root, &body).await;
     assert_eq!(status, 202, "{theirs}");
@@ -221,6 +228,216 @@ async fn a_key_names_one_request_of_one_user() {
         let (status, said) = ask(&srv, &olga, &with("request_key", json!(key))).await;
         assert_eq!(status, 400, "{said}");
     }
+}
+
+/// The run is of an environment the user no longer has: a read of it is a
+/// 404, so the refusal of its key does not name it either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_names_no_run_outside_the_environments_of_now() {
+    let srv = spawn_server().await;
+    add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &["staging", "prod"]).await;
+    let olga = token_for_mcp(&srv, "olga").await;
+    let id = registered(&srv, &olga).await;
+    let body = |env: &str| json!({"registry_id": id, "env": env, "request_key": "k-1"});
+    let (_, first) = ask(&srv, &olga, &body("prod")).await;
+    let run_id = first["run_id"].as_str().unwrap();
+    exec_write(&srv, |writer| {
+        writer
+            .set_user_env_scopes("u-olga", &["staging".to_string()])
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let (status, said) = ask(&srv, &olga, &body("staging")).await;
+
+    assert_eq!(status, 409, "{said}");
+    assert!(!said.to_string().contains(run_id), "{said}");
+}
+
+/// What a person read is the plan, where it goes and what it aims at. The
+/// hash of a dry run is good for all of that and for nothing else, also for
+/// a run of probes that starts with no approval.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hash_of_a_dry_run_is_good_for_its_environment_and_target_only() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &[]).await;
+    let olga = token_for_mcp(&srv, "olga").await;
+    for id in [registered(&srv, &olga).await, probe_only(&srv, &root).await] {
+        let run = |env: Option<&str>, target: Option<&str>| json!({"registry_id": id, "env": env, "target": target});
+        let own = run(Some("staging"), None);
+        let mut hashes = Vec::new();
+        for look in [own.clone(), run(None, None)] {
+            let (_, seen) = post_auth(&srv.base, "/api/runs/dry-run", &olga, look).await;
+            hashes.push(seen["execution_hash"].clone());
+        }
+        let before = runs(&srv);
+
+        for (hash, mut other) in [
+            (&hashes[0], run(Some("prod"), None)),
+            (&hashes[0], run(Some("staging"), Some("orders"))),
+            // The dry run named no environment.
+            (&hashes[1], own.clone()),
+        ] {
+            other["execution_hash"] = hash.clone();
+            let (status, said) = ask(&srv, &olga, &other).await;
+            assert_eq!(status, 409, "{other}: {said}");
+            let said = said["error"].as_str().unwrap();
+            assert!(said.contains("environment and the target"), "{said}");
+        }
+        assert_eq!(runs(&srv), before, "nothing was asked for");
+        let mut same = own;
+        same["execution_hash"] = hashes[0].clone();
+        assert_eq!(ask(&srv, &olga, &same).await.0, 202);
+    }
+}
+
+/// The agent of the admin root asks. No other way in makes root another
+/// person: not a second token, not the web session, not the token for MCP
+/// sent as a cookie. Another admin approves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_one_who_asked_approves_with_no_sign_in_of_theirs() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    let ada = add_scoped_token(&srv, "ada", "admin", &[]).await;
+    let (second, _) = add_token(&srv, "u-root", "root-second").await;
+    let agent = token_for_mcp(&srv, "root").await;
+    let id = registered(&srv, &agent).await;
+    let (_, asked) = ask(&srv, &agent, &json!({"registry_id": id, "env": "staging"})).await;
+    let run = asked["run_id"].as_str().unwrap();
+    let shown = shown_with(&srv.base, &root, run, json!({})).await;
+    let client = reqwest::Client::new();
+    let signed_in = client
+        .post(format!("{}/api/auth/login", srv.base))
+        .json(&json!({"username": "root", "password": "root-password"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(signed_in.status().as_u16(), 200);
+    let cookie = signed_in.headers()["set-cookie"].to_str().unwrap();
+    let session = cookie.split(';').next().unwrap().to_string();
+
+    for (what, header, value, expected) in [
+        (
+            "a second token",
+            "authorization",
+            format!("Bearer {second}"),
+            403,
+        ),
+        ("the web session", "cookie", session, 403),
+        (
+            "the token for MCP",
+            "authorization",
+            format!("Bearer {agent}"),
+            401,
+        ),
+        (
+            "the same as a cookie",
+            "cookie",
+            format!("kro_session={agent}"),
+            401,
+        ),
+        (
+            "another admin",
+            "authorization",
+            format!("Bearer {ada}"),
+            200,
+        ),
+    ] {
+        let answer = client
+            .post(format!("{}/api/runs/{run}/approve", srv.base))
+            .header(header, value)
+            .json(&shown)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status().as_u16(), expected, "{what}");
+    }
+}
+
+/// A run outside the environments of the user gives the answer of one that
+/// is not there, and asking there names no run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_of_another_environment_reads_as_one_that_is_not_there() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &["staging"]).await;
+    let olga = token_for_mcp(&srv, "olga").await;
+    let id = registered(&srv, &olga).await;
+    let prod = json!({"registry_id": id, "env": "prod", "request_key": "k-1"});
+    let (_, asked) = ask(&srv, &root, &prod).await;
+    let hidden = asked["run_id"].as_str().unwrap().to_string();
+    let invented = "0".repeat(hidden.len());
+
+    let mut told = Vec::new();
+    for run in [&hidden, &invented] {
+        let (status, body) = get_auth(&srv.base, &format!("/api/runs/{run}"), &olga).await;
+        told.push((status, body.to_string().replace(run.as_str(), "ID")));
+    }
+    assert_eq!(told[0], told[1]);
+    assert_eq!(told[0].0, 404);
+
+    let (status, said) = ask(&srv, &olga, &prod).await;
+    assert_eq!(status, 403, "{said}");
+    assert!(!said.to_string().contains(&hidden), "{said}");
+}
+
+/// No spelling of a path, no other method and no header that rewrites one
+/// opens a route that is closed to a token for MCP, also of an admin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closed_route_stays_closed_however_its_path_is_written() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &[]).await;
+    let (olga, agent) = (
+        token_for_mcp(&srv, "olga").await,
+        token_for_mcp(&srv, "root").await,
+    );
+    let id = registered(&srv, &olga).await;
+    let (_, asked) = ask(&srv, &olga, &json!({"registry_id": id, "env": "staging"})).await;
+    let run = asked["run_id"].as_str().unwrap();
+    let shown = shown_with(&srv.base, &root, run, json!({})).await;
+    let client = reqwest::Client::new();
+
+    for (method, path) in [
+        ("POST", format!("/api/runs/{run}/approve/")),
+        ("POST", format!("/api/runs/{run}/%61pprove")),
+        ("POST", format!("/api/runs/{run}/APPROVE")),
+        ("POST", format!("/api//runs/{run}/approve")),
+        ("POST", format!("/api/runs/{run}%2Fapprove")),
+        (
+            "POST",
+            format!("/api/runs/{run}/approve?x=/api/runs/dry-run"),
+        ),
+        ("POST", format!("/api/runs/dry-run/%2e%2e/{run}/approve")),
+        ("PUT", format!("/api/runs/{run}/approve")),
+        ("POST", format!("/api/runs/{run}")),
+        ("DELETE", format!("/api/runs/{run}")),
+        ("PATCH", "/api/runs".to_string()),
+        ("GET", "/api/runs".to_string()),
+        ("HEAD", "/api/runs".to_string()),
+        ("GET", "/api/runs/".to_string()),
+        ("GET", format!("/api/runs/{run}/audit/verify")),
+        ("GET", format!("/api/runs/{run}/impact")),
+        ("POST", "/api/runs/dry-run/".to_string()),
+        ("POST", "/API/runs".to_string()),
+    ] {
+        let answer = client
+            .request(method.parse().unwrap(), format!("{}{path}", srv.base))
+            .bearer_auth(&agent)
+            .header("x-http-method-override", "GET")
+            .header("x-original-url", "/api/runs/dry-run")
+            .json(&shown)
+            .send()
+            .await
+            .unwrap();
+        let status = answer.status().as_u16();
+        let closed = [401, 403, 404, 405].contains(&status);
+        assert!(closed, "{method} {path}: {status}");
+    }
+    let after = detail(&srv.base, &olga, run).await;
+    assert_eq!(after["run"]["state"], "pending_approval", "{after}");
 }
 
 async fn probe_only(srv: &TestServer, token: &str) -> String {

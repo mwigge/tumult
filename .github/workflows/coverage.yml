@@ -60,6 +60,10 @@ jobs:
       # tarpaulin build below fails on the tumultd crate.
       - name: Build web UI (tumultd embeds web/build)
         run: npm --prefix web ci && npm --prefix web run build
+      # Why: the runner forbids user namespaces, and the tests of whom Tumult may signal need one.
+      - name: Let a test make its own pid space
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Install tarpaulin
         run: cargo install cargo-tarpaulin --version 0.37.6 --locked
       - name: Run tarpaulin

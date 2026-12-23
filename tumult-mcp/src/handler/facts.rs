@@ -199,7 +199,7 @@ mod tests {
         env.set("TUMULT_DAEMON_URL", "http://127.0.0.1:1")
             .set("TUMULT_DAEMON_TOKEN", OWN);
         let mut handler = TumultHandler::with_auth(std::env::temp_dir(), McpAuth::none());
-        handler.facts = Source::from_env(true);
+        handler.facts = Source::from_env(true).expect("no link is set");
         handler
     }
 

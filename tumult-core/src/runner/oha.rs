@@ -697,6 +697,7 @@ struct WindowRunner {
     control: Arc<Control>,
     /// The folder of `HOME` and `TMPDIR` of oha, held while it runs.
     folder: Arc<crate::spawn::environment::RunFolder>,
+    environment: DriverEnvironment,
 }
 
 impl WindowRunner {
@@ -723,12 +724,16 @@ impl WindowHost for WindowRunner {
             .unwrap_or_else(|| default_request_timeout(window.duration_s));
         let mut cmd = std::process::Command::new(&self.binary);
         driver_environment::apply(&mut cmd, &self.folder);
+        // Its own process group, so a signal reaches every process oha (or
+        // a wrapper script) spawned, not only the leader. The leader of a
+        // session leads such a group too.
+        let leads = self.environment.lead_a_session(&mut cmd);
         #[cfg(unix)]
-        {
-            // Its own process group, so a signal reaches every process oha
-            // (or a wrapper script) spawned, not only the leader.
+        if !leads {
             std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         }
+        #[cfg(not(unix))]
+        let _ = leads;
         cmd.arg("--no-tui")
             .arg("--output-format")
             .arg("json")
@@ -742,17 +747,29 @@ impl WindowHost for WindowRunner {
             // … and give up on one that never comes, as a timeout error.
             .arg("-t")
             .arg(oha_duration(request_timeout.as_secs_f64()))
+            // The policy cleared the host of this URL only, so oha follows
+            // no answer to another one, whatever its version does.
+            .arg("--redirect")
+            .arg("0")
             .arg(&self.url)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         let spawned = crate::spawn::alone(|| cmd.spawn());
-        let child = match spawned {
+        let mut child = match spawned {
             Ok(child) => child,
             Err(e) => return WindowEnd::Failed(format!("failed to start oha: {e}")),
         };
+        let claim = match self.environment.claim(&mut child) {
+            Ok(claim) => claim,
+            Err(e) => return WindowEnd::Failed(e),
+        };
         let deadline =
             Instant::now() + Duration::from_secs_f64(length_s) + request_timeout + self.grace;
-        match wait_bounded(child, deadline, &self.control.abort) {
+        let waited = wait_bounded(child, deadline, &self.control.abort);
+        if let Some(claim) = claim {
+            claim.release();
+        }
+        match waited {
             Waited::Exited(output) => match summary_of(&output, window.vus) {
                 Ok(summary) => WindowEnd::Completed(OhaSummary {
                     request_timeout: Some(request_timeout),
@@ -1009,7 +1026,7 @@ fn interrupt_group(pid: u32) -> bool {
 /// and reap the leader. Only for a leader not yet reaped. The pipes may
 /// stay open until every descendant is gone, so callers must not block on
 /// draining them afterwards.
-fn kill_tree(child: &mut std::process::Child) {
+pub(super) fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
     signal_group(child.id(), libc::SIGKILL);
     // Both fail only when the process is already gone and reaped.
@@ -1087,6 +1104,7 @@ impl LoadExecutor for OhaLoadExecutor {
             grace: self.window_grace,
             control: Arc::clone(&control),
             folder,
+            environment: self.environment.clone(),
         };
         let started_at_ns = super::epoch_nanos_now();
         let window_count = windows.len();
@@ -1848,6 +1866,7 @@ mod tests {
             grace: Duration::from_secs(5),
             control: Arc::new(Control::default()),
             folder: Arc::new(DriverEnvironment::default().make().unwrap()),
+            environment: DriverEnvironment::default(),
         };
         for length_s in [f64::INFINITY, f64::NAN, f64::NEG_INFINITY, -1.0] {
             let window = load_profile::Window {

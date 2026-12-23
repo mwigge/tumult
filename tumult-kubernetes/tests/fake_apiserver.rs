@@ -383,6 +383,30 @@ async fn delete_network_policy_deletes_by_namespace_and_name() {
     apiserver.await.expect("apiserver task");
 }
 
+/// An undo may run twice. Any other answer of the server is an error.
+#[tokio::test]
+async fn delete_network_policy_that_is_not_there_has_nothing_to_do() {
+    for (status, reason, done) in [
+        (StatusCode::NOT_FOUND, "NotFound", true),
+        (StatusCode::FORBIDDEN, "Forbidden", false),
+    ] {
+        let (client, handle) = mock_client();
+        let apiserver = tokio::spawn(async move {
+            let mut handle = pin!(handle);
+            let (_, send) = handle.next_request().await.expect("service not called");
+            send.send_response(status_response(status, reason, "networkpolicies"));
+        });
+
+        let deleted = actions::delete_network_policy(client, "prod", "deny-all").await;
+
+        apiserver.await.expect("apiserver task");
+        assert_eq!(deleted.is_ok(), done, "{deleted:?}");
+        if let Ok(message) = deleted {
+            assert!(message.contains("nothing to do"), "{message}");
+        }
+    }
+}
+
 // ── In-pod data-plane injection (ephemeral containers) ────────
 
 #[tokio::test]

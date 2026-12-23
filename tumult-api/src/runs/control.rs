@@ -56,10 +56,12 @@ fn run_id_for(principal: &Principal, key: &str) -> Result<String, ApiError> {
     Ok(id.to_string())
 }
 
-/// The answer to a second request for the run `run_id`, or `None` when it
-/// was not asked for yet. A key that named another request is a 409.
+/// The answer to a second request of `principal` for the run `run_id`, or
+/// `None` when it was not asked for yet. A key that named another request
+/// is a 409 that names the first run, when `principal` may read it.
 async fn already_asked(
     state: &ApiState,
+    principal: &Principal,
     run_id: &str,
     req: &CreateRunRequest,
 ) -> Result<Option<Response>, ApiError> {
@@ -87,9 +89,18 @@ async fn already_asked(
         && context["env"] == json!(req.env)
         && context["target"] == json!(req.target);
     if !same {
-        return Err(crate::error::conflict(
-            "this request_key names another request of yours: choose a new one for this run",
-        ));
+        let may_read = context["env"]
+            .as_str()
+            .is_some_and(|env| principal.env_allowed(env));
+        let first = if may_read {
+            let now = run["state"].as_str().unwrap_or_default();
+            format!(", the run {run_id}, which is {now}")
+        } else {
+            String::new()
+        };
+        return Err(crate::error::conflict(format!(
+            "this request_key names another request of yours{first}: choose a new one for this run"
+        )));
     }
     let body = json!({"run_id": run_id, "state": run["state"], "already_asked": true});
     Ok(Some((StatusCode::OK, Json(body)).into_response()))
@@ -138,13 +149,15 @@ pub async fn create(
     let Some(asked) = run_id.clone() else {
         return ask(&state, queue, &principal, None, &req).await;
     };
-    if let Some(answer) = already_asked(&state, &asked, &req).await? {
+    if let Some(answer) = already_asked(&state, &principal, &asked, &req).await? {
         return Ok(answer);
     }
     match ask(&state, queue, &principal, run_id, &req).await {
         Ok(answer) => Ok(answer),
         // The same request came at the same moment, and was first.
-        Err(error) => already_asked(&state, &asked, &req).await?.ok_or(error),
+        Err(error) => already_asked(&state, &principal, &asked, &req)
+            .await?
+            .ok_or(error),
     }
 }
 
@@ -172,10 +185,16 @@ async fn ask(
     if let Some(expected) = req.execution_hash.as_deref() {
         let actual = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
             .map_err(bad_request)?;
-        let token = tumult_ingest::execution_policy::preview_token(&actual);
+        let token = tumult_ingest::execution_policy::preview_token(
+            &actual,
+            Some(&req.env),
+            req.target.as_deref(),
+        );
         if !tumult_auth::constant_time_eq(expected, &token) {
             return Err(crate::error::conflict(
-                "execution inputs changed or preview expired after restart; dry-run again",
+                "this is not the run that was seen: the execution_hash is of another plan, \
+                 environment or target, or the daemon restarted since; dry-run again with the \
+                 environment and the target of the run",
             ));
         }
     }
@@ -328,27 +347,48 @@ pub async fn stop(
     }
 }
 
+/// The body of [`retry_rollback`]. It may be left out.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryRollbackRequest {
+    /// End the run as it is when its rollback can still not run to its end.
+    #[serde(default)]
+    close: bool,
+}
+
 /// `POST /api/runs/{id}/retry-rollback` (admin): run the stored rollback
 /// of a run in `rollback_pending` once more, after the admin fixed what
 /// kept it from running, without a restart of the daemon. The audit trail
 /// of the run names who asked. The answer is in fixed words: it holds no
 /// value and no path of the host; the log of the service says why a
-/// rollback is still pending.
+/// rollback is still pending. With `close`, such a run ends as it is, and
+/// its error says who closed it and what may still be active.
 pub async fn retry_rollback(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
+    body: Option<Json<RetryRollbackRequest>>,
 ) -> Result<Json<Value>, ApiError> {
     use tumult_ingest::RetriedRollback;
     let Some(queue) = state.runs_handle() else {
         return Err(unavailable("run queue is not wired"));
     };
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
-    match queue
-        .retry_rollback(&id, principal.actor().as_deref())
-        .await
-    {
+    let actor = principal.actor();
+    let Json(request) = body.unwrap_or_default();
+    let retried = if request.close {
+        queue.close_rollback(&id, actor.as_deref()).await
+    } else {
+        queue.retry_rollback(&id, actor.as_deref()).await
+    };
+    match retried {
         Ok(RetriedRollback::Completed) => Ok(Json(json!({"run_id": id, "rollback": "completed"}))),
+        Ok(RetriedRollback::Unchecked(note)) => Ok(Json(
+            json!({"run_id": id, "rollback": "completed", "note": note}),
+        )),
+        Ok(RetriedRollback::Closed(note)) => Ok(Json(
+            json!({"run_id": id, "rollback": "closed", "note": note}),
+        )),
         Ok(RetriedRollback::StillPending) => Ok(Json(json!({
             "run_id": id,
             "rollback": "still pending",

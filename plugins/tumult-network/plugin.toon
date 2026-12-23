@@ -178,7 +178,7 @@ actions[11]:
     script: actions/partition-host-rollback.sh
     description: Remove the iptables DROP rules added by partition-host (idempotent)
     on_a_service: listed
-    programs[2]: iptables,uname
+    programs[3]: dirname,iptables,uname
     arguments[2]:
       - name: direction
         type: text

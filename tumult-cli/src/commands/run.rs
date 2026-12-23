@@ -25,6 +25,20 @@ use super::{check_experiment, print_dry_run, read_experiment};
 #[error("experiment finished with status: {0:?}")]
 pub struct NotCompleted(pub ExperimentStatus);
 
+/// The error of a run, or of a game day, that may have left a process of a
+/// step, so its fault may still be active.
+#[derive(Debug, thiserror::Error)]
+#[error("a fault may still be active: {0}")]
+pub struct LeftBehind(pub String);
+
+/// Say on stderr what the run of `journal` left; the error to return.
+pub(super) fn left_behind(journal: &Journal) -> Option<LeftBehind> {
+    let left = tumult_core::runner::left_of(&journal.rollback_results)?;
+    let left = LeftBehind(left.to_string());
+    crate::errln!("error: {}: {left}", journal.experiment_title);
+    Some(left)
+}
+
 /// The error of a run, or of a game day, that was meant to be stored and
 /// was not. Its journal was written all the same.
 #[derive(Debug, thiserror::Error)]
@@ -301,8 +315,13 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     }
     crate::outln!("Duration: {}ms", journal.duration_ms);
     crate::outln!("Method steps: {} executed", journal.method_results.len());
-    if !journal.rollback_results.is_empty() {
-        crate::outln!("Rollbacks: {} executed", journal.rollback_results.len());
+    let rollbacks = journal
+        .rollback_results
+        .iter()
+        .filter(|result| result.name != tumult_core::runner::LEFT_BEHIND)
+        .count();
+    if rollbacks > 0 {
+        crate::outln!("Rollbacks: {rollbacks} executed");
     }
     crate::out!("{}", super::summary::of_run(&journal));
     crate::outln!("Journal written to: {}", journal_path.display());
@@ -310,6 +329,8 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         "Journal SHA-256: {}",
         super::report::journal_sha256(encoded.as_bytes())
     );
+
+    let left = left_behind(&journal);
 
     // Auto-ingest into persistent analytics store. A run that was meant to
     // be stored and was not fails once its status is checked.
@@ -322,6 +343,9 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // Exit with non-zero if experiment did not complete successfully
     if journal.status != ExperimentStatus::Completed {
         return Err(NotCompleted(journal.status).into());
+    }
+    if let Some(left) = left {
+        return Err(left.into());
     }
     if let Some(not_stored) = not_stored {
         return Err(not_stored.into());
@@ -565,7 +589,7 @@ async fn auto_ingest_journal(
 fn ingest_into_the_lake(journal: &Journal, experiment: &Experiment) -> Result<bool> {
     let db_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to resolve analytics store path")?;
-    let store = tumult_lake::AnalyticsStore::open(&db_path)
+    let store = tumult_lake::AnalyticsStore::open_for_one_write(&db_path)
         .with_context(|| format!("failed to open analytics store: {}", db_path.display()))?;
     let ingested = store.ingest_journal_with_experiment(journal, Some(experiment))?;
 

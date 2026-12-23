@@ -94,6 +94,7 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 /// SLO check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
+        || error.is::<commands::LeftBehind>()
         || error.is::<commands::NotStored>()
         || error.is::<commands::NotPassed>()
         || error.is::<commands::SloCheckFailed>()
@@ -838,8 +839,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Rollback { daemon_url, action } => {
             let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
             match action {
-                RollbackAction::Retry { run_id, json } => {
-                    commands::cmd_rollback_retry(&daemon, &run_id, json).await?;
+                RollbackAction::Retry {
+                    run_id,
+                    close,
+                    json,
+                } => {
+                    commands::cmd_rollback_retry(&daemon, &run_id, close, json).await?;
                 }
             }
         }

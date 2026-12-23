@@ -23,24 +23,33 @@ pub(crate) async fn risks(
         risks.truncate(limit);
     }
     let links = links_of(rows(&body, "risks"));
-    let means = no_risk(&body);
+    let targets = judged_targets(&body);
     Ok(Answer::new(body)
         .with_links(links)
         .with_cut(cut)
-        .with_empty("risks", || means)
+        .with_empty("risks", || no_risk(facts, environment, targets))
         .with_empty("suppressed", || {
-            Empty::None("no risk is accepted".to_string())
+            if targets == 0 {
+                return no_risk(facts, environment, targets);
+            }
+            Empty::None("no risk that you may see is accepted".to_string())
         }))
 }
 
-/// What it means that the scan `body` found no risk, or none of a kind:
-/// with nothing to judge, it says nothing.
-pub(super) fn no_risk(body: &Value) -> Empty {
-    let targets = rows(&body["coverage"], "targets").len();
+/// How many targets the scan `body` judged.
+pub(super) fn judged_targets(body: &Value) -> usize {
+    rows(&body["coverage"], "targets").len()
+}
+
+/// What it means that a scan of `targets` in `environment` found no risk, or
+/// none of a kind: with nothing to judge, it says nothing.
+pub(super) fn no_risk(facts: &Facts<'_>, environment: Option<&str>, targets: usize) -> Empty {
     if targets == 0 {
-        return Empty::NotKnown(
-            "the lake holds no test of a target, so the scan had nothing to judge".to_string(),
-        );
+        return facts.shows_no("a test of a target", environment, || {
+            Empty::NotKnown(
+                "the lake holds no test of a target, so the scan had nothing to judge".to_string(),
+            )
+        });
     }
     Empty::None(format!("the risk scan looked at {targets} targets"))
 }
@@ -81,7 +90,7 @@ pub(crate) async fn risk(facts: &Facts<'_>, id: &str) -> Result<Answer, Refused>
         .iter()
         .flat_map(|list| rows(&body, list))
         .find(|risk| text(risk, "id") == Some(id))
-        .ok_or_else(|| Refused::Request("no risk with this id".to_string()))?;
+        .ok_or_else(|| Refused::Request("no risk with this id that you may see".to_string()))?;
     let facts = serde_json::json!({ "as_of_ns": field(&body, "as_of_ns"), "risk": risk });
     Ok(Answer::new(facts).with_links(runs_of(risk)))
 }

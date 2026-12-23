@@ -113,10 +113,12 @@ impl Place {
 
     /// Whether `tumult run --dry-run` takes the file, and what it says.
     fn cli(&self) -> (bool, String) {
-        let output = self
-            .tumult(&["run", "x.toon", "--dry-run"])
-            .output()
-            .expect("run tumult");
+        self.said(&["run", "x.toon", "--dry-run"])
+    }
+
+    /// Whether `tumult` with `args` ends well, and what it says.
+    fn said(&self, args: &[&str]) -> (bool, String) {
+        let output = self.tumult(args).output().expect("run tumult");
         let said = [output.stdout, output.stderr].concat();
         (
             output.status.success(),
@@ -299,4 +301,70 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
             );
         }
     }
+}
+
+/// The fault shows only once the configuration is filled in: a version of
+/// more than 128 characters.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fault_of_a_filled_value_is_refused_by_each_check() {
+    let place = Place::new();
+    let long = "v".repeat(129);
+    let toon = FINE.replace(
+        "method[1]:",
+        &format!(
+            "target:\n  system: shop\n  version: \"${{config.v}}\"\nconfiguration:\n  v:\n    \
+             type: inline\n    value: \"{long}\"\nmethod[1]:"
+        ),
+    );
+    std::fs::write(place.path("x.toon"), &toon).unwrap();
+    let base = daemon(place.dir.path(), place.path("policy/tools.toon")).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let request = client.post(format!("{base}/api/runs/validate"));
+    let answer = request.json(&json!({"toon": toon})).send().await.unwrap();
+    let daemon: Value = answer.json().await.unwrap();
+    let file = json!({"experiment_path": "x.toon"});
+    let mcp = place.mcp(&[("tumult_validate", file.clone()), ("tumult_dry_run", file)]);
+    let (validate_takes_it, validate) = place.said(&["validate", "x.toon"]);
+    let (run_takes_it, run) = place.cli();
+
+    assert_eq!(daemon["valid"], false, "{daemon}");
+    assert_eq!(mcp[0]["isError"], true, "{}", mcp[0]);
+    let looked = &mcp[1]["structuredContent"]["facts"];
+    assert_eq!(looked["allowed"], false, "{looked}");
+    assert!(!validate_takes_it, "{validate}");
+    assert!(!run_takes_it, "{run}");
+}
+
+/// A value that is not on this machine: the file may be fine, and the check
+/// says what it did not look at.
+#[test]
+fn a_check_with_a_value_missing_says_that_it_did_not_check_the_values() {
+    let place = Place::new();
+    let toon = FINE
+        .replace("text: nothing", "text: \"${config.v}\"")
+        .replace(
+            "method[1]:",
+            "configuration:\n  v:\n    type: env\n    key: ACME_SHOP_ZONE_NOT_SET\nmethod[1]:",
+        );
+    std::fs::write(place.path("x.toon"), toon).unwrap();
+    std::fs::write(
+        place.path("policy/tools.toon"),
+        "env_names[1]: ACME_SHOP_ZONE_NOT_SET\n",
+    )
+    .unwrap();
+    let file = json!({"experiment_path": "x.toon"});
+    let mcp = place.mcp(&[("tumult_validate", file)]);
+    let (takes_it, cli) = place.said(&["validate", "x.toon"]);
+
+    let mcp = words(mcp[0]["content"][0]["text"].as_str().unwrap());
+    assert!(mcp.starts_with("Valid"), "{mcp}");
+    assert!(mcp.contains("filled in with are not checked"), "{mcp}");
+    assert!(takes_it, "{cli}");
+    assert!(cli.contains("Filled values: WARNING"), "{cli}");
+
+    // With every value there it has nothing to say.
+    std::fs::write(place.path("x.toon"), FINE).unwrap();
+    let (takes_it, cli) = place.said(&["validate", "x.toon"]);
+    assert!(takes_it, "{cli}");
+    assert!(!cli.contains("Filled values"), "{cli}");
 }

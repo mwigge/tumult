@@ -5,12 +5,14 @@ use std::time::Duration;
 
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
-use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
+use tumult_core::runner::{ActivityExecutor, ActivityOutcome, NotEnded};
 use tumult_core::types::{Activity, Experiment};
 use tumult_lake::{rollback_status, run_state, NewRun, RegisteredDefinition, Store};
 use tumult_test_utils::EnvGuard;
 
-use super::worker::{claim, complete_or_cleanup, process, sweep_expired_approvals};
+use super::worker::{
+    claim, complete_or_cleanup, marking_the_method, process, sweep_expired_approvals,
+};
 use super::*;
 use crate::IngestWriter;
 
@@ -1854,6 +1856,65 @@ async fn a_late_stop_stores_the_status_the_run_logged() {
     assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
 }
 
+/// A run that left a process and that a stop reaches late is rolled back, and
+/// waits. Its verdict stays in its journal, and its row and audit say why.
+#[tokio::test]
+async fn a_late_stop_of_a_run_that_left_a_process_rolls_it_back_and_waits() {
+    let fx = fixture().await;
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "late-stop".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.mark_run_started("late-stop", None))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let (experiment, _) = prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
+    let left = Err(NotEnded::StillRuns("it still runs".into()));
+    let executor = (tracing_factory(&fx, left).0)(HashMap::new());
+    let controls = Arc::new(tumult_core::controls::ControlRegistry::new());
+    let (journal, _) = run_to_its_end(&experiment, &executor, &controls).await;
+    let stop = CancellationToken::new();
+    stop.cancel();
+
+    complete_or_cleanup(
+        &fx.ingest,
+        "late-stop",
+        &experiment,
+        executor,
+        controls,
+        &stop,
+        journal,
+    )
+    .await;
+
+    let executed = fx.executed.lock().unwrap().clone();
+    assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
+    assert_eq!(stored_journal(&fx)["status"], "completed");
+    let run = run_row(&fx, "late-stop");
+    assert_eq!(run["state"], run_state::ROLLBACK_PENDING, "{run}");
+    assert_eq!(run["rollback_status"], rollback_status::FAILED, "{run}");
+    let error = "a fault may still be active: it still runs";
+    assert_eq!(run["error"], error, "{run}");
+    let audit = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .run_audit_trail("late-stop")
+        .unwrap();
+    assert!(
+        audit
+            .iter()
+            .any(|row| row["event"] == "rollback_failed" && row["detail"] == error),
+        "{audit:?}"
+    );
+}
+
 /// A completion the store refuses while nobody asked for a stop is left for
 /// recovery: the worker runs no cleanup of its own. The run here has no row
 /// in the store, so the store cannot finish it.
@@ -3676,14 +3737,18 @@ async fn a_daemon_run_starts_its_k6_load_from_a_listed_folder_or_a_bundled_scrip
         k6_load_toon(&listed_script.display().to_string()),
     )
     .await;
-    // From the private copy of the run, which is gone once it ended.
+    // From the private copy of the run, which goes a moment after its end.
     assert_eq!(started.len(), 1, "{state}");
     assert!(started[0].ends_with("/load/load.js"), "{started:?}");
     assert!(
         !started[0].starts_with(listed.to_str().unwrap()),
         "{started:?}"
     );
-    assert!(!std::path::Path::new(&started[0]).exists(), "{started:?}");
+    let copy = std::path::Path::new(&started[0]);
+    assert!(
+        tumult_test_utils::until(|| !copy.exists()),
+        "{started:?} stays"
+    );
 
     let (state, started) =
         k6_load_run(tools.path(), &listed, k6_load_toon("examples/http-api.js")).await;
@@ -3963,6 +4028,773 @@ async fn a_late_stop_still_rolls_back_a_run_whose_method_ran() {
     assert_eq!(stored_journal(&fx)["rollback_count"], serde_json::json!(1));
     let executed = fx.executed.lock().unwrap();
     assert!(executed.contains(&"rollback-1".to_string()), "{executed:?}");
+}
+
+/// Run `toon` with the mark of its method written to a store that keeps no
+/// audit, so the mark fails: the names of the steps that ran, and the
+/// status of the run.
+async fn run_whose_mark_fails(toon: &'static str) -> (Vec<String>, String) {
+    let fx = fixture_for(toon).await;
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .execute("DROP TABLE run_audit", [])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let (experiment, _) = prepare_run(toon, &HashMap::new(), &no_server_sources()).unwrap();
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(RecordingExecutor {
+        executed: Arc::clone(&fx.executed),
+        delay: Duration::ZERO,
+    });
+    let token = CancellationToken::new();
+    let controls = marking_the_method(&experiment, &executor, &fx.ingest, "marked", &token);
+    let config = tumult_core::runner::RunConfig {
+        cancellation_token: Some(token),
+        ..tumult_core::runner::RunConfig::without_policy_file()
+    };
+    let journal = tokio::task::spawn_blocking(move || {
+        tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    let executed = fx.executed.lock().unwrap().clone();
+    (executed, journal.status.to_string())
+}
+
+/// The mark can not be written, so the run stops before its first step.
+/// No step started, so there is nothing to undo.
+#[tokio::test]
+async fn a_run_whose_method_mark_can_not_be_written_starts_no_step_and_no_rollback() {
+    let (executed, status) = run_whose_mark_fails(only_after_method("ok")).await;
+
+    // The check before, and its samples while the method would run.
+    assert!(
+        executed.iter().all(|name| name == "probe-1"),
+        "{executed:?}"
+    );
+    assert_eq!(status, "interrupted");
+}
+
+/// A run after a crash whose stored rollback holds a `process` step that
+/// the policy no longer lists, beside one it lists.
+const TWO_UNDOS: &str = "title: two undos
+method[1]:
+  - name: fault
+    activity_type: action
+    provider:
+      type: process
+      path: \"true\"
+rollbacks[2]:
+  - name: undo
+    activity_type: action
+    provider:
+      type: process
+      path: \"true\"
+      arguments[1]: never-listed
+  - name: other-undo
+    activity_type: action
+    provider:
+      type: process
+      path: \"true\"
+      arguments[1]: listed
+";
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_stored_rollback_the_policy_refuses_says_which_step_and_runs_the_others() {
+    let fx = fixture_for(TWO_UNDOS).await;
+    exec_write(&fx.ingest, |writer| {
+        writer
+            .insert_run(&NewRun {
+                id: "refused".into(),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .and_then(|()| writer.mark_run_started("refused", None))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let experiment = tumult_core::engine::parse_experiment(TWO_UNDOS).unwrap();
+    let policy = tumult_test_utils::tool_policy_allowing(
+        fx._tmp.path(),
+        [&experiment.rollbacks[1].provider],
+    );
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let factory: ExecutorFactory = {
+        let ran = ran.clone();
+        Arc::new(move |env| {
+            Arc::new(Noting {
+                inner: tumult_exec::ProviderExecutor::new(policy.clone(), env),
+                ran: ran.clone(),
+            })
+        })
+    };
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumultd"),
+    );
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    assert_eq!(*ran.lock().unwrap(), ["other-undo"]);
+    let run = run_row(&fx, "refused");
+    assert_eq!(run["state"], serde_json::json!(run_state::ROLLBACK_PENDING));
+    let error = run["error"].as_str().unwrap();
+    assert!(error.starts_with("a fault may still be active"), "{error}");
+    assert!(error.contains("activity 'undo'"), "{error}");
+    let trail = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .run_audit_trail("refused")
+        .unwrap();
+    let failed: Vec<_> = trail
+        .iter()
+        .filter(|row| row["event"] == "rollback_failed")
+        .collect();
+    assert_eq!(failed.len(), 1, "{trail:?}");
+    assert_eq!(failed[0]["detail"], error, "{trail:?}");
+    let logged = capture.local().events;
+    assert!(
+        logged.iter().any(|event| {
+            let event = event.to_string();
+            event.contains("tumult rollback retry") && event.contains("tumult tools allow-step")
+        }),
+        "{logged:?}"
+    );
+}
+
+/// The real providers, and the names of the steps that succeeded.
+struct Noting {
+    inner: tumult_exec::ProviderExecutor,
+    ran: Arc<Mutex<Vec<String>>>,
+}
+
+impl ActivityExecutor for Noting {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        let outcome = self.inner.execute(activity);
+        if outcome.success {
+            self.ran.lock().unwrap().push(activity.name.clone());
+        }
+        outcome
+    }
+
+    fn clear_plan(
+        &self,
+        experiment: &Experiment,
+    ) -> Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    > {
+        self.inner.clear_plan(experiment)
+    }
+}
+
+/// A [`RecordingExecutor`] whose run has `traces`, and that answers `left`
+/// when it is asked to end what a run left; `asked` keeps the traces.
+struct Tracing {
+    inner: RecordingExecutor,
+    traces: Result<tumult_core::runner::RunTraces, String>,
+    left: Result<(), NotEnded>,
+    asked: Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>,
+    forgotten: Asked,
+}
+
+impl ActivityExecutor for Tracing {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.inner.execute(activity)
+    }
+
+    fn traces(&self) -> Result<Option<tumult_core::runner::RunTraces>, String> {
+        self.traces.clone().map(Some)
+    }
+
+    fn end_left_behind(&self, traces: &tumult_core::runner::RunTraces) -> Result<(), NotEnded> {
+        self.asked.lock().unwrap().push(traces.clone());
+        self.left.clone()
+    }
+
+    fn end_own(&self) -> Result<(), NotEnded> {
+        self.left.clone()
+    }
+
+    fn count_claims(&self, _traces: &tumult_core::runner::RunTraces) -> usize {
+        2
+    }
+
+    fn forget(&self, traces: &tumult_core::runner::RunTraces) {
+        self.forgotten.lock().unwrap().push(traces.clone());
+    }
+}
+
+fn traces_of_a_run() -> tumult_core::runner::RunTraces {
+    tumult_core::runner::RunTraces {
+        folder: "/srv/private".into(),
+        home: Some("/srv/home".into()),
+        since: Some(9),
+        open_claims: None,
+        pids: Some(tumult_core::runner::PidPlace {
+            boot: "a-boot".into(),
+            machine: Some("a-machine".into()),
+            init_start: Some(7),
+            container: true,
+            space: Some(5),
+            ends_with_it: true,
+            control_group: Some("a-group".into()),
+        }),
+    }
+}
+
+type Asked = Arc<Mutex<Vec<tumult_core::runner::RunTraces>>>;
+
+fn tracing_factory(fx: &Fixture, left: Result<(), NotEnded>) -> (ExecutorFactory, Asked) {
+    let (factory, asked, _) = tracing_factory_that_forgets(fx, left);
+    (factory, asked)
+}
+
+/// [`tracing_factory`], with the traces whose folders were removed.
+fn tracing_factory_that_forgets(
+    fx: &Fixture,
+    left: Result<(), NotEnded>,
+) -> (ExecutorFactory, Asked, Asked) {
+    let forgotten = Asked::default();
+    let gone = Arc::clone(&forgotten);
+    let asked = Asked::default();
+    let (executed, kept) = (Arc::clone(&fx.executed), Arc::clone(&asked));
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Tracing {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&executed),
+                delay: Duration::ZERO,
+            },
+            traces: Ok(traces_of_a_run()),
+            left: left.clone(),
+            asked: Arc::clone(&kept),
+            forgotten: Arc::clone(&gone),
+        })
+    });
+    (factory, asked, forgotten)
+}
+
+/// Run the definition of `fx` as the worker does, then put the run back to
+/// `running` with the plan the worker stored, as after a crash,
+/// and apply `edit` to the lake. The steps that ran are forgotten.
+async fn crashed_with_its_plan(fx: &Fixture, toon: &'static str, edit: &'static str) {
+    insert_queued(fx, "traced").await;
+    let semaphore = Arc::new(Semaphore::new(1));
+    let item = WorkItem {
+        run_id: "traced".into(),
+        request: RunRequest {
+            definition_toon: toon.into(),
+            ..request()
+        },
+        approval: None,
+        _permit: semaphore.try_acquire_owned().unwrap(),
+    };
+    let (factory, _) = tracing_factory(fx, Ok(()));
+    process(item, &shared(fx), &factory).await;
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .execute("UPDATE runs SET state = 'running' WHERE id = 'traced'", [])
+            .and_then(|_| writer.execute(edit, []))
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    fx.executed.lock().unwrap().clear();
+}
+
+/// An edit that changes nothing.
+const NO_EDIT: &str = "UPDATE runs SET state = 'running' WHERE id = 'traced'";
+
+#[tokio::test]
+async fn a_recovery_ends_what_the_run_left_by_the_traces_its_worker_stored() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let (factory, asked) = tracing_factory(&fx, Ok(()));
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    // Before its rollback, and after it.
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [traces_of_a_run(), traces_of_a_run()]
+    );
+    assert_eq!(*fx.executed.lock().unwrap(), ["rollback-1"]);
+    let run = run_row(&fx, "traced");
+    assert_eq!(run["state"], serde_json::json!(run_state::ABORTED), "{run}");
+}
+
+/// The rollbacks still run, and the run waits: also when its method never
+/// started, and when the stored traces can not be read.
+#[tokio::test]
+async fn a_recovery_that_can_not_tell_what_the_run_left_never_completes_the_rollback() {
+    const NO_MARK: &str = "DELETE FROM run_audit WHERE event = 'method_started'";
+    const NOT_TRACES: &str =
+        "UPDATE run_recovery_plans SET plan_json = json_merge_patch(plan_json, '{\"traces\": 5}')";
+    for (toon, edit, left, want) in [
+        (
+            TEST_TOON,
+            NO_EDIT,
+            Err(NotEnded::StillRuns("it still runs".into())),
+            1,
+        ),
+        (
+            only_after_method("ok"),
+            NO_MARK,
+            Err(NotEnded::StillRuns("it still runs".into())),
+            0,
+        ),
+        (TEST_TOON, NOT_TRACES, Ok(()), 1),
+    ] {
+        let fx = fixture_for(toon).await;
+        crashed_with_its_plan(&fx, toon, edit).await;
+        let (factory, _) = tracing_factory(&fx, left);
+
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+
+        let run = run_row(&fx, "traced");
+        assert_eq!(
+            run["state"],
+            serde_json::json!(run_state::ROLLBACK_PENDING),
+            "{edit}: {run}"
+        );
+        let error = run["error"].as_str().unwrap();
+        assert!(error.starts_with("a fault may still be active"), "{error}");
+        let events = audit_events(&fx, "traced");
+        assert!(
+            events.contains(&"rollback_failed".to_string()),
+            "{events:?}"
+        );
+        assert!(
+            !events.contains(&"rollback_completed".to_string()),
+            "{events:?}"
+        );
+        assert_eq!(fx.executed.lock().unwrap().len(), want, "{edit}");
+    }
+}
+
+/// A recovery stores where its own steps run before the first of them, so the
+/// next start finds what they left.
+#[tokio::test]
+async fn a_recovery_stores_its_own_traces_with_the_run() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let (factory, _) = tracing_factory(&fx, Err(NotEnded::StillRuns("it still runs".into())));
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    let waiting = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .active_runs()
+        .unwrap();
+    let plan = &waiting[0]["recovery_plan_json"];
+    // Each place was not clean, so its claims count for the next look.
+    let own = serde_json::json!(tumult_core::runner::RunTraces {
+        open_claims: Some(2),
+        ..traces_of_a_run()
+    });
+    assert_eq!(plan["traces"], own, "the traces of the run stay");
+    assert_eq!(plan["recoveries"], serde_json::json!([own]));
+    assert!(plan["definition"].is_object(), "{plan}");
+}
+
+/// A run that waits and whose claims count for the next look says so in its
+/// plan: a folder that is gone then is no proof.
+#[tokio::test]
+async fn the_claims_that_an_executor_kept_are_marked_in_the_plan_of_its_run() {
+    for open in [None, Some(2)] {
+        let fx = fixture().await;
+        crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(Tracing {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&fx.executed),
+                delay: Duration::ZERO,
+            },
+            traces: Ok(tumult_core::runner::RunTraces {
+                open_claims: open,
+                ..traces_of_a_run()
+            }),
+            left: Ok(()),
+            asked: Asked::default(),
+            forgotten: Asked::default(),
+        });
+
+        super::places::keep_claims(&fx.ingest, "traced", &executor).await;
+
+        let runs = Store::at(&fx.db_path)
+            .read_only()
+            .unwrap()
+            .active_runs()
+            .unwrap();
+        let marked = &runs[0]["recovery_plan_json"]["traces"]["open_claims"];
+        assert_eq!(marked.as_u64(), open.map(|claims| claims as u64));
+    }
+}
+
+/// An executor whose second judge of the plan, the one of the runner, panics.
+struct Panics {
+    judged: std::sync::atomic::AtomicUsize,
+    looked: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ActivityExecutor for Panics {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        unreachable!("no step runs: {}", activity.name)
+    }
+
+    fn clear_plan(
+        &self,
+        _experiment: &tumult_core::types::Experiment,
+    ) -> Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    > {
+        let before = self
+            .judged
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(before, 0, "the runner of this test panics");
+        Ok(None)
+    }
+
+    fn end_own(&self) -> Result<(), NotEnded> {
+        self.looked.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// Nobody settles a run whose runner panicked: the worker looks at what it
+/// left, and the run waits.
+#[tokio::test]
+async fn a_run_whose_runner_panicked_is_looked_at_and_waits() {
+    let fx = fixture().await;
+    insert_queued(&fx, "panics").await;
+    let looked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = Arc::clone(&looked);
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Panics {
+            judged: std::sync::atomic::AtomicUsize::new(0),
+            looked: Arc::clone(&seen),
+        })
+    });
+    let semaphore = Arc::new(Semaphore::new(1));
+    let item = WorkItem {
+        run_id: "panics".into(),
+        request: request(),
+        approval: None,
+        _permit: semaphore.try_acquire_owned().unwrap(),
+    };
+
+    process(item, &shared(&fx), &factory).await;
+
+    assert!(looked.load(std::sync::atomic::Ordering::SeqCst));
+    let run = run_row(&fx, "panics");
+    assert_eq!(run["state"], run_state::ROLLBACK_PENDING, "{run}");
+}
+
+/// The folders of a run go when it is over or a person closes it, and stay
+/// while it waits.
+#[tokio::test]
+async fn the_folders_of_a_run_go_once_it_is_over() {
+    let runs = || Err(NotEnded::StillRuns("it still runs".into()));
+    for (left, close, gone) in [(Ok(()), false, 2), (runs(), false, 0), (runs(), true, 3)] {
+        let fx = fixture().await;
+        crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+        let (factory, _, forgotten) = tracing_factory_that_forgets(&fx, left);
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+        if close {
+            assert!(forgotten.lock().unwrap().is_empty(), "the run waits");
+            super::reconcile::retry_rollback(
+                &fx.ingest,
+                &fx.db_path,
+                &factory,
+                &no_server_sources(),
+                "traced",
+                Some("admin-7"),
+                true,
+            )
+            .await
+            .unwrap();
+        }
+
+        // The run, each recovery that left something, and the last one.
+        assert_eq!(forgotten.lock().unwrap().len(), gone, "close: {close}");
+    }
+}
+
+/// A recovery that can not be found after a crash runs its rollback, for
+/// the fault may be active, and does not say that it is done.
+#[tokio::test]
+async fn a_recovery_that_can_not_store_its_traces_does_not_complete() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let executed = Arc::clone(&fx.executed);
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Tracing {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&executed),
+                delay: Duration::ZERO,
+            },
+            traces: Err("no folder".into()),
+            left: Ok(()),
+            asked: Asked::default(),
+            forgotten: Asked::default(),
+        })
+    });
+
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    assert_eq!(*fx.executed.lock().unwrap(), ["rollback-1"]);
+    let run = run_row(&fx, "traced");
+    assert_eq!(
+        run["state"],
+        serde_json::json!(run_state::ROLLBACK_PENDING),
+        "{run}"
+    );
+    let error = run["error"].as_str().unwrap();
+    assert!(error.contains("could not store"), "{error}");
+}
+
+/// A queue of a daemon whose executor answers `left`.
+fn tracing_queue(fx: &Fixture, left: Result<(), NotEnded>) -> RunQueue {
+    RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig {
+            concurrency: 1,
+            queue_depth: 4,
+            sweep_interval: Duration::from_secs(3600),
+        },
+        tracing_factory(fx, left).0,
+    )
+}
+
+/// Nobody can check. The start leaves the run pending; the retry of a
+/// person ends it, with the words of what ran. A run whose method never
+/// started ran no rollback step, and says that.
+#[tokio::test]
+async fn a_retry_of_a_person_ends_a_run_that_nobody_could_check() {
+    const NO_MARK: &str = "DELETE FROM run_audit WHERE event = 'method_started'";
+    let unknown = || Err(NotEnded::Unknown("nothing tells".into()));
+    for (toon, edit, ran) in [
+        (TEST_TOON, NO_EDIT, true),
+        (only_after_method("ok"), NO_MARK, false),
+    ] {
+        let fx = fixture_for(toon).await;
+        crashed_with_its_plan(&fx, toon, edit).await;
+        let (factory, _) = tracing_factory(&fx, unknown());
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+        assert_eq!(
+            run_row(&fx, "traced")["state"],
+            serde_json::json!(run_state::ROLLBACK_PENDING)
+        );
+
+        let retried = tracing_queue(&fx, unknown())
+            .retry_rollback("traced", Some("admin-7"))
+            .await
+            .unwrap();
+
+        let RetriedRollback::Unchecked(text) = retried else {
+            panic!("{retried:?}");
+        };
+        let steps = if ran {
+            "the rollback steps ran, on a retry by admin-7"
+        } else {
+            "no step of the method started, so no rollback step ran, on a retry by admin-7"
+        };
+        assert!(text.starts_with(steps), "{text}");
+        assert!(text.contains("nobody could check"), "{text}");
+        let run = run_row(&fx, "traced");
+        assert_eq!(run["state"], serde_json::json!(run_state::ABORTED), "{run}");
+        assert_eq!(run["error"], serde_json::json!(text), "{run}");
+        let status = if ran {
+            rollback_status::COMPLETED
+        } else {
+            rollback_status::NOT_NEEDED
+        };
+        assert_eq!(run["rollback_status"], serde_json::json!(status), "{run}");
+        let trail = Store::at(&fx.db_path)
+            .read_only()
+            .unwrap()
+            .run_audit_trail("traced")
+            .unwrap();
+        let asked: Vec<_> = trail
+            .iter()
+            .filter(|row| row["event"] == "rollback_started")
+            .map(|row| row["detail"].as_str().unwrap())
+            .collect();
+        if ran {
+            assert_eq!(asked, ["orphan recovery", "retry by an admin"]);
+        } else {
+            assert!(asked.is_empty(), "{asked:?}");
+        }
+        let last = trail.last().unwrap();
+        assert_eq!(last["event"], run_state::ABORTED, "{last}");
+        assert_eq!(last["actor"], "admin-7", "{last}");
+        assert_eq!(last["detail"], serde_json::json!(text), "{last}");
+        assert_eq!(
+            audit_events(&fx, "traced").contains(&"rollback_completed".to_string()),
+            ran
+        );
+    }
+}
+
+/// A process still runs: a retry of a person does not end the run, and a
+/// close does, with who closed it.
+#[tokio::test]
+async fn a_process_that_still_runs_keeps_a_run_pending_until_a_person_closes_it() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let runs = || Err(NotEnded::StillRuns("it still runs".into()));
+    let (factory, _) = tracing_factory(&fx, runs());
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+    let queue = tracing_queue(&fx, runs());
+
+    let retried = queue.retry_rollback("traced", None).await;
+    assert_eq!(retried, Ok(RetriedRollback::StillPending));
+    let closed = queue.close_rollback("traced", None).await.unwrap();
+
+    let RetriedRollback::Closed(text) = closed else {
+        panic!("{closed:?}");
+    };
+    assert_eq!(
+        text,
+        "closed by a person without a sign-in with its rollback not complete: a fault may still \
+         be active: it still runs"
+    );
+    let run = run_row(&fx, "traced");
+    assert_eq!(run["state"], serde_json::json!(run_state::ABORTED), "{run}");
+    assert_eq!(
+        run["rollback_status"],
+        serde_json::json!(rollback_status::FAILED),
+        "{run}"
+    );
+    assert!(audit_events(&fx, "traced").contains(&"rollback_closed".to_string()));
+}
+
+/// A close first tries again: a rollback that completes now is complete.
+#[tokio::test]
+async fn a_close_of_a_rollback_that_completes_now_says_completed() {
+    let fx = fixture().await;
+    crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
+    let runs = Err(NotEnded::StillRuns("it still runs".into()));
+    let (factory, _) = tracing_factory(&fx, runs);
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    let closed = tracing_queue(&fx, Ok(()))
+        .close_rollback("traced", Some("admin-7"))
+        .await;
+
+    assert_eq!(closed, Ok(RetriedRollback::Completed));
+    assert!(!audit_events(&fx, "traced").contains(&"rollback_closed".to_string()));
+}
+
+/// Without traces, only a run that starts no program is known to have left
+/// nothing.
+#[tokio::test]
+async fn a_run_of_an_earlier_version_is_checked_by_whether_it_starts_a_program() {
+    const NO_TRACES: &str = "UPDATE run_recovery_plans \
+        SET plan_json = json_merge_patch(plan_json, '{\"traces\": null}')";
+    let with_a_script: &'static str = Box::leak(
+        TEST_TOON
+            .replacen(
+                "      type: native\n      plugin: test\n      function: noop",
+                "      type: script\n      plugin: test\n      function: noop",
+                1,
+            )
+            .into_boxed_str(),
+    );
+    let with_a_load: &'static str = Box::leak(
+        TEST_TOON
+            .replacen(
+                "method[3]:",
+                "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/\"\n  vus: 1\n  \
+                 duration_s: 0.1\nmethod[3]:",
+                1,
+            )
+            .into_boxed_str(),
+    );
+    for (toon, want) in [
+        (TEST_TOON, run_state::ABORTED),
+        (with_a_script, run_state::ROLLBACK_PENDING),
+        (with_a_load, run_state::ROLLBACK_PENDING),
+    ] {
+        let fx = fixture_for(toon).await;
+        crashed_with_its_plan(&fx, toon, NO_TRACES).await;
+        let (factory, asked) = tracing_factory(&fx, Ok(()));
+
+        reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+            .await
+            .unwrap();
+
+        assert!(asked.lock().unwrap().is_empty());
+        let run = run_row(&fx, "traced");
+        assert_eq!(run["state"], serde_json::json!(want), "{toon}: {run}");
+    }
+}
+
+/// An executor that can make no folder to trace its run by.
+struct Untraceable(RecordingExecutor);
+
+impl ActivityExecutor for Untraceable {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.0.execute(activity)
+    }
+
+    fn traces(&self) -> Result<Option<tumult_core::runner::RunTraces>, String> {
+        Err("the folder of the run could not be made".into())
+    }
+}
+
+/// A run that nobody could find after a crash does not start.
+#[tokio::test]
+async fn a_run_that_can_not_be_traced_fails_before_its_first_step() {
+    let fx = fixture().await;
+    insert_queued(&fx, "untraced").await;
+    let semaphore = Arc::new(Semaphore::new(1));
+    let item = WorkItem {
+        run_id: "untraced".into(),
+        request: request(),
+        approval: None,
+        _permit: semaphore.try_acquire_owned().unwrap(),
+    };
+    let executed = Arc::clone(&fx.executed);
+    let factory: ExecutorFactory = Arc::new(move |_| {
+        Arc::new(Untraceable(RecordingExecutor {
+            executed: Arc::clone(&executed),
+            delay: Duration::ZERO,
+        }))
+    });
+
+    process(item, &shared(&fx), &factory).await;
+
+    let run = run_row(&fx, "untraced");
+    assert_eq!(run["state"], serde_json::json!(run_state::FAILED), "{run}");
+    assert_eq!(run["error"], "the folder of the run could not be made");
+    assert!(fx.executed.lock().unwrap().is_empty());
 }
 
 /// A [`RecordingExecutor`] whose plan uses the tools `tools` as they are now.
@@ -4286,4 +5118,187 @@ async fn a_refused_plan_shows_no_tools() {
 
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     assert!(tools.is_empty(), "{tools:?}");
+}
+
+/// Reads a file that a `process` argument names, and uses a tool.
+const NAMES_A_FILE: &str = r#"
+title: a file of an argument
+method[1]:
+  - name: look
+    activity_type: action
+    provider:
+      type: process
+      path: sh
+      arguments[1]: a.log
+rollbacks[1]:
+  - name: undo
+    activity_type: action
+    provider:
+      type: native
+      plugin: test
+      function: noop
+"#;
+
+/// A [`Tracing`] that kept two claims, and whose plan uses `tools`, when it
+/// can read them.
+struct KeepsClaims {
+    traced: Tracing,
+    tools: Arc<Mutex<Option<binding::Tools>>>,
+}
+
+impl ActivityExecutor for KeepsClaims {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.traced.execute(activity)
+    }
+
+    fn traces(&self) -> Result<Option<tumult_core::runner::RunTraces>, String> {
+        self.traced.traces()
+    }
+
+    fn tools_of(
+        &self,
+        _experiment: &Experiment,
+    ) -> Result<binding::Tools, tumult_core::tool_policy::PlanRefusal> {
+        let tools = self.tools.lock().unwrap().clone();
+        tools.ok_or_else(|| tumult_core::tool_policy::PlanRefusal::NotTaken("no tools".into()))
+    }
+}
+
+/// Each way out of a worker that the check of an approval added marks the
+/// claims that the executor kept, before the run gets its state.
+#[tokio::test]
+async fn a_way_out_of_the_check_of_an_approval_marks_the_claims() {
+    const FILE: &str = "file 1 of method step 1";
+    // What the approval of the run needs can not be written.
+    const NOT_STORED: &str = "DROP TABLE approval_decisions";
+    const STORED: &str = "SELECT 1";
+    let tools = |file: &str, tool: &str| {
+        let of = |(name, digest): (&str, &str)| (name.to_string(), digest.to_string());
+        Some(binding::Tools::from([(FILE, file), ("acme", tool)].map(of)))
+    };
+    let waits = run_state::PENDING_APPROVAL;
+    for (what, now, glass, edit, state) in [
+        (
+            "the approval is void",
+            tools("1", "2"),
+            false,
+            STORED,
+            waits,
+        ),
+        (
+            "void, not stored",
+            tools("1", "2"),
+            false,
+            NOT_STORED,
+            "failed",
+        ),
+        (
+            "a file under glass",
+            tools("2", "1"),
+            true,
+            STORED,
+            "passed",
+        ),
+        (
+            "a file, not stored",
+            tools("2", "1"),
+            true,
+            NOT_STORED,
+            "failed",
+        ),
+        ("a tool under glass", tools("1", "2"), true, STORED, waits),
+        ("no tools", None, false, STORED, "failed"),
+    ] {
+        let fx = fixture_for(NAMES_A_FILE).await;
+        let used = Arc::new(Mutex::new(tools("1", "1")));
+        let (executed, read) = (Arc::clone(&fx.executed), Arc::clone(&used));
+        let factory: ExecutorFactory = Arc::new(move |_| {
+            Arc::new(KeepsClaims {
+                traced: Tracing {
+                    inner: RecordingExecutor {
+                        executed: Arc::clone(&executed),
+                        delay: Duration::ZERO,
+                    },
+                    traces: Ok(tumult_core::runner::RunTraces {
+                        open_claims: Some(2),
+                        ..traces_of_a_run()
+                    }),
+                    left: Ok(()),
+                    asked: Asked::default(),
+                    forgotten: Asked::default(),
+                },
+                tools: Arc::clone(&read),
+            })
+        });
+        let asked = || RunRequest {
+            definition_toon: NAMES_A_FILE.into(),
+            ..request()
+        };
+        let queue = RunQueue::spawn(
+            fx.ingest.clone(),
+            fx.db_path.clone(),
+            RunQueueConfig {
+                concurrency: 1,
+                queue_depth: 4,
+                sweep_interval: Duration::from_secs(3600),
+            },
+            Arc::clone(&factory),
+        );
+        let run_id = queue
+            .request_gated(asked(), crate::approvals::Tier::T3, None)
+            .await
+            .unwrap();
+        let pin = approval_row(&fx, &run_id)["pin_hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let id = run_id.clone();
+        exec_write(&fx.ingest, move |writer| {
+            if glass {
+                writer
+                    .mark_break_glass(&id, "admin", "prod down; restore now")
+                    .map_err(|e| e.to_string())?;
+            }
+            // The run that goes on stores its plan itself.
+            if state != "passed" {
+                let plan = format!(
+                    "INSERT INTO run_recovery_plans (run_id, plan_json) \
+                     VALUES ('{id}', '{{\"traces\":{{}}}}')"
+                );
+                writer.execute(&plan, []).map_err(|e| e.to_string())?;
+            }
+            writer
+                .set_run_state(&id, run_state::QUEUED)
+                .map_err(|e| e.to_string())?;
+            writer
+                .execute(edit, [])
+                .map(drop)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap();
+        *used.lock().unwrap() = now;
+        let semaphore = Arc::new(Semaphore::new(1));
+        let item = WorkItem {
+            run_id: run_id.clone(),
+            request: asked(),
+            approval: Some(bound(&pin, 1)),
+            _permit: semaphore.try_acquire_owned().unwrap(),
+        };
+
+        process(item, &shared(&fx), &factory).await;
+
+        let run = run_row(&fx, &run_id);
+        assert_eq!(run["state"], state, "{what}: {run}");
+        let plan = "SELECT CAST(plan_json->>'$.traces.open_claims' AS INTEGER) AS claims \
+                    FROM run_recovery_plans";
+        let marked = Store::at(&fx.db_path)
+            .read_only()
+            .unwrap()
+            .query_json_rows(plan)
+            .unwrap();
+        assert_eq!(marked, [serde_json::json!({"claims": 2})], "{what}");
+        let ran = !fx.executed.lock().unwrap().is_empty();
+        assert_eq!(ran, state == "passed", "{what}");
+    }
 }

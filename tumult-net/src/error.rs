@@ -20,6 +20,16 @@ pub enum NetError {
         /// Human-readable explanation of why the value is invalid.
         reason: String,
     },
+
+    /// The daemon of a proxy got its signal and still runs, or nothing shows
+    /// that the process is the proxy. The fault may be active.
+    #[error("the chaos proxy (pid {pid}) was not stopped: {why}")]
+    NotStopped {
+        /// The pid of the daemon.
+        pid: u32,
+        /// Why it is not known to have ended.
+        why: String,
+    },
 }
 
 impl NetError {

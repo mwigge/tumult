@@ -41,10 +41,12 @@ pub fn execution_hash(
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
-/// An opaque preview token. A fresh process key invalidates previews on restart
-/// without publishing a fast verifier of resolved credentials.
+/// An opaque preview token of the plan `private_hash`, seen for `env` and
+/// `target`: the token of one environment or target is no good for another.
+/// A fresh process key invalidates previews on restart without publishing a
+/// fast verifier of resolved credentials.
 #[must_use]
-pub fn preview_token(private_hash: &str) -> String {
+pub fn preview_token(private_hash: &str, env: Option<&str>, target: Option<&str>) -> String {
     static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
     let key = KEY.get_or_init(|| {
         let mut key = [0u8; 32];
@@ -52,14 +54,15 @@ pub fn preview_token(private_hash: &str) -> String {
         key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
         key
     });
-    token_for_key(private_hash, key)
+    let seen = serde_json::json!([private_hash, env, target]).to_string();
+    token_for_key(&seen, key)
 }
 
-fn token_for_key(private_hash: &str, key: &[u8; 32]) -> String {
+fn token_for_key(seen: &str, key: &[u8; 32]) -> String {
     use hmac::{Hmac, KeyInit, Mac};
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts a 32-byte key");
     mac.update(b"tumult-execution-preview-v1:");
-    mac.update(private_hash.as_bytes());
+    mac.update(seen.as_bytes());
     hex::encode(mac.finalize().into_bytes())
 }
 
@@ -207,8 +210,20 @@ mod tests {
     #[test]
     fn preview_token_hides_private_digest_and_expires_with_process_key() {
         let hash = execution_hash(&fault(), &Default::default()).unwrap();
-        assert_ne!(preview_token(&hash), hash);
-        assert_eq!(preview_token(&hash), preview_token(&hash));
+        let token = |env, target| preview_token(&hash, env, target);
+        assert_ne!(token(None, None), hash);
+        assert_eq!(
+            token(Some("prod"), Some("db")),
+            token(Some("prod"), Some("db"))
+        );
+        for other in [
+            token(Some("staging"), Some("db")),
+            token(Some("prod"), None),
+            token(None, Some("db")),
+            token(Some("db"), Some("prod")),
+        ] {
+            assert_ne!(token(Some("prod"), Some("db")), other);
+        }
         assert_ne!(
             token_for_key(&hash, &[1; 32]),
             token_for_key(&hash, &[2; 32])

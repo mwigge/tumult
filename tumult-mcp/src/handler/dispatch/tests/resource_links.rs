@@ -524,6 +524,9 @@ fn required_roles_match_annotations() {
         RunFindingsTool::tool(),
         CompareRunsTool::tool(),
         EvidenceTool::tool(),
+        DryRunTool::tool(),
+        SubmitRunTool::tool(),
+        RunStatusTool::tool(),
     ];
     for tool in &tools {
         let read_only = tool

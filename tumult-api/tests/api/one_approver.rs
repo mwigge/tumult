@@ -91,6 +91,74 @@ pub(crate) async fn shown_without_sign_in(base: &str, run_id: &str) -> Value {
     json!({"pin": request["pin_hash"], "binding": request["binding"]})
 }
 
+/// A bound plan whose method and steady state only probe, with `beside`. Its
+/// probe of the method fails, so a rollback of it would run.
+#[cfg(unix)]
+fn probes_and(beside: &str) -> String {
+    format!(
+        "title: probes and more\nsteady_state_hypothesis:\n  title: is there\n  probes[1]:\n    \
+         - name: there\n      activity_type: probe\n      provider:\n        type: process\n        \
+         path: \"true\"\nmethod[1]:\n  - name: look\n    activity_type: probe\n    provider:\n      \
+         type: process\n      path: \"false\"\n{beside}"
+    )
+}
+
+/// An admin bound both plans to every environment. The one with a rollback
+/// and a control that act waits for a person, and nothing of it ran before;
+/// the one that only measures starts at once.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_nobody_approves_runs_no_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let mark = |name: &str| dir.path().join(name);
+    let leaves = |name: &str| {
+        format!(
+            "    provider:\n      type: process\n      path: touch\n      arguments[1]: \"{}\"\n",
+            mark(name).display()
+        )
+    };
+    let acts = probes_and(&format!(
+        "rollbacks[1]:\n  - name: undo\n    activity_type: action\n{}controls[1]:\n  - name: \
+         watch\n{}",
+        leaves("rollback-ran"),
+        leaves("control-ran"),
+    ));
+    let measures = probes_and("");
+    let p = people(spawn_server_with_real_executor(&[&acts, &measures]).await).await;
+    let base = &p.srv.base;
+
+    let id = register(base, &p.olga, &acts).await;
+    let ask = json!({"registry_id": id, "env": "dev"});
+    let (_, seen) = post_auth(base, "/api/runs/dry-run", &p.olga, ask).await;
+    assert_eq!(seen["tier"], "T1", "{seen}");
+    assert_eq!(seen["needs_approval"], true, "{seen}");
+    let run = ask_t3(base, &p.olga, &id, "prod").await;
+    assert_eq!(state_of(base, &p.olga, &run).await, "pending_approval");
+    assert!(!mark("rollback-ran").exists() && !mark("control-ran").exists());
+    assert_eq!(approve(base, &p.root, &run).await.0, 200);
+    ended(base, &p.olga, &run).await;
+    assert!(mark("rollback-ran").exists() && mark("control-ran").exists());
+
+    let id = register(base, &p.olga, &measures).await;
+    let ask = json!({"registry_id": id, "env": "prod"});
+    let (status, asked) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    assert_eq!(
+        (status, &asked["state"]),
+        (202, &json!("queued")),
+        "{asked}"
+    );
+    let done = ended(base, &p.olga, asked["run_id"].as_str().unwrap()).await;
+    assert_eq!(done["approval"]["request"], Value::Null, "{done}");
+}
+
+async fn state_of(base: &str, token: &str, run_id: &str) -> String {
+    let body = detail(base, token, run_id).await;
+    body["run"]["state"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
 pub(crate) async fn detail(base: &str, token: &str, run_id: &str) -> Value {
     let (status, body) = get_auth(base, &format!("/api/runs/{run_id}"), token).await;
     assert_eq!(status, 200, "{body}");

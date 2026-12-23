@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { dryRunBlocked, offersApprove, refusalWords } from './approval';
 import PlanRefusals from './components/PlanRefusals.svelte';
+import ScopeSummary from './components/ScopeSummary.svelte';
 import type { CannotApprove, DryRunResponse, DryRunScope } from './types';
 
 // The API says when no approval can release a gated run (`cannot_approve`,
@@ -19,6 +20,7 @@ const scope: DryRunScope = {
     actions: [],
     guards: [],
     max_concurrent_faults: null,
+    only_measures: true,
 };
 
 type ValidDryRun = Extract<DryRunResponse, { valid: true }>;
@@ -129,5 +131,16 @@ describe('what the daemon holds against a plan', () => {
         expect(held).toContain('hold its approval as things are now');
         expect(render(PlanRefusals, { props: { refusals: [] } }).body).not.toContain('daemon');
         expect(refusalWords(refusal('a.new.rule')).what).toContain('A rule of the daemon');
+    });
+});
+
+describe('the scope of a plan with no fault in its method', () => {
+    it('says that it only measures when nothing in the plan can act', () => {
+        const said = render(ScopeSummary, { props: { scope } }).body;
+        expect(said).toContain('this definition only measures');
+        const acts = { ...scope, only_measures: false };
+        const beside = render(ScopeSummary, { props: { scope: acts } }).body;
+        expect(beside).not.toContain('only measures');
+        expect(beside).toContain('a rollback, a control or a load');
     });
 });

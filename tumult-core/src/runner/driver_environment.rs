@@ -10,15 +10,19 @@
 
 use std::path::PathBuf;
 
+use super::claim::{self, Claim};
+
 use crate::spawn::environment::RunFolder;
 use crate::tool_policy::ToolPolicy;
 
 /// What the environment of a load driver is made from: the `step_env` and
-/// the `step_path` of the tool policy.
+/// the `step_path` of the tool policy, and the folder where a service
+/// claims the driver.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DriverEnvironment {
     step_env: Vec<String>,
     path: Option<Vec<PathBuf>>,
+    claims: Option<PathBuf>,
 }
 
 impl DriverEnvironment {
@@ -29,7 +33,40 @@ impl DriverEnvironment {
         Self {
             step_env: policy.step_env().to_vec(),
             path: (!path.is_empty()).then_some(path),
+            claims: None,
         }
+    }
+
+    /// The environment of a driver that is claimed in the folder `claims`
+    /// of its run while it runs. `None` claims nothing.
+    #[must_use]
+    pub fn claimed_in(self, claims: Option<PathBuf>) -> Self {
+        Self { claims, ..self }
+    }
+
+    /// Make `command` start its driver in a session of its own, when it is
+    /// claimed. Whether it is.
+    pub(crate) fn lead_a_session(&self, command: &mut std::process::Command) -> bool {
+        let Some(claims) = &self.claims else {
+            return false;
+        };
+        claim::lead_a_session(command, claims);
+        true
+    }
+
+    /// Claim the driver `child`, just started. One that can not be claimed
+    /// is ended: a crash would leave it running with nobody to know.
+    ///
+    /// # Errors
+    ///
+    /// Why the claim can not be written.
+    pub(crate) fn claim(&self, child: &mut std::process::Child) -> Result<Option<Claim>, String> {
+        let Some(claims) = &self.claims else {
+            return Ok(None);
+        };
+        Claim::write(claims, child.id())
+            .map(Some)
+            .inspect_err(|_| super::oha::kill_tree(child))
     }
 
     /// Make the folder of one start of a driver. The folder is removed

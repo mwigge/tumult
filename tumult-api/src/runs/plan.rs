@@ -39,6 +39,8 @@ pub struct DryRunRequest {
 ///   the run before its first step, and `approval` for one that holds its
 ///   approval as things are now;
 /// - with an `env`: `tier`, `needs_approval` and `approver_role`;
+/// - `execution_hash`: what `POST /api/runs` takes to ask for the plan that
+///   was seen, with the same `env` and `target` and no other;
 /// - `tools`: each tool the plan uses with its digest, which an approval
 ///   binds.
 ///
@@ -179,7 +181,11 @@ async fn answer_of(
         "needs_approval": tier.as_ref().map(|_| approver.is_some()),
         "approver_role": approver.map(|role| role.as_str()),
         "tools": tools,
-        "execution_hash": tumult_ingest::execution_policy::preview_token(&execution_hash),
+        "execution_hash": tumult_ingest::execution_policy::preview_token(
+            &execution_hash,
+            req.env.as_deref(),
+            req.target.as_deref(),
+        ),
         "execution_context": context,
         "plan": {
             "title": experiment.title,
@@ -292,7 +298,9 @@ const TARGET_ARG_KEYS: &[&str] = &[
 
 /// The blast-radius summary of a resolved experiment: the declared note, the
 /// fault-injecting method steps with their identifying arguments, the guards
-/// and the concurrent-fault cap. Nulls and empty lists stand for "nothing
+/// and the concurrent-fault cap. `only_measures` is whether nothing in the
+/// plan can act: a plan without a fault can still have a rollback, a control
+/// or a load. Nulls and empty lists stand for "nothing
 /// declared" — the block is always present.
 fn scope_of(experiment: &tumult_core::types::Experiment) -> Value {
     let actions: Vec<Value> = experiment
@@ -325,6 +333,7 @@ fn scope_of(experiment: &tumult_core::types::Experiment) -> Value {
         "actions": actions,
         "guards": guards,
         "max_concurrent_faults": experiment.max_concurrent_faults,
+        "only_measures": experiment.only_measures(),
     })
 }
 

@@ -83,6 +83,10 @@ impl ActivityExecutor for ProcessExecutor {
     fn load_places(&self) -> tumult_core::tool_policy::LoadPlaces {
         self.inner.load_places()
     }
+
+    fn end_own(&self) -> Result<(), tumult_core::runner::NotEnded> {
+        self.inner.end_own()
+    }
 }
 
 #[cfg(test)]

@@ -1092,3 +1092,35 @@ fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
         "an experiment ran after the stop"
     );
 }
+
+/// A run of the day that left a process fails the day, whatever its score.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_game_day_whose_run_left_a_process_names_it_and_exits_with_an_error() {
+    let lab = Lab::with_state("ok");
+    let leaves = "setsid sleep 60 > /dev/null 2>&1 & echo $! > sleep.pid; sleep 0.2";
+    let first = experiment("one", &step("leaves", "action", leaves), 1);
+    let second = experiment("two", &step("calm", "action", "exit 0"), 1);
+    write_gameday(&lab, &[("one", first), ("two", second)], "");
+
+    let output = lab
+        .command(&["gameday", "run", "lab.gameday.toon", "--no-ingest"])
+        .output()
+        .expect("run tumult");
+
+    let pid = std::fs::read_to_string(lab.path("sleep.pid")).expect("sleep.pid");
+    let pid = pid.trim();
+    let ended = Command::new("kill").arg(pid).status().expect("end it");
+    assert!(ended.success(), "the process was gone");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("one: a fault may still be active")
+            && stderr.contains(&format!("{pid} (sleep)")),
+        "{stderr}"
+    );
+    assert!(
+        journal(&lab).passed(),
+        "the score of the day is not touched"
+    );
+}

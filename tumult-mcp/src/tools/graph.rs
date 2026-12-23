@@ -17,7 +17,8 @@ fn open_store(store_path: &str) -> Result<tumult_lake::AnalyticsStore, ToolError
             "store not found: {store_path}"
         )));
     }
-    tumult_lake::AnalyticsStore::open(path).map_err(|e| ToolError::Store(e.to_string()))
+    tumult_lake::AnalyticsStore::open_for_one_write(path)
+        .map_err(|e| ToolError::Store(e.to_string()))
 }
 
 /// Open the analytics store read-only, erroring cleanly if absent. Read-only

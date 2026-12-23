@@ -1520,6 +1520,9 @@ export interface DryRunScope {
     }[];
     guards: { name: string; probe: string; min_breaches: number }[];
     max_concurrent_faults: number | null;
+    /** Nothing in the plan can act. A plan with no fault action can still have
+     * a rollback, a control or a load. */
+    only_measures: boolean;
 }
 
 /** One rule that says no to a plan: what it stops, and why. */

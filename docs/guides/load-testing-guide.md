@@ -97,7 +97,8 @@ flowchart TD
 
 Make the method as long as `duration_s`. When the method ends first, the run
 does not wait: k6 gets 10 seconds to end, and oha stops after the window it
-is in. The windows that never ran make the run `deviated`.
+is in. The windows that never ran make the run `deviated`. When the daemon
+crashes during a run, its next start ends the load.
 
 ## Traffic profiles
 
@@ -130,7 +131,8 @@ oha runs one process per window and waits for the requests still in flight,
 so a slow answer is measured, not dropped. A request gives up after the length
 of its window (at most 30 seconds); `TUMULT_OHA_REQUEST_TIMEOUT_S` sets
 another limit. The error rate counts transport errors and answers outside
-2xx and 3xx.
+2xx and 3xx. oha follows no redirect, so the load stays on the host you
+named.
 
 Tumult looks for k6 and oha in the system folders only, or in the folders of
 `step_path` in the tool policy, never on your own `PATH`. For an oha that

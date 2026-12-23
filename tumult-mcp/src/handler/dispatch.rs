@@ -850,8 +850,30 @@ fn finish_tool_call(
             crate::telemetry::event_tool_error(tool_name, &e.to_string());
             // Per MCP spec, tool-level failures are reported inside the
             // result with `isError: true`, not as protocol errors.
-            CallToolResult::error(vec![ContentBlock::text(format!("Error: {e}"))])
+            let said = format!("Error: {e}");
+            CallToolResult::error(vec![ContentBlock::text(if tells_of_a_file(&e) {
+                crate::facts::from_the_definition(&said)
+            } else {
+                said
+            })])
         }
+    }
+}
+
+/// Whether `error` is about what a file holds, such as an experiment, a
+/// `GameDay` or a journal: then it may repeat a name that someone else wrote.
+fn tells_of_a_file(error: &crate::error::ToolError) -> bool {
+    use crate::error::ToolError;
+    match error {
+        ToolError::Parse(_) | ToolError::Validation(_) | ToolError::Execution(_) => true,
+        // These name what the caller sent. A fact and a request for a run
+        // mark their own refusals.
+        ToolError::Io(_)
+        | ToolError::Store(_)
+        | ToolError::NotFound(_)
+        | ToolError::Path(_)
+        | ToolError::InvalidInput(_)
+        | ToolError::AlreadyExists(_) => false,
     }
 }
 

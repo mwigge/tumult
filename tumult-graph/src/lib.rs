@@ -61,6 +61,7 @@
 pub mod attribution;
 pub mod compliance;
 pub mod coverage;
+pub mod hidden;
 pub mod lineage;
 mod map;
 mod model;

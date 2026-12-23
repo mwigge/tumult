@@ -39,11 +39,12 @@ pub fn validate_experiment(
         Err(NotFilled::Refused(reason)) => return Err(ToolError::Validation(reason)),
         Err(NotFilled::Missing(reason)) => {
             return Ok(format!(
-                "{valid}\nWarning: the tool policy judges the plan once its values are there: \
-                 {reason}"
+                "{valid}\nWarning: the values it is filled in with are not checked, and the tool \
+                 policy judges the plan once its values are there: {reason}"
             ));
         }
     };
+    valid_when_filled(&filled).map_err(ToolError::Validation)?;
     clear_before_run(&filled, tool_policy, &experiment, runs_here)
         .map_err(ToolError::Validation)?;
     let missing = tool_policy
@@ -194,6 +195,20 @@ pub(super) fn check_slos(
     })
 }
 
+/// Checks the filled `experiment` as `tumult validate` checks a file. The
+/// refusal holds no value; the log of the server has the full text.
+fn valid_when_filled(experiment: &tumult_core::types::Experiment) -> Result<(), String> {
+    tumult_core::engine::validate_filled(experiment).map_err(|error| {
+        tracing::info!(
+            name: "mcp.experiment.filled_invalid",
+            target: tumult_otel::logging::SERVICE_ONLY,
+            { reason = %error.with_values() },
+            "the experiment, its values filled in, is not valid"
+        );
+        error.to_string()
+    })
+}
+
 /// The checks of the filled `experiment` before its first step. Each
 /// refusal goes to the caller in fixed words and the names of `written`,
 /// the experiment as written: never a value that was filled in. The full
@@ -204,15 +219,7 @@ pub(super) fn check_filled(
     slos: &[tumult_core::slo::SloDefinition],
     policy: &tumult_exec::TakenPolicy,
 ) -> Result<Cleared, Filled> {
-    tumult_core::engine::validate_filled(experiment).map_err(|error| {
-        tracing::info!(
-            name: "mcp.experiment.filled_invalid",
-            target: tumult_otel::logging::SERVICE_ONLY,
-            { reason = %error.with_values() },
-            "the experiment, its values filled in, is not valid"
-        );
-        Filled::Invalid(error.to_string())
-    })?;
+    valid_when_filled(experiment).map_err(Filled::Invalid)?;
     // Each SLO an objective names must be in a file of slo_paths.
     check_slos(experiment, slos, written).map_err(Filled::Invalid)?;
     clear_before_run(experiment, policy, written, true).map_err(Filled::Refused)
@@ -606,6 +613,14 @@ mod tests {
     use crate::tools::test_support::write_valid_experiment;
     use tempfile::TempDir;
 
+    /// A run in this process, with no daemon to send the journal to.
+    /// Other tests set the variable, so each run holds the environment.
+    fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredReport, ToolError> {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.remove("TUMULT_DAEMON_URL");
+        super::run_experiment(request)
+    }
+
     // ── validate_experiment ───────────────────────────────────
 
     /// The answer of the tool on a machine that runs the experiment at
@@ -741,8 +756,41 @@ mod tests {
 
         assert!(missing.contains("Warning: "), "{missing}");
         assert!(missing.contains("MCP_LAB_ZONE"), "{missing}");
+        assert!(missing.contains("are not checked"), "{missing}");
         assert!(matches!(kept, ToolError::Validation(_)), "{kept}");
         assert!(kept.to_string().contains("allow-env"), "{kept}");
+    }
+
+    /// The version is too long only once the value is there.
+    #[test]
+    fn validate_and_the_dry_run_check_the_file_with_its_values_filled_in() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("version.toon");
+        let value = "v".repeat(129);
+        std::fs::write(
+            &path,
+            format!(
+                "title: version\ntarget:\n  system: shop\n  version: \"${{config.v}}\"\n\
+                 configuration:\n  v:\n    type: inline\n    value: \"{value}\"\nmethod[1]:\n  \
+                 - name: rest\n    activity_type: action\n    provider:\n      type: native\n      \
+                 plugin: tumult-hold\n      function: noop\n      arguments:\n        text: \
+                 nothing\n"
+            ),
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        let policy = crate::tools::test_support::tools_beside(path);
+
+        let checked = validate_experiment(path, policy, true).unwrap_err();
+        let looked = dry_run(path, &std::collections::BTreeMap::new(), &[], policy).unwrap_err();
+
+        assert_eq!(checked.to_string(), looked.to_string());
+        let said = checked.to_string();
+        assert!(
+            said.contains("its values filled in, is not valid"),
+            "{said}"
+        );
+        assert!(!said.contains(&value), "{said}");
     }
 
     // ── dry_run ───────────────────────────────────────────────

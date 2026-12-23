@@ -48,6 +48,7 @@ pub(super) fn execute_native(
     arguments: &std::collections::HashMap<String, serde_json::Value>,
     policy: &ToolPolicy,
     stop: Option<&CancellationToken>,
+    copies: &super::copies::RunCopies,
 ) -> ActivityOutcome {
     let start = std::time::Instant::now();
 
@@ -57,6 +58,7 @@ pub(super) fn execute_native(
             let call = tumult_http::run(function, arguments, &rules, &tumult_http::SystemResolver);
             sync_await(until_stopped(call, stop))
         }
+        tumult_net::PLUGIN => in_the_run(function, arguments, copies),
         super::hold::PLUGIN => sync_await(until_stopped(hold(function, arguments), stop)),
         _ => sync_await(registry().dispatch(plugin, function, arguments)),
     };
@@ -77,6 +79,20 @@ pub(super) fn execute_native(
             duration_ms,
         },
     }
+}
+
+/// The step `function` of `tumult-net`: a proxy outlives its step, so the run
+/// names it in its private folder, and the end of the run ends it.
+fn in_the_run(
+    function: &str,
+    arguments: &std::collections::HashMap<String, serde_json::Value>,
+    copies: &super::copies::RunCopies,
+) -> Result<String, NativeError> {
+    let folder = copies
+        .proxies()
+        .map_err(|error| NativeError::Failed(super::folder_not_made(&error)))?;
+    let run = tumult_net::RunFolder::new(&folder);
+    sync_await(tumult_net::run(function, arguments, Some(run)))
 }
 
 /// The wait of `tumult-hold` with `arguments`.

@@ -356,6 +356,11 @@ impl Stubs {
         format!("{}:/usr/bin:/bin", self.path("bin").display())
     }
 
+    /// The text of the file `name` of the temp dir.
+    fn text(&self, name: &str) -> String {
+        std::fs::read_to_string(self.path(name)).expect("a file")
+    }
+
     /// The calls of the stand-ins, one line each: the name and the arguments.
     fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.path("calls"))
@@ -2974,6 +2979,46 @@ fn partition_rules(command: &str, peer: &str) -> Vec<String> {
     ]
 }
 
+/// A stand-in for `iptables` that holds the rules `there` and answers `-A`,
+/// `-C` and `-D` as iptables does: a delete removes the first copy. `first`
+/// runs before it, with the command in `$1`.
+fn iptables_holding(stubs: &Stubs, there: &[String], first: &str) {
+    let rules = stubs.path("rules");
+    std::fs::write(&rules, there.concat()).expect("the rules");
+    stubs.tool(
+        "bin/iptables",
+        &format!(
+            r#"{first}
+RULES='{}'
+COMMAND="$1"
+shift
+if [ "$COMMAND" = -A ]; then
+    printf '%s\n' "$*" >> "$RULES"
+    exit 0
+fi
+FOUND=1
+KEPT=""
+while IFS= read -r LINE; do
+    if [ "$FOUND" = 1 ] && [ "$LINE" = "$*" ]; then
+        FOUND=0
+        continue
+    fi
+    KEPT="$KEPT$LINE
+"
+done < "$RULES"
+[ "$COMMAND" != -D ] || printf '%s' "$KEPT" > "$RULES"
+exit "$FOUND""#,
+            rules.display()
+        ),
+    );
+}
+
+/// The line that the rule of the call `call` is for [`iptables_holding`].
+fn held(call: &str) -> String {
+    let rule = call.splitn(3, ' ').nth(2).expect("a rule");
+    format!("{rule}\n")
+}
+
 /// The rules an older partition-broker added, which name no broker
 /// address, for `peer`.
 fn older_partition_rules(command: &str, peer: &str) -> Vec<String> {
@@ -3034,11 +3079,11 @@ fn partition_broker_that_can_not_add_a_rule_removes_the_ones_it_added_and_fails(
     let stubs = Stubs::new();
     stubs.tool("bin/ip", BROKER_ADDRESSES);
     // The rules of the first peer are added; the first of the second
-    // fails. Each rule that was added is there when the removal checks.
-    stubs.tool(
-        "bin/iptables",
-        "case \"$*\" in\n  '-A '*10.0.0.3*) exit 1 ;;\n  '-C '*10.0.0.2*'-d 10.0.0.1 '*|'-C '*'-s \
-         10.0.0.1 -d 10.0.0.2 '*) exit 0 ;;\n  '-C '*) exit 1 ;;\nesac\nexit 0",
+    // fails.
+    iptables_holding(
+        &stubs,
+        &[],
+        "case \"$*\" in '-A '*10.0.0.3*) exit 1 ;; esac",
     );
 
     let (code, stdout, stderr) = stubs.run_alone(PARTITION_BROKER, &PARTITION_ENV);
@@ -3053,52 +3098,47 @@ fn partition_broker_that_can_not_add_a_rule_removes_the_ones_it_added_and_fails(
         .into_iter()
         .zip(partition_rules("-D", "10.0.0.2"))
     {
-        expected.push(check);
-        expected.push(remove);
+        expected.extend([check.clone(), remove, check]);
     }
     expected.extend(older_partition_rules("-C", "10.0.0.2"));
     expected.extend(partition_rules("-C", "10.0.0.3"));
     expected.extend(older_partition_rules("-C", "10.0.0.3"));
     assert_eq!(calls, expected);
+    assert_eq!(stubs.text("rules"), "", "a rule is left");
 }
 
 #[test]
 fn partition_broker_rollback_removes_each_form_that_is_there_and_no_other_rule() {
     let stubs = Stubs::new();
-    // Of the rules for 10.0.0.2, the second rule of now and the first of
-    // an older version are there; none for 10.0.0.3.
+    // Of the rules for 10.0.0.2, the second rule of now is there twice, and
+    // the first of an older version once; none for 10.0.0.3.
     let there = [
         partition_rule("-C", "OUTPUT", "10.0.0.2", "--sport"),
         older_partition_rules("-C", "10.0.0.2")[0].clone(),
+        partition_rule("-C", "OUTPUT", "10.0.0.2", "--sport"),
     ];
-    stubs.tool(
-        "bin/iptables",
-        &format!(
-            "case \"iptables $*\" in\n  '{}'|'{}') exit 0 ;;\n  'iptables -C '*) exit 1 ;;\nesac\nexit 0",
-            there[0], there[1]
-        ),
-    );
+    let other = held("iptables -C INPUT -s 10.0.0.9 -j DROP");
+    let mut rules: Vec<String> = there.iter().map(|rule| held(rule)).collect();
+    rules.push(other.clone());
+    iptables_holding(&stubs, &rules, "");
 
     let (code, stdout, stderr) = stubs.run_alone(PARTITION_BROKER_ROLLBACK, &PARTITION_ENV);
 
     assert_eq!(code, 0, "{stdout}{stderr}");
-    let mut expected = Vec::new();
-    for peer in ["10.0.0.2", "10.0.0.3"] {
-        let checks = partition_rules("-C", peer)
-            .into_iter()
-            .chain(older_partition_rules("-C", peer));
-        let removals = partition_rules("-D", peer)
-            .into_iter()
-            .chain(older_partition_rules("-D", peer));
-        for (check, remove) in checks.zip(removals) {
-            let present = there.contains(&check);
-            expected.push(check);
-            if present {
-                expected.push(remove);
-            }
-        }
-    }
-    assert_eq!(stubs.calls(), expected);
+    assert_eq!(stubs.text("rules"), other);
+    let removed: Vec<String> = stubs
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("iptables -D"))
+        .collect();
+    assert_eq!(
+        removed,
+        [
+            partition_rule("-D", "OUTPUT", "10.0.0.2", "--sport"),
+            partition_rule("-D", "OUTPUT", "10.0.0.2", "--sport"),
+            older_partition_rules("-D", "10.0.0.2")[0].clone(),
+        ]
+    );
 }
 
 /// For a Pumba action, a variable and a value that is not of its form.
@@ -4755,9 +4795,10 @@ fn what_programs_got(
     for name in BASIC_TOOLS {
         let _ = std::os::unix::fs::symlink(tool_of_the_machine(name), bin.join(name));
     }
+    // `iptables -C` finds no rule: a rollback removes each copy it finds.
     let record = format!(
         "{{ printf 'ARGV %s\\n' \"$0 $*\"; env | grep -v '^TUMULT_'; printf 'STDIN\\n'; cat; \
-         printf '\\n'; }} >> '{}'\nexit 0",
+         printf '\\n'; }} >> '{}'\n[ \"$1\" != -C ]",
         got.display()
     );
     for program in programs {
@@ -4884,4 +4925,272 @@ fn every_target_argument_of_a_bundled_function_reaches_a_program() {
         );
     }
     assert!(missed.is_empty(), "{}", missed.join("\n"));
+}
+
+// ── undo functions tell what they left ────────────────────────
+
+const RESET_TC: &str = "tumult-network/actions/reset-tc.sh";
+const PARTITION_HOST_ROLLBACK: &str = "tumult-network/actions/partition-host-rollback.sh";
+const BLOCK_DNS_ROLLBACK: &str = "tumult-network/actions/block-dns-rollback.sh";
+const REDIRECT_DNS_ROLLBACK: &str = "tumult-network/actions/redirect-dns-rollback.sh";
+
+/// What `tc` and `iptables` say to a user without the rights.
+const TC_DENIED: &str = "RTNETLINK answers: Operation not permitted";
+const IPTABLES_DENIED: &str = "Permission denied (you must be root)";
+
+/// A stand-in for `tc` with the rule of `add-latency` on the interface,
+/// that answers a delete with `delete`. `rm "$RULE"` in it removes the rule.
+fn tc_with_a_rule(delete: &str) -> Stubs {
+    let stubs = Stubs::new();
+    stubs.tool("bin/uname", "echo Linux");
+    let rule = stubs.path("rule");
+    std::fs::write(&rule, "").expect("the rule");
+    stubs.tool(
+        "bin/tc",
+        &format!(
+            "RULE='{}'\ncase \"$2\" in\n  show) if [ -e \"$RULE\" ]; then\n    echo 'qdisc netem \
+             8001: root refcnt 2 limit 1000 delay 100ms  10ms'\n  else\n    echo 'qdisc noqueue \
+             0: root refcnt 2'\n  fi ;;\n  del) {delete} ;;\nesac",
+            rule.display()
+        ),
+    );
+    stubs
+}
+
+/// The undo failed with `message`, and did not say that it is done.
+fn assert_undo_failed(run: &(i32, String, String), message: &str) {
+    let (code, stdout, stderr) = run;
+    assert_ne!(*code, 0, "a fault may be left: {stdout}{stderr}");
+    assert!(stderr.contains(message), "{stderr}");
+    for done in ["cleared", "complete", "removed", "no redirect entries"] {
+        assert!(!stdout.contains(done), "{stdout}");
+    }
+}
+
+#[test]
+fn reset_tc_removes_the_rule_and_looks_again() {
+    let stubs = tc_with_a_rule("rm \"$RULE\"");
+
+    let (code, stdout, stderr) = stubs.run(RESET_TC, &[("TUMULT_INTERFACE", "ens3")]);
+
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("tc rules cleared on ens3"), "{stdout}");
+    assert_eq!(
+        stubs.calls(),
+        [
+            "uname -s",
+            "tc qdisc show dev ens3",
+            "tc qdisc del dev ens3 root",
+            "tc qdisc show dev ens3"
+        ]
+    );
+}
+
+#[test]
+fn reset_tc_succeeds_when_there_is_no_rule_to_remove() {
+    let stubs = stubs_on(
+        "Linux",
+        "tc",
+        "echo 'qdisc mq 0: root'\necho 'qdisc fq_codel 0: parent :1 limit 10240p'",
+    );
+
+    let (code, stdout, stderr) = stubs.run(RESET_TC, &[]);
+
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert_eq!(stubs.calls(), ["uname -s", "tc qdisc show dev eth0"]);
+}
+
+#[test]
+fn reset_tc_fails_with_the_words_of_tc_when_the_rule_stays_or_can_not_be_read() {
+    let denied = tc_with_a_rule(&format!("echo '{TC_DENIED}' >&2; exit 2"));
+    assert_undo_failed(&denied.run(RESET_TC, &[]), TC_DENIED);
+
+    let stays = tc_with_a_rule("exit 0");
+    assert_undo_failed(&stays.run(RESET_TC, &[]), "8001: root");
+
+    let unread = stubs_on(
+        "Linux",
+        "tc",
+        "echo 'Cannot find device \"eth0\"' >&2\nexit 1",
+    );
+    assert_undo_failed(&unread.run(RESET_TC, &[]), "Cannot find device");
+}
+
+/// The answers of `iptables` that do not say whether a rule is there.
+fn iptables_that_can_not_tell() -> [String; 2] {
+    [4, 1].map(|code| format!("echo 'iptables: {IPTABLES_DENIED}' >&2\nexit {code}"))
+}
+
+/// The answer of `iptables -C` for a rule that is not there.
+const NO_RULE: &str =
+    "echo 'iptables: Bad rule (does a matching rule exist in that chain?).' >&2\nexit 1";
+
+#[test]
+fn partition_rollbacks_fail_when_iptables_can_not_tell_or_can_not_remove() {
+    let host: &[(&str, &str)] = &[("TUMULT_TARGET_IP", "10.0.0.2")];
+    for (script, env) in [
+        (PARTITION_HOST_ROLLBACK, host),
+        (PARTITION_BROKER_ROLLBACK, &PARTITION_ENV),
+    ] {
+        for answer in iptables_that_can_not_tell() {
+            let stubs = stubs_on("Linux", "iptables", &answer);
+            assert_undo_failed(&stubs.run(script, env), IPTABLES_DENIED);
+        }
+        let stays = format!("[ \"$1\" = -C ] && exit 0\necho '{IPTABLES_DENIED}' >&2\nexit 4");
+        let stubs = stubs_on("Linux", "iptables", &stays);
+        assert_undo_failed(&stubs.run(script, env), IPTABLES_DENIED);
+
+        let stubs = stubs_on("Linux", "iptables", NO_RULE);
+        let (code, stdout, stderr) = stubs.run(script, env);
+        assert_eq!(code, 0, "{script}: {stdout}{stderr}");
+    }
+}
+
+#[test]
+fn partition_host_rollback_removes_each_copy_of_the_rules_of_its_direction() {
+    let rule = |chain: &str| {
+        held(&format!(
+            "iptables -C {chain} 10.0.0.2 -j DROP -m comment --comment tumult-partition"
+        ))
+    };
+    let (ingress, egress) = (rule("INPUT -s"), rule("OUTPUT -d"));
+    // The fault was added twice.
+    let there = [&ingress, &egress, &ingress, &egress].map(Clone::clone);
+    for (direction, left) in [
+        ("both", String::new()),
+        ("ingress", egress.repeat(2)),
+        ("egress", ingress.repeat(2)),
+    ] {
+        let stubs = stubs_on("Linux", "iptables", "exit 0");
+        iptables_holding(&stubs, &there, "");
+
+        let (code, stdout, stderr) = stubs.run(
+            PARTITION_HOST_ROLLBACK,
+            &[
+                ("TUMULT_TARGET_IP", "10.0.0.2"),
+                ("TUMULT_DIRECTION", direction),
+            ],
+        );
+
+        assert_eq!(code, 0, "{stdout}{stderr}");
+        assert_eq!(stubs.text("rules"), left, "{direction}");
+    }
+}
+
+/// A rule that a delete does not remove is no reason to go on for good.
+#[test]
+fn partition_rollbacks_end_when_a_rule_stays_after_each_removal() {
+    let host: &[(&str, &str)] = &[("TUMULT_TARGET_IP", "10.0.0.2")];
+    for (script, env) in [
+        (PARTITION_HOST_ROLLBACK, host),
+        (PARTITION_BROKER_ROLLBACK, &PARTITION_ENV),
+    ] {
+        let stubs = stubs_on("Linux", "iptables", "exit 0");
+        assert_undo_failed(&stubs.run(script, env), "still there after 100 removals");
+    }
+}
+
+/// Stand-ins for a rollback that reads `/etc/hosts`: `grep` exits with
+/// `found`, and `sed -i` and `rm` do nothing, so no test edits the file of
+/// this machine.
+fn hosts_stubs(found: i32) -> Stubs {
+    let stubs = Stubs::new();
+    stubs.tool("bin/uname", "echo Linux");
+    stubs.tool(
+        "bin/grep",
+        &format!(
+            "[ {found} -lt 2 ] || echo 'grep: /etc/hosts: Permission denied' >&2\nexit {found}"
+        ),
+    );
+    let sed = tool_of_the_machine("sed");
+    stubs.tool(
+        "bin/sed",
+        &format!(
+            "case \"$1\" in -i*) exit 0 ;; esac\nexec '{}' \"$@\"",
+            sed.display()
+        ),
+    );
+    stubs.tool("bin/rm", "exit 0");
+    stubs
+}
+
+#[test]
+fn the_dns_rollbacks_fail_when_the_hosts_file_can_not_be_read() {
+    for script in [BLOCK_DNS_ROLLBACK, REDIRECT_DNS_ROLLBACK] {
+        let stubs = hosts_stubs(2);
+        stubs.tool("bin/iptables", "exit 0");
+
+        assert_undo_failed(&stubs.run(script, &[]), "/etc/hosts: Permission denied");
+    }
+}
+
+#[test]
+fn block_dns_rollback_removes_its_rules_on_any_port_and_no_other_rule() {
+    let stubs = hosts_stubs(1);
+    stubs.tool(
+        "bin/iptables",
+        "[ \"$1\" = -S ] || exit 0\ncat <<'EOF'
+-P OUTPUT ACCEPT
+-A OUTPUT -p tcp -m tcp --dport 443 -m comment --comment other -j DROP
+-A OUTPUT -p udp -m udp --dport 5353 -m comment --comment tumult-dns-block -j DROP
+-A OUTPUT -p tcp -m tcp --dport 53 -m comment --comment \"tumult-dns-block\" -j DROP
+EOF",
+    );
+
+    let (code, stdout, stderr) = stubs.run(BLOCK_DNS_ROLLBACK, &[]);
+
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let calls: Vec<String> = stubs
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("iptables"))
+        .collect();
+    let removed = |proto: &str, port: u32| {
+        format!(
+            "iptables -D OUTPUT -p {proto} --dport {port} -j DROP -m comment --comment \
+             tumult-dns-block"
+        )
+    };
+    assert_eq!(
+        calls,
+        [
+            "iptables -S OUTPUT".to_string(),
+            removed("udp", 5353),
+            removed("tcp", 53)
+        ]
+    );
+}
+
+#[test]
+fn block_dns_rollback_fails_when_a_rule_stays_or_the_rules_can_not_be_read() {
+    let denied = format!("echo '{IPTABLES_DENIED}' >&2\nexit 4");
+    let stays = format!(
+        "[ \"$1\" = -S ] || {{ {}; }}\necho '-A OUTPUT -p udp -m udp --dport 53 -m comment \
+         --comment tumult-dns-block -j DROP'",
+        denied.replace('\n', "; ")
+    );
+    for answer in [&denied, &stays] {
+        let stubs = hosts_stubs(1);
+        stubs.tool("bin/iptables", answer);
+        assert_undo_failed(&stubs.run(BLOCK_DNS_ROLLBACK, &[]), IPTABLES_DENIED);
+    }
+}
+
+/// The entry of one name goes, and nothing shows whether a rule is left.
+#[test]
+fn block_dns_rollback_of_one_name_fails_when_the_rules_can_not_be_read() {
+    let stubs = hosts_stubs(0);
+    stubs.tool(
+        "bin/iptables",
+        &format!("echo '{IPTABLES_DENIED}' >&2\nexit 4"),
+    );
+
+    let (code, stdout, stderr) = stubs.run(BLOCK_DNS_ROLLBACK, &[]);
+
+    assert_eq!(code, 1, "{stdout}{stderr}");
+    assert!(stderr.contains(IPTABLES_DENIED), "{stderr}");
+    assert!(
+        stdout.contains("removed from /etc/hosts") && !stdout.contains("complete"),
+        "{stdout}"
+    );
 }

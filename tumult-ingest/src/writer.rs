@@ -270,21 +270,39 @@ fn connection_is_dead(writer: &Writer) -> bool {
 }
 
 /// Rebuild the store writer from `path` with bounded retries and linear
-/// backoff. The failed batch that triggered this is not retried — a new
+/// backoff. All of them together wait at most as long as one open for the
+/// readers of other processes. The failed batch that triggered this is not retried — a new
 /// connection re-attaches to the live DuckDB instance (same process) or
 /// reopens the file, so later batches can proceed.
 async fn reconnect(path: &Path, attempts: u32) -> Result<Writer, String> {
+    let store = Store::at(path);
+    let end = tumult_lake::write_deadline();
     reconnect_with(
-        || Store::at(path).writer().map_err(|e| e.to_string()),
+        move || store.writer_by(end).map_err(|e| e.to_string()),
         attempts,
     )
     .await
 }
 
 /// The retry/backoff core of [`reconnect`], generic over the writer factory
-/// so tests can drive the failure paths without a corrupt store.
+/// so tests can drive the failure paths without a corrupt store. It runs on
+/// a thread for blocking work: an open can wait for seconds, and the other
+/// tasks of the daemon go on meanwhile.
 async fn reconnect_with(
-    make_writer: impl Fn() -> Result<Writer, String>,
+    make_writer: impl Fn() -> Result<Writer, String> + Send + 'static,
+    attempts: u32,
+) -> Result<Writer, String> {
+    tokio::task::spawn_blocking(move || try_to_reconnect(&make_writer, attempts))
+        .await
+        .unwrap_or_else(|e| Err(format!("the reconnect ended early: {e}")))
+}
+
+/// The pause after the first try of a reconnect. Each next one is longer by
+/// as much.
+const RECONNECT_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
+fn try_to_reconnect(
+    make_writer: &dyn Fn() -> Result<Writer, String>,
     attempts: u32,
 ) -> Result<Writer, String> {
     let mut last_err = String::from("no reconnect attempted");
@@ -294,7 +312,7 @@ async fn reconnect_with(
             Err(e) => {
                 last_err = e;
                 tracing::warn!(attempt, error = %last_err, "ingest writer reconnect attempt failed");
-                tokio::time::sleep(std::time::Duration::from_millis(50 * u64::from(attempt))).await;
+                std::thread::sleep(RECONNECT_PAUSE.saturating_mul(attempt));
             }
         }
     }
@@ -335,7 +353,7 @@ mod tests {
         let store = Store::open(&d.path().join("k.duckdb")).unwrap();
         let failures = AtomicU32::new(2);
         let writer = reconnect_with(
-            || {
+            move || {
                 if failures.fetch_sub(1, Ordering::SeqCst) > 0 {
                     Err("still down".into())
                 } else {
@@ -348,6 +366,77 @@ mod tests {
         .unwrap();
         // The rebuilt writer is a working connection.
         assert!(writer.schema_version().unwrap() > 0);
+    }
+
+    /// The open may wait seconds for a reader of another process. The
+    /// daemon goes on meanwhile, with one worker thread too.
+    #[tokio::test]
+    async fn a_reconnect_that_waits_holds_up_no_other_task() {
+        let half_a_second = std::time::Duration::from_millis(500);
+        let waits = tokio::spawn(reconnect_with(
+            move || {
+                // sleep: an open that waits for a reader
+                std::thread::sleep(half_a_second);
+                Err("held".into())
+            },
+            1,
+        ));
+        let started = std::time::Instant::now();
+        // sleep: the reconnect starts, and this task goes on after it
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let other = started.elapsed();
+        assert!(waits.await.unwrap().is_err());
+        assert!(other < half_a_second, "the other task waited {other:?}");
+    }
+
+    /// The lake a child process of the next test reads, until its stdin
+    /// closes.
+    const READ_BY_A_CHILD: &str = "TUMULT_INGEST_READ_BY_A_CHILD";
+
+    #[test]
+    fn a_child_that_reads_the_lake() {
+        let Some(lake) = std::env::var_os(READ_BY_A_CHILD) else {
+            return;
+        };
+        let reader = Store::at(Path::new(&lake)).read_only().unwrap();
+        println!("reads");
+        let said = std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        assert_eq!(said, 0, "the parent only closes the stdin");
+        drop(reader);
+    }
+
+    /// A lock only shows between processes, so the reader is this test
+    /// program once more.
+    #[tokio::test]
+    async fn all_tries_of_a_reconnect_wait_as_long_as_one() {
+        use std::io::{BufRead, Read};
+        let dir = tempfile::TempDir::new().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        drop(Store::open(&lake).unwrap());
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "writer::tests::a_child_that_reads_the_lake"])
+            .arg("--nocapture")
+            .env(READ_BY_A_CHILD, &lake)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = std::io::BufReader::new(child.stdout.take().unwrap());
+        let reads = said
+            .by_ref()
+            .lines()
+            .any(|line| line.unwrap().ends_with("reads"));
+        assert!(reads, "the child reads the lake");
+
+        let started = std::time::Instant::now();
+        let refused = reconnect(&lake, 3).await.map(drop);
+        let waited = started.elapsed().as_secs();
+        drop(child.stdin.take());
+        child.wait().unwrap();
+
+        assert!(refused.is_err());
+        assert!((9..15).contains(&waited), "{waited} s");
+        assert!(reconnect(&lake, 3).await.is_ok(), "the reader let go");
     }
 
     #[tokio::test]

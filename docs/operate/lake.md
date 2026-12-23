@@ -183,6 +183,10 @@ the lake at ~/.tumult/lake.duckdb is in use by another Tumult process, most ofte
 
 - The lock drops when the process ends, also after a crash. A lock file
   left behind blocks nothing.
+- A command that opens the lake for one write puts the word `short` in the
+  lock file and takes it out again. Other commands wait up to 10 seconds for
+  it, and for readers. The word decides nothing else: an older version
+  ignores it.
 - In one process, all readers share one database and see each commit. Only
   `/api/ask` opens its own, read-only, with no file access.
 - A shared volume does not make two writers safe.

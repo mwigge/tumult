@@ -194,12 +194,30 @@ each such session.
 |---|---|---|
 | `tumult-rehearsal` `start-worker` | The stand-in worker of an area | `stop-worker`, `kill-worker`, its `life_s`, or when its area is gone |
 | `tumult-timewarp` `entropy-drain`, `rng-pressure` | A reader of the random source | `stop-entropy-drain`, or when its seconds are up |
+| `tumult-net` `start_proxy` and each fault of `tumult-net` | The proxy, a program of Tumult | `stop_proxy` of the same run |
 | `tumult-loadtest` `k6-start` | k6, under a small wrapper that leads the session | `k6-stop` |
 
-A session file holds the start time of the leader. Tumult signals a
-session only while its leader is that process or is gone, so a pid that
-the system gave again is never signalled. `k6-stop` and
-`stop-entropy-drain` signal only the session of their own run.
+A session file says where to look, never whom to end: a step can write any
+file it likes. On Linux, a process gets a signal only when all of this holds:
+
+- It is in a claimed session, and it started no earlier than the file says.
+- Its own environment names a path in the private folder of this run. Each
+  step gets that folder, and every program it starts inherits it.
+- It is not process 1, Tumult itself, or a parent of Tumult.
+
+Tumult takes hold of the process, checks it, and then signals that same one,
+so a pid that the system gave again is never signalled. `k6-stop` checks the
+same facts before it signals.
+
+Then Tumult looks for what is left: a process that names a folder of the run,
+and one that may come from the run and does not show it. It sends those no
+signal. The run then waits in `rollback_pending`, and the log of the service
+names them.
+
+After a crash of the daemon, its next start does the same, and it uses the
+session files only on the same boot of the host and in the same container. The
+daemon claims the k6 or the oha of a `load:` block the same way while it runs.
+See [When a run says that it is done](../architecture/runs-and-approvals.md#when-a-run-says-that-it-is-done).
 
 ## What the journal records
 
@@ -232,10 +250,39 @@ These are true, and the policy does not change them:
   from the home folder, such as `docker`, `psql` or `kubectl`, needs its
   variable under `step_env`, such as `DOCKER_CONFIG`, `PGPASSFILE` or
   `KUBECONFIG`.
-- The end of a run ends the sessions above only where Tumult reads
-  `/proc`, as on Linux. On another system, such as macOS, a k6 or a reader
-  of the random source runs until its own stop step or its own time. The
-  rehearsal worker still ends when its area is gone.
+
+What Tumult can see of the processes of a run has limits too:
+
+| Where | What Tumult can do |
+|---|---|
+| Linux 5.3 or later | It ends the claimed sessions of the run, and finds what is left |
+| An older Linux | It finds what is left, and signals nobody |
+| macOS | It asks whether a claimed session may still run, and signals nobody |
+
+- Where Tumult signals nobody, a run whose session may still run says that it
+  can not tell. A k6 or a reader of the random source
+  runs until its own stop step or its own time. The rehearsal worker still
+  ends when its area is gone.
+- Tumult can not see that a process comes from a run when nothing in its
+  environment names the run and it is in no claimed session. A program that
+  sets its title writes over its environment, with no intent to hide: `sshd`
+  does, and by their documents nginx, PostgreSQL and Redis do too. A script
+  that starts such a program must [claim its
+  session](../plugins/authoring-guide.md).
+
+| What a step or a person starts | What the look does |
+|---|---|
+| A process that hides its environment in a control group of its own | It misses it |
+| A program that starts its successor and ends, again and again within about a millisecond | It can miss it every time |
+| A program that hides its environment, as `sudo` does, started by hand in the terminal of `tumult run`, from a shell that is newer than the run | It can not tell it from one of the run, and the run says so |
+
+- Tumult removes the folders of a run at its end, and enters nothing that a
+  step mounted there. On macOS it sees only a mount of another file system.
+- With `/proc` mounted with `hidepid`, a process that a step starts as another
+  user, as with `sudo`, can not be seen after its run. The daemon warns of it
+  once in its log when it starts (`run.left_behind.proc_hides`).
+- Of the native plugins only `tumult-net` starts a program that outlives its
+  step. The others work through an API, or end with their step.
 - A daemon or MCP server that ran before 3.1.2 must list its entries after
   the upgrade: see [Set up a daemon after the upgrade](daemon-after-the-upgrade.md).
 

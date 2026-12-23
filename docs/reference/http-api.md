@@ -111,7 +111,8 @@ stateDiagram-v2
 | `aborted`, `interrupted`, `halted` | `aborted` |
 
 After a daemon restart a left-behind run is `orphaned`, then `aborted`
-once rolled back, or `rollback_pending` when the rollback failed.
+once rolled back, or `rollback_pending` when the rollback failed or a
+process of the run may still run on the host of the daemon.
 
 1. Register the definition (the TOON text):
 
@@ -514,7 +515,7 @@ Scopes are `env_scopes` or `environments`.
 |---|---|
 | `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
 | `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
-| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run: when the inputs changed since, the run is a 409. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409. |
+| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run, for its plan, `env` and `target`: when one of them changed, or the daemon restarted, the run is a 409. A dry run without an `env` gives a token that no run takes. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409 that names the first run and its state. The key names that run for good: choose a new one to ask again. |
 | `POST /api/runs/{id}/approve` | `{"note"?, "pin", "binding"}`: `pin_hash` and `binding` of the request you read, in `approval.request` of `GET /api/runs/{id}`. Any other field is a 422. |
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
 | `POST /api/runs/{id}/break-glass` | `{"justification", "pin", "binding"}`: 10 characters or more, and what `approve` takes |
@@ -557,12 +558,19 @@ curl -X POST "$TUMULT_DAEMON_URL/api/runs/8b7e.../retry-rollback" \
 | Status | Answer |
 |---|---|
 | `200` | `{"run_id": "8b7e...", "rollback": "completed"}`: the run is now `aborted` |
+| `200` | `{"run_id": "8b7e...", "rollback": "completed", "note": "the rollback steps ran, on a retry by alice; nobody could check for processes left behind on the host"}`: the run is now `aborted` |
 | `200` | `{"run_id": "8b7e...", "rollback": "still pending", "reason": "the stored rollback did not run to its end; the log of the service says why"}` |
+| `200` | `{"run_id": "8b7e...", "rollback": "closed", "note": "closed by alice with its rollback not complete: a fault may still be active: ..."}`: the run is now `aborted` |
 | `404` | `{"error": "unknown run id \"8b7e...\""}` |
 | `409` | `{"error": "the run has no pending rollback", "state": "completed"}` |
 
+The body may be left out. With `{"close": true}` a run whose rollback can
+still not complete ends as it is, and the audit trail gets `rollback_closed`.
+
 The audit trail of the run gets `rollback_retry_requested` with your name.
-The CLI does the same with `tumult rollback retry <RUN_ID>`.
+The CLI does the same with `tumult rollback retry <RUN_ID>`, and with
+`--close`. See
+[Recovery after a crash](../architecture/runs-and-approvals.md#recovery-after-a-crash).
 
 ### Evidence, risks and reports
 

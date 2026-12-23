@@ -324,14 +324,16 @@ fn tool_policy_reader(flag: Option<std::path::PathBuf>) -> tumult_core::tool_pol
 /// that can not be taken refuses each run; the daemon still serves.
 fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
     if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
-        tracing::warn!(name: "tool_policy.plugin_path", { warning = %warning }, "a variable is no longer read");
+        tracing::warn!(name: "tool_policy.plugin_path", target: tumult_core::tool_policy::SERVICE_ONLY, { warning = %warning }, "a variable is no longer read");
     }
+    tumult_exec::warn_of_hidden_processes();
     tumult_exec::list_plugins_under(reader.clone());
     let policy = match tumult_exec::load_policy(reader) {
         Ok(policy) => policy,
         Err(error) => {
             tracing::error!(
                 name: "tool_policy.not_taken",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
                 { error.message = %error.for_the_log(), file.path = %error.path().display() },
                 "the tool policy file was not taken; every run is refused until it is fixed"
             );
@@ -342,11 +344,13 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
     match (policy.path(), policy.digest()) {
         (Some(path), Some(digest)) => tracing::info!(
             name: "tool_policy.loaded",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { tool_policy.path = %path.display(), tool_policy.digest = %digest },
             "runs use the tools Tumult provides and the entries of this policy file"
         ),
         _ => tracing::info!(
             name: "tool_policy.none",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             "no tool policy file; runs use only the tools Tumult provides"
         ),
     }
@@ -404,8 +408,8 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         );
         map
     });
-    let store = Store::open(&config.db_path).context("open store")?;
-    let writer = store.writer().context("open store writer")?;
+    let (store, writer) =
+        Store::open_to_write(&config.db_path, tumult_lake::Hold::Long).context("open store")?;
     // One writer per lake: the daemon holds the writer lock of its lake as
     // long as it runs, also while no writer of its own is open, so a write
     // from another process is refused. The writer above has a share of it.

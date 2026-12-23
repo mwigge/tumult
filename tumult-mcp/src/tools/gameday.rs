@@ -143,14 +143,18 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> ToolError {
 /// What `tumult_gameday_run` can do about the journal of an earlier run.
 const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 
-/// `load` with its script as the load tool may open it. A k6 script is read
-/// from `workspace` and stays in it. For oha the script is the address to
-/// hit, and it must be one: oha takes options and files in that place too.
+/// `load` with its script as the load tool may open it. A k6 script of
+/// `workspace` gets its full path. Another one stays as given: the tool
+/// policy judges every k6 script, and takes a bundled one or one of a
+/// folder the operator lists. For oha the script is the address to hit, and
+/// it must be one: oha takes options and files in that place too.
 fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolError> {
     let named = load.script.display().to_string();
     if load.tool != LoadTool::Oha {
         let script = safe_resolve_path(workspace, &load.script)
-            .map_err(|e| ToolError::InvalidInput(format!("load script {named}: {e}")))?;
+            .ok()
+            .filter(|path| path.is_file())
+            .unwrap_or_else(|| load.script.clone());
         return Ok(LoadConfig { script, ..load });
     }
     if !named.starts_with("http://") && !named.starts_with("https://") {
@@ -162,8 +166,8 @@ fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolEr
 }
 
 /// Runs a `GameDay` — all experiments under shared load. Each experiment
-/// and the load script that the file names must be in `workspace`, links
-/// included. The journal of an earlier run is replaced only when `force` is
+/// that the file names must be in `workspace`, links included, and the tool
+/// policy judges its load script. The journal of an earlier run is replaced only when `force` is
 /// set. `slo_paths` are the
 /// SLO files the objectives of its experiments may name. With
 /// `TUMULT_DAEMON_URL` set, each run of the day goes to that daemon, as
@@ -404,6 +408,16 @@ pub fn gameday_run(
         )
         .ok();
     }
+    for (i, run) in journal.experiment_journals.iter().enumerate() {
+        if let Some(left) = tumult_core::runner::left_of(&run.rollback_results) {
+            writeln!(
+                output,
+                "Run #{}: a fault may still be active: {left}",
+                i + 1
+            )
+            .ok();
+        }
+    }
     for (i, ingestion) in stored.iter().enumerate() {
         writeln!(output, "Ingestion #{}: {ingestion}", i + 1).ok();
     }
@@ -551,6 +565,28 @@ fn collect_gameday_files(dir: &Path, entries: &mut Vec<(String, String)>) {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    /// A game day in this process, with no daemon to send the journal to.
+    /// Other tests set the variable, so each run holds the environment.
+    fn gameday_run(
+        workspace: &Path,
+        gameday_path: &str,
+        force: bool,
+        slo_paths: &[String],
+        store_path: &Path,
+        tool_policy: &tumult_exec::TakenPolicy,
+    ) -> Result<String, ToolError> {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.remove("TUMULT_DAEMON_URL");
+        super::gameday_run(
+            workspace,
+            gameday_path,
+            force,
+            slo_paths,
+            store_path,
+            tool_policy,
+        )
+    }
 
     fn create_request<'a>(
         output_path: &'a Path,

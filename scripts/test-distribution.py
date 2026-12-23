@@ -371,6 +371,11 @@ class DistributionTests(unittest.TestCase):
         self.assertIn(
             "      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}\n", service
         )
+        # Every caller sees the public link, and the URL of the daemon may hold
+        # a login or a name that only this network knows.
+        self.assertIn(
+            "      TUMULT_MCP_KRONIKA_URL: ${TUMULT_MCP_KRONIKA_URL:-}\n", service
+        )
 
     def test_no_shipped_stack_calls_tumult_mcp_with_a_shared_token(self):
         # A shared token only reads, so a stack that sends one can not start a

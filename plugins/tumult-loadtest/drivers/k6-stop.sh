@@ -5,9 +5,9 @@
 # Tumult gives each run, which k6-start of the same run wrote. It signals
 # only the session of that k6, which k6-start claimed in sessions/ of the
 # same folder, and in it only the processes that /proc shows in the
-# session and that started no earlier than its leader. Where the system
-# has no /proc it signals nothing: the k6 ends at its duration, or with the
-# run.
+# session, that started no earlier than its leader and that have the folder
+# of this run in their environment. Where the system has no /proc it signals
+# nothing: the k6 ends at its duration, or with the run.
 set -eu
 
 . "$(dirname "$0")/../../lib/session.sh"
@@ -53,14 +53,55 @@ case "${START}" in
         ;;
 esac
 
-# Signal $1 to each process group of the session.
+# Print the pids of the session $1 whose leader started at $2, one per line:
+# each process that is in the session, started no earlier than the leader,
+# and has TUMULT_RUN_DIR=$3 in its own environment. A step can write any
+# session in a claim, so the claim alone names nobody to signal. Nothing
+# while the pid $1 is a process that started at another time. Nothing where
+# there is no /proc.
+session_processes() {
+    session_start_of "$1"
+    if [ -n "${START_OF}" ] && [ "${START_OF}" != "$2" ]; then
+        return 0
+    fi
+    for OF_STAT in /proc/[0-9]*/stat; do
+        read -r OF_LINE 2>/dev/null < "${OF_STAT}" || continue
+        OF_LINE="${OF_LINE##*) }"
+        # state ppid pgrp session ...
+        OF_STATE="${OF_LINE%% *}"
+        OF_LINE="${OF_LINE#* }"
+        OF_LINE="${OF_LINE#* }"
+        OF_LINE="${OF_LINE#* }"
+        [ "${OF_LINE%% *}" = "$1" ] || continue
+        [ "${OF_STATE}" != Z ] || continue
+        OF_PID="${OF_STAT#/proc/}"
+        OF_PID="${OF_PID%/stat}"
+        session_start_of "${OF_PID}"
+        [ -n "${START_OF}" ] && [ "${START_OF}" -ge "$2" ] || continue
+        OF_ENV=$({ tr '\0' '\n' < "/proc/${OF_PID}/environ"; } 2>/dev/null) || continue
+        case "
+${OF_ENV}
+" in
+            *"
+TUMULT_RUN_DIR=$3
+"*) echo "${OF_PID}" ;;
+        esac
+    done
+    return 0
+}
+
+of_the_k6() {
+    session_processes "${SESSION_ID}" "${START}" "${RUN_DIR}"
+}
+
+# Signal $1 to each process of the session that comes from this run.
 signal_session() {
-    session_groups "${SESSION_ID}" "${START}" | while read -r GROUP; do
-        kill "-$1" "-${GROUP}" 2>/dev/null || true
+    of_the_k6 | while read -r OF_THE_K6; do
+        kill "-$1" "${OF_THE_K6}" 2>/dev/null || true
     done
 }
 
-if [ -z "$(session_groups "${SESSION_ID}" "${START}")" ]; then
+if [ -z "$(of_the_k6)" ]; then
     echo "k6 session ${SESSION_ID} already ended"
     remove_pidfile
     exit 0
@@ -70,7 +111,7 @@ echo "stopping k6 (session: ${SESSION_ID})"
 signal_session TERM
 # Wait up to 10 seconds for graceful shutdown
 i=0
-while [ "$i" -lt 10 ] && [ -n "$(session_groups "${SESSION_ID}" "${START}")" ]; do
+while [ "$i" -lt 10 ] && [ -n "$(of_the_k6)" ]; do
     sleep 1
     i=$((i + 1))
 done

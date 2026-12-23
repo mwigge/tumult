@@ -11,7 +11,11 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 /// The answer of the daemon for the run `id`, as the API gives it.
-async fn retry(Path(id): Path<String>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+async fn retry(
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
     let bearer = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())
@@ -23,6 +27,15 @@ async fn retry(Path(id): Path<String>, headers: HeaderMap) -> (StatusCode, Json<
         "done" => (
             StatusCode::OK,
             Json(json!({"run_id": id, "rollback": "completed"})),
+        ),
+        "unchecked" => (
+            StatusCode::OK,
+            Json(json!({"run_id": id, "rollback": "completed",
+                        "note": "the rollback steps ran; nobody could check"})),
+        ),
+        "held" if body["close"] == true => (
+            StatusCode::OK,
+            Json(json!({"run_id": id, "rollback": "closed", "note": "closed by root"})),
         ),
         "held" => (
             StatusCode::OK,
@@ -64,6 +77,8 @@ fn rollback_retry_says_the_outcome_and_fails_while_the_rollback_is_pending() {
     let done = tumult(&base, &["rollback", "retry", "done"]);
     let held = tumult(&base, &["rollback", "retry", "held"]);
     let passed = tumult(&base, &["rollback", "retry", "passed"]);
+    let closed = tumult(&base, &["rollback", "retry", "held", "--close"]);
+    let unchecked = tumult(&base, &["rollback", "retry", "unchecked"]);
 
     let said = |output: &Output| {
         format!(
@@ -83,6 +98,18 @@ fn rollback_retry_says_the_outcome_and_fails_while_the_rollback_is_pending() {
         said(&held).contains("the rollback of run held is still pending"),
         "{}",
         said(&held)
+    );
+    assert!(closed.status.success(), "{}", said(&closed));
+    assert!(
+        said(&closed).contains("run held ended: closed by root"),
+        "{}",
+        said(&closed)
+    );
+    assert!(unchecked.status.success(), "{}", said(&unchecked));
+    assert!(
+        said(&unchecked).contains("nobody could check"),
+        "{}",
+        said(&unchecked)
     );
     assert!(!passed.status.success());
     assert!(

@@ -375,7 +375,7 @@ fn render_agentic_report(
     let analytics = agentic_analytics_from_result(&run_id, &evidence.experiment_id, result);
     let store_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to determine analytics store path")?;
-    let ingested = match tumult_lake::AnalyticsStore::open(&store_path) {
+    let ingested = match tumult_lake::AnalyticsStore::open_for_one_write(&store_path) {
         Ok(store) => store.ingest_agentic_run(&analytics).unwrap_or(false),
         // A lake with a writer in another process is an error to show:
         // `false` reads as a run that the lake has already.

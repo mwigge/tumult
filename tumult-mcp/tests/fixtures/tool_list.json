@@ -1288,7 +1288,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Run every experiment of a GameDay file under its shared load: it injects real faults. Ask a person first. Returns the GameDay score. An earlier journal is refused unless force. An objective that names an SLO needs its file in slo_paths.",
+    "description": "Run every experiment of a GameDay file under its shared load: it injects real faults. Ask a person first. Returns the GameDay score. An earlier journal is refused unless force. Its k6 script is a bundled one or in a load_scripts folder of the tool policy. An objective that names an SLO needs its file in slo_paths.",
     "inputSchema": {
       "properties": {
         "force": {
@@ -4488,15 +4488,16 @@
   },
   {
     "annotations": {
+      "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": false
     },
-    "description": "What Tumult says to a run before it starts: the plan, the risk tier, who has to approve it, each refusal and the tools it uses. It starts nothing. Use it before tumult_submit_run, which takes its execution_hash.",
+    "description": "What Tumult says to a run before it starts: the plan, the risk tier, who has to approve it, each refusal and the tools it uses. It starts nothing; the daemon keeps the definition in its registry. Use it before tumult_submit_run, which takes its execution_hash.",
     "inputSchema": {
       "properties": {
         "environment": {
-          "description": "Where the run would go, such as `staging`. A daemon needs it.",
+          "description": "Where the run would go, such as `staging`. A daemon needs it, and\nwithout one it is refused.",
           "nullable": true,
           "type": "string"
         },
@@ -4506,7 +4507,7 @@
           "type": "string"
         },
         "registry_id": {
-          "description": "A definition the daemon has.",
+          "description": "A definition the daemon has. Only with a daemon.",
           "nullable": true,
           "type": "string"
         },
@@ -4519,6 +4520,7 @@
           "type": "array"
         },
         "target": {
+          "description": "What the run aims at. Only with a daemon.",
           "nullable": true,
           "type": "string"
         },
@@ -4572,7 +4574,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that needs approval waits for another person: this tool can not approve. Follow it with tumult_run_status.",
+    "description": "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that only measures may start at once with no approval; any other waits for another person, and this tool can not approve. Follow it with tumult_run_status.",
     "inputSchema": {
       "properties": {
         "environment": {
@@ -4580,7 +4582,7 @@
           "type": "string"
         },
         "execution_hash": {
-          "description": "The `execution_hash` of the dry run: another plan is refused.",
+          "description": "The `execution_hash` of the dry run: another plan, environment or\ntarget is refused.",
           "type": "string"
         },
         "experiment_path": {
@@ -4594,7 +4596,7 @@
           "type": "string"
         },
         "request_key": {
-          "description": "A name you choose for this request. A second call with it starts\nnothing twice.",
+          "description": "A name you choose for this request. A second call with it starts\nnothing twice, also once the run ended: choose a new one to ask again.",
           "type": "string"
         },
         "target": {

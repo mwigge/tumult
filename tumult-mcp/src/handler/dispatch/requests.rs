@@ -173,6 +173,19 @@ fn check_here(
             "experiment_path is needed: this server has no daemon that has a registry_id",
         ));
     };
+    // Nothing here judges these, so an answer would seem to hold for them.
+    for (name, given) in [
+        ("registry_id", args.registry_id.is_some()),
+        ("environment", args.environment.is_some()),
+        ("target", args.target.is_some()),
+    ] {
+        if given {
+            return Err(refused(&format!(
+                "{name} is for a daemon, and this server has none: leave it out to check the \
+                 file alone, or set TUMULT_DAEMON_URL"
+            )));
+        }
+    }
     let path = in_workspace(handler, path)?;
     let slo_paths = args
         .slo_paths

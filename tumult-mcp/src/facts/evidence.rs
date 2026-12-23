@@ -101,8 +101,12 @@ pub(crate) async fn evidence(facts: &Facts<'_>, asked: &Asked<'_>) -> Result<Ans
     Ok(Answer::new(answer)
         .with_links(links)
         .with_cut(cut)
-        .with_empty("runs", || none("no run counts for the article"))
-        .with_empty("records", || none("no other record counts for the article"))
+        .with_empty("runs", || {
+            none("no run that you may see counts for the article")
+        })
+        .with_empty("records", || {
+            none("no other record that you may see counts for the article")
+        })
         .with_empty("missing", || {
             none("every row that was judged meets what it expects")
         }))
@@ -154,8 +158,8 @@ fn judged(article: &Value) -> Judged {
         .all(|cell| text(cell, "status") == Some("no_events"))
     {
         return not_judged(
-            "each row of the article asks about an event, such as an incident, and the lake \
-             holds none"
+            "each row of the article asks about an event, such as an incident, and there is none \
+             that you may see"
                 .to_string(),
         );
     }

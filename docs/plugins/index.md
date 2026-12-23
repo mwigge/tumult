@@ -386,7 +386,7 @@ Tumult itself.
 | `mawk` | `awk` |
 | `openssl` | `openssl` |
 | `postgresql-client-16` | `pg_dump`, `pg_isready`, `pg_restore`, `psql` |
-| `procps` | `kill`, `pgrep`, `ps`, `sysctl`, `top` |
+| `procps` | `pgrep`, `ps`, `sysctl`, `top` |
 | `redis-tools` | `redis-cli` |
 | `sed` | `sed` |
 | `stress-ng` | `stress-ng` |
@@ -425,11 +425,10 @@ those plugins, but for the rows of the tables above, and the rows below.
 |---|---|---|
 | `tumult`, `tumult-mcp` | All | The table above |
 | `tumultd` (Krönika) | `tumult-containers`, `tumult-db-postgres`, `tumult-pumba`, `tumult-rehearsal`, `tumult-timewarp` | `k6`, `oha` |
-| Labs | `tumult-db-postgres` | `docker`, `k6`, `kill` |
+| Labs | `tumult-db-postgres` | `docker`, `k6` |
 
 The labs hold no Docker socket, and no lesson stops, starts or restarts a
-database container. No lesson runs k6 or a proxy step of `tumult-net`,
-which stop a process with `kill`.
+database container.
 
 ## Next
 
