@@ -641,7 +641,7 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(claims_of(folder.path()).1, None, "only files are left");
-        std::fs::hard_link(sessions.join("5"), folder.path().join("a-name")).unwrap();
+        std::fs::hard_link(sessions.join("5"), sessions.join("a-name")).unwrap();
         assert_eq!(claims_of(folder.path()).1, Some(NOT_READ), "a second name");
 
         let (claims, _) = clean;

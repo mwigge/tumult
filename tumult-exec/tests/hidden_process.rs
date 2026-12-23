@@ -9,15 +9,78 @@ use std::os::unix::process::CommandExt as _;
 use tumult_core::runner::{ActivityExecutor as _, NotEnded};
 use tumult_core::tool_policy::ToolPolicy;
 
+const HIDES: &str = "import ctypes, sys, time\n\
+    ctypes.CDLL(None).prctl(4, 0)\n\
+    print('hidden', flush=True)\n\
+    time.sleep(60)";
+
+/// A shell in a session of its own that does not come from this process, and
+/// starts a hidden program when it is told to.
+struct OrphanShell {
+    file: std::path::PathBuf,
+}
+
+impl OrphanShell {
+    fn start(dir: &std::path::Path, name: &str, run: Option<&str>) -> Self {
+        let file = dir.join(name);
+        let waits = "echo $$ > \"$1.pid\"; until [ -e \"$1.go\" ]; do sleep 0.05; done; \
+                     python3 -c \"$0\" > \"$1.said\" & wait";
+        let mut first = std::process::Command::new("setsid");
+        first
+            .args(["-f", "sh", "-c", waits, HIDES])
+            .arg(&file)
+            .stdout(std::process::Stdio::null());
+        if let Some(run) = run {
+            first.env("TUMULT_RUN_DIR", run);
+        }
+        assert!(first.status().expect("setsid").success());
+        let shell = Self { file };
+        shell.said("pid");
+        shell
+    }
+
+    /// What is in the file `kind` once it is written.
+    fn said(&self, kind: &str) -> String {
+        let file = self.file.with_extension(kind);
+        let read = || std::fs::read_to_string(&file).unwrap_or_default();
+        assert!(
+            tumult_test_utils::until(|| read().ends_with('\n')),
+            "{kind}"
+        );
+        read()
+    }
+
+    fn start_the_hidden_one(&self) {
+        std::fs::write(self.file.with_extension("go"), "").expect("a file");
+        self.said("said");
+    }
+
+    fn end(&self) {
+        let pid: i32 = self.said("pid").trim().parse().expect("a pid");
+        // SAFETY: the group of a shell that this test started and that waits.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+    }
+}
+
 #[test]
 fn a_hidden_process_that_was_left_alone_is_unclear_and_one_of_another_run_is_not() {
-    const HIDES: &str = "import ctypes, sys, time\n\
-        ctypes.CDLL(None).prctl(4, 0)\n\
-        print('hidden', flush=True)\n\
-        time.sleep(60)";
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let old_shell = OrphanShell::start(dir.path(), "old", None);
+    // sleep: a run begins at least one clock tick later than the shell.
+    std::thread::sleep(std::time::Duration::from_millis(100));
     let policy = std::sync::Arc::new(ToolPolicy::without_file());
     let executor = tumult_exec::ProviderExecutor::new(policy, std::collections::HashMap::new());
     let traces = executor.traces().expect("folders").expect("traces");
+    // Of a shell that was there before the run, and of a step of another run.
+    // Neither comes from this process.
+    let another = Some("/tmp/tumult-run-plugins-of-another/0/run");
+    let new_shell = OrphanShell::start(dir.path(), "new", another);
+    let of_shells = [old_shell, new_shell].map(|shell| {
+        shell.start_the_hidden_one();
+        let said = executor.end_own();
+        shell.end();
+        said
+    });
     // This process is the parent of one of them, as of a step of another run.
     // The other lost its parent, as one that a step of this run left.
     let of_another = {
@@ -92,6 +155,11 @@ fn a_hidden_process_that_was_left_alone_is_unclear_and_one_of_another_run_is_not
     let mut of_another = of_another;
     of_another.wait().expect("it ends");
 
+    assert_eq!(
+        of_shells,
+        [Ok(()), Ok(())],
+        "of an old shell, of another run"
+    );
     assert_eq!(of_another_run, Ok(()));
     assert_eq!(
         of_a_hidden_one,
