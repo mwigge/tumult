@@ -256,6 +256,7 @@ breaks the glass.
 |---|---|
 | `GET /api/mcp/principal` | Who the token names |
 | `GET /api/candidates` | `tumult_suggest_experiments` |
+| `GET /api/backlog` | `tumult_backlog` |
 | `POST /api/drafts`, `GET /api/drafts/{id}` | `tumult_draft_experiment`, and a dry run or a run of a draft |
 | `POST /api/runs/validate`, `POST /api/runs/dry-run` | `tumult_dry_run` |
 | `POST /api/runs` | `tumult_submit_run`: a run, with its user as the requester |
@@ -270,15 +271,16 @@ breaks the glass.
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/candidates` | viewer | The faults worth a run on the targets of the registered definitions, the most urgent first, in the environments of the caller. Query: `env`, `limit` (1 to 50, 10 by default). See [How Tumult suggests an experiment](../concepts/suggested-experiments.md). |
+| `GET /api/backlog` | viewer | Each draft with its candidate, its runs, the open risks that rest on them and the re-test, the newest first. Query: `env`, `target`, `draft`, `candidate`, `run` (its id or that of its evidence), `risk`, `limit` (1 to 100, 20 by default). See [What came of a draft](#what-came-of-a-draft). |
 | `POST /api/drafts` | operator | Make a draft of a candidate. It passes the checks of `validate`, starts nothing and approves nothing. See [Drafts](#drafts). |
-| `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions and what a person has to do. |
+| `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions, what a person has to do, and what came of it. |
 | `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. A draft has `draft` with its `id` and `environment`, and only those who see that environment get it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. |
 | `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
-| `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
+| `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval, `cannot_approve` and the `draft` it is a run of. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
 | `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
 | `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. A run that ended, or waits for its rollback, is a 409 with its `state`. |
@@ -311,6 +313,28 @@ breaks the glass.
 | Which tier? | T3 until an admin [binds](../guides/execution-bindings.md) it. Then the tier of its shape |
 | How many? | 50 versions a user in 24 hours, and 64 kB each. More is a 409 |
 | What when the daemon would not run it? | A 200 with `valid: false` and each refusal, as `validate` answers. Nothing is kept |
+
+#### What came of a draft
+
+`came_of_it` is in `GET /api/drafts/{id}` and in each row of
+`GET /api/backlog`. The links go both ways:
+
+```mermaid
+flowchart LR
+    accTitle: From a candidate to its re-test, and back
+    accDescr: A candidate names its drafts. A draft names its candidate and its runs. A run names its draft, and its evidence. A risk names the runs it rests on, and the backlog finds the draft of a risk. A later run is the re-test.
+    candidate[Candidate] <--> draft[Draft]
+    draft <--> run[Run]
+    run <--> risk[Open risk]
+    run --> retest[Re-test: the next verdict]
+```
+
+| Field | What it says |
+|---|---|
+| `says` | The answer in one sentence, such as `Tested: it held in the run ...` |
+| `runs` | Each run of each version, the oldest first, with its `state` and `experiment_id` |
+| `risks` | The open risks whose evidence names one of these runs |
+| `retest` | For the last run that broke something: `due`, or `held` with the run that showed it. `null` when nothing broke |
 
 #### GameDay scores
 

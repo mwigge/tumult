@@ -212,8 +212,8 @@ def check_mcp_inventory(errors: list[str]) -> None:
         path.read_text(encoding="utf-8") for path in schema_dir.glob("*.rs")
     )
     tools = set(re.findall(r'name\s*=\s*"(tumult_[a-z0-9_]+)"', source))
-    if len(tools) != 54:
-        errors.append(f"MCP schemas: expected 54 named tools, found {len(tools)}")
+    if len(tools) != 56:
+        errors.append(f"MCP schemas: expected 56 named tools, found {len(tools)}")
 
     output = (ROOT / "tumult-mcp/src/handler/output_schema.rs").read_text(
         encoding="utf-8"
@@ -222,9 +222,9 @@ def check_mcp_inventory(errors: list[str]) -> None:
     structured = (
         set(re.findall(r'"(tumult_[a-z0-9_]+)"', match.group(1))) if match else set()
     )
-    if len(structured) != 44:
+    if len(structured) != 46:
         errors.append(
-            f"structured MCP schemas: expected 44 tools, found {len(structured)}"
+            f"structured MCP schemas: expected 46 tools, found {len(structured)}"
         )
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -238,8 +238,8 @@ def check_mcp_inventory(errors: list[str]) -> None:
             f"README MCP inventory contains unknown tools: {', '.join(extra)}"
         )
     if (
-        "exposes 54 tools" not in readme
-        or "Forty-four tools return structured content" not in readme
+        "exposes 56 tools" not in readme
+        or "Forty-six tools return structured content" not in readme
     ):
         errors.append("README MCP totals do not match the checked wording")
 
@@ -262,8 +262,8 @@ def check_stale_claims(errors: list[str]) -> None:
 def check_homepage_claims(errors: list[str]) -> None:
     path = ROOT / "docs/index.html"
     text = path.read_text(encoding="utf-8")
-    if "54 MCP" not in text:
-        fail(errors, path, "homepage must state the current 54-tool MCP surface")
+    if "56 MCP" not in text:
+        fail(errors, path, "homepage must state the current 56-tool MCP surface")
     banned = (
         "24 MCP",
         "13 plugin",

@@ -131,6 +131,16 @@ The cache was healthy again after. The probes saw no outage, so this run says
 nothing of how long a recovery takes. The next test needs a probe on the
 service that reads the cache.
 
+**5. Later: "did we test this?"** `tumult_backlog` with `{"target": "cache"}`
+gives the draft, its runs, the risks they left open and the re-test, in one
+answer:
+
+```json
+{ "draft": "draft-7d4cbad992a732df", "came_of_it": {
+    "says": "Tested: it held in the run ba3bae6e-5ae5-8922-9d65-e525c6c2a68a.",
+    "risks": [], "retest": null } }
+```
+
 The prompts `design-experiment` and `run-and-follow` walk an agent through
 this. What an agent can not do: set a path, an address or a program, change
 the text, bind, approve, or stop a run.
@@ -146,6 +156,8 @@ words. The agent answers from the lake and links each fact.
 | "What did last night's run find?" | `tumult_run_findings` | The objectives it broke and what it cost each SLO |
 | "Did the fix help?" | `tumult_compare_runs` | Each value that changed |
 | "What proof do we have for Article 25?" | `tumult_evidence` | The runs, and what is missing |
+| "Did we test this, and what came of it?" | `tumult_backlog` | The draft, its runs, the open risks and the re-test |
+| "Draft our DR test", "a GameDay", "the text for Article 25" | `tumult_draft_text` | A text to finish. Nothing is kept |
 
 The seven [prompts](mcp-guide.md#prompts) of the server start the common jobs.
 No tool in this table starts, changes or approves anything. The agent sees

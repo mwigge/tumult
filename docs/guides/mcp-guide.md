@@ -3,14 +3,14 @@ title: MCP guide
 parent: Work with AI agents
 grand_parent: Guides
 nav_order: 1
-summary: "The 54 tools, the resources and prompts, how to connect, and how to keep agent context small"
+summary: "The 56 tools, the resources and prompts, how to connect, and how to keep agent context small"
 redirect_from:
   - /guides/token-efficiency.html
 ---
 
 # MCP guide
 
-Tumult has a Model Context Protocol server with 54 tools. An AI agent uses
+Tumult has a Model Context Protocol server with 56 tools. An AI agent uses
 them to answer questions from the facts in the lake, find faults, write and
 run experiments, and read journals. Roles and safety labels keep it from doing more than you allow.
 
@@ -156,7 +156,7 @@ viewer reads only the lake the server is set up with.
 | Group | Tools |
 |---|---|
 | Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
-| Draft an experiment | `tumult_suggest_experiments`, `tumult_draft_experiment` |
+| Draft | `tumult_suggest_experiments`, `tumult_draft_experiment`, `tumult_draft_text`, `tumult_backlog` |
 | Ask for a run | `tumult_dry_run`, `tumult_submit_run`, `tumult_run_status` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
@@ -169,7 +169,7 @@ viewer reads only the lake the server is set up with.
 | Manual registry | `tumult_manual_list`, `tumult_manual_get`, `tumult_manual_create_draft`, `tumult_manual_plans_list` |
 | Access | `tumult_whoami` |
 
-Forty-four tools return `structuredContent` and advertise its `outputSchema`. Ask
+Forty-six tools return `structuredContent` and advertise its `outputSchema`. Ask
 `tools/list` when you connect, so the client follows the server you run and
 not this page.
 
@@ -282,6 +282,8 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 |---|---|---|
 | `tumult_suggest_experiments` | The faults worth a run: why, what they fit, where each value came from, the tier. Fixed rules, no model | `environment`, `limit` |
 | `tumult_draft_experiment` | Makes a draft of one, checked as a file is, for a person to read | The `id` of the candidate, and `values` from its `may_set` |
+| `tumult_backlog` | "Did we test this, and what came of it?" The candidate, the runs, the risks they left open and the re-test | A draft, candidate, run, risk or target |
+| `tumult_draft_text` | A text for a person to finish. Nothing is kept | A `kind`, and what it needs, see below |
 
 - **The daemon keeps the draft, and runs nothing.** The answer has the text, its
   hash, the tier, the page in Krönika and `next`: what a person has to do.
@@ -290,6 +292,14 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 - **A draft goes on by its id.** `tumult_dry_run` and `tumult_submit_run` take
   `draft`, on its own target. It runs in its own environment only.
 - **Without a daemon** there are suggestions from the local lake, and no draft.
+- **A load is a candidate too.** The busiest minute the telemetry shows of an
+  HTTP service becomes a load with as many users as that minute had.
+
+| `kind` | What you get | Which check it passed | What a person does |
+|---|---|---|---|
+| `dr_test` | The plan of a DR test, with the RTO, RPO and interval of the register | That of a [planned exercise](../reference/kronika-manual.md) | Names an owner and saves it |
+| `gameday` | A GameDay of 1 to 4 drafts of one environment, as TOON, with the agenda that [Plan a GameDay](gamedays.md) starts with | That of `tumult gameday run` | Opens the page, sets the day and the roles, registers it |
+| `evidence` | The text for a DORA article: each run with its id and `facts_sha256`, and all that is missing | It quotes `tumult_evidence` | Reads the runs, corrects it, signs it outside of Tumult |
 
 The [worked example](ai-agents.md#from-a-question-to-a-lesson) goes from the
 question to the lesson.
@@ -688,7 +698,7 @@ found" for what the server does not offer.
 | Least role | Tools |
 |---|---|
 | viewer, any user | `discover`, `fault_catalog`, `scaffold_experiment`, `agents`, the three `agentic_` tools, `validate`, `list_experiments`, `whoami` |
-| viewer, in the environments of the user | `suggest_experiments`, `risks`, `due`, `run_findings`, `compare_runs`, `evidence`: the daemon keeps the answer to them |
+| viewer, in the environments of the user | `suggest_experiments`, `backlog`, `draft_text`, `risks`, `due`, `run_findings`, `compare_runs`, `evidence`: the daemon keeps the answer to them |
 | viewer, every environment | the journal, store, compliance, trend, coverage, `chaosgraph_`, topology map, autopilot status and manual tools |
 | viewer, in the environments of the user | `run_status` |
 | operator, in the environments of the user | `draft_experiment`, `dry_run`, `submit_run`, as `POST /api/drafts`, `POST /api/runs/dry-run` and `POST /api/runs` |
@@ -924,7 +934,7 @@ subquery cannot hide a table, and the error names what it refused.
 Every token an agent reads costs time and money. Tumult helps in five ways:
 
 - **The tool list is short.** `tools/list` says in a line or two what each tool
-  does and when another fits better. The 54 tools take about 64 kB of JSON,
+  does and when another fits better. The 56 tools take about 64 kB of JSON,
   28 % less than the 44 tools before them.
 - **An answer with facts is at most 32 kB of text.** The longest lists lose their last
   rows, and `cut` says how many. Name an environment or a `limit` to get less.

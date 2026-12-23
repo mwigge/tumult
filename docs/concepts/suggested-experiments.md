@@ -34,7 +34,8 @@ flowchart LR
 
 ## Where the targets come from
 
-The generator reads the newest version of each registered definition. A
+The generator reads the newest version of each registered definition, in
+each environment it was registered for. A
 definition names its system, technology and environment. Its steps name
 the values a fault can aim at, such as a container, a host or a URL. Each
 value keeps its source, such as `the registered definition redis-chaos`.
@@ -101,7 +102,7 @@ shows it under the rollbacks.
 
 ## Why a fault is worth a run
 
-Five rules read the lake and the graph. A suggestion lists each rule that
+Six rules read the lake and the graph. A suggestion lists each rule that
 fired, with its inputs. The most urgent rule comes first.
 
 | Rule | It fires when | Inputs it shows |
@@ -109,10 +110,29 @@ fired, with its inputs. The most urgent rule comes first.
 | `finding-without-retest` | The last judged run of the fault on the target failed, and no run passed since. | `last_status`, `last_started_at_ns` |
 | `slo-without-experiment` | The target has an SLO in use that no run has measured. | `slos` |
 | `dependency-without-fallback` | Other services depend on the target, and no run on it has passed. | `dependents` |
+| `peak-without-load-test` | The telemetry shows a busy minute of an HTTP service, 60 requests or more, and no run put a load on it. | `requests_in_a_minute`, `minute_at_ns`, `latency_p95_ms` |
 | `never-tested` | No run injected the fault on the target. | `runs` |
 | `tested-long-ago` | The last run of the fault is more than 30 days older than the newest run in the lake. | `days`, `last_started_at_ns`, `as_of_ns` |
 
 No rule reads a clock. "Long ago" counts from the newest run in the lake.
+
+## A load from the busiest minute
+
+An HTTP service gets a load, not a fault. The generator reads the server
+spans of the 30 days before its newest request and takes the busiest minute.
+A minute in which a run of Tumult put a load on something does not count.
+
+| Part of the load | Where it comes from |
+|---|---|
+| Address | The URL a registered definition puts a load on, else the one it checks |
+| Users | The requests a second of that minute times the 95th percentile of how long they took, rounded up. 1 to 200 |
+| Length | 120 s, or what the caller sets with `duration_s`: 60 to 600 s |
+| Rise | 30 s, from one user |
+| Objectives | At most 1 % errors, and a 95th percentile of at most twice that of the minute |
+
+An example: 1200 requests in a minute are 20 a second. Each took 0.3 s, so six
+users who ask again as soon as they have an answer give about the same
+traffic. The tool is `oha`, and the file passes the checks of any load profile.
 
 ## What a draft holds
 

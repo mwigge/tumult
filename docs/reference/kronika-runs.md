@@ -107,9 +107,10 @@ Route `/drafts/{id}`. Who drafted this experiment, why, and what comes next?
 |---|---|---|
 | Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; `experiment_drafts` |
 | What comes next | What a person has to do, and a link to New run with the draft picked | The same |
+| What came of it | One sentence, each run of each version, and the open risks that rest on them | The same; `runs` |
 | Why this test | Each rule that fired, and what the run would prove | The same |
 | Planned blast radius | What the plan hits. A viewer reads the words of the draft | `POST /api/runs/dry-run` (Operator) |
-| What the fault sets | Each argument, its value and where it came from | `GET /api/drafts/{id}` |
+| What it sets | Each argument, its value and where it came from | `GET /api/drafts/{id}` |
 | The experiment, Versions | The text, and the hash of each version. An approval of one is none of the next | The same |
 
 Only those who see the environment of a draft open its page. The page
