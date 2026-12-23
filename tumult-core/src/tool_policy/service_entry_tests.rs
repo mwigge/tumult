@@ -90,6 +90,7 @@ fn service(text: &str) -> ToolPolicy {
         seat: Seat::Service,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     }
 }
 
