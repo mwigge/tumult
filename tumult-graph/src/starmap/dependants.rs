@@ -20,9 +20,6 @@ use super::{prune, same};
 /// Most dependants one node lists; `total` counts them all.
 pub const LISTED_DEPENDANTS: usize = 10;
 
-/// Further from a node than any map with its focus there shows.
-const TOO_FAR: u8 = MAX_DEPTH + 1;
-
 /// Which part of the map a question sees.
 #[derive(Debug, Clone, Copy)]
 pub struct Sight<'a> {
@@ -201,7 +198,8 @@ impl<'g> Map<'g> {
         if let Some(parts) = self.members.get(start) {
             let distances = self.distances(start);
             queue.extend(parts.iter().map(|part| {
-                let away = distances.get(*part).copied().unwrap_or(TOO_FAR);
+                // A part no map leads to: what depends on it is out of view.
+                let away = distances.get(*part).copied().unwrap_or(MAX_DEPTH);
                 (*part, 0, away)
             }));
         }
@@ -397,6 +395,40 @@ mod tests {
         assert_eq!(found[0].direct, 1);
         assert_eq!(found[0].dependants[0].through, None);
         assert_eq!(found[0].depth, 2, "the map shows it behind the service");
+    }
+
+    /// `checkout` as a part of the system `system`.
+    fn part_of(system: &str, component: Option<&str>) -> ServiceRow {
+        ServiceRow {
+            system: Some(system.to_string()),
+            component: component.map(str::to_string),
+            ..service("checkout", "demo")
+        }
+    }
+
+    #[test]
+    fn a_component_between_a_system_and_its_service_makes_the_map_deeper() {
+        let mut inputs = a_system_with_a_caller();
+        inputs.services[0] = part_of("shop", Some("api"));
+        let found = nodes(&inputs, EVERY, "shop");
+        assert_eq!(found[0].depth, 3);
+        assert_eq!(found[0].beyond_the_view, 0);
+        assert!(
+            nodes(&inputs, EVERY, "api").is_empty(),
+            "no fault aims at one"
+        );
+    }
+
+    /// The map draws a service under one system only, so the way from the
+    /// other one is long.
+    #[test]
+    fn what_a_focus_on_the_system_does_not_show_is_counted_beyond_the_view() {
+        let mut inputs = a_system_with_a_caller();
+        inputs.services.push(part_of("another", Some("api")));
+        let found = nodes(&inputs, EVERY, "shop");
+        assert_eq!(labels(&found[0]), ["front"]);
+        assert_eq!(found[0].beyond_the_view, 1);
+        assert_eq!(found[0].depth, 1);
     }
 
     #[test]
