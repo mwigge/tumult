@@ -26,7 +26,8 @@
 //! that is not known, is a holder that has not said it yet, which on a busy
 //! machine takes a while, or an older version, which says nothing: it gets
 //! some seconds. The next holder writes over the word of a process that was
-//! killed. On Windows the lock keeps others from reading the file, and a file
+//! killed. The lock file is a regular file of the lake: a link or a pipe in its
+//! place is refused, so no holder writes its word into another file. On Windows the lock keeps others from reading the file, and a file
 //! that cannot be read counts as a long hold: there no writer waits for
 //! another.
 //!
@@ -104,14 +105,27 @@ pub fn lock_path(lake: &Path) -> PathBuf {
 
 /// Another process holds the writer lock of the lake.
 #[derive(Debug, thiserror::Error)]
-#[error(
-    "the lake at {} is in use by another Tumult process, most often a running tumultd: \
-     a lake has one writer. Stop that process, or send the change through the daemon",
-    lake.display()
-)]
+#[error("the lake at {} is in use by another Tumult process, {}", lake.display(), what_to_do(*hold))]
 pub struct LakeInUse {
     /// The lake that has a writer.
     pub lake: PathBuf,
+    /// For how long that writer says it holds the lake; `None` when it has
+    /// not said so.
+    pub hold: Option<Hold>,
+}
+
+/// The rest of the refusal of a writer behind a holder that said `hold`.
+const fn what_to_do(hold: Option<Hold>) -> &'static str {
+    match hold {
+        Some(Hold::OneWrite) => {
+            "which writes one thing and then lets go: other commands kept the lake busy for as \
+             long as this one waited. Try again"
+        }
+        Some(Hold::Long) | None => {
+            "most often a running tumultd: a lake has one writer. Stop that process, or send the \
+             change through the daemon"
+        }
+    }
 }
 
 /// Why the writer lock was not taken.
@@ -137,6 +151,8 @@ struct Held {
     /// Open for as long as the lock is held.
     file: File,
     shares: usize,
+    /// What the file says.
+    said: Hold,
 }
 
 /// The held lock files. A panic of another holder leaves the map whole:
@@ -167,8 +183,9 @@ impl LakeLock {
     }
 
     /// [`Self::acquire`] for as long as `hold` says, which the lock file
-    /// tells the others. A share of a lock this process holds already
-    /// changes nothing in the file.
+    /// tells the others. A long share that joins a short one says so in the
+    /// file, until the last share is dropped: no one can tell which of them
+    /// ends first.
     pub(crate) fn acquire_for(lake: &Path, hold: Hold) -> Result<Self, LockError> {
         let path = lock_path(lake);
         let io = |source| LockError::Io {
@@ -180,6 +197,10 @@ impl LakeLock {
         let mut held = held();
         if let Some(entry) = held.get_mut(&key) {
             entry.shares += 1;
+            if hold == Hold::Long && entry.said == Hold::OneWrite {
+                say(&entry.file, hold.word());
+                entry.said = hold;
+            }
             return Ok(Self { key });
         }
         let file = open_lock_file(&path).map_err(io)?;
@@ -188,13 +209,18 @@ impl LakeLock {
             Err(TryLockError::WouldBlock) => {
                 return Err(LakeInUse {
                     lake: lake.to_path_buf(),
+                    hold: said_hold(lake),
                 }
                 .into())
             }
             Err(TryLockError::Error(source)) => return Err(io(source)),
         }
         say(&file, hold.word());
-        let first = Held { file, shares: 1 };
+        let first = Held {
+            file,
+            shares: 1,
+            said: hold,
+        };
         held.insert(key.clone(), first);
         Ok(Self { key })
     }
@@ -375,16 +401,35 @@ impl Patience {
     }
 }
 
-/// Open the lock file, created owner-only when it is not there.
+/// Open the lock file, created owner-only when it is not there. Its holder
+/// writes a word into it, so a link is not followed, and anything but a
+/// regular file is refused. A pipe that no one reads does not hold the open up.
 fn open_lock_file(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    options.open(path)
+    #[cfg(not(unix))]
+    if std::fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
+        return Err(not_regular());
+    }
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() {
+        return Ok(file);
+    }
+    Err(not_regular())
+}
+
+fn not_regular() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        "it is not a regular file: remove it, and Tumult makes a new one",
+    )
 }
 
 #[cfg(test)]
@@ -457,13 +502,79 @@ mod tests {
         assert_eq!(word(&lake), b"long");
         drop(long);
         assert_eq!(word(&lake), b"");
+    }
 
+    /// Others wait up to a minute for a short writer. In a server that writes
+    /// one row while a pass of autopilot starts, they would wait for the pass.
+    #[test]
+    fn a_long_share_that_joins_a_short_one_says_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
         let short = LakeLock::acquire_for(&lake, Hold::OneWrite).unwrap();
         let long = LakeLock::acquire(&lake).unwrap();
+        assert_eq!(word(&lake), b"long");
         drop(short);
-        assert_eq!(word(&lake), b"short");
+        assert_eq!(word(&lake), b"long");
         drop(long);
         assert_eq!(word(&lake), b"");
+    }
+
+    /// The word is written into the lock file. Someone who can write in the
+    /// folder of the lake must not make a holder empty another file.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_file_that_is_a_link_is_refused_and_its_file_stays_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let other = dir.path().join("other");
+        std::fs::write(&other, "keep me").unwrap();
+        std::os::unix::fs::symlink(&other, lock_path(&lake)).unwrap();
+
+        let refused = LakeLock::acquire(&lake);
+
+        assert!(matches!(refused, Err(LockError::Io { .. })), "{refused:?}");
+        assert_eq!(std::fs::read(&other).unwrap(), b"keep me");
+    }
+
+    /// An open of a pipe for writing waits for a reader, for good.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_file_that_is_no_regular_file_is_refused_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, make) in [("pipe", "mkfifo"), ("folder", "mkdir")] {
+            let lake = dir.path().join(name);
+            let made = std::process::Command::new(make)
+                .arg(lock_path(&lake))
+                .status()
+                .unwrap();
+            assert!(made.success());
+            let refused = LakeLock::acquire(&lake);
+            assert!(matches!(refused, Err(LockError::Io { .. })), "{refused:?}");
+        }
+        // With a reader the open of the pipe goes through.
+        let lake = dir.path().join("pipe");
+        let _reader = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(lock_path(&lake))
+            .unwrap();
+        let refused = LakeLock::acquire(&lake).unwrap_err().to_string();
+        assert!(refused.contains("not a regular file"), "{refused}");
+    }
+
+    #[test]
+    fn a_refusal_says_whether_a_short_writer_was_in_the_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let holder = open_lock_file(&lock_path(&lake)).unwrap();
+        holder.lock().unwrap();
+        for (said, tumultd) in [("short", false), ("long", true), ("", true)] {
+            std::fs::write(lock_path(&lake), said).unwrap();
+            let told = LakeLock::acquire(&lake).unwrap_err().to_string();
+            assert!(told.contains("in use by another Tumult process"), "{told}");
+            assert_eq!(told.contains("tumultd"), tumultd, "{said}: {told}");
+            assert_eq!(told.contains("Try again"), !tumultd, "{said}: {told}");
+        }
     }
 
     #[test]
