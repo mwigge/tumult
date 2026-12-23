@@ -33,7 +33,7 @@ from labkit.runs import RunSlot
 from labkit.shell import Lab, create_shell
 from tour import follow
 from tour.app import create_app
-from tour.lessons import ENVIRONMENT, EXPERIMENTS_DIR, LESSONS, in_repo
+from tour.lessons import ENVIRONMENT, EXPERIMENTS_DIR, LESSONS, NEEDS, in_repo
 
 REPO = Path(__file__).resolve().parents[3]
 WEB = REPO / "labs/engine/tour/web"
@@ -806,8 +806,8 @@ def test_a_second_run_on_a_target_is_refused_until_the_first_ended(
 
     assert refused.status_code == 409
     assert refused.json() == {
-        "detail": "The tour already has a run on demo-postgres: Pause a container. "
-        f"Two runs there would spoil each other, so {how} first: "
+        "detail": "The tour already has a run that needs demo-postgres: Pause a "
+        f"container. Two runs there would spoil each other, so {how} first: "
         f"{KRONIKA}/runs/{RUN_ID}"
     }
     assert [name for name, _ in mcp.calls()].count("tumult_submit_run") == before
@@ -815,6 +815,61 @@ def test_a_second_run_on_a_target_is_refused_until_the_first_ended(
     # Another target is free, and so is this one once the run ended.
     assert start(client, "domains", "ssh").status_code == 200
     mcp.results["tumult_run_status"] = state_result("passed")
+    assert start(client, "first-run", "postgres").status_code == 200
+
+
+ON_THE_APP = [
+    (lesson.id, experiment.id)
+    for lesson in LESSONS
+    for experiment in lesson.experiments
+    if "demo-app" in experiment.targets
+]
+
+
+@pytest.mark.parametrize("on_the_app", ON_THE_APP)
+@pytest.mark.parametrize("app_first", [True, False])
+def test_a_run_on_the_app_needs_the_database_for_itself(
+    shell, mcp, on_the_app, app_first
+):
+    """The health of demo-app asks demo-postgres, so a pause of the database
+    ends a run on the app for a fault that is not its own."""
+    client, _ = shell
+    pair = [on_the_app, ("domains", "container")]
+    first, second = pair if app_first else reversed(pair)
+    assert start(client, *first).status_code == 200
+    mcp.results["tumult_run_status"] = state_result("running")
+
+    refused = start(client, *second)
+
+    assert refused.status_code == 409
+    assert " needs demo-postgres: " in refused.json()["detail"]
+
+
+def test_the_app_of_the_demo_asks_the_database_for_its_health():
+    """Why a run on demo-app also takes demo-postgres."""
+    app = (REPO / "demo/app/src/app.rs").read_text()
+    health = app.split("async fn health(")[1].split("\n}\n")[0]
+    assert "store.ping()" in health
+    assert NEEDS == {"demo-app": ("demo-postgres",)}
+
+
+def test_a_failed_rollback_keeps_its_target_until_it_is_settled(shell, mcp):
+    client, slot = shell
+    assert start(client, "domains", "container").status_code == 200
+    mcp.results["tumult_run_status"] = state_result("rollback_pending")
+
+    for _ in range(2):
+        refused = start(client, "first-run", "postgres")
+        assert refused.status_code == 409
+        assert refused.json() == {
+            "detail": "The rollback of a run that needs demo-postgres failed: Pause a "
+            "container. Its fault may still be active, so an admin must settle the "
+            f"rollback first: {KRONIKA}/runs/{RUN_ID}"
+        }
+    assert slot.holder is None
+    # Another target is free, and so is this one once an admin settled it.
+    assert start(client, "domains", "ssh").status_code == 200
+    mcp.results["tumult_run_status"] = state_result("aborted")
     assert start(client, "first-run", "postgres").status_code == 200
 
 

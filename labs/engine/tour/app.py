@@ -8,8 +8,8 @@ daemon runs it, and the page follows the run with `tour.follow`.
 A lesson holds the one run slot of the labs shell while it asks, which takes
 seconds, and never while the request waits for a person. The runs of the
 Tour break the demo app, which no other lab uses. The daemon runs two runs at
-a time and locks no target, so the Tour asks for no run on a target while
-another run of its own waits or goes on there.
+a time and locks no target, so the Tour asks for no run on a system while
+another run of its own waits, goes on or left a failed rollback there.
 
 The settings come from the environment: tumult-mcp as tour.mcp reads it, and
 Krönika as labkit.kronika reads it.
@@ -32,7 +32,7 @@ from labkit.runs import LabBusy, RunSlot
 from labkit.sessions import SessionStore
 from labkit.shell import mount_shell
 from tour.advice import read_advice
-from tour.follow import RUN_ID, NotOurs, follow, on_its_way, status_of
+from tour.follow import ROLLBACK_PENDING, RUN_ID, NotOurs, follow, on_its_way, status_of
 from tour.lessons import (
     DISCOVER,
     DRY_RUN,
@@ -254,11 +254,12 @@ class Tour:
     async def _refuse_a_second_run(
         self, mcp: TumultMcp, experiment: Experiment
     ) -> None:
-        """Raise a 409 while a run of the Tour that shares a target with
+        """Raise a 409 while a run of the Tour that shares a system with
         `experiment` has not ended. One that waits counts: a person may
-        approve both."""
+        approve both. So does one whose rollback failed: its fault may still
+        be active until an admin settles it."""
         for run_id, other in list(self.asked.items()):
-            shared = sorted(set(other.targets) & set(experiment.targets))
+            shared = sorted(other.systems & experiment.systems)
             if not shared:
                 continue
             try:
@@ -268,17 +269,25 @@ class Tour:
                 continue
             except McpError as error:
                 raise HTTPException(502, str(error)) from None
-            if not on_its_way(told):
+            unsettled = told.get("state") == ROLLBACK_PENDING
+            if not unsettled and not on_its_way(told):
                 del self.asked[run_id]
                 continue
             base = self.kronika_url()
             where = f"{base}/runs/{run_id}" if base else "its page in Krönika"
+            if unsettled:
+                raise HTTPException(
+                    409,
+                    f"The rollback of a run that needs {shared[0]} failed: {other.title}. "
+                    "Its fault may still be active, so an admin must settle the "
+                    f"rollback first: {where}",
+                )
             waits = told.get("state") == "pending_approval"
             how = "approve or reject it" if waits else "wait until it ends"
             raise HTTPException(
                 409,
-                f"The tour already has a run on {shared[0]}: {other.title}. Two runs "
-                f"there would spoil each other, so {how} first: {where}",
+                f"The tour already has a run that needs {shared[0]}: {other.title}. Two "
+                f"runs there would spoil each other, so {how} first: {where}",
             )
 
     async def _steps(

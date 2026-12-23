@@ -89,7 +89,8 @@ are another person: `admin`. The tour never approves for you.
 | **Reject** the run in Krönika | No step runs. The tour says who said no, and why |
 | Do nothing for 4 hours | The request expires. No step runs. Run the lesson again |
 | Leave the page open and nothing changes for 30 minutes | The tour stops looking. Select **Look again** |
-| Ask for a run on a system where a run of the tour waits or goes on | The tour refuses, with the link to the first run. Two runs there would spoil each other |
+| Ask for a run on a system where a run of the tour waits or goes on | The tour refuses, with the link to the first run. Two runs there would spoil each other. A run on `demo-app` also needs `demo-postgres`, since the health of the app asks the database |
+| Ask for a run on a system where the rollback of a run failed | The tour refuses until an admin settles that rollback. The fault may still be active |
 
 When a call fails, the line says why, and nothing is asked for:
 

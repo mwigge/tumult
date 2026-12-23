@@ -38,6 +38,9 @@ ASK = (DRY_RUN, SUBMIT)
 ENVIRONMENT = "demo"
 # Demo Firm, the legal entity of the demo (demo/kronika/org.yaml).
 DEMO_FIRM = "529900T8BM49AURSDO55"
+# The systems that a system of the demo needs to be healthy: the health of
+# demo-app asks its database (demo/app/src/app.rs).
+NEEDS = {"demo-app": ("demo-postgres",)}
 
 
 def in_repo(path: str) -> str:
@@ -55,7 +58,7 @@ def in_repo(path: str) -> str:
 class Experiment:
     """One experiment of the demo, by its id: `demo-<id>.toon` of
     `demo/experiments`, unless `name` and `folder` say otherwise. `targets`
-    are the systems its file names: two runs that share one spoil each other."""
+    are the systems its file names."""
 
     id: str
     title: str
@@ -73,6 +76,13 @@ class Experiment:
     def path(self) -> str:
         """The file as tumult-mcp sees it."""
         return f"{self.folder}/{self.file}"
+
+    @property
+    def systems(self) -> frozenset[str]:
+        """The systems a run needs for itself: its targets, and what they
+        need. Two runs that share one spoil each other."""
+        needed = (system for target in self.targets for system in NEEDS.get(target, ()))
+        return frozenset((*self.targets, *needed))
 
 
 @dataclass(frozen=True)

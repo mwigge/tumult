@@ -460,6 +460,57 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
     // often, then stops with a message and offers both ways on.
     const looksAt = () => calls.filter((c) => c.url.includes("runs/request-1"));
     await page.clock.install();
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.lookedAt = [];
+      window.fetch = (url, ...more) => {
+        if (String(url).includes("runs/request-1"))
+          window.lookedAt.push(Date.now());
+        return send(url, ...more);
+      };
+    });
+    const lookedAt = () => page.evaluate(() => window.lookedAt);
+    // Let `seconds` pass on the page, one at a time, so each look is seen.
+    const pass = async (seconds) => {
+      for (let second = 0; second < seconds; second += 1) {
+        await page.clock.runFor(1000);
+        await page.waitForTimeout(10);
+      }
+    };
+    const waits = async () => {
+      const times = await lookedAt();
+      return times.slice(1).map((time, look) => (time - times[look]) / 1000);
+    };
+    await run.click();
+    await request.waitFor();
+    await pass(240);
+    const waited = await waits();
+    assert.ok(waited[0] <= 4, `the first waits: ${waited}`);
+    assert.ok(waited.length < 20, `it slows down: ${waited}`);
+    assert.ok(waited.at(-1) >= 28, `up to 30 seconds: ${waited}`);
+    assert.ok(waited.at(-1) <= 34, `and no longer: ${waited}`);
+    // Back on the tab: it looks at once, and often again. A tab that is
+    // left asks for nothing.
+    const tab = (hidden) =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          value,
+        });
+        document.dispatchEvent(new window.Event("visibilitychange"));
+      }, hidden);
+    const looked = (await lookedAt()).length;
+    await tab(true);
+    await page.waitForTimeout(50);
+    assert.equal((await lookedAt()).length, looked);
+    await tab(false);
+    await page.waitForFunction((n) => window.lookedAt.length > n, looked, {
+      polling: 20,
+    });
+    await pass(5);
+    const back = (await waits()).slice(looked);
+    assert.ok(back.length > 0 && back[0] <= 4, `often again: ${back}`);
+    await leave.click();
     for (const [fails, message] of [
       [502, /no answer several times and stopped looking/],
       [0, /Nothing changed for 30 minutes, so the tour stopped looking/],
@@ -476,7 +527,6 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
       }
       await page.locator("#notice").filter({ hasText: message }).waitFor();
       const made = looksAt().length - before;
-      assert.ok(made < 100, `it looked ${made} times`);
       await page.clock.runFor(3600000);
       assert.equal(looksAt().length - before, made, "it looks no more");
       assert.equal(await leave.isVisible(), true);
