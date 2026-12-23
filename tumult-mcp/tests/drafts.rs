@@ -61,6 +61,49 @@ fn redis(system: &str, environment: &str, host: &str) -> RegisteredDefinition {
     }
 }
 
+/// The HTTP service `cart` in staging, which a person looks at.
+fn cart() -> RegisteredDefinition {
+    let mut definition = redis("cart", "staging", "cache.shop");
+    let toon = definition
+        .definition_toon
+        .replace("drill of staging", "cart answers")
+        .replace("technology: redis", "technology: http")
+        .replace("activity_type: action", "activity_type: probe")
+        .replace("type: script", "type: native")
+        .replace("\"tumult-db-redis\"", "\"tumult-http\"")
+        .replace("\"simulate-hang\"", "check")
+        .replace(
+            "redis_host: cache.shop",
+            "url: \"http://cart.shop:8080/health\"",
+        )
+        .replace("      timeout_s: null\n", "");
+    let hash = tumult_lake::definition_hash(&toon);
+    definition.id = tumult_lake::definition_id(&hash);
+    definition.name = "cart answers".into();
+    definition.definition_toon = toon;
+    definition.content_hash = hash;
+    definition
+}
+
+/// A minute in which the cart answered 1200 requests, each in 0.3 s.
+fn busy_minute() -> Vec<tumult_lake::SpanRow> {
+    (0..1_200)
+        .map(|n| tumult_lake::SpanRow {
+            ts_ns: 1_800_000_000_000_000_000 + n,
+            trace_id: format!("t{n}"),
+            span_id: format!("s{n}"),
+            span_name: "GET /cart".into(),
+            span_kind: "Server".into(),
+            duration_ns: 300_000_000,
+            status_code: "Ok".into(),
+            service_name: "cart".into(),
+            target_environment: Some("staging".into()),
+            events: "[]".into(),
+            ..tumult_lake::SpanRow::default()
+        })
+        .collect()
+}
+
 /// A daemon that knows a cache in staging, one in prod, one in qa that it may
 /// not aim at, and one whose name a run would fill in.
 struct Story {
@@ -82,6 +125,10 @@ impl Story {
         ] {
             writer.register_definition(&definition).expect("a row");
         }
+        writer
+            .register_definition(&cart())
+            .expect("a row of the cart");
+        writer.insert_spans(&busy_minute()).expect("the traffic");
         drop((writer, store));
         let policy = Self::policy(&setup);
         let (daemon, people) = Daemon::that_runs(&setup.outside, &policy);
@@ -104,11 +151,14 @@ impl Story {
             calls.display()
         );
         std::fs::write(&program, script).expect("a program");
-        for path in [&bin, &program] {
+        let load = bin.join("oha");
+        std::fs::write(&load, "#!/bin/sh\nexit 1\n").expect("a program");
+        for path in [&bin, &program, &load] {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("mode");
         }
         let policy = PolicyFile {
             targets: vec!["cache.shop".into(), "cache.prod".into()],
+            http_hosts: vec!["cart.shop:8080".into()],
             step_path: vec![bin.display().to_string(), "/usr/bin".into(), "/bin".into()],
             ..PolicyFile::default()
         };
@@ -277,6 +327,36 @@ fn an_agent_goes_from_a_candidate_to_a_draft_to_a_run_that_a_person_approves() {
     let found = facts(&olga.call("tumult_run_findings", &json!({ "run_id": evidence })));
     assert_eq!(found["draft"], json!({ "id": id, "version": 1 }), "{found}");
     assert!(story.calls().contains("DEBUG SLEEP 7"), "{}", story.calls());
+}
+
+/// The telemetry shows a busy minute, and no run put a load on the service.
+#[test]
+fn a_busy_service_gets_a_draft_of_a_load_that_the_daemon_would_run() {
+    let story = Story::new();
+    let server = story.server();
+    let olga = server.session(Some(&story.daemon.operator));
+    let found = facts(&olga.call(
+        "tumult_suggest_experiments",
+        &json!({ "environment": "staging" }),
+    ));
+    let candidates = found["candidates"].as_array().expect("the candidates");
+    let load = candidates.iter().find(|c| c["kind"] == "load");
+    let load = load.unwrap_or_else(|| panic!("{found}"));
+    let said = load["why"][0]["says"].as_str().expect("why");
+    assert!(said.contains("1200 requests"), "{said}");
+
+    let ask = json!({ "candidate": load["id"], "values": { "duration_s": "60" } });
+    let made = facts(&olga.call("tumult_draft_experiment", &ask));
+
+    assert_eq!(made["kept"], true, "{made}");
+    let toon = made["text"].as_str().expect("the text");
+    assert!(
+        toon.contains("vus: 6") && toon.contains("tool: oha"),
+        "{toon}"
+    );
+    let seen = facts(&olga.call("tumult_dry_run", &json!({ "draft": made["draft"] })));
+    assert_eq!(seen["allowed"], true, "{seen}");
+    assert_eq!(seen["needs_approval"], true, "a load acts: {seen}");
 }
 
 /// The dry run was of the version before: the plan is not the one a person

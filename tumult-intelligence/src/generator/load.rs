@@ -288,6 +288,10 @@ mod tests {
             .map(|o| o.threshold)
             .collect();
         assert_eq!(limits, [0.01, 25.0]);
-        assert_eq!(objectives(&peak(600, 0.1))[1].threshold, 1.0);
+        let least: Vec<f64> = objectives(&peak(600, 0.1))
+            .iter()
+            .map(|o| o.threshold)
+            .collect();
+        assert_eq!(least, [0.01, 1.0]);
     }
 }

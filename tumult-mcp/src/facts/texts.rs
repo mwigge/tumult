@@ -244,8 +244,8 @@ fn day_of(steps: &[Value], environment: &str) -> GameDay {
     GameDay {
         title: format!("GameDay in {environment}"),
         description: Some(format!(
-            "What the team wants to know: do {} hold, and does the team see and end each fault \
-             in time?",
+            "What the team wants to know: what happens when a fault hits {}, and does the team \
+             see it and end it in time?",
             steps
                 .iter()
                 .filter_map(|step| text(step, "target"))
@@ -403,6 +403,7 @@ fn missing_line(row: &Value) -> String {
 fn shown(value: &Value) -> String {
     match value {
         Value::Null => "not known".to_string(),
+        Value::String(text) if text.trim().is_empty() => "not known".to_string(),
         Value::String(text) => clean_text(text),
         other => clean_text(&other.to_string()),
     }
@@ -491,7 +492,8 @@ mod tests {
                 "This text says what was tested. It does not say that the entity complies.",
             ]
         );
-        let nothing = lines_of(&json!({ "missing": null }), &[]);
+        let nothing = lines_of(&json!({ "missing": null, "lei": "" }), &[]);
+        assert_eq!(nothing[2], "Legal entity: not known (not known)");
         assert!(nothing.contains(&"Missing: not known, as nothing was judged.".to_string()));
     }
 
