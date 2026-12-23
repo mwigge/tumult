@@ -143,10 +143,10 @@ describe('what depends on a target', () => {
         expect(sameText('demo-postgres', [node({})])).toBeNull();
     });
 
-    it('links to the map with the focus, the depth and the environment of the answer', () => {
-        expect(mapHref(node({ depth: 2 }))).toBe(
-            '/starmap?focus=svc%3Ademo-postgres&depth=2&env=demo',
+    it('links to the view of the blast radius in the environment of the plan', () => {
+        expect(mapHref(node({}), 'demo')).toBe(
+            '/starmap?view=blast&focus=svc%3Ademo-postgres&env=demo',
         );
-        expect(mapHref(node({ map_env: null }))).toBe('/starmap?focus=svc%3Ademo-postgres&depth=1');
+        expect(mapHref(node({}), null)).toBe('/starmap?view=blast&focus=svc%3Ademo-postgres');
     });
 });

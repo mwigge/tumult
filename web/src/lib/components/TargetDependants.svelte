@@ -44,10 +44,6 @@
                 return { ...t, shown: felt.length > 0 ? felt : t.nodes.slice(0, 1) };
             }),
     );
-    // A map of one environment leaves out what names none.
-    const everywhere = $derived(
-        Boolean(env) && known.some((t) => t.shown.some((n) => n.map_env === null)),
-    );
 </script>
 
 {#if targets.length > 0 && !answer}
@@ -81,16 +77,8 @@
                 {#if node.total > node.dependants.length}
                     <p class="hint">And {node.total - node.dependants.length} more.</p>
                 {/if}
-                {#if node.beyond_the_view > 0}
-                    <p class="hint">
-                        {node.beyond_the_view} of them {node.beyond_the_view === 1 ? 'is' : 'are'} more
-                        than 4 steps away, so the map may not show {node.beyond_the_view === 1
-                            ? 'it'
-                            : 'them'}.
-                    </p>
-                {/if}
                 <p>
-                    <a href={mapHref(node)}>
+                    <a href={mapHref(node, answer.env)}>
                         Open the blast radius{known.length > 1 || t.shown.length > 1
                             ? ` of ${node.id}`
                             : ''} on the Star Map
@@ -103,9 +91,7 @@
         {/each}
         <p class="hint">
             From the Star Map of the last 7 days, which knows only what telemetry and declared files
-            say.{answer.truncated ? ' It was read in part, so there may be more.' : ''}{everywhere
-                ? ' The link shows every environment, because a part of this names none.'
-                : ''}
+            say.{answer.truncated ? ' It was read in part, so there may be more.' : ''}
         </p>
     </div>
 {/if}

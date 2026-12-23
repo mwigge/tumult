@@ -350,4 +350,19 @@
         line-height: var(--line-height-body);
         margin: var(--space-3) 0 0;
     }
+    /* A phone has no room for the columns: the detail goes below them. */
+    @media (max-width: 800px) {
+        .entry {
+            flex-wrap: wrap;
+            gap: var(--space-1) var(--space-3);
+        }
+        .event,
+        .actor {
+            flex: 0 1 auto;
+        }
+        .detail {
+            flex: 1 1 100%;
+            overflow-wrap: anywhere;
+        }
+    }
 </style>

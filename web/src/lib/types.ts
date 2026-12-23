@@ -564,6 +564,21 @@ export interface StarSamePair {
 }
 
 /** `GET /api/starmap` */
+/** The view of a blast radius: how the nodes of the map depend on its focus. */
+export interface StarBlast {
+    total: number;
+    direct: number;
+    /** Each node that depends on the focus, with its steps from it: 1 when directly. */
+    steps: Record<string, number>;
+    /** The other nodes with the name of the focus: possibly the same. */
+    same: string[];
+    /** The services of a system in focus that one of the others depends on. */
+    parts: string[];
+    /** The depth and the environment of a map that shows everything around the focus. */
+    depth: number;
+    map_env: string | null;
+}
+
 export interface StarMap {
     as_of_ns: number;
     range: string;
@@ -571,6 +586,8 @@ export interface StarMap {
     focus: string | null;
     /** Whether `focus` named a node the caller may see; null without a focus. */
     focus_found: boolean | null;
+    /** Only in the view of a blast radius. */
+    blast?: StarBlast;
     depth: number | null;
     disclaimer: string;
     /** A source table was longer than its row limit; the map is incomplete. */

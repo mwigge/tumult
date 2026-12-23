@@ -33,7 +33,7 @@ export function targetNames(scope: DryRunScope): string[] {
 }
 
 /** How many systems depend on `target`, as its node `node` on the map says. */
-export function dependsText(target: string, node: TargetNode): string {
+export function dependsText(target: string, node: Pick<TargetNode, 'total' | 'direct'>): string {
     if (node.total === 0) {
         return (
             `The Star Map shows nothing that depends on ${target}. ` +
@@ -54,7 +54,10 @@ export function throughText(one: MapDependant): string {
  * What to say when the nodes of the map are not surely the target: two nodes
  * have its name, or the only one spells it in another way. Null otherwise.
  */
-export function sameText(target: string, nodes: TargetNode[]): string | null {
+export function sameText(
+    target: string,
+    nodes: Pick<TargetNode, 'id' | 'kind' | 'label'>[],
+): string | null {
     if (nodes.length > 1) {
         const each = nodes.map((n) => `the ${KIND_NAME[n.kind]} ${n.id}`).join(' and ');
         return (
@@ -70,9 +73,9 @@ export function sameText(target: string, nodes: TargetNode[]): string | null {
     );
 }
 
-/** The Star Map with its focus on `node`, as deep as its dependants are. */
-export function mapHref(node: TargetNode): string {
-    const params = new URLSearchParams({ focus: node.id, depth: String(node.depth) });
-    if (node.map_env) params.set('env', node.map_env);
+/** The Star Map with the blast radius of `node`, as the plan for `env` names it. */
+export function mapHref(node: Pick<TargetNode, 'id'>, env: string | null): string {
+    const params = new URLSearchParams({ view: 'blast', focus: node.id });
+    if (env) params.set('env', env);
     return `/starmap?${params}`;
 }

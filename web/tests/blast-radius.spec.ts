@@ -189,9 +189,11 @@ test('the page of a run names its target once and what depends on it', async ({ 
     ]);
     await expect(map).toContainText('They are possibly the same: nothing joins them.');
     await expect(map).toContainText('From the Star Map of the last 7 days');
-    await expect(map).toContainText('The link shows every environment');
     const link = map.getByRole('link', { name: 'Open the blast radius on the Star Map' });
-    await expect(link).toHaveAttribute('href', '/starmap?focus=svc%3Ademo-postgres&depth=2');
+    await expect(link).toHaveAttribute(
+        'href',
+        '/starmap?view=blast&focus=svc%3Ademo-postgres&env=demo',
+    );
     expect(asked.maps).toEqual(['?target=demo-postgres&env=demo']);
 });
 
@@ -207,17 +209,12 @@ test('the map is asked once while the page reads the run again', async ({ page }
     expect(asked.dryRuns).toHaveLength(1);
 });
 
-test('a long answer says how many it leaves out, and which the map may not show', async ({
-    page,
-}) => {
-    await mock(page, nodes([{ ...SERVICE, total: 13, beyond_the_view: 2 }]));
+test('a long answer says how many it leaves out', async ({ page }) => {
+    await mock(page, nodes([{ ...SERVICE, total: 13 }]));
     await page.goto('/runs/run-1');
     const map = page.getByTestId('map-dependants');
     await expect(map).toContainText('13 systems depend on demo-postgres, 2 of them directly.');
     await expect(map).toContainText('And 10 more.');
-    await expect(map).toContainText(
-        '2 of them are more than 4 steps away, so the map may not show them.',
-    );
 });
 
 test('a target with no known dependant says so and promises nothing', async ({ page }) => {
@@ -230,7 +227,7 @@ test('a target with no known dependant says so and promises nothing', async ({ p
     await expect(map.getByRole('listitem')).toHaveCount(0);
     await expect(map.getByRole('link')).toHaveAttribute(
         'href',
-        '/starmap?focus=sys%3Ademo%2Fdemo-postgres&depth=1&env=demo',
+        '/starmap?view=blast&focus=sys%3Ademo%2Fdemo-postgres&env=demo',
     );
 });
 
@@ -304,7 +301,7 @@ test('the link to the map is reached with the keyboard and opens it', async ({ p
     const link = page.getByRole('link', { name: 'Open the blast radius on the Star Map' });
     await tabTo(page, link);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/starmap\?focus=svc%3Ademo-postgres&depth=2$/);
+    await expect(page).toHaveURL(/\/starmap\?view=blast&focus=svc%3Ademo-postgres&env=demo$/);
 });
 
 // The colour of a text against what is behind it, as WCAG measures it.
@@ -350,3 +347,57 @@ for (const theme of ['light', 'dark']) {
         });
     }
 }
+
+test('the audit trail and the decisions of a run fit a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await mock(page, nodes([]));
+    const detail = 'binds plan 5e2551224ff647e48decb827655574441141c8f76fc5676a673bd2a75804511a';
+    const line = (event: string) => ({ ...audit[0], event, detail, actor: 'demo-agent' });
+    const decided = { run_id: 'run-1', approver: 'administrator', decision: 'approved' };
+    const request = {
+        run_id: 'run-1',
+        tier: 'T3',
+        env: 'demo',
+        target: null,
+        pin_hash: 'ab'.repeat(32),
+        quorum_required: 1,
+        approved_count: 1,
+        approver_role: 'admin',
+        binding: 1,
+        tools: null,
+        requested_by: 'demo-agent',
+        requested_at_ns: 1_700_000_000e9,
+        expires_at_ns: 1_700_000_000e9,
+        consumed_at_ns: null,
+        break_glass: false,
+    };
+    await page.route('**/api/runs/run-1', (route) =>
+        route.fulfill({
+            json: {
+                run,
+                audit: [audit[0], line('dispatch_queued')],
+                approval: {
+                    request,
+                    decisions: [
+                        { ...decided, note: `checked: ${detail}`, decided_at_ns: 1_700_000_000e9 },
+                    ],
+                },
+            },
+        }),
+    );
+    await page.goto('/runs/run-1');
+    const entries = page.locator('.audit .entry');
+    await expect(entries).toHaveCount(3);
+    for (const entry of await entries.all()) {
+        const over = await entry.evaluate((row) => {
+            const edge = row.parentElement?.getBoundingClientRect().right ?? 0;
+            return [...row.children].map((c) => c.getBoundingClientRect().right - edge);
+        });
+        expect(Math.max(...over)).toBeLessThanOrEqual(0.5);
+        // Nothing is cut in a box of its own either.
+        const cut = await entry.evaluate((row) =>
+            [...row.children].some((c) => c.scrollWidth > c.clientWidth + 1 && c.clientWidth > 0),
+        );
+        expect(cut).toBe(false);
+    }
+});

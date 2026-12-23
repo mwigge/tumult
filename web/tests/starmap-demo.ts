@@ -23,7 +23,7 @@ const noEvidence = {
     by_discipline: {} as Record<string, string>,
 };
 
-function node(id: string, kind: string, label: string, parent: string | null, over = {}) {
+export function node(id: string, kind: string, label: string, parent: string | null, over = {}) {
     return {
         id,
         kind,
@@ -55,7 +55,7 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
     };
 }
 
-const edge = (from: string, rel: string, to: string, source = 'declared') => ({
+export const edge = (from: string, rel: string, to: string, source = 'declared') => ({
     id: `${from}|${rel}|${to}`,
     from,
     to,

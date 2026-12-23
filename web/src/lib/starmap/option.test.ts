@@ -882,3 +882,50 @@ describe('starSeries', () => {
         }
     });
 });
+
+describe('the view of a blast radius', () => {
+    const drawn = (above: boolean) => {
+        const target = node('svc:db', 'service');
+        const other = node('svc:app', 'service');
+        const notes = new Map([[target.id, 'the target, service']]);
+        const series = starSeries({
+            nodes: [target, other],
+            edges: [],
+            positions: new Map<string, Point>([
+                [target.id, [0, 0]],
+                [other.id, [0, 100]],
+            ]),
+            canvas: { width: 390, height: 320 },
+            context: {
+                lens: 'evidence',
+                tokens: chartTokens('tumult-dark'),
+                selected: null,
+                zoom: 0.5,
+                nowNs: 0,
+            },
+            hidden: new Set(),
+            hiddenRels: new Set(),
+            focused: true,
+            light: false,
+            blast: { target: target.id, notes, above },
+        });
+        return { series, target };
+    };
+
+    it('writes what a node is under its name, and always shows the names', () => {
+        const { series, target } = drawn(false);
+        expect(series.label.formatter({ data: { raw: target } })).toMatch(
+            /\n\{kind\|the target, service\}$/,
+        );
+        expect(series.data.map((d) => d.label.show)).toEqual([true, true]);
+        expect(series.data.map((d) => d.symbol)).toEqual(['diamond', 'circle']);
+        expect(series.label.position).toBe('bottom');
+    });
+
+    it('has room at the top for captions above the nodes, on a canvas as high', () => {
+        const [below, above] = [drawn(false).series, drawn(true).series];
+        expect(above.label.position).toBe('top');
+        expect(above.top).toBeGreaterThan(below.top);
+        expect(above.top + above.bottom).toBe(below.top + below.bottom);
+    });
+});
