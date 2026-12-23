@@ -240,7 +240,7 @@ A run that is not refused runs for real, so use a test environment.
 | `the load script is refused` | `tumult tools allow-load-folder <folder>` |
 | `the folder of the load script may not be used` | The change the rest of the text names. The log line `load.folder.refused` names the place |
 | `the request of this run is not the one you read` | The `pin` and the `binding` of `GET /api/runs/{id}` in your script |
-| `the function <plugin>/<function> needs the program <program>, and Tumult did not find it` | Install the program in a folder of the steps, or list its folder under `step_path`. The log line `plugin.programs.missing` names the folders |
+| `the function <plugin>/<function> needs the program <program>, and Tumult did not find it` | `tumult tools install <plugin>/<function>` on the host of the daemon, or list its folder under `step_path`. The log line `plugin.programs.missing` names the folders. See [Install the programs of a tool](install-programs.md) |
 | `a step may not set PATH, a variable the loader or a shell reads first` | Remove it from the `env` of the step; `tumult tools allow-step-env <NAME>` passes it from the service |
 | `the tool policy of this server could not be taken` | The rest of the text names the rule and the line. The log line `tool_policy.not_taken` names the file |
 

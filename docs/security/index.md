@@ -49,6 +49,7 @@ change that asks something of you.
 | [The tool policy file](tool-policy-file.md) | Look up every list of the file and the command that writes it |
 | [Set up a daemon after the upgrade](daemon-after-the-upgrade.md) | List what the runs of a daemon need after 3.1.2 |
 | [How to add a tool](add-a-tool.md) | Add a script plugin of your own, from nothing to a run |
+| [Install the programs of a tool](install-programs.md) | Install `stress-ng` and the like, or let a test environment do it |
 | [Server values](server-values.md) | See what a run on a service may read, and where a value may land |
 
 ## Agents, deployment and releases

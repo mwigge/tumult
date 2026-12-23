@@ -413,7 +413,9 @@ The image does not hold these programs:
 | `vm_stat` | Optional. macOS only. |
 
 The image has no compiler and no package lists. It runs as a user that
-is not root, so a step can not install a program there.
+is not root, so nothing can be installed there. On a host,
+[`tumult tools install`](../security/install-programs.md) gets the programs
+of a tool.
 
 ### Which image runs which tools
 

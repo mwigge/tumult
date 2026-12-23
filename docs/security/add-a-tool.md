@@ -123,7 +123,7 @@ On a service, an argument with a `target` must match the
 |---|---|---|
 | Name the program or image a plugin starts | An experiment would choose what runs | Name the program in `programs`. The operator sets an image in the environment of Tumult |
 | Name a file outside the folder for files | A step would write or remove any file | Use `type: path`. The folder is `~/.tumult/files`, or `TUMULT_FILES_DIR` |
-| Name a package to install | A script installs nothing | Install the program on the host before the run |
+| Name a package to install | A script installs nothing, and Tumult installs only for [its own tools](install-programs.md) | Install the program on the host before the run |
 | Be a value the manifest does not declare | The script would never check it | Declare it, with a type and a pattern |
 
 ## 2. Write the scripts

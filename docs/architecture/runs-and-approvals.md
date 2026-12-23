@@ -205,6 +205,7 @@ The highest rule that matches sets the tier.
 | A native plugin | Another build of the daemon: the digest of its binary |
 | A k6 script of an admin folder | Any file of that folder: k6 starts from a [private copy](../security/tool-policy-file.md#load_scripts) of the files that were read |
 | A `process` step | Its program file, and each file its arguments name |
+| The packages the run installs | Another set: one more or one less. See [Install the programs of a tool](../security/install-programs.md#in-a-run) |
 | The tool policy | The lists `step_path`, `step_env` and `images`. They choose what starts. Another list changes no approval, and each step is still judged by it |
 
 The daemon reads them three times: when the run is asked for, when a person
