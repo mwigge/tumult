@@ -4497,7 +4497,7 @@
     "inputSchema": {
       "properties": {
         "draft": {
-          "description": "A draft of `tumult_draft_experiment`, by its id: its newest version, in\nits environment and on its target. Only with a daemon.",
+          "description": "A draft of `tumult_draft_experiment`, by its id, in its environment and\non its target. Only with a daemon.",
           "nullable": true,
           "type": "string"
         },
@@ -4532,6 +4532,11 @@
         "vars": {
           "description": "The values of the `${name}` placeholders.",
           "type": "object"
+        },
+        "version": {
+          "description": "The version of the draft; left out, the one asked for last.",
+          "nullable": true,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -4616,6 +4621,11 @@
         "vars": {
           "description": "The values of the `${name}` placeholders.",
           "type": "object"
+        },
+        "version": {
+          "description": "The version of the draft that the dry run named; left out, the one\nasked for last.",
+          "nullable": true,
+          "type": "integer"
         }
       },
       "required": [

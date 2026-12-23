@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use super::answer::{from_the_definition, Answer, Empty};
+use super::drafts::OfADraft;
 use super::places::Place;
 use super::{field, fields, text, Facts, Refused};
 
@@ -28,6 +29,8 @@ pub(crate) struct Wanted {
     pub(crate) environment: String,
     pub(crate) target: Option<String>,
     pub(crate) vars: BTreeMap<String, String>,
+    /// The version of a draft that it is.
+    pub(crate) draft: Option<OfADraft>,
 }
 
 /// What a request for a run names beside the run.
@@ -107,9 +110,13 @@ pub(crate) async fn dry_run(facts: &Facts<'_>, wanted: &Wanted) -> Result<Answer
             "method",
             "rollbacks",
             "guards",
+            "load",
             "scope",
         ],
     );
+    if let Some(draft) = &wanted.draft {
+        told["draft"] = json!(draft);
+    }
     Ok(with_refusals(told))
 }
 

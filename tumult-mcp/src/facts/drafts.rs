@@ -142,28 +142,52 @@ pub(crate) async fn stored_draft(facts: &Facts<'_>, id: &str) -> Result<Answer, 
     Ok(Answer::new(told_of(facts, &draft)))
 }
 
+/// One version of a draft.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct OfADraft {
+    id: String,
+    version: i64,
+}
+
 /// What a run of a draft is asked for with.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct DraftedRun {
+    /// The draft, and the version of it that this is.
+    pub(crate) draft: OfADraft,
     pub(crate) registry_id: String,
     pub(crate) environment: String,
     pub(crate) target: Option<String>,
 }
 
-/// What the newest version of the draft `id` runs as.
+/// What the version `version` of the draft `id` runs as, and without one the
+/// version that was asked for last.
 ///
 /// # Errors
 ///
 /// Returns [`Refused`] when there is no daemon, or the caller sees no such
-/// draft.
-pub(crate) async fn run_of(facts: &Facts<'_>, id: &str) -> Result<DraftedRun, Refused> {
-    let draft = facts.get(&["drafts", id], &[]).await?;
+/// draft or version.
+pub(crate) async fn run_of(
+    facts: &Facts<'_>,
+    id: &str,
+    version: Option<i64>,
+) -> Result<DraftedRun, Refused> {
+    let version = version.map(|version| version.to_string());
+    let draft = facts
+        .get(&["drafts", id], &[("version", version.as_deref())])
+        .await?;
     let named = |key: &str| {
         text(&draft, key)
             .map(str::to_string)
             .ok_or_else(|| Refused::Source(format!("the daemon gave a draft with no {key}")))
     };
+    let version = draft["version"]
+        .as_i64()
+        .ok_or_else(|| Refused::Source("the daemon gave a draft with no version".to_string()))?;
     Ok(DraftedRun {
+        draft: OfADraft {
+            id: named("id")?,
+            version,
+        },
         registry_id: named("registry_id")?,
         environment: named("environment")?,
         target: text(&draft, "target").map(str::to_string),
@@ -208,6 +232,7 @@ fn told_of(facts: &Facts<'_>, draft: &Value) -> Value {
             "bound",
             "next",
             "versions",
+            "newest_version",
             "came_of_it",
         ],
     );
@@ -215,6 +240,8 @@ fn told_of(facts: &Facts<'_>, draft: &Value) -> Value {
     told["text"] = field(draft, "definition_toon");
     told["reasons"] = fields(&draft["reasons"], &OF_THE_REASONS);
     let id = text(draft, "id").unwrap_or_default();
-    told["page"] = json!(facts.page(&format!("/drafts/{}", super::places::escaped(id))));
+    let id = super::places::escaped(id);
+    let version = &draft["version"];
+    told["page"] = json!(facts.page(&format!("/drafts/{id}?version={version}")));
     told
 }

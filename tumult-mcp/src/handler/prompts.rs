@@ -106,7 +106,8 @@ const JOBS: &[Job] = &[
             the best three, each with its why and its blast_radius, and ask which one.\n\
             3. Call tumult_draft_experiment with the id they pick. Set values only when they ask \
             for one, and only names in may_set.\n\
-            4. Call tumult_dry_run with the draft: its tier, its refusals and who approves it.\n\
+            4. Call tumult_dry_run with the draft and the version the answer named: its tier, its \
+            refusals and who approves it.\n\
             5. When there is no candidate for the target, read not_offered and say why. Then read \
             tumult://tool-policy and tumult://fault-catalog, and call tumult_scaffold_experiment \
             for a text that a person saves as a file.\n\
@@ -134,8 +135,8 @@ const JOBS: &[Job] = &[
             1. Call tumult_dry_run. Show the person the plan, what it hits, the tier, who approves \
             it and each refusal. When it is not allowed, stop there.\n\
             2. Ask the person if you may ask for this run. Go on only after a clear yes.\n\
-            3. Call tumult_submit_run with the execution_hash of that dry run and a request_key of \
-            your own. When an answer gets lost, call again with the same key.\n\
+            3. Call tumult_submit_run with the execution_hash of that dry run, the version it named \
+            when it is of a draft, and a request_key of your own. When an answer gets lost, call again with the same key.\n\
             4. Give the person the page of the run and who may approve it. Call tumult_run_status \
             when they ask, or once a minute at most, until it ended.\n\
             5. Call tumult_run_findings with its experiment_id: what held, what broke, and what it \

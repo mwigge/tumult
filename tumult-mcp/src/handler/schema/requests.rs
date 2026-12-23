@@ -21,9 +21,11 @@ pub struct DryRunTool {
     pub experiment_path: Option<String>,
     /// A definition the daemon has. Only with a daemon.
     pub registry_id: Option<String>,
-    /// A draft of `tumult_draft_experiment`, by its id: its newest version, in
-    /// its environment and on its target. Only with a daemon.
+    /// A draft of `tumult_draft_experiment`, by its id, in its environment and
+    /// on its target. Only with a daemon.
     pub draft: Option<String>,
+    /// The version of the draft; left out, the one asked for last.
+    pub version: Option<i64>,
     /// Where the run would go, such as `staging`. A daemon needs it, and
     /// without one it is refused.
     pub environment: Option<String>,
@@ -56,6 +58,9 @@ pub struct SubmitRunTool {
     pub registry_id: Option<String>,
     /// A draft, by its id. It runs only in its own environment.
     pub draft: Option<String>,
+    /// The version of the draft that the dry run named; left out, the one
+    /// asked for last.
+    pub version: Option<i64>,
     /// Where the run goes, such as `staging`.
     pub environment: String,
     pub target: Option<String>,

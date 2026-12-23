@@ -74,14 +74,17 @@ impl Request {
                     path: args.experiment_path.as_deref(),
                     registry_id: args.registry_id.as_deref(),
                     draft: args.draft.as_deref(),
+                    version: args.version,
                 };
                 let (definition, drafted) = named.definition(handler, facts).await?;
-                let target = args.target.clone();
+                let (draft, its_target) =
+                    drafted.map_or((None, None), |run| (Some(run.draft), run.target));
                 let run = Wanted {
                     definition,
                     environment: args.environment.clone(),
-                    target: target.or(drafted.and_then(|drafted| drafted.target)),
+                    target: args.target.clone().or(its_target),
                     vars: args.vars.clone(),
+                    draft,
                 };
                 let seen = Seen {
                     execution_hash: args.execution_hash.clone(),
@@ -125,6 +128,7 @@ async fn wanted(
         path: args.experiment_path.as_deref(),
         registry_id: args.registry_id.as_deref(),
         draft: args.draft.as_deref(),
+        version: args.version,
     };
     if named.draft.is_none() && args.environment.is_none() {
         return Err(refused(
@@ -133,8 +137,9 @@ async fn wanted(
     }
     let (definition, drafted) = named.definition(handler, facts).await?;
     // A draft is for one environment and one target.
-    let (its_environment, its_target) =
-        drafted.map_or((None, None), |run| (Some(run.environment), run.target));
+    let (draft, its_environment, its_target) = drafted.map_or((None, None, None), |run| {
+        (Some(run.draft), Some(run.environment), run.target)
+    });
     Ok(Wanted {
         definition,
         environment: args
@@ -144,6 +149,7 @@ async fn wanted(
             .unwrap_or_default(),
         target: args.target.clone().or(its_target),
         vars: args.vars.clone(),
+        draft,
     })
 }
 
@@ -166,16 +172,20 @@ struct Named<'a> {
     path: Option<&'a str>,
     registry_id: Option<&'a str>,
     draft: Option<&'a str>,
+    version: Option<i64>,
 }
 
 impl Named<'_> {
-    /// The definition: a file of the workspace, one the daemon has, or the
-    /// newest version of a draft, with what that runs as.
+    /// The definition: a file of the workspace, one the daemon has, or a
+    /// version of a draft, with what that runs as.
     async fn definition(
         &self,
         handler: &TumultHandler,
         facts: &Facts<'_>,
     ) -> Result<(Definition, Option<DraftedRun>), Refused> {
+        if self.version.is_some() && self.draft.is_none() {
+            return Err(refused("version is of a draft: name the draft too"));
+        }
         match (self.path, self.registry_id, self.draft) {
             (Some(path), None, None) => {
                 let resolved = in_workspace(handler, path)?;
@@ -185,7 +195,7 @@ impl Named<'_> {
             }
             (None, Some(id), None) => Ok((Definition::Registered(id.to_string()), None)),
             (None, None, Some(id)) => {
-                let run = facts::run_of(facts, id).await?;
+                let run = facts::run_of(facts, id, self.version).await?;
                 let definition = Definition::Registered(run.registry_id.clone());
                 Ok((definition, Some(run)))
             }
@@ -212,6 +222,7 @@ fn check_here(
     for (name, given) in [
         ("registry_id", args.registry_id.is_some()),
         ("draft", args.draft.is_some()),
+        ("version", args.version.is_some()),
         ("environment", args.environment.is_some()),
         ("target", args.target.is_some()),
     ] {

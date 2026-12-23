@@ -250,7 +250,7 @@ fn an_agent_goes_from_a_candidate_to_a_draft_to_a_run_that_a_person_approves() {
     assert_eq!(made["content_hash"], tumult_lake::definition_hash(toon));
     assert_eq!(
         made["page"],
-        format!("https://kronika.example.org/drafts/{id}")
+        format!("https://kronika.example.org/drafts/{id}?version=1")
     );
     assert!(made["next"].to_string().contains("an admin"), "{made}");
     let again = facts(&olga.call("tumult_draft_experiment", &ask));
@@ -524,6 +524,66 @@ fn drafts_make_a_gameday_for_a_person_to_plan() {
         refused_for(&sven, json!(["draft-0"])),
         "a hidden draft reads as one that is not there"
     );
+}
+
+/// 1 s, then 60 s, then 1 s again: the answer that was given last, its dry
+/// run and its request are one version.
+#[test]
+fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
+    let story = Story::new();
+    let server = story.server();
+    let olga = server.session(Some(&story.daemon.operator));
+    let candidate = hang(&olga, "staging");
+    let draft = |duration: &str| {
+        let ask = json!({ "candidate": candidate["id"], "values": { "duration": duration } });
+        facts(&olga.call("tumult_draft_experiment", &ask))
+    };
+    draft("1");
+    let long = draft("60");
+    let last = draft("1");
+    assert_eq!((&last["version"], &long["version"]), (&json!(1), &json!(2)));
+
+    let dry = |arguments: &Value| facts(&olga.call("tumult_dry_run", arguments));
+    let seen = dry(&json!({ "draft": last["draft"] }));
+    assert_eq!(seen["registry_id"], last["registry_id"], "{seen}");
+    assert_eq!(seen["draft"], json!({ "id": last["draft"], "version": 1 }));
+    let of_long = dry(&json!({ "draft": last["draft"], "version": 2 }));
+    assert_eq!(of_long["registry_id"], long["registry_id"], "{of_long}");
+    assert_eq!(of_long["draft"]["version"], 2);
+
+    let ask = |version: &Value, key: &str| {
+        let ask = json!({
+            "draft": last["draft"], "version": version, "environment": "staging",
+            "request_key": key, "execution_hash": seen["execution_hash"],
+        });
+        olga.call("tumult_submit_run", &ask)
+    };
+    let other = refused(&ask(&json!(2), "k-2"));
+    assert!(other.contains("not the run that was seen"), "{other}");
+    let asked = facts(&ask(&json!(1), "k-1"));
+    assert_eq!(asked["draft"]["version"], 1, "{asked}");
+    assert_eq!(asked["registry_id"], last["registry_id"]);
+    draft("60");
+    let again = facts(&olga.call(
+        "tumult_draft_experiment",
+        &json!({
+            "candidate": candidate["id"], "values": { "duration": "1" },
+        }),
+    ));
+    assert_eq!(again["registry_id"], last["registry_id"]);
+    let newest = facts(&ask(&Value::Null, "k-3"));
+    assert_eq!(newest["registry_id"], last["registry_id"], "{newest}");
+
+    let said = refused(&olga.call(
+        "tumult_dry_run",
+        &json!({ "draft": last["draft"], "version": 9 }),
+    ));
+    assert!(said.contains("version"), "{said}");
+    let said = refused(&olga.call(
+        "tumult_dry_run",
+        &json!({ "registry_id": last["registry_id"], "version": 1, "environment": "staging" }),
+    ));
+    assert!(said.contains("version is of a draft"), "{said}");
 }
 
 /// The caller names a candidate and small values. No name of a system makes
