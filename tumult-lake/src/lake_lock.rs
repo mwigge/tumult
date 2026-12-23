@@ -17,17 +17,18 @@
 //! also on a crash or a kill. The file stays: a stale lock file blocks
 //! nothing.
 //!
-//! The lock says that a lake has a writer, not for how long. A process that
-//! opens the lake for one write says so in the file: the word `short`,
-//! written once it holds the lock and taken out before it lets go. A writer
-//! that is refused reads it, and waits for such a process. The word only
-//! makes a wait longer: who may write is up to the lock alone. No word, a
-//! word that is not known and a file that cannot be read all mean the same,
-//! a process that holds the lake for good, such as tumultd. That process
-//! empties the file when it takes the lock, so the word of a writer that was
-//! killed does not stay. An older version writes no word and reads none. On
-//! Windows the lock keeps others from reading the file, so there no writer
-//! waits for another.
+//! The lock says that a lake has a writer, not for how long. So each holder
+//! says it in the file: the word `short` for one write, and `long` for a
+//! process that stays, such as tumultd. It is written once the lock is held
+//! and taken out before it is let go. A writer that is refused reads it: it
+//! waits for a short one, and gives up on a long one. The word only makes a
+//! wait longer: who may write is up to the lock alone. No word, and a word
+//! that is not known, is a holder that has not said it yet, which on a busy
+//! machine takes a while, or an older version, which says nothing: it gets
+//! some seconds. The next holder writes over the word of a process that was
+//! killed. On Windows the lock keeps others from reading the file, and a file
+//! that cannot be read counts as a long hold: there no writer waits for
+//! another.
 //!
 //! A process takes the lock once per lake. Every writer of the process
 //! shares it: the daemon holds it as long as it runs, and each writer it
@@ -51,16 +52,38 @@ pub enum Hold {
     Long,
 }
 
+impl Hold {
+    /// What the lock file says of such a holder.
+    const fn word(self) -> &'static [u8] {
+        match self {
+            Self::OneWrite => SHORT,
+            Self::Long => LONG,
+        }
+    }
+}
+
 /// The word in the lock file of a process that holds the lake for one write.
 const SHORT: &[u8] = b"short";
 
-/// How long a writer waits for what soon lets go: readers of other
-/// processes, and writers with the word [`SHORT`].
+/// The word in the lock file of a process that holds the lake for longer.
+const LONG: &[u8] = b"long";
+
+/// How long a writer waits for the readers of other processes.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// How long the first tries go on while a writer with no word holds the
-/// lock: the time of one try of a writer that waits, not that of a daemon.
-const GRACE: Duration = Duration::from_millis(150);
+/// How much longer it waits while writers with the word [`SHORT`] are in the
+/// way: each lets go after its write, but several may be in the queue, and on
+/// a busy machine one of them takes seconds.
+const QUEUE: Duration = Duration::from_secs(50);
+
+/// How long the tries go on while a writer with the word [`LONG`] holds the
+/// lock: the time of one try of a daemon that waits for a reader, or of a
+/// writer that has not yet written over the word of a killed daemon.
+const GRACE: Duration = Duration::from_millis(500);
+
+/// How long the tries go on while a writer that says nothing holds the lock:
+/// time enough to write its word on a busy machine.
+const SILENCE: Duration = Duration::from_secs(3);
 
 /// The pause between two tries.
 const PAUSE: Duration = Duration::from_millis(50);
@@ -114,8 +137,6 @@ struct Held {
     /// Open for as long as the lock is held.
     file: File,
     shares: usize,
-    /// What the file says of the process: the hold of the first share.
-    hold: Hold,
 }
 
 /// The held lock files. A panic of another holder leaves the map whole:
@@ -172,12 +193,8 @@ impl LakeLock {
             }
             Err(TryLockError::Error(source)) => return Err(io(source)),
         }
-        say(&file, hold);
-        let first = Held {
-            file,
-            shares: 1,
-            hold,
-        };
+        say(&file, hold.word());
+        let first = Held { file, shares: 1 };
         held.insert(key.clone(), first);
         Ok(Self { key })
     }
@@ -186,16 +203,16 @@ impl LakeLock {
     /// `lake`. A run that stores its journal there checks this before its
     /// first step, so it never runs a fault whose evidence it cannot store.
     /// The lock is let go at once: the store takes it again when the run
-    /// has ended. It waits as an open for writing does: for a moment when
-    /// the holder says nothing, as a command that waits for a reader takes
-    /// the lock for each of its tries. A lock file that cannot be opened is no refusal: the open
-    /// of the lake makes its folder, and reports any error that stays.
+    /// has ended. It waits as an open for writing does, and says that it
+    /// holds the lock for a short time only. A lock file that cannot be
+    /// opened is no refusal: the open of the lake makes its folder, and
+    /// reports any error that stays.
     ///
     /// # Errors
     ///
     /// Returns [`LakeInUse`] when another process holds the lock.
     pub fn check(lake: &Path) -> Result<(), LakeInUse> {
-        let try_once = || match Self::acquire(lake) {
+        let try_once = || match Self::acquire_for(lake, Hold::OneWrite) {
             Err(LockError::InUse(in_use)) => Err(in_use),
             Ok(_) | Err(LockError::Io { .. }) => Ok(()),
         };
@@ -218,9 +235,7 @@ impl Drop for LakeLock {
         let Some(last) = held.remove(&self.key) else {
             return;
         };
-        if last.hold == Hold::OneWrite {
-            say(&last.file, Hold::Long);
-        }
+        say(&last.file, b"");
         // Unlock before the file closes: a child process that is being
         // spawned has a copy of the file until it runs its program, and the
         // lock would stay with that copy.
@@ -236,8 +251,7 @@ impl Drop for LakeLock {
 
 /// Say in the held lock file `file` for how long its lock is held. The lock
 /// is what counts, so a word that cannot be written is only logged.
-fn say(file: &File, hold: Hold) {
-    let word = if hold == Hold::OneWrite { SHORT } else { b"" };
+fn say(file: &File, word: &[u8]) {
     if let Err(error) = write_word(file, word) {
         tracing::warn!(
             name: "lake.lock.word_not_written",
@@ -259,40 +273,43 @@ fn write_word(mut file: &File, word: &[u8]) -> std::io::Result<()> {
     file.write_all(word)
 }
 
-/// Whether the holder of the writer lock of `lake` says that it holds it for
-/// one write.
-fn is_held_for_one_write(lake: &Path) -> bool {
+/// For how long the holder of the writer lock of `lake` says that it holds
+/// it. `None` when it has not said so.
+fn said_hold(lake: &Path) -> Option<Hold> {
     let read = || -> std::io::Result<Vec<u8>> {
         let mut said = Vec::new();
         // One byte more, so a longer word is not taken for the known one.
-        let most = u64::try_from(SHORT.len() + 1).unwrap_or(u64::MAX);
+        let most = u64::try_from(SHORT.len().max(LONG.len()) + 1).unwrap_or(u64::MAX);
         File::open(lock_path(lake))?
             .take(most)
             .read_to_end(&mut said)?;
         Ok(said)
     };
     match read() {
-        Ok(said) => said == SHORT,
+        Ok(said) => [Hold::OneWrite, Hold::Long]
+            .into_iter()
+            .find(|hold| hold.word() == said),
         Err(error) => {
             tracing::debug!(
                 name: "lake.lock.word_not_read",
                 { error.message = %error },
                 "the lock file could not be read; its holder counts as one that stays"
             );
-            false
+            Some(Hold::Long)
         }
     }
 }
 
 /// Do `try_once` until it is done, until `goes_on` says of its refusal that
-/// waiting does not help, or until `end`. It is done at least once.
+/// waiting does not help, or until `end`, and [`QUEUE`] later behind a writer
+/// for one write. It is done at least once.
 pub(crate) fn until_done<T, E>(
     end: Instant,
     mut try_once: impl FnMut() -> Result<T, E>,
     mut goes_on: impl FnMut(&E, &mut Patience) -> bool,
 ) -> Result<T, E> {
     let mut patience = Patience::default();
-    while !end.saturating_duration_since(Instant::now()).is_zero() {
+    while Instant::now() < patience.lasts_until(end) {
         match try_once() {
             Err(refused) if goes_on(&refused, &mut patience) => {
                 std::thread::sleep(patience.pause());
@@ -306,40 +323,52 @@ pub(crate) fn until_done<T, E>(
 /// What stood in the way of one open for writing so far.
 #[derive(Default)]
 pub(crate) struct Patience {
-    /// Whether something that soon lets go was in the way.
-    waited: bool,
-    /// Since when a writer that says nothing is in the way.
-    silent_since: Option<Instant>,
+    /// Since when a writer that may stay is in the way.
+    may_stay_since: Option<Instant>,
+    /// Whether the last try met a writer for one write.
+    in_the_queue: bool,
 }
 
 impl Patience {
     /// Whether to go on while a reader of another process is in the way.
     pub(crate) fn lasts_for_a_reader(&mut self) -> bool {
-        *self = Self {
-            waited: true,
-            silent_since: None,
-        };
+        *self = Self::default();
         true
+    }
+
+    /// When the wait that was to end at `end` is over.
+    fn lasts_until(&self, end: Instant) -> Instant {
+        if self.in_the_queue {
+            return end + QUEUE;
+        }
+        end
     }
 
     /// Whether to go on while another process holds the writer lock of
     /// `lake`. Its file is read again each time: a daemon may have taken the
-    /// lock since the last try. A holder that says nothing gets [`GRACE`],
-    /// or after a wait one [`PAUSE`]: enough for one that has the lock and
-    /// not yet its word, and for a check, which lets go at once.
+    /// lock since the last try. A holder that stays gets [`GRACE`], and one
+    /// that says nothing [`SILENCE`].
     pub(crate) fn lasts_for_a_writer(&mut self, lake: &Path) -> bool {
-        if is_held_for_one_write(lake) {
-            return self.lasts_for_a_reader();
-        }
-        let since = self.silent_since.get_or_insert_with(Instant::now);
-        let limit = if self.waited { PAUSE } else { GRACE };
-        limit.checked_sub(since.elapsed()).is_some()
+        let limit = match said_hold(lake) {
+            Some(Hold::OneWrite) => {
+                *self = Self {
+                    may_stay_since: None,
+                    in_the_queue: true,
+                };
+                return true;
+            }
+            Some(Hold::Long) => GRACE,
+            None => SILENCE,
+        };
+        self.in_the_queue = false;
+        let since = self.may_stay_since.get_or_insert_with(Instant::now);
+        since.elapsed() < limit
     }
 
-    /// The pause before the next try. A holder that says nothing is looked
-    /// at more often: it has little time to show that it lets go.
+    /// The pause before the next try. A holder that may stay is looked at
+    /// more often: it has little time to show that it lets go.
     fn pause(&self) -> Duration {
-        if self.silent_since.is_some() {
+        if self.may_stay_since.is_some() {
             return PAUSE / 10;
         }
         PAUSE
@@ -412,7 +441,7 @@ mod tests {
         let lake = dir.path().join("lake.duckdb");
         let lock = LakeLock::acquire_for(&lake, Hold::OneWrite).unwrap();
         assert_eq!(word(&lake), b"short");
-        assert!(is_held_for_one_write(&lake));
+        assert_eq!(said_hold(&lake), Some(Hold::OneWrite));
         drop(lock);
         assert_eq!(word(&lake), b"");
     }
@@ -423,10 +452,11 @@ mod tests {
         let lake = dir.path().join("lake.duckdb");
         let long = LakeLock::acquire(&lake).unwrap();
         let short = LakeLock::acquire_for(&lake, Hold::OneWrite).unwrap();
-        assert_eq!(word(&lake), b"", "the daemon stays a daemon");
+        assert_eq!(word(&lake), b"long", "the daemon stays a daemon");
         drop(short);
-        assert_eq!(word(&lake), b"");
+        assert_eq!(word(&lake), b"long");
         drop(long);
+        assert_eq!(word(&lake), b"");
 
         let short = LakeLock::acquire_for(&lake, Hold::OneWrite).unwrap();
         let long = LakeLock::acquire(&lake).unwrap();
@@ -437,62 +467,104 @@ mod tests {
     }
 
     #[test]
-    fn a_word_that_stayed_is_emptied_by_the_next_holder_that_stays() {
+    fn a_word_that_stayed_is_written_over_by_the_next_holder() {
         let dir = tempfile::tempdir().unwrap();
         let lake = dir.path().join("lake.duckdb");
         std::fs::write(lock_path(&lake), "short").unwrap();
-        let _lock = LakeLock::acquire(&lake).unwrap();
-        assert_eq!(word(&lake), b"");
+        let lock = LakeLock::acquire(&lake).unwrap();
+        assert_eq!(word(&lake), b"long");
+        drop(lock);
+        std::fs::write(lock_path(&lake), "long").unwrap();
+        let _lock = LakeLock::acquire_for(&lake, Hold::OneWrite).unwrap();
+        assert_eq!(word(&lake), b"short");
+    }
+
+    /// Between the lock and the word of its holder there is a moment, long on
+    /// a busy machine. A writer that comes then waits for the word.
+    #[test]
+    fn a_holder_that_has_not_said_its_word_yet_is_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let holder = open_lock_file(&lock_path(&lake)).unwrap();
+        holder.lock().unwrap();
+
+        std::thread::scope(|scope| {
+            let check = scope.spawn(|| LakeLock::check(&lake));
+            // sleep: longer than a holder that stays gets
+            std::thread::sleep(2 * GRACE);
+            say(&holder, SHORT);
+            // sleep: longer than a holder that says nothing gets
+            std::thread::sleep(SILENCE);
+            assert!(!check.is_finished(), "the word was read");
+            holder.unlock().unwrap();
+            assert!(check.join().unwrap().is_ok());
+        });
     }
 
     #[test]
-    fn only_the_whole_word_makes_a_writer_wait() {
+    fn only_a_whole_word_is_known() {
         let dir = tempfile::tempdir().unwrap();
         let lake = dir.path().join("lake.duckdb");
-        assert!(!is_held_for_one_write(&lake), "no file");
+        assert_eq!(said_hold(&lake), Some(Hold::Long), "no file to read");
         for (word, known) in [
-            ("short", true),
-            ("", false),
-            ("shor", false),
-            ("shorter", false),
-            ("SHORT", false),
-            ("daemon", false),
+            ("short", Some(Hold::OneWrite)),
+            ("long", Some(Hold::Long)),
+            ("", None),
+            ("shor", None),
+            ("shorter", None),
+            ("longer", None),
+            ("SHORT", None),
+            ("daemon", None),
         ] {
             std::fs::write(lock_path(&lake), word).unwrap();
-            assert_eq!(is_held_for_one_write(&lake), known, "{word:?}");
-            let mut patience = Patience::default();
-            assert!(patience.lasts_for_a_writer(&lake), "the first try");
-            // sleep: the time a holder that says nothing gets
-            std::thread::sleep(GRACE);
-            assert_eq!(patience.lasts_for_a_writer(&lake), known, "{word:?}");
+            assert_eq!(said_hold(&lake), known, "{word:?}");
+        }
+    }
+
+    #[test]
+    fn a_holder_gets_the_time_that_its_word_asks_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let before = |ago| Patience {
+            may_stay_since: Instant::now().checked_sub(ago),
+            in_the_queue: false,
+        };
+        for (word, soon, later, at_last) in [
+            ("short", true, true, true),
+            ("long", true, false, false),
+            ("", true, true, false),
+        ] {
+            std::fs::write(lock_path(&lake), word).unwrap();
+            let lasts = |ago| before(ago).lasts_for_a_writer(&lake);
+            assert!(Patience::default().lasts_for_a_writer(&lake), "{word:?}");
+            assert_eq!(lasts(GRACE / 10), soon, "{word:?}");
+            assert_eq!(lasts(GRACE), later, "{word:?}");
+            assert_eq!(lasts(SILENCE), at_last, "{word:?}");
         }
     }
 
     /// The word is read at each try: a daemon that takes the lock after a
-    /// short writer is named within one pause.
+    /// short writer is named soon.
     #[test]
-    fn a_daemon_that_comes_after_a_short_writer_is_named_within_one_pause() {
+    fn a_daemon_that_comes_after_a_short_writer_is_named_soon() {
         let dir = tempfile::tempdir().unwrap();
         let lake = dir.path().join("lake.duckdb");
         std::fs::write(lock_path(&lake), "short").unwrap();
         let mut patience = Patience::default();
         assert!(patience.lasts_for_a_writer(&lake));
-        // sleep: longer than a holder that says nothing gets
+        // sleep: longer than a holder that stays gets
         std::thread::sleep(GRACE);
         assert!(patience.lasts_for_a_writer(&lake), "for the short one");
 
-        std::fs::write(lock_path(&lake), "").unwrap();
-        assert!(
-            patience.lasts_for_a_writer(&lake),
-            "it may write its word yet"
-        );
-        // sleep: one pause between two tries
-        std::thread::sleep(PAUSE);
+        std::fs::write(lock_path(&lake), "long").unwrap();
+        assert!(patience.lasts_for_a_writer(&lake), "it may only try");
+        // sleep: what a holder that stays gets
+        std::thread::sleep(GRACE);
         assert!(!patience.lasts_for_a_writer(&lake));
         // A short writer that comes then counts anew.
         std::fs::write(lock_path(&lake), "short").unwrap();
         assert!(patience.lasts_for_a_writer(&lake));
-        std::fs::write(lock_path(&lake), "").unwrap();
+        std::fs::write(lock_path(&lake), "long").unwrap();
         assert!(patience.lasts_for_a_writer(&lake));
     }
 
@@ -519,8 +591,47 @@ mod tests {
         assert!((2..=4).contains(&some), "{some}");
     }
 
+    /// Several commands that each write one thing form a queue, which on a
+    /// busy machine takes longer than the wait for a reader.
     #[test]
-    fn a_holder_that_says_nothing_is_looked_at_more_often() {
+    fn behind_a_writer_for_one_write_the_wait_goes_on_after_its_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let tries_of_ten = |word: &str| {
+            std::fs::write(lock_path(&lake), word).unwrap();
+            let mut tries = 0;
+            let done = until_done(
+                Instant::now() + 2 * PAUSE,
+                || {
+                    tries += 1;
+                    if tries < 10 {
+                        return Err(());
+                    }
+                    Ok(())
+                },
+                |(), patience| match word {
+                    "reader" => patience.lasts_for_a_reader(),
+                    _ => patience.lasts_for_a_writer(&lake),
+                },
+            );
+            (done.is_ok(), tries)
+        };
+        assert_eq!(tries_of_ten("short"), (true, 10));
+        let (done, tries) = tries_of_ten("reader");
+        assert!(!done && tries < 10, "{tries}");
+
+        let end = Instant::now();
+        let mut patience = Patience::default();
+        std::fs::write(lock_path(&lake), "short").unwrap();
+        patience.lasts_for_a_writer(&lake);
+        assert_eq!(patience.lasts_until(end), end + QUEUE, "it has an end");
+        std::fs::write(lock_path(&lake), "long").unwrap();
+        patience.lasts_for_a_writer(&lake);
+        assert_eq!(patience.lasts_until(end), end, "a daemon came between");
+    }
+
+    #[test]
+    fn a_holder_that_may_stay_is_looked_at_more_often() {
         let dir = tempfile::tempdir().unwrap();
         let lake = dir.path().join("lake.duckdb");
         let mut patience = Patience::default();

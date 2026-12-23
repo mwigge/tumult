@@ -3,9 +3,10 @@
 //! Three things can stand in its way, and they are told apart here:
 //!
 //! - A writer of another process that holds the lake for good, most often a
-//!   running tumultd. Waiting does not help, so it is named at once.
-//! - A writer of another process that opened the lake for one write. It says
-//!   so in the lock file (see [`crate::LakeLock`]), and soon lets go.
+//!   running tumultd. Waiting does not help, so it is named soon.
+//! - A writer of another process that opened the lake for one write, and
+//!   soon lets go. Both say which they are in the lock file (see
+//!   [`crate::LakeLock`]).
 //! - A reader of another process. `DuckDB` refuses the open while one has
 //!   the file, and a reader soon lets go too.
 //!

@@ -1356,11 +1356,13 @@ it runs. The system drops the lock when the process ends, also after a
 crash or a kill, so a lock file that is left behind blocks nothing.
 
 A command that opens the lake for one write, such as `import`, says so in
-that file. Another command that writes waits for it, and for processes that
-read the lake, up to 10 seconds.
+that file. Another command that writes waits up to a minute for it, and up to
+10 seconds for processes that read the lake. A process that holds the lake for longer
+says that too. While a holder says nothing, such as a `tumultd` of an older
+version, a command tries for 3 seconds before it stops.
 
 These commands write the lake. While a process holds it for longer, such as
-`tumultd`, each one stops at once, before it changes the lake. Only the `agentic` commands
+`tumultd`, each one stops within a second, before it changes the lake. Only the `agentic` commands
 have written their journal file by then:
 
 | Command | Through the daemon |

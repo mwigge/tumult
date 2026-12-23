@@ -323,7 +323,7 @@ fn the_word_of_a_killed_writer_blocks_nothing_and_hides_no_daemon() {
     assert_eq!(run_child("write", &lake), "WRITE_OK");
     std::fs::write(lock_path(&lake), "short").unwrap();
     let daemon = Holder::start(&lake);
-    assert_eq!(word(), "", "the daemon takes the word out");
+    assert_eq!(word(), "long", "the daemon writes over the word");
     let started = std::time::Instant::now();
     assert_refused(&run_child("write", &lake), &lake);
     assert!(started.elapsed() < std::time::Duration::from_secs(5));

@@ -266,8 +266,8 @@ fn a_writer_does_not_wait_for_a_file_that_is_no_lake() {
 }
 
 /// A command that waits for a reader takes the writer lock for the moment of
-/// each try, and says nothing of it. The check before a run is not refused
-/// for that.
+/// each try, and an older one says nothing of it. The check before a run is
+/// not refused for that.
 ///
 /// The test stands in for the command: it holds the lock, by a file of its
 /// own, while a check makes its first tries. A refusal is a fault only when it
@@ -275,7 +275,7 @@ fn a_writer_does_not_wait_for_a_file_that_is_no_lake() {
 /// says that this machine kept the test from letting go.
 #[test]
 fn a_check_passes_beside_a_writer_that_waits() {
-    const WAITS: std::time::Duration = std::time::Duration::from_millis(150);
+    const WAITS: std::time::Duration = std::time::Duration::from_secs(3);
     const HELD: std::time::Duration = std::time::Duration::from_millis(50);
     let dir = tempfile::TempDir::new().unwrap();
     let db_path = dir.path().join("analytics.duckdb");
