@@ -38,6 +38,8 @@ pub mod compliance;
 pub mod controls;
 /// Experiment engine — validation, config/secret resolution, tolerance evaluation.
 pub mod engine;
+/// What kind of environment a name stands for.
+pub mod environment;
 /// Method and rollback execution logic.
 pub mod execution;
 /// Journal writer — serializes experiment results to TOON format.

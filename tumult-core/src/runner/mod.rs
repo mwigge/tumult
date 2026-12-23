@@ -244,6 +244,33 @@ pub trait ActivityExecutor: Send + Sync {
         Ok(None)
     }
 
+    /// Makes ready what the cleared plan of `experiment` needs before its
+    /// first step, and gives the packages it installed. The runner calls it
+    /// after [`clear_plan`](Self::clear_plan), once, before the load, the
+    /// controls and every step. When `stop` fires it ends early with an
+    /// error. The default, for an executor that starts no program, makes
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the plan can not start. No step ran then.
+    fn prepare(
+        &self,
+        experiment: &crate::types::Experiment,
+        stop: Option<&CancellationToken>,
+    ) -> Result<Vec<crate::tool_policy::PackageRecord>, crate::tool_policy::PlanRefusal> {
+        let _ = (experiment, stop);
+        Ok(Vec::new())
+    }
+
+    /// This executor for a run in `environment`, the one its operator or
+    /// the daemon names. `None`, the default, for an executor that does the
+    /// same in every environment.
+    fn in_environment(&self, environment: &str) -> Option<std::sync::Arc<dyn ActivityExecutor>> {
+        let _ = environment;
+        None
+    }
+
     /// Every refusal the plan of `experiment`, its values filled in, would
     /// get before its first step. It only reads: it starts nothing and
     /// writes nothing, so a dry run asks it. The default, for an executor

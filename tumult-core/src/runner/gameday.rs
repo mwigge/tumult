@@ -1,6 +1,7 @@
 //! `run_gameday` — coordinated multi-experiment campaign runner and scoring.
 
 use crate::controls::ControlRegistry;
+use crate::tool_policy::{PackageRecord, ToolPolicyRecord};
 use crate::types::{
     Experiment, ExperimentStatus, GameDay, GameDayExperiment, GameDayJournal, GameDayStop, Journal,
     LoadConfig, LoadResult, ResilienceScore, RunTally, ScoringConfig,
@@ -177,6 +178,39 @@ pub fn run_gameday(
     )
 }
 
+/// The plan that has the shared load `load` and no step.
+fn plan_of_the_load(load: &crate::types::LoadConfig) -> Experiment {
+    Experiment {
+        load: Some(load.clone()),
+        ..Experiment::default()
+    }
+}
+
+/// Make each experiment of the day ready, and its shared load, before the
+/// load starts and the first experiment runs. Gives the packages that were
+/// installed for each experiment, by its position; those of the shared load
+/// are with the first.
+fn make_the_day_ready(
+    gameday: &GameDay,
+    experiments: &[Experiment],
+    wiring: &dyn Fn(usize, &Experiment) -> ExperimentWiring,
+    config: &RunConfig,
+) -> Result<Vec<Vec<PackageRecord>>, RunnerError> {
+    let stop = config.cancellation_token.as_ref();
+    let mut packages = Vec::with_capacity(experiments.len());
+    for (index, experiment) in experiments.iter().enumerate() {
+        let executor = wiring(index, experiment).executor;
+        let load = gameday.load.as_ref().filter(|_| index == 0);
+        let mut installed = Vec::new();
+        for plan in load.map(plan_of_the_load).iter().chain([experiment]) {
+            let more = executor.prepare(plan, stop);
+            installed.extend(more.map_err(RunnerError::ToolPolicy)?);
+        }
+        packages.push(installed);
+    }
+    Ok(packages)
+}
+
 /// Let `executor` judge the shared load `load` as the load of a plan. On a
 /// service it makes the private copy of the folder of a k6 script, which
 /// the load starts from.
@@ -184,12 +218,8 @@ fn clear_the_load(
     load: &crate::types::LoadConfig,
     executor: &dyn ActivityExecutor,
 ) -> Result<(), RunnerError> {
-    let plan = Experiment {
-        load: Some(load.clone()),
-        ..Experiment::default()
-    };
     executor
-        .clear_plan(&plan)
+        .clear_plan(&plan_of_the_load(load))
         .map(|_| ())
         .map_err(RunnerError::ToolPolicy)
 }
@@ -237,6 +267,7 @@ pub fn run_gameday_with_wiring(
     if let (Some(load), Some(first)) = (&gameday.load, &first) {
         clear_the_load(load, first.as_ref())?;
     }
+    let mut packages = make_the_day_ready(gameday, experiments, wiring, config)?;
     let load_executor = gameday
         .load
         .as_ref()
@@ -312,7 +343,13 @@ pub fn run_gameday_with_wiring(
         };
         let wiring = wiring(index, experiment);
         match run_experiment(experiment, &wiring.executor, &wiring.controls, &exp_config) {
-            Ok(journal) => journals.push(journal),
+            Ok(mut journal) => {
+                journal.tool_policy = ToolPolicyRecord::with_packages(
+                    journal.tool_policy,
+                    std::mem::take(&mut packages[index]),
+                );
+                journals.push(journal);
+            }
             Err(e) => {
                 // Stop the campaign but keep the journals already collected —
                 // they are valid results that belong in the gameday output.

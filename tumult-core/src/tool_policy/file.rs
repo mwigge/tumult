@@ -330,6 +330,11 @@ pub struct PolicyFile {
     /// function. See [`super::ServiceEntry`]. The CLI does not read it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub service_functions: Vec<String>,
+    /// The environments, by their exact names, in which a run installs the
+    /// packages its bundled tools lack, before its first step. Never one
+    /// that counts as production. An experiment names none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub install_in: Vec<String>,
 }
 
 /// One `process` step that the admin allows: the whole command.
@@ -862,6 +867,10 @@ impl PolicyFile {
         }
         for (index, entry) in self.cloud.iter().enumerate() {
             super::CloudEntry::parse(entry).map_err(|reason| at("cloud", index, reason))?;
+        }
+        for (index, name) in self.install_in.iter().enumerate() {
+            super::install_in::refusal(name)
+                .map_or(Ok(()), |reason| Err(at("install_in", index, reason)))?;
         }
         Ok(())
     }

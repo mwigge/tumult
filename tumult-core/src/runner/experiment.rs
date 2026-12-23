@@ -107,6 +107,14 @@ pub fn run_experiment_with_sampling(
     // the run: the journal names them.
     let tool_policy =
         ToolPolicyRecord::with_host_read(tool_policy, &crate::engine::host_read_of(experiment));
+    let packages = match executor.prepare(experiment, config.cancellation_token.as_ref()) {
+        Ok(packages) => packages,
+        // A stop while the run was made ready: the run below ends as an
+        // interrupted one before its first step.
+        Err(_) if super::activity::is_cancelled(config.cancellation_token.as_ref()) => Vec::new(),
+        Err(refusal) => return Err(RunnerError::ToolPolicy(refusal)),
+    };
+    let tool_policy = ToolPolicyRecord::with_packages(tool_policy, packages);
     let journal = run_cleared(experiment, executor, controls, config, sampling)?;
     Ok(Journal {
         tool_policy,
