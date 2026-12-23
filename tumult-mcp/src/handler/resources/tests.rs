@@ -21,17 +21,22 @@ fn contents_text(result: &ReadResourceResult) -> (&str, Option<&str>) {
     }
 }
 
+/// What the list holds after the files of the workspace.
+fn facts() -> Vec<Resource> {
+    crate::facts::places::fixed_resources()
+}
+
 // ── resources/list ────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn list_resources_empty_workspace_returns_no_resources() {
+async fn an_empty_workspace_lists_the_facts_there_is_one_of() {
     let tmp = tempfile::tempdir().unwrap();
     let handler = open_handler(tmp.path());
     let result = handler
         .handle_list_resources_request(None, stub_runtime())
         .await
         .expect("list_resources must succeed");
-    assert!(result.resources.is_empty());
+    assert_eq!(result.resources, facts());
     assert!(result.next_cursor.is_none());
 }
 
@@ -47,10 +52,12 @@ async fn list_resources_classifies_kinds_with_consistent_mime_types() {
     .unwrap();
     let handler = open_handler(tmp.path());
 
-    let result = handler
+    let mut result = handler
         .handle_list_resources_request(None, stub_runtime())
         .await
         .unwrap();
+    let after_the_files = result.resources.split_off(3);
+    assert_eq!(after_the_files, facts());
     let by_uri: std::collections::HashMap<&str, &Resource> = result
         .resources
         .iter()
@@ -101,6 +108,7 @@ async fn the_listing_says_what_each_file_of_the_workspace_is() {
     let described: Vec<(&str, &str)> = result
         .resources
         .iter()
+        .take(3)
         .map(|r| {
             (
                 r.name.as_str(),
@@ -138,7 +146,7 @@ fn write_many_experiments(dir: &std::path::Path, count: usize) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn list_resources_exactly_one_page_has_no_cursor() {
     let tmp = tempfile::tempdir().unwrap();
-    write_many_experiments(tmp.path(), RESOURCES_PAGE_SIZE);
+    write_many_experiments(tmp.path(), RESOURCES_PAGE_SIZE - facts().len());
     let handler = open_handler(tmp.path());
 
     let result = handler
@@ -172,7 +180,7 @@ async fn list_resources_paginates_beyond_page_size() {
         )
         .await
         .unwrap();
-    assert_eq!(second.resources.len(), 5);
+    assert_eq!(second.resources.len(), 5 + facts().len());
     assert!(second.next_cursor.is_none());
 
     // The two pages partition the sorted set with no overlap.

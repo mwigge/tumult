@@ -1061,8 +1061,8 @@ fn stateless_call(port: u16, token: &str, tool: &str, arguments: &serde_json::Va
     post_mcp(port, &shown, &body.to_string())
 }
 
-/// Vera starts `slow`, a call of a tool that does not end yet, twelve
-/// times, and closes each connection: more calls than the server runs at
+/// Vera starts `slow`, a call of a tool that does not end yet, at least
+/// twelve times, and closes each connection: more calls than the server runs at
 /// once for all users. Gives the statuses of three answers: of olga, who
 /// sends `quick` while the slow tools run, of one more call of vera then,
 /// and of her eighth call at once when they have ended.
@@ -1072,20 +1072,31 @@ async fn beside_calls_nobody_waits_for(
     slow_journal: SlowJournal,
     (slow, quick): (&str, &str),
 ) -> [u16; 3] {
-    for _ in 0..12 {
+    let bearer = bearer(vera);
+    let open = post_mcp(port, &[("Authorization", &bearer)], INITIALIZE);
+    // On a busy machine a caller may go before its tool runs, and that call
+    // holds no place. So calls go on until the places of vera are taken.
+    let started = std::time::Instant::now();
+    let mut calls = 0;
+    let over = loop {
         let caller = super::send(port, slow).await;
         // sleep: the tool runs before its caller goes
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         drop(caller);
-    }
+        calls += 1;
+        if calls < 12 {
+            continue;
+        }
+        let over = exchange(port, &open, Some("\r\n\r\n")).await;
+        if over.status == 429 || started.elapsed() > std::time::Duration::from_secs(30) {
+            break over;
+        }
+    };
 
     let answer = exchange(port, quick, Some("\"id\":2"));
     let answer = tokio::time::timeout(std::time::Duration::from_secs(5), answer)
         .await
         .expect("another user gets an answer while the slow tools run");
-    let bearer = bearer(vera);
-    let open = post_mcp(port, &[("Authorization", &bearer)], INITIALIZE);
-    let over = exchange(port, &open, Some("\r\n\r\n")).await;
 
     assert!(answer.body.contains("authenticated"), "{}", answer.body);
 

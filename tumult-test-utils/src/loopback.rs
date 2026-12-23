@@ -1,6 +1,7 @@
 //! Loopback addresses for a program that must be told its port.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::time::{Duration, Instant};
 
 /// The loopback address of this test process: one of `127.0.0.0/8` made
 /// from its process id. Only Linux has the whole block on its loopback; on
@@ -14,6 +15,25 @@ fn own_ip() -> Ipv4Addr {
     Ipv4Addr::new(127, 64 | (high & 0x3f), middle, low)
 }
 
+/// How long a closed port may still answer.
+const CLOSED_WITHIN: Duration = Duration::from_secs(10);
+
+/// Waits until nobody answers on `addr`, whose listener this process closed.
+///
+/// # Panics
+///
+/// When something still answers after [`CLOSED_WITHIN`].
+fn wait_until_closed(addr: SocketAddr) {
+    let start = Instant::now();
+    while TcpStream::connect(addr).is_ok() {
+        assert!(
+            start.elapsed() < CLOSED_WITHIN,
+            "{addr} still answers after its listener was closed"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// An address that nobody listens on, for a program that has to be told its
 /// port and cannot say which one it got.
 ///
@@ -22,16 +42,22 @@ fn own_ip() -> Ipv4Addr {
 /// does. On Linux the address belongs to this test process alone, so no
 /// other process gets a port of it.
 ///
+/// A child that another thread starts has a copy of every open socket until
+/// it runs its program. So the port can stay open for a moment after it is
+/// closed here, and this waits for that to end.
+///
 /// Prefer to bind port 0 in the program and to read the port it got.
 ///
 /// # Panics
 ///
-/// When no port can be bound.
+/// When no port can be bound, or when the port stays open.
 #[must_use]
 pub fn unused_addr() -> SocketAddr {
-    TcpListener::bind((own_ip(), 0))
+    let addr = TcpListener::bind((own_ip(), 0))
         .and_then(|listener| listener.local_addr())
-        .expect("bind a loopback port")
+        .expect("bind a loopback port");
+    wait_until_closed(addr);
+    addr
 }
 
 #[cfg(test)]
@@ -43,8 +69,27 @@ mod tests {
         let addr = unused_addr();
 
         assert!(addr.ip().is_loopback(), "{addr}");
-        assert!(std::net::TcpStream::connect(addr).is_err(), "{addr}");
+        assert!(TcpStream::connect(addr).is_err(), "{addr}");
         assert_eq!(TcpListener::bind(addr).unwrap().local_addr().unwrap(), addr);
+    }
+
+    #[test]
+    fn a_port_that_a_starting_child_still_holds_is_waited_for() {
+        let listener = TcpListener::bind((own_ip(), 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        // The copy stands for the one a child has between fork and exec.
+        let copy = listener.try_clone().unwrap();
+        drop(listener);
+        let child = std::thread::spawn(move || {
+            // sleep: the time a starting child holds its copy, the thing under test.
+            std::thread::sleep(Duration::from_millis(200));
+            drop(copy);
+        });
+
+        wait_until_closed(addr);
+
+        assert!(TcpStream::connect(addr).is_err(), "{addr}");
+        child.join().unwrap();
     }
 
     #[cfg(target_os = "linux")]

@@ -8059,6 +8059,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toon-format",
+ "tower-service",
  "tracing",
  "tumult-auth",
  "tumult-authoring",
@@ -8125,6 +8126,7 @@ dependencies = [
  "arrow",
  "axum",
  "axum-server",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "indexmap",
@@ -8316,6 +8318,7 @@ dependencies = [
 name = "tumult-graph"
 version = "3.1.1"
 dependencies = [
+ "icu_properties",
  "serde",
  "serde_json",
  "tempfile",
@@ -8323,6 +8326,7 @@ dependencies = [
  "tumult-core",
  "tumult-lake",
  "tumult-test-utils",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -8468,7 +8472,9 @@ dependencies = [
  "chrono",
  "clap",
  "dirs-next",
+ "duckdb",
  "opentelemetry",
+ "percent-encoding",
  "reqwest 0.12.28",
  "rmcp",
  "schemars",
@@ -8500,6 +8506,7 @@ dependencies = [
  "tumult-otel",
  "tumult-plugin",
  "tumult-query",
+ "tumult-risk",
  "tumult-test-utils",
  "uuid",
 ]
@@ -8729,6 +8736,7 @@ dependencies = [
  "async-trait",
  "axum",
  "axum-server",
+ "base64 0.22.1",
  "clap",
  "libc",
  "mime_guess",

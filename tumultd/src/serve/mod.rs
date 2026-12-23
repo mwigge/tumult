@@ -1,7 +1,9 @@
 //! The `tumultd serve` wiring: config, TLS ([`tls`]), the OTLP gRPC/HTTP
 //! servers, the background supervisors, and the shutdown drain. The
-//! embedded web UI lives in [`ui`], tests in `tests`.
+//! embedded web UI lives in [`ui`], what a browser is told about an answer
+//! in [`browser_policy`], tests in `tests`.
 
+mod browser_policy;
 #[cfg(test)]
 mod tests;
 mod tls;
@@ -406,8 +408,8 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         );
         map
     });
-    let store = Store::open(&config.db_path).context("open store")?;
-    let writer = store.writer().context("open store writer")?;
+    let (store, writer) =
+        Store::open_to_write(&config.db_path, tumult_lake::Hold::Long).context("open store")?;
     // One writer per lake: the daemon holds the writer lock of its lake as
     // long as it runs, also while no writer of its own is open, so a write
     // from another process is refused. The writer above has a share of it.
@@ -711,7 +713,10 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
             // that no route takes is a 404 of the ingest or the API router.
             // Every other path is the UI to GET and HEAD, and so is /metrics
             // when a browser asks for HTML.
-            .fallback(page_or_no_route);
+            .fallback(page_or_no_route)
+            .layer(axum::middleware::map_response(
+                browser_policy::tell_the_browser,
+            ));
         let result = match http_tls {
             Some(tls_config) => {
                 let handle = axum_server::Handle::new();

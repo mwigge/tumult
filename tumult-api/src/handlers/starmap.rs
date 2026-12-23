@@ -60,7 +60,7 @@ use crate::handlers::starmap_cache::{
 };
 use crate::handlers::{conformance, risks};
 use crate::sql_util::{
-    bound_rows, invalid_range, now_ns, parse_range, with_reader, PARENT_LOOKBACK_NS,
+    bound_rows, invalid_range, now_ns, parse_range, read_then_build, PARENT_LOOKBACK_NS,
 };
 use crate::ApiState;
 
@@ -1660,24 +1660,26 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
     let binding = state.score_runtime().binding();
     let entity_events = state.entity_events;
     let parent = tracing::Span::current();
-    with_reader(&state.db_path, move |reader| {
-        let caps = Caps::of_a_map();
-        let inputs = load(
+    let envs = window.envs.len();
+    let read = move |reader: &Reader| {
+        load(
             reader,
             &window,
             manifests_dir.as_deref(),
             &org,
-            caps,
+            Caps::of_a_map(),
             &params,
             &binding,
             entity_events,
-        )?;
-        let map = assemble_traced(&parent, &inputs, &query, window.envs.len());
+        )
+    };
+    let assemble = move |inputs: StarInputs| {
+        let map = assemble_traced(&parent, &inputs, &query, envs);
         serde_json::to_vec(&map)
             .map(CachedMap::new)
             .map_err(|e| e.to_string())
-    })
-    .await
+    };
+    read_then_build(&state.db_path, read, assemble).await
 }
 
 /// The map `plan` asks for: the stored one, or the one `read` returns

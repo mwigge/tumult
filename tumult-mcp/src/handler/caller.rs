@@ -8,6 +8,7 @@
 //! the person at the terminal, as before.
 
 use super::Role;
+use crate::facts::places::Place;
 
 /// A user of the daemon, as a token for MCP names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +43,9 @@ pub(crate) enum Reach {
     /// The tool reads or writes the data of every environment, or runs in
     /// an environment the server can not check before it starts.
     EveryEnvironment,
+    /// The daemon answers, asked with the token of the caller, and keeps
+    /// the answer to the environments of that user.
+    OwnEnvironments,
 }
 
 /// What a tool asks of its caller.
@@ -63,17 +67,39 @@ pub(crate) fn rule_for(name: &str) -> Option<ToolRule> {
     rule_for_tool(name).or_else(|| rule_for_request(name))
 }
 
-/// What each request method the server answers asks of its caller. A
-/// resource is a journal or an experiment of the workspace, as
-/// `tumult_read_journal` reads it, so the resource requests have its rule.
-/// `tools/call` has the rule of the tool it names.
+/// What each request method the server answers asks of its caller. The
+/// lists show what there is to ask for, and no fact; the files of the
+/// workspace are in `resources/list` only for a caller who may read them. A
+/// resource to read is a journal or an experiment of the workspace, as
+/// `tumult_read_journal` reads it, so `resources/read` has its rule, unless
+/// it names a fact (see [`rule_for_fact`]). `tools/call` has the rule of the
+/// tool it names.
 pub(crate) fn rule_for_request(method: &str) -> Option<ToolRule> {
     match method {
-        "server/discover" | "tools/list" => Some(rule(Role::Viewer, Reach::NoEnvironment)),
-        "resources/list" | "resources/read" | "resources/templates/list" => {
-            rule_for_tool("tumult_read_journal")
-        }
+        "server/discover"
+        | "tools/list"
+        | "prompts/list"
+        | "prompts/get"
+        | "resources/list"
+        | "resources/templates/list" => Some(rule(Role::Viewer, Reach::NoEnvironment)),
+        "resources/read" => rule_for_tool("tumult_read_journal"),
         _ => None,
+    }
+}
+
+/// What the resource of each fact asks of its caller. Every fact is named:
+/// a new one without a row does not compile.
+pub(crate) const fn rule_for_fact(place: &Place) -> ToolRule {
+    match place {
+        Place::FaultCatalog | Place::Faults(_) | Place::ToolPolicy => {
+            rule(Role::Viewer, Reach::NoEnvironment)
+        }
+        Place::DrDue
+        | Place::GameDayBoard
+        | Place::GameDayScoreboard(_)
+        | Place::Risk(_)
+        | Place::Run(_)
+        | Place::StarNode(_) => rule(Role::Viewer, Reach::OwnEnvironments),
     }
 }
 
@@ -84,7 +110,7 @@ pub(crate) fn rule_for_request(method: &str) -> Option<ToolRule> {
 /// them, so such a user is refused it, as the API refuses its global
 /// routes. A tool this table does not name has no rule.
 pub(crate) fn rule_for_tool(name: &str) -> Option<ToolRule> {
-    use Reach::{EveryEnvironment as Every, NoEnvironment as NoEnv};
+    use Reach::{EveryEnvironment as Every, NoEnvironment as NoEnv, OwnEnvironments as Own};
     use Role::{Admin, Approver, Operator, Viewer};
     match name {
         "tumult_discover"
@@ -119,6 +145,11 @@ pub(crate) fn rule_for_tool(name: &str) -> Option<ToolRule> {
         | "tumult_manual_list"
         | "tumult_manual_get"
         | "tumult_manual_plans_list" => Some(rule(Viewer, Every)),
+        "tumult_risks"
+        | "tumult_due"
+        | "tumult_run_findings"
+        | "tumult_compare_runs"
+        | "tumult_evidence" => Some(rule(Viewer, Own)),
         "tumult_create_experiment" => Some(rule(Operator, NoEnv)),
         "tumult_run_experiment"
         | "tumult_report"
@@ -162,6 +193,11 @@ impl Caller {
             // The words a client read for an unknown tool before the table.
             return Some(format!("Unknown tool: {tool}"));
         };
+        self.refusal_by(rule, tool)
+    }
+
+    /// Why the caller may not do what `rule` is for, under the name `tool`.
+    pub(crate) fn refusal_by(&self, rule: ToolRule, tool: &str) -> Option<String> {
         let short = |role: Role| {
             format!(
                 "Unauthorized: tool {tool} requires the '{}' role; token has '{}'",

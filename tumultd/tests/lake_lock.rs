@@ -221,3 +221,62 @@ fn a_killed_daemon_leaves_the_lake_free() {
         .expect("run tumultd import");
     assert!(import.status.success(), "{}", stderr(&import));
 }
+
+/// The file of one run, for `tumultd import`.
+fn one_run(dir: &Path, id: &str) -> PathBuf {
+    let status = tumult_core::types::ExperimentStatus::Completed;
+    let run = tumult_lake::duckdb_store::sample_journal(id, status);
+    let file = dir.join(format!("{id}.json"));
+    std::fs::write(&file, serde_json::to_string(&run).expect("a journal")).expect("a file");
+    file
+}
+
+/// Two commands that each write one thing wait for each other: neither is
+/// the daemon, and both let go soon.
+#[test]
+fn imports_that_start_at_once_are_all_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    for round in 0..3 {
+        let imports: Vec<Child> = (0..4)
+            .map(|n| {
+                let file = one_run(dir.path(), &format!("run-{round}-{n}"));
+                tumultd(dir.path(), &["import", file.to_str().unwrap()])
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .expect("start tumultd import")
+            })
+            .collect();
+        for import in imports {
+            let ended = import.wait_with_output().expect("the import ends");
+            assert!(ended.status.success(), "{}", stderr(&ended));
+        }
+    }
+    let lake = Store::at(&dir.path().join("lake.duckdb"));
+    let runs = lake
+        .read_only()
+        .unwrap()
+        .query_json_rows("SELECT count(*) AS n FROM experiments")
+        .unwrap();
+    assert_eq!(runs[0]["n"], 12);
+}
+
+/// The word of a short writer that was killed hides no daemon: it is named
+/// at once.
+#[test]
+fn a_daemon_is_named_at_once_although_a_killed_writer_left_its_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    std::fs::write(tumult_lake::lock_path(&lake), "short").unwrap();
+    let daemon = Daemon::start(dir.path());
+
+    let csv = one_span(dir.path());
+    let started = Instant::now();
+    let import = tumultd(dir.path(), &["import", csv.to_str().unwrap()])
+        .output()
+        .expect("run tumultd import");
+
+    assert!(stderr(&import).contains(IN_USE), "{}", stderr(&import));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(daemon);
+}

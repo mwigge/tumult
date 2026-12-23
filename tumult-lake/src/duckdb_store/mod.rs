@@ -46,9 +46,11 @@ use duckdb::{params, Connection};
 
 use crate::error::AnalyticsError;
 use crate::instance::{self, Access};
+use crate::lake_lock::{write_deadline, Hold};
 use crate::sql;
+use crate::write_open::{self, NotOpened};
 
-/// Total attempts a write/read open makes before reporting the store as locked.
+/// Total attempts an open for reading makes before reporting the store as locked.
 /// A single retry window absorbs the brief moment another process holds the
 /// store while finishing a write; a persistent holder still fails fast.
 const OPEN_ATTEMPTS: u32 = 3;
@@ -206,8 +208,10 @@ impl AnalyticsStore {
     /// initialises/migrates the schema. Use it for ingest and every other
     /// write path. The store holds the share until it is dropped.
     ///
-    /// While another process holds the writer lock, this fails at once
-    /// with [`AnalyticsError::WriterLock`]. For read-only access that works
+    /// While another process reads the lake, or opened it for one write,
+    /// this waits up to 10 seconds for it to let go. While another one holds
+    /// the lake for longer, it fails at once with
+    /// [`AnalyticsError::WriterLock`]. For read-only access that works
     /// beside a writer, use [`AnalyticsStore::open_read_only`].
     ///
     /// # Errors
@@ -218,6 +222,21 @@ impl AnalyticsStore {
     /// opened or schema initialisation fails.
     #[must_use = "callers must handle file open or schema errors"]
     pub fn open(path: &Path) -> Result<Self, AnalyticsError> {
+        Self::open_for(path, Hold::Long)
+    }
+
+    /// [`Self::open`] for one write: a process that stores one thing and
+    /// then lets go. Another such process waits for it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::open`].
+    #[must_use = "callers must handle file open or schema errors"]
+    pub fn open_for_one_write(path: &Path) -> Result<Self, AnalyticsError> {
+        Self::open_for(path, Hold::OneWrite)
+    }
+
+    fn open_for(path: &Path, hold: Hold) -> Result<Self, AnalyticsError> {
         // Ensure parent directory exists with restricted permissions
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -227,8 +246,14 @@ impl AnalyticsStore {
                 let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
             }
         }
-        let lock = crate::LakeLock::acquire(path)?;
-        let (conn, share) = open_with_retry(path, || instance::connect(path, Access::ReadWrite))?;
+        let opened = write_open::open_to_write(path, hold, write_deadline());
+        let (lock, conn, share) = opened.map_err(|refused| match refused {
+            NotOpened::Lock(error) => AnalyticsError::WriterLock(error),
+            NotOpened::Held => AnalyticsError::StoreLocked {
+                path: path.to_path_buf(),
+            },
+            NotOpened::DuckDb(error) => AnalyticsError::from(error),
+        })?;
         let store = Self {
             conn,
             _share: Some(share),

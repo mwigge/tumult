@@ -229,15 +229,24 @@ fn literal_segments(template: &str) -> usize {
         .count()
 }
 
-/// The minimum role for `(method, path)`: the most specific matching table
-/// entry (most literal segments, so `/api/runs/dry-run` beats
-/// `/api/runs/{id}`), or [`Role::Admin`] when nothing matches — fail closed.
-pub(crate) fn required_role(method: &str, path: &str) -> Role {
+/// The table entry that takes `(method, path)`: the most specific match
+/// (most literal segments, so `/api/runs/dry-run` beats `/api/runs/{id}`).
+fn entry_of(method: &str, path: &str) -> Option<&'static (&'static str, &'static str, Role)> {
     ROUTE_TABLE
         .iter()
         .filter(|(m, t, _)| *m == method && template_matches(t, path))
         .max_by_key(|(_, t, _)| literal_segments(t))
-        .map_or(Role::Admin, |(_, _, r)| *r)
+}
+
+/// The path template of the route that takes `(method, path)`.
+pub(crate) fn template_of(method: &str, path: &str) -> Option<&'static str> {
+    entry_of(method, path).map(|(_, template, _)| *template)
+}
+
+/// The minimum role for `(method, path)`: the one of its table entry, or
+/// [`Role::Admin`] when nothing matches: fail closed.
+pub(crate) fn required_role(method: &str, path: &str) -> Role {
+    entry_of(method, path).map_or(Role::Admin, |(_, _, role)| *role)
 }
 // ---------------------------------------------------------------------------
 

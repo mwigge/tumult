@@ -246,6 +246,20 @@ new events are sent.
 | `POST /api/tokens/{id}/revoke` | viewer | Revoke a token. An admin revokes any token. Any other user revokes only a token for MCP of their own; one revoked before answers 200 again, as it is theirs. Any other id is the same 404 as an unknown one. |
 | `GET /api/mcp/principal` | viewer | Who a token for MCP names: `user_id`, `username`, `role` and `environments`. Only a token for MCP opens it. The MCP server asks it for each caller. See [Tokens for agents](../guides/mcp-guide.md#tokens-for-agents). |
 
+#### Routes for a token for MCP
+
+A token for MCP opens these routes and no other. Each keeps the role and the
+environments of its user.
+
+| Route | For |
+|---|---|
+| `GET /api/mcp/principal` | Who the token names |
+| `POST /api/runs` | A run, with its user as the requester |
+| `GET /api/risks`, `GET /api/dr`, `GET /api/slos`, `GET /api/slos/{id}/runs` | `tumult_risks`, `tumult_due` |
+| `GET /api/experiments`, `GET /api/experiments/{id}` | `tumult_run_findings`, `tumult_compare_runs` |
+| `GET /api/dora/{article}` | `tumult_evidence` |
+| `GET /api/starmap`, `GET /api/gamedays/board`, `GET /api/gamedays/{id}/scoreboard` | The [resources](../guides/mcp-guide.md#resources) |
+
 ### Runs, approvals and schedules
 
 | Route | Role | What it does |
@@ -302,7 +316,7 @@ new events are sent.
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/overview` | viewer | The cards and charts of the Overview. Query: `range`. |
-| `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`, `slo`. `slo` keeps the runs whose objectives named that SLO, and no manual record. |
+| `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`, `slo`, `env`. `env` keeps one environment, one of yours, else 403. `slo` keeps the runs whose objectives named that SLO, and no manual record. At most the newest 500 that match. |
 | `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. |
 | `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
@@ -361,7 +375,7 @@ new events are sent.
 | `GET /api/dora/export/results` | viewer | The DORA view of one legal entity as OSCAL 1.2.1 assessment results, a file to save. Query: `lei`, `profile`, `env`, `year`, as for `GET /api/dora`. |
 | `GET /api/dora/export/roi` | viewer | The same file as `GET /api/roi/b_06.01.csv`. Not for a user with environment scopes. |
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
-| `POST /api/topology` | admin | Check a topology file and put it in place of the declared topology at once. The body is the TOML file of `tumult topology import`. The answer has the counts of `services` and `dependencies`. A caller with environment scopes gets `403`. |
+| `POST /api/topology` | admin | Check a topology file and put it in place of the declared topology at once. The body is the TOML file of `tumult topology import`. The answer has the counts of `services` and `dependencies`. A file over 2 MiB gets `413`. A caller with environment scopes gets `403`. |
 
 ### Incidents
 
@@ -488,7 +502,7 @@ A field with `?` is optional.
 | `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
-| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |
+| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server. It opens [a few routes](#routes-for-a-token-for-mcp) and no other. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |
 
 Scopes are `env_scopes` or `environments`.
 

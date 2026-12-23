@@ -276,3 +276,36 @@ async fn the_list_holds_the_newest_500_runs_newest_first() {
         assert_eq!(ids.last(), Some(&"run-500"), "{query}");
     }
 }
+
+/// The environment is a filter of the statement, so it holds before the
+/// limit, and it opens nothing to a user of another one.
+#[tokio::test]
+async fn the_runs_of_one_environment_are_found_behind_500_newer_ones_of_another() {
+    let now = now_ns();
+    let srv = spawn_server().await;
+    let mut spans: Vec<SpanRow> = (1..=500)
+        .map(|age| root(&format!("run-{age:03}"), "many", "db", "prod", now, age))
+        .collect();
+    spans.push(root("behind", "one", "db", "staging", now, 900));
+    exec_write(&srv, move |w| {
+        w.execute("DELETE FROM spans", ())
+            .map_err(|e| e.to_string())?;
+        w.insert_spans(&spans).map_err(|e| e.to_string())
+    })
+    .await;
+    let every = add_scoped_token(&srv, "viewer", "viewer", &[]).await;
+    let prod = add_scoped_token(&srv, "prod-viewer", "viewer", &["prod"]).await;
+    let list = "/api/experiments?origin=automated";
+
+    let (status, body) = get_auth(&srv.base, &format!("{list}&env=staging"), &every).await;
+    assert_eq!((status, &body["count"]), (200, &json!(1)), "{body}");
+    assert_eq!(body["experiments"][0]["id"], "behind");
+    let (status, body) = get_auth(&srv.base, &format!("{list}&env=prod"), &prod).await;
+    assert_eq!((status, &body["count"]), (200, &json!(500)));
+    for hidden in ["staging", "never-heard-of"] {
+        let path = format!("{list}&env={hidden}");
+        let (status, body) = get_auth(&srv.base, &path, &prod).await;
+        let said = format!("environment {hidden} is outside the principal's scopes");
+        assert_eq!((status, &body["error"]), (403, &json!(said)));
+    }
+}

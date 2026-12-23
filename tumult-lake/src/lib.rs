@@ -132,6 +132,8 @@ mod version_order;
 #[cfg(feature = "duckdb")]
 mod webhooks;
 #[cfg(feature = "duckdb")]
+mod write_open;
+#[cfg(feature = "duckdb")]
 mod writer;
 
 #[cfg(feature = "duckdb")]
@@ -175,7 +177,7 @@ pub use incidents::{
     LatestIncident, LinkChange, StoredImport,
 };
 #[cfg(feature = "duckdb")]
-pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};
+pub use lake_lock::{lock_path, write_deadline, Hold, LakeInUse, LakeLock, LockError};
 #[cfg(feature = "duckdb")]
 pub use manual::{
     attachments_dir, stored_file, ActionItem, AttachmentKind, AuditProblem, AuditVerdict,

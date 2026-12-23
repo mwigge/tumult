@@ -89,6 +89,56 @@ impl RunStore {
     }
 }
 
+impl RunStore {
+    /// What to tell the caller of a run whose journal at `journal` was not
+    /// stored: why, where the journal is, and how to store it. `None` for a
+    /// run that was stored, or that asked not to be.
+    pub(super) fn how_to_store(&self, status: &IngestionStatus, journal: &Path) -> Option<String> {
+        let IngestionStatus::Failed(reason) = status else {
+            return None;
+        };
+        let name = journal
+            .file_stem()
+            .map_or_else(|| "journal".into(), |stem| stem.to_string_lossy());
+        let as_json = shell_word(&format!("{name}.json"));
+        let store = match self {
+            Self::Lake(lake) => format!(
+                "TUMULT_LAKE_PATH={} tumultd import {as_json}",
+                shell_word(&lake.display().to_string())
+            ),
+            // Through a pipe: one argument holds 128 KiB at most.
+            Self::Skipped | Self::Daemon(_) => format!(
+                "{{ printf '{{\"journal\":'; cat {as_json}; printf '}}'; }} | curl -X POST \
+                 \"$TUMULT_DAEMON_URL/api/import/journal\" -H \"Authorization: Bearer \
+                 $TUMULT_DAEMON_TOKEN\" -H 'Content-Type: application/json' --data-binary @-"
+            ),
+        };
+        // One line, whatever the reason holds.
+        let reason = crate::facts::clean_text(reason);
+        Some(format!(
+            "The run was not stored: {reason}. The run itself is over, and its journal is at {}. \
+             Stored by hand the run counts, but coverage does not count its fault: the journal \
+             does not hold the definition of the experiment. To store it, run: tumult export {} \
+             --format json && {store}",
+            crate::facts::clean_text(&journal.display().to_string()),
+            shell_word(&journal.display().to_string()),
+        ))
+    }
+}
+
+/// The path `text` as one word of a POSIX shell. One that starts with `-`
+/// is written with its folder, so no program reads it as an option.
+fn shell_word(text: &str) -> String {
+    if text.starts_with('-') {
+        return shell_word(&format!("./{text}"));
+    }
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+:@%".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return text.to_string();
+    }
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 /// The token of `TUMULT_DAEMON_TOKEN`, sent with every request to the
 /// daemon; `None` when it is not set or empty.
 pub(super) fn daemon_token() -> Option<String> {
@@ -126,7 +176,7 @@ fn ingest_journal(
     experiment: &Experiment,
     store_path: &Path,
 ) -> Result<bool, ToolError> {
-    let store = tumult_lake::AnalyticsStore::open(store_path)
+    let store = tumult_lake::AnalyticsStore::open_for_one_write(store_path)
         .map_err(|e| ToolError::Store(e.to_string()))?;
     store
         .ingest_journal_with_experiment(journal, Some(experiment))
@@ -197,4 +247,62 @@ fn post(url: &str, body: &serde_json::Value, token: Option<&str>) -> Result<bool
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_that_was_not_stored_is_told_with_the_commands_that_store_it() {
+        let journal = Path::new("/work/my runs/it's.toon");
+        let failed = IngestionStatus::Failed("the lake\nis held".into());
+        let lake = RunStore::Lake("/data/lake.duckdb".into());
+        assert_eq!(
+            lake.how_to_store(&failed, journal).unwrap(),
+            "The run was not stored: the lake is held. The run itself is over, and its journal \
+             is at /work/my runs/it's.toon. Stored by hand the run counts, but coverage does \
+             not count its fault: the journal does not hold the definition of the experiment. \
+             To store it, run: tumult export \
+             '/work/my runs/it'\\''s.toon' --format json && \
+             TUMULT_LAKE_PATH=/data/lake.duckdb tumultd import 'it'\\''s.json'"
+        );
+        let daemon = RunStore::Daemon("http://user:secret@127.0.0.1:1".into());
+        let told = daemon
+            .how_to_store(&failed, Path::new("journal.toon"))
+            .unwrap();
+        assert!(
+            told.ends_with(
+                "tumult export journal.toon --format json && { printf '{\"journal\":'; \
+                 cat journal.json; printf '}'; } | curl -X POST \
+                 \"$TUMULT_DAEMON_URL/api/import/journal\" -H \"Authorization: Bearer \
+                 $TUMULT_DAEMON_TOKEN\" -H 'Content-Type: application/json' --data-binary @-"
+            ),
+            "{told}"
+        );
+        assert!(!told.contains("secret"), "{told}");
+        // A name that reads as an option, and one that would end the line.
+        let odd = Path::new("-r\u{202E}\nf.toon");
+        let told = lake.how_to_store(&failed, odd).unwrap();
+        assert!(told.contains("its journal is at -r f.toon. "), "{told}");
+        let dashed = lake.how_to_store(&failed, Path::new("-rf.toon")).unwrap();
+        assert!(
+            dashed.contains(
+                "tumult export ./-rf.toon --format json && \
+                 TUMULT_LAKE_PATH=/data/lake.duckdb tumultd import ./-rf.json"
+            ),
+            "{dashed}"
+        );
+        // What a stored journal leaves out is told.
+        for told in [&dashed, &told] {
+            assert!(told.contains("coverage does not count its fault"), "{told}");
+        }
+        for stored in [
+            IngestionStatus::Ingested,
+            IngestionStatus::Duplicate,
+            IngestionStatus::Skipped,
+        ] {
+            assert_eq!(lake.how_to_store(&stored, journal), None);
+        }
+    }
 }

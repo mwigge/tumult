@@ -42,6 +42,11 @@ pub fn fmt_datetime(ns: i64) -> String {
     )
 }
 
+/// What a browser lets a saved report do, which has no header: use the
+/// styles in the file. No script runs and nothing is loaded.
+const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; \
+     base-uri 'none'; form-action 'none'";
+
 /// Render the document as a self-contained print-styled HTML page.
 #[must_use]
 pub fn render_html(doc: &ReportDoc) -> String {
@@ -101,6 +106,7 @@ pub fn render_html(doc: &ReportDoc) -> String {
 
     format!(
         "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>\
+         <meta http-equiv='Content-Security-Policy' content=\"{POLICY}\">\
          <title>{title}</title><style>{CSS}</style></head>\
          <body><main class='page'>{body}</main></body></html>",
         title = esc(&m.title),
@@ -240,7 +246,11 @@ fn render_block(block: &Block) -> String {
                         "<div class='sig'><div class='sig-line'></div>\
                          <div class='sig-role'>{}</div><div class='sig-name'>{}</div></div>",
                         esc(role),
-                        if name.is_empty() { "Name / date" } else { name },
+                        if name.is_empty() {
+                            "Name / date".to_string()
+                        } else {
+                            esc(name)
+                        },
                     )
                 })
                 .collect();
@@ -344,11 +354,24 @@ mod tests {
                 experiment_id: None,
                 subject: Vec::new(),
             },
-            blocks: vec![Block::Paragraph("a < b".into())],
+            blocks: vec![
+                Block::Paragraph("a < b".into()),
+                Block::Signoff(vec![("Owner".into(), "Ada <x>".into())]),
+            ],
         };
         let html = render(&doc);
         assert!(html.contains("KRK-R1-20260728-ab12cd"));
         assert!(html.contains("Digest &lt;x&gt;"));
+        assert!(html.contains("Ada &lt;x&gt;"));
         assert!(!html.contains("<x>"));
+        // A saved report has no header, so the file says what it may do.
+        assert!(
+            html.contains(
+                "<meta charset='utf-8'><meta http-equiv='Content-Security-Policy' \
+                 content=\"default-src 'none'; style-src 'unsafe-inline'; \
+                 base-uri 'none'; form-action 'none'\">"
+            ),
+            "{html}"
+        );
     }
 }

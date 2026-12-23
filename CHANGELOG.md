@@ -104,6 +104,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `POST /api/runs/dry-run` answers whether the daemon would run the plan (`allowed`), its `tier`, `needs_approval`, `approver_role`, its `tools` when no rule refuses or holds it, and each refusal with its `rule`, its `reason` and what it `stops`. It starts nothing, and writes one line to the log of the daemon, `api.run.dry_run`.
 - `tumult validate` warns when a program that a step or the load needs is not on this machine.
 - `GET /api/runs/{id}` names who asked for the run (`requested_by`), who approved it (`approved_by`) and the admin who broke the glass (`break_glass_by`). The journal has the same names in an optional block, `people`, and the lake keeps them in `experiments`.
+- Docs: [What a browser is told](docs/security/what-a-browser-is-told.md): the headers the daemon sends with each page and report, why, and what to change in a proxy to frame Krönika on purpose.
+- MCP: five tools that answer from the facts Tumult holds. `tumult_risks` gives the ranked risks, as `GET /api/risks`. `tumult_due` gives the DR tests, SLO tests and evidence that are late. `tumult_run_findings` says what a run found and what it cost each SLO, or lists the latest runs. `tumult_compare_runs` gives each value that changed between two runs. `tumult_evidence` gives the runs behind a DORA article, a SHA-256 of what the lake holds of each, and what is missing. None of them starts, changes or approves anything.
+- MCP: with `TUMULT_DAEMON_URL` the facts come from the daemon, asked with the token of the caller, so a user with environments sees only those. Without it they come from the local lake through the same handlers, with the same answer. The server never sends its own token for a caller.
+- MCP: resources with a stable address for the fault catalog, the tool policy, the DR tests that are due, the GameDay board and scoreboard, a risk, a run and a Star Map node.
+- MCP: six prompts: `what-next`, `design-experiment`, `analyse-run`, `plan-dr-test`, `plan-gameday` and `draft-evidence`. The text is fixed and has a version. Each says that a model can not run or approve.
+- An answer with facts is at most 32 kB of text and says in `cut` what was left out. `empty` says of each empty list whether there is none or it is not known. `tumult_evidence` says in `judged` whether the article was judged, does not apply, or was not judged, with the reason. An answer that had facts always keeps some: when the lists are down to one row, long texts and names are cut and end with `[cut]`. The links have 8 kB of it. Text from journals and telemetry loses every character that a reader cannot see, is cut at 1,000 characters, and is marked as data from outside.
+- One call that reads facts takes at most 30 seconds. These calls have 10 places of their own, at most 4 for one user, so a slow daemon holds up no run and no other tool.
+- `GET /api/experiments` takes `env`: the newest runs of one environment.
 
 ### Changed
 
@@ -303,6 +311,20 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - A rejected run names no approver.
 - When k6 or oha is not found for a `load:` block, `tumult run` and `tumult gameday run` name the folders Tumult looks in and the setting that names the program, `TUMULT_K6_BINARY` or `TUMULT_OHA_BINARY`.
 - An imported journal keeps no names of who asked for its run and who approved it.
+- The topology import has limits, the same for `tumult topology import`, `POST /api/topology` and `tumult_topology_import`: 2 MiB, 5000 services, 20000 dependencies and 255 characters for a text. An empty name and a hidden character are refused. The API answers `413` to a file that is too large.
+- `tumult topology suggest` leaves out calls whose names an import refuses, and says how many. A comment at the top names each declared text that an import no longer takes, and each limit the file is over. A declared service always stays in the file.
+- The answer of the MCP server to a request over 2 MiB names the limit and the way out: a path in the workspace.
+- The OpenTelemetry example (`examples/otel`) joins the network of the demo and sends to `tumultd:4317` there. Start the demo first.
+- `make demo` and `install.sh` show the passwords of the demo on a terminal only. In a log or a pipe they name the file and the key.
+- The `report` job of the demo runs as the user of the image, not as root. A short job with no network, `report-folder`, opens `demo-out/` for it.
+- A token for MCP opens ten read routes of the API besides `GET /api/mcp/principal` and `POST /api/runs`: they are listed in the HTTP API reference. It opens no other.
+- MCP: `tools/list` is shorter. Each tool says in one or two lines when to use it and when another fits better, and the output schemas hold names and types only. Names and arguments are as they were.
+- MCP: `resources/list` answers a user with environments too: it shows them the facts, and no file of the workspace. `resources/templates/list` is no longer empty.
+- A write to the lake waits up to 10 seconds for other processes that read it, where it gave up after 0.15 seconds. A running `tumultd` is still named at once.
+- Two commands that each write one thing into a lake, such as two imports, wait for each other. A command says so with the word `short` in `lake.duckdb.lock`; an older version ignores it.
+- When the connection of `tumultd` to its lake breaks, the daemon opens it again without holding up its other work, and gives up after 10 seconds.
+- When `tumult_run_experiment` could not store its run, the first line of its text says so, with the path of the journal and the commands that store it. It says too that coverage does not count the fault of a run stored that way.
+- The risk scan, the Star Map and the page of a DORA article let go of the lake before they compute their answer.
 
 ### Deprecated
 
@@ -315,6 +337,7 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 
 ### Fixed
 
+- The Collector of the OpenTelemetry example (`examples/otel`) and the one of `docker/docker-compose.kronika-collector.yml` listen to other containers. They listened on localhost of their own container, so what an app sent was lost.
 - The approval of a tier T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
 - A run whose approval came while the run queue was full starts with the next **Approve** of the same person.
 - An approval whose request was rejected, used or expired in the meantime answers 409 with the reason. It answered 200 with the state `pending_approval`.
@@ -376,6 +399,8 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - `tumult-mcp --port 0` and `--health-port 0` take a free port of the system, and the log lines `mcp.server.listening` and `mcp.health.listening` name it. The allowed origins hold that port. The server says that it listens once it does: before, the line came first, also for a port that was taken.
 - `tumultd` takes port 0 in `KRONIKA_OTLP_GRPC_ADDR` and `KRONIKA_OTLP_HTTP_ADDR`, sends its own telemetry to the port it got, and names both ports in the new log line `daemon.listening`.
 - A load with oha and an agent CLI start only while no other program is being written or started, so neither keeps a file busy that a step is about to run.
+- A run that starts at the moment an admin changes the tool policy file with `tumult tools allow-step` is no longer refused: Tumult reads the new file.
+- The digest of the arguments in the audit line `mcp.tool.audit` no longer depends on the order in which a client sends them.
 
 ### Security
 
@@ -404,6 +429,10 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - On a daemon or an MCP server, an entry of `http_hosts` for this machine names its port, as an entry of `targets` does; the service refuses a file with `localhost`, `[::1]` or a wildcard such as `*.dev.localhost` without a port, with the line of the entry. `allow-host` refuses to write such an entry into a file a service reads (the system file, or the file `TUMULT_TOOL_POLICY` names) and says the form that works, such as `localhost:8080`; into any other file it writes it with a warning. The CLI takes such an entry, as before. `ip6-localhost`, `ip6-loopback`, `localhost.localdomain`, `host.docker.internal`, `host.containers.internal`, `gateway.docker.internal` and `kubernetes.docker.internal` mean this machine too. A port in an entry or a URL is plain decimal, 1 to 65535. A URL needs `://` after its scheme: `http:host` and `http:/host` are refused on every seat. `allow-target` warns of an IPv6 range that holds only loopback addresses.
 - A bad item of any list of the policy file is refused with its own line, in every form of the list: inline with commas, pipes or tabs, a table, or one item a line.
 - `simulate-failover` of `tumult-db-redis` takes the arguments of `simulate-hang`, and its host is judged the same way.
+- The compose files of `docker/` publish every port on 127.0.0.1. `TUMULT_BIND_ADDRESS` gives another address to the test targets, the MCP server, SigNoz, the Grafana stack and the optional collector. To reach them from another machine, set it.
+- Krönika sends a content security policy with each page: no script runs but its own, and no other site can show it in a frame. Every answer of the daemon has `X-Content-Type-Options: nosniff`, and pages and reports have a `Referrer-Policy`.
+- A report the daemon serves runs no script and loads nothing. A saved report holds a policy too, and the report of `tumult report` names its one chart script by its hash.
+- The services of the demo stack drop every capability but the ones they need and can not gain new privileges. The demo app, its traffic and the collector have a read-only root. The debug pages of the collector are for its own container only. One service stays as its image is: SigNoz.
 
 ## [3.1.1] - 2026-12-17
 

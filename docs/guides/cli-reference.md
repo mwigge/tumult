@@ -845,7 +845,7 @@ the service files are in [Production deployment](production-deployment.md).
 
 `tumult-mcp [OPTIONS]` is a separate binary with the same server and the
 same flags as `tumult mcp serve`. It is in the container images and in a
-build from source, not in the release archives. It offers 44 tools; the
+build from source, not in the release archives. It offers 49 tools; the
 [MCP guide](mcp-guide.md) explains each one.
 
 | Area | Tools |
@@ -1353,8 +1353,12 @@ a file next to it: the lake path with `.lock` added, such as
 it runs. The system drops the lock when the process ends, also after a
 crash or a kill, so a lock file that is left behind blocks nothing.
 
-These commands write the lake. While another process holds it, each one
-stops at once, before it changes the lake. Only the `agentic` commands
+A command that opens the lake for one write, such as `import`, says so in
+that file. Another command that writes waits for it, and for processes that
+read the lake, up to 10 seconds.
+
+These commands write the lake. While a process holds it for longer, such as
+`tumultd`, each one stops at once, before it changes the lake. Only the `agentic` commands
 have written their journal file by then:
 
 | Command | Through the daemon |

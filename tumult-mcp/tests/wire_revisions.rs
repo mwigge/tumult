@@ -26,7 +26,7 @@ const SLOW: Duration = Duration::from_secs(5);
 fn use_the_server(mut ask: impl FnMut(&str, Value) -> Value) {
     let listed = ask("tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().map(Vec::len);
-    assert_eq!(tools, Some(44), "{listed}");
+    assert_eq!(tools, Some(49), "{listed}");
 
     let who = ask(
         "tools/call",
@@ -126,7 +126,7 @@ fn discover_names_the_server_and_the_revisions_it_takes() {
         }
         assert_eq!(
             found["capabilities"],
-            json!({ "resources": {}, "tools": {} })
+            json!({ "prompts": {}, "resources": {}, "tools": {} })
         );
         let server = &found["_meta"]["io.modelcontextprotocol/serverInfo"];
         assert_eq!(server["name"], "tumult-mcp", "{answer}");

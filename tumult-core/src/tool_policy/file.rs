@@ -901,12 +901,50 @@ pub(super) fn expiry_date(expires: &str) -> Result<chrono::NaiveDate, String> {
         .map_err(|_| format!("the date `{expires}` of an entry is not YYYY-MM-DD"))
 }
 
+/// How often a policy file that is replaced while it is read is read.
+const READS: usize = 10;
+
+/// What one read of the policy file found.
+pub(super) enum Found {
+    /// There is no file.
+    Nothing,
+    /// Another file took its place while it was read.
+    Replaced,
+    /// Its bytes.
+    Bytes(Vec<u8>),
+}
+
 /// The bytes of the policy file at `path`, or `None` when there is none.
-/// A link is judged by the file it leads to. What is there is judged
+/// `tumult tools allow-step` puts a new file in the place of the old one:
+/// a read that meets that begins again, with every check.
+pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
+    read_until_it_stands(path, || read_once(path))
+}
+
+/// What `read` finds at `path`, read again while the file is replaced, at
+/// most [`READS`] times.
+pub(super) fn read_until_it_stands(
+    path: &Path,
+    mut read: impl FnMut() -> Result<Found, PolicyError>,
+) -> Result<Option<Vec<u8>>, PolicyError> {
+    for _ in 0..READS {
+        match read()? {
+            Found::Nothing => return Ok(None),
+            Found::Bytes(bytes) => return Ok(Some(bytes)),
+            Found::Replaced => {}
+        }
+    }
+    Err(PolicyError::Unreadable {
+        path: path.to_path_buf(),
+        reason: "the file changed while it was read".into(),
+    })
+}
+
+/// One read of the policy file at `path`. A link is judged by the file it leads to. What is there is judged
 /// before it is opened, and the open does not wait on a FIFO or a device
 /// nor take a terminal. The checks read the open file; then the file at
 /// the path must still be the open file, and its bytes come from it.
-pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
+fn read_once(path: &Path) -> Result<Found, PolicyError> {
     use std::io::Read as _;
     let unreadable = |error: std::io::Error| PolicyError::Unreadable {
         path: path.to_path_buf(),
@@ -917,7 +955,7 @@ pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> 
     };
     match std::fs::symlink_metadata(path) {
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Found::Nothing),
         Err(error) => return Err(unreadable(error)),
     }
     let target = std::fs::canonicalize(path).map_err(unreadable)?;
@@ -934,15 +972,12 @@ pub(super) fn read_guarded(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> 
     guard_read_place(&target)?;
     for at in [path, target.as_path()] {
         if !same_file(&metadata, &std::fs::metadata(at).map_err(unreadable)?) {
-            return Err(PolicyError::Unreadable {
-                path: path.to_path_buf(),
-                reason: "the file changed while it was read".into(),
-            });
+            return Ok(Found::Replaced);
         }
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(unreadable)?;
-    Ok(Some(bytes))
+    Ok(Found::Bytes(bytes))
 }
 
 /// The bytes of the policy file at `path`, or `None` when there is none,

@@ -16,10 +16,43 @@ use rmcp::model::JsonObject;
 use serde_json::{json, Value};
 
 use schemas::{
-    autopilot_decision_schema, catalog_hint_schema, graph_node_summary_schema, journal_schema,
-    journal_summary_schema, lineage_cell_schema, manual_row_schema, manual_rows_schema,
-    recommendation_schema, schema_object,
+    autopilot_decision_schema, catalog_hint_schema, facts_schema, graph_node_summary_schema,
+    journal_schema, journal_summary_schema, lineage_cell_schema, manual_row_schema,
+    manual_rows_schema, recommendation_schema, schema_object,
 };
+
+/// The output schema of `tool_name` as `tools/list` shows it: the names and
+/// the types of the fields. The words of [`output_schema_for`] stay in the
+/// source, for who changes a schema. A model reads the names in the answer
+/// itself, and the words cost every client as much as the tools do.
+pub(crate) fn listed_output_schema(tool_name: &str) -> Option<Arc<JsonObject>> {
+    let mut schema = Value::Object(Arc::unwrap_or_clone(output_schema_for(tool_name)?));
+    leave_out_words(&mut schema);
+    match schema {
+        Value::Object(schema) => Some(Arc::new(schema)),
+        _ => None,
+    }
+}
+
+/// Take the `description` off `schema` and off each schema in it. A field
+/// that has that name stays.
+fn leave_out_words(schema: &mut Value) {
+    let Some(schema) = schema.as_object_mut() else {
+        return;
+    };
+    schema.remove("description");
+    if let Some(items) = schema.get_mut("items") {
+        leave_out_words(items);
+    }
+    for field in schema
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .into_iter()
+        .flat_map(serde_json::Map::values_mut)
+    {
+        leave_out_words(field);
+    }
+}
 
 /// Names of every tool that sets `structured_content` on its results and
 /// therefore advertises an output schema. Test-only: the runtime source of
@@ -60,6 +93,11 @@ pub(crate) const STRUCTURED_TOOLS: &[&str] = &[
     "tumult_manual_get",
     "tumult_manual_create_draft",
     "tumult_manual_plans_list",
+    "tumult_risks",
+    "tumult_due",
+    "tumult_run_findings",
+    "tumult_compare_runs",
+    "tumult_evidence",
 ];
 
 /// Returns the output schema for `tool_name`, or `None` for tools that only
@@ -67,6 +105,11 @@ pub(crate) const STRUCTURED_TOOLS: &[&str] = &[
 #[allow(clippy::too_many_lines)] // One schema literal per structured tool; splitting per-tool helpers would not reduce the logical complexity
 pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
     match tool_name {
+        "tumult_risks"
+        | "tumult_due"
+        | "tumult_run_findings"
+        | "tumult_compare_runs"
+        | "tumult_evidence" => Some(facts_schema()),
         "tumult_run_experiment" => Some(schema_object(
             &["journal", "journal_path", "ingestion"],
             json!({

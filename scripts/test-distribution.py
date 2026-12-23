@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Regression checks for deployment contracts and installer failure handling."""
 
+import contextlib
 import importlib.util
 import json
 import os
+import pty
 import re
 import shutil
 import socket
@@ -184,6 +186,41 @@ def stub_checkout(repo, stub):
     sleep.chmod(0o755)
 
 
+def run_on_a_terminal(command, **options):
+    """subprocess.run with a terminal as the output of the command."""
+    ours, theirs = pty.openpty()
+    shown = []
+
+    def read():
+        # A read fails once the command has closed its end.
+        with contextlib.suppress(OSError):
+            while part := os.read(ours, 4096):
+                shown.append(part)
+
+    reader = Thread(target=read)
+    reader.start()
+    try:
+        result = subprocess.run(
+            command, stdout=theirs, stderr=subprocess.PIPE, text=True, **options
+        )
+    finally:
+        os.close(theirs)
+        reader.join(timeout=10)
+        os.close(ours)
+    result.stdout = b"".join(shown).decode().replace("\r\n", "\n")
+    return result
+
+
+def run_on_a_pipe(command, **options):
+    """subprocess.run with pipes as the output of the command."""
+    return subprocess.run(command, capture_output=True, text=True, **options)
+
+
+# What the launcher and the installer print for a password when their
+# output is not a terminal.
+NOT_SHOWN = "Password:  not shown: this output is not a terminal\n"
+
+
 class DistributionTests(unittest.TestCase):
     def kubernetes_mcp_argv(self):
         image = (ROOT / "docker/Dockerfile.tumult-mcp").read_text()
@@ -297,7 +334,7 @@ class DistributionTests(unittest.TestCase):
         # A container of the CLI image starts in `/`.
         release = (ROOT / ".github/workflows/release.yml").read_text()
         for line in release.splitlines():
-            if " -p 3100:3100 " in line and " mcp serve " in line:
+            if " -p " in line and " mcp serve " in line:
                 self.assertIn(" -w /workspace ", line)
 
     def test_each_deployment_asks_a_daemon_who_a_token_names(self):
@@ -788,17 +825,24 @@ class DistributionTests(unittest.TestCase):
 
     def test_dashboard_import_defaults_to_the_published_signoz_port(self):
         compose = (ROOT / "docker/docker-compose.observability.yml").read_text()
-        ui = re.search(r'^\s+- "(\d+):8080"\s+# SigNoz UI$', compose, re.M)[1]
+        ui = re.search(r':(\d+):8080"\s+# SigNoz UI$', compose, re.M)[1]
         script = (ROOT / "docker/signoz/dashboards/import-dashboards.sh").read_text()
         default = re.search(r'^SIGNOZ_URL="\$\{1:-([^}]+)\}"$', script, re.M)[1]
         self.assertEqual(default, f"http://localhost:{ui}")
 
     def run_installer(
-        self, failure, on_path=(), path_first=(), env=None, from_parent=False
+        self,
+        failure,
+        on_path=(),
+        path_first=(),
+        env=None,
+        from_parent=False,
+        run=run_on_a_pipe,
     ):
         """Run install.sh in a mock checkout with a home of its own. `on_path`
         names folders under that home to create and put on the PATH, after the
         folders of `path_first`. The result also carries the home, kept until the test ends.
+        `run` gives the installer its output: a pipe, or a terminal.
         """
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -840,7 +884,7 @@ class DistributionTests(unittest.TestCase):
         # /usr/local/bin is not on this PATH, so the installer never writes
         # outside the mock home. The umask is the usual one: a file that the
         # installer makes without care is readable by everyone.
-        result = subprocess.run(
+        result = run(
             ["sh", str(ROOT / "install.sh")],
             cwd=root.parent if from_parent else root,
             env={
@@ -854,8 +898,6 @@ class DistributionTests(unittest.TestCase):
                 "STUB_LOG": str(log),
                 **(env or {}),
             },
-            capture_output=True,
-            text=True,
             timeout=10,
             umask=0o022,
         )
@@ -948,7 +990,9 @@ class DistributionTests(unittest.TestCase):
         self.assertIn(f"{other} comes first on your PATH", hints)
 
     def test_installer_starts_the_demo_stack_and_ends_with_its_addresses(self):
-        result, calls = self.run_installer("", on_path=[".cargo/bin"])
+        result, calls = self.run_installer(
+            "", on_path=[".cargo/bin"], run=run_on_a_terminal
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         # The whole stack, not only the services of Krönika.
         self.assertIn(f"{ONE_STACK} up -d\n", calls)
@@ -982,6 +1026,8 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(result.stdout.count("Sign in to Krönika"), 1)
         before, after = result.stdout.split("Tumult is ready!", 1)
         self.assertIn("Demo stack started", before)
+        # This output is a pipe, so it holds no password.
+        self.assertEqual(after.count(NOT_SHOWN), 2)
         self.assertIn("Sign in to Krönika", after)
 
     def test_installer_leaves_the_web_ui_credentials_for_their_owner_only(self):
@@ -1145,7 +1191,13 @@ def release_clone(repo, tag=f"v{RELEASE}"):
 
 
 def run_demo_up(
-    env_text=None, args=(), env=None, env_mode=None, stale_tmp=False, tree=None
+    env_text=None,
+    args=(),
+    env=None,
+    env_mode=None,
+    stale_tmp=False,
+    tree=None,
+    run=run_on_a_pipe,
 ):
     """Run scripts/demo-up.sh in a copy of the repository with the stand-in
     docker. `env` adds to the environment of the run: a setting such as
@@ -1158,7 +1210,8 @@ def run_demo_up(
     (`env_mode`), the mode of each file that mv moved (`moved`), the
     environment of each compose call (`compose_env`), each request to
     tumultd with its token (`asked`) and the folder of the copy (`repo`).
-    `tree` makes more of the copy before the run, such as release_clone."""
+    `tree` makes more of the copy before the run, such as release_clone.
+    `run` gives the script its output: a pipe, or a terminal."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = root / "repo"
@@ -1186,7 +1239,7 @@ def run_demo_up(
             path.write_text("")
         # The usual umask: a file that the script makes without care is
         # readable by everyone.
-        result = subprocess.run(
+        result = run(
             ["sh", str(repo / "scripts/demo-up.sh"), *args],
             cwd=root,
             env={
@@ -1199,8 +1252,6 @@ def run_demo_up(
                 "STUB_AUTH_LOG": str(logs["auth"]),
                 **(env or {}),
             },
-            capture_output=True,
-            text=True,
             timeout=20,
             umask=0o022,
         )
@@ -1290,8 +1341,30 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertLess(base, build)
         self.assertLess(build, self.at(calls, UP))
         self.assertIn("http://localhost:14318/", result.stdout)
-        self.assertIn(f"Password:  {password}", result.stdout)
+        self.assertIn(NOT_SHOWN, result.stdout)
+        self.assertNotIn(password, result.stdout + result.stderr)
         self.assertIn("Runs > New run", result.stdout)
+
+    def test_a_terminal_shows_the_passwords_and_a_log_names_where_they_are(self):
+        # The output of a start is often kept: in a log of CI, in a file, in
+        # a ticket. The passwords of the stack do not go there.
+        mine = SET_ENV + "LAB_LEARNER_PASSWORD=my-learner-password\n"
+        shown, _, _ = run_demo_up(mine, ["--hints"], run=run_on_a_terminal)
+        logged, _, _ = run_demo_up(mine, ["--hints"])
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(logged.returncode, 0, logged.stderr)
+        for password, key in (
+            ("my-own-password", "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"),
+            ("my-learner-password", "LAB_LEARNER_PASSWORD"),
+        ):
+            with self.subTest(key=key):
+                self.assertIn(f"  Password:  {password}\n", shown.stdout)
+                self.assertNotIn(password, logged.stdout + logged.stderr)
+                where = f"The password is in {{}}/.env, as {key}."
+                self.assertIn(where.format(shown.repo), shown.stdout)
+                self.assertIn(where.format(logged.repo), logged.stdout)
+        self.assertNotIn("not shown", shown.stdout)
+        self.assertEqual(logged.stdout.count(NOT_SHOWN), 2)
 
     def test_it_moves_to_other_ports_when_a_collector_holds_14318(self):
         # The collector answers "404 page not found" where the UI should be.
@@ -1322,7 +1395,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(
             env_value(env, "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"), "my-own-password"
         )
-        self.assertIn("Password:  my-own-password", result.stdout)
+        self.assertIn(NOT_SHOWN, result.stdout)
 
     def test_check_deletes_all_the_data_and_starts_the_stack_without_the_warm_up(self):
         # make demo-check starts the stack this way and runs the sweep
@@ -1390,7 +1463,7 @@ class DemoLauncherTests(unittest.TestCase):
             "experiment\nthrough tumult-mcp and links to the run in Krönika.",
             result.stdout,
         )
-        self.assertIn("Password:  my-own-password\n", result.stdout)
+        self.assertIn(NOT_SHOWN, result.stdout)
         self.assertIn(
             f"The password is in {result.repo}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
             result.stdout,
@@ -1688,7 +1761,7 @@ class DemoLauncherTests(unittest.TestCase):
         result, env, _ = run_demo_up(mine)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(env.startswith(mine))
-        self.assertIn("Password:  my-own-password", result.stdout)
+        self.assertIn(NOT_SHOWN, result.stdout)
         self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
 
     def test_it_writes_the_passwords_of_the_lab_users_once_and_keeps_them(self):
@@ -1705,7 +1778,7 @@ class DemoLauncherTests(unittest.TestCase):
         # The hints say how to see the runs of the labs alone.
         hints = result.stdout.split("Sign in as learner", 1)[1]
         self.assertIn("  User:      learner\n", hints)
-        self.assertIn("  Password:  my-learner-password\n", hints)
+        self.assertIn(NOT_SHOWN, hints)
         self.assertIn("as LAB_LEARNER_PASSWORD.", hints)
 
     def test_a_new_env_file_is_for_its_owner_only(self):

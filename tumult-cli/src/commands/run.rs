@@ -589,7 +589,7 @@ async fn auto_ingest_journal(
 fn ingest_into_the_lake(journal: &Journal, experiment: &Experiment) -> Result<bool> {
     let db_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to resolve analytics store path")?;
-    let store = tumult_lake::AnalyticsStore::open(&db_path)
+    let store = tumult_lake::AnalyticsStore::open_for_one_write(&db_path)
         .with_context(|| format!("failed to open analytics store: {}", db_path.display()))?;
     let ingested = store.ingest_journal_with_experiment(journal, Some(experiment))?;
 

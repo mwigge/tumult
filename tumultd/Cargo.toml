@@ -36,6 +36,7 @@ mime_guess.workspace = true
 uuid.workspace = true
 # The SHA-256 of a DR report the report subcommand writes.
 sha2.workspace = true
+base64 = "0.22"
 # The JSON answer of `/readyz`.
 serde_json.workspace = true
 

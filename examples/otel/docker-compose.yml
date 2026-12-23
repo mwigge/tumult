@@ -1,12 +1,18 @@
 # An auto-instrumented service feeding the resilience platform through a
 # Collector that enforces the naming contract and exports over OTel-Arrow
-# (the otelarrow exporter, contrib distribution only). Pair it with the
-# Kronika stack (docker/docker-compose.kronika.yml), which publishes OTLP
-# and OTel-Arrow on 127.0.0.1:14317.
+# (the otelarrow exporter, contrib distribution only).
 #
-#   KRONIKA_INGEST_TOKEN=... docker compose -f examples/otel/docker-compose.yml up --build
+# Start the demo stack first, with `make demo` in the root of the
+# repository: the Collector joins its network, tumult-demo, and sends to
+# tumultd there. Then, from the root, with the ingest token of .env:
+#
+#   docker compose --env-file .env -f examples/otel/docker-compose.yml up --build
 #   curl -s localhost:18080/checkout
 #   curl -s -H "Authorization: Bearer $KRONIKA_BOOTSTRAP_TOKEN" localhost:14318/api/otel/conformance
+#
+# TUMULTD_OTLP_ENDPOINT names another daemon, such as tumultd.host:4317 for
+# one on this machine that listens on more than loopback. The network must
+# still be there: `docker network create tumult-demo` makes it.
 services:
   otel-collector:
     # contrib, not core: the otelarrow exporter lives in contrib. 0.157.0 is
@@ -17,9 +23,10 @@ services:
       - ./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
     environment:
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?set the daemon's ingest token}
-      TUMULTD_OTLP_ENDPOINT: ${TUMULTD_OTLP_ENDPOINT:-tumultd.host:14317}
+      TUMULTD_OTLP_ENDPOINT: ${TUMULTD_OTLP_ENDPOINT:-tumultd:4317}
     extra_hosts:
       - "tumultd.host:host-gateway"
+    networks: [default, demo]
 
   checkout:
     build: ./python-app
@@ -59,3 +66,8 @@ services:
     command: ["sh", "-c", "while true; do curl -s -o /dev/null http://checkout:8080/checkout; sleep 0.5; done"]
     depends_on:
       - checkout
+
+networks:
+  demo:
+    name: tumult-demo
+    external: true

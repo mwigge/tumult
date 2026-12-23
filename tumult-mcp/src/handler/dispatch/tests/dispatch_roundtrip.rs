@@ -256,11 +256,13 @@ fn conformance_record() -> tumult_lake::NewManualExperiment {
 async fn structured_content_conforms_to_advertised_schema_for_all_structured_tools() {
     // `tumult_scaffold_experiment` resolves its action against the live
     // fault catalog: the bundled plugins.
-    let _plugins = crate::tools::test_support::bundled_only_guard();
+    let mut plugins = crate::tools::test_support::bundled_only_guard();
     let tmp = tempfile::tempdir().unwrap();
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
     let store_path = tmp.path().join("analytics.duckdb");
+    // The tools of the facts read the lake the server is set up with.
+    plugins.set("TUMULT_LAKE_PATH", &store_path);
     let missing_store = tmp.path().join("missing.duckdb");
     drop(tumult_lake::AnalyticsStore::open(&store_path).unwrap());
 
@@ -294,6 +296,21 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
                 policy_hash: "conf-hash".into(),
                 autonomy_score: None,
             })
+            .unwrap();
+    }
+
+    // Two runs for `tumult_compare_runs`.
+    for id in ["conf-run-1", "conf-run-2"] {
+        let journal = crate::tools::test_support::journal_of(
+            id,
+            "Conformance run",
+            tumult_core::types::ExperimentStatus::Completed,
+            &["step"],
+            &[],
+        );
+        tumult_lake::AnalyticsStore::open(&store_path)
+            .unwrap()
+            .ingest_journal(&journal)
             .unwrap();
     }
 
@@ -464,6 +481,14 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
             "tumult_manual_plans_list",
             serde_json::json!({ "store_path": store_path.to_str().unwrap() }),
         ),
+        ("tumult_risks", serde_json::json!({})),
+        ("tumult_due", serde_json::json!({})),
+        ("tumult_run_findings", serde_json::json!({})),
+        (
+            "tumult_compare_runs",
+            serde_json::json!({ "before": "conf-run-1", "after": "conf-run-2" }),
+        ),
+        ("tumult_evidence", serde_json::json!({ "article": "25" })),
     ];
 
     // This test must exercise every tool that advertises an output schema.

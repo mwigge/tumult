@@ -137,7 +137,7 @@ Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
 
 ## AI agents
 
-Tumult exposes 44 tools over MCP, on stdio or HTTP, for the revisions
+Tumult exposes 49 tools over MCP, on stdio or HTTP, for the revisions
 2025-11-25 and 2026-07-28 of the standard. Read-only tools need the
 `viewer` role, `tumult_autopilot_respond` needs `approver`,
 `tumult_topology_import` needs `admin`, the others `operator`.
@@ -150,11 +150,17 @@ TUMULT_DAEMON_URL="$DAEMON" tumult mcp serve --transport http --port 3100
 Over HTTP each user makes a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents)
 in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
 
+Ask "what broke, what is due, and what should we test next?" and the agent
+answers from the facts in your lake, with a link to each. Six
+[prompts](docs/guides/mcp-guide.md#prompts) start the common jobs. None of
+this starts or approves a run.
+
 <details>
-<summary>All 44 tools</summary>
+<summary>All 49 tools</summary>
 
 | Area | Tools |
 |---|---|
+| Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
 | GameDays | `tumult_gameday_run`, `tumult_gameday_analyze`, `tumult_gameday_create`, `tumult_gameday_list` |
@@ -166,7 +172,7 @@ in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
 | Manual registry | `tumult_manual_list`, `tumult_manual_get`, `tumult_manual_create_draft`, `tumult_manual_plans_list` |
 | Access | `tumult_whoami` |
 
-Thirty-four tools return structured content. Four tools can break things:
+Thirty-nine tools return structured content. Four tools can break things:
 `tumult_run_experiment`, `tumult_gameday_run`, `tumult_autopilot_run` (with
 `execute=true`) and `tumult_autopilot_respond` (with `approve=true`).
 
@@ -195,7 +201,7 @@ cannot reach it.
 
 | Open | What it is |
 |---|---|
-| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password `make demo` prints |
+| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password that `make demo` shows on a terminal. It is `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` in `.env` |
 | <http://localhost:8088/> | The learn labs |
 | <http://localhost:3301/> | SigNoz |
 
@@ -219,7 +225,8 @@ Measured use in all: 2.1 GB.
 |---|---|---|---|---|
 | `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 45 MB |
 | `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | stops when done |
-| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 64 MB | stops when done |
+| `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 48 MB | stops when done |
+| `report-folder` | Opens `demo-out/` for `report`, then stops | none | 16 MB | stops when done |
 | `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | not started |
 | `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 1.9 GB |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 100 MB |
@@ -244,18 +251,19 @@ Measured use in all: 2.1 GB.
 
 The install also starts test targets for `tumult run examples/...`
 (`make up-targets`). They have no memory limit, and their ports are open on
-every address of the machine.
+127.0.0.1 only. `TUMULT_BIND_ADDRESS`
+[changes the address](docker/README.md#who-can-reach-the-ports).
 
 <details>
 <summary>The test targets</summary>
 
 | Service | What it is for | Port | Memory limit |
 |---|---|---|---|
-| `postgres` | PostgreSQL 16, a target to test | `15432` | none |
-| `redis` | Redis 7, a target to test | `16379` | none |
-| `mysql` | MySQL 8, a target to test | `13306` | none |
-| `kafka` | Kafka 3.8, a target to test | `19092` | none |
-| `sshd` | An SSH server, a target to test | `12222` | none |
+| `postgres` | PostgreSQL 16, a target to test | `127.0.0.1:15432` | none |
+| `redis` | Redis 7, a target to test | `127.0.0.1:16379` | none |
+| `mysql` | MySQL 8, a target to test | `127.0.0.1:13306` | none |
+| `kafka` | Kafka 3.8, a target to test | `127.0.0.1:19092` | none |
+| `sshd` | An SSH server, a target to test | `127.0.0.1:12222` | none |
 
 </details>
 

@@ -147,12 +147,12 @@ approval starts a run. The
 [README](https://github.com/mwigge/tumult#what-the-install-starts) lists
 every service of the stack and its memory.
 
-The printed password is for the first sign-in. The UI then asks for a new
+The password of `.env` is for the first sign-in. The UI then asks for a new
 password of 12 characters or more. Tumult does not store it anywhere else,
 so keep it. If you lose it, or the sign-in says **invalid credentials**:
 
 ```bash
-make demo-reset  # deletes all the demo data, starts again with the printed password
+make demo-reset  # deletes all the demo data, starts again with the password of .env
 ```
 
 `make demo-stop` stops the stack and keeps its data.

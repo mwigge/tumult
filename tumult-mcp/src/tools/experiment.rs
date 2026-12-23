@@ -275,6 +275,8 @@ pub(super) fn check_replaces<J: serde::de::DeserializeOwned>(
 /// (`ingested` | `duplicate` | `skipped` | `failed: <reason>`). The text
 /// content is that object as pretty JSON (`format: "json"`, default) or the
 /// journal encoded as TOON (`format: "toon"`); either is capped at 512 KiB.
+/// For a run that could not be stored, a line before it says so, with the
+/// path of the journal and how to store it.
 ///
 /// Ingestion failures are reported in `ingestion` rather than failing the
 /// call, matching the CLI's warning-only behavior. When another process,
@@ -430,6 +432,12 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
             .map_err(|e| ToolError::Execution(e.to_string()))?
     };
 
+    // A run that was not stored is said first, in words: a client may show
+    // the text and not the field `ingestion`.
+    let text = match store.how_to_store(&ingestion, request.journal_path) {
+        Some(words) => format!("{words}\n\n{text}"),
+        None => text,
+    };
     Ok(StructuredReport {
         text: crate::tools::cap_text(text, "full journal persisted at journal_path"),
         structured,

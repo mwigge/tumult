@@ -19,7 +19,7 @@
 //!   leaderboard, fault injection steps.
 //! * `GET /api/timeseries?metric=<name>&interval=&range=` — any
 //!   semantic metric from the metrics directory as a bucketed series.
-//! * `GET /api/experiments?range=&outcome=&target=&fault=&q=` — experiment
+//! * `GET /api/experiments?range=&outcome=&target=&fault=&q=&env=` — experiment
 //!   list, newest first. The outcome is one of completed, deviated, failed,
 //!   aborted, interrupted and halted, read by `tumult_lake::run_outcome_sql`;
 //!   `outcome=incomplete` is a run that has not ended.
@@ -296,6 +296,7 @@ pub mod lake;
 pub mod manual;
 pub mod manual_files;
 pub mod manual_plans;
+pub mod mcp_reads;
 pub mod registry;
 mod release;
 pub mod runs;
@@ -718,6 +719,19 @@ pub fn org_file_path(db_path: &std::path::Path) -> Option<PathBuf> {
 
 /// Build the API router. Merge into the daemon's HTTP server.
 pub fn router(state: ApiState) -> Router {
+    // The routes sit behind the auth layer, the ones that no route takes
+    // too, so a caller without a token learns nothing about which paths
+    // exist.
+    routes()
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::auth_middleware,
+        ))
+        .with_state(state)
+}
+
+/// Every route of the API, without the check of who asks.
+fn routes() -> Router<ApiState> {
     let routes = Router::new()
         .route("/api/overview", get(overview))
         .route("/api/timeseries", get(timeseries))
@@ -737,7 +751,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/metrics/query", get(metrics_query))
         .route(
             "/api/topology",
-            get(topology).post(handlers::topology::import),
+            get(topology)
+                .post(handlers::topology::import)
+                .layer(DefaultBodyLimit::max(
+                    tumult_graph::topology::MAX_TOPOLOGY_BYTES,
+                )),
         )
         .route("/api/topology/suggest", get(handlers::topology::suggest))
         .route("/api/slo/suggest", get(handlers::slo::suggest))
@@ -914,15 +932,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/tokens/{id}/revoke", post(auth::revoke_token))
         .route("/api/mcp/principal", get(auth::mcp_principal));
     // A path or a method that no route takes, and a request that an
-    // extractor refuses, are answered in the JSON error shape too. All of
-    // it sits behind the auth layer, so a caller without a token learns
-    // nothing about which paths exist.
+    // extractor refuses, are answered in the JSON error shape too.
     error::with_unrouted(routes)
         .method_not_allowed_fallback(error::method_not_allowed)
         .layer(axum::middleware::from_fn(error::json_refusals))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            auth::auth_middleware,
-        ))
-        .with_state(state)
 }

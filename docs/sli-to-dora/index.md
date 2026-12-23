@@ -62,8 +62,8 @@ Each step ends with two short parts:
 
 - The demo stack: `make demo`, from the root of a clone. See
   [Your first hour with Tumult](../get-started/first-hour.md).
-- Krönika at <http://localhost:14318/>. Sign in as `admin` with the
-  password that `make demo` printed.
+- Krönika at <http://localhost:14318/>. Sign in as `admin` with
+  `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` of `.env`.
 - For the commands: the `tumult` CLI. See [Get started](../get-started/index.md).
 
 ## The words

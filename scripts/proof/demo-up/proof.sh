@@ -132,7 +132,7 @@ finish() {
     save_logs
     remove
     rm -rf "$clone"
-    # The hints of make demo print the password of admin. The stack is gone,
+    # On a terminal, the hints of make demo show the password of admin. The stack is gone,
     # but the logs are evidence that may be shared.
     for log in "$work"/*-run"$run".log; do
         [[ -f "$log" ]] || continue

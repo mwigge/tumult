@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use tumult_core::tool_policy::{
@@ -297,19 +298,26 @@ pub fn plugin_folders_in(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Write `file` at `path`, readable by its owner only.
+/// Counts the writes of this process: each has a file of its own.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// Write `file` at `path`, readable by its owner only. The new file takes
+/// the place of the old one whole: a server may read it at any moment.
 fn write_private(path: &Path, file: &PolicyFile) {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).expect("the folder of the tool policy");
     }
-    std::fs::write(path, file.to_toon().expect("the tool policy as TOON"))
+    let write = WRITES.fetch_add(1, Ordering::Relaxed);
+    let next = path.with_extension(format!("{}-{write}.new", std::process::id()));
+    std::fs::write(&next, file.to_toon().expect("the tool policy as TOON"))
         .expect("write the tool policy");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o600))
             .expect("the mode of the tool policy");
     }
+    std::fs::rename(&next, path).expect("put the tool policy in its place");
 }
 
 /// The experiment at `path`, or each experiment of the game day at
@@ -392,4 +400,41 @@ pub fn tool_policy_for_folder(folder: &Path) -> Arc<ToolPolicy> {
         operator: file.exists().then_some(file),
     };
     Arc::new(ToolPolicy::load(&reader).expect("the policy of the test"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server reads the policy file while the next request of the test
+    /// writes it again.
+    #[test]
+    fn a_policy_that_is_written_again_is_never_seen_half_written() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("tools.toon");
+        let step = Provider::Process {
+            path: "echo".into(),
+            arguments: vec!["hello".into()],
+            env: HashMap::new(),
+            timeout_s: None,
+        };
+        let file = PolicyFile {
+            allow_steps: AllowedStep::exactly(&step).into_iter().collect(),
+            ..PolicyFile::default()
+        };
+        let whole = file.to_toon().unwrap();
+        assert!(whole.contains("hello"), "{whole}");
+        write_private(&path, &file);
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                for _ in 0..2_000 {
+                    write_private(&path, &file);
+                }
+            });
+            while !writer.is_finished() {
+                let seen = std::fs::read_to_string(&path).ok();
+                assert_eq!(seen.as_deref(), Some(whole.as_str()));
+            }
+        });
+    }
 }

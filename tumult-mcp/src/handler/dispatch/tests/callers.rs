@@ -4,6 +4,7 @@
 //! a tool that reaches every environment.
 
 use super::*;
+use crate::facts::places::Place;
 use crate::handler::{Caller, User};
 
 /// What each tool asks of its caller: its least role, and whether it
@@ -19,6 +20,12 @@ const TABLE: &[(&str, Role, bool)] = &[
     ("tumult_validate", Role::Viewer, false),
     ("tumult_list_experiments", Role::Viewer, false),
     ("tumult_whoami", Role::Viewer, false),
+    // The daemon keeps these to the environments of the user.
+    ("tumult_risks", Role::Viewer, false),
+    ("tumult_due", Role::Viewer, false),
+    ("tumult_run_findings", Role::Viewer, false),
+    ("tumult_compare_runs", Role::Viewer, false),
+    ("tumult_evidence", Role::Viewer, false),
     ("tumult_analyze", Role::Viewer, true),
     ("tumult_read_journal", Role::Viewer, true),
     ("tumult_list_journals", Role::Viewer, true),
@@ -248,15 +255,15 @@ async fn the_resources_follow_the_rule_of_the_tools_that_read_the_same_journals(
     let listed = handler
         .handle_list_resources_request(None, sent_by(bound.clone()))
         .await
-        .expect_err("a user bound to staging lists no journal of every environment");
+        .expect("a user bound to staging lists the facts");
     let got = handler
         .handle_read_resource_request(read(), sent_by(bound))
         .await
         .expect_err("a user bound to staging reads no journal of every environment");
 
     assert!(
-        listed.message.contains("may act only in staging"),
-        "{listed:?}"
+        !listed.resources.is_empty() && listed.resources.iter().all(|r| !r.uri.contains(".toon")),
+        "no journal of every environment is listed: {listed:?}"
     );
     assert!(got.message.contains("may act only in staging"), "{got:?}");
 }
@@ -397,6 +404,8 @@ const OVERRIDDEN: &[(&str, &str)] = &[
     ("list_resources", "resources/list"),
     ("list_resource_templates", "resources/templates/list"),
     ("read_resource", "resources/read"),
+    ("list_prompts", "prompts/list"),
+    ("get_prompt", "prompts/get"),
 ];
 
 /// The methods the SDK answers itself, and why they hold no data of the
@@ -412,8 +421,6 @@ const ANSWERED_BY_THE_SDK: &[(&str, &str)] = &[
     ),
     ("complete", "method not found"),
     ("set_level", "method not found"),
-    ("get_prompt", "method not found"),
-    ("list_prompts", "method not found"),
     ("accepted_subscription_filter", "no subscription is taken"),
     ("listen", "no subscription is taken"),
     ("subscribe", "method not found"),
@@ -529,47 +536,116 @@ fn each_method_of_the_handler_of_the_sdk_has_a_row_or_is_answered_by_the_sdk_wit
     assert!(Caller::Open.refusal("resources/subscribe").is_some());
 }
 
+/// One place of each fact, and whether a user with environments may read it
+/// where no daemon keeps the answer to them.
+fn every_fact() -> Vec<(Place, bool)> {
+    let id = || "no-such".to_string();
+    vec![
+        (Place::FaultCatalog, true),
+        (Place::Faults(id()), true),
+        (Place::ToolPolicy, true),
+        (Place::DrDue, false),
+        (Place::GameDayBoard, false),
+        (Place::GameDayScoreboard(id()), false),
+        (Place::Risk(id()), false),
+        (Place::Run(id()), false),
+        (Place::StarNode(id()), false),
+    ]
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_resource_templates_follow_the_rule_of_the_resources_and_write_the_audit_line() {
+async fn each_fact_has_a_viewer_rule_and_a_lake_of_every_environment_is_not_read_for_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _env = private_home(tmp.path());
+    let handler = open_handler(tmp.path());
+    let listed =
+        crate::facts::places::fixed_resources().len() + crate::facts::places::templates().len();
+    assert_eq!(every_fact().len(), listed, "a listed fact has no row here");
+
+    for (place, of_no_environment) in every_fact() {
+        let rule = crate::handler::caller::rule_for_fact(&place);
+        assert_eq!(rule.least, Role::Viewer, "{place:?}");
+        let read = |caller: Caller| {
+            let params = rmcp::model::ReadResourceRequestParams::new(place.uri());
+            handler.handle_read_resource_request(params, sent_by(caller))
+        };
+        // This handler has no daemon: a user bound to staging would read
+        // the lake of every environment.
+        let bound = read(user(Role::Admin, &["staging"])).await;
+        let told = bound.map_or_else(|error| error.message.to_string(), |_| String::new());
+        assert_eq!(
+            told.contains("the facts come from the daemon"),
+            !of_no_environment,
+            "{place:?}: {told}"
+        );
+        // Anyone else gets past the rule, to an answer or to a lake that is
+        // not there.
+        let open = read(user(Role::Viewer, &[])).await;
+        let told = open.map_or_else(|error| error.message.to_string(), |_| String::new());
+        assert!(!told.contains("Unauthorized"), "{place:?}: {told}");
+        assert_eq!(
+            told.contains("there is no lake yet"),
+            !of_no_environment,
+            "{place:?}: {told}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_request_that_shows_a_fact_or_a_prompt_writes_the_audit_line() {
     let tmp = tempfile::tempdir().unwrap();
     let _env = private_home(tmp.path());
     let handler = open_handler(tmp.path());
     let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let bound = || sent_by(user(Role::Viewer, &["staging"]));
 
-    let listed = handler
-        .handle_list_resource_templates_request(None, sent_by(user(Role::Viewer, &[])))
-        .await;
-    let bound = handler
-        .handle_list_resource_templates_request(None, sent_by(user(Role::Admin, &["staging"])))
+    let templates = handler
+        .handle_list_resource_templates_request(None, bound())
         .await
-        .expect_err("a user bound to staging is refused");
+        .expect("the addresses hold no fact");
+    let prompts = handler
+        .handle_list_prompts_request(None, bound())
+        .await
+        .expect("the prompts hold no fact");
+    let params = rmcp::model::GetPromptRequestParams::new("what-next");
+    let prompt = handler.handle_get_prompt_request(params, bound()).await;
+    let params = rmcp::model::GetPromptRequestParams::new("no-such-prompt");
+    let unknown = handler.handle_get_prompt_request(params, bound()).await;
+    let policy = rmcp::model::ReadResourceRequestParams::new(Place::ToolPolicy.uri());
+    let read = handler.handle_read_resource_request(policy, bound()).await;
+    let params = call_params("tumult_risks", serde_json::json!({}), None);
+    let call = handler.handle_call_tool_request(params, bound()).await;
     let logs = capture.snapshot();
 
-    assert!(listed
-        .expect("a viewer lists them")
-        .resource_templates
-        .is_empty());
-    assert!(
-        bound.message.contains("may act only in staging"),
-        "{bound:?}"
-    );
-    let outcomes: Vec<_> = logs
-        .named("mcp.tool.audit")
+    assert!(!templates.resource_templates.is_empty() && !prompts.prompts.is_empty());
+    assert!(prompt.is_ok() && unknown.is_err() && read.is_ok());
+    assert_eq!(call.expect("a result").is_error, Some(true));
+    let lines = logs.named("mcp.tool.audit");
+    let said: Vec<_> = lines
         .iter()
         .map(|line| {
-            (
-                line["gen_ai.tool.name"].clone(),
-                line["mcp.outcome"].clone(),
-            )
+            ["gen_ai.tool.name", "mcp.outcome"].map(|key| line[key].as_str().unwrap().to_string())
         })
         .collect();
     assert_eq!(
-        outcomes,
+        said,
         [
-            ("resources/templates/list".into(), "done".into()),
-            ("resources/templates/list".into(), "refused".into())
+            ["resources/templates/list", "done"],
+            ["prompts/list", "done"],
+            ["prompts/get", "done"],
+            ["prompts/get", "invalid"],
+            ["resources/read", "done"],
+            ["tumult_risks", "failed"],
         ],
         "{}",
         logs.raw
+    );
+    assert_eq!(
+        lines[2]["mcp.arguments.digest"],
+        tumult_auth::sha256_hex(r#"{"arguments":{},"name":"what-next"}"#)
+    );
+    assert_ne!(
+        lines[2]["mcp.arguments.digest"],
+        lines[3]["mcp.arguments.digest"]
     );
 }
