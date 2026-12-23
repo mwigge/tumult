@@ -64,7 +64,6 @@ const SYSTEM = {
     label: 'demo-postgres',
     total: 0,
     direct: 0,
-    beyond_the_view: 0,
     depth: 1,
     map_env: 'demo',
     dependants: [],

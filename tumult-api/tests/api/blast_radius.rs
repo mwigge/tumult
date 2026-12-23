@@ -199,7 +199,6 @@ async fn the_target_is_two_nodes_and_the_one_with_dependants_comes_first() {
     );
     assert_eq!(service["total"], 3);
     assert_eq!(service["direct"], 2);
-    assert_eq!(service["beyond_the_view"], 0);
     assert_eq!(service["dependants"][0]["hops"], 1);
     assert_eq!(service["dependants"][0]["through"], Value::Null);
     assert_eq!(service["dependants"][2]["hops"], 2);
@@ -462,9 +461,10 @@ async fn the_view_of_a_blast_radius_draws_what_the_page_of_the_run_names() {
 async fn the_view_of_a_blast_radius_keeps_to_the_scopes_and_the_environment() {
     let srv = two_environments().await;
     let token = add_scoped_token(&srv, "demo-only", "viewer", &["demo"]).await;
+    let everyone = add_scoped_token(&srv, "everything", "viewer", &[]).await;
     for (token, env, only) in [
         (Some(token.as_str()), "demo", "svc:demo-shop"),
-        (None, "prod", "svc:secret-shop"),
+        (Some(everyone.as_str()), "prod", "svc:secret-shop"),
     ] {
         let map = view(&srv, token, "ext:shop-db", env).await;
         assert_eq!(sorted(&map["nodes"], "id"), ["ext:shop-db", only], "{map}");

@@ -271,8 +271,7 @@ and `runs_on` back from it.
 One target can be more than one node. On the demo, `demo-postgres` is
 `sys:demo/demo-postgres`, the system that experiments test, and
 `svc:demo-postgres`, the service that others depend on. Nothing joins them,
-so the page says that they are possibly the same. The link opens the map at
-the node that has the dependants.
+so the page says that they are possibly the same.
 
 `GET /api/starmap/dependants` needs the Viewer role. It takes `target`, up
 to 10 times, with `env` and `range` as for the map. Each node of a target
@@ -283,13 +282,36 @@ has:
 | `id`, `kind`, `label` | Which node it is |
 | `total`, `direct` | How many nodes depend on it, and how many of them directly |
 | `dependants` | The 10 nearest, each with its `hops` and the node it goes `through` |
-| `depth`, `map_env` | The depth and the environment with which the map shows them. `map_env` is `null` when one of them names no environment |
-| `beyond_the_view` | How many are more than 4 steps away, so that the map may not show them |
+| `depth`, `map_env` | The depth and the environment with which a map of everything around the node shows them. `map_env` is `null` when one of them names no environment |
 
 - A target that is not on the map has no nodes.
 - No dependant means that the map knows of none, not that there is none.
 - A user with scopes gets what the map shows them: no name and no count of
   another environment, and no node that names none.
+
+### The view of a blast radius
+
+The link on the page of a run opens the map with `view=blast`. It draws the
+target and what depends on it, and nothing else, so the answer to "what may
+feel it" stands alone.
+
+| On the map | What it is |
+|---|---|
+| A large diamond, `the target` | The node in focus |
+| `directly` | It depends on the target itself |
+| `2 steps away` and more | It depends on the target through others. Each step is one place further from the target: to the right, or down on a phone |
+| `possibly the same` | Another node of the same name, beside the target. It has no line that no one reported or declared |
+| `a part of the target` | A service of the system in focus that others depend on |
+| The arrows | `DEPENDS_ON`, `CALLS` and `RUNS_ON` from what depends to what it depends on |
+
+- The nodes and the count are those of the page of the run: both come from
+  one walk over the map.
+- With `env`, the view also keeps what names no environment, such as a
+  service that only a topology file declares. A user with scopes does not
+  see those.
+- **show everything around it** opens the usual focus, and **show the whole
+  map** leaves it.
+- The list below the map has the same words, nearest first.
 
 ## The API
 
@@ -304,6 +326,7 @@ has:
 | `kinds` | node kinds to keep, comma-separated | all |
 | `budget` | `1` to `5000` nodes; deeper rings fold into `cluster:` nodes | `1500` |
 | `include` | `runs` adds one node per run | none |
+| `view` | `blast`, with `focus`: only what depends on it. The answer then has `blast`, with the `steps` of each node | none |
 
 The answer has `nodes`, `edges`, `clusters`, `counts` and `possibly_same`.
 

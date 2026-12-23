@@ -1,4 +1,4 @@
-//! `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=` —
+//! `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=&view=` —
 //! the Star Map: organisation, ICT entities, systems, components,
 //! services, workloads and the evidence against them as one graph.
 //!
@@ -65,6 +65,8 @@ use crate::sql_util::{
 use crate::ApiState;
 
 const DEFAULT_RANGE: &str = "7d";
+/// The only value `view` accepts: a focus with only what depends on it.
+const VIEW_BLAST: &str = "blast";
 /// The only value `include` accepts.
 const INCLUDE_RUNS: &str = "runs";
 /// Namespace a manifest without one deploys to.
@@ -113,6 +115,7 @@ pub(crate) struct StarMapParams {
     kinds: Option<String>,
     budget: Option<usize>,
     include: Option<String>,
+    view: Option<String>,
 }
 
 /// The time window and environments every query is confined to.
@@ -144,6 +147,7 @@ impl StarMapParams {
             kinds: None,
             budget: None,
             include: None,
+            view: None,
         }
     }
 }
@@ -198,6 +202,19 @@ fn check_include(include: Option<&str>) -> Result<bool, ApiError> {
     }
 }
 
+/// Whether the request asks for the view of a blast radius, which needs a
+/// `focus`.
+fn check_view(view: Option<&str>, focus: Option<&str>) -> Result<bool, ApiError> {
+    match view {
+        None | Some("") => Ok(false),
+        Some(VIEW_BLAST) if focus.is_some() => Ok(true),
+        Some(VIEW_BLAST) => Err(bad_request("view=blast needs a focus")),
+        Some(other) => Err(bad_request(format!(
+            "invalid view {other:?}; expected {VIEW_BLAST}"
+        ))),
+    }
+}
+
 /// Environments the request may read: the requested one when the
 /// principal is allowed it, else the principal's own scopes.
 fn envs_for(principal: &Principal, env: Option<&str>) -> Result<Vec<String>, ApiError> {
@@ -221,6 +238,7 @@ pub(super) fn validate(params: StarMapParams, principal: &Principal) -> Result<P
     let focus = params.focus.filter(|f| !f.is_empty());
     let depth = check_depth(params.depth)?.filter(|_| focus.is_some());
     let kinds = params.kinds.as_deref().map(parse_kinds).transpose()?;
+    let blast = check_view(params.view.as_deref(), focus.as_deref())?;
     let query = StarQuery {
         range,
         env: params.env,
@@ -230,6 +248,9 @@ pub(super) fn validate(params: StarMapParams, principal: &Principal) -> Result<P
         kinds: kinds.filter(|k| !k.is_empty()),
         budget: check_budget(params.budget)?,
         include_runs: check_include(params.include.as_deref())?,
+        blast,
+        // As in `GET /api/starmap/dependants`, so the two name the same nodes.
+        keep_without_env: blast && principal.env_scopes.is_empty(),
     };
     Ok(Plan {
         query,
@@ -1616,6 +1637,7 @@ pub(super) fn cache_key(query: &StarQuery, scopes: &[String]) -> String {
         "kinds": query.kinds.as_ref().map(|_| kinds),
         "budget": query.budget,
         "runs": query.include_runs,
+        "blast": query.blast,
     })
     .to_string()
 }

@@ -1567,8 +1567,6 @@ export interface TargetNode {
     label: string;
     total: number;
     direct: number;
-    /** How many are more steps away than the deepest focus of the map, so it may not show them. */
-    beyond_the_view: number;
     /** The depth at which a focus on this node shows the others. */
     depth: number;
     /** The environment the map can be opened in; null for every one. */

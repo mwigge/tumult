@@ -169,7 +169,6 @@ const dependants = {
                     label: 'pg-eu-north',
                     total: 2,
                     direct: 1,
-                    beyond_the_view: 0,
                     depth: 2,
                     map_env: null,
                     dependants: [
@@ -195,7 +194,6 @@ const dependants = {
                     label: 'pg-eu-north',
                     total: 0,
                     direct: 0,
-                    beyond_the_view: 0,
                     depth: 1,
                     map_env: null,
                     dependants: [],

@@ -87,7 +87,7 @@ test('a user with scopes sees the blast radius of a run in their environment', a
     await expect(panel.getByTestId('map-dependants')).toHaveCount(0);
 });
 
-test('the page names what depends on the target, and its link shows them on the map', async ({
+test('the page names what depends on the target, and its link shows them alone on the map', async ({
     page,
 }, info) => {
     await post(page, '/api/auth/login', { username: 'admin', password: ADMIN_PASSWORD });
@@ -110,9 +110,19 @@ test('the page names what depends on the target, and its link shows them on the 
     const shown = (await (await answer).json()) as {
         focus_found: boolean;
         nodes: { label: string }[];
+        blast: { total: number };
     };
     expect(shown.focus_found).toBe(true);
-    expect(shown.nodes.map((n) => n.label)).toEqual(expect.arrayContaining(names));
-    await expect(page.getByText('Showing the neighbourhood of')).toContainText('svc:demo-postgres');
+    // The map holds the target and what the page of the run names, no more.
+    expect(shown.nodes.map((n) => n.label).sort()).toEqual([...names, 'demo-postgres'].sort());
+    expect(shown.blast.total).toBe(names.length);
+    const said = `${names.length} systems depend on demo-postgres, 2 of them directly.`;
+    await expect(page.getByTestId('starmap-blast')).toContainText(said);
+    // The way out shows more, also what names no environment.
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.screenshot({ path: info.outputPath('real-map.png') });
+    await page.getByRole('button', { name: 'show everything around it' }).click();
+    await expect(page.getByText('Showing the neighbourhood of')).toContainText('svc:demo-postgres');
+    const nodes = page.getByRole('region', { name: 'nodes' }).getByRole('listitem');
+    await expect(nodes.filter({ hasText: 'storage' })).toHaveCount(1);
 });
