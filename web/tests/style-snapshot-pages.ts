@@ -752,6 +752,7 @@ export const PAGES: SnapshotPage[] = [
         api: {
             '/api/drafts/draft-1': draft,
             '/api/runs/dry-run': { valid: true, registry_id: 'reg-draft-2', plan: { scope } },
+            '/api/starmap/dependants': dependants,
         },
     },
     {

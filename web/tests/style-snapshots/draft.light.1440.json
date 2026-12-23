@@ -732,6 +732,88 @@
       "display": "block",
       "margin": "8px 0px 0px"
     },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.hint > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.hint #2": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > h3[heading] \"WHAT MAY FEEL IT\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 4px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > ul[list]": {
+      "display": "block",
+      "padding": "0px 0px 0px 24px",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > ul[list] > li[listitem]": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > ul[list] > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > ul[list] > li[listitem] > span.meta": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > ul[list] > li[listitem] #2": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > ul[list] > li[listitem] #2 > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > ul[list] > li[listitem] #2 > span.meta": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > p[paragraph] #2": {
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > p[paragraph] #2 > a[link] \"Open the blast radius on the Star Map\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > p[paragraph].hint": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4 > div.scope > div.dependants > p[paragraph].hint #2": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px"
+    },
     "div.shell > main[main].main > div.panel #5": {
       "display": "block",
       "background-color": "rgb(255, 255, 255)",
@@ -939,6 +1021,10 @@
       "border-bottom": "1px solid rgb(227, 232, 237)",
       "padding": "8px 12px"
     },
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell] \"2\" > a[link] \"2\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
     "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell].mono \"bbbbbbbb\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
@@ -964,6 +1050,10 @@
     "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"1\"": {
       "display": "table-cell",
       "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"1\" > a[link] \"1\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
     },
     "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell].mono \"aaaaaaaa\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
