@@ -263,37 +263,9 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.panel #2 > div[group].seg \"probe kind\"": {
-      "display": "inline-flex",
-      "border-top": "1px solid rgb(51, 64, 76)",
-      "border-right": "1px solid rgb(51, 64, 76)",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "border-left": "1px solid rgb(51, 64, 76)",
-      "border-radius": "6px",
-      "gap": "normal 1px"
-    },
-    "div.shell > main[main].main > div.panel #2 > div[group].seg \"probe kind\" > button[button].active \"Command\"": {
-      "color": "rgb(255, 255, 255)",
-      "font-family": "Arial",
-      "font-size": "12px",
-      "line-height": "normal",
-      "display": "block",
-      "background-color": "rgb(58, 106, 145)",
-      "padding": "4px 12px"
-    },
-    "div.shell > main[main].main > div.panel #2 > div[group].seg \"probe kind\" > button[button] \"HTTP URL\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-family": "Arial",
-      "font-size": "12px",
-      "line-height": "normal",
-      "display": "block",
-      "box-shadow": "rgb(51, 64, 76) -1px 0px 0px 0px",
-      "padding": "4px 12px"
-    },
     "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #3": {
       "display": "grid",
       "grid-template-columns": "1fr",
-      "margin": "12px 0px 0px",
       "gap": "16px"
     },
     "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #3 > label[LabelText]": {
@@ -312,7 +284,7 @@
       "text-transform": "none",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #3 > label[LabelText] > input[textbox] \"PROBE COMMAND (optional — a default heal…\"": {
+    "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #3 > label[LabelText] > input[textbox] \"HEALTH URL (optional, a tumult-http chec…\"": {
       "font-family": "Arial",
       "line-height": "normal",
       "display": "inline-block",
@@ -340,7 +312,7 @@
       "text-transform": "none",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #3 > label[LabelText] #2 > input[textbox] \"EXPECTED OUTPUT (regex, optional)\"": {
+    "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #3 > label[LabelText] #2 > input[textbox] \"BODY REGEX (optional)\"": {
       "font-family": "Arial",
       "line-height": "normal",
       "display": "inline-block",
