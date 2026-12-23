@@ -19,7 +19,17 @@ MIB = {"M": 1, "G": 1024}
 
 @pytest.fixture(scope="module")
 def compose():
-    return load_compose(LABS)
+    """The services of the labs. What the file adds to tumultd of
+    docker-compose.kronika.yml is not one of them: see `added`."""
+    found = load_compose(LABS)
+    del found["services"]["tumultd"]
+    return found
+
+
+@pytest.fixture(scope="module")
+def added():
+    """What the labs file adds to tumultd, which runs the demo experiments."""
+    return load_compose(LABS)["services"]["tumultd"]
 
 
 def mib(value: str) -> int:
@@ -54,10 +64,18 @@ def test_only_the_shell_is_published_and_only_on_loopback_8088(compose):
 
 
 def test_no_lab_service_mounts_the_docker_socket(compose):
-    assert "docker.sock" not in LABS.read_text()
     for name, service in compose["services"].items():
         for volume in service.get("volumes", []):
             assert "docker" not in str(volume), name
+
+
+def test_tumultd_gets_the_socket_the_key_and_the_policy_and_no_token(added):
+    # scripts/test-container-images.py holds what each of them is for.
+    assert set(added) == {"volumes", "group_add", "environment", "deploy"}
+    assert set(added["environment"]) == {"TUMULT_TOOL_POLICY", "TUMULT_FILES_DIR"}
+    # The memory of docker-compose.kronika.yml stays: the budget of the
+    # README counts it once.
+    assert added["deploy"]["resources"]["limits"] == {"cpus": "4"}
 
 
 def test_every_lab_service_keeps_the_chaos_lab_hardening(compose):

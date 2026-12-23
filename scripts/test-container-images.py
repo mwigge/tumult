@@ -52,6 +52,9 @@ WRITABLE = {
     (KRONIKA, "tumultd"): {"/data", "/tmp"},
 }
 SOCKET = "/var/run/docker.sock:/var/run/docker.sock"
+# What the labs file adds to a service of another file of the stack: tumultd
+# runs the demo experiments, and has no socket when Krönika runs alone.
+ADDED = {(LABS, "tumultd"): (KRONIKA, "tumultd")}
 PLUGINS_PAGE = ROOT / "docs/plugins/index.md"
 
 # What a runtime stage must never install: a compiler or a build tool.
@@ -151,6 +154,12 @@ def services(path):
     return re.findall(r"^  ([\w-]+):$", text, re.M)
 
 
+def whole_services(path):
+    """The services that a compose file starts, without what it adds to the
+    service of another file."""
+    return [name for name in services(path) if (path, name) not in ADDED]
+
+
 def mounts(lines):
     """The targets of the volumes of a service, and whether each is
     read-only."""
@@ -202,8 +211,12 @@ def held(lines):
 
 
 def experiments(folders):
-    """The text of each experiment in these folders, tests left out."""
+    """The text of each experiment in these folders, tests left out. A
+    name that ends in .toon is one experiment."""
     for folder in folders:
+        if folder.endswith(".toon"):
+            yield (ROOT / folder).read_text()
+            continue
         for path in sorted((ROOT / folder).rglob("*.toon")):
             if "tests" not in path.parts:
                 yield path.read_text()
@@ -530,21 +543,74 @@ class ComposeHardeningTests(unittest.TestCase):
                 self.assertIsNone(user)
 
     def test_a_service_with_the_docker_socket_joins_its_group(self):
-        for path, name in WRITABLE:
+        for path, name in (*WRITABLE, *ADDED):
             lines = service(path, name)
-            if SOCKET not in lines:
-                continue
+            held = "docker.sock" in lines
             with self.subTest(file=path.name, service=name):
-                self.assertIn('\n    group_add: ["${DOCKER_SOCKET_GID:-0}"]\n', lines)
+                self.assertEqual(SOCKET in lines, held)
+                joins = '\n    group_add: ["${DOCKER_SOCKET_GID:-0}"]\n' in lines
+                self.assertEqual(joins, held)
 
-    def test_only_tumult_mcp_holds_the_docker_socket_in_the_demo(self):
+    def test_only_tumultd_of_the_demo_stack_holds_the_docker_socket(self):
+        # One service holds it, and it is not the one agents talk to. The
+        # daemon has it from the labs file, so Krönika alone has none.
         holders = [
-            name
-            for path in (DEMO, KRONIKA, LABS)
+            (path.name, name)
+            for path in (DEMO, KRONIKA, LABS, TUMULT)
             for name in services(path)
-            if "docker.sock" in service(path, name)
+            if re.search(r"^[^#\n]*docker\.sock", service(path, name), re.M)
         ]
-        self.assertEqual(holders, ["tumult-mcp"])
+        self.assertEqual(holders, [(LABS.name, "tumultd")])
+
+    def test_what_the_labs_file_adds_to_tumultd_gives_it_no_other_right(self):
+        lines = service(LABS, "tumultd")
+        keys = re.findall(r"^    (\w+):", lines, re.M)
+        self.assertEqual(
+            sorted(keys), ["deploy", "environment", "group_add", "volumes"]
+        )
+        writable = [
+            target
+            for target, (source, read_only) in mounts(lines).items()
+            if not read_only and f"{source}:{target}" != SOCKET
+        ]
+        self.assertEqual(writable, [])
+        # The service it adds to keeps its hardening.
+        base = service(KRONIKA, "tumultd")
+        self.assertIn("\n    read_only: true\n", base)
+        self.assertIn("\n    cap_drop: [ALL]\n", base)
+        self.assertIn('\n    security_opt: ["no-new-privileges:true"]\n', base)
+
+    def test_tumultd_of_the_demo_has_what_the_demo_experiments_name(self):
+        lines = service(LABS, "tumultd")
+        given = mounts(lines)
+        self.assertEqual(given["/demo/experiments"], ("../demo/experiments", True))
+        # load_scripts of the policy names /demo/examples/k6.
+        self.assertEqual(given["/demo/examples"], ("../examples", True))
+        self.assertEqual(given["/demo/ssh-key"], ("demo-ssh-key", True))
+        self.assertIn(
+            "\n      TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon\n", lines
+        )
+        # The home of its user is read-only: a backup goes to a folder of
+        # the volume that it may write.
+        folder = re.search(r"^      TUMULT_FILES_DIR: (\S+)$", lines, re.M)[1]
+        self.assertEqual(Path(folder).parent.as_posix(), "/data")
+        self.assertIn("/data", mounts(service(KRONIKA, "tumultd")))
+
+    def test_the_mcp_server_of_the_demo_has_no_key_of_a_target(self):
+        self.assertNotIn("ssh-key", service(DEMO, "tumult-mcp"))
+
+    def test_each_named_policy_of_the_stack_is_in_the_image_of_its_service(self):
+        for path, name, image in (
+            (DEMO, "tumult-mcp", MCP_IMAGE),
+            (KRONIKA, "tumultd", DAEMON_IMAGE),
+            (LABS, "tumultd", DAEMON_IMAGE),
+        ):
+            named = re.search(
+                r"^      TUMULT_TOOL_POLICY: (\S+)$", service(path, name), re.M
+            )[1]
+            with self.subTest(file=path.name, service=name):
+                copy = f"docker/policies/{Path(named).name} {named}\n"
+                self.assertIn(copy, image.read_text())
 
     def test_the_volumes_of_tumult_mcp_go_to_its_user_before_it_starts(self):
         # A volume of a stack from before kept files that root owns.
@@ -584,7 +650,7 @@ class ComposeHardeningTests(unittest.TestCase):
             # The entry point of the image gives the data folder to the user
             # postgres, and then runs as that user.
             "demo-postgres": "[CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]",
-            # It gives the key to the user of tumult-mcp, locks a sign-in
+            # It gives the key to the user of tumultd, locks a sign-in
             # into an empty root, and changes to the user who signs in.
             "demo-sshd": "[CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]",
             "tumult-mcp-volumes": "[CHOWN, DAC_OVERRIDE]",
@@ -594,7 +660,7 @@ class ComposeHardeningTests(unittest.TestCase):
             "lab-setup": "[CHOWN, FOWNER]",
         }
         for path in (DEMO, KRONIKA, LABS):
-            for name in services(path):
+            for name in whole_services(path):
                 if name in kept:
                     continue
                 lines = service(path, name)
@@ -652,7 +718,9 @@ class ComposeHardeningTests(unittest.TestCase):
         )
         self.assertEqual(pages[1], "127.0.0.1:55679")
 
-    def test_the_ssh_key_of_the_demo_goes_to_the_user_of_tumult_mcp(self):
+    def test_the_ssh_key_of_the_demo_goes_to_the_user_of_tumultd(self):
+        made = " ".join(line for line in runtime(DAEMON_IMAGE)[1] if "useradd" in line)
+        self.assertIn(f"--uid {USER} kronika", made)
         command = re.search(
             r'^      - "(cp /test_key .+)"$', service(DEMO, "demo-sshd"), re.M
         )

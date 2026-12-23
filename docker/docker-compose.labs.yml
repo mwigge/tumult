@@ -38,11 +38,13 @@
 #
 # The Tour calls the tools of tumult-mcp with the token for MCP of
 # demo-tour, from the volume lab-daemon. tumult-mcp asks tumultd who the
-# token names. It sends the journal of each tour run to Krönika, in the
-# environment demo.
+# token names, and asks it for each run of the Tour, in the environment
+# demo. tumultd judges the run, a person approves it, and tumultd runs it.
 #
-# Each service has a name no other file of the stack has, since compose
-# merges services of the same name. No service mounts the Docker socket.
+# Each service of the labs has a name no other file of the stack has, since
+# compose merges services of the same name. tumultd is here on purpose: it
+# adds to the service of docker-compose.kronika.yml what the demo
+# experiments need. No service of the labs mounts the Docker socket.
 # Each keeps the hardening of the standalone chaos lab: user 10001, a
 # read-only root, no capabilities, no new privileges, and limits. The
 # standalone chaos lab (chaos-lab/docker-compose.yml, port 8089) is
@@ -51,6 +53,57 @@
 name: tumult-demo
 
 services:
+  # ── What tumultd needs to run the demo experiments ───────────────────
+  # Compose adds these lines to tumultd of docker-compose.kronika.yml, which
+  # keeps its user, its read-only root and its dropped rights. They are in
+  # this file, as Krönika alone runs no demo experiment: there tumultd has
+  # no socket. It is the one service of the stack with the Docker socket,
+  # and agents do not talk to it: they talk to tumult-mcp, which asks it.
+  #
+  # The socket gives it the Docker of the host, which is root there: the
+  # tool policy, not the user, keeps the steps in bounds. DOCKER_SOCKET_GID
+  # is the group of the socket, which make demo writes to .env.
+  tumultd:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../demo/experiments:/demo/experiments:ro
+      - ../examples:/demo/examples:ro
+      - demo-ssh-key:/demo/ssh-key:ro
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    environment:
+      # The tool policy of the demo (docker/policies/demo.toon, in the image
+      # by docker/Dockerfile.tumultd). It holds all that kronika.toon lists,
+      # for the seed and its GameDay. On a service a tumult-http step goes
+      # only to a host the policy lists. The hosts, and the experiments
+      # that call them:
+      # demo-app:8080: demo-agentic, demo-agentic-trajectory, demo-guard-halt,
+      #   demo-net, demo-process, demo-stress, demo-timewarp-clock,
+      #   demo-topo-recommended, and the examples postgres-failover and
+      #   postgres-restore-rpo that demo-check asks for
+      # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
+      # 127.0.0.1:18080: demo-net, through the proxy it starts
+      # The targets list names the containers and the database hosts that a
+      # step of a script plugin names: demo-app, demo-postgres and
+      # demo-postgres-standby. load_scripts names /demo/examples/k6, the
+      # k6 scripts of the examples, mounted read-only above.
+      # service_functions lists the marked functions the demo steps start,
+      # which a service starts only for an entry of its operator: the
+      # rehearsal functions of demo/kronika, the proxy steps of demo-net,
+      # rng-pressure and token-ttl of the timewarp demos, and the backup,
+      # the drop and the restore of the example postgres-restore-rpo. The
+      # drop and the restore name the one database they allow: orders.
+      TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
+      # The files that a step names, such as the backup of the example
+      # postgres-restore-rpo. The home of the user is read-only here.
+      TUMULT_FILES_DIR: /data/files
+    # demo-timewarp-entropy loads four workers for 20 seconds, next to the
+    # daemon. The memory of docker-compose.kronika.yml is enough: a step
+    # starts a small program, and the load is on the targets.
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+
   chaos-setup:
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
     user: "0:0"

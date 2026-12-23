@@ -108,11 +108,23 @@ dockerfile = "docker/Dockerfile.tumult"
 plugins = "all"
 
 # The image of the Krönika daemon. Its seed runs the experiments of
-# demo/kronika.
+# demo/kronika. In the demo stack the daemon also runs demo/experiments and
+# the examples of demo-check.
 [images.tumultd]
 dockerfile = "docker/Dockerfile.tumultd"
-plugins = ["tumult-rehearsal"]
-experiments = ["demo/kronika"]
+plugins = [
+    "tumult-containers",
+    "tumult-db-postgres",
+    "tumult-pumba",
+    "tumult-rehearsal",
+    "tumult-timewarp",
+]
+experiments = [
+    "demo/experiments",
+    "demo/kronika",
+    "examples/postgres-failover.toon",
+    "examples/postgres-restore-rpo.toon",
+]
 
 # The labs image. Its lessons run the Postgres plugin and native tools.
 [images.labs]

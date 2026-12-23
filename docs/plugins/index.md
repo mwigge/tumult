@@ -424,7 +424,7 @@ those plugins, but for the rows of the tables above, and the rows below.
 | Image | Plugins it runs | Programs it does not hold |
 |---|---|---|
 | `tumult`, `tumult-mcp` | All | The table above |
-| `tumultd` (Krönika) | `tumult-rehearsal` | `k6`, `oha` |
+| `tumultd` (Krönika) | `tumult-containers`, `tumult-db-postgres`, `tumult-pumba`, `tumult-rehearsal`, `tumult-timewarp` | `k6`, `oha` |
 | Labs | `tumult-db-postgres` | `docker`, `k6`, `kill` |
 
 The labs hold no Docker socket, and no lesson stops, starts or restarts a

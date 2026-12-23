@@ -34,14 +34,21 @@ FROM debian:bookworm-slim AS runtime
 # for 30 seconds, is tried again, up to 5 times. apt-get upgrade takes the
 # Debian security updates of the build day: the release scans the image
 # and stops on a flaw that has a fix.
+#
+# psql, pg_dump and pg_restore are for the runs of the demo that fail a
+# database over and restore it. The client is the major of the demo server
+# (PostgreSQL 16), from the PostgreSQL apt repository: see Dockerfile.tumult.
 COPY --from=rust:1.92.0-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
         'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network \
     && sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends curl ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates postgresql-common \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends curl \
         docker.io openssh-client wget psmisc procps stress-ng tini \
+        openssl postgresql-client-16 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --user-group --uid 10001 kronika \
     && install -d -m 0755 /etc/tumult /etc/tumult/policies
@@ -57,6 +64,9 @@ COPY plugins/ /opt/tumult/plugins/
 # only for an operator's entry. Owned by root with mode 0644 whatever the
 # umask of the checkout, as a policy file must be.
 COPY --chmod=0644 docker/policies/kronika.toon /etc/tumult/policies/kronika.toon
+# The policy of the demo stack, where this daemon runs the experiments of
+# the Tour too: docker/docker-compose.labs.yml names it.
+COPY --chmod=0644 docker/policies/demo.toon /etc/tumult/policies/demo.toon
 # Semantic metric definitions used by `tumultd report` and the /report endpoint.
 COPY metrics/ /etc/kronika/metrics/
 

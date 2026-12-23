@@ -7,6 +7,9 @@
 #   tumult-mcp (the platform, MCP/HTTP)  ←  the Tour of the learn labs (web UI)
 #   demo-sshd (ssh fault target)
 #
+# The experiments run in tumultd of Krönika. docker-compose.labs.yml gives it
+# the Docker socket, and no other service has one.
+#
 # This file, docker-compose.kronika.yml and docker-compose.labs.yml (the
 # learn labs on 8088) are one compose project, tumult-demo, on one network.
 # The repo Makefile starts them together:
@@ -161,9 +164,9 @@ services:
     restart: unless-stopped
 
   # ── demo-sshd — ssh fault target (reuse the e2e sshd image) ───────
-  # Copies its build-time private key onto a shared volume so tumult-mcp
-  # can authenticate for the demo-ssh experiment, then execs sshd. The key
-  # goes to user 10001, the user of tumult-mcp.
+  # Copies its build-time private key onto a shared volume so tumultd can
+  # authenticate for the demo-ssh experiment, then execs sshd. The key goes
+  # to user 10001, the user of tumultd.
   demo-sshd:
     build:
       context: .
@@ -273,19 +276,14 @@ services:
     restart: unless-stopped
 
   # ── Tumult MCP server — the platform over MCP (HTTP transport) ────
-  # Built from the full tumult image (BASE=tumult) so it is self-contained:
-  # ships both binaries, all plugins, docker CLI, ssh + curl. Mounts the
-  # docker socket so container/pumba faults can reach sibling containers,
-  # the demo experiments, the examples and the Krönika demo (read-only: the
-  # demo check runs the failover example and the demo GameDay from them),
-  # and a writable journals volume.
+  # An agent asks here, and tumultd runs: over HTTP this server starts no
+  # step of its own, so it has no Docker socket and no key of a target. It
+  # reads the demo experiments, the examples and the Krönika demo, and sends
+  # the text of a file to tumultd when an agent asks for a run.
   #
-  # It runs as user 10001 of the image, with a read-only root. It writes
-  # its home (the lake and known_hosts), the journals and /tmp, where each
-  # run keeps its private folder. The socket gives it the Docker of the
-  # host, which is root there: the tool policy, not the user, keeps the
-  # steps in bounds. DOCKER_SOCKET_GID is the group of the socket, which
-  # make demo writes to .env.
+  # Built from the full tumult image (BASE=tumult). It runs as user 10001 of
+  # the image, with a read-only root. It writes its home (the lake), the
+  # journals and /tmp.
   tumult-mcp:
     image: tumult-mcp:demo
     build:
@@ -303,15 +301,13 @@ services:
     ports:
       - "127.0.0.1:${TUMULT_MCP_PORT:-3100}:3100"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - ../demo/experiments:/demo/experiments:ro
       - ../examples:/demo/examples:ro
       - ../demo/kronika:/demo/kronika:ro
-      # One volume under two names: `tumult run` in this container writes to
+      # One volume under two names: the CLI in this container writes to
       # /journals, and the tools of the server write in their workspace.
       - demo-journals:/journals
       - demo-journals:/demo/journals
-      - demo-ssh-key:/demo/ssh-key:ro
       - demo-mcp-home:/home/tumult
     read_only: true
     # /demo is the top of the workspace, for what a tool writes with no path
@@ -319,7 +315,6 @@ services:
     tmpfs:
       - /tmp:size=256m
       - /demo:size=64m,uid=10001,gid=10001,mode=0755
-    group_add: ["${DOCKER_SOCKET_GID:-0}"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -329,36 +324,19 @@ services:
       # the hosts of a proxy in TUMULT_MCP_ALLOWED_HOSTS of .env.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
       DEMO_EXPERIMENTS_DIR: /demo/experiments
-      # The tool policy of the demo (docker/policies/demo.toon, in the image
-      # by docker/Dockerfile.tumult-mcp). On the server a tumult-http step
-      # goes only to a host the policy lists. The hosts, and the experiments
-      # that call them:
-      # demo-app:8080: demo-agentic, demo-agentic-trajectory, demo-guard-halt,
-      #   demo-net, demo-process, demo-stress, demo-timewarp-clock,
-      #   demo-topo-recommended, and the examples postgres-failover and
-      #   postgres-restore-rpo that demo-check runs here
-      # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
-      # 127.0.0.1:18080: demo-net, through the proxy it starts
-      # The targets list names the containers and the database hosts that a
-      # step of a script plugin names: demo-app, demo-postgres and
-      # demo-postgres-standby. load_scripts names /demo/examples/k6, the
-      # k6 scripts of the examples, mounted read-only above.
-      # service_functions lists the marked functions the demo steps start,
-      # which a service starts only for an entry of its operator: the
-      # rehearsal functions of demo/kronika, the proxy steps of demo-net,
-      # rng-pressure and token-ttl of the timewarp demos, and the backup,
-      # the drop and the restore of the example postgres-restore-rpo. The
-      # drop and the restore name the one database they allow: orders.
+      # The policy of tumultd in this stack (docker/policies/demo.toon, see
+      # docker-compose.labs.yml), so tumult_validate says what tumultd says.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp
       TUMULT_OTEL_ENABLED: "true"
-      # `tumult run` in this container sends the journal of each run to
-      # tumultd of Krönika, so the runs of the demo land there. The token is
-      # TUMULT_MCP_DAEMON_TOKEN of .env, an operator token of the daemon.
-      # Without one, the bootstrap token of admin stands in. A daemon that
-      # is not there, as when this file runs alone, leaves the journal in
-      # the lake of this container.
+      # Krönika as a browser reaches it: the answer about a run links its page.
+      TUMULT_MCP_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
+      # The daemon that says who a token names, and that takes the runs. The
+      # token is for the CLI in this container only: the demo GameDay of make
+      # demo-check sends its journals with it, and the server never uses it.
+      # It is TUMULT_MCP_DAEMON_TOKEN of .env, an operator token of the
+      # daemon. Without one, the bootstrap token of admin stands in.
       TUMULT_DAEMON_URL: http://tumultd:4318
       TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}
       # The daemon is on the network of this stack, over plain HTTP. The MCP

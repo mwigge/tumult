@@ -42,7 +42,7 @@ const EXPERIMENT_DIRS: &[&str] = &[
 const DEMO_DIRS: &[&str] = &["demo/experiments", "demo/kronika/experiments"];
 
 /// The file that names the examples `scripts/demo-check.sh` runs in
-/// tumult-mcp: those of the proof `demo-check`.
+/// the demo stack: those of the proof `demo-check`.
 const DEMO_EXAMPLES: &str = "examples/expectations.json";
 
 /// The experiments of the labs stack.
@@ -61,7 +61,7 @@ const LAB_POLICY: &str = "docker/policies/labs.toon";
 
 /// The files that put each policy file in place, with a comment line for
 /// each host that names the experiments that call it.
-const DEMO_WIRING: &str = "docker/docker-compose.demo.yml";
+const DEMO_WIRING: &str = "docker/docker-compose.labs.yml";
 const LAB_WIRING: &str = "labs/engine/Dockerfile";
 
 /// The values a lab fills in before Tumult reads the file, as the labs
@@ -630,8 +630,8 @@ fn ssh_entries(files: &[String]) -> BTreeSet<String> {
 
 #[test]
 fn each_stack_policy_lists_exactly_the_ssh_commands_its_experiments_run() {
-    // An SSH command needs its exact entry on both seats: demo-check runs
-    // demo-ssh with the CLI, and the Tour runs it on the server.
+    // An SSH command needs its exact entry on both seats: the daemon of the
+    // demo runs demo-ssh for the Tour, and a person may run it with the CLI.
     for (policy, files, commands) in [
         (DEMO_POLICY, demo_files(), 3),
         (LAB_POLICY, experiment_files(LAB_DIRS), 0),
@@ -1001,8 +1001,8 @@ fn the_labs_policy_allows_no_process_step_and_the_lab_experiments_take_none() {
 }
 
 /// The experiments of the Krönika stack: its seed runs them with the CLI,
-/// its daemon runs four of them in the `GameDay` of the seed, and tumult-mcp
-/// of the demo stack runs one in the Tour.
+/// its daemon runs four of them in the `GameDay` of the seed, and in the
+/// demo stack one more for the Tour.
 const KRONIKA_DIR: &str = "demo/kronika/experiments";
 
 /// The policy file of the daemon of the Krönika stack, and the files that
@@ -1178,6 +1178,71 @@ fn the_kronika_policy_is_put_in_place_for_its_daemon() {
     }
     assert!(read("docker/docker-compose.kronika.yml")
         .contains("TUMULT_TOOL_POLICY: /etc/tumult/policies/kronika.toon"));
+}
+
+/// In the demo stack one policy serves the daemon for the demo and for the
+/// seed of Krönika: it lists all that the policy of Krönika alone lists.
+#[test]
+fn the_demo_policy_holds_every_function_of_the_kronika_policy() {
+    let functions = |policy: &str| -> BTreeSet<String> {
+        let file = PolicyFile::from_bytes(read(policy).as_bytes()).expect("the policy file");
+        file.service_functions.into_iter().collect()
+    };
+    let missing: Vec<_> = functions(KRONIKA_POLICY)
+        .difference(&functions(DEMO_POLICY))
+        .cloned()
+        .collect();
+    assert!(missing.is_empty(), "{DEMO_POLICY} lacks {missing:?}");
+}
+
+/// Whether the daemon of the demo stack may run `function` of `plugin` on
+/// the container or the host `target`, named by the argument `argument`.
+#[cfg(unix)]
+fn the_demo_daemon_may(plugin: &str, function: &str, argument: &str, target: &str) -> bool {
+    let policy = service_policy(DEMO_POLICY);
+    let plugins = plugins_of(&policy);
+    let step = Provider::Script {
+        plugin: plugin.into(),
+        function: function.into(),
+        arguments: HashMap::from([(argument.to_string(), serde_json::json!(target))]),
+        timeout_s: None,
+    };
+    matches!(judge(&policy, &plugins, &step), Verdict::Cleared { .. })
+}
+
+/// The daemon holds the Docker socket of the host, so the policy is what
+/// keeps a run off the other containers of that host: those of the stack
+/// itself, and those of other projects.
+#[cfg(unix)]
+#[test]
+fn the_daemon_of_the_demo_reaches_the_demo_targets_and_no_other_container() {
+    let steps = [
+        ("tumult-containers", "pause-container", "container_id"),
+        ("tumult-containers", "kill-container", "container_id"),
+        ("tumult-db-postgres", "kill-connections", "container_id"),
+        ("tumult-pumba", "stress-container", "container"),
+    ];
+    for (plugin, function, argument) in steps {
+        for target in ["demo-app", "demo-postgres", "demo-postgres-standby"] {
+            assert!(
+                the_demo_daemon_may(plugin, function, argument, target),
+                "{plugin}/{function} on {target}"
+            );
+        }
+        for target in [
+            "tumult-kronika-tumultd",
+            "demo-mcp",
+            "demo-signoz",
+            "a-container-of-another-project",
+            "0123456789ab",
+            "re2:.*",
+        ] {
+            assert!(
+                !the_demo_daemon_may(plugin, function, argument, target),
+                "{plugin}/{function} on {target}"
+            );
+        }
+    }
 }
 
 /// A run on a service drops a database only when the operator lists both

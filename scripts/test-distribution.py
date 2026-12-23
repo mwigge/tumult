@@ -2286,11 +2286,15 @@ def service_names(compose):
 
 
 def stack_services():
-    """The text of each service of the one stack, by name."""
+    """The text of each service of the one stack, by name. What the labs
+    file adds to tumultd is left out: scripts/test-container-images.py reads
+    it."""
     found = {}
     for path in (DEMO, KRONIKA, LABS):
         text = path.read_text()
-        found.update({name: service(text, name) for name in service_names(text)})
+        for name in service_names(text):
+            if (path, name) != (LABS, "tumultd"):
+                found[name] = service(text, name)
     return found
 
 

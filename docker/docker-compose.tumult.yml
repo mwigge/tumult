@@ -1,7 +1,8 @@
 # Tumult MCP Server — resilience intelligence platform container
 #
 # Provides the full Tumult platform as an MCP-accessible service.
-# Connects to the chaos targets and observability stack.
+# Connects to the observability stack. The server starts no step of an
+# experiment, so it holds no Docker socket.
 #
 # Usage:
 #   docker compose -f docker-compose.tumult.yml up -d
@@ -26,20 +27,16 @@ services:
       - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:3100:3100"
     # User 10001 of the image, with a read-only root. It writes the lake
     # (tumult-store, the same volume as before 3.1.2, now in the home of
-    # that user), the workspace and /tmp. DOCKER_SOCKET_GID is the group
-    # of the Docker socket: `stat -c %g /var/run/docker.sock` in a
-    # container that mounts it.
+    # that user), the workspace and /tmp.
     read_only: true
     tmpfs:
       - /tmp:size=256m
-    group_add: ["${DOCKER_SOCKET_GID:-0}"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       tumult-mcp-volumes:
         condition: service_completed_successfully
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - tumult-store:/home/tumult/.tumult
       # The tools read and write files in the workspace only: the examples,
       # the GameDays and the journals of the runs.

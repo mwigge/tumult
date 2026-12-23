@@ -16,7 +16,8 @@
 #     -f docker/docker-compose.labs.yml up -d tumultd seed report
 #
 # The collector of the demo sends its traces and the host it runs on to
-# tumultd here, and tumult-mcp sends the journals of its runs.
+# tumultd here, and tumult-mcp asks it for the runs of the Tour and of an
+# agent.
 #
 # Then open http://localhost:14318/ — the Tumult analytics UI (embedded in
 # the tumultd binary): Overview KPIs, experiment drill-down with the span
@@ -96,8 +97,9 @@ services:
       # rides API auth (Viewer), so healthchecks use the API bootstrap token.
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - copy .env.example to .env and set a value}
       # The authoring catalog (GET /api/authoring/catalog) lists the script
-      # plugins of the binary. The image ships Docker CLI, but this demo
-      # does not mount a host Docker socket or grant target credentials.
+      # plugins of the binary. The image ships the Docker CLI, but this file
+      # mounts no Docker socket and gives no key of a target. In the demo
+      # stack docker-compose.labs.yml adds both.
       # Forecast provider for /api/forecast and /api/runs/{id}/impact. Empty
       # (the default) = the built-in Holt-Winters provider. To use the
       # Timestral sidecar below, start with the `forecast` profile:
@@ -118,7 +120,8 @@ services:
       # The tool policy of this stack (docker/policies/kronika.toon, in the
       # image by docker/Dockerfile.tumultd). It lists the rehearsal
       # functions the experiments of demo/kronika start, which a service
-      # starts only for an entry of its operator.
+      # starts only for an entry of its operator. In the demo stack
+      # docker-compose.labs.yml names demo.toon, which lists these too.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/kronika.toon
     volumes:
       - tumult-kronika-data:/data
@@ -203,7 +206,7 @@ services:
           n=$$(basename "$$f" .toon)
           # A run that names an SLO needs that SLO, and the SLO seed below
           # saves the SLOs after this suite. The Tour step From SLO to DORA
-          # and make demo-check run such an experiment through tumult-mcp.
+          # and make demo-check ask tumultd for such an experiment.
           if grep -q '^    slo: ' "$$f"; then
             echo "=== seed: $$n names an SLO: the Tour runs it once the SLOs are there"
             continue
