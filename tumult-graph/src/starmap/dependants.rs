@@ -372,8 +372,8 @@ impl Step<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        assemble, CallRow, DependsRow, HostRow, Liveness, PeerRow, ServiceHostRow, ServiceRow,
-        StarMap, StarQuery,
+        assemble, CallRow, DependsRow, HostRow, Liveness, PeerRow, RunRow, ServiceHostRow,
+        ServiceRow, StarMap, StarQuery,
     };
     use super::*;
 
@@ -572,6 +572,31 @@ mod tests {
                 "svc:b|depends_on|svc:db",
             ]
         );
+    }
+
+    #[test]
+    fn an_experiment_that_broke_the_target_does_not_depend_on_it() {
+        let mut inputs = a_system_with_a_caller();
+        inputs.runs.push(RunRow {
+            id: "r-1".to_string(),
+            experiment: "kill".to_string(),
+            system: Some("shop".to_string()),
+            environment: Some("demo".to_string()),
+            started_ns: 1,
+            failed: true,
+            manual: false,
+        });
+        assert!(edges(&assemble(&inputs, &StarQuery::default()))
+            .contains(&"def:name/kill|broke|sys:demo/shop"));
+        assert_eq!(labels(&nodes(&inputs, EVERY, "shop")[0]), ["front"]);
+    }
+
+    #[test]
+    fn the_view_names_the_other_nodes_of_the_name() {
+        let inputs = depends(&[("a", "Orders-DB"), ("b", "orders-db")]);
+        let map = view(&inputs, "svc:orders-db");
+        assert_eq!(ids(&map), ["svc:Orders-DB", "svc:b", "svc:orders-db"]);
+        assert_eq!(map.blast.expect("a blast radius").same, ["svc:Orders-DB"]);
     }
 
     #[test]
