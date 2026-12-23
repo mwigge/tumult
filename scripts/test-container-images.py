@@ -926,6 +926,24 @@ class PublishedPortTests(unittest.TestCase):
             defaults = set(re.findall(r"TUMULTD_OTLP_ENDPOINT:-([^}]+)\}", text))
             self.assertEqual(defaults, {"tumultd:4317"})
 
+    def test_each_collector_in_a_container_listens_to_the_other_containers(self):
+        # With no endpoint a Collector listens on localhost, which in a
+        # container is the container alone. It says nothing, and what the
+        # apps send is lost.
+        found = [
+            path
+            for folder in ("docker", "examples", "collector")
+            for path in sorted((ROOT / folder).rglob("*.yaml"))
+            if re.search(r"^  otlp:\n    protocols:\n", path.read_text(), re.M)
+        ]
+        self.assertIn(ROOT / "examples/otel/otel-collector.yaml", found)
+        for path in found:
+            with self.subTest(file=str(path.relative_to(ROOT))):
+                self.assertNotRegex(
+                    path.read_text(),
+                    r"(?m)^      (?:grpc|http):[ ]*(?:\{\})?[ ]*\n(?!        )",
+                )
+
 
 def load_ports():
     spec = importlib.util.spec_from_file_location(
