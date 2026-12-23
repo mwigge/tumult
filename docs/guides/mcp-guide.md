@@ -288,12 +288,15 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 - **The daemon keeps the draft, and runs nothing.** The answer has the text, its
   hash, the tier, the page in Krönika and `next`: what a person has to do.
 - **Asked twice it is one draft.** Other values make a new version with a new
-  hash. An approval of one version is none of the next.
+  hash. An approval of one version is none of the next. An older value again
+  gives the older version, and that is what the draft is from then on.
 - **A draft goes on by its id.** `tumult_dry_run` and `tumult_submit_run` take
-  `draft`, on its own target. It runs in its own environment only.
+  `draft`, on its own target, and the `version` you name, else the one asked
+  for last. The dry run says which version it judged. A draft runs in its own
+  environment only.
 - **Without a daemon** there are suggestions from the local lake, and no draft.
 - **A load is a candidate too.** The busiest minute the telemetry shows of an
-  HTTP service becomes a load with as many users as that minute had.
+  HTTP service becomes a load of the same rate, and one address gets all of it.
 
 | `kind` | What you get | Which check it passed | What a person does |
 |---|---|---|---|

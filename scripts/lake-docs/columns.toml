@@ -197,17 +197,17 @@ page = "daemon"
 row = "One row per experiment file the daemon may run, or per GameDay campaign. A file that is sent again with the same text keeps its row."
 
 [run_registry.columns]
-id = { meaning = "The id of the entry: reg- and the first 12 characters of the content hash.", example = "reg-seed" }
+id = { meaning = "The id of the entry: reg- and the first 12 characters of the content hash. A draft has an id of its own, made from that hash.", example = "reg-seed" }
 name = { meaning = "The name the file was registered under.", example = "seed drill" }
 definition_toon = { meaning = "The text of the experiment file. For a GameDay, a JSON envelope with the campaign and the ids of its experiments.", example = "title: seed drill" }
 content_hash = { meaning = "The SHA-256 of the text, as hex. The daemon finds a file it already holds by this hash.", example = "hash-seed" }
 registered_at_ns = { meaning = "When the file was registered, in ns since 1970 UTC.", example = "1767225600000000000" }
 registered_by = { meaning = "The user who registered it. NULL when no user was signed in.", example = "alice" }
-kind = { meaning = "gameday for a GameDay campaign, draft for a draft that no person registered. NULL for an experiment.", example = "NULL" }
+kind = { meaning = "gameday for a GameDay campaign, draft for the text of a draft. NULL for an experiment.", example = "NULL" }
 
 [experiment_drafts]
 page = "daemon"
-row = "One row per version of a draft of an experiment. Rows are only added: another text is another version."
+row = "One row per time a version of a draft was asked for. Rows are only added: another text is another version, and an older text that is asked for again adds a row of its version. The newest row of a draft names the version it is now."
 
 [experiment_drafts.columns]
 id = { meaning = "The id of the draft: the same for the same user and candidate.", example = "draft-4f0c1d2e3a4b5c6d" }
@@ -220,7 +220,7 @@ drafted_by = { meaning = "The user it was drafted for.", example = "olga" }
 drafted_by_id = { meaning = "The id of that user, users.id.", example = "u-olga" }
 client = { meaning = "The name the client of the agent gave itself; nothing checks it. NULL when no agent asked.", example = "claude-code" }
 reasons_json = { meaning = "Why it was suggested, what it would prove and where each value came from, as JSON.", example = "{\"why\":[{\"rule\":\"never-tested\"}]}" }
-drafted_at_ns = { meaning = "When this version was made, in ns since 1970 UTC.", example = "1798034400000000000" }
+drafted_at_ns = { meaning = "When this version was asked for, in ns since 1970 UTC.", example = "1798034400000000000" }
 
 [runs]
 page = "daemon"

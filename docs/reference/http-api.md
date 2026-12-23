@@ -273,8 +273,8 @@ breaks the glass.
 | `GET /api/candidates` | viewer | The faults worth a run on the targets of the registered definitions, the most urgent first, in the environments of the caller. Query: `env`, `limit` (1 to 50, 10 by default). See [How Tumult suggests an experiment](../concepts/suggested-experiments.md). |
 | `GET /api/backlog` | viewer | Each draft with its candidate, its runs, the open risks that rest on them and the re-test, the newest first. Query: `env`, `target`, `draft`, `candidate`, `run` (its id or that of its evidence), `risk`, `limit` (1 to 100, 20 by default). See [What came of a draft](#what-came-of-a-draft). |
 | `POST /api/drafts` | operator | Make a draft of a candidate. It passes the checks of `validate`, starts nothing and approves nothing. See [Drafts](#drafts). |
-| `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions, what a person has to do, and what came of it. |
-| `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. A draft has `draft` with its `id` and `environment`, and only those who see that environment get it. |
+| `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions, what a person has to do, and what came of it. Query: `version`; without it, the version asked for last. An unknown version is a 404. |
+| `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. At most 500 files, and beside them at most 500 drafts. A draft has `draft` with its `id`, `version` and `environment`, and only those who see that environment get it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. `plan.scope` is its [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan). |
@@ -309,6 +309,8 @@ breaks the glass.
 | What does a caller send? | The id of a candidate, and `values` for the names in its `may_set`. No text, path, address or program |
 | Who sees a draft? | Those who see its environment. To anyone else its id, its `registry_id` and its candidate are a 404 |
 | Asked twice? | One draft: a 200 with `made: false`. Another value makes the next version, with another hash |
+| An older value again? | The older version, with its text and its `registry_id`. It is the one asked for last, so it is what the draft is now. `newest_version` names the newest |
+| What when someone registers the same text? | A file with a `registry_id` of its own. The draft stays as it is, and the answer is that of any file |
 | Where may it run? | In its own environment only. Elsewhere it is a 422 |
 | Which tier? | T3 until an admin [binds](../guides/execution-bindings.md) it. Then the tier of its shape |
 | How many? | 50 versions a user in 24 hours, and 64 kB each. More is a 409 |
@@ -332,7 +334,7 @@ flowchart LR
 | Field | What it says |
 |---|---|
 | `says` | The answer in one sentence, such as `Tested: it held in the run ...` |
-| `runs` | Each run of each version, the oldest first, with its `state` and `experiment_id` |
+| `runs` | Each run of the text of a version that you may see, the oldest first, with its `state` and `experiment_id`. Also a run of a file with the same text |
 | `risks` | The open risks whose evidence names one of these runs |
 | `retest` | For the last run that broke something: `due`, or `held` with the run that showed it. `null` when nothing broke |
 

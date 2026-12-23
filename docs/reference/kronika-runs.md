@@ -102,7 +102,8 @@ See [when no approval can release a run](../architecture/runs-and-approvals.md#w
 
 ### Draft
 
-Route `/drafts/{id}`. Who drafted this experiment, why, and what comes next?
+Route `/drafts/{id}`, and `?version=` for one version; without it, the one asked
+for last. Who drafted this experiment, why, and what comes next?
 
 | Part | What it shows | Data from |
 |---|---|---|
@@ -117,7 +118,7 @@ Route `/drafts/{id}`. Who drafted this experiment, why, and what comes next?
 Only those who see the environment of a draft open its page. The page
 decides nothing: it has no button.
 
-- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`.
+- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`, `GET /api/starmap/dependants`.
 
 ### Run detail
 

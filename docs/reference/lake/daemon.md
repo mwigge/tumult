@@ -23,17 +23,17 @@ One row per experiment file the daemon may run, or per GameDay campaign. A file 
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
-| `id` | `VARCHAR` | no | The id of the entry: reg- and the first 12 characters of the content hash. | `reg-seed` |
+| `id` | `VARCHAR` | no | The id of the entry: reg- and the first 12 characters of the content hash. A draft has an id of its own, made from that hash. | `reg-seed` |
 | `name` | `VARCHAR` | no | The name the file was registered under. | `seed drill` |
 | `definition_toon` | `VARCHAR` | no | The text of the experiment file. For a GameDay, a JSON envelope with the campaign and the ids of its experiments. | `title: seed drill` |
 | `content_hash` | `VARCHAR` | no | The SHA-256 of the text, as hex. The daemon finds a file it already holds by this hash. | `hash-seed` |
 | `registered_at_ns` | `BIGINT` | no | When the file was registered, in ns since 1970 UTC. | `1767225600000000000` |
 | `registered_by` | `VARCHAR` | yes | The user who registered it. NULL when no user was signed in. | `alice` |
-| `kind` | `VARCHAR` | yes | gameday for a GameDay campaign, draft for a draft that no person registered. NULL for an experiment. | `NULL` |
+| `kind` | `VARCHAR` | yes | gameday for a GameDay campaign, draft for the text of a draft. NULL for an experiment. | `NULL` |
 
 ## `experiment_drafts`
 
-One row per version of a draft of an experiment. Rows are only added: another text is another version.
+One row per time a version of a draft was asked for. Rows are only added: another text is another version, and an older text that is asked for again adds a row of its version. The newest row of a draft names the version it is now.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
@@ -47,7 +47,7 @@ One row per version of a draft of an experiment. Rows are only added: another te
 | `drafted_by_id` | `VARCHAR` | no | The id of that user, users.id. | `u-olga` |
 | `client` | `VARCHAR` | yes | The name the client of the agent gave itself; nothing checks it. NULL when no agent asked. | `claude-code` |
 | `reasons_json` | `VARCHAR` | no | Why it was suggested, what it would prove and where each value came from, as JSON. | `{"why":[{"rule":"never-tested"}]}` |
-| `drafted_at_ns` | `BIGINT` | no | When this version was made, in ns since 1970 UTC. | `1798034400000000000` |
+| `drafted_at_ns` | `BIGINT` | no | When this version was asked for, in ns since 1970 UTC. | `1798034400000000000` |
 
 ## `runs`
 

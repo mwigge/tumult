@@ -125,14 +125,17 @@ A minute in which a run of Tumult put a load on something does not count.
 | Part of the load | Where it comes from |
 |---|---|
 | Address | The URL a registered definition puts a load on, else the one it checks |
-| Users | The requests a second of that minute times the 95th percentile of how long they took, rounded up. 1 to 200 |
+| Rate | The requests a second of that minute, rounded up: `max_rps`. The load tool never sends more |
+| Users | The requests a second times the time one took on average, rounded up. 1 to 200 |
 | Length | 120 s, or what the caller sets with `duration_s`: 60 to 600 s |
 | Rise | 30 s, from one user |
 | Objectives | At most 1 % errors, and a 95th percentile of at most twice that of the minute |
 
 An example: 1200 requests in a minute are 20 a second. Each took 0.3 s, so six
-users who ask again as soon as they have an answer give about the same
-traffic. The tool is `oha`, and the file passes the checks of any load profile.
+users give about the same traffic, and never more than 20 requests a second.
+One address gets all of it. In the minute itself the requests went to every
+address of the service, so the load is no copy of it, and the blast radius says
+so. The tool is `oha`, and the file passes the checks of any load profile.
 
 ## What a draft holds
 
@@ -176,9 +179,20 @@ A caller may set how hard or how long a fault acts, and nothing else:
 | `tumult-db-redis::simulate-hang` | `duration` | 1 to 60 s |
 | `kill-connections` of PostgreSQL and MySQL | `only_idle` | `true` or `false` |
 
-Everyone who sees the environment of a draft may read it. So its reasons
-rest only on runs and SLOs that name that environment, and "long ago" does
-not say when the newest run was. See
+## What a user with environments gets
+
+A user who sees only some environments gets an answer that nothing else
+changes:
+
+| What the generator reads | What counts for this user |
+|---|---|
+| Runs, SLOs, busy minutes and loads | Those that name one of these environments |
+| Definitions | The newest version for each of these environments |
+| Declared dependencies | None. The declared topology names no environment, and the Star Map hides it from this user too |
+
+Everyone who sees the environment of a draft may read it. So a draft is the one
+that a user with this environment alone would get, whoever makes it, and "long
+ago" does not say when the newest run was. See
 [From a question to a lesson](../guides/ai-agents.md#from-a-question-to-a-lesson).
 
 ## How many suggestions you get

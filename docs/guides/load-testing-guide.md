@@ -32,6 +32,7 @@ load:
 | `script` | The k6 script, or the URL that oha calls. See [where a k6 script may be](#where-a-k6-script-may-be) |
 | `vus` | Virtual users (default 10) |
 | `duration_s` | Seconds of load (default 30). A `profile` needs it |
+| `max_rps` | The most requests a second of all users together, 1 to 10000. Left out, the users send as many as they can. k6 gets it as `--rps`, oha as `-q` |
 | `thresholds` | Bounds for oha: `latency_p50_ms`, `latency_p95_ms`, `latency_p99_ms`, `error_rate` (upper) and `throughput_rps` (lower). k6 uses the thresholds of its script and ignores these, with a warning |
 | `profile` | The shape of the traffic, see below |
 
