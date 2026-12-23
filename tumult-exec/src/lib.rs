@@ -13,14 +13,14 @@
 //! step with it when the step starts, and refuses a step the policy does
 //! not clear.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::controls::ControlIdentity;
 use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
 use tumult_core::tool_policy::{
-    Place, PlanRefusal, PluginRecord, ToolPolicy, ToolPolicyRecord, Verdict,
+    PackageRecord, Place, PlanRefusal, PluginRecord, ToolPolicy, ToolPolicyRecord, Verdict,
 };
 use tumult_core::types::{Activity, Experiment, Provider};
 use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
@@ -30,11 +30,13 @@ mod copies;
 mod digests;
 mod environment;
 mod hold;
+pub mod install;
 mod k6_imports;
 mod load_folder;
 mod native;
 pub mod policy;
 mod process;
+mod remote_programs;
 mod script;
 mod sessions;
 mod tools;
@@ -81,6 +83,9 @@ pub struct ProviderExecutor {
     load_folders: load_folder::LoadFolders,
     /// The folder of the run and the small environment of its steps.
     environment: environment::RunEnvironment,
+    /// The packages the first call of `tools_of` named: what an approval
+    /// of the run binds.
+    bound_packages: OnceLock<BTreeSet<String>>,
 }
 
 /// When the texts of this process name no folder of the host, the record
@@ -139,6 +144,7 @@ impl ProviderExecutor {
             plugins: OnceLock::new(),
             copies: copies::RunCopies::default(),
             load_folders: load_folder::LoadFolders::default(),
+            bound_packages: OnceLock::new(),
         }
     }
 
@@ -160,16 +166,12 @@ impl ProviderExecutor {
         )
     }
 
-    /// The refusal of a plan with a script step whose programs are not
-    /// there.
-    fn lacks_programs(&self, experiment: &Experiment) -> Option<PlanRefusal> {
-        missing_programs_of(
-            experiment,
-            self.plugins(),
-            &self.environment.path_of_programs(),
-            &self.policy,
-        )
-        .map(PlanRefusal::NotTaken)
+    /// The refusal of a plan whose programs are not there under `policy`,
+    /// which is not refused when the run installs them.
+    fn lacks_programs(&self, experiment: &Experiment, policy: &ToolPolicy) -> Option<PlanRefusal> {
+        let path = self.environment.path_of_programs();
+        let lacks = install::lacks_of(experiment, self.plugins(), &path);
+        install::refusal(experiment, &lacks, policy, &path).map(PlanRefusal::NotTaken)
     }
 
     /// The tool policy this executor judges each step with.
@@ -617,7 +619,12 @@ impl ActivityExecutor for ProviderExecutor {
     /// The verdict on each step, the programs the script steps lack and a
     /// k6 script no run may start: what [`Self::clear_plan`] and the start
     /// of the load refuse, found with no private copy made.
+    ///
+    /// A plan that is checked for no environment yet is not refused for a
+    /// package that a run in an environment of `install_in` installs: the
+    /// request of a run names its environment, and is judged again.
     fn refusals_of(&self, experiment: &Experiment) -> Vec<PlanRefusal> {
+        let policy = ToolPolicy::clone(&self.policy).in_a_listed_environment();
         let load_script = || {
             let there = tools::load_script_is_there(experiment, &self.policy, self.plugins());
             let rule = tumult_core::tool_policy::LOAD_SCRIPT_RULE;
@@ -626,7 +633,7 @@ impl ActivityExecutor for ProviderExecutor {
         self.judged(experiment)
             .err()
             .into_iter()
-            .chain(self.lacks_programs(experiment))
+            .chain(self.lacks_programs(experiment, &policy))
             .chain(self.tools_of(experiment).err())
             .chain(load_script())
             .collect()
@@ -634,13 +641,57 @@ impl ActivityExecutor for ProviderExecutor {
 
     fn tools_of(&self, experiment: &Experiment) -> Result<BTreeMap<String, String>, PlanRefusal> {
         let path = self.environment.path_of_programs();
-        tools::tools_of(
+        let mut tools = tools::tools_of(
             experiment,
             &self.policy,
             self.plugins(),
             &self.load_folders,
             &path,
             (self.today)(),
+        )
+        .map_err(PlanRefusal::NotTaken)?;
+        // A setting that does not help is a refusal of the plan, not here.
+        let lacks = install::lacks_of(experiment, self.plugins(), &path);
+        let packages =
+            install::named(install::planned(experiment, &lacks, &self.policy).unwrap_or_default());
+        self.bound_packages
+            .get_or_init(|| packages.iter().map(|(name, _)| name.clone()).collect());
+        tools.extend(packages);
+        Ok(tools)
+    }
+
+    fn in_environment(&self, environment: &str) -> Option<Arc<dyn ActivityExecutor>> {
+        use tumult_core::environment::{env_class, of_this_process, EnvClass};
+        // A Tumult that itself runs in production installs nothing, whatever
+        // environment a run names.
+        let production =
+            of_this_process().is_some_and(|own| env_class(&own) == EnvClass::Production);
+        let policy =
+            ToolPolicy::clone(&self.policy).in_environment((!production).then_some(environment));
+        Some(Arc::new(Self::with_clock(
+            Arc::new(policy),
+            self.injected_env.clone(),
+            self.today.clone(),
+        )))
+    }
+
+    /// A look at the hosts of the `run_tool` steps, then the packages the
+    /// plan lacks, when the operator lets a run install in its environment.
+    fn prepare(
+        &self,
+        experiment: &Experiment,
+        stop: Option<&CancellationToken>,
+    ) -> Result<Vec<PackageRecord>, PlanRefusal> {
+        // First, as a host that lacks a program refuses the run: nothing is
+        // installed for a run that does not start.
+        remote_programs::check(experiment, stop).map_err(PlanRefusal::NotTaken)?;
+        install::for_the_run(
+            experiment,
+            self.plugins(),
+            &self.policy,
+            || self.environment.path_of_programs(),
+            self.bound_packages.get(),
+            stop,
         )
         .map_err(PlanRefusal::NotTaken)
     }
@@ -663,7 +714,7 @@ impl ActivityExecutor for ProviderExecutor {
                 return Err(PlanRefusal::NotTaken(PRIVATE_COPY_FAILED.into()));
             }
         }
-        if let Some(refusal) = self.lacks_programs(experiment) {
+        if let Some(refusal) = self.lacks_programs(experiment, &self.policy) {
             return Err(refusal);
         }
         for (_, script) in tools::load_scripts_of(experiment) {
@@ -711,61 +762,6 @@ pub const PRIVATE_COPY_FAILED: &str =
 
 /// Each script plugin of `plugins` that a step of `experiment` names, once,
 /// in the order of the plan.
-/// Why the run of `experiment` can not start: a program that one of its
-/// script steps declares is not on `path`, the path of the programs of the
-/// run, which is the `step_path` of `policy` when it lists one. Names each
-/// function and the programs it lacks, before the first step.
-fn missing_programs_of(
-    experiment: &Experiment,
-    plugins: &DiscoveryReport,
-    path: &std::ffi::OsStr,
-    policy: &ToolPolicy,
-) -> Option<String> {
-    let mut lacking: Vec<((String, String), Vec<String>)> = Vec::new();
-    for (_, provider) in Place::providers_of(experiment) {
-        let Provider::Script {
-            plugin, function, ..
-        } = provider
-        else {
-            continue;
-        };
-        let Some(declared) = plugins
-            .find(plugin)
-            .and_then(|found| found.manifest.function(function))
-        else {
-            continue;
-        };
-        let missing = tumult_plugin::programs::missing_on(declared.programs, path);
-        if missing.is_empty() {
-            continue;
-        }
-        let key = (plugin.clone(), function.clone());
-        let at = if let Some(at) = lacking.iter().position(|(name, _)| *name == key) {
-            at
-        } else {
-            lacking.push((key, Vec::new()));
-            lacking.len() - 1
-        };
-        for program in missing {
-            if !lacking[at].1.contains(&program) {
-                lacking[at].1.push(program);
-            }
-        }
-    }
-    let reasons: Vec<String> = lacking
-        .iter()
-        .map(|((plugin, function), missing)| {
-            script::missing_programs(plugin, function, missing, path, policy)
-        })
-        .collect();
-    let load = experiment
-        .load
-        .as_ref()
-        .and_then(|load| check::missing_load_program(load, path, policy));
-    let reasons: Vec<String> = reasons.into_iter().chain(load).collect();
-    (!reasons.is_empty()).then(|| reasons.join("; "))
-}
-
 fn plugins_used<'a>(
     experiment: &Experiment,
     plugins: &'a DiscoveryReport,

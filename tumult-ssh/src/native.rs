@@ -195,7 +195,7 @@ fn seconds_of(args: &NativeArgs, name: &str) -> Result<Option<Duration>, NativeE
 /// Requires `host` and `user`; `port` defaults to 22, and `connect_timeout_s`
 /// and `command_timeout_s` to 30 and 60 seconds. Authentication uses
 /// the key at `key_file` when given, otherwise the SSH agent.
-fn build_config(args: &NativeArgs) -> Result<SshConfig, NativeError> {
+pub(crate) fn build_config(args: &NativeArgs) -> Result<SshConfig, NativeError> {
     let host = arg_str(args, "host")?;
     let port = arg_num_or_digits::<u16>(args, "port")?.unwrap_or(22);
     let user = arg_str(args, "user")?;
@@ -227,7 +227,9 @@ fn build_config(args: &NativeArgs) -> Result<SshConfig, NativeError> {
 
 /// The plugin, the function and the arguments of a `run_tool` step, its
 /// arguments as text.
-fn tool_of(args: &NativeArgs) -> Result<(&str, &str, HashMap<String, String>), NativeError> {
+pub(crate) fn tool_of(
+    args: &NativeArgs,
+) -> Result<(&str, &str, HashMap<String, String>), NativeError> {
     let plugin = arg_str(args, "plugin")?;
     let function = arg_str(args, "function")?;
     let arguments = match args.get("arguments") {
@@ -253,7 +255,9 @@ fn tool_of(args: &NativeArgs) -> Result<(&str, &str, HashMap<String, String>), N
 }
 
 /// The bundled plugin `name`.
-fn bundled(name: &str) -> Result<tumult_plugin::discovery::DiscoveredPlugin, NativeError> {
+pub(crate) fn bundled(
+    name: &str,
+) -> Result<tumult_plugin::discovery::DiscoveredPlugin, NativeError> {
     tumult_plugin::discovery::bundled()
         .find(name)
         .cloned()

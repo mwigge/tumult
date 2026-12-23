@@ -152,7 +152,15 @@ pub(super) fn execute_script_provider(
     }
     let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
     if !missing.is_empty() {
-        return refused(missing_programs(plugin, function, &missing, lookup, policy));
+        let lack = crate::install::Lack {
+            tool: crate::install::Tool::Function {
+                plugin: plugin.to_string(),
+                function: function.to_string(),
+                provided: discovered.origin == tumult_plugin::discovery::PluginOrigin::Bundled,
+            },
+            missing,
+        };
+        return refused(crate::install::in_words(&lack, lookup, policy));
     }
     let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
         Ok(programs) => programs,
@@ -216,68 +224,6 @@ pub(super) fn execute_script_provider(
             duration_ms,
         },
     }
-}
-
-/// Why a step of `function` of `plugin` can not start: `missing`, the
-/// programs its manifest declares, are not in a folder of `path`, the path
-/// Tumult looked on: the `step_path` of `policy`, else the system folders
-/// of the steps. Names the declared programs and no value of the step. On
-/// the CLI it names the folders too; on a service the caller learns no
-/// folder of the host, and the log of the service names them.
-pub(crate) fn missing_programs(
-    plugin: &str,
-    function: &str,
-    missing: &[String],
-    path: &std::ffi::OsStr,
-    policy: &ToolPolicy,
-) -> String {
-    let listed = !policy.step_path().is_empty();
-    let (programs, it) = match missing {
-        [one] => (format!("the program {one}"), "it"),
-        _ => (format!("the programs {}", missing.join(", ")), "them"),
-    };
-    let folders: Vec<String> = std::env::split_paths(path)
-        .filter(|folder| !folder.as_os_str().is_empty())
-        .map(|folder| folder.display().to_string())
-        .collect();
-    let (place, fix) = if listed {
-        (
-            "the step_path folders of the tool policy",
-            format!("add the folder that holds {it} to step_path"),
-        )
-    } else {
-        (
-            "the system folders of the steps",
-            format!("list the folder that holds {it} under step_path"),
-        )
-    };
-    let needs = format!("the function {plugin}/{function} needs {programs}");
-    if folders.is_empty() {
-        return format!(
-            "{needs}, and Tumult had no folder to look in: each of {place} is missing, or others \
-             than its owner may write it. Ask the admin to fix the folders"
-        );
-    }
-    let folders = folders.join(", ");
-    if policy.seat() == tumult_core::tool_policy::Seat::Cli {
-        return format!(
-            "{needs}, and Tumult did not find {it} in {place}: {folders}. Install {it} in one of \
-             these folders, or ask the admin to {fix} in the tool policy"
-        );
-    }
-    tracing::warn!(
-        name: "plugin.programs.missing",
-        target: tumult_core::tool_policy::SERVICE_ONLY,
-        plugin = %plugin,
-        function = %function,
-        programs = %missing.join(", "),
-        folders = %folders,
-        "a step needs programs that are not in the folders of the steps"
-    );
-    format!(
-        "{needs}, and Tumult did not find {it} in {place}. Ask the admin to install {it} there, \
-         or to {fix} in the tool policy. The log of the server names the folders"
-    )
 }
 
 /// The plugin whose `k6-start` step takes a load script.

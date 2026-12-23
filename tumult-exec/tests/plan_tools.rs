@@ -649,6 +649,11 @@ fn missing_load(tool: &LoadTool, policy: &ToolPolicy) -> String {
     tumult_exec::check::missing_programs(&experiment, policy).expect("it is not there")
 }
 
+const LOAD_LACKS: &str = "and Tumult did not find it in the system folders of the steps. The \
+                          operator names another program for it: ask the admin to install it. A \
+                          program in another folder needs that folder under step_path in the tool \
+                          policy";
+
 #[test]
 fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
     for (tool, name, setting) in [
@@ -656,13 +661,12 @@ fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
         (LoadTool::Oha, "oha", "TUMULT_OHA_BINARY"),
     ] {
         let system = tumult_plugin::programs::system_path();
+        let folders = system.to_string_lossy().replace(':', ", ");
         assert_eq!(
             missing_load(&tool, &on_the_cli(ToolPolicy::without_file())),
             format!(
-                "the load needs the program {name}, and Tumult did not find it. Tumult looks in \
-                 the system folders only: {}. Install it in one of them, or set {setting} to its \
-                 full path",
-                system.display()
+                "the load needs the program {name}, {LOAD_LACKS}. Or set {setting} to the full \
+                 path of the program. Tumult looked in: {folders}"
             )
         );
     }
@@ -673,7 +677,7 @@ fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
     let listed = needing(dir.path(), "sh", &[&programs]);
     let reason = missing_load(&LoadTool::Oha, &on_the_cli((*listed).clone()));
     assert!(
-        reason.contains("the step_path folders of the tool policy only"),
+        reason.contains("the step_path folders of the tool policy"),
         "{reason}"
     );
     assert!(reason.contains(programs.to_str().unwrap()), "{reason}");
@@ -685,7 +689,7 @@ fn on_a_service_a_missing_load_tool_names_no_folder_and_no_setting() {
     let policy = listing_scripts(dir.path(), dir.path());
     assert_eq!(
         missing_load(&LoadTool::Oha, &policy),
-        "the load needs the program oha, and Tumult did not find it"
+        format!("the load needs the program oha, {LOAD_LACKS}")
     );
 }
 
