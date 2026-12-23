@@ -148,6 +148,7 @@ const scope = {
     ],
     guards: [],
     max_concurrent_faults: null,
+    only_measures: false,
 };
 
 const definition = {

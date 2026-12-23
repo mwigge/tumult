@@ -22,7 +22,13 @@ const plan = {
     guards: [],
     controls: [],
     tags: [],
-    scope: { blast_radius: null, actions: [], guards: [], max_concurrent_faults: null },
+    scope: {
+        blast_radius: null,
+        actions: [],
+        guards: [],
+        max_concurrent_faults: null,
+        only_measures: true,
+    },
 };
 
 test('a delayed preview cannot arm Start for changed parameters', async ({ page }) => {

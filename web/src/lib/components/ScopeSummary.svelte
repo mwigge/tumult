@@ -25,7 +25,11 @@
         <div class="note">{scope.blast_radius}</div>
     {/if}
     {#if scope.actions.length === 0}
-        <div class="hint">No fault actions — this definition only measures.</div>
+        <div class="hint">
+            {scope.only_measures
+                ? 'No fault actions — this definition only measures.'
+                : 'No fault actions in the method, but this definition can act: it has a rollback, a control or a load.'}
+        </div>
     {:else}
         <ul>
             {#each scope.actions as a, i (i)}
