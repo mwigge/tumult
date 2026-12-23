@@ -388,7 +388,8 @@ services:
 
   # Gives the volumes of tumult-mcp to its user, once at each start. A
   # stack from before 3.1.2 ran tumult-mcp as root, so its volumes hold
-  # files that root owns. It may change owners and nothing else.
+  # files that root owns. It may change owners, and read the
+  # private folders that tumult-mcp made.
   tumult-mcp-volumes:
     image: tumult-mcp:demo
     user: "0:0"
@@ -400,7 +401,7 @@ services:
     network_mode: none
     read_only: true
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     deploy:
       resources:

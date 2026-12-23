@@ -561,7 +561,9 @@ class ComposeHardeningTests(unittest.TestCase):
             with self.subTest(file=path.name):
                 self.assertIn('\n    user: "0:0"\n', lines)
                 self.assertIn("\n    cap_drop: [ALL]\n", lines)
-                self.assertIn("\n    cap_add: [CHOWN]\n", lines)
+                # Without DAC_OVERRIDE a private folder of the user, such as
+                # ~/.tumult, stops the job: root can not read it.
+                self.assertIn("\n    cap_add: [CHOWN, DAC_OVERRIDE]\n", lines)
                 self.assertIn("\n    network_mode: none\n", lines)
                 self.assertIn("\n    read_only: true\n", lines)
                 self.assertEqual({source for source, _ in given.values()}, written)
@@ -585,7 +587,7 @@ class ComposeHardeningTests(unittest.TestCase):
             # It gives the key to the user of tumult-mcp, locks a sign-in
             # into an empty root, and changes to the user who signs in.
             "demo-sshd": "[CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]",
-            "tumult-mcp-volumes": "[CHOWN]",
+            "tumult-mcp-volumes": "[CHOWN, DAC_OVERRIDE]",
             "report-folder": "[FOWNER]",
             "chaos-setup": "[CHOWN, FOWNER]",
             "dr-setup": "[CHOWN, FOWNER]",
