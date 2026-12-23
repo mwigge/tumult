@@ -179,7 +179,7 @@ async fn answer_of(
         "tools": tools,
         "execution_hash": tumult_ingest::execution_policy::preview_token(
             &execution_hash,
-            req.env.as_deref(),
+            Some(&req.env),
             req.target.as_deref(),
         ),
         "execution_context": context,
