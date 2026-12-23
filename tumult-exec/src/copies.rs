@@ -350,6 +350,22 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_of_the_run_of_a_plugin_is_made_for_its_owner() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let plugins = tumult_plugin::discovery::bundled();
+        let plugin = plugins.find("tumult-loadtest").expect("a bundled plugin");
+        let copies = RunCopies::default();
+        copies.root_of(plugin).expect("the copy");
+
+        let folder = copies.run_folder_of(plugin).expect("the folder");
+
+        assert_eq!(folder, copies.folder().unwrap().join("0/run"));
+        let mode = std::fs::metadata(folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
     /// A step can put a link where the next folder of the run is made.
     #[cfg(unix)]
     #[test]

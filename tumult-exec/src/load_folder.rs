@@ -344,7 +344,8 @@ mod tests {
         assert!(top.parent().unwrap() != private);
         assert!(top.starts_with(private));
         let next = read(&folder(&[("a.js", "one")])).unwrap();
-        assert!(!next.top(&run).unwrap().starts_with(top), "one for each");
+        let second = run.folder().unwrap().join("k6-files/1");
+        assert!(next.top(&run).unwrap().starts_with(second), "one for each");
     }
 
     #[test]
