@@ -179,6 +179,14 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
             ("vus", "6")
         ]
     );
+    let [set] = candidate.may_set.as_slice() else {
+        panic!("{:?}", candidate.may_set);
+    };
+    assert_eq!(set.name, "duration_s");
+    assert_eq!(
+        (set.default.as_deref(), set.min, set.max),
+        (Some("120"), Some(60), Some(600))
+    );
     let source = &candidate.arguments()[3].source;
     assert!(source.contains("1200 requests"), "{source}");
 
@@ -186,6 +194,20 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
     let drafted = lake.draft(&candidate.id, &longer).unwrap();
     let read = tumult_core::engine::parse_experiment(&drafted.draft).unwrap();
     assert_eq!(read.kind, TestKind::Performance);
+    assert_eq!(read.title, "the busiest minute of cart");
+    assert_eq!(read.tags, ["load", "generated"]);
+    assert_eq!(
+        read.description.as_ref(),
+        Some(&candidate.proves.hypothesis),
+        "what it proves"
+    );
+    let before = read
+        .steady_state_hypothesis
+        .as_ref()
+        .expect("a check first");
+    assert_eq!(before.title, "cart answers");
+    assert_eq!(before.probes.len(), 1);
+    assert_eq!(read.blast_radius.as_ref(), Some(&drafted.blast_radius));
     let load = read.load.expect("a load");
     assert_eq!(
         (load.tool, load.vus, load.duration_s),

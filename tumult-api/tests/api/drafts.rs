@@ -525,6 +525,56 @@ async fn a_candidate_its_draft_its_runs_and_the_retest_lead_to_each_other() {
     assert_eq!(of_it["drafts"][0]["id"], id, "{of_it}");
 }
 
+/// Two versions of a draft are one row with the runs of both, and another
+/// draft is a row of its own.
+#[tokio::test]
+async fn a_draft_is_one_row_with_the_runs_of_each_version() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let mut id = Value::Null;
+    for (duration, evidence) in [("1", "exp-1"), ("2", "exp-2")] {
+        let (_, made) = draft(&p, &p.olga, &candidate, json!({ "duration": duration })).await;
+        let ask = json!({
+            "registry_id": made["registry_id"], "env": "staging", "target": "cache",
+        });
+        let (status, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
+        assert_eq!(status, 202, "{run}");
+        end_run(&p, run["run_id"].as_str().unwrap(), "passed", evidence).await;
+        id = made["id"].clone();
+    }
+    let of_prod = hang(&p, &p.olga, "prod").await;
+    let (_, other) = draft(&p, &p.olga, &of_prod, json!({})).await;
+
+    let (_, body) = get_auth(base, "/api/backlog", &p.olga).await;
+
+    let rows = body["drafts"].as_array().unwrap();
+    let seen: Vec<_> = rows.iter().map(|r| (&r["draft"], &r["version"])).collect();
+    assert_eq!(seen, [(&other["id"], &json!(1)), (&id, &json!(2))]);
+    let runs = rows[1]["came_of_it"]["runs"].as_array().unwrap();
+    let runs: Vec<_> = runs
+        .iter()
+        .map(|run| (&run["version"], &run["experiment_id"]))
+        .collect();
+    let expected = [(&json!(1), &json!("exp-1")), (&json!(2), &json!("exp-2"))];
+    assert_eq!(runs, expected);
+}
+
+#[tokio::test]
+async fn a_name_that_is_too_long_is_refused_before_the_lake_is_read() {
+    let p = lab().await;
+    for (path, most, there) in [
+        ("/api/backlog?draft=", 200, 200),
+        ("/api/drafts/", 100, 404),
+    ] {
+        for (length, expected) in [(most, there), (most + 1, 400)] {
+            let asked = format!("{path}{}", "x".repeat(length));
+            let (status, body) = get_auth(&p.srv.base, &asked, &p.olga).await;
+            assert_eq!(status, expected, "{path} {length}: {body}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_backlog_tells_a_user_nothing_of_another_environment() {
     let p = lab().await;

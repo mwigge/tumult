@@ -23,7 +23,7 @@ pub use generate::{
     draft_of, generate, Candidate, Generated, NotDrafted, NotOffered, Proves, TierOf,
     DEFAULT_LIMIT, MAX_LIMIT, NOT_OFFERED_MAX,
 };
-pub use knowledge::{FaultRun, Knowledge, Peak, SloOn};
+pub use knowledge::{FaultRun, Knowledge, Loaded, Peak, SloOn};
 pub use registered::{registered_targets, suggest, target_of_definition, Lake, Registered};
 pub use rules::{
     Fired, DEPENDENCY_WITHOUT_FALLBACK, FINDING_WITHOUT_RETEST, NEVER_TESTED,
