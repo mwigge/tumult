@@ -347,7 +347,7 @@ for (const theme of ['light', 'dark']) {
     }
 }
 
-test('the audit trail and the decisions of a run fit a phone', async ({ page }) => {
+test('the audit trail and the decisions of a run fit a phone', async ({ page }, info) => {
     await page.setViewportSize({ width: 390, height: 900 });
     await mock(page, nodes([]));
     const detail = 'binds plan 5e2551224ff647e48decb827655574441141c8f76fc5676a673bd2a75804511a';
@@ -387,6 +387,7 @@ test('the audit trail and the decisions of a run fit a phone', async ({ page }) 
     await page.goto('/runs/run-1');
     const entries = page.locator('.audit .entry');
     await expect(entries).toHaveCount(3);
+    await page.screenshot({ path: info.outputPath('run-390.png'), fullPage: true });
     for (const entry of await entries.all()) {
         const over = await entry.evaluate((row) => {
             const edge = row.parentElement?.getBoundingClientRect().right ?? 0;
