@@ -36,7 +36,9 @@ async fn a_step_that_makes_its_fault_after_the_rollback_of_a_recovery_is_undone_
     let lab = Lab::new(&[
         (
             "inject",
-            "echo $$ > @OUT@/pid\nsleep 8\ntouch @OUT@/fault\n",
+            "echo $$ > @OUT@/pid\nn=0\n\
+             until [ -e @OUT@/undone ] || [ $n = 600 ]; do sleep 0.1; n=$((n+1)); done\n\
+             touch @OUT@/fault\n",
         ),
         UNDO,
     ]);
