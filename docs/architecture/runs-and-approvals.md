@@ -175,6 +175,21 @@ The highest rule that matches sets the tier.
 | T2 | A staging environment, or a fault with a destructive name. | one approver | 24 hours |
 | T3 | A production environment, a fault without a rollback, more than one kind of fault, or no [execution binding](../guides/execution-bindings.md). | one admin | 4 hours |
 
+#### Which names count as production
+
+Tumult splits the name of an environment at `-`, `_`, `.` and spaces, and
+reads each part in any case. A part may end with a number.
+
+| A part of the name | Counts as | Examples |
+|---|---|---|
+| `prod`, `production`, `prd` or `live` | Production | `prod`, `eu-prod`, `prod1`, `staging-prod` |
+| One of these after the part `pre` | Staging | `pre-prod` |
+| One of these after the part `non` | Nothing | `non-prod` |
+| `staging`, `stage`, `stg`, `preprod` or `uat` | Staging | `eu-staging`, `uat2` |
+
+A word inside a part does not count: `devprod` and `nonprod` are neither.
+When one part is production, the name is.
+
 - One approval starts a run. Nobody can approve their own run. An admin can
   approve every tier, and an approver can reject every tier.
 - An approval is used once, and it binds what the approver saw. See
@@ -205,7 +220,7 @@ The highest rule that matches sets the tier.
 | A native plugin | Another build of the daemon: the digest of its binary |
 | A k6 script of an admin folder | Any file of that folder: k6 starts from a [private copy](../security/tool-policy-file.md#load_scripts) of the files that were read |
 | A `process` step | Its program file, and each file its arguments name |
-| The packages the run installs | Another set: one more or one less. See [Install the programs of a tool](../security/install-programs.md#in-a-run) |
+| The packages the run installs | One more, or another one. A package that is there by now is no change. See [Install the programs of a tool](../security/install-programs.md#in-a-run) |
 | The tool policy | The lists `step_path`, `step_env` and `images`. They choose what starts. Another list changes no approval, and each step is still judged by it |
 
 The daemon reads them three times: when the run is asked for, when a person
@@ -308,8 +323,8 @@ and the answer.
 |---|---|
 | `allowed` | Whether the daemon would run the plan |
 | `refusals` | Each rule that says no: its `rule`, the `reason`, and what it `stops`: `run`, or `approval` for a rule that holds the approval as things are now |
-| `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. `null` without an `env` |
-| `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan, and for a user with environment scopes who sends no `env` |
+| `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. For `dev` when the request has no `env` |
+| `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan |
 | `plan` | The steps in order, with secret and configuration values masked |
 
 **Example.** A plan with a step that the tool policy does not allow:

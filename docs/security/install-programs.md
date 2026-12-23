@@ -32,7 +32,7 @@ flowchart TD
 $ tumult tools install tumult-stress/cpu-stress
 tumult-stress/cpu-stress needs: stress-ng
 Packages of apt: stress-ng
-Command: apt-get update && apt-get install --yes --no-remove -- stress-ng
+Command: apt-get update && apt-get install --yes --no-remove --no-install-recommends -- stress-ng
 Run it? [y/N]:
 ```
 
@@ -45,7 +45,8 @@ Run it? [y/N]:
 
 It needs root. Homebrew needs the user who owns it, and refuses root.
 Without the rights Tumult prints the command and ends with an error. It
-never starts `sudo` and never asks for a password.
+never starts `sudo` and never asks for a password. It installs what it
+showed, and no other package that is missing by then.
 
 On Arch, bring the system up to date first (`pacman -Syu`): Tumult does not
 refresh the package lists there, as that alone can break other programs.
@@ -61,9 +62,10 @@ install_in[1]: test
 | Rule | Why |
 |---|---|
 | Off without the list | Nothing is installed by surprise |
-| A name that counts as production is refused with the file | The risk tiers use the same rule: `prod`, `production`, `live`, and each with a `-`, `_` or `.` after it |
+| A name that [counts as production](../architecture/runs-and-approvals.md#which-names-count-as-production) is refused with the file | The risk tiers use the same rule |
 | Nothing is installed when the target of the experiment, or `TUMULT_ENVIRONMENT` of Tumult itself, counts as production | A run can not call a production host a test |
-| The daemon takes the environment of the request | The approval binds it |
+| The shared load of a GameDay follows its experiments: with one target in production, nothing is installed for the load | The load runs against that target |
+| The daemon takes the environment of the request, and `dev` when it names none | The dry run answers the same, and the approval binds it |
 | The CLI takes `TUMULT_ENVIRONMENT` | The `target.environment` of a file decides nothing |
 | A direct run over MCP installs nothing | It has no environment. A run that MCP asks the daemon for follows the daemon |
 
@@ -71,16 +73,24 @@ The packages go in before the load, the steady state and the first fault. If
 one fails, no step runs. In a GameDay on the CLI they all go in before the
 first experiment. In a campaign of the daemon each run installs its own.
 
-The dry run and the approval page list each package. Another set of
-packages voids the approval. The journal keeps the name, the version, the
-package manager and who asked, under `tool_policy.packages`. The audit trail
-of a daemon run gets `packages_installed`.
+The dry run and the approval page list each package. One more, or another
+one, voids the approval. A package that is there by now voids nothing. A
+program that goes missing after the approval refuses the run.
+
+The journal keeps the name, the version, the package manager and who asked,
+under `tool_policy.packages`. The audit trail of a daemon run gets
+`packages_installed`, also when the run then can not start or is stopped
+half way. The error names the packages too.
 
 ## What it can never do
 
 - Install a name that is not in the table below. An experiment, a call or a
   plugin of your own adds none.
 - Add a source, skip the check of a signature, or remove a package.
+- Install what a package only recommends.
+- Install a container engine. An engine that is new holds no container of
+  yours, and runs a daemon as root. Get the Docker client by hand where the
+  table says `none`.
 - Take a package manager from the `PATH` of the caller, or give it a
   variable of the caller. Set a proxy in the files of the package manager.
 - Install on a remote host. Before the first step of a run, Tumult looks on
@@ -89,9 +99,17 @@ of a daemon run gets `packages_installed`.
 - Install in a container with a read-only root. The text then says that the
   image does not hold the program.
 
-A stop of the run ends the package manager. It may then ask you to repair
-it, as `dpkg --configure -a` does. A package can start a service: `docker.io`
-starts the Docker daemon.
+## A stop, and two installs at once
+
+A stop of the run ends the package manager and every process of its group.
+One that does not end in ten seconds is killed. A process that made a
+session of its own, such as a service, is not in the group and goes on. The
+package manager may then ask you to repair it, as `dpkg --configure -a`
+does.
+
+One install runs at a time. The others wait for the lock, 15 minutes at
+most, and the log says so. The lock is `/run/tumult-install.lock`, which only
+root may open. For Homebrew it is the `brew` program.
 
 ## The packages
 
@@ -101,12 +119,12 @@ a test checks this page against it.
 
 | Tools | Programs | apt | apk | dnf | pacman | brew |
 |---|---|---|---|---|---|---|
+| Most script plugins | `podman` | none | none | none | none | none |
+| Most script plugins | `docker` | none | `docker-cli` | `docker-cli` | none | `docker` |
 | Most script plugins | `cat`, `cp`, `cut`, `date`, `dd`, `df`, `dirname`, `du`, `head`, `mkdir`, `mktemp`, `mv`, `rm`, `rmdir`, `sleep`, `tail`, `touch`, `tr`, `uname`, `wc` | `coreutils` | `coreutils` | `coreutils` | `coreutils` | none |
 | Most script plugins | `sha256sum`, `timeout` | `coreutils` | `coreutils` | `coreutils` | `coreutils` | `coreutils` |
 | Most script plugins | `sh` | `dash` | `busybox-binsh` | `bash` | `bash` | none |
-| Most script plugins | `docker` | `docker.io` | `docker-cli` | `docker-cli` | `docker` | `docker` |
 | Most script plugins | `awk` | `mawk` | `gawk` | `gawk` | `gawk` | `gawk` |
-| Most script plugins | `podman` | `podman` | `podman` | `podman` | `podman` | `podman` |
 | `load:` with k6, `tumult-loadtest` | `k6` | none | none | none | none | `k6` |
 | `load:` with oha | `oha` | none | none | none | `oha` | `oha` |
 | `tumult-db-mysql` | `mysql` | `default-mysql-client` | `mariadb-client` | `mariadb` | `mariadb-clients` | `mysql` |

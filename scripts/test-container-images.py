@@ -286,10 +286,12 @@ class PackageTableTests(unittest.TestCase):
 
     def test_the_images_and_an_install_take_a_program_from_the_same_package(self):
         # An image may pin a version in the name, as postgresql-client-16.
+        # Its package of the Docker client holds the daemon too: an image
+        # does not start that, and an install on a host would.
         rows = package_rows()
         compared = 0
         for program, package in table()["packages"].items():
-            if program not in rows:
+            if program not in rows or program == "docker":
                 continue
             compared += 1
             apt = rows[program]["apt"]

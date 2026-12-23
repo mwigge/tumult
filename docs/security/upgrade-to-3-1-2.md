@@ -123,6 +123,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 
 | What changes | Who it touches | What to do |
 |---|---|---|
+| More names of an environment count as production or staging, such as `eu-prod`, `prd`, `prod1` and `eu-staging` | Runs in such an environment: they get a higher risk tier, and need an approval | Nothing, or rename the environment. See [which names count](../architecture/runs-and-approvals.md#which-names-count-as-production) |
+| A dry run with no `env` answers for `dev`, as the run does | Scripts that read a `null` tier | Send `env` |
 | A run reaches only the hosts, containers, namespaces and cloud functions you list. A function that drops data or loads the host needs an entry too | Every daemon and every MCP server | Follow [Set up a daemon after the upgrade](daemon-after-the-upgrade.md): four steps, with each list and its command |
 | There is one tool policy file. The system file beside a named file is an error, and nothing starts | A host with a system file and a file named by `--policy` or `TUMULT_TOOL_POLICY`. For the CLI, a file in the home folder counts too | Keep one, and move the other away. The error names both. See [The tool policy file](tool-policy-file.md) |
 | One person approves a run. For tier T3 that person is an admin, and never the one who asked | Teams that had two approvers for T3 | Have two people who can take part: one asks, an admin approves. A run that waits from 3.1.1 needs one approval now |
