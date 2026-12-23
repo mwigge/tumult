@@ -117,6 +117,15 @@ const audit = [
     },
 ];
 
+const definition = {
+    id: 'reg-1',
+    name: 'Demo pause',
+    content_hash: 'ab'.repeat(32),
+    registered_by: 'olga',
+    registered_at_ns: 1_700_000_000e9,
+    definition_toon: 'title: x',
+};
+
 interface Asked {
     dryRuns: { env?: string }[];
     maps: string[];
@@ -132,10 +141,8 @@ async function mock(
     const answers: Record<string, unknown> = {
         '/api/me': person(scopes),
         '/api/runs/run-1': { run, audit, approval: { request: null, decisions: [] } },
-        '/api/registry': { count: 1, definitions: [{ id: 'reg-1', name: 'Demo pause' }] },
-        '/api/registry/reg-1': {
-            definition: { id: 'reg-1', name: 'Demo pause', definition_toon: 'title: x' },
-        },
+        '/api/registry': { count: 1, definitions: [definition] },
+        '/api/registry/reg-1': { definition },
     };
     await page.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
