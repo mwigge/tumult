@@ -260,12 +260,12 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
         let checked = words(mcp[0]["content"][0]["text"].as_str().unwrap());
         let looked = &mcp[1]["structuredContent"]["facts"];
 
-        let fine = named.is_empty();
-        assert_eq!(answer["valid"], fine, "{what}: {answer}");
-        assert_eq!(cli_takes_it, fine, "{what}: {cli}");
-        assert_eq!(mcp[0]["isError"] != true, fine, "{what}: {checked}");
-        assert_eq!(looked["allowed"], fine, "{what}: {looked}");
-        if fine {
+        let takes_it = named.is_empty();
+        assert_eq!(answer["valid"], takes_it, "{what}: {answer}");
+        assert_eq!(cli_takes_it, takes_it, "{what}: {cli}");
+        assert_eq!(mcp[0]["isError"] != true, takes_it, "{what}: {checked}");
+        assert_eq!(looked["allowed"], takes_it, "{what}: {looked}");
+        if takes_it {
             assert_eq!(
                 looked["plan"].as_array().unwrap().len(),
                 cli.lines().count()
@@ -286,8 +286,8 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
         let reason = words(reason.unwrap_or_else(|| panic!("{what}: {said}")));
         // The daemon puts the stage in front.
         let stages = ["template: ", "validate: "];
-        let bare = stages.iter().find_map(|stage| reason.strip_prefix(stage));
-        let reason = bare.unwrap_or(&reason);
+        let without_stage = stages.iter().find_map(|stage| reason.strip_prefix(stage));
+        let reason = without_stage.unwrap_or(&reason);
         for (who, text) in [
             ("cli", words(&cli)),
             ("validate", checked),

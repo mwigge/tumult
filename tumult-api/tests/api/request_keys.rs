@@ -67,6 +67,28 @@ async fn a_token_for_mcp_validates_a_definition_and_registers_it_as_its_user() {
     assert_eq!(status, 401, "the registry itself stays closed");
 }
 
+/// What `tumult validate` says of the same two files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fault_of_the_file_is_told_in_the_words_of_the_cli() {
+    let srv = spawn_server().await;
+    let (_, olga) = olga_of_staging(&srv).await;
+    let placeholder = RUN_TOON.replace("title: api run", "title: ${zone} run");
+    let requirement = RUN_TOON.replace(
+        "method[3]:",
+        "regulatory:\n  frameworks[1]: DORA\n  requirements[1]:\n    - id: dora.art12.9\n      \
+         description: d\n      evidence: e\nmethod[3]:",
+    );
+    for (toon, words) in [
+        (placeholder, "template: nothing fills ${zone}: "),
+        (requirement, "did you mean 'dora.art12'?"),
+    ] {
+        let body = json!({"toon": toon});
+        let (_, said) = post_auth(&srv.base, "/api/runs/validate", &olga, body).await;
+        assert_eq!(said["valid"], false, "{said}");
+        assert!(said["error"].as_str().unwrap().contains(words), "{said}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_token_for_mcp_dry_runs_only_in_the_environments_of_its_user() {
     let srv = spawn_server().await;

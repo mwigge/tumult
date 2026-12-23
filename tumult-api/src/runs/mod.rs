@@ -196,24 +196,14 @@ fn structural_fault(
     toon: &str,
     vars: &std::collections::HashMap<String, String>,
 ) -> Option<String> {
+    use tumult_core::engine::{validate_experiment, validate_regulatory};
     match preview_experiment(toon, vars) {
         Err(fault) => Some(fault),
-        Ok(preview) => tumult_core::engine::validate_experiment(&preview)
+        Ok(preview) => validate_experiment(&preview)
+            .and_then(|()| validate_regulatory(&preview))
             .err()
-            .or_else(|| as_written(toon, vars))
             .map(|e| format!("validate: {e}")),
     }
-}
-
-/// The fault `tumult validate` finds in the definition as the caller sent
-/// it, before any value is read: a requirement no one knows, for example.
-fn as_written(
-    toon: &str,
-    vars: &std::collections::HashMap<String, String>,
-) -> Option<tumult_core::engine::EngineError> {
-    use tumult_core::engine::{check_definition, parse_experiment};
-    let written = parse_experiment(toon).ok()?;
-    check_definition(&written, vars).err()
 }
 
 /// Resolve a display artifact with placeholders instead of reading credential
