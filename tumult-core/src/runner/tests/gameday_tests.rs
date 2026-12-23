@@ -490,7 +490,7 @@ fn a_run_whose_method_failed_measures_no_recovery_and_fails_one_that_is_required
 // -- The shared load of a game day
 
 /// A game day of one experiment under `load`.
-fn gameday_under(load: Option<LoadConfig>) -> crate::types::GameDay {
+pub(super) fn gameday_under(load: Option<LoadConfig>) -> crate::types::GameDay {
     use crate::types::{GameDay, GameDayExperiment, ScoringConfig};
 
     GameDay {
@@ -509,7 +509,7 @@ fn gameday_under(load: Option<LoadConfig>) -> crate::types::GameDay {
 }
 
 /// A short load of `tool`.
-fn short_load(tool: LoadTool) -> LoadConfig {
+pub(super) fn short_load(tool: LoadTool) -> LoadConfig {
     LoadConfig {
         tool,
         script: std::path::PathBuf::from("http://127.0.0.1:9/health"),

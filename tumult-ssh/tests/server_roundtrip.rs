@@ -953,3 +953,29 @@ async fn native_run_tool_checks_the_host_key_and_the_arguments_before_it_connect
     )
     .is_ok());
 }
+
+/// The question for the programs reaches the shell of the host, and only
+/// what is not on its path comes back.
+#[tokio::test]
+async fn the_host_says_which_programs_of_a_tool_it_lacks() {
+    let dir = tempfile::TempDir::new().unwrap();
+    // The host key is learnt into the known hosts of this HOME only.
+    let _env = {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("HOME", dir.path());
+        env
+    };
+    let (bin, calls) = stand_ins(&dir);
+    let port = spawn_shell_server(bin, dir.path().join("got")).await;
+    let mut args = executor_args(port, &write_client_key(&dir), "unused");
+    args.remove("command");
+    args.insert("host_key_policy".into(), "trust-on-first-use".into());
+    args.insert("plugin".into(), "tumult-process".into());
+    args.insert("function".into(), "process-exists".into());
+    args.insert("arguments".into(), serde_json::json!({"name": "nginx"}));
+
+    let lack = tumult_ssh::missing_on_the_host(&args).await.unwrap();
+
+    assert_eq!(lack.missing, ["dirname"]);
+    assert!(!calls.exists(), "it started a program of the tool");
+}

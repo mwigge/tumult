@@ -4142,3 +4142,126 @@ async fn a_refused_plan_shows_no_tools() {
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     assert!(tools.is_empty(), "{tools:?}");
 }
+
+/// Says that it installed a package in the environment it was given, or
+/// fails to when that is `broken`.
+struct InstallingExecutor {
+    inner: RecordingExecutor,
+    environment: Option<String>,
+}
+
+impl ActivityExecutor for InstallingExecutor {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.inner.execute(activity)
+    }
+
+    fn in_environment(&self, environment: &str) -> Option<Arc<dyn ActivityExecutor>> {
+        Some(Arc::new(Self {
+            inner: RecordingExecutor {
+                executed: Arc::clone(&self.inner.executed),
+                delay: Duration::ZERO,
+            },
+            environment: Some(environment.to_string()),
+        }))
+    }
+
+    fn tools_of(
+        &self,
+        _experiment: &Experiment,
+    ) -> Result<binding::Tools, tumult_core::tool_policy::PlanRefusal> {
+        let environment = self.environment.clone().unwrap_or_default();
+        Ok(binding::Tools::from([("package acme".into(), environment)]))
+    }
+
+    fn prepare(
+        &self,
+        _experiment: &Experiment,
+        _stop: Option<&tokio_util::sync::CancellationToken>,
+    ) -> Result<Vec<tumult_core::tool_policy::PackageRecord>, tumult_core::tool_policy::PlanRefusal>
+    {
+        use tumult_core::tool_policy::{AskedBy, PackageRecord, PlanRefusal};
+        let environment = self.environment.clone().unwrap_or_default();
+        if environment == "broken" {
+            return Err(PlanRefusal::NotTaken("apt failed".into()));
+        }
+        Ok(vec![PackageRecord {
+            name: "acme".into(),
+            version: format!("1-{environment}"),
+            manager: "apt".into(),
+            asked_by: AskedBy::Setting,
+        }])
+    }
+}
+
+/// The approval, the install and the audit trail are those of the
+/// environment the run was asked for in.
+#[tokio::test]
+async fn a_run_installs_for_its_own_environment_and_its_trail_says_what() {
+    for (env, ends, status) in [
+        ("dev", run_state::PASSED, rollback_status::NOT_NEEDED),
+        ("broken", run_state::FAILED, rollback_status::NOT_NEEDED),
+    ] {
+        let fx = fixture().await;
+        let executed = Arc::clone(&fx.executed);
+        let queue = RunQueue::spawn(
+            fx.ingest.clone(),
+            fx.db_path.clone(),
+            RunQueueConfig {
+                concurrency: 1,
+                queue_depth: 4,
+                sweep_interval: Duration::from_secs(3600),
+            },
+            Arc::new(move |_| {
+                Arc::new(InstallingExecutor {
+                    inner: RecordingExecutor {
+                        executed: Arc::clone(&executed),
+                        delay: Duration::ZERO,
+                    },
+                    environment: None,
+                })
+            }),
+        );
+        let request = RunRequest {
+            env: env.into(),
+            ..request()
+        };
+        let tier = crate::approvals::Tier::T3;
+        let run_id = queue.request_gated(request, tier, None).await.unwrap();
+        assert_eq!(
+            approval_row(&fx, &run_id)["tools"],
+            serde_json::json!({"package acme": env})
+        );
+        approve(&fx, &run_id, "bob").await;
+        queue.dispatch_approved(&run_id).await.unwrap();
+
+        assert_eq!(await_terminal(&fx, &run_id).await, ends, "{env}");
+        assert_eq!(run_row(&fx, &run_id)["rollback_status"], status, "{env}");
+        let trail = Store::at(&fx.db_path)
+            .read_only()
+            .unwrap()
+            .run_audit_trail(&run_id)
+            .unwrap();
+        let installed: Vec<&str> = trail
+            .iter()
+            .filter(|row| row["event"] == "packages_installed")
+            .filter_map(|row| row["detail"].as_str())
+            .collect();
+        if env == "broken" {
+            assert!(installed.is_empty(), "{installed:?}");
+            assert!(fx.executed.lock().unwrap().is_empty(), "a step ran");
+            continue;
+        }
+        assert_eq!(installed, ["acme 1-dev with apt, asked by the setting"]);
+    }
+}
+
+#[test]
+fn a_run_that_installed_nothing_gets_no_event() {
+    let mut journal = tumult_lake::duckdb_store::sample_journal(
+        "x",
+        tumult_core::types::ExperimentStatus::Completed,
+    );
+    assert_eq!(super::packages::detail_of(&journal), None);
+    journal.tool_policy = Some(tumult_core::tool_policy::ToolPolicyRecord::default());
+    assert_eq!(super::packages::detail_of(&journal), None);
+}

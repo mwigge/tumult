@@ -387,16 +387,24 @@ mod tests {
     #[test]
     fn each_tool_that_changed_came_or_went_is_named_once() {
         let was = stored(&[("a", "1"), ("b", "1"), ("c", "1")]);
-        let is = now(&[("a", "1"), ("b", "2"), ("d", "1")]);
+        let is = now(&[("a", "1"), ("b", "2"), ("d", "1"), ("package e", "1")]);
 
         let changed = is
             .changes(&request(), &was, Some("hash"), &Experiment::default())
             .words;
 
-        assert_eq!(changed, ["the tool b", "the tool c", "the tool d"]);
+        assert_eq!(
+            changed,
+            [
+                "the tool b",
+                "the tool c",
+                "the tool d",
+                "the package e to install"
+            ]
+        );
         assert_eq!(
             in_words(&changed),
-            "the tool b, the tool c and the tool d changed"
+            "the tool b, the tool c, the tool d and the package e to install changed"
         );
     }
 

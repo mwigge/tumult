@@ -52,7 +52,7 @@ pub(super) async fn fail_before_a_step(ingest: &IngestWriter, run_id: &str, erro
 }
 
 /// Each package of `journal` with its version, its manager and who asked.
-fn detail_of(journal: &Journal) -> Option<String> {
+pub(super) fn detail_of(journal: &Journal) -> Option<String> {
     let packages = &journal.tool_policy.as_ref()?.packages;
     let named: Vec<String> = packages
         .iter()
