@@ -13,7 +13,7 @@ printf '%s\n' "${0##*/} $*" >> "$root/calls"
 env > "$root/environment"
 pwd > "$root/folder"
 umask > "$root/umask"
-[ -t 0 ] || cat > "$root/input"
+[ -t 0 ] || cat >> "$root/input"
 for last in "$@"; do :; done
 known() { [ -e "$root/installed/$last" ]; }
 case "${0##*/} $1" in
