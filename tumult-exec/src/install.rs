@@ -12,7 +12,7 @@ use std::ffi::OsStr;
 use tokio_util::sync::CancellationToken;
 use tumult_core::tool_policy::{AskedBy, PackageRecord, Place, Seat, ToolPolicy, SERVICE_ONLY};
 use tumult_core::types::{Experiment, Provider};
-use tumult_plugin::discovery::{DiscoveryReport, PluginOrigin};
+use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport, PluginOrigin};
 use tumult_plugin::packages::{
     elsewhere, package_of_entry, InstallError, Installed, Manager, Stop, System,
 };
@@ -49,6 +49,22 @@ pub(crate) struct Lack {
 }
 
 impl Lack {
+    /// What `function` of the script plugin `found` lacks.
+    pub(crate) fn of_a_script(
+        found: &DiscoveredPlugin,
+        function: &str,
+        missing: Vec<String>,
+    ) -> Self {
+        Self {
+            tool: Tool::Function {
+                plugin: found.manifest.name.clone(),
+                function: function.to_string(),
+                provided: found.origin == PluginOrigin::Bundled,
+            },
+            missing,
+        }
+    }
+
     /// The name `tumult tools install` takes for the tool.
     fn name(&self) -> String {
         match &self.tool {
@@ -102,14 +118,7 @@ fn lack_of_a_script(
 ) -> Option<Lack> {
     let found = plugins.find(plugin)?;
     let missing = missing_on(found.manifest.function(function)?.programs, path);
-    (!missing.is_empty()).then(|| Lack {
-        tool: Tool::Function {
-            plugin: plugin.to_string(),
-            function: function.to_string(),
-            provided: matches!(found.origin, PluginOrigin::Bundled),
-        },
-        missing,
-    })
+    (!missing.is_empty()).then(|| Lack::of_a_script(found, function, missing))
 }
 
 /// A native plugin starts its program from the fixed system path.
@@ -285,11 +294,7 @@ pub(crate) fn for_the_run(
 }
 
 /// The records of `installed`, each told in the log of this process.
-pub fn records(
-    installed: Vec<Installed>,
-    manager: Manager,
-    asked_by: AskedBy,
-) -> Vec<PackageRecord> {
+fn records(installed: Vec<Installed>, manager: Manager, asked_by: AskedBy) -> Vec<PackageRecord> {
     installed
         .into_iter()
         .map(|installed| {

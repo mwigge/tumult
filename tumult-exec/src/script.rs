@@ -152,14 +152,7 @@ pub(super) fn execute_script_provider(
     }
     let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
     if !missing.is_empty() {
-        let lack = crate::install::Lack {
-            tool: crate::install::Tool::Function {
-                plugin: plugin.to_string(),
-                function: function.to_string(),
-                provided: discovered.origin == tumult_plugin::discovery::PluginOrigin::Bundled,
-            },
-            missing,
-        };
+        let lack = crate::install::Lack::of_a_script(discovered, function, missing);
         return refused(crate::install::in_words(&lack, lookup, policy));
     }
     let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {

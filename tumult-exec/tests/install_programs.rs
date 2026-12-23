@@ -53,7 +53,7 @@ fn bench(family: &str) -> Bench {
 impl Bench {
     /// The policy with `install_in[1]: lab`, on the seat of a service.
     fn policy(&self) -> ToolPolicy {
-        self.policy_of(PolicyFile {
+        self.policy_of(&PolicyFile {
             install_in: vec!["lab".into()],
             service_functions: STRESS
                 .iter()
@@ -63,7 +63,7 @@ impl Bench {
         })
     }
 
-    fn policy_of(&self, file: PolicyFile) -> ToolPolicy {
+    fn policy_of(&self, file: &PolicyFile) -> ToolPolicy {
         let path = self.dir.path().join("tools.toon");
         std::fs::write(&path, file.to_toon().unwrap()).unwrap();
         ToolPolicy::load_first(&[path]).unwrap()
@@ -279,7 +279,7 @@ async fn a_package_the_approval_does_not_bind_is_not_installed() {
     let bench = bench("debian");
     let redis = bench.system.programs().join("redis-cli");
     tumult_test_utils::write_executable(&redis, "#!/bin/sh\nexit 0\n");
-    let policy = bench.policy_of(PolicyFile {
+    let policy = bench.policy_of(&PolicyFile {
         install_in: vec!["lab".into()],
         targets: vec!["demo-redis".into()],
         service_functions: vec!["tumult-stress/cpu-stress".into()],
@@ -380,7 +380,7 @@ fn a_plugin_of_an_admin_folder_is_shown_and_never_installed() {
     )
     .unwrap();
     std::fs::write(folder.join("actions/say.sh"), "echo here\n").unwrap();
-    let policy = bench.policy_of(PolicyFile {
+    let policy = bench.policy_of(&PolicyFile {
         install_in: vec!["lab".into()],
         allow_plugins: vec![tumult_core::tool_policy::AllowedPlugin {
             tree_sha256: tumult_plugin::tree::folder_digest(&folder).unwrap(),

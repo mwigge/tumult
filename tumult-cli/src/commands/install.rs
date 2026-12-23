@@ -64,7 +64,8 @@ pub async fn cmd_tools_install(tool: &str, options: InstallOptions) -> Result<()
     }
     let stdin = std::io::stdin();
     let asks = std::io::IsTerminal::is_terminal(&stdin);
-    if !options.yes && !(asks && says_yes(&mut stdin.lock())?) {
+    let agreed = options.yes || (asks && says_yes(&mut stdin.lock())?);
+    if !agreed {
         bail!("nothing was installed: say y when asked, or give --yes");
     }
 
