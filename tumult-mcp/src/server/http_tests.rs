@@ -16,7 +16,6 @@ const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
 const OPERATOR_TOKEN: &str = "operator-token-of-the-transport-tests-0123456789";
 const ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
 const HOSTS_ENV: &str = "TUMULT_MCP_ALLOWED_HOSTS";
-const ALLOW_ENV: &str = "TUMULT_MCP_HTTP_ALLOW";
 
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"transport-test","version":"1.0.0"}}}"#;
 const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
@@ -481,104 +480,6 @@ async fn a_wide_bind_without_the_setting_refuses_a_host_name_origin() {
     assert_eq!(reply.status, 403, "{}\n{}", reply.head, reply.body);
 }
 
-/// A server beside a test daemon, where `operator` runs experiments over
-/// HTTP with the token for MCP of an operator. The journal of a run goes
-/// to the daemon with a token of the same operator for the API.
-struct Running {
-    server: TestServer,
-    operator: String,
-    _lake: tempfile::TempDir,
-}
-
-/// Start a [`Running`] server.
-async fn start_running(env: &mut EnvGuard) -> Running {
-    let lake = tempfile::tempdir().unwrap();
-    let (url, people) = identity::daemon(&lake.path().join("daemon.duckdb")).await;
-    let server = start(env, "127.0.0.1", Tokens::Daemon(url), None).await;
-    env.set("TUMULT_DAEMON_TOKEN", &people.olga_api);
-    Running {
-        server,
-        operator: people.olga,
-        _lake: lake,
-    }
-}
-
-/// Write an experiment into the workspace of the server, run it over HTTP
-/// with `option` next to its path, and give the reply and whether it ran.
-async fn run_over_http(running: &Running, option: &str) -> (Reply, bool) {
-    let server = &running.server;
-    let mark = server.home.path().join("ran");
-    let _ = std::fs::remove_file(&mark);
-    crate::tools::test_support::write_marking_experiment(&server.workspace(), &mark);
-    // The operator allows the step of the experiment, as it is now.
-    tumult_test_utils::allow_steps_in_folder(
-        &server.home.path().join(".admin"),
-        &server.workspace(),
-    );
-    let bearer = format!("Bearer {}", running.operator);
-    let call = format!(
-        r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"tumult_run_experiment","arguments":{{"experiment_path":"test.toon","force":true,{option}}}}}}}"#
-    );
-    let reply = call_tool(server.port, &[("Authorization", &bearer)], &call).await;
-    (reply, mark.exists())
-}
-
-const NEVER: &str = r#""rollback_strategy":"never""#;
-const NO_INGEST: &str = r#""no_ingest":true"#;
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_run_over_http_is_refused_without_a_rollback_and_without_a_stored_journal() {
-    let mut env = EnvGuard::lock();
-    env.remove(ALLOW_ENV);
-    let running = start_running(&mut env).await;
-
-    for (option, argument, name) in [
-        (NEVER, "rollback_strategy", "never"),
-        (NO_INGEST, "no_ingest", "no_ingest"),
-    ] {
-        let (reply, ran) = run_over_http(&running, option).await;
-
-        assert!(!ran, "{option}: {}", reply.body);
-        assert!(reply.body.contains(argument), "{option}: {}", reply.body);
-        assert!(
-            reply.body.contains(&format!("{name} in {ALLOW_ENV}")),
-            "{option}: {}",
-            reply.body
-        );
-    }
-    assert!(!running.server.workspace().join("journal.toon").exists());
-
-    for option in [
-        r#""rollback_strategy":"always""#,
-        r#""rollback_strategy":"on-deviation","no_ingest":false"#,
-    ] {
-        let (reply, ran) = run_over_http(&running, option).await;
-        assert!(ran, "{option}: {}", reply.body);
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_setting_allows_over_http_the_options_it_names_and_no_other() {
-    for (setting, allowed, refused) in [
-        (" never ", &[NEVER][..], &[NO_INGEST][..]),
-        ("no_ingest", &[NO_INGEST][..], &[NEVER][..]),
-        ("never,no_ingest,", &[NEVER, NO_INGEST][..], &[][..]),
-        ("", &[][..], &[NEVER, NO_INGEST][..]),
-    ] {
-        let mut env = EnvGuard::lock();
-        env.set(ALLOW_ENV, setting);
-        let running = start_running(&mut env).await;
-        for option in allowed {
-            let (reply, ran) = run_over_http(&running, option).await;
-            assert!(ran, "{setting:?} {option}: {}", reply.body);
-        }
-        for option in refused {
-            let (reply, ran) = run_over_http(&running, option).await;
-            assert!(!ran, "{setting:?} {option}: {}", reply.body);
-        }
-    }
-}
-
 /// The error of a server over HTTP that `setting` with `value` stops.
 async fn refused_start(setting: &str, value: &str) -> String {
     let home = tempfile::tempdir().unwrap();
@@ -604,13 +505,6 @@ async fn refused_start(setting: &str, value: &str) -> String {
     started
         .expect_err("a setting that is not valid")
         .to_string()
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
-    let error = refused_start(ALLOW_ENV, "never,always").await;
-    assert!(error.contains(ALLOW_ENV), "{error}");
-    assert!(error.contains("'always'"), "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

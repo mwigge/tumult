@@ -52,8 +52,11 @@ fn all_tools_listed() {
         RunFindingsTool::tool(),
         CompareRunsTool::tool(),
         EvidenceTool::tool(),
+        DryRunTool::tool(),
+        SubmitRunTool::tool(),
+        RunStatusTool::tool(),
     ];
-    assert_eq!(tools.len(), 49);
+    assert_eq!(tools.len(), 52);
 }
 
 #[test]
@@ -120,6 +123,9 @@ fn tool_names_follow_convention() {
         RunFindingsTool::tool(),
         CompareRunsTool::tool(),
         EvidenceTool::tool(),
+        DryRunTool::tool(),
+        SubmitRunTool::tool(),
+        RunStatusTool::tool(),
     ];
     for tool in &tools {
         assert!(
@@ -243,6 +249,9 @@ async fn list_tools_round_trip_returns_all_registered_tools() {
         "tumult_run_findings",
         "tumult_compare_runs",
         "tumult_evidence",
+        "tumult_dry_run",
+        "tumult_submit_run",
+        "tumult_run_status",
     ];
     let names: Vec<&str> = result.tools.iter().map(|t| t.name.as_ref()).collect();
     assert_eq!(
@@ -374,6 +383,8 @@ fn tool_annotations_reflect_tool_behavior() {
         RunFindingsTool::tool(),
         CompareRunsTool::tool(),
         EvidenceTool::tool(),
+        DryRunTool::tool(),
+        RunStatusTool::tool(),
     ];
     for tool in &read_only {
         let a = tool
@@ -396,6 +407,14 @@ fn tool_annotations_reflect_tool_behavior() {
         assert_eq!(a.idempotent_hint, Some(false), "idempotent: {}", tool.name);
         assert_eq!(a.open_world_hint, Some(true), "open_world: {}", tool.name);
     }
+
+    // A request for a run: destructive and open-world, as the run is, and
+    // one key asks once.
+    let submit = SubmitRunTool::tool().annotations.expect("annotations");
+    assert_eq!(submit.destructive_hint, Some(true));
+    assert_eq!(submit.read_only_hint, Some(false));
+    assert_eq!(submit.idempotent_hint, Some(true));
+    assert_eq!(submit.open_world_hint, Some(true));
 
     // create_experiment and gameday_create write a new local file:
     // additive, not idempotent (second call errors), closed-world.

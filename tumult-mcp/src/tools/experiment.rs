@@ -6,49 +6,155 @@ use crate::error::ToolError;
 use crate::tools::run_store::RunStore;
 use crate::tools::StructuredReport;
 
-/// Validate an experiment file. Returns a summary string on success.
+/// The largest definition the daemon takes, in bytes: 256,000 characters.
+const MAX_DEFINITION_BYTES: u64 = 1_024_000;
+
+/// Check an experiment file with the answer the CLI and the daemon give:
+/// the file, what its steps call, and the verdict of the tool policy on the
+/// plan with its values filled in. `runs_here` is whether this machine runs
+/// it: then a program that is not here refuses it too, and else it is a
+/// warning. A value that is not on this machine is a warning, as for
+/// `tumult validate`.
 ///
 /// # Errors
 ///
 /// Returns a [`ToolError`] if the file cannot be read, parsed, or fails
 /// validation.
-pub fn validate_experiment(experiment_path: &str) -> Result<String, ToolError> {
-    use tumult_core::engine::parse_experiment;
-
-    let content = std::fs::read_to_string(Path::new(experiment_path))?;
-    let experiment = parse_experiment(&content).map_err(|e| ToolError::Parse(e.to_string()))?;
-    check_before_run(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
-
-    Ok(format!(
+pub fn validate_experiment(
+    experiment_path: &str,
+    tool_policy: &tumult_exec::TakenPolicy,
+    runs_here: bool,
+) -> Result<String, ToolError> {
+    let experiment = parse_file(experiment_path)?;
+    let no_vars = std::collections::HashMap::new();
+    check_before_run(&experiment, &no_vars, tool_policy).map_err(ToolError::Validation)?;
+    let mut said = format!(
         "Valid: '{}' — {} method steps, {} rollbacks",
         experiment.title,
         experiment.method.len(),
         experiment.rollbacks.len()
-    ))
+    );
+    let filled = match filled_from_host(&experiment, &no_vars, tool_policy) {
+        Ok(filled) => filled,
+        Err(NotFilled::Refused(reason)) => return Err(ToolError::Validation(reason)),
+        Err(NotFilled::Missing(reason)) => {
+            said.push_str(&format!(
+                "\nWarning: the tool policy judges the plan once its values are there: {reason}"
+            ));
+            return Ok(said);
+        }
+    };
+    clear_before_run(&filled, tool_policy, &experiment, runs_here)
+        .map_err(ToolError::Validation)?;
+    let missing = tool_policy
+        .as_ref()
+        .ok()
+        .and_then(|policy| tumult_exec::check::missing_programs(&filled, policy));
+    if let Some(missing) = missing {
+        said.push_str(&format!(
+            "\nWarning: a run on this machine is refused: {missing}"
+        ));
+    }
+    Ok(said)
 }
 
-/// Every check of `tumult run` before the first step of `experiment`:
-/// the file, and what its steps, guards and controls call. A run over MCP
-/// gets no template values: nothing but configuration and secrets can fill
-/// a placeholder. The script plugins are those that may run under the tool
-/// policy of the server. What was left out is logged, so a refused plugin
-/// folder does not silently shrink the plugins there are.
+fn parse_file(path: &str) -> Result<tumult_core::types::Experiment, ToolError> {
+    let content = std::fs::read_to_string(Path::new(path))?;
+    tumult_core::engine::parse_experiment(&content).map_err(|e| ToolError::Parse(e.to_string()))
+}
+
+/// The text of the definition at `path`, which the call names `named`, to
+/// send to the daemon.
+///
+/// # Errors
+///
+/// Returns why it is not read, in the name of the call.
+pub fn read_definition(path: &str, named: &str) -> Result<String, ToolError> {
+    let refused = |why: String| ToolError::InvalidInput(format!("{named}: {why}"));
+    let size = std::fs::metadata(path)
+        .map_err(|e| refused(e.to_string()))?
+        .len();
+    if size > MAX_DEFINITION_BYTES {
+        return Err(refused("too large for a definition".into()));
+    }
+    std::fs::read_to_string(path).map_err(|e| refused(e.to_string()))
+}
+
+/// What `tumult run --dry-run` says of the experiment at `experiment_path`
+/// with the template values `vars` and the SLO files `slo_paths`: the same
+/// checks and the same words. Nothing starts.
+///
+/// # Errors
+///
+/// Returns a [`ToolError`] with the reason when a run would be refused.
+pub fn dry_run(
+    experiment_path: &str,
+    vars: &std::collections::HashMap<String, String>,
+    slo_paths: &[String],
+    tool_policy: &tumult_exec::TakenPolicy,
+) -> Result<String, ToolError> {
+    let written = parse_file(experiment_path)?;
+    check_before_run(&written, vars, tool_policy).map_err(ToolError::Validation)?;
+    let filled = filled_from_host(&written, vars, tool_policy).map_err(
+        |(NotFilled::Refused(said) | NotFilled::Missing(said))| ToolError::Validation(said),
+    )?;
+    let slos = read_slos(slo_paths)?;
+    let cleared = check_filled(&filled, &written, &slos, tool_policy)
+        .map_err(|(Filled::Invalid(said) | Filled::Refused(said))| ToolError::Validation(said))?;
+    // The plan as it is written: a value of the host is not shown.
+    Ok(tumult_exec::plan_text::dry_run(&written, &cleared.admin))
+}
+
+/// Every check of `tumult run` before the first step of `experiment` with
+/// the template values `vars`: the file, and what its steps, guards and
+/// controls call. The script plugins are those that may run under
+/// `tool_policy`. What was left out is logged, so a refused plugin folder
+/// does not silently shrink the plugins there are.
 pub(super) fn check_before_run(
     experiment: &tumult_core::types::Experiment,
-) -> Result<(), tumult_exec::check::CheckError> {
-    let mut discovery = tumult_plugin::discovery::listed();
-    discovery
-        .warnings
-        .extend(tumult_plugin::discovery::plugin_path_warning());
-    for warning in &discovery.warnings {
+    vars: &std::collections::HashMap<String, String>,
+    tool_policy: &tumult_exec::TakenPolicy,
+) -> Result<(), String> {
+    let policy = tool_policy
+        .as_ref()
+        .map_err(|reason| format!("the run is refused: {reason}"))?;
+    let warn = |warning: &str| {
         tracing::warn!(
             name: "mcp.plugin.discovery.warning",
             { warning = %warning },
             "a script plugin was left out"
         );
+    };
+    if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
+        warn(&warning);
     }
-    let no_vars = std::collections::HashMap::<String, String>::new();
-    tumult_exec::check::check_experiment(experiment, &no_vars, &discovery)
+    tumult_exec::check::check_under(experiment, vars, policy, warn).map_err(|e| e.to_string())
+}
+
+/// Why the values of an experiment were not filled in.
+enum NotFilled {
+    /// The tool policy keeps one from the run.
+    Refused(String),
+    /// One is not on this machine, or can not be filled in.
+    Missing(String),
+}
+
+/// `experiment` with the template values `vars` and the values of this host
+/// filled in, as far as the tool policy lists them.
+fn filled_from_host(
+    experiment: &tumult_core::types::Experiment,
+    vars: &std::collections::HashMap<String, String>,
+    tool_policy: &tumult_exec::TakenPolicy,
+) -> Result<tumult_core::types::Experiment, NotFilled> {
+    let sources = read_host(experiment, vars, tool_policy, "").map_err(|said| {
+        if said.starts_with(NOT_RESOLVED) {
+            return NotFilled::Missing(said);
+        }
+        NotFilled::Refused(said)
+    })?;
+    let secrets = tumult_core::engine::flatten_secrets(&sources.secrets);
+    tumult_core::engine::fill_in(experiment.clone(), vars, &sources.config, &secrets)
+        .map_err(|e| NotFilled::Missing(format!("failed to apply template variables: {e}")))
 }
 
 /// Reads the SLO files `paths` of `slo_paths`.
@@ -96,7 +202,7 @@ pub(super) fn check_filled(
     written: &tumult_core::types::Experiment,
     slos: &[tumult_core::slo::SloDefinition],
     policy: &tumult_exec::TakenPolicy,
-) -> Result<std::sync::Arc<tumult_core::tool_policy::ToolPolicy>, Filled> {
+) -> Result<Cleared, Filled> {
     tumult_core::engine::validate_filled(experiment).map_err(|error| {
         tracing::info!(
             name: "mcp.experiment.filled_invalid",
@@ -108,7 +214,15 @@ pub(super) fn check_filled(
     })?;
     // Each SLO an objective names must be in a file of slo_paths.
     check_slos(experiment, slos, written).map_err(Filled::Invalid)?;
-    clear_before_run(experiment, policy, written).map_err(Filled::Refused)
+    clear_before_run(experiment, policy, written, true).map_err(Filled::Refused)
+}
+
+/// A plan the tool policy lets run.
+pub(super) struct Cleared {
+    /// The policy, for the load of the run.
+    pub(super) policy: std::sync::Arc<tumult_core::tool_policy::ToolPolicy>,
+    /// One line for each step that runs under an entry of the admin.
+    pub(super) admin: Vec<String>,
 }
 
 /// Why a filled plan may not start, in the words a caller gets.
@@ -148,11 +262,15 @@ pub struct RunExperimentRequest<'a> {
     pub tool_policy: &'a tumult_exec::TakenPolicy,
 }
 
+/// How the error of a value that is not on this host starts.
+pub(super) const NOT_RESOLVED: &str = "failed to resolve";
+
 /// The configuration and the secrets of `experiment`, read of this host
 /// only as the tool policy of the server lists them: a variable under
 /// `env_names`, a secret file in a folder under `secret_sources`, each as
 /// the value of a step argument or of a step env entry. `what` names the
-/// experiment in an error of the configuration or the secrets.
+/// experiment in an error of the configuration or the secrets, which starts
+/// with [`NOT_RESOLVED`].
 ///
 /// # Errors
 ///
@@ -161,6 +279,7 @@ pub struct RunExperimentRequest<'a> {
 /// value that the policy lists could not be read.
 pub(crate) fn read_host(
     experiment: &tumult_core::types::Experiment,
+    vars: &std::collections::HashMap<String, String>,
     policy: &tumult_exec::TakenPolicy,
     what: &str,
 ) -> Result<tumult_core::engine::Sources, String> {
@@ -168,32 +287,40 @@ pub(crate) fn read_host(
     let policy = policy
         .as_ref()
         .map_err(|reason| format!("the run is refused: {reason}"))?;
-    let no_vars = std::collections::HashMap::new();
-    read_sources(experiment, &no_vars, policy).map_err(|error| match error {
+    read_sources(experiment, vars, policy).map_err(|error| match error {
         SourcesError::Refused(refusal) => refusal.to_string(),
-        SourcesError::Config(e) => format!("failed to resolve configuration{what}: {e}"),
-        SourcesError::Secrets(e) => format!("failed to resolve secrets{what}: {e}"),
+        SourcesError::Config(e) => format!("{NOT_RESOLVED} configuration{what}: {e}"),
+        SourcesError::Secrets(e) => format!("{NOT_RESOLVED} secrets{what}: {e}"),
     })
 }
 
 /// The verdict of the tool policy on the plan, its values filled in, before
 /// the journal and the first step. It names every refused step and its
-/// rule, never a value.
+/// rule, never a value. With `runs_here` a program that is not on this
+/// machine refuses the plan too, before the first fault.
 ///
 /// # Errors
 ///
-/// Returns [`ToolError::Validation`] when the policy was not taken or
-/// refuses a step. The `Ok` is the policy, for the load of the run.
-pub(crate) fn clear_before_run(
+/// Returns the reason when the policy was not taken or refuses a step.
+fn clear_before_run(
     experiment: &tumult_core::types::Experiment,
     policy: &tumult_exec::TakenPolicy,
     written: &tumult_core::types::Experiment,
-) -> Result<std::sync::Arc<tumult_core::tool_policy::ToolPolicy>, String> {
+    runs_here: bool,
+) -> Result<Cleared, String> {
     let policy = policy
         .as_ref()
         .map_err(|reason| format!("the run is refused: {reason}"))?;
-    match tumult_exec::check::clear_plan(experiment, policy) {
-        Ok(_) => Ok(policy.clone()),
+    let judged = if runs_here {
+        tumult_exec::check::clear_to_start(experiment, policy)
+    } else {
+        tumult_exec::check::clear_plan(experiment, policy)
+    };
+    match judged {
+        Ok(admin) => Ok(Cleared {
+            policy: policy.clone(),
+            admin,
+        }),
         Err(tumult_exec::check::CheckError::Refused { full, refusal }) => {
             tracing::info!(
                 name: "mcp.experiment.tool_policy_refused",
@@ -301,7 +428,6 @@ pub(super) fn check_replaces<J: serde::de::DeserializeOwned>(
 pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredReport, ToolError> {
     use std::sync::Arc;
     use tumult_core::controls::{ControlRegistry, ProviderControl};
-    use tumult_core::engine::{apply_template_vars, flatten_secrets, parse_experiment};
     use tumult_core::journal::{encode_journal, ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_experiment as run, ActivityExecutor, RunConfig};
     use tumult_core::slo::note_advice_at_start;
@@ -314,32 +440,19 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     }
     let strategy = parse_rollback_strategy(request.rollback_strategy)?;
 
-    let content = std::fs::read_to_string(Path::new(request.experiment_path))?;
-    let experiment = parse_experiment(&content).map_err(|e| ToolError::Parse(e.to_string()))?;
-    check_before_run(&experiment).map_err(|e| ToolError::Validation(e.to_string()))?;
-    let written = experiment.clone();
-
-    // Same configuration/secrets semantics as `tumult run`: values resolve
-    // up front (a missing env var or secret file fails the call), template
-    // substitution applies, and the resolved pairs are injected into
-    // provider subprocesses as TUMULT_CONFIG_* / TUMULT_SECRET_*.
-    let sources = read_host(&experiment, request.tool_policy, "").map_err(ToolError::Validation)?;
-    let config = sources.config;
-    let secrets_flat = flatten_secrets(&sources.secrets);
-    let experiment = if config.is_empty() && secrets_flat.is_empty() {
-        experiment
-    } else {
-        apply_template_vars(
-            &experiment,
-            &std::collections::HashMap::new(),
-            &config,
-            &secrets_flat,
-        )
-        .map_err(|e| ToolError::Validation(format!("failed to apply template variables: {e}")))?
-    };
+    // A run over MCP gets no template values. Same semantics as `tumult
+    // run`: the configuration and the secrets resolve up front, and a
+    // missing one fails the call.
+    let written = parse_file(request.experiment_path)?;
+    let no_vars = std::collections::HashMap::new();
+    check_before_run(&written, &no_vars, request.tool_policy).map_err(ToolError::Validation)?;
+    let experiment = filled_from_host(&written, &no_vars, request.tool_policy).map_err(
+        |(NotFilled::Refused(said) | NotFilled::Missing(said))| ToolError::Validation(said),
+    )?;
     let slos = read_slos(request.slo_paths)?;
     let tool_policy = check_filled(&experiment, &written, &slos, request.tool_policy)
-        .map_err(|(Filled::Invalid(said) | Filled::Refused(said))| ToolError::Validation(said))?;
+        .map_err(|(Filled::Invalid(said) | Filled::Refused(said))| ToolError::Validation(said))?
+        .policy;
 
     // A step of a service gets a value of the server only where its own
     // argument or env value names the placeholder: no variable is added.
@@ -494,11 +607,17 @@ mod tests {
 
     // ── validate_experiment ───────────────────────────────────
 
+    /// The answer of the tool on a machine that runs the experiment at
+    /// `path`, whose operator allows its steps.
+    fn validated(path: &str) -> Result<String, ToolError> {
+        validate_experiment(path, crate::tools::test_support::tools_beside(path), true)
+    }
+
     #[test]
     fn validate_valid_experiment_succeeds() {
         let dir = TempDir::new().unwrap();
         let path = write_valid_experiment(dir.path());
-        let result = validate_experiment(&path);
+        let result = validated(&path);
         assert!(result.is_ok());
         assert!(result.unwrap().contains("MCP test experiment"));
     }
@@ -513,7 +632,7 @@ mod tests {
         let drain = text.replacen("MCP test experiment", "drain ${zone_a_node}", 1);
         std::fs::write(&path, drain).unwrap();
 
-        let err = validate_experiment(&path).unwrap_err();
+        let err = validated(&path).unwrap_err();
 
         assert!(matches!(err, ToolError::Validation(_)), "{err}");
         assert!(
@@ -535,18 +654,18 @@ mod tests {
             )
         };
         std::fs::write(&path, mapped("dora.art12.9")).unwrap();
-        let err = validate_experiment(path.to_str().unwrap()).unwrap_err();
+        let err = validated(path.to_str().unwrap()).unwrap_err();
         assert!(
             err.to_string().contains("did you mean 'dora.art12'?"),
             "{err}"
         );
         std::fs::write(&path, mapped("Art. 12(1)")).unwrap();
-        assert!(validate_experiment(path.to_str().unwrap()).is_ok());
+        assert!(validated(path.to_str().unwrap()).is_ok());
     }
 
     #[test]
     fn validate_nonexistent_file_returns_error() {
-        let result = validate_experiment("/nonexistent/file.toon");
+        let result = validated("/nonexistent/file.toon");
         assert!(result.is_err());
     }
 
@@ -555,8 +674,119 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("bad.toon");
         std::fs::write(&path, "not valid toon {{{").unwrap();
-        let result = validate_experiment(path.to_str().unwrap());
+        let result = validated(path.to_str().unwrap());
         assert!(result.is_err());
+    }
+
+    /// A load whose program is not here: refused where the run starts here,
+    /// and a warning where a daemon runs it.
+    #[test]
+    fn validate_refuses_a_missing_program_only_where_this_machine_runs_the_file() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("load.toon");
+        std::fs::write(
+            &path,
+            "title: load\nload:\n  tool: oha\n  script: \"http://127.0.0.1:9/\"\n  vus: 1\n  \
+             duration_s: 1.0\nmethod[1]:\n  - name: rest\n    activity_type: action\n    \
+             provider:\n      type: native\n      plugin: tumult-hold\n      function: noop\n      \
+             arguments:\n        text: nothing\n",
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
+        let policy = Ok(crate::tools::test_support::tools_in_with_hosts(
+            dir.path(),
+            &["127.0.0.1:9"],
+        ));
+
+        let here = validate_experiment(path, &policy, true).unwrap_err();
+        let there = validate_experiment(path, &policy, false).unwrap();
+
+        let missing = "the load needs the program oha, and Tumult did not find it";
+        assert!(here.to_string().contains(missing), "{here}");
+        assert!(there.starts_with("Valid: "), "{there}");
+        assert!(there.contains(&format!("is refused: {missing}")), "{there}");
+    }
+
+    #[test]
+    fn validate_warns_of_a_value_that_is_not_here_and_refuses_one_the_policy_keeps() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("zone.toon");
+        std::fs::write(
+            &path,
+            "title: zone\nconfiguration:\n  zone:\n    type: env\n    key: MCP_LAB_ZONE\n\
+             method[1]:\n  - name: rest\n    activity_type: action\n    provider:\n      type: \
+             native\n      plugin: tumult-hold\n      function: noop\n      arguments:\n        \
+             text: \"${config.zone}\"\n",
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.remove("MCP_LAB_ZONE");
+        let policy_of = |names: &[&str]| -> tumult_exec::TakenPolicy {
+            let admin = dir.path().join("admin");
+            std::fs::create_dir_all(&admin).unwrap();
+            Ok(tumult_test_utils::tool_policy_listing(
+                &admin,
+                names,
+                &[],
+                &[],
+            ))
+        };
+
+        let missing = validate_experiment(path, &policy_of(&["MCP_LAB_ZONE"]), true).unwrap();
+        let kept = validate_experiment(path, &policy_of(&[]), true).unwrap_err();
+
+        assert!(missing.contains("Warning: "), "{missing}");
+        assert!(missing.contains("MCP_LAB_ZONE"), "{missing}");
+        assert!(matches!(kept, ToolError::Validation(_)), "{kept}");
+        assert!(kept.to_string().contains("allow-env"), "{kept}");
+    }
+
+    // ── dry_run ───────────────────────────────────────────────
+
+    #[test]
+    fn a_dry_run_fills_the_placeholders_and_shows_the_plan_as_it_is_written() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("zone.toon");
+        std::fs::write(
+            &path,
+            "title: \"drain ${zone}\"\nmethod[1]:\n  - name: rest\n    activity_type: action\n    \
+             provider:\n      type: native\n      plugin: tumult-hold\n      function: noop\n      \
+             arguments:\n        text: nothing\n",
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        let policy = crate::tools::test_support::tools_beside(path);
+        let vars = std::collections::HashMap::from([("zone".to_string(), "a-1".to_string())]);
+
+        let said = dry_run(path, &vars, &[], policy).unwrap();
+        let unfilled = dry_run(path, &std::collections::HashMap::new(), &[], policy).unwrap_err();
+
+        assert!(said.contains("Experiment: drain ${zone}\n"), "{said}");
+        assert!(said.contains("  1. rest (Action)\n"), "{said}");
+        assert!(unfilled.to_string().contains("${zone}"), "{unfilled}");
+    }
+
+    #[test]
+    fn a_definition_over_the_limit_of_the_daemon_is_not_read() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("big.toon");
+        let bytes = usize::try_from(MAX_DEFINITION_BYTES).unwrap();
+        std::fs::write(&path, "x".repeat(bytes)).unwrap();
+        let read = |path: &Path| read_definition(path.to_str().unwrap(), "big.toon");
+        assert_eq!(read(&path).unwrap().len(), bytes);
+
+        std::fs::write(&path, "x".repeat(bytes + 1)).unwrap();
+        let refused = read(&path).unwrap_err().to_string();
+        std::fs::remove_file(&path).unwrap();
+        let gone = read(&path).unwrap_err().to_string();
+
+        assert!(refused.contains("big.toon: too large"), "{refused}");
+        for said in [refused, gone] {
+            assert!(!said.contains(dir.path().to_str().unwrap()), "{said}");
+        }
     }
 
     // ── run_experiment ────────────────────────────────────────
@@ -734,12 +964,13 @@ objective:
     fn a_refused_admin_plugin_is_named_to_the_caller_without_its_folder() {
         let dir = TempDir::new().unwrap();
         let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        let policy = policy_with_plugin_p(dir.path());
         crate::tools::test_support::change_after_it_was_allowed(dir.path(), "p");
         let toon = "title: admin plugin\ndescription: one step\nmethod[1]:\n  - name: act\n    \
                     activity_type: action\n    provider:\n      type: script\n      plugin: p\n      \
                     function: do_thing\nrollbacks[0]:\n";
 
-        let said = refusal_of(dir.path(), toon);
+        let said = refusal_under(&policy, dir.path(), toon);
 
         assert!(
             said.contains("the plugin 'p' of an admin folder changed: "),
@@ -760,30 +991,54 @@ objective:
         use std::os::unix::fs::PermissionsExt as _;
         let dir = TempDir::new().unwrap();
         let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+        let policy = policy_with_plugin_p(dir.path());
         let manifest = dir.path().join("catalog/p/plugin.toon");
         let toon = "title: admin plugin\ndescription: one step\nmethod[1]:\n  - name: act\n    \
                     activity_type: action\n    provider:\n      type: script\n      plugin: p\n      \
                     function: do_thing\nrollbacks[0]:\n";
         std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o666)).unwrap();
 
-        let refused = refusal_of(dir.path(), toon);
+        let refused = refusal_under(&policy, dir.path(), toon);
         std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let fixed = refusal_of(dir.path(), toon);
+        let fixed = refusal_under(&policy, dir.path(), toon);
 
         assert!(refused.contains("unknown script plugin 'p'"), "{refused}");
         assert!(!fixed.contains("unknown script plugin 'p'"), "{fixed}");
     }
 
+    /// A policy that allows the plugin `p` of the catalog in `dir` with its
+    /// tree of now.
+    fn policy_with_plugin_p(dir: &std::path::Path) -> tumult_exec::TakenPolicy {
+        let admin = dir.join("admin");
+        std::fs::create_dir_all(&admin).unwrap();
+        let plugin = dir.join("catalog/p");
+        Ok(tumult_test_utils::tool_policy_allowing_plugins(
+            &admin,
+            &[&plugin],
+            [],
+        ))
+    }
+
     /// What the run tool answers for `toon`, written to a file in `dir`,
     /// under no policy file.
     fn refusal_of(dir: &std::path::Path, toon: &str) -> String {
-        let path = dir.join("oracle.toon");
-        std::fs::write(&path, toon).unwrap();
-        let no_policy_file: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
+        let no_policy_file = Ok(std::sync::Arc::new(
             tumult_core::tool_policy::ToolPolicy::without_file(),
         ));
+        refusal_under(&no_policy_file, dir, toon)
+    }
+
+    /// What the run tool answers for `toon`, written to a file in `dir`,
+    /// under `policy`.
+    fn refusal_under(
+        policy: &tumult_exec::TakenPolicy,
+        dir: &std::path::Path,
+        toon: &str,
+    ) -> String {
+        let path = dir.join("oracle.toon");
+        std::fs::write(&path, toon).unwrap();
         run_experiment(RunExperimentRequest {
-            tool_policy: &no_policy_file,
+            tool_policy: policy,
             ..run_request(
                 path.to_str().unwrap(),
                 "on-deviation",

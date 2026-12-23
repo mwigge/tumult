@@ -9,6 +9,9 @@
 //! - Without it, the local lake answers, through the same handlers in this
 //!   process.
 //!
+//! A caller also asks the daemon for a run ([`requests`]): that is the one
+//! thing written, with the token of the caller, and never without a daemon.
+//!
 //! What comes back is text from journals and telemetry. It is cleaned here,
 //! in one place, before anything reads it (see [`clean`]), and no answer
 //! leaves over [`answer::MAX_ANSWER_BYTES`]. Every read of one call ends
@@ -21,6 +24,7 @@ mod due;
 mod evidence;
 mod gamedays;
 pub(crate) mod places;
+mod requests;
 mod risks;
 mod runs;
 mod source;
@@ -32,12 +36,29 @@ pub(crate) use clean::clean_text;
 pub(crate) use due::{dr_due, due};
 pub(crate) use evidence::{evidence, Asked};
 pub(crate) use gamedays::{gameday_board, gameday_scoreboard};
+pub(crate) use requests::{dry_run, run_status, submit, Definition, Seen, Wanted};
 pub(crate) use risks::{risk, risks};
 pub(crate) use runs::{compare, latest_runs, run_findings, LatestRuns};
 pub(crate) use source::{Facts, Refused, Source, CALL_TIME};
 pub(crate) use starmap::star_node;
 
-use serde_json::Value;
+use serde_json::{json, Value};
+
+/// The answer of a check on this machine, with the lines `said` when the
+/// plan may run here, else why it may not.
+pub(crate) fn checked_here(said: Result<String, String>) -> Answer {
+    let (plan, refusals) = match said {
+        Ok(plan) => (plan, Vec::new()),
+        Err(reason) => (String::new(), reason.lines().map(clean_text).collect()),
+    };
+    let plan: Vec<String> = plan.lines().map(clean_text).collect();
+    Answer::new(json!({
+        "allowed": refusals.is_empty(),
+        "refusals": refusals,
+        "judged_by": "this machine, as tumult run --dry-run: this server has no daemon",
+        "plan": plan,
+    }))
+}
 
 /// The field `key` of `row`, or `null`.
 fn field(row: &Value, key: &str) -> Value {

@@ -562,7 +562,8 @@ async fn viewer_allowed_on_read_only_tool() {
             ("view-tok".into(), Role::Viewer),
             ("op-tok".into(), Role::Operator),
         ]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_validate",
@@ -996,7 +997,7 @@ async fn list_tools_requires_auth_when_configured() {
         .handle_list_tools_request(Some(params), stub_runtime())
         .await
         .expect("a valid viewer token must list tools");
-    assert_eq!(result.tools.len(), 49);
+    assert_eq!(result.tools.len(), 52);
 }
 
 /// With no auth configured (loopback-only mode) `tools/list` stays open —
@@ -1009,7 +1010,7 @@ async fn list_tools_open_when_auth_not_configured() {
         .handle_list_tools_request(None, stub_runtime())
         .await
         .expect("tools/list must stay open in open mode");
-    assert_eq!(result.tools.len(), 49);
+    assert_eq!(result.tools.len(), 52);
 }
 
 // ── HTTP Authorization header channel ──────────────────────────

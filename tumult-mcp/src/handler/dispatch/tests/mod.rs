@@ -4,6 +4,7 @@ use crate::handler::{McpAuth, Role, TumultHandler, MAX_CONCURRENT_TOOL_CALLS};
 mod agent_child;
 mod arguments;
 mod callers;
+mod direct_runs;
 mod dispatch_roundtrip;
 mod gameday_autopilot;
 mod manual;

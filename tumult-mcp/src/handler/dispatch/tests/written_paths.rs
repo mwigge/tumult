@@ -38,6 +38,9 @@ const ARGUMENTS: &[(&str, &str, Use)] = &[
     ),
     ("tumult_run_experiment", "slo_paths", Use::Reads),
     ("tumult_validate", "experiment_path", Use::Reads),
+    ("tumult_dry_run", "experiment_path", Use::Reads),
+    ("tumult_dry_run", "slo_paths", Use::Reads),
+    ("tumult_submit_run", "experiment_path", Use::Reads),
     ("tumult_analyze", "journals_path", Use::Reads),
     ("tumult_read_journal", "journal_path", Use::Reads),
     ("tumult_list_journals", "path", Use::Reads),
@@ -215,6 +218,16 @@ const ARGUMENTS: &[(&str, &str, Use)] = &[
         "tumult_run_findings",
         "target",
         Use::NoPath("a filter on the target system of a run"),
+    ),
+    (
+        "tumult_dry_run",
+        "target",
+        Use::NoPath("the target a run names, for the daemon to judge"),
+    ),
+    (
+        "tumult_submit_run",
+        "target",
+        Use::NoPath("the target a run names, for the daemon to judge"),
     ),
     (
         "tumult_scaffold_experiment",

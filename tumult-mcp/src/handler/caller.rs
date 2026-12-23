@@ -149,7 +149,10 @@ pub(crate) fn rule_for_tool(name: &str) -> Option<ToolRule> {
         | "tumult_due"
         | "tumult_run_findings"
         | "tumult_compare_runs"
-        | "tumult_evidence" => Some(rule(Viewer, Own)),
+        | "tumult_evidence"
+        | "tumult_run_status" => Some(rule(Viewer, Own)),
+        // As POST /api/runs and /api/runs/dry-run.
+        "tumult_dry_run" | "tumult_submit_run" => Some(rule(Operator, Own)),
         "tumult_create_experiment" => Some(rule(Operator, NoEnv)),
         "tumult_run_experiment"
         | "tumult_report"
@@ -164,6 +167,57 @@ pub(crate) fn rule_for_tool(name: &str) -> Option<ToolRule> {
         "tumult_autopilot_respond" => Some(rule(Approver, Every)),
         // As POST /api/topology: the import replaces the declared topology.
         "tumult_topology_import" => Some(rule(Admin, Every)),
+        _ => None,
+    }
+}
+
+/// A tool that runs the steps of an experiment in this process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DirectRun {
+    /// The argument that asks for the steps when it is `true`. `None` when
+    /// every call runs them.
+    pub(crate) when: Option<&'static str>,
+    /// What to use over HTTP instead.
+    pub(crate) instead: &'static str,
+}
+
+impl DirectRun {
+    /// Whether a call with `arguments` asks for the steps.
+    pub(crate) fn asked_by(&self, arguments: Option<&rmcp::model::JsonObject>) -> bool {
+        let Some(when) = self.when else {
+            return true;
+        };
+        let asked = arguments.and_then(|arguments| arguments.get(when));
+        // Any other value than `false` is refused before it is read.
+        asked.is_some_and(|value| *value != false && !value.is_null())
+    }
+}
+
+/// How `tool` runs steps in this process, or `None` when it runs none. Over
+/// HTTP such a call is refused (D2). A tool that runs steps needs its row
+/// here; the table of the tests says of every tool which it is.
+pub(crate) fn direct_run_of(tool: &str) -> Option<DirectRun> {
+    let run = |when, instead| Some(DirectRun { when, instead });
+    match tool {
+        "tumult_run_experiment" => run(
+            None,
+            "Use tumult_dry_run, then tumult_submit_run: the daemon judges the run and a person \
+             approves it where it needs that",
+        ),
+        "tumult_gameday_run" => run(
+            None,
+            "Ask for each experiment of the GameDay with tumult_submit_run, or let a person start \
+             the GameDay on its page in Krönika",
+        ),
+        // Without execute it still runs the guard probes of the policy.
+        "tumult_autopilot_run" => run(
+            None,
+            "Use tumult_risks for what to test next, then ask for the run with tumult_submit_run",
+        ),
+        "tumult_autopilot_respond" => run(
+            Some("approve"),
+            "Ask for the run with tumult_submit_run: a person approves it in Krönika",
+        ),
         _ => None,
     }
 }

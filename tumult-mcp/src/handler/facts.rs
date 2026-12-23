@@ -7,7 +7,7 @@ use rmcp::ErrorData;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
-use super::{authorization, Caller, Sender, TumultHandler};
+use super::{authorization, client_name, Caller, Sender, TumultHandler};
 use crate::facts::places::{Place, FACT_MIME};
 use crate::facts::{self, Answer, Facts, Refused, Source, CALL_TIME};
 use crate::server::lanes::{PerKey, Slot};
@@ -117,7 +117,8 @@ impl TumultHandler {
                 return Err(Refused::Request(NOT_OF_THE_DAEMON.to_string()))
             }
         };
-        Ok(Facts::of_the_daemon(daemon, token, deadline))
+        let client = client_name(sender.client.as_deref());
+        Ok(Facts::of_the_daemon(daemon, token, deadline).through(client))
     }
 
     /// The fact at `place`, as a resource for `caller`.

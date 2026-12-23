@@ -21,6 +21,18 @@ use crate::server::identity::{
 /// `tumult run`.
 const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
 
+/// The setting with the address of Krönika as a browser reaches it, for the
+/// link to the page of a run.
+const KRONIKA_URL_ENV: &str = "TUMULT_MCP_KRONIKA_URL";
+
+/// The header that names the client of the agent to the daemon.
+const AGENT_CLIENT_HEADER: &str = "tumult-agent-client";
+
+/// Why nothing is asked for without a daemon.
+const NO_DAEMON: &str = "this server has no daemon, and only a daemon takes a request for a run. \
+     Set TUMULT_DAEMON_URL. On your own machine, over stdio, tumult_run_experiment runs the \
+     experiment here";
+
 /// How long one call has for all it reads, and for the place it waits for.
 pub(crate) const CALL_TIME: Duration = Duration::from_secs(30);
 
@@ -42,9 +54,16 @@ pub(crate) struct Daemon {
     /// The token of the person at the terminal; never sent for a caller
     /// over HTTP.
     pub(crate) terminal_token: Option<String>,
+    /// Krönika as a browser reaches it, when it is known.
+    pages: Option<String>,
 }
 
 impl Source {
+    /// Whether a daemon is set.
+    pub(crate) fn is_a_daemon(&self) -> bool {
+        !matches!(self, Self::Lake)
+    }
+
     /// The source the settings name. `on_a_terminal` is whether the server
     /// speaks over stdio, to the person who started it: only then the token
     /// of `TUMULT_DAEMON_TOKEN` is the token of the caller.
@@ -61,6 +80,11 @@ impl Source {
         let client = check_daemon_url(&url).and_then(|()| client_of_the_daemon(CALL_TIME));
         match client {
             Ok(client) => Self::Daemon(Daemon {
+                // The person at the terminal reaches the daemon at its URL.
+                pages: setting(KRONIKA_URL_ENV)
+                    .or_else(|| on_a_terminal.then(|| sanitize_url(&url)))
+                    .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+                    .map(|url| url.trim_end_matches('/').to_string()),
                 url: url.trim_end_matches('/').to_string(),
                 client,
                 terminal_token: setting(DAEMON_TOKEN_ENV).filter(|_| on_a_terminal),
@@ -122,6 +146,8 @@ enum Origin<'a> {
 /// by one deadline, [`CALL_TIME`] after the call came.
 pub(crate) struct Facts<'a> {
     from: Origin<'a>,
+    /// The client of the agent, as it names itself.
+    client: String,
     deadline: Instant,
     /// Set once the local lake is known to be one this build reads.
     ready: tokio::sync::OnceCell<()>,
@@ -145,9 +171,31 @@ impl<'a> Facts<'a> {
     fn new(from: Origin<'a>, deadline: Instant) -> Self {
         Self {
             from,
+            client: String::new(),
             deadline,
             ready: tokio::sync::OnceCell::new(),
         }
+    }
+
+    /// Asked by the client that names itself `client`.
+    pub(crate) fn through(mut self, client: String) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// Whether a daemon answers.
+    pub(crate) fn of_a_daemon(&self) -> bool {
+        matches!(self.from, Origin::Daemon(..))
+    }
+
+    /// The address of the page at `path` of Krönika: whole when the server
+    /// knows where a browser reaches it, else the path alone.
+    pub(super) fn page(&self, path: &str) -> String {
+        let pages = match &self.from {
+            Origin::Daemon(daemon, _) => daemon.pages.as_deref(),
+            Origin::Lake => None,
+        };
+        format!("{}{path}", pages.unwrap_or_default())
     }
 
     /// When the reads of the call end.
@@ -195,6 +243,28 @@ impl<'a> Facts<'a> {
         Err(refusal(status, &body, &self.from))
     }
 
+    /// The answer of the daemon to `POST` of `body` to the path `parts`, with
+    /// every text cleaned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Refused`] when there is no daemon, or it refuses.
+    pub(super) async fn post(&self, parts: &[&str], body: &Value) -> Result<Value, Refused> {
+        let Origin::Daemon(daemon, token) = &self.from else {
+            return Err(Refused::Request(NO_DAEMON.to_string()));
+        };
+        let path = path_of(parts, &[])?;
+        let request = daemon.client.post(daemon.at(&path)).json(body);
+        let answer = daemon.answer(token.as_deref(), &self.client, request);
+        let (status, body) = tokio::time::timeout_at(self.deadline, answer)
+            .await
+            .map_err(|_| Refused::Late)??;
+        if status.is_success() {
+            return Ok(clean(body));
+        }
+        Err(refusal(status, &body, &self.from))
+    }
+
     /// The status and the body the source answers to `path`.
     async fn ask(&self, path: &str) -> Result<(StatusCode, Value), Refused> {
         match &self.from {
@@ -210,7 +280,10 @@ impl<'a> Facts<'a> {
                         Unread::Failed(reason) => Refused::Source(reason),
                     })
             }
-            Origin::Daemon(daemon, token) => daemon.answer(token.as_deref(), path).await,
+            Origin::Daemon(daemon, token) => {
+                let request = daemon.client.get(daemon.at(path));
+                daemon.answer(token.as_deref(), &self.client, request).await
+            }
         }
     }
 }
@@ -291,11 +364,18 @@ async fn readable(lake: PathBuf) -> Result<(), Refused> {
 }
 
 impl Daemon {
-    /// The answer of the daemon to `path`, asked with `token`.
+    /// The address of `path` on the daemon.
+    fn at(&self, path: &str) -> String {
+        format!("{}{path}", self.url)
+    }
+
+    /// The answer of the daemon to `request`, asked with `token` by the
+    /// client that names itself `client`.
     async fn answer(
         &self,
         token: Option<&str>,
-        path: &str,
+        client: &str,
+        mut request: reqwest::RequestBuilder,
     ) -> Result<(StatusCode, Value), Refused> {
         let failed = |reason: String| {
             tracing::warn!(
@@ -305,7 +385,9 @@ impl Daemon {
             );
             Refused::Source("the daemon gave no answer; try again later".to_string())
         };
-        let mut request = self.client.get(format!("{}{path}", self.url));
+        if let Ok(client) = reqwest::header::HeaderValue::from_bytes(client.as_bytes()) {
+            request = request.header(AGENT_CLIENT_HEADER, client);
+        }
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
@@ -411,6 +493,7 @@ mod tests {
             url,
             client: client_of_the_daemon(CALL_TIME).unwrap(),
             terminal_token: None,
+            pages: None,
         };
         let facts = Facts::of_the_daemon(&daemon, None, Instant::now() + CALL_TIME);
 
@@ -442,6 +525,7 @@ mod tests {
             url: format!("http://{}", silent.local_addr().unwrap()),
             client: client_of_the_daemon(CALL_TIME).unwrap(),
             terminal_token: None,
+            pages: None,
         };
         let deadline = Instant::now() + Duration::from_millis(100);
         let facts = Facts::of_the_daemon(&daemon, None, deadline);

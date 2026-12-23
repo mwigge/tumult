@@ -489,10 +489,17 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
             serde_json::json!({ "before": "conf-run-1", "after": "conf-run-2" }),
         ),
         ("tumult_evidence", serde_json::json!({ "article": "25" })),
+        (
+            "tumult_dry_run",
+            serde_json::json!({ "experiment_path": "test.toon" }),
+        ),
     ];
+    // These two need a daemon: `tests/requests.rs` calls them beside one.
+    let of_a_daemon = ["tumult_submit_run", "tumult_run_status"];
 
     // This test must exercise every tool that advertises an output schema.
     let mut covered: Vec<&str> = calls.iter().map(|(name, _)| *name).collect();
+    covered.extend(of_a_daemon);
     covered.sort_unstable();
     let mut expected = crate::handler::output_schema::STRUCTURED_TOOLS.to_vec();
     expected.sort_unstable();

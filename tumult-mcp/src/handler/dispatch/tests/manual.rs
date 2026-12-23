@@ -323,7 +323,9 @@ async fn no_tool_submits_signs_off_verifies_or_attaches() {
             "tumult_manual_plans_list"
         ]
     );
-    for tool in &listed.tools {
+    // A run is asked for, and that is all: a person approves it.
+    let asks = |name: &str| name == "tumult_submit_run";
+    for tool in listed.tools.iter().filter(|tool| !asks(&tool.name)) {
         for word in [
             "submit", "sign", "verify", "reject", "approve", "attach", "upload",
         ] {

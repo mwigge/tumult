@@ -19,12 +19,13 @@ use super::schema::{
     AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool, AutopilotRespondTool,
     AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool, ChaosGraphCypherTool,
     ChaosGraphNeighborsTool, ChaosGraphQueryTool, CompareRunsTool, ComplianceLineageTool,
-    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, DueTool, EvidenceTool,
-    FaultCatalogTool, GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool, GameDayRunTool,
-    ListExperimentsTool, ListJournalsTool, ManualCreateDraftTool, ManualGetTool, ManualListTool,
-    ManualPlansListTool, QueryTracesTool, ReadJournalTool, RecommendInjectionTool, RecommendTool,
-    ReportTool, RisksTool, RunExperimentTool, RunFindingsTool, ScaffoldExperimentTool,
-    StoreStatsTool, TopologyImportTool, TopologyMapTool, TrendTool, ValidateTool, WhoamiTool,
+    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, DryRunTool, DueTool,
+    EvidenceTool, FaultCatalogTool, GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool,
+    GameDayRunTool, ListExperimentsTool, ListJournalsTool, ManualCreateDraftTool, ManualGetTool,
+    ManualListTool, ManualPlansListTool, QueryTracesTool, ReadJournalTool, RecommendInjectionTool,
+    RecommendTool, ReportTool, RisksTool, RunExperimentTool, RunFindingsTool, RunStatusTool,
+    ScaffoldExperimentTool, StoreStatsTool, SubmitRunTool, TopologyImportTool, TopologyMapTool,
+    TrendTool, ValidateTool, WhoamiTool,
 };
 use super::{authorization, client_name, CallToolError, Caller, Role, Sender, TumultHandler};
 
@@ -40,6 +41,7 @@ mod graph;
 mod journal;
 mod manual;
 mod meta;
+mod requests;
 mod topology;
 
 /// Minimum [`Role`] required to invoke a tool: the least role of its rule
@@ -394,6 +396,9 @@ impl TumultHandler {
             RunFindingsTool,
             CompareRunsTool,
             EvidenceTool,
+            DryRunTool,
+            SubmitRunTool,
+            RunStatusTool,
         ];
         // The hand-written schemas of the tools that return structured
         // content.
@@ -449,11 +454,38 @@ impl TumultHandler {
         if let Some(refusal) = caller.refusal(&params.name) {
             return (Outcome::Refused, Err(CallToolError::from_message(refusal)));
         }
+        // Over HTTP a run goes through the daemon, never past it.
+        if let Some(refusal) = self.refusal_of_a_direct_run(params) {
+            return (Outcome::Refused, Err(CallToolError::from_message(refusal)));
+        }
         match self.dispatch(caller, params, &sender).await {
             Ok(result) if result.is_error == Some(true) => (Outcome::Failed, Ok(result)),
             Ok(result) => (Outcome::Done, Ok(result)),
             Err(error) => (Outcome::Invalid, Err(error)),
         }
+    }
+
+    /// Why the call `params` may not run steps in this process: over HTTP
+    /// the daemon judges and starts every run. `None` for a call that runs
+    /// none, and over stdio.
+    fn refusal_of_a_direct_run(&self, params: &CallToolRequestParams) -> Option<String> {
+        if self.direct_runs {
+            return None;
+        }
+        let run = super::caller::direct_run_of(&params.name)?;
+        if !run.asked_by(params.arguments.as_ref()) {
+            return None;
+        }
+        let instead = if self.facts.is_a_daemon() {
+            run.instead
+        } else {
+            "This server has no daemon, so over HTTP it reads and validates only: its operator \
+             sets TUMULT_DAEMON_URL. On your own machine, use the server over stdio"
+        };
+        Some(format!(
+            "{} runs steps on the machine of the server, which is off over HTTP. {instead}",
+            params.name
+        ))
     }
 
     /// Run the tool a call names, for a caller the rule allows.
@@ -468,8 +500,9 @@ impl TumultHandler {
         // Acquire the concurrency permit only after the caller is
         // authenticated and authorized: unauthenticated work must not hold
         // execution slots. A tool of the facts waits for a source that may
-        // be slow, so it takes a place of its own kind, in `dispatch_facts`.
-        let _permit = if facts::is_one(&params.name) {
+        // be slow, so it takes a place of its own kind, in `dispatch_facts`,
+        // and so does one that asks the daemon for a run.
+        let _permit = if facts::is_one(&params.name) || requests::is_one(&params.name) {
             None
         } else {
             let permit = self
@@ -553,6 +586,9 @@ impl TumultHandler {
             | "tumult_run_findings"
             | "tumult_compare_runs"
             | "tumult_evidence" => self.dispatch_facts(caller, &params, sender).await?,
+            "tumult_dry_run" | "tumult_submit_run" | "tumult_run_status" => {
+                self.dispatch_request(caller, &params, sender).await?
+            }
             _ => return Err(CallToolError::unknown_tool(&params.name)),
         };
 
@@ -572,6 +608,24 @@ impl TumultHandler {
             let facts = self.facts_for(caller, params.meta.as_ref(), sender)?;
             let _place = self.facts_places.take(caller, facts.deadline()).await?;
             question.answer(&facts).await
+        };
+        Ok(facts::output(answer.await))
+    }
+
+    /// Run a tool that asks the daemon for a run, with the token of the
+    /// caller.
+    async fn dispatch_request(
+        &self,
+        caller: &Caller,
+        params: &CallToolRequestParams,
+        sender: &Sender,
+    ) -> Dispatched {
+        // A wrong argument is told before anything is waited for.
+        let request = requests::Request::of(params)?;
+        let answer = async {
+            let facts = self.facts_for(caller, params.meta.as_ref(), sender)?;
+            let _place = self.facts_places.take(caller, facts.deadline()).await?;
+            request.answer(self, &facts).await
         };
         Ok(facts::output(answer.await))
     }

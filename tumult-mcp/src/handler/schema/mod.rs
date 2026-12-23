@@ -31,6 +31,7 @@ mod facts;
 mod gameday;
 mod intelligence;
 mod manual;
+mod requests;
 mod topology;
 
 pub use agentic::*;
@@ -42,6 +43,7 @@ pub use facts::*;
 pub use gameday::*;
 pub use intelligence::*;
 pub use manual::*;
+pub use requests::*;
 pub use topology::*;
 
 /// Default page size for the paginating list tools (journals, experiments,

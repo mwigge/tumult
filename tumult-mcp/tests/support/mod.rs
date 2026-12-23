@@ -58,7 +58,7 @@ fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> 
         "TUMULT_MCP_WORKSPACE",
         "TUMULT_MCP_ALLOWED_HOSTS",
         "TUMULT_MCP_ALLOWED_ORIGINS",
-        "TUMULT_MCP_HTTP_ALLOW",
+        "TUMULT_MCP_KRONIKA_URL",
         "TUMULT_MCP_RATE_LIMIT_RPS",
         "TUMULT_MCP_RATE_LIMIT_BURST",
         "TUMULT_MCP_CALLS_AT_ONCE",
@@ -390,6 +390,12 @@ impl Setup {
     /// The tool policy file the operator of a test server names.
     pub fn named_policy(&self) -> PathBuf {
         admin_of(&self.home).join(".tumult").join("tools.toon")
+    }
+
+    /// [`Setup::named_policy`], with the steps of the workspace allowed.
+    pub fn policy_of_the_steps(&self) -> PathBuf {
+        allow_the_steps_in(&self.home, &self.workspace);
+        self.named_policy()
     }
 
     /// [`Setup::server_with`], without the handshake.

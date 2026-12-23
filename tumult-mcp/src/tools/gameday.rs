@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use tumult_core::types::{DayPlan, GameDay, GameDayJournal, LoadConfig, LoadTool};
+use tumult_core::types::{GameDay, GameDayJournal, LoadConfig, LoadTool};
 
 use crate::error::ToolError;
 use crate::tools::listing::extract_title;
@@ -143,14 +143,6 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> ToolError {
 /// What `tumult_gameday_run` can do about the journal of an earlier run.
 const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 
-/// The checks `tumult gameday run` makes of a game day before it reads a
-/// file the day names: each requirement is a known one and the plan is
-/// valid.
-fn check_gameday(gameday: &GameDay) -> Result<(), String> {
-    tumult_core::engine::validate_gameday_requirements(gameday).map_err(|e| e.to_string())?;
-    gameday.plan.as_ref().map_or(Ok(()), DayPlan::check)
-}
-
 /// `load` with its script as the load tool may open it. A k6 script is read
 /// from `workspace` and stays in it. For oha the script is the address to
 /// hit, and it must be one: oha takes options and files in that place too.
@@ -211,7 +203,7 @@ pub fn gameday_run(
 
     let mut gameday: GameDay = toon_format::decode_default(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse gameday: {e}")))?;
-    check_gameday(&gameday)
+    tumult_core::engine::check_gameday(&gameday)
         .map_err(|e| ToolError::Validation(format!("invalid gameday {}: {e}", path.display())))?;
     gameday.load = gameday
         .load
@@ -226,6 +218,7 @@ pub fn gameday_run(
     // secret file), template substitution applies, resolved pairs inject
     // into subprocesses as TUMULT_CONFIG_* / TUMULT_SECRET_*, and declared
     // controls are registered so they fire at lifecycle events.
+    let no_vars = std::collections::HashMap::new();
     let mut experiments = Vec::new();
     let mut wirings = Vec::new();
     for gd_exp in &gameday.experiments {
@@ -239,14 +232,14 @@ pub fn gameday_run(
         })?;
         let written = experiment.clone();
         // Every check of `tumult run`, before any experiment of the day runs.
-        super::experiment::check_before_run(&experiment).map_err(|e| {
+        super::experiment::check_before_run(&experiment, &no_vars, tool_policy).map_err(|e| {
             ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
         })?;
 
         let what = format!(" for {}", exp_path.display());
-        let sources =
-            super::experiment::read_host(&experiment, tool_policy, &what).map_err(|said| {
-                if said.starts_with("failed to resolve") {
+        let sources = super::experiment::read_host(&experiment, &no_vars, tool_policy, &what)
+            .map_err(|said| {
+                if said.starts_with(super::experiment::NOT_RESOLVED) {
                     return ToolError::Validation(said);
                 }
                 ToolError::Validation(format!("refused experiment {}: {said}", exp_path.display()))
@@ -256,13 +249,7 @@ pub fn gameday_run(
         let experiment = if config.is_empty() && secrets_flat.is_empty() {
             experiment
         } else {
-            apply_template_vars(
-                &experiment,
-                &std::collections::HashMap::new(),
-                &config,
-                &secrets_flat,
-            )
-            .map_err(|e| {
+            apply_template_vars(&experiment, &no_vars, &config, &secrets_flat).map_err(|e| {
                 ToolError::Validation(format!(
                     "failed to apply template variables for {}: {e}",
                     exp_path.display()
@@ -309,6 +296,14 @@ pub fn gameday_run(
     let tool_policy = tool_policy
         .clone()
         .map_err(|reason| ToolError::Validation(format!("the run is refused: {reason}")))?;
+    // The shared load starts with the first experiment: its program is
+    // looked for before that, as those of the steps are.
+    if let Some(missing) = tumult_exec::check::missing_program_of_the_day(&gameday, &tool_policy) {
+        return Err(ToolError::Validation(format!(
+            "refused gameday {}: {missing}",
+            path.display()
+        )));
+    }
     let config = RunConfig {
         slos,
         ..RunConfig::new(tool_policy)
@@ -1268,11 +1263,63 @@ objective:
         assert_eq!(slos, ["health-availability"]);
     }
 
+    /// The shared load of the day starts with its first experiment, so its
+    /// program is looked for before that.
+    #[test]
+    fn a_game_day_whose_load_has_no_program_here_runs_no_experiment() {
+        let dir = TempDir::new().unwrap();
+        let second = one_step("second", &touch(&dir.path().join("second-step-ran")));
+        let out = two_step_gameday(dir.path(), &second);
+        let day = std::fs::read_to_string(&out).unwrap();
+        let load =
+            "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/\"\n  vus: 1\n  duration_s: \
+                    1.0\n\nexperiments[2]";
+        std::fs::write(&out, day.replacen("experiments[2]", load, 1)).unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
+
+        let refused = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(refused.contains("refused gameday"), "{refused}");
+        assert!(refused.contains("needs the program oha"), "{refused}");
+        assert!(!dir.path().join("first-step-ran").exists());
+    }
+
+    #[test]
+    fn a_game_day_with_no_experiment_is_refused_as_the_cli_and_the_daemon_do() {
+        let dir = TempDir::new().unwrap();
+        let out = dir.path().join("empty.gameday.toon");
+        std::fs::write(&out, "title: empty\nexperiments[0]:\n").unwrap();
+
+        let refused = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(refused.contains("gameday has no experiments"), "{refused}");
+    }
+
     #[test]
     fn gameday_run_that_stops_early_says_it_failed_where_and_why() {
         let dir = TempDir::new().unwrap();
-        // The second experiment declares a load whose tool is not there:
-        // its run ends before its first step, and the game day stops.
+        // The second experiment declares a load whose tool is there and can
+        // not start: its run ends before its first step, and the game day
+        // stops.
         let no_load = format!(
             "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/health\"\n  vus: 1\n  \
              duration_s: 1.0\n{}",
@@ -1280,6 +1327,7 @@ objective:
         );
         let out = two_step_gameday(dir.path(), &no_load);
         let mut env = tumult_test_utils::EnvGuard::lock();
+        std::fs::write(dir.path().join("no-oha"), "").unwrap();
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
         let report = gameday_run(

@@ -37,7 +37,8 @@ pub use autopilot::{
 };
 pub use cypher::chaosgraph_cypher;
 pub use experiment::{
-    create_experiment, run_experiment, validate_experiment, RunExperimentRequest,
+    create_experiment, dry_run, read_definition, run_experiment, validate_experiment,
+    RunExperimentRequest,
 };
 pub use gameday::{
     gameday_analyze, gameday_create, gameday_list, gameday_run, GameDayCreateRequest,

@@ -6,7 +6,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Run an experiment: it injects real faults. Ask a person first. It writes the journal (default journal.toon) and stores the run unless no_ingest. An existing journal is refused unless force. An objective that names an SLO needs its file in slo_paths. To check a file without a run, use tumult_validate.",
+    "description": "Run an experiment on this machine: it injects real faults. Ask a person first. Over HTTP it is refused: use tumult_submit_run. It writes the journal (default journal.toon) and stores the run unless no_ingest. An existing journal is refused unless force. An objective that names an SLO needs its file in slo_paths. To check a file without a run, use tumult_validate.",
     "inputSchema": {
       "properties": {
         "experiment_path": {
@@ -27,11 +27,11 @@
           "type": "string"
         },
         "no_ingest": {
-          "description": "Do not store the run (refused over HTTP).",
+          "description": "Do not store the run.",
           "type": "boolean"
         },
         "rollback_strategy": {
-          "description": "`on-deviation` (default), `always` or `never` (refused over HTTP).",
+          "description": "`on-deviation` (default), `always` or `never`.",
           "type": "string"
         },
         "slo_paths": {
@@ -288,7 +288,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Check an experiment file: its syntax and whether each step may run. Use it before a run. It starts nothing.",
+    "description": "Check an experiment file: its syntax and whether each step may run. It starts nothing. For the risk tier and the approver, use tumult_dry_run.",
     "inputSchema": {
       "properties": {
         "experiment_path": {
@@ -4451,6 +4451,224 @@
       "type": "object"
     },
     "name": "tumult_evidence",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "type": "object"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "empty",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "What Tumult says to a run before it starts: the plan, the risk tier, who has to approve it, each refusal and the tools it uses. It starts nothing. Use it before tumult_submit_run, which takes its execution_hash.",
+    "inputSchema": {
+      "properties": {
+        "environment": {
+          "description": "Where the run would go, such as `staging`. A daemon needs it.",
+          "nullable": true,
+          "type": "string"
+        },
+        "experiment_path": {
+          "description": "The experiment file. Name this or `registry_id`.",
+          "nullable": true,
+          "type": "string"
+        },
+        "registry_id": {
+          "description": "A definition the daemon has.",
+          "nullable": true,
+          "type": "string"
+        },
+        "slo_paths": {
+          "description": "The SLO files the objectives name. Only without a daemon.",
+          "items": {
+            "type": "string"
+          },
+          "nullable": true,
+          "type": "array"
+        },
+        "target": {
+          "nullable": true,
+          "type": "string"
+        },
+        "vars": {
+          "description": "The values of the `${name}` placeholders.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tumult_dry_run",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "type": "object"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "empty",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that needs approval waits for another person: this tool can not approve. Follow it with tumult_run_status.",
+    "inputSchema": {
+      "properties": {
+        "environment": {
+          "description": "Where the run goes, such as `staging`.",
+          "type": "string"
+        },
+        "execution_hash": {
+          "description": "The `execution_hash` of the dry run: another plan is refused.",
+          "type": "string"
+        },
+        "experiment_path": {
+          "description": "The experiment file. Name this or `registry_id`.",
+          "nullable": true,
+          "type": "string"
+        },
+        "registry_id": {
+          "description": "A definition the daemon has.",
+          "nullable": true,
+          "type": "string"
+        },
+        "request_key": {
+          "description": "A name you choose for this request. A second call with it starts\nnothing twice.",
+          "type": "string"
+        },
+        "target": {
+          "nullable": true,
+          "type": "string"
+        },
+        "vars": {
+          "description": "The values of the `${name}` placeholders.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "environment",
+        "execution_hash",
+        "request_key"
+      ],
+      "type": "object"
+    },
+    "name": "tumult_submit_run",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "type": "object"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "empty",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Where a run you asked for stands: waiting for approval, queued, running or ended, who may approve it, and its page. An approved run can go back to waiting. For what a run found, use tumult_run_findings.",
+    "inputSchema": {
+      "properties": {
+        "run_id": {
+          "description": "The `run_id` of `tumult_submit_run`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    },
+    "name": "tumult_run_status",
     "outputSchema": {
       "properties": {
         "cut": {

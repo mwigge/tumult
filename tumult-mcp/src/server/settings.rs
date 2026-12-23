@@ -3,8 +3,6 @@
 use std::io::{Error, ErrorKind, Result};
 use std::path::PathBuf;
 
-use crate::handler::RunOptions;
-
 /// The setting that names the workspace: the folder the tools read and
 /// write files in.
 const WORKSPACE_ENV: &str = "TUMULT_MCP_WORKSPACE";
@@ -46,34 +44,4 @@ pub(super) fn tool_policy(named: Option<PathBuf>) -> Option<PathBuf> {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     })
-}
-
-/// The setting that names the options of a run that a caller over HTTP may
-/// use, separated by commas: `never` (the rollback strategy) and `no_ingest`.
-pub(crate) const HTTP_ALLOW_ENV: &str = "TUMULT_MCP_HTTP_ALLOW";
-
-/// The options of a run the operator of the server allows over HTTP. None is
-/// allowed when the setting does not name it: a caller on the network can
-/// not leave a fault in place, nor run one that leaves no record.
-///
-/// # Errors
-///
-/// Returns an error that names the first name the setting does not know.
-pub(super) fn http_run_options() -> Result<RunOptions> {
-    let mut allowed = RunOptions::default();
-    let setting = std::env::var_os(HTTP_ALLOW_ENV).unwrap_or_default();
-    for name in setting.to_string_lossy().split(',').map(str::trim) {
-        match name {
-            "" => {}
-            "never" => allowed.never = true,
-            "no_ingest" => allowed.no_ingest = true,
-            other => {
-                return Err(Error::new(
-                    ErrorKind::InvalidInput,
-                    format!("{HTTP_ALLOW_ENV} names '{other}'; it takes never and no_ingest"),
-                ))
-            }
-        }
-    }
-    Ok(allowed)
 }

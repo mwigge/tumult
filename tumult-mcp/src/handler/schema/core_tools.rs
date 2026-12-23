@@ -6,7 +6,7 @@ use super::{default_list_limit, default_store_path};
 tool!(
     RunExperimentTool,
     name = "tumult_run_experiment",
-    description = "Run an experiment: it injects real faults. Ask a person first. It writes the journal (default journal.toon) and stores the run unless no_ingest. An existing journal is refused unless force. An objective that names an SLO needs its file in slo_paths. To check a file without a run, use tumult_validate.",
+    description = "Run an experiment on this machine: it injects real faults. Ask a person first. Over HTTP it is refused: use tumult_submit_run. It writes the journal (default journal.toon) and stores the run unless no_ingest. An existing journal is refused unless force. An objective that names an SLO needs its file in slo_paths. To check a file without a run, use tumult_validate.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -23,7 +23,7 @@ tool!(
 pub struct RunExperimentTool {
     /// The experiment file.
     pub experiment_path: String,
-    /// `on-deviation` (default), `always` or `never` (refused over HTTP).
+    /// `on-deviation` (default), `always` or `never`.
     #[serde(default = "default_strategy")]
     pub rollback_strategy: String,
     /// The journal to write (default `journal.toon`).
@@ -31,7 +31,7 @@ pub struct RunExperimentTool {
     /// Replace a journal that is there.
     #[serde(default)]
     pub force: bool,
-    /// Do not store the run (refused over HTTP).
+    /// Do not store the run.
     #[serde(default)]
     pub no_ingest: bool,
     #[serde(default = "default_store_path")]
@@ -52,7 +52,7 @@ fn default_journal_format() -> String {
 tool!(
     ValidateTool,
     name = "tumult_validate",
-    description = "Check an experiment file: its syntax and whether each step may run. Use it before a run. It starts nothing.",
+    description = "Check an experiment file: its syntax and whether each step may run. It starts nothing. For the risk tier and the approver, use tumult_dry_run.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
