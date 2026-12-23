@@ -672,18 +672,18 @@ mod tests {
         }
     }
 
-    /// A plan with a step in each place that has steps, all of `kind`.
-    fn a_step_in_each_place(kind: ActivityType) -> Experiment {
+    /// A plan with a probe in each place that has steps.
+    fn a_probe_in_each_place() -> Experiment {
         Experiment {
-            method: vec![step(kind)],
-            rollbacks: vec![step(kind)],
+            method: vec![step(ActivityType::Probe)],
+            rollbacks: vec![step(ActivityType::Probe)],
             steady_state_hypothesis: Some(Hypothesis {
                 title: "up".into(),
-                probes: vec![step(kind)],
+                probes: vec![step(ActivityType::Probe)],
             }),
             guards: vec![Guard {
                 name: "limit".into(),
-                probe: step(kind),
+                probe: step(ActivityType::Probe),
                 min_breaches: 1,
             }],
             ..Experiment::default()
@@ -693,7 +693,7 @@ mod tests {
     #[test]
     fn a_plan_only_measures_when_no_place_of_it_can_act() {
         type Change = fn(&mut Experiment);
-        let probes = a_step_in_each_place(ActivityType::Probe);
+        let probes = a_probe_in_each_place();
         assert!(probes.only_measures());
         assert!(Experiment::default().only_measures());
 
