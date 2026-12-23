@@ -71,9 +71,22 @@ pub(crate) struct Facts<'a> {
 }
 
 impl<'a> Facts<'a> {
-    /// The facts of `function` on the target named `target`.
-    pub(crate) fn of(knowledge: &'a Knowledge, target: &'a str, function: &'a str) -> Self {
-        let on_target = knowledge.runs.iter().filter(|run| run.target == target);
+    /// The facts of `function` on the target named `target` in
+    /// `environment`. A run or an SLO of another environment says nothing of
+    /// it; one that names no environment counts.
+    pub(crate) fn of(
+        knowledge: &'a Knowledge,
+        target: &'a str,
+        environment: Option<&'a str>,
+        function: &'a str,
+    ) -> Self {
+        let there = move |named: Option<&str>| {
+            named.is_none() || environment.is_none() || named == environment
+        };
+        let on_target = knowledge
+            .runs
+            .iter()
+            .filter(move |run| run.target == target && there(run.environment.as_deref()));
         let passed_on_target = on_target
             .clone()
             .any(|run| tumult_lake::run_verdict(&run.status) == Some(RunVerdict::Pass));
@@ -87,7 +100,7 @@ impl<'a> Facts<'a> {
             slos: knowledge
                 .slos
                 .iter()
-                .filter(|slo| slo.service == target)
+                .filter(|slo| slo.service == target && there(slo.environment.as_deref()))
                 .collect(),
             dependents: knowledge
                 .depends_on
@@ -217,6 +230,23 @@ pub(crate) fn tested_long_ago(facts: &Facts<'_>) -> Option<Fired> {
     })
 }
 
+impl Fired {
+    /// The rule for a reader who sees only the environment of the target:
+    /// the newest run of the lake may be in another one, so its time goes.
+    pub(crate) fn for_one_environment(mut self) -> Self {
+        if self.rule != TESTED_LONG_AGO {
+            return self;
+        }
+        self.inputs
+            .retain(|name, _| name.as_str() == "last_started_at_ns");
+        self.says = format!(
+            "The last run of the fault here is more than {} days old.",
+            LONG_AGO_NS / DAY_NS
+        );
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +259,7 @@ mod tests {
             function: F.into(),
             status: status.into(),
             started_at_ns: day * DAY_NS,
+            environment: None,
         }
     }
 
@@ -279,6 +310,7 @@ mod tests {
             slo_id: id.into(),
             service: "cache".into(),
             measured,
+            environment: None,
         };
         let cases: [(Vec<SloOn>, Option<&str>); 4] = [
             (vec![], None),

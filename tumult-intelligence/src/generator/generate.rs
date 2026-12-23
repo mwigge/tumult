@@ -2,13 +2,15 @@
 //! that a rule says is worth a run, with where each value of its draft came
 //! from, why it is suggested, what it would prove and the tier its run gets.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use tumult_core::tool_policy::{Rule, Seat, ToolPolicy, Verdict};
 use tumult_ingest::approvals::{classify, introspect, TierInput};
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::draft::{draft, Draft, SetArgument, Step};
-use super::fit::{FitEntry, FitTable};
+use super::fit::{FitEntry, FitTable, MaySet};
 use super::knowledge::Knowledge;
 use super::rules::{fire, Facts, Fired};
 use super::target::{Known, Target};
@@ -36,16 +38,25 @@ pub struct TierOf {
 /// One suggested fault on one target, with its draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Candidate {
+    /// The same for the same target, environment and fault, so a caller can
+    /// ask for the draft of it later.
+    pub id: String,
     /// The id of the target node.
     pub target: String,
     /// `plugin::function` of the fault.
     pub function: String,
+    /// The classes of target the fault applies to and this target is of,
+    /// such as `redis`.
+    pub fits: Vec<&'static str>,
     /// The fault step: the arguments it sets and where each came from.
     pub fault: Step,
     /// The probe of the steady state, before and after the fault.
     pub probe: Step,
     /// The undo of the fault, when the function has one.
     pub rollback: Option<Step>,
+    /// What a caller may set in the fault step: how hard or how long it
+    /// acts.
+    pub may_set: Vec<MaySet>,
     /// Each rule that fired, the most urgent first.
     pub why: Vec<Fired>,
     pub proves: Proves,
@@ -106,6 +117,28 @@ impl Ranked<'_> {
     fn rank(&self) -> usize {
         self.why.first().map_or(usize::MAX, Fired::rank)
     }
+
+    /// The id of the candidate.
+    fn id(&self) -> String {
+        candidate_id(self.target, self.entry)
+    }
+}
+
+/// The id of the candidate of `entry` on `target`: a digest, so it holds no
+/// text from outside.
+fn candidate_id(target: &Target, entry: &FitEntry) -> String {
+    let named = serde_json::json!([target.id, target.environment, entry.id()]).to_string();
+    format!("cand-{}", &tumult_lake::definition_hash(&named)[..16])
+}
+
+/// Why there is no draft of a candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotDrafted {
+    /// No fault on a target the caller sees has this id, or no rule fires
+    /// for it any more.
+    NoSuchCandidate,
+    /// The candidate gives no draft with these values. The reason.
+    Refused(String),
 }
 
 /// The candidates for `targets` from the faults of `table`, by what
@@ -125,9 +158,7 @@ pub fn generate(
     plugins: &DiscoveryReport,
     limit: usize,
 ) -> Generated {
-    let mut targets: Vec<Target> = targets.iter().cloned().map(Target::cleaned).collect();
-    targets.sort();
-    targets.dedup();
+    let targets = in_order(targets);
     let knowledge = knowledge.clone().sorted();
     let mut generated = Generated::default();
     let mut ranked = Vec::new();
@@ -146,7 +177,14 @@ pub fn generate(
             break;
         }
         let id = fault.entry.id();
-        match candidate(fault.target, fault.entry, table, plugins, fault.why) {
+        match candidate(
+            fault.target,
+            fault.entry,
+            table,
+            plugins,
+            fault.why,
+            &BTreeMap::new(),
+        ) {
             Ok(candidate) => generated.candidates.push(candidate),
             Err(reason) => generated
                 .not_offered
@@ -156,6 +194,48 @@ pub fn generate(
     generated.not_offered.sort();
     generated.not_offered.truncate(NOT_OFFERED_MAX);
     generated
+}
+
+/// The candidate `id` of [`generate`], with `values` set in its fault step.
+///
+/// # Errors
+///
+/// Returns [`NotDrafted`] when there is no such candidate, or when it gives
+/// no draft with these values.
+pub fn draft_of(
+    id: &str,
+    values: &BTreeMap<String, String>,
+    targets: &[Target],
+    table: &FitTable,
+    knowledge: &Knowledge,
+    plugins: &DiscoveryReport,
+) -> Result<Candidate, NotDrafted> {
+    let targets = in_order(targets);
+    let knowledge = knowledge.clone().sorted();
+    let mut ranked = Vec::new();
+    for target in &targets {
+        ranked_of(
+            target,
+            table,
+            &knowledge,
+            &mut ranked,
+            &mut Generated::default(),
+        );
+    }
+    let fault = ranked
+        .into_iter()
+        .find(|fault| fault.id() == id)
+        .ok_or(NotDrafted::NoSuchCandidate)?;
+    candidate(fault.target, fault.entry, table, plugins, fault.why, values)
+        .map_err(NotDrafted::Refused)
+}
+
+/// `targets`, cleaned, sorted and each once.
+fn in_order(targets: &[Target]) -> Vec<Target> {
+    let mut targets: Vec<Target> = targets.iter().cloned().map(Target::cleaned).collect();
+    targets.sort();
+    targets.dedup();
+    targets
 }
 
 /// A fault of `target` that is not offered, for `reason`.
@@ -194,7 +274,12 @@ fn ranked_of<'a>(
         return;
     }
     for entry in table.faults_for(&classes) {
-        let why = fire(&Facts::of(knowledge, &target.label, &entry.id()));
+        let why = fire(&Facts::of(
+            knowledge,
+            &target.label,
+            target.environment.as_deref(),
+            &entry.id(),
+        ));
         if why.is_empty() {
             continue;
         }
@@ -202,13 +287,15 @@ fn ranked_of<'a>(
     }
 }
 
-/// The candidate of `entry` on `target`, or why it is not offered.
+/// The candidate of `entry` on `target` with `values` set by a caller, or
+/// why it is not offered.
 fn candidate(
     target: &Target,
     entry: &FitEntry,
     table: &FitTable,
     plugins: &DiscoveryReport,
     why: Vec<Fired>,
+    values: &BTreeMap<String, String>,
 ) -> Result<Candidate, String> {
     let hypothesis = format!(
         "{} stays healthy while {} acts on it, and is healthy again after.",
@@ -220,11 +307,18 @@ fn candidate(
         fault,
         probe,
         rollback,
-    } = draft(entry, target, table, plugins, &hypothesis)?;
+    } = draft(entry, target, table, plugins, &hypothesis, values)?;
     let on_a_service = on_a_service(&experiment, plugins)?;
     let toon = tumult_authoring::encode_experiment(&experiment).map_err(|e| e.to_string())?;
     let environment = target.environment.clone().unwrap_or_default();
     Ok(Candidate {
+        id: candidate_id(target, entry),
+        may_set: entry.may_set().cloned().collect(),
+        fits: target
+            .classes()
+            .intersection(&entry.fits)
+            .map(|class| class.as_str())
+            .collect(),
         target: target.id.clone(),
         function: entry.id(),
         proves: Proves {

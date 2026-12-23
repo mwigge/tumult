@@ -122,15 +122,24 @@ impl Target {
         self
     }
 
-    /// Why no draft carries the node, when its name, technology or
-    /// environment needed cleaning.
+    /// Why no draft carries the node: its name, technology or environment
+    /// needed cleaning, or the engine would read a part of it as a value to
+    /// fill in.
     #[must_use]
     pub fn uncarried(&self) -> Option<String> {
         let names = ["id", "label", "kind", "technology", "environment", "source"];
-        names
-            .iter()
-            .any(|n| self.unclean.contains(*n))
-            .then(|| "the name holds characters a draft does not carry".to_string())
+        if names.iter().any(|n| self.unclean.contains(*n)) {
+            return Some("the name holds characters a draft does not carry".to_string());
+        }
+        let texts = [&self.label, &self.source];
+        let mut texts = texts
+            .into_iter()
+            .chain(&self.technology)
+            .chain(&self.environment)
+            .chain(self.properties.values().map(|known| &known.value));
+        texts
+            .any(|text| text.contains("${"))
+            .then(|| "a name holds ${, which a run would fill in".to_string())
     }
 
     /// The classes of target the node is: by its technology, its kind and
