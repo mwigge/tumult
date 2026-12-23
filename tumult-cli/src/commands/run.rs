@@ -182,6 +182,9 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 
     if dry_run {
         print_dry_run(&experiment, &admin);
+        for line in tumult_exec::check::packages_to_install(&experiment, &policy) {
+            crate::outln!("Programs: {line}");
+        }
         return Ok(());
     }
 

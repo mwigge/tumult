@@ -109,6 +109,10 @@ pub fn cmd_validate<S: BuildHasher>(
         crate::outln!("Programs: WARNING, a run on this machine is refused: {missing}");
     }
 
+    for line in tumult_exec::check::packages_to_install(&experiment, &policy) {
+        crate::outln!("Programs: {line}");
+    }
+
     crate::outln!("\nValidation passed.");
     Ok(())
 }
@@ -224,7 +228,11 @@ pub fn list_the_plugins_a_run_may_use(host_paths: bool) {
 /// Returns an error when a policy file exists but can not be read, others
 /// may write it, or it does not parse: no run starts then.
 pub(crate) fn tool_policy() -> Result<Arc<ToolPolicy>> {
-    Ok(Arc::new(tumult_exec::load_policy(&Reader::Cli)?))
+    // The operator names the environment, in the environment of the CLI: a
+    // file never does.
+    let environment = tumult_core::environment::of_this_process();
+    let policy = tumult_exec::load_policy(&Reader::Cli)?;
+    Ok(Arc::new(policy.in_environment(environment.as_deref())))
 }
 
 /// The verdict of `policy` on `experiment`, its values filled in, before

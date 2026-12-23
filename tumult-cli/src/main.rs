@@ -270,6 +270,10 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             commands::cmd_import(&parquet_dir)?;
         }
         Commands::Tools { action } => match action {
+            ToolsAction::Install { tool, yes, dry_run } => {
+                let options = commands::InstallOptions { yes, dry_run };
+                commands::cmd_tools_install(&tool, options).await?;
+            }
             ToolsAction::AllowStep {
                 experiment,
                 activity,
