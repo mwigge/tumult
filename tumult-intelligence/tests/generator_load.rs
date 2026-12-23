@@ -300,7 +300,13 @@ fn traffic_and_a_load_of_no_named_environment_count_for_the_service() {
             loaded,
             ..Knowledge::default()
         };
-        let generated = generate(&[target.clone()], &table, &knowledge, &plugins, 10);
+        let generated = generate(
+            std::slice::from_ref(&target),
+            &table,
+            &knowledge,
+            &plugins,
+            10,
+        );
         loads(&generated).len()
     };
     let loaded = |environment: Option<&str>| {
