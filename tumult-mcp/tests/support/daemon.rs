@@ -81,14 +81,14 @@ impl Daemon {
             .set_user_env_scopes("u-sam", &["staging".to_string()])
             .unwrap();
         let people = policy.map_or_else(People::default, |_| {
-            let ola = user_with_a_token(&writer, "ola", "operator");
+            let sven = user_with_a_token(&writer, "sven", "operator");
             let scopes = ["staging".to_string()];
-            writer.set_user_env_scopes("u-ola", &scopes).unwrap();
+            writer.set_user_env_scopes("u-sven", &scopes).unwrap();
             People {
                 olga_api: token_of(&writer, "olga", tumult_lake::TOKEN_FOR_API),
                 root_api: user_with(&writer, "root", "admin", tumult_lake::TOKEN_FOR_API),
                 root_mcp: token_of(&writer, "root", tumult_lake::TOKEN_FOR_MCP),
-                ola,
+                sven,
             }
         });
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -167,7 +167,7 @@ pub struct People {
     /// For MCP, of the admin.
     pub root_mcp: String,
     /// For MCP, of an operator who may act in `staging` only.
-    pub ola: String,
+    pub sven: String,
 }
 
 /// The run queue of `tumultd` over `lake`: its executor, its check and its
