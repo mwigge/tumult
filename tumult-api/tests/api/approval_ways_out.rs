@@ -441,48 +441,32 @@ async fn a_rebind_between_the_approval_and_the_queue_leaves_the_run_waiting() {
     let base = &p.srv.base;
     let rebind = rebind_of_root2(&p, &run_id).await;
     let shown = shown_with(base, &p.root, &run_id, json!({})).await;
-    // The approval of root writes three times: the use of the token, the
-    // approval, and the queued run. A held writer keeps their order, and
-    // `block_in_place` lets the approval go on meanwhile.
-    let (token_used, first) = std::sync::mpsc::channel::<()>();
-    let (approved, second) = std::sync::mpsc::channel::<()>();
-    let hold = |until: std::sync::mpsc::Receiver<()>| {
-        exec_write(&p.srv, move |_| {
-            tokio::task::block_in_place(|| until.recv()).map_err(|e| e.to_string())
-        })
-    };
-    // sleep: each write is on the writer before the next one is sent
-    let at = |steps: u64| tokio::time::sleep(std::time::Duration::from_millis(500 * steps));
-
-    let approves = async {
-        at(1).await;
-        let path = format!("/api/runs/{run_id}/approve");
-        post_auth(base, &path, &p.root, shown).await
-    };
-    let holds_again = async {
-        at(2).await;
-        hold(second).await;
-    };
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let path = format!("/api/runs/{run_id}/approve");
+    let approves = post_auth(base, &path, &p.root, shown);
+    // One write after the other looks for the approval, so one of them is
+    // next on the writer when it is there, before the run is queued.
     let rebinds = async {
-        // The approval reads the digests of the tools before it writes.
-        at(6).await;
-        exec_write(&p.srv, move |writer| {
-            tokio::task::block_in_place(|| {
-                // sleep: the dispatch reads the binding while the writer is held
-                std::thread::sleep(std::time::Duration::from_secs(1));
-            });
-            writer.bind_again(&rebind).map_err(|e| e.to_string())
-        })
-        .await;
+        while !done.load(std::sync::atomic::Ordering::SeqCst) {
+            let (rebind, id, done) = (rebind.clone(), run_id.clone(), done.clone());
+            let lake = p.srv.db_path.clone();
+            exec_write(&p.srv, move |writer| {
+                let reader = Store::at(&lake).read_only().map_err(|e| e.to_string())?;
+                let decisions = reader.approval_decisions(&id).map_err(|e| e.to_string())?;
+                if decisions.is_empty() {
+                    return Ok(());
+                }
+                tokio::task::block_in_place(|| {
+                    // sleep: the dispatch reads the binding while the writer is held
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                });
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                writer.bind_again(&rebind).map_err(|e| e.to_string())
+            })
+            .await;
+        }
     };
-    let lets_go = async {
-        at(3).await;
-        token_used.send(()).unwrap();
-        at(4).await;
-        approved.send(()).unwrap();
-    };
-    let ((), (status, body), (), (), ()) =
-        tokio::join!(hold(first), approves, holds_again, rebinds, lets_go);
+    let ((status, body), ()) = tokio::join!(approves, rebinds);
 
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["reason"], "read_again", "{body}");

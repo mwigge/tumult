@@ -4183,23 +4183,25 @@ async fn a_dispatch_of_a_request_that_was_bound_again_leaves_the_run_waiting() {
         actor: Some("carol".into()),
         by_the_worker: false,
     };
-    let (go, wait) = std::sync::mpsc::channel::<()>();
+    // The rebind holds the writer until the write of the dispatch waits
+    // behind it: the dispatch read the request before that.
+    let queued = fx.ingest.clone();
+    let (entered, holds) = tokio::sync::oneshot::channel();
     let rebinds = exec_write(&fx.ingest, move |writer| {
-        tokio::task::block_in_place(|| wait.recv()).map_err(|e| e.to_string())?;
+        entered.send(()).map_err(|()| "no one waits".to_string())?;
+        tokio::task::block_in_place(|| {
+            while queued.queued() == 0 {
+                // sleep: interval of the poll for the write behind this one
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
         writer.bind_again(&rebind).map_err(|e| e.to_string())
     });
     let dispatches = async {
-        // sleep: the rebind is on the writer, and the dispatch reads before it
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        holds.await.unwrap();
         queue.dispatch_approved(&run_id).await
     };
-    let lets_go = async {
-        // sleep: the dispatch read the request and waits for the writer
-        tokio::time::sleep(Duration::from_millis(1_200)).await;
-        go.send(()).unwrap();
-    };
-
-    let (rebound, dispatched, ()) = tokio::join!(rebinds, dispatches, lets_go);
+    let (rebound, dispatched) = tokio::join!(rebinds, dispatches);
 
     rebound.unwrap();
     assert!(
