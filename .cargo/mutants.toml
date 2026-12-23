@@ -86,11 +86,11 @@ exclude_re = [
     # A claim that is a file of another user needs root to make, and the kernel
     # gives descriptor 0 to nobody while a test has its input.
     "tumult-exec/src/reach\\.rs.*replace (\\|\\| with && in start_in|< with <= in open)",
-    # The defaults of `holds_claims` and `forget` do nothing already, so the
+    # The defaults of `count_claims` and `forget` do nothing already, so the
     # change is the same code.
-    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(holds_claims -> bool with false|forget with \\(\\))",
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(count_claims -> usize with 0|forget with \\(\\))",
     # A claim of just 32 bytes is cut to 32 bytes: it stays as it is.
-    "tumult-exec/src/kept\\.rs.*replace > with >= in shorten",
+    "tumult-exec/src/kept\\.rs.*replace > with >= in .*shorten",
     # A test can not mount a /proc with hidepid: what is read of the mounts has
     # its own test, `a_proc_that_hides_processes_is_known_by_its_mount_options`.
     "tumult-exec/src/.*replace warn_of_hidden_processes with \\(\\)",

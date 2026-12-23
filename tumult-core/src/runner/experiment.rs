@@ -614,8 +614,8 @@ impl RunStart<'_> {
             && super::settle::left_of(&journal.rollback_results).is_none()
         {
             journal.rollback_results.extend(self.settle(false, false));
-            self.stopped_in_the_last_look(&mut journal);
         }
+        self.stopped_after_the_verdict(&mut journal);
         let failed = journal
             .rollback_results
             .iter()
@@ -630,9 +630,9 @@ impl RunStart<'_> {
 }
 
 impl RunStart<'_> {
-    /// A verdict that a stop in the last look came after: the stop gets its
-    /// rollback, and the run is interrupted.
-    fn stopped_in_the_last_look(&self, journal: &mut Journal) {
+    /// A stop that came after the verdict, while the controls heard the end or
+    /// in the last look: it gets its rollback, and the run is interrupted.
+    fn stopped_after_the_verdict(&self, journal: &mut Journal) {
         let judged = matches!(
             journal.status,
             ExperimentStatus::Completed | ExperimentStatus::Deviated | ExperimentStatus::Failed

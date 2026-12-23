@@ -249,3 +249,37 @@ fn a_claim_that_is_gone_while_the_run_waits_does_not_tell() {
         );
     }
 }
+
+/// Each process starts the next one and ends 20 ms later, until `sys.argv[1]`
+/// is there or 20 seconds are over.
+const A_CHAIN: &str = "import os, sys, time
+end = time.time() + 20
+if os.fork(): os._exit(0)
+os.setsid()
+while time.time() < end and not os.path.exists(sys.argv[1]):
+    time.sleep(0.02)
+    if os.fork(): os._exit(0)
+";
+
+/// The newest process of a chain starts after the pids were listed, and the
+/// ones of the list are gone when they are read.
+#[test]
+fn a_chain_of_processes_that_end_is_found() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let stop = dir.path().join("stop");
+    let executor = an_executor();
+    let traces = executor.traces().expect("folders").expect("traces");
+    let begun = Command::new("python3")
+        .args(["-c", A_CHAIN])
+        .arg(&stop)
+        .env("TUMULT_RUN_DIR", run_folder(&traces))
+        .status()
+        .expect("python3");
+    assert!(begun.success());
+    a_moment();
+
+    let said = executor.end_own();
+
+    std::fs::write(&stop, "").expect("the chain ends");
+    assert!(matches!(said, Err(NotEnded::StillRuns(_))), "{said:?}");
+}

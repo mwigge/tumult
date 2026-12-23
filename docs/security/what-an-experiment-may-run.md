@@ -271,8 +271,8 @@ What Tumult can see of the processes of a run has limits too:
   session](../plugins/authoring-guide.md).
 - A process that hides its environment in a control group of its own is not
   seen either.
-- A program that starts its successor and ends, again and again within less
-  than a millisecond, can be missed by every look.
+- A program that starts its successor and ends, again and again within about
+  a millisecond, can be missed by every look.
 - A program that hides its environment, as `sudo` does, and that somebody
   starts by hand in the same terminal while `tumult run` runs, can not be told
   from one of the run, when its shell is newer than the run. The run then says

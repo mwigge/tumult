@@ -8,11 +8,16 @@ use rustix::process::{kill_process, Pid, Signal};
 use super::{not_stopped, Daemon, End, NetError, ENDS_WITHIN};
 use crate::actions::ps_shows_proxyd;
 
+/// Whether `ps` shows the proxy. A `ps` that does not run tells nothing.
+fn shows(pid: u32) -> Result<bool, NetError> {
+    ps_shows_proxyd(pid).map_err(|error| not_stopped(pid, &format!("ps does not run: {error}")))
+}
+
 pub(super) fn end(daemon: Daemon, _folder: &Path) -> Result<End, NetError> {
     let Some(pid) = i32::try_from(daemon.pid).ok().and_then(Pid::from_raw) else {
         return Ok(End::WasOver);
     };
-    if !ps_shows_proxyd(daemon.pid) {
+    if !shows(daemon.pid)? {
         return Ok(End::WasOver);
     }
     for (signal, within) in [Signal::TERM, Signal::KILL].into_iter().zip(ENDS_WITHIN) {
@@ -22,7 +27,7 @@ pub(super) fn end(daemon: Daemon, _folder: &Path) -> Result<End, NetError> {
         }
         let begun = Instant::now();
         loop {
-            if !ps_shows_proxyd(daemon.pid) {
+            if !shows(daemon.pid)? {
                 return Ok(End::Stopped);
             }
             if begun.elapsed() >= within {

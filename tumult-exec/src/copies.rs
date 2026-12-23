@@ -41,9 +41,9 @@ struct Copies {
     /// Whether a service stored where the folder is, to look there after a
     /// crash.
     traced: bool,
-    /// Whether the last look at what the run left was not clean, and its
-    /// claims count for the next one.
-    open: bool,
+    /// How many claims count for the next look, when the last one was not
+    /// clean.
+    open: Option<usize>,
     /// For each plugin name: the folder of its tree and its plugin root.
     made: HashMap<String, (PathBuf, PathBuf)>,
 }
@@ -142,12 +142,12 @@ impl RunCopies {
         let claims = copies
             .folder
             .as_ref()
-            .is_some_and(|folder| crate::kept::holds_claims(folder.path()));
-        copies.open = !clean && copies.traced && claims;
+            .map_or(0, |folder| crate::kept::count_claims(folder.path()));
+        copies.open = Some(claims).filter(|claims| !clean && copies.traced && *claims > 0);
     }
 
-    /// Whether the claims of the run count for a later look.
-    pub(crate) fn is_open(&self) -> bool {
+    /// How many claims of the run count for a later look.
+    pub(crate) fn open_claims(&self) -> Option<usize> {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -202,7 +202,7 @@ impl Drop for Copies {
             return;
         };
         crate::left_behind::end_claims(folder.path());
-        if !self.open {
+        if self.open.is_none() {
             return;
         }
         let kept = self.folder.take().map(tempfile::TempDir::keep);
@@ -326,7 +326,7 @@ mod tests {
             copies.looked(clean);
 
             let what = format!("{traced} {claims} {clean}");
-            assert_eq!(copies.is_open(), stay, "{what}");
+            assert_eq!(copies.open_claims(), stay.then_some(1), "{what}");
             drop(copies);
             assert_eq!(
                 folder.join("net/run/sessions/4242").exists(),

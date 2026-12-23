@@ -101,33 +101,57 @@ pub(crate) fn end_and_look(sought: Sought<'_>) -> std::io::Result<Look> {
         .map_or((Vec::new(), None), claims_of);
     let spared = spared();
     let mut look = Look::default();
-    for pid in pids()? {
-        let Some(stat) = stat_of(pid).filter(|stat| !stat.ended) else {
-            continue;
-        };
-        let environment = environment_of(pid);
-        let named = environment.names(sought.folder) || environment.names(sought.home);
-        let claim = claims
-            .iter()
-            .find(|claim| claim.session == stat.session && !given_again(**claim));
-        if let (Some(claim), Some(folder)) = (claim, sought.folder) {
-            if !spared.contains(&pid) && end(pid, *claim, folder) {
-                // It is gone a moment later. The next look says whether.
-                look.named.insert(pid);
-                continue;
-            }
+    let mut read = BTreeSet::new();
+    for _ in 0..MOST_LISTS {
+        // A process that starts another one and ends while the first ones are
+        // read is not there any more, and the other one is not in the list.
+        let new: Vec<i32> = pids()?
+            .into_iter()
+            .filter(|pid| read.insert(*pid))
+            .collect();
+        if new.is_empty() {
+            break;
         }
-        if named {
-            look.named.insert(pid);
-        } else if claim.is_some()
-            || (may_be_hidden(pid, &stat, &environment, &sought)
-                && !started_by_another(pid, &stat, &sought, &spared))
-        {
-            look.unclear.insert(pid);
+        for pid in new {
+            look_at(pid, &sought, &claims, &spared, &mut look);
         }
     }
     look.odd = odd.take();
     Ok(look)
+}
+
+/// Look at the process `pid`: signal it when a claim reaches it, and note in
+/// `look` when it is of the run or may be.
+fn look_at(
+    pid: i32,
+    sought: &Sought<'_>,
+    claims: &[Claim],
+    spared: &BTreeSet<i32>,
+    look: &mut Look,
+) {
+    let Some(stat) = stat_of(pid).filter(|stat| !stat.ended) else {
+        return;
+    };
+    let environment = environment_of(pid);
+    let named = environment.names(sought.folder) || environment.names(sought.home);
+    let claim = claims
+        .iter()
+        .find(|claim| claim.session == stat.session && !given_again(**claim));
+    if let (Some(claim), Some(folder)) = (claim, sought.folder) {
+        if !spared.contains(&pid) && end(pid, *claim, folder) {
+            // It is gone a moment later. The next look says whether.
+            look.named.insert(pid);
+            return;
+        }
+    }
+    if named {
+        look.named.insert(pid);
+    } else if claim.is_some()
+        || (may_be_hidden(pid, &stat, &environment, sought)
+            && !started_by_another(pid, &stat, sought, spared))
+    {
+        look.unclear.insert(pid);
+    }
 }
 
 /// End the process `pid` when it is a member of the session of `claim` that
@@ -178,15 +202,20 @@ fn may_be_hidden(pid: i32, stat: &Stat, environment: &Environment, sought: &Soug
     stat.start >= since && control_group_of(&pid.to_string()).as_deref() == Some(group)
 }
 
+/// The most lists of the pids in one look: each after the first one has only
+/// the pids that are new.
+const MOST_LISTS: usize = 16;
+
 /// The most parents that are asked who started a process.
 const MOST_PARENTS: usize = 64;
 
 /// Whether a process whose environment can not be read shows by its parent
 /// that another run, or somebody else, started it: the `ping` of a run
 /// beside this one hides its environment too. A process that the run left
-/// alone gets a new parent, which is above this process. So a parent that is
-/// not above it, and does not come from the run, started the process itself.
-/// A parent that hides itself, as `sudo` does, is asked for its own parent.
+/// alone gets a new parent, which is above this process. So the line of its
+/// parents tells, up to one that names a run or that was there before this
+/// run began. A parent that hides itself, as `sudo` does, or that names no
+/// run, as a shell with a small environment, is asked for its own parent.
 /// Only a look of the process that ran the run can tell.
 fn started_by_another(pid: i32, stat: &Stat, sought: &Sought<'_>, spared: &BTreeSet<i32>) -> bool {
     if !sought.own {
@@ -203,18 +232,19 @@ fn started_by_another(pid: i32, stat: &Stat, sought: &Sought<'_>, spared: &BTree
         if spared.contains(&parent) {
             return false;
         }
-        match environment_of(parent) {
-            environment @ Environment::Read(_) => {
-                return !environment.is_empty()
-                    && !environment.names(sought.folder)
-                    && !environment.names(sought.home)
-            }
-            Environment::Gone => return false,
-            Environment::Hidden => {}
+        let environment = environment_of(parent);
+        if environment.names(sought.folder) || environment.names(sought.home) {
+            return false;
+        }
+        if environment.names_a_run() {
+            return true;
         }
         let Some(above) = stat_of(parent) else {
             return false;
         };
+        if sought.since.is_some_and(|since| above.start < since) {
+            return true;
+        }
         (child, parent) = (parent, above.parent);
     }
     false
@@ -315,14 +345,20 @@ fn environment_at(path: &str) -> Environment {
 }
 
 impl Environment {
-    /// Whether it was read and holds nothing.
-    fn is_empty(&self) -> bool {
-        matches!(self, Self::Read(environment) if environment.is_empty())
-    }
-
     /// Whether it was read and holds something, or is known to be hidden.
     fn tells(&self) -> bool {
-        !self.is_empty() && !matches!(self, Self::Gone)
+        match self {
+            Self::Read(environment) => !environment.is_empty(),
+            Self::Hidden => true,
+            Self::Gone => false,
+        }
+    }
+
+    /// Whether a value names the folder of any run.
+    fn names_a_run(&self) -> bool {
+        const OF_A_RUN: &[u8] = b"/tumult-run-";
+        matches!(self, Self::Read(environment)
+            if environment.windows(OF_A_RUN.len()).any(|part| part == OF_A_RUN))
     }
 
     /// Whether a value names `folder` or a path in it.
@@ -394,6 +430,10 @@ fn claims_of(folder: &Path) -> (Vec<Claim>, Option<&'static str>) {
                 return (claims.into_iter().collect(), Some(TOO_MANY));
             }
             let start = start_in(&sessions, session.to_string().as_bytes());
+            if start.is_err() {
+                odd = Some(NOT_READ);
+            }
+            let start = start.unwrap_or_default();
             claims.insert(Claim { session, start });
         }
     }
@@ -414,17 +454,22 @@ fn pid_in(name: &[u8]) -> Option<i32> {
 }
 
 /// The start time in the first bytes of the claim `name` of the folder
-/// `sessions`: only from a regular file of this user.
-fn start_in(sessions: &File, name: &[u8]) -> Option<u64> {
+/// `sessions`, when it holds one.
+///
+/// # Errors
+///
+/// It is no regular file of this user with one name, or can not be read.
+fn start_in(sessions: &File, name: &[u8]) -> std::io::Result<Option<u64>> {
     use std::os::unix::fs::MetadataExt as _;
-    let claim = open(sessions.as_raw_fd(), name, false).ok()?;
-    let found = claim.metadata().ok()?;
-    if !found.is_file() || found.uid() != own_user() {
-        return None;
+    let claim = open(sessions.as_raw_fd(), name, false)?;
+    let found = claim.metadata()?;
+    if !found.is_file() || found.uid() != own_user() || found.nlink() != 1 {
+        return Err(std::io::Error::other("no file of its own"));
     }
-    let mut text = String::new();
-    claim.take(CLAIM_BYTES).read_to_string(&mut text).ok()?;
-    text.trim().parse().ok()
+    let mut bytes = Vec::new();
+    claim.take(CLAIM_BYTES).read_to_end(&mut bytes)?;
+    let text = std::str::from_utf8(&bytes).unwrap_or_default();
+    Ok(text.trim().parse().ok())
 }
 
 /// Whether the open folder is one that only this user may use.
@@ -512,16 +557,35 @@ mod tests {
     /// thread is asked then.
     #[test]
     fn an_empty_environment_tells_as_little_as_none() {
-        for (environment, empty, tells) in [
-            (Environment::Read(Vec::new()), true, false),
-            (Environment::Read(b"A=1\0".to_vec()), false, true),
-            (Environment::Hidden, false, true),
-            (Environment::Gone, false, false),
+        for (environment, tells) in [
+            (Environment::Read(Vec::new()), false),
+            (Environment::Read(b"A=1\0".to_vec()), true),
+            (Environment::Hidden, true),
+            (Environment::Gone, false),
         ] {
-            assert_eq!(
-                (environment.is_empty(), environment.tells()),
-                (empty, tells)
-            );
+            assert_eq!(environment.tells(), tells);
+        }
+    }
+
+    #[test]
+    fn an_environment_names_a_run_by_the_folder_of_any_run() {
+        for (environment, want) in [
+            (
+                Environment::Read(b"HOME=/tmp/tumult-run-ab/home\0".to_vec()),
+                true,
+            ),
+            (
+                Environment::Read(b"TUMULT_RUN_DIR=/x/tumult-run-plugins-c/0/run".to_vec()),
+                true,
+            ),
+            (
+                Environment::Read(b"HOME=/home/tumult-runner\0A=my-tumult-run-x".to_vec()),
+                false,
+            ),
+            (Environment::Read(Vec::new()), false),
+            (Environment::Hidden, false),
+        ] {
+            assert_eq!(environment.names_a_run(), want);
         }
     }
 
@@ -557,7 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_is_read_only_from_a_short_regular_file() {
+    fn a_claim_is_read_only_from_a_regular_file_with_one_name() {
         let (folder, sessions) = private_folder();
         std::fs::write(sessions.join("5"), "77\n").unwrap();
         std::fs::write(sessions.join("6"), " ".repeat(40) + "77").unwrap();
@@ -567,10 +631,20 @@ mod tests {
         // SAFETY: the path is a C string that lives through the call.
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         std::fs::write(sessions.join("10"), "word\n").unwrap();
+        let clean = claims_of(folder.path());
+        for odd in ["7", "8", "9"] {
+            let (_, said) = claims_of(folder.path());
+            assert_eq!(said, Some(NOT_READ), "{odd}");
+            let path = sessions.join(odd);
+            std::fs::remove_file(&path)
+                .or_else(|_| std::fs::remove_dir(&path))
+                .unwrap();
+        }
+        assert_eq!(claims_of(folder.path()).1, None, "only files are left");
+        std::fs::hard_link(sessions.join("5"), folder.path().join("a-name")).unwrap();
+        assert_eq!(claims_of(folder.path()).1, Some(NOT_READ), "a second name");
 
-        let (claims, odd) = claims_of(folder.path());
-
-        assert_eq!(odd, None);
+        let (claims, _) = clean;
         let read: Vec<(i32, Option<u64>)> = claims
             .iter()
             .map(|claim| (claim.session, claim.start))

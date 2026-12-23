@@ -4164,8 +4164,8 @@ impl ActivityExecutor for Tracing {
         self.left.clone()
     }
 
-    fn holds_claims(&self, _traces: &tumult_core::runner::RunTraces) -> bool {
-        true
+    fn count_claims(&self, _traces: &tumult_core::runner::RunTraces) -> usize {
+        2
     }
 
     fn forget(&self, traces: &tumult_core::runner::RunTraces) {
@@ -4178,7 +4178,7 @@ fn traces_of_a_run() -> tumult_core::runner::RunTraces {
         folder: "/srv/private".into(),
         home: Some("/srv/home".into()),
         since: Some(9),
-        open: false,
+        open_claims: None,
         pids: Some(tumult_core::runner::PidPlace {
             boot: "a-boot".into(),
             machine: Some("a-machine".into()),
@@ -4345,7 +4345,7 @@ async fn a_recovery_stores_its_own_traces_with_the_run() {
     let plan = &waiting[0]["recovery_plan_json"];
     // Each place was not clean, so its claims count for the next look.
     let own = serde_json::json!(tumult_core::runner::RunTraces {
-        open: true,
+        open_claims: Some(2),
         ..traces_of_a_run()
     });
     assert_eq!(plan["traces"], own, "the traces of the run stay");
@@ -4357,7 +4357,7 @@ async fn a_recovery_stores_its_own_traces_with_the_run() {
 /// plan: a folder that is gone then is no proof.
 #[tokio::test]
 async fn the_claims_that_an_executor_kept_are_marked_in_the_plan_of_its_run() {
-    for open in [false, true] {
+    for open in [None, Some(2)] {
         let fx = fixture().await;
         crashed_with_its_plan(&fx, TEST_TOON, NO_EDIT).await;
         let executor: Arc<dyn ActivityExecutor> = Arc::new(Tracing {
@@ -4366,7 +4366,7 @@ async fn the_claims_that_an_executor_kept_are_marked_in_the_plan_of_its_run() {
                 delay: Duration::ZERO,
             },
             traces: Ok(tumult_core::runner::RunTraces {
-                open,
+                open_claims: open,
                 ..traces_of_a_run()
             }),
             left: Ok(()),
@@ -4381,7 +4381,8 @@ async fn the_claims_that_an_executor_kept_are_marked_in_the_plan_of_its_run() {
             .unwrap()
             .active_runs()
             .unwrap();
-        assert_eq!(runs[0]["recovery_plan_json"]["traces"]["open"], open);
+        let marked = &runs[0]["recovery_plan_json"]["traces"]["open_claims"];
+        assert_eq!(marked.as_u64(), open.map(|claims| claims as u64));
     }
 }
 

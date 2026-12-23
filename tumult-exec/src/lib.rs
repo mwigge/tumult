@@ -34,6 +34,8 @@ mod init;
 mod kept;
 mod left_behind;
 mod native;
+#[cfg(unix)]
+mod open_folder;
 pub mod policy;
 mod process;
 #[cfg(target_os = "linux")]
@@ -566,8 +568,8 @@ impl ActivityExecutor for PolicyNotTaken {
         left_behind::end(traces, left_behind::Reader::Caller)
     }
 
-    fn holds_claims(&self, traces: &RunTraces) -> bool {
-        kept::holds_claims(&traces.folder)
+    fn count_claims(&self, traces: &RunTraces) -> usize {
+        kept::count_claims(&traces.folder)
     }
 
     fn forget(&self, traces: &RunTraces) {
@@ -636,7 +638,7 @@ impl ActivityExecutor for ProviderExecutor {
             .map_err(|error| folder_not_made(&error))?;
         let home = self.environment.folder()?;
         Ok(Some(RunTraces {
-            open: self.copies.is_open(),
+            open_claims: self.copies.open_claims(),
             ..left_behind::traces_of(&folder, Some(home), self.since)
         }))
     }
@@ -665,8 +667,8 @@ impl ActivityExecutor for ProviderExecutor {
         left_behind::end(traces, self.reader())
     }
 
-    fn holds_claims(&self, traces: &RunTraces) -> bool {
-        kept::holds_claims(&traces.folder)
+    fn count_claims(&self, traces: &RunTraces) -> usize {
+        kept::count_claims(&traces.folder)
     }
 
     fn forget(&self, traces: &RunTraces) {

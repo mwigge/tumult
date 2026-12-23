@@ -8281,6 +8281,7 @@ dependencies = [
  "opentelemetry_sdk",
  "regex-lite",
  "russh",
+ "rustix 1.1.6",
  "serde_json",
  "tempfile",
  "tokio",

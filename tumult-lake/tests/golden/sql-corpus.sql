@@ -2846,8 +2846,8 @@ INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON));
 -- tumult-lake/src/sql/runs.rs:UPDATE_RECOVERY_PLAN
 UPDATE run_recovery_plans SET plan_json = CAST(? AS JSON) WHERE run_id = ?;
 
--- tumult-lake/src/sql/runs.rs:MARK_CLAIMS_OPEN
-UPDATE run_recovery_plans SET plan_json = json_merge_patch(plan_json, '{"traces":{"open":true}}') WHERE run_id = ?;
+-- tumult-lake/src/sql/runs.rs:PATCH_RECOVERY_PLAN
+UPDATE run_recovery_plans SET plan_json = json_merge_patch(plan_json, CAST(? AS JSON)) WHERE run_id = ?;
 
 -- tumult-lake/src/sql/runs.rs:request_stop()
 UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'aborted' ELSE 'stopping' END, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END, rollback_status = CASE WHEN started_at_ns IS NULL THEN 'not_needed' ELSE rollback_status END, error = CASE WHEN started_at_ns IS NULL THEN 'cancelled before start' ELSE error END WHERE id = ? AND state IN ('queued', 'validating', 'running', 'stopping', 'pending_approval');

@@ -399,10 +399,10 @@ fn an_executor_without_programs_holds_no_claim() {
         folder: "/nowhere".into(),
         home: None,
         since: None,
-        open: false,
+        open_claims: None,
         pids: None,
     };
-    assert!(!Plain.holds_claims(&traces));
+    assert_eq!(Plain.count_claims(&traces), 0);
 }
 
 /// Stops the run when its end is told.

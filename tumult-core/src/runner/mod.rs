@@ -308,12 +308,12 @@ pub trait ActivityExecutor: Send + Sync {
         Ok(())
     }
 
-    /// Whether the folder of `traces` holds a claim that a later look needs.
+    /// How many claims that a later look needs the folder of `traces` holds.
     ///
     /// The default is for an executor that starts no program.
-    fn holds_claims(&self, traces: &RunTraces) -> bool {
+    fn count_claims(&self, traces: &RunTraces) -> usize {
         let _ = traces;
-        false
+        0
     }
 
     /// Remove the folders of the run with `traces`: it is over, or a person
@@ -362,11 +362,11 @@ pub struct RunTraces {
     /// later.
     #[serde(default)]
     pub since: Option<u64>,
-    /// Whether the last look at the run was not clean and the claims in
-    /// `folder` count for the next one. A folder that is gone then does not
-    /// tell that nothing is left.
+    /// How many claims `folder` held when a look at the run was not clean.
+    /// They count for the next look: when one is gone then, nothing tells what
+    /// is left. `None` for a run with no such look.
     #[serde(default)]
-    pub open: bool,
+    pub open_claims: Option<usize>,
     /// Where the processes of the run have their pids. `None` when the
     /// system does not tell.
     pub pids: Option<PidPlace>,

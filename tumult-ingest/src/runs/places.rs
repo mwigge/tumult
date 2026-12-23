@@ -76,10 +76,13 @@ impl Places {
         write_plan(ingest, orphan, plan).await
     }
 
-    /// Whether the place with `traces` was not clean, and holds claims that
-    /// the next look needs.
-    fn is_open(&self, seen: &Seen, traces: &RunTraces) -> bool {
-        seen.not_clean.contains(&traces.folder) && self.executor.holds_claims(traces)
+    /// How many claims that the next look needs the place with `traces` holds:
+    /// none when it was clean.
+    fn open_claims(&self, seen: &Seen, traces: &RunTraces) -> usize {
+        if !seen.not_clean.contains(&traces.folder) {
+            return 0;
+        }
+        self.executor.count_claims(traces)
     }
 
     fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
@@ -93,7 +96,7 @@ impl Places {
         let plan = {
             let seen = self.seen();
             seen.plan.clone().map(|mut plan| {
-                mark_open(&mut plan, |traces| self.is_open(&seen, traces));
+                mark_open(&mut plan, |traces| self.open_claims(&seen, traces));
                 plan
             })
         };
@@ -171,13 +174,16 @@ async fn write_plan(ingest: &IngestWriter, orphan: &Value, plan: Value) -> Resul
     .await
 }
 
-/// Mark in `plan` each place that `is_open`. A mark stays until the run is
-/// over.
-fn mark_open(plan: &mut Value, is_open: impl Fn(&RunTraces) -> bool) {
+/// Mark in `plan` each place with the claims that `open_claims` counts in it. A
+/// mark never gets smaller while the run waits: a claim that is gone was there.
+fn mark_open(plan: &mut Value, open_claims: impl Fn(&RunTraces) -> usize) {
     let mark = |place: &mut Value| {
-        let traces = serde_json::from_value::<RunTraces>(place.clone());
-        if traces.is_ok_and(|traces| is_open(&traces)) {
-            place["open"] = Value::Bool(true);
+        let Ok(traces) = serde_json::from_value::<RunTraces>(place.clone()) else {
+            return;
+        };
+        let claims = open_claims(&traces);
+        if claims > traces.open_claims.unwrap_or(0) {
+            place["open_claims"] = claims.into();
         }
     };
     plan.get_mut("traces").into_iter().for_each(&mark);
@@ -192,17 +198,15 @@ pub(super) async fn keep_claims(
     run_id: &str,
     executor: &Arc<dyn ActivityExecutor>,
 ) {
-    let open = executor
-        .traces()
-        .ok()
-        .flatten()
-        .is_some_and(|traces| traces.open);
-    if !open {
+    let open = executor.traces().ok().flatten();
+    let Some(claims) = open.and_then(|traces| traces.open_claims) else {
         return;
-    }
+    };
     let id = run_id.to_string();
     let marked = exec_write(ingest, move |writer| {
-        writer.mark_claims_open(&id).map_err(|e| e.to_string())
+        writer
+            .mark_claims_open(&id, claims)
+            .map_err(|e| e.to_string())
     });
     if let Err(error) = marked.await {
         tracing::error!(
@@ -315,7 +319,7 @@ mod tests {
             folder: folder.into(),
             home: None,
             since: Some(7),
-            open: false,
+            open_claims: None,
             pids: None,
         }
     }
@@ -348,8 +352,12 @@ mod tests {
                 .map_or(Ok(()), |(_, left)| Err(left.clone()))
         }
 
-        fn holds_claims(&self, traces: &RunTraces) -> bool {
-            !traces.folder.ends_with("without-claims")
+        fn count_claims(&self, traces: &RunTraces) -> usize {
+            if traces.folder.ends_with("without-claims") {
+                0
+            } else {
+                3
+            }
         }
 
         fn forget(&self, traces: &RunTraces) {
@@ -417,23 +425,24 @@ mod tests {
         assert!(places.look().is_err());
         let mut plan = orphan["recovery_plan_json"].clone();
 
-        for _ in 0..2 {
-            let seen = places.seen();
-            mark_open(&mut plan, |traces| places.is_open(&seen, traces));
-        }
-        mark_open(&mut plan, |_| false);
+        mark_open(&mut plan, |traces| {
+            places.open_claims(&places.seen(), traces)
+        });
+        // A cleaner took some of them, and then all.
+        mark_open(&mut plan, |_| 1);
+        mark_open(&mut plan, |_| 0);
 
-        let open = |place: &Value| place["open"].as_bool().unwrap();
-        assert!(open(&plan["traces"]));
-        let recoveries: Vec<bool> = plan["recoveries"]
+        let open = |place: &Value| place["open_claims"].as_u64();
+        assert_eq!(open(&plan["traces"]), Some(3));
+        let recoveries: Vec<_> = plan["recoveries"]
             .as_array()
             .unwrap()
             .iter()
             .map(open)
             .collect();
-        assert_eq!(recoveries, [false, false, true]);
+        assert_eq!(recoveries, [Some(1), Some(1), Some(3)]);
         let mut without = json!({"traces": null});
-        mark_open(&mut without, |_| true);
+        mark_open(&mut without, |_| 1);
         assert_eq!(without, json!({"traces": null}));
     }
 

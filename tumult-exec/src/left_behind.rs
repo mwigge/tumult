@@ -74,7 +74,7 @@ pub(crate) fn traces_of(folder: &Path, home: Option<PathBuf>, since: Option<u64>
         folder: folder.to_path_buf(),
         home,
         since,
-        open: false,
+        open_claims: None,
         pids: pid_place(),
     }
 }
@@ -188,8 +188,9 @@ fn end_from(
     };
     let mut look = clean_twice(|| crate::reach::end_and_look(sought), END_WITHIN)
         .map_err(|error| not_known(&format!("/proc: {error}")))?;
-    if here && traces.open && std::fs::symlink_metadata(&traces.folder).is_err() {
-        look.odd = look.odd.or(Some("the claims of the run are gone"));
+    let counted = traces.open_claims.filter(|_| here).unwrap_or(0);
+    if crate::kept::count_claims(&traces.folder) < counted {
+        look.odd = look.odd.or(Some("claims of the run are gone"));
     }
     if look.is_clean() {
         return Ok(());
@@ -485,7 +486,7 @@ mod tests {
         let traces = traces_of(folder.path(), None, now());
         folder.close().expect("the folder goes");
         let open = RunTraces {
-            open: true,
+            open_claims: Some(1),
             ..traces.clone()
         };
         let of_another_boot = RunTraces {

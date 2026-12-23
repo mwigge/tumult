@@ -104,18 +104,18 @@ fn a_service_without_a_policy_still_says_what_a_run_left() {
         tumult_exec::executor_under(&Err("not taken".into()), std::collections::HashMap::new());
 
     let said = no_policy.end_left_behind(&traces);
-    let without_a_claim = no_policy.holds_claims(&traces);
+    let without_a_claim = no_policy.count_claims(&traces);
     let sessions = traces.folder.join("0/run/sessions");
     std::fs::create_dir_all(&sessions).expect("the claims");
     std::fs::write(sessions.join("4242"), "1\n").expect("a claim");
-    let with_a_claim = no_policy.holds_claims(&traces);
+    let with_a_claim = no_policy.count_claims(&traces);
     end(pid);
 
     let Err(NotEnded::StillRuns(text)) = said else {
         panic!("{said:?}");
     };
     assert!(!text.contains(&pid.to_string()), "{text}");
-    assert_eq!((without_a_claim, with_a_claim), (false, true));
+    assert_eq!((without_a_claim, with_a_claim), (0, 1));
     assert_eq!(no_policy.end_left_behind(&traces), Ok(()));
     no_policy.forget(&traces);
     let home = traces.home.expect("the folder of the home");
@@ -130,7 +130,8 @@ fn the_claims_of_a_run_that_waits_outlive_its_executor_until_it_is_forgotten() {
     for forgets_itself in [false, true] {
         let of_the_run = bench::provided_only(std::collections::HashMap::new());
         let traces = of_the_run.traces().unwrap().expect("traces");
-        assert!(!traces.open && !of_the_run.holds_claims(&traces));
+        assert_eq!(traces.open_claims, None);
+        assert_eq!(of_the_run.count_claims(&traces), 0);
         let mut session = std::process::Command::new("/usr/bin/setsid")
             .args(["/usr/bin/sleep", "60"])
             .env_clear()
@@ -144,7 +145,7 @@ fn the_claims_of_a_run_that_waits_outlive_its_executor_until_it_is_forgotten() {
 
         let said = of_the_run.end_own();
         let after = of_the_run.traces().unwrap().expect("traces");
-        let holds = of_the_run.holds_claims(&after);
+        let holds = of_the_run.count_claims(&after);
         if forgets_itself {
             of_the_run.forget(&after);
         }
@@ -158,7 +159,7 @@ fn the_claims_of_a_run_that_waits_outlive_its_executor_until_it_is_forgotten() {
         session.wait().expect("reap it");
 
         assert!(matches!(said, Err(NotEnded::Unknown(_))), "{said:?}");
-        assert!(after.open && holds);
+        assert_eq!((after.open_claims, holds), (Some(1), 1));
         assert_eq!(kept, !forgets_itself);
         // Also of a folder that is gone: its claims counted.
         assert!(

@@ -137,7 +137,7 @@ async fn refuse_a_second_proxy(listen: SocketAddr, pidfile: &Path) -> Result<(),
     let Some(pid) = pidfile::read(pidfile).await? else {
         return Ok(());
     };
-    if !is_proxyd_process(pid) {
+    if !is_proxyd_process(pid)? {
         return Ok(());
     }
     Err(NetError::invalid(
@@ -446,38 +446,49 @@ pub async fn terminate_connections(
 /// the name of the binary. The pidfile lives in the world-writable temp dir,
 /// so it can name any process.
 #[cfg(target_os = "linux")]
-fn is_proxyd_process(pid: u32) -> bool {
-    tumult_spawn::proc::text_of(&pid.to_string(), "cmdline")
-        .is_some_and(|cmdline| cmdline.contains(PROXYD_BIN))
+#[expect(clippy::unnecessary_wraps, reason = "elsewhere `ps` may not run")]
+fn is_proxyd_process(pid: u32) -> std::io::Result<bool> {
+    let cmdline = tumult_spawn::proc::text_of(&pid.to_string(), "cmdline");
+    Ok(cmdline.is_some_and(|cmdline| cmdline.contains(PROXYD_BIN)))
 }
 
 /// Off Linux `ps` gives the command line of `pid`.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn is_proxyd_process(pid: u32) -> bool {
+fn is_proxyd_process(pid: u32) -> std::io::Result<bool> {
     ps_shows_proxyd(pid)
 }
 
 /// Without `ps` every pid counts as the daemon.
 #[cfg(not(unix))]
-fn is_proxyd_process(_pid: u32) -> bool {
-    true
+#[expect(clippy::unnecessary_wraps, reason = "on Unix `ps` may not run")]
+fn is_proxyd_process(_pid: u32) -> std::io::Result<bool> {
+    Ok(true)
 }
 
 /// Whether the command line that `ps` gives of `pid` holds the name of the
 /// proxyd binary. `ps` gets the fixed `PATH` of a step, so it is found, and no
 /// other variable.
+///
+/// # Errors
+///
+/// `ps` did not run, so nothing tells.
 #[cfg(any(test, all(unix, not(target_os = "linux"))))]
-pub(crate) fn ps_shows_proxyd(pid: u32) -> bool {
+pub(crate) fn ps_shows_proxyd(pid: u32) -> std::io::Result<bool> {
+    ps_shows_proxyd_on(&tumult_spawn::environment::step_path(), pid)
+}
+
+/// [`ps_shows_proxyd`], with `ps` looked for on `path`.
+#[cfg(any(test, all(unix, not(target_os = "linux"))))]
+fn ps_shows_proxyd_on(path: &std::ffi::OsStr, pid: u32) -> std::io::Result<bool> {
     let mut command = std::process::Command::new("ps");
     command
         .env_clear()
-        .env("PATH", tumult_spawn::environment::step_path())
+        .env("PATH", path)
         .args(["-o", "command=", "-p", &pid.to_string()])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    tumult_spawn::alone(|| command.spawn())
-        .and_then(std::process::Child::wait_with_output)
-        .is_ok_and(|said| String::from_utf8_lossy(&said.stdout).contains(PROXYD_BIN))
+    let said = tumult_spawn::alone(|| command.spawn())?.wait_with_output()?;
+    Ok(String::from_utf8_lossy(&said.stdout).contains(PROXYD_BIN))
 }
 
 /// Stop the chaos proxy that `run` started on `listen`, and wait for its end.
@@ -518,7 +529,8 @@ pub async fn stop_proxy(run: RunFolder<'_>, listen: SocketAddr) -> Result<String
 /// The words on a proxy of another run on `listen`, when there is one.
 async fn another_run_has_one(listen: SocketAddr) -> Result<&'static str, NetError> {
     let pid = pidfile::read(&pidfile_path(listen)).await?;
-    Ok(if pid.is_some_and(is_proxyd_process) {
+    let runs = pid.map_or(Ok(false), is_proxyd_process)?;
+    Ok(if runs {
         "; the one that runs there belongs to another run, and only that run stops it"
     } else {
         ""
@@ -721,23 +733,25 @@ mod tests {
 
         let mut shown = false;
         for _ in 0..100 {
-            shown = ps_shows_proxyd(daemon.id());
+            shown = ps_shows_proxyd(daemon.id()).unwrap();
             if shown {
                 break;
             }
             // sleep: interval of the bounded wait for the exec of the child.
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let other_shown = ps_shows_proxyd(other.id());
+        let other_shown = ps_shows_proxyd(other.id()).unwrap();
         for child in [&mut daemon, &mut other] {
             child.kill().expect("kill sleep");
             child.wait().expect("reap sleep");
         }
-        let after = ps_shows_proxyd(daemon.id());
+        let after = ps_shows_proxyd(daemon.id()).unwrap();
 
         assert!(shown, "the daemon is not known");
         assert!(!other_shown, "another process counts as the daemon");
         assert!(!after, "a reaped process counts as the daemon");
+        let without_ps = ps_shows_proxyd_on("/no/such/folder".as_ref(), other.id());
+        assert!(without_ps.is_err(), "nothing tells: {without_ps:?}");
     }
 
     #[tokio::test]

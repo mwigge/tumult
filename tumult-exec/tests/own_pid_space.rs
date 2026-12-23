@@ -228,8 +228,11 @@ fn a_claim_of_the_caller_or_of_its_parents_signals_nobody() {
     for odd in ["0", "-1", "+1", "99999999999", "word", " 1"] {
         std::fs::write(claims.join(odd), format!("{one}\n")).expect("a claim");
     }
-    std::fs::create_dir(claims.join("77777")).expect("a folder");
     assert_eq!(executor.end_left_behind(&traces), Ok(()), "odd claims");
+    std::fs::create_dir(claims.join("77777")).expect("a folder");
+    let said = executor.end_left_behind(&traces);
+    assert!(said.is_err(), "a claim that is no file: {said:?}");
+    std::fs::remove_dir(claims.join("77777")).expect("it goes");
 
     claim(&traces, me, &stat(me).expect("this process")[19]);
     let said = executor.end_left_behind(&traces);

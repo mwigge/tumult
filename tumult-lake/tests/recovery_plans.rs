@@ -61,27 +61,27 @@ fn the_claims_of_a_run_are_marked_in_its_plan_only() {
     let path = dir.path().join("lake.duckdb");
     drop(Store::open(&path).expect("a new lake"));
     let writer = Store::at(&path).writer().expect("a writer");
-    let plan = r#"{"traces":{"folder":"/f","open":false},"vars":{"a":"b"}}"#;
+    let plan = r#"{"traces":{"folder":"/f","open_claims":null},"vars":{"a":"b"}}"#;
     for id in ["marked", "other"] {
         writer.store_recovery_plan(id, plan).expect("a plan");
     }
 
-    writer.mark_claims_open("marked").expect("a mark");
+    writer.mark_claims_open("marked", 3).expect("a mark");
     drop(writer);
 
     let plans = Store::at(&path)
         .read_only()
         .and_then(|reader| {
             reader.query_json_rows(
-                "SELECT run_id, CAST(plan_json->'traces'->'open' AS BOOLEAN) AS open, \
+                "SELECT run_id, CAST(plan_json->>'$.traces.open_claims' AS INTEGER) AS claims, \
                  plan_json->>'$.traces.folder' AS folder, plan_json->>'$.vars.a' AS a \
                  FROM run_recovery_plans ORDER BY run_id",
             )
         })
         .expect("the plans");
     let want = serde_json::json!([
-        {"run_id": "marked", "open": true, "folder": "/f", "a": "b"},
-        {"run_id": "other", "open": false, "folder": "/f", "a": "b"},
+        {"run_id": "marked", "claims": 3, "folder": "/f", "a": "b"},
+        {"run_id": "other", "claims": null, "folder": "/f", "a": "b"},
     ]);
     assert_eq!(serde_json::json!(plans), want);
 }

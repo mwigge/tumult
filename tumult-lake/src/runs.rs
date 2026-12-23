@@ -415,14 +415,15 @@ impl Writer {
         })
     }
 
-    /// Mark in the recovery plan of the run `run_id` that the claims of the
-    /// run count for its next look: a folder that is gone does not tell then.
+    /// Mark in the recovery plan of the run `run_id` that `claims` claims of the
+    /// run count for its next look: one that is gone does not tell then.
     ///
     /// # Errors
     /// Returns an error if the write fails.
-    pub fn mark_claims_open(&self, run_id: &str) -> Result<(), StoreError> {
+    pub fn mark_claims_open(&self, run_id: &str, claims: usize) -> Result<(), StoreError> {
+        let patch = format!(r#"{{"traces":{{"open_claims":{claims}}}}}"#);
         self.conn
-            .execute(sql::runs::MARK_CLAIMS_OPEN, params![run_id])?;
+            .execute(sql::runs::PATCH_RECOVERY_PLAN, params![patch, run_id])?;
         Ok(())
     }
 
