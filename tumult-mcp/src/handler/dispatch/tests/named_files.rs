@@ -223,14 +223,18 @@ async fn a_gameday_starts_a_bundled_load_script_and_one_of_a_listed_folder_elsew
     std::fs::set_permissions(&folder, mode(0o555)).unwrap();
 
     let mut started = Vec::new();
-    for script in ["examples/http-api.js", listed.to_str().unwrap()] {
+    // A listed folder is started from the private copy of the run.
+    for (script, end) in [
+        ("examples/http-api.js", "/examples/http-api.js"),
+        (listed.to_str().unwrap(), "/load/load.js"),
+    ] {
         let result = fenced
             .run_day(&day(&load("k6", script), &["test.toon"]))
             .await;
         let log = std::fs::read_to_string(fenced.log_of("k6")).unwrap_or_default();
         started.push((
             script,
-            log.trim_end().ends_with(script),
+            log.trim_end().ends_with(end) && !log.contains(folder.to_str().unwrap()),
             result_text(&result),
         ));
     }

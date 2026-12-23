@@ -213,8 +213,11 @@ impl Daemon {
         let (status, asked) = self.post("/api/runs", operator, &request).await;
         assert_eq!(status, 202, "{asked}");
         let id = asked["run_id"].as_str().expect("a run id").to_string();
+        let detail = self.get(&format!("/api/runs/{id}"), admin).await;
+        let read = &detail["approval"]["request"];
+        let shown = json!({"pin": read["pin_hash"], "binding": read["binding"]});
         let (status, approved) = self
-            .post(&format!("/api/runs/{id}/approve"), admin, &json!({}))
+            .post(&format!("/api/runs/{id}/approve"), admin, &shown)
             .await;
         assert_eq!(status, 200, "{approved}");
         id

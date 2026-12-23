@@ -49,15 +49,18 @@ async fn a_viewer_reads_no_event_of_the_tool_policy_in_the_logs_of_the_daemon() 
             ..PolicyFile::default()
         },
     );
-    // A run under the policy, then one under a file that is not taken. A
-    // clean stop of the daemon sends its last events to the lake.
-    for mode in [0o600, 0o666] {
-        std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(mode)).expect("a mode");
-        let daemon = Daemon::start(dir.path()).await;
-        let run = daemon.launch(&operator, &admin, ONE_STEP).await;
-        daemon.settled(&viewer, &run).await;
-        daemon.terminate();
-    }
+    // A run under the policy, then a plan that is refused, as the file is not
+    // taken. A clean stop of the daemon sends its last events to the lake.
+    let daemon = Daemon::start(dir.path()).await;
+    let run = daemon.launch(&operator, &admin, ONE_STEP).await;
+    daemon.settled(&viewer, &run).await;
+    daemon.terminate();
+    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o666)).expect("a mode");
+    let daemon = Daemon::start(dir.path()).await;
+    let plan = serde_json::json!({"toon": ONE_STEP});
+    let (_, refused) = daemon.post("/api/runs/validate", &operator, &plan).await;
+    assert!(refused["registry_id"].is_null(), "{refused}");
+    daemon.terminate();
     let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
     for event in LOGGED {
         assert!(log.contains(event), "the daemon did not log {event}: {log}");

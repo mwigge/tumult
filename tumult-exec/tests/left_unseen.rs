@@ -296,7 +296,7 @@ fn a_clean_run_removes_nothing_outside_its_folders() {
     let home = traces.home.clone().expect("a home");
     std::fs::create_dir_all(run_folder(&traces)).expect("a folder");
     for at in [
-        traces.folder.join("link"),
+        traces.folder.join("0/link"),
         run_folder(&traces).join("link"),
         home.join("link"),
     ] {
