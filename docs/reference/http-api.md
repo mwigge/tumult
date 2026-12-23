@@ -255,6 +255,8 @@ breaks the glass.
 | Route | For |
 |---|---|
 | `GET /api/mcp/principal` | Who the token names |
+| `GET /api/candidates` | `tumult_suggest_experiments` |
+| `POST /api/drafts`, `GET /api/drafts/{id}` | `tumult_draft_experiment`, and a dry run or a run of a draft |
 | `POST /api/runs/validate`, `POST /api/runs/dry-run` | `tumult_dry_run` |
 | `POST /api/runs` | `tumult_submit_run`: a run, with its user as the requester |
 | `GET /api/runs/{id}` | `tumult_run_status` |
@@ -267,7 +269,10 @@ breaks the glass.
 
 | Route | Role | What it does |
 |---|---|---|
-| `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. |
+| `GET /api/candidates` | viewer | The faults worth a run on the targets of the registered definitions, the most urgent first, in the environments of the caller. Query: `env`, `limit` (1 to 50, 10 by default). See [How Tumult suggests an experiment](../concepts/suggested-experiments.md). |
+| `POST /api/drafts` | operator | Make a draft of a candidate. It passes the checks of `validate`, starts nothing and approves nothing. See [Drafts](#drafts). |
+| `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions and what a person has to do. |
+| `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. A draft has `draft` with its `id` and `environment`, and only those who see that environment get it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. |
@@ -294,6 +299,18 @@ breaks the glass.
 | `GET /api/gamedays/board` | viewer | Every GameDay with its latest and best score and the `sources` of its campaigns, the teams ranked by points, and every achievement a campaign can earn. See [GameDay scores](#gameday-scores). |
 | `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
 | `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
+
+#### Drafts
+
+| Question | Answer |
+|---|---|
+| What does a caller send? | The id of a candidate, and `values` for the names in its `may_set`. No text, path, address or program |
+| Who sees a draft? | Those who see its environment. To anyone else its id, its `registry_id` and its candidate are a 404 |
+| Asked twice? | One draft: a 200 with `made: false`. Another value makes the next version, with another hash |
+| Where may it run? | In its own environment only. Elsewhere it is a 422 |
+| Which tier? | T3 until an admin [binds](../guides/execution-bindings.md) it. Then the tier of its shape |
+| How many? | 50 versions a user in 24 hours, and 64 kB each. More is a 409 |
+| What when the daemon would not run it? | A 200 with `valid: false` and each refusal, as `validate` answers. Nothing is kept |
 
 #### GameDay scores
 
@@ -513,6 +530,7 @@ Scopes are `env_scopes` or `environments`.
 
 | Route | Body |
 |---|---|
+| `POST /api/drafts` | `{"candidate", "values"?}`: the `id` of a candidate, and a text for each name in its `may_set` you want to set. Any other field is a 422. |
 | `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
 | `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
 | `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run, for its plan, `env` and `target`: when one of them changed, or the daemon restarted, the run is a 409. A dry run without an `env` gives a token that no run takes. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409 that names the first run and its state. The key names that run for good: choose a new one to ask again. |

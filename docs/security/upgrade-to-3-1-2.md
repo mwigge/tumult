@@ -8,7 +8,7 @@ summary: "Every change of 3.1.2 that asks something of you: what changes, who it
 # Upgrade from 3.1.1 to 3.1.2
 
 3.1.2 is stricter about what may run and who may ask for it. The lake
-moves from schema v34 to v36 when the new build opens it. Some files and
+moves from schema v34 to v37 when the new build opens it. Some files and
 settings need a change from you. This page has one row for each.
 
 ```mermaid
@@ -43,10 +43,10 @@ flowchart LR
 2. Do what your rows below say.
 3. Wait until no run is active. Stop `tumultd` and the MCP server.
 4. Back up the lake: `tumult store backup --output <dir>`. The first open
-   also copies the lake to `lake.duckdb.v34-to-v36.bak` beside it, so keep
+   also copies the lake to `lake.duckdb.v34-to-v37.bak` beside it, so keep
    as much disk free as the lake takes.
 5. Replace the services or their images, and start them.
-6. Check `GET /readyz` of the daemon: `"schema": 36`.
+6. Check `GET /readyz` of the daemon: `"schema": 37`.
 7. Run one experiment in a test environment. A refused run starts no step,
    and its error names what to list.
 
@@ -165,8 +165,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 
 ## Go back
 
-A 3.1.1 build refuses a lake of schema v36. Stop Tumult, copy
-`lake.duckdb.v34-to-v36.bak` to a new name and point `TUMULT_LAKE_PATH` at
+A 3.1.1 build refuses a lake of schema v37. Stop Tumult, copy
+`lake.duckdb.v34-to-v37.bak` to a new name and point `TUMULT_LAKE_PATH` at
 it. Then put the old binaries or images and the old settings back. Runs
 made after the upgrade are not in that copy. If you moved the volume of
 the lake, 3.1.1 looks for it in `/root/.tumult`.

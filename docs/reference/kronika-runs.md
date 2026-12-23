@@ -89,7 +89,7 @@ Route `/runs/new`. How do I start a run of a registered experiment?
 
 | Step | What it shows | Data from |
 |---|---|---|
-| Pick a definition | The experiments the run queue can run. A GameDay is not here: it starts on its own page | `GET /api/registry`, `GET /api/registry/{id}`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
+| Pick a definition | The experiments the run queue can run. A GameDay is not here: it starts on its own page. A [draft](#draft) says so and links its page | `GET /api/registry`, `GET /api/registry/{id}`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Fill in parameters | The parameters of the definition | `GET /api/registry/{id}` |
 | Dry run | The resolved plan, each rule that refuses it in plain words with what to do, and when no one could approve the run, why (Operator). **Start** stays off while a rule stops the run. [What a dry run tells you](../architecture/runs-and-approvals.md#what-a-dry-run-tells-you) | `POST /api/runs/dry-run` |
 | Start | Queues the run, or asks for an approval (Operator) | `POST /api/runs`; writes `runs`, `run_audit`, `approval_requests` |
@@ -98,6 +98,24 @@ See [when no approval can release a run](../architecture/runs-and-approvals.md#w
 
 - **API:** `GET /api/registry`, `GET /api/registry/{id}`,
   `POST /api/runs/dry-run`, `POST /api/runs`.
+
+### Draft
+
+Route `/drafts/{id}`. Who drafted this experiment, why, and what comes next?
+
+| Part | What it shows | Data from |
+|---|---|---|
+| Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; `experiment_drafts` |
+| What comes next | What a person has to do, and a link to New run with the draft picked | The same |
+| Why this test | Each rule that fired, and what the run would prove | The same |
+| Planned blast radius | What the plan hits. A viewer reads the words of the draft | `POST /api/runs/dry-run` (Operator) |
+| What the fault sets | Each argument, its value and where it came from | `GET /api/drafts/{id}` |
+| The experiment, Versions | The text, and the hash of each version. An approval of one is none of the next | The same |
+
+Only those who see the environment of a draft open its page. The page
+decides nothing: it has no button.
+
+- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`.
 
 ### Run detail
 

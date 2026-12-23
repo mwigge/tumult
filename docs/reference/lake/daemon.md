@@ -29,7 +29,25 @@ One row per experiment file the daemon may run, or per GameDay campaign. A file 
 | `content_hash` | `VARCHAR` | no | The SHA-256 of the text, as hex. The daemon finds a file it already holds by this hash. | `hash-seed` |
 | `registered_at_ns` | `BIGINT` | no | When the file was registered, in ns since 1970 UTC. | `1767225600000000000` |
 | `registered_by` | `VARCHAR` | yes | The user who registered it. NULL when no user was signed in. | `alice` |
-| `kind` | `VARCHAR` | yes | gameday for a GameDay campaign. NULL for an experiment. | `NULL` |
+| `kind` | `VARCHAR` | yes | gameday for a GameDay campaign, draft for a draft that no person registered. NULL for an experiment. | `NULL` |
+
+## `experiment_drafts`
+
+One row per version of a draft of an experiment. Rows are only added: another text is another version.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `id` | `VARCHAR` | no | The id of the draft: the same for the same user and candidate. | `draft-4f0c1d2e3a4b5c6d` |
+| `version` | `BIGINT` | no | The version, from 1. | `1` |
+| `kind` | `VARCHAR` | no | What it is a draft of. | `experiment` |
+| `registry_id` | `VARCHAR` | no | The entry of run_registry with its text and its hash. | `reg-2fb1f1b0a0c3` |
+| `environment` | `VARCHAR` | no | The one environment it may run in. Only those who see it see the draft. | `staging` |
+| `candidate` | `VARCHAR` | no | The suggestion of the generator it came from. | `cand-9a8b7c6d5e4f3a2b` |
+| `drafted_by` | `VARCHAR` | no | The user it was drafted for. | `olga` |
+| `drafted_by_id` | `VARCHAR` | no | The id of that user, users.id. | `u-olga` |
+| `client` | `VARCHAR` | yes | The name the client of the agent gave itself; nothing checks it. NULL when no agent asked. | `claude-code` |
+| `reasons_json` | `VARCHAR` | no | Why it was suggested, what it would prove and where each value came from, as JSON. | `{"why":[{"rule":"never-tested"}]}` |
+| `drafted_at_ns` | `BIGINT` | no | When this version was made, in ns since 1970 UTC. | `1798034400000000000` |
 
 ## `runs`
 

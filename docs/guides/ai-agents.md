@@ -49,6 +49,92 @@ Over HTTP an agent asks for a run as its user, and the daemon judges it.
 Over stdio the server is you, on your own machine: there it runs an
 experiment as `tumult run` does.
 
+## From a question to a lesson
+
+An agent proposes and a person decides. Olga is an operator and asks her
+agent: "What should we test on the cache in staging?"
+
+```mermaid
+sequenceDiagram
+    accTitle: From a question to a lesson
+    accDescr: Olga asks her agent what to test. The agent calls tumult_suggest_experiments and shows her the candidates. She picks one, and the agent calls tumult_draft_experiment. The daemon keeps a draft that nothing runs. The agent makes a dry run of the draft and shows it to Olga. When she says yes, it asks for the run. An admin who did not ask reads the page of the draft and approves the run in Krönika. The daemon runs it, and the agent reads the findings and tells Olga the lesson.
+    actor olga as Olga
+    participant agent as Her agent
+    participant daemon as tumultd
+    actor admin as An admin
+    olga->>agent: What should we test on the cache?
+    agent->>daemon: tumult_suggest_experiments
+    daemon-->>agent: candidates, each with its why
+    olga->>agent: The second one, for 20 s
+    agent->>daemon: tumult_draft_experiment
+    daemon-->>agent: a draft: text, hash, tier T3, what comes next
+    agent->>daemon: tumult_dry_run, and tumult_submit_run after a yes
+    admin->>daemon: reads the draft, approves the run in Krönika
+    daemon->>daemon: runs it
+    agent->>daemon: tumult_run_status, tumult_run_findings
+    agent-->>olga: what held, and the next test
+```
+
+| Step | Who decides | What Tumult keeps |
+|---|---|---|
+| Suggest | No one: fixed rules read your runs, SLOs and definitions | Nothing |
+| Draft | Olga picks a candidate, and how long the fault lasts | The text, its hash, and why |
+| Ask for the run | Olga says yes to the dry run | The request, with Olga as the requester |
+| Approve | An admin who did not ask | The approval of that exact text |
+| Learn | The team | The run and its evidence |
+
+The answers below are real, and shortened.
+
+**1. The candidate.** `tumult_suggest_experiments` with
+`{"environment": "staging"}`:
+
+```json
+{ "id": "cand-4f35203171c0a993",
+  "function": "tumult-db-redis::simulate-hang", "fits": ["redis"],
+  "why": [{ "rule": "never-tested",
+            "says": "No run injected tumult-db-redis::simulate-hang on cache." }],
+  "may_set": [{ "name": "duration", "min": 1, "max": 60,
+                "means": "how long the server hangs, in seconds" }] }
+```
+
+**2. The draft.** `tumult_draft_experiment` with
+`{"candidate": "cand-4f35203171c0a993", "values": {"duration": "20"}}`:
+
+```json
+{ "draft": "draft-7d4cbad992a732df", "version": 1, "content_hash": "b2c46975...",
+  "drafted_by": "olga", "client": "claude-code", "tier": "T3", "bound": false,
+  "next": ["A person reads the draft and its reasons.",
+           "Dry-run it for staging and ask for the run. It waits until an admin who did not ask for it approves it."] }
+```
+
+Its page in Krönika says "Drafted by an agent for olga" and shows the
+reasons. A user who does not see staging does not see the draft.
+
+**3. The run.** `tumult_dry_run` with `{"draft": "draft-7d4cbad992a732df"}` says
+`allowed: true` and gives the `execution_hash`. Olga says yes, and
+`tumult_submit_run` answers `pending_approval`. An admin approves it.
+`tumult_run_status` then says:
+
+```json
+{ "state": "passed", "requested_by": "olga", "approved_by": "admin",
+  "experiment_id": "3917e53e-4019-4acb-9214-e96b106c1d9c" }
+```
+
+**4. The lesson.** `tumult_run_findings` with that id:
+
+```json
+{ "hypothesis": { "before_met": true, "after_met": true },
+  "recovery": { "impact_observed": false }, "steps_not_succeeded": [] }
+```
+
+The cache was healthy again after. The probes saw no outage, so this run says
+nothing of how long a recovery takes. The next test needs a probe on the
+service that reads the cache.
+
+The prompts `design-experiment` and `run-and-follow` walk an agent through
+this. What an agent can not do: set a path, an address or a program, change
+the text, bind, approve, or stop a run.
+
 ## Ask your agent
 
 Connect the [MCP server](mcp-guide.md#start-the-server), then ask in your own
@@ -61,6 +147,6 @@ words. The agent answers from the lake and links each fact.
 | "Did the fix help?" | `tumult_compare_runs` | Each value that changed |
 | "What proof do we have for Article 25?" | `tumult_evidence` | The runs, and what is missing |
 
-The six [prompts](mcp-guide.md#prompts) of the server start the common jobs.
+The seven [prompts](mcp-guide.md#prompts) of the server start the common jobs.
 No tool in this table starts, changes or approves anything. The agent sees
 what you may see, in your environments only.

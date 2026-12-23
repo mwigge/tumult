@@ -48,6 +48,7 @@ acts as an admin.
 | `/experiments/{id}` | What happened in one run? | Viewer | [Experiment detail](kronika-runs.md#experiment-detail) |
 | `/runs` | Which runs did the daemon queue, and what state are they in? | Viewer (Operator halts) | [Runs](kronika-runs.md#runs) |
 | `/runs/new` | How do I start a run of a registered experiment? | Viewer (Operator starts) | [New run](kronika-runs.md#new-run) |
+| `/drafts/{id}` | Who drafted this experiment, why, and what comes next? | Viewer (Operator sees the dry run) | [Draft](kronika-runs.md#draft) |
 | `/runs/{id}` | How is one daemon run going, and who approved it? | Viewer (Operator stops, Approver decides) | [Run detail](kronika-runs.md#run-detail) |
 | `/author` | Which faults can I use? | Viewer | [Author](kronika-runs.md#author) |
 | `/author/new` | How do I write an experiment from a fault? | Viewer (Operator checks it) | [Author](kronika-runs.md#author) |

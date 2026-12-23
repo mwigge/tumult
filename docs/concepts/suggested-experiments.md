@@ -140,6 +140,27 @@ A run of a draft is T3 until an admin binds it to an environment. The
 environment and the tier come from the definition, and the suggestion
 says so.
 
+## Make a draft of a suggestion
+
+On the daemon, a suggestion becomes a draft that a person reads. Its page
+in Krönika shows who asked for it, the reasons, the text and what comes next.
+
+A caller may set how hard or how long a fault acts, and nothing else:
+
+| Fault | Value | Range |
+|---|---|---|
+| `tumult-db-postgres::exhaust-connections` | `connection_count` | 1 to 500 |
+| `tumult-db-postgres::exhaust-connections` | `duration` | 1 to 60 s |
+| `tumult-db-postgres::inject-latency` | `latency_ms` | 1 to 60000 ms |
+| `tumult-db-redis::block-clients` | `duration` | 1 to 60000 ms |
+| `tumult-db-redis::simulate-hang` | `duration` | 1 to 60 s |
+| `kill-connections` of PostgreSQL and MySQL | `only_idle` | `true` or `false` |
+
+Everyone who sees the environment of a draft may read it. So its reasons
+rest only on runs and SLOs that name that environment, and "long ago" does
+not say when the newest run was. See
+[From a question to a lesson](../guides/ai-agents.md#from-a-question-to-a-lesson).
+
 ## How many suggestions you get
 
 `tumult recommend` shows the 10 most urgent suggestions. Ask for 1 to 50
@@ -157,7 +178,8 @@ is data. Where Tumult reads it, it removes escape sequences and every
 hidden character: controls, format marks such as bidi and zero width,
 line and paragraph separators, private and unassigned code points, and
 variation selectors. It cuts each
-name to 128 characters. A draft never carries a name that needed this.
+name to 128 characters. A draft never carries a name that needed this, or
+one with `${`, which a run would fill in.
 The agent prompt puts the suggestions in a block marked as data. Each
 value there is a quoted JSON string, one per line with its field name, so
 no name can end the block.
@@ -167,7 +189,13 @@ no name can end the block.
 Suggestions read every registered definition in the lake. On the command
 line, the person at the lake sees them all. Over MCP, `tumult_recommend`
 needs the operator role, and an operator sees the suggestions for every
-environment in the lake.
+environment in the lake. `tumult_suggest_experiments` keeps them to the
+environments of its user: a definition, a run or an SLO of another one
+changes nothing in the answer. The declared topology names no environment,
+so its dependencies count for everyone, as on the Star Map.
+
+A run or an SLO that names another environment than the target is no reason
+for a fault there.
 
 ## A worked example
 
