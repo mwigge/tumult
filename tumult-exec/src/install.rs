@@ -391,7 +391,7 @@ pub(crate) fn in_words(lack: &Lack, path: &OsStr, policy: &ToolPolicy) -> String
     tracing::warn!(
         name: "plugin.programs.missing",
         target: SERVICE_ONLY,
-        tool = %lack.name(),
+        needed_by = %lack.name(),
         programs = %lack.missing.join(", "),
         folders = %folders,
         "a run needs programs that are not in the folders of the steps"
