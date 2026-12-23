@@ -230,8 +230,9 @@ def last_use(clone):
 
 
 def run_in_mcp(clone, name):
-    """Run the demo experiment in tumult-mcp as demo-check does: its exit
-    status, its output and the id of its run."""
+    """Run the demo experiment, which needs no Docker, with the CLI in
+    tumult-mcp, as demo-check runs the demo GameDay there: its exit status,
+    its output and the id of its run."""
     journal = f"/journals/proof-{name}.journal.toon"
     ran = clone.run(
         "exec",
