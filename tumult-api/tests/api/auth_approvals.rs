@@ -580,7 +580,11 @@ async fn add_token_with_expiry(
 }
 
 /// POST /api/auth/login; returns (status, body, session cookie value).
-async fn login(base: &str, username: &str, password: &str) -> (u16, Value, Option<String>) {
+pub(crate) async fn login(
+    base: &str,
+    username: &str,
+    password: &str,
+) -> (u16, Value, Option<String>) {
     let resp = reqwest::Client::new()
         .post(format!("{base}/api/auth/login"))
         .json(&json!({"username": username, "password": password}))

@@ -12,6 +12,7 @@ use crate::approval_binding::{
     write, Tools, PLUGIN_TOON,
 };
 use crate::approval_review::{allow_steps_of, asked, break_glass, change_policy, with_secret};
+use crate::auth_approvals::login;
 use crate::common::*;
 use crate::one_approver::{approve, ask_t3, detail, ended, people, register, People};
 
@@ -396,10 +397,54 @@ async fn stop(p: &People, run_id: &str) -> (u16, Value) {
     post_auth(&p.srv.base, &path, &p.olga, json!({})).await
 }
 
-/// The end of the run is on the writer while the stop reads its state.
+/// The answer to a stop of the run `run_id` that is sent while a job holds the
+/// single writer: it reads the state of now, and its write comes after `ends`,
+/// which ends the run.
+///
+/// The person who stops has a `session`. A request with a token first writes
+/// when the token was used, so it would wait for the job before it reads.
+async fn stop_while_it_ends(
+    p: &People,
+    session: &str,
+    run_id: &str,
+    ends: impl FnOnce(&tumult_lake::Writer) -> Result<(), StoreError> + Send + 'static,
+) -> (u16, Value) {
+    let (entered, waits) = std::sync::mpsc::channel();
+    let job = exec_write(&p.srv, move |writer| {
+        entered.send(()).unwrap();
+        // sleep: the stop reads the state while the writer is held
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        ends(writer).map_err(|e| e.to_string())
+    });
+    let late = async {
+        tokio::task::spawn_blocking(move || waits.recv().unwrap())
+            .await
+            .unwrap();
+        let sent = reqwest::Client::new()
+            .post(format!("{}/api/runs/{run_id}/stop", p.srv.base))
+            .header("Cookie", format!("kro_session={session}"))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        (sent.status().as_u16(), sent.json().await.unwrap())
+    };
+    let ((), answer) = tokio::join!(job, late);
+    answer
+}
+
+/// The cookie of a person who signed in and may stop a run.
+async fn session_of_an_operator(p: &People) -> String {
+    add_user(&p.srv, "stan", "stan-password-1", "operator", false).await;
+    let (status, body, cookie) = login(&p.srv.base, "stan", "stan-password-1").await;
+    assert_eq!(status, 200, "{body}");
+    cookie.expect("a session")
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_of_a_run_that_ends_at_the_same_moment_says_how_it_ended() {
     let p = people(spawn_server().await).await;
+    let session = session_of_an_operator(&p).await;
     let registry_id = register(&p.srv.base, &p.olga, RUN_TOON).await;
     for (state, error) in [
         ("passed", "run already terminal"),
@@ -413,26 +458,12 @@ async fn a_stop_of_a_run_that_ends_at_the_same_moment_says_how_it_ended() {
         ),
     ] {
         let run_id = ask_t3(&p.srv.base, &p.olga, &registry_id, "prod").await;
-        let (entered, waits) = std::sync::mpsc::channel();
         let id = run_id.clone();
-        let ends = exec_write(&p.srv, move |writer| {
-            entered.send(()).unwrap();
-            // sleep: the stop reads the state while the writer is held
-            std::thread::sleep(std::time::Duration::from_secs(3));
+        let at_once = stop_while_it_ends(&p, &session, &run_id, move |writer| {
             let sql = format!("UPDATE runs SET state = '{state}' WHERE id = '{id}'");
-            writer
-                .execute(&sql, [])
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        });
-        let late = async {
-            tokio::task::spawn_blocking(move || waits.recv().unwrap())
-                .await
-                .unwrap();
-            stop(&p, &run_id).await
-        };
-
-        let ((), at_once) = tokio::join!(ends, late);
+            writer.execute(&sql, []).map(drop)
+        })
+        .await;
         let after = stop(&p, &run_id).await;
 
         for (status, body) in [at_once, after] {
@@ -442,27 +473,25 @@ async fn a_stop_of_a_run_that_ends_at_the_same_moment_says_how_it_ended() {
     }
 }
 
-/// The run ends somewhere between the read and the write of the stop.
+/// The run ends between the read and the write of the stop, so the write is
+/// refused. That is no error of the daemon. More than one round: a stop that
+/// is slower than the job that waits for it reads the end itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_that_meets_the_end_of_a_run_is_no_error_of_the_daemon() {
     let p = people(spawn_server().await).await;
+    let session = session_of_an_operator(&p).await;
     let registry_id = register(&p.srv.base, &p.olga, RUN_TOON).await;
-    for n in 0..80 {
+    for round in 0..3 {
         let run_id = ask_t3(&p.srv.base, &p.olga, &registry_id, "prod").await;
         let id = run_id.clone();
-        let ends = async {
-            // sleep: moves the end over the time a stop takes
-            tokio::time::sleep(std::time::Duration::from_micros(n * 250)).await;
-            exec_write(&p.srv, move |writer| {
-                // The stop may come first.
-                let _ends = writer.finish_run(&id, "expired", None, Some("not_needed"), None);
-                Ok(())
-            })
-            .await;
-        };
 
-        let ((), (status, body)) = tokio::join!(ends, stop(&p, &run_id));
+        let (status, body) = stop_while_it_ends(&p, &session, &run_id, move |writer| {
+            writer.finish_run(&id, "expired", None, Some("not_needed"), None)
+        })
+        .await;
 
-        assert!([200, 409].contains(&status), "{n}: {status} {body}");
+        assert_eq!(status, 409, "{round}: {body}");
+        let told = json!({"error": "run already terminal", "state": "expired"});
+        assert_eq!(body, told, "{round}");
     }
 }

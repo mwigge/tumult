@@ -266,29 +266,49 @@ fn a_writer_does_not_wait_for_a_file_that_is_no_lake() {
 }
 
 /// A command that waits for a reader takes the writer lock for the moment of
-/// each try. The check before a run is not refused for that.
+/// each try, and says nothing of it. The check before a run is not refused
+/// for that.
+///
+/// The test stands in for the command: it holds the lock, by a file of its
+/// own, while a check makes its first tries. A refusal is a fault only when it
+/// came sooner than a check waits for a holder that says nothing. A later one
+/// says that this machine kept the test from letting go.
 #[test]
 fn a_check_passes_beside_a_writer_that_waits() {
+    const WAITS: std::time::Duration = std::time::Duration::from_millis(150);
+    const HELD: std::time::Duration = std::time::Duration::from_millis(50);
     let dir = tempfile::TempDir::new().unwrap();
     let db_path = dir.path().join("analytics.duckdb");
     drop(AnalyticsStore::open(&db_path).unwrap());
-    let reader = AnalyticsStore::open_read_only(&db_path).unwrap();
+    let lock_file = std::fs::File::options()
+        .write(true)
+        .open(tumult_lake::lock_path(&db_path))
+        .unwrap();
+    let mut passed_after_a_wait = 0;
 
-    let refused = std::thread::scope(|scope| {
-        let writer = scope.spawn(|| run_child("write", &db_path));
-        // sleep: the child has met the reader
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        let refused = (0..200)
-            .filter(|_| {
-                // sleep: the checks meet the tries of the child at other times
-                std::thread::sleep(std::time::Duration::from_millis(7));
-                tumult_lake::LakeLock::check(&db_path).is_err()
-            })
-            .count();
-        drop(reader);
-        assert_eq!(writer.join().expect("the child ends"), "WRITE_OK");
-        refused
-    });
+    for round in 0..20 {
+        lock_file.lock().unwrap();
+        let (begins, begun) = std::sync::mpsc::channel();
+        let (checked, took) = std::thread::scope(|scope| {
+            let check = scope.spawn(|| {
+                begins.send(()).unwrap();
+                let begun = std::time::Instant::now();
+                let checked = tumult_lake::LakeLock::check(&db_path);
+                (checked, begun.elapsed())
+            });
+            begun.recv().unwrap();
+            // sleep: the check meets the lock
+            std::thread::sleep(HELD);
+            lock_file.unlock().unwrap();
+            check.join().unwrap()
+        });
 
-    assert_eq!(refused, 0, "of 200 checks");
+        assert!(
+            checked.is_ok() || took >= WAITS,
+            "{round}: refused after {took:?}"
+        );
+        passed_after_a_wait += usize::from(checked.is_ok() && took >= HELD / 2);
+    }
+
+    assert!(passed_after_a_wait > 0, "no check met the lock and passed");
 }
