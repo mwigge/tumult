@@ -82,8 +82,7 @@ impl ActivityExecutor for ProcessExecutor {
         &self,
         experiment: &tumult_core::types::Experiment,
         stop: Option<&CancellationToken>,
-    ) -> Result<Vec<tumult_core::tool_policy::PackageRecord>, tumult_core::tool_policy::PlanRefusal>
-    {
+    ) -> Result<(), tumult_core::tool_policy::PlanRefusal> {
         self.inner.prepare(experiment, stop)
     }
 

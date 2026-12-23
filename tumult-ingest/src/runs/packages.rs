@@ -1,7 +1,7 @@
 //! The packages that Tumult installed for a run, on its audit trail. The
 //! lake keeps no column for them: the trail answers who asked and when.
 
-use tumult_core::types::Journal;
+use tumult_core::tool_policy::PackageRecord;
 use tumult_lake::{rollback_status, run_state};
 
 use super::exec_write;
@@ -10,10 +10,10 @@ use crate::IngestWriter;
 /// The audit event that says which packages were installed for the run.
 const INSTALLED: &str = "packages_installed";
 
-/// Write [`INSTALLED`] for the run `run_id`, when its `journal` holds a
-/// package. The steps ran already, so a write that fails is logged.
-pub(super) async fn note(ingest: &IngestWriter, run_id: &str, journal: &Journal) {
-    let Some(detail) = detail_of(journal) else {
+/// Write [`INSTALLED`] for the run `run_id`, when `packages`, those that
+/// were installed for it, are any. A write that fails is logged.
+pub(super) async fn note(ingest: &IngestWriter, run_id: &str, packages: &[PackageRecord]) {
+    let Some(detail) = PackageRecord::all_in_words(packages) else {
         return;
     };
     let id = run_id.to_string();
@@ -51,20 +51,10 @@ pub(super) async fn fail_before_a_step(ingest: &IngestWriter, run_id: &str, erro
     }
 }
 
-/// Each package of `journal` with its version, its manager and who asked.
-pub(super) fn detail_of(journal: &Journal) -> Option<String> {
-    let packages = &journal.tool_policy.as_ref()?.packages;
-    let named: Vec<String> = packages
-        .iter()
-        .map(|package| {
-            format!(
-                "{} {} with {}, asked by the {}",
-                package.name,
-                package.version,
-                package.manager,
-                package.asked_by.as_str()
-            )
-        })
-        .collect();
-    (!named.is_empty()).then(|| named.join("; "))
+/// `error`, and the packages that were installed for the run all the same.
+pub(super) fn and_installed(error: String, packages: &[PackageRecord]) -> String {
+    match PackageRecord::all_in_words(packages) {
+        Some(named) => format!("{error}. Installed for the run: {named}"),
+        None => error,
+    }
 }

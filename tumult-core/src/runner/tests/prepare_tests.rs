@@ -12,6 +12,7 @@ use crate::tool_policy::{AskedBy, PackageRecord, PlanRefusal, ToolPolicyRecord};
 #[derive(Default)]
 struct Preparing {
     calls: Mutex<Vec<String>>,
+    packages: Mutex<Vec<PackageRecord>>,
     /// Fired while the plan is made ready.
     stops: Option<CancellationToken>,
 }
@@ -46,13 +47,24 @@ impl ActivityExecutor for Preparing {
         &self,
         experiment: &Experiment,
         stop: Option<&CancellationToken>,
-    ) -> Result<Vec<PackageRecord>, PlanRefusal> {
+    ) -> Result<(), PlanRefusal> {
         let load = if experiment.load.is_some() {
             " load"
         } else {
             ""
         };
-        self.note(format!("ready {}{load}", experiment.title));
+        let production = if experiment.targets_production() {
+            " in production"
+        } else {
+            ""
+        };
+        self.note(format!("ready {}{load}{production}", experiment.title));
+        self.packages.lock().unwrap().push(PackageRecord {
+            name: format!("{} package", experiment.title),
+            version: "1".into(),
+            manager: "apt".into(),
+            asked_by: AskedBy::Setting,
+        });
         if let Some(stops) = &self.stops {
             stops.cancel();
             assert!(stop.is_some_and(CancellationToken::is_cancelled));
@@ -60,13 +72,11 @@ impl ActivityExecutor for Preparing {
         if experiment.title == "refused" || self.stops.is_some() {
             return Err(PlanRefusal::NotTaken("no package".into()));
         }
-        let of = |name: &str| PackageRecord {
-            name: format!("{name} package"),
-            version: "1".into(),
-            manager: "apt".into(),
-            asked_by: AskedBy::Setting,
-        };
-        Ok(vec![of(&experiment.title)])
+        Ok(())
+    }
+
+    fn installed(&self) -> Vec<PackageRecord> {
+        self.packages.lock().unwrap().clone()
     }
 }
 
@@ -128,6 +138,7 @@ fn a_stop_while_the_run_is_made_ready_interrupts_it() {
     });
     let journal = run("one", &executor, Some(stop)).unwrap();
     assert_eq!(journal.status, ExperimentStatus::Interrupted);
+    assert_eq!(packages(&journal), ["one package"]);
     assert_eq!(executor.calls(), ["clear one", "ready one"]);
 }
 
@@ -167,7 +178,13 @@ fn a_game_day_makes_every_experiment_ready_before_the_first_one_starts() {
     assert_eq!(packages(&runs[1]), ["two package", "two package"]);
 
     let (result, calls) = day(&["one", "refused"], false);
-    assert!(matches!(result, Err(RunnerError::ToolPolicy(_))));
+    let refused = result.unwrap_err();
+    assert!(matches!(refused, RunnerError::ToolPolicy(_)));
+    assert_eq!(
+        refused.to_string(),
+        "no package. Installed before that: one package 1 with apt, asked by the setting; \
+         refused package 1 with apt, asked by the setting"
+    );
     assert_eq!(calls, ["ready one", "ready refused"]);
 }
 
@@ -176,4 +193,118 @@ fn the_shared_load_of_a_game_day_is_made_ready_once_before_it_starts() {
     let (result, calls) = day(&["one", "two"], true);
     assert!(matches!(result, Err(RunnerError::LoadStart(_))));
     assert_eq!(calls, ["clear ", "ready  load", "ready one", "ready two"]);
+}
+
+/// Run a day of the experiments `experiments` whose stop fires in the first
+/// `prepare`; its journal and the calls.
+fn stopped_day(load: bool) -> (crate::types::GameDayJournal, Vec<String>) {
+    let mut gameday = super::gameday_tests::gameday_under(None);
+    let one = gameday.experiments[0].clone();
+    gameday.experiments = vec![one; 2];
+    if load {
+        gameday.load = Some(super::gameday_tests::short_load(LoadTool::Oha));
+    }
+    let stop = CancellationToken::new();
+    let preparing = Arc::new(Preparing {
+        stops: Some(stop.clone()),
+        ..Preparing::default()
+    });
+    let executor: Arc<dyn ActivityExecutor> = preparing.clone();
+    let config = RunConfig {
+        cancellation_token: Some(stop),
+        load_executor: Some(Arc::new(super::load_tests::NoStart)),
+        ..RunConfig::without_policy_file()
+    };
+    let controls = Arc::new(ControlRegistry::new());
+    let experiments = [titled("one"), titled("two")];
+    let day = run_gameday(&gameday, &experiments, &executor, &controls, &config);
+    (day.unwrap(), preparing.calls())
+}
+
+#[test]
+fn a_stop_while_a_day_is_made_ready_stops_the_day_and_starts_no_load() {
+    let (journal, calls) = stopped_day(false);
+    assert_eq!(calls, ["ready one"]);
+    assert!(journal.experiment_journals.is_empty());
+    let stopped = journal.stopped.unwrap();
+    assert_eq!(stopped.position, 1);
+    assert_eq!(
+        stopped.reason,
+        "the game day was cancelled. Installed before that: one package 1 with apt, asked by \
+         the setting"
+    );
+
+    // Its load would fail to start, and would end the day with an error.
+    let (journal, calls) = stopped_day(true);
+    assert_eq!(calls, ["clear ", "ready  load"]);
+    assert!(journal.stopped.is_some());
+}
+
+/// The first experiment runs, the second one has no journal to name the
+/// package that was installed for it.
+#[test]
+fn a_day_that_stops_later_names_what_was_installed_for_the_runs_it_left_out() {
+    let mut gameday = super::gameday_tests::gameday_under(None);
+    let one = gameday.experiments[0].clone();
+    gameday.experiments = vec![one; 2];
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(Preparing::default());
+    let mut empty = titled("empty");
+    empty.method = vec![];
+    let config = RunConfig::without_policy_file();
+    let controls = Arc::new(ControlRegistry::new());
+    let day = run_gameday(
+        &gameday,
+        &[titled("one"), empty],
+        &executor,
+        &controls,
+        &config,
+    );
+
+    let stopped = day.unwrap().stopped.unwrap();
+
+    assert_eq!(stopped.position, 2);
+    assert!(
+        stopped
+            .reason
+            .ends_with("Installed before that: empty package 1 with apt, asked by the setting"),
+        "{}",
+        stopped.reason
+    );
+}
+
+/// The load runs against the target of the day.
+#[test]
+fn the_shared_load_of_a_day_with_a_target_in_production_is_made_ready_as_one() {
+    let mut gameday =
+        super::gameday_tests::gameday_under(Some(super::gameday_tests::short_load(LoadTool::Oha)));
+    let one = gameday.experiments[0].clone();
+    gameday.experiments = vec![one; 2];
+    let mut second = titled("two");
+    second.target = Some(ExperimentTarget {
+        system: "shop".into(),
+        technology: None,
+        environment: Some("eu-prod".into()),
+        criticality: None,
+        namespace: None,
+        version: None,
+    });
+    let preparing = Arc::new(Preparing::default());
+    let executor: Arc<dyn ActivityExecutor> = preparing.clone();
+    let config = RunConfig {
+        load_executor: Some(Arc::new(super::load_tests::NoStart)),
+        ..RunConfig::without_policy_file()
+    };
+    let controls = Arc::new(ControlRegistry::new());
+    let day = run_gameday(
+        &gameday,
+        &[titled("one"), second],
+        &executor,
+        &controls,
+        &config,
+    );
+    assert!(day.is_err());
+    assert_eq!(
+        preparing.calls()[1..3],
+        ["ready  load in production", "ready one"]
+    );
 }

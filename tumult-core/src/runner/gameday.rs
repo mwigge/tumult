@@ -1,7 +1,7 @@
 //! `run_gameday` — coordinated multi-experiment campaign runner and scoring.
 
 use crate::controls::ControlRegistry;
-use crate::tool_policy::{PackageRecord, ToolPolicyRecord};
+use crate::tool_policy::{PackageRecord, PlanRefusal, ToolPolicyRecord};
 use crate::types::{
     Experiment, ExperimentStatus, GameDay, GameDayExperiment, GameDayJournal, GameDayStop, Journal,
     LoadConfig, LoadResult, ResilienceScore, RunTally, ScoringConfig,
@@ -178,18 +178,43 @@ pub fn run_gameday(
     )
 }
 
-/// The plan that has the shared load `load` and no step.
-fn plan_of_the_load(load: &crate::types::LoadConfig) -> Experiment {
+/// The plan that has the shared load of `gameday` and no step. Its target is
+/// the one in production, when an experiment of the day has one: the load
+/// follows the rules of what it runs against.
+fn plan_of_the_load(load: &LoadConfig, experiments: &[Experiment]) -> Experiment {
+    let production = |experiment: &&Experiment| experiment.targets_production();
     Experiment {
         load: Some(load.clone()),
+        target: experiments
+            .iter()
+            .find(production)
+            .and_then(|experiment| experiment.target.clone()),
         ..Experiment::default()
+    }
+}
+
+/// `reason`, and the packages that were installed for runs that have no
+/// journal to name them.
+fn and_installed<'a>(
+    reason: &str,
+    packages: impl IntoIterator<Item = &'a PackageRecord>,
+) -> String {
+    match PackageRecord::all_in_words(packages) {
+        Some(named) => format!("{reason}. Installed before that: {named}"),
+        None => reason.to_string(),
     }
 }
 
 /// Make each experiment of the day ready, and its shared load, before the
 /// load starts and the first experiment runs. Gives the packages that were
 /// installed for each experiment, by its position; those of the shared load
-/// are with the first.
+/// are with the first. A stop ends it early, with what was installed by
+/// then.
+///
+/// # Errors
+///
+/// Why an experiment can not be made ready, with every package that was
+/// installed for the day.
 fn make_the_day_ready(
     gameday: &GameDay,
     experiments: &[Experiment],
@@ -197,16 +222,24 @@ fn make_the_day_ready(
     config: &RunConfig,
 ) -> Result<Vec<Vec<PackageRecord>>, RunnerError> {
     let stop = config.cancellation_token.as_ref();
-    let mut packages = Vec::with_capacity(experiments.len());
+    let mut packages = vec![Vec::new(); experiments.len()];
     for (index, experiment) in experiments.iter().enumerate() {
         let executor = wiring(index, experiment).executor;
+        let had = executor.installed().len();
         let load = gameday.load.as_ref().filter(|_| index == 0);
-        let mut installed = Vec::new();
-        for plan in load.map(plan_of_the_load).iter().chain([experiment]) {
-            let more = executor.prepare(plan, stop);
-            installed.extend(more.map_err(RunnerError::ToolPolicy)?);
+        let load = load.map(|load| plan_of_the_load(load, experiments));
+        let ready = load
+            .iter()
+            .chain([experiment])
+            .try_for_each(|plan| executor.prepare(plan, stop));
+        packages[index] = executor.installed().split_off(had);
+        if super::activity::is_cancelled(stop) {
+            break;
         }
-        packages.push(installed);
+        if let Err(refusal) = ready {
+            let said = and_installed(&refusal.to_string(), packages.iter().flatten());
+            return Err(RunnerError::ToolPolicy(PlanRefusal::NotTaken(said)));
+        }
     }
     Ok(packages)
 }
@@ -215,11 +248,12 @@ fn make_the_day_ready(
 /// service it makes the private copy of the folder of a k6 script, which
 /// the load starts from.
 fn clear_the_load(
-    load: &crate::types::LoadConfig,
+    load: &LoadConfig,
+    experiments: &[Experiment],
     executor: &dyn ActivityExecutor,
 ) -> Result<(), RunnerError> {
     executor
-        .clear_plan(&plan_of_the_load(load))
+        .clear_plan(&plan_of_the_load(load, experiments))
         .map(|_| ())
         .map_err(RunnerError::ToolPolicy)
 }
@@ -265,7 +299,7 @@ pub fn run_gameday_with_wiring(
         .first()
         .map(|experiment| wiring(0, experiment).executor);
     if let (Some(load), Some(first)) = (&gameday.load, &first) {
-        clear_the_load(load, first.as_ref())?;
+        clear_the_load(load, experiments, first.as_ref())?;
     }
     let mut packages = make_the_day_ready(gameday, experiments, wiring, config)?;
     let load_executor = gameday
@@ -295,8 +329,10 @@ pub fn run_gameday_with_wiring(
     let _gd_guard = gd_cx.attach();
 
     // Start shared load (if configured)
+    let cancelled = super::activity::is_cancelled(config.cancellation_token.as_ref());
     let load_handle = match (&gameday.load, &load_executor) {
-        (Some(load_config), Some(load_exec)) => {
+        // A day that was stopped while it was made ready starts no load.
+        (Some(load_config), Some(load_exec)) if !cancelled => {
             Some(start_shared_load(load_config, load_exec.as_ref())?)
         }
         _ => None,
@@ -324,7 +360,9 @@ pub fn run_gameday_with_wiring(
             .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
         {
             tracing::warn!("gameday cancelled; skipping remaining experiments");
-            stopped = Some(stop_at(gameday, index, "the game day was cancelled".into()));
+            let left = packages.iter().skip(index).flatten();
+            let reason = and_installed("the game day was cancelled", left);
+            stopped = Some(stop_at(gameday, index, reason));
             break;
         }
         let exp_config = RunConfig {
@@ -362,7 +400,9 @@ pub fn run_gameday_with_wiring(
                     title = %experiment.title,
                     "gameday experiment failed; stopping campaign"
                 );
-                stopped = Some(stop_at(gameday, index, e.for_caller(None)));
+                let left = packages.iter().skip(index).flatten();
+                let reason = and_installed(&e.for_caller(None), left);
+                stopped = Some(stop_at(gameday, index, reason));
                 break;
             }
         }

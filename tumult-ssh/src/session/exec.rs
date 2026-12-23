@@ -16,7 +16,7 @@ impl SshSession {
     /// output forever still times out.
     #[tracing::instrument(skip(self), fields(command_preview = command_preview(command)))]
     pub async fn execute(&self, command: &str) -> Result<CommandResult, SshError> {
-        self.execute_with(command, None).await
+        self.execute_with(command, None, None).await
     }
 
     /// Execute `command` on the remote host with `input` on its standard
@@ -32,13 +32,30 @@ impl SshSession {
         command: &str,
         input: &[u8],
     ) -> Result<CommandResult, SshError> {
-        self.execute_with(command, Some(input)).await
+        self.execute_with(command, Some(input), None).await
+    }
+
+    /// [`Self::execute_with_input`] for a short answer: a host that sends
+    /// more than `most` bytes is not read further.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::execute_with_input`], and [`SshError::ExecutionFailed`]
+    /// when the answer is longer.
+    pub(crate) async fn ask(
+        &self,
+        command: &str,
+        input: &[u8],
+        most: usize,
+    ) -> Result<CommandResult, SshError> {
+        self.execute_with(command, Some(input), Some(most)).await
     }
 
     async fn execute_with(
         &self,
         command: &str,
         input: Option<&[u8]>,
+        most: Option<usize>,
     ) -> Result<CommandResult, SshError> {
         let _span = crate::telemetry::begin_execute(
             command,
@@ -75,6 +92,12 @@ impl SshSession {
         // received chunk and never fire for a command streaming output forever.
         let read_loop = async {
             loop {
+                let held = stdout.len().max(stderr.len());
+                if let Some(most) = most.filter(|most| held > *most) {
+                    return Err(SshError::ExecutionFailed(format!(
+                        "the host answered with more than {most} bytes"
+                    )));
+                }
                 match channel.wait().await {
                     Some(russh::ChannelMsg::Data { data }) => {
                         stdout.extend_from_slice(&data);
@@ -104,7 +127,7 @@ impl SshSession {
                     _ => {}
                 }
             }
-            (stdout, stderr, exit_code, exit_signal)
+            Ok((stdout, stderr, exit_code, exit_signal))
         };
 
         let (stdout, stderr, exit_code, exit_signal) =
@@ -113,9 +136,9 @@ impl SshSession {
                     .await
                     .map_err(|_| SshError::Timeout {
                         seconds: timeout.as_secs_f64(),
-                    })?
+                    })??
             } else {
-                read_loop.await
+                read_loop.await?
             };
 
         // Determine exit code: explicit status > signal > default failure

@@ -190,6 +190,14 @@ impl Host {
         Arc::new(policy.expect("the policy").on_seat(Seat::Cli))
     }
 
+    /// [`Host::policy`], with the lines `more` in its file.
+    #[allow(dead_code)]
+    pub fn policy_with(&self, more: &str) -> ToolPolicy {
+        let file = std::fs::read_to_string(&self.policy_file).expect("the policy file");
+        std::fs::write(&self.policy_file, format!("{file}{more}")).expect("the policy file");
+        Arc::unwrap_or_clone(self.policy())
+    }
+
     /// The arguments of a `run_tool` step on the host.
     pub fn arguments(
         &self,

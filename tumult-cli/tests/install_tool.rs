@@ -73,7 +73,7 @@ fn said(output: &Output) -> (bool, String) {
     )
 }
 
-const COMMAND: &str = "Command: apt-get update && apt-get install --yes --no-remove -- stress-ng";
+const COMMAND: &str = "Command: apt-get update && apt-get install --yes --no-remove --no-install-recommends -- stress-ng";
 
 #[test]
 fn it_shows_the_command_and_installs_only_with_a_yes() {
@@ -98,7 +98,12 @@ fn it_shows_the_command_and_installs_only_with_a_yes() {
     assert!(!passed && refused.contains("give --yes"), "{refused}");
     assert!(host.system.calls().is_empty());
 
-    let (passed, done) = host.install(&["tumult-stress/cpu-stress", "--yes"]);
+    // The package manager reads nothing of what the command was given.
+    let mut piped = host.command(&["tools", "install", "tumult-stress/cpu-stress", "--yes"]);
+    piped.stdin(std::fs::File::open(host.lab.path("yes")).unwrap());
+    let (passed, done) = said(&piped.output().unwrap());
+    let input = std::fs::read_to_string(host.system.root().join("input")).unwrap();
+    assert_eq!(input, "");
     assert!(passed, "{done}");
     assert!(done.contains("Installed stress-ng 1.2.3-test"), "{done}");
     assert!(host.has_stress());
@@ -117,7 +122,7 @@ fn without_the_rights_it_prints_the_command_and_starts_nothing() {
     assert!(!passed);
     assert!(
         refused.contains(
-            "With the rights, run: apt-get update && apt-get install --yes --no-remove -- stress-ng"
+            "With the rights, run: apt-get update && apt-get install --yes --no-remove --no-install-recommends -- stress-ng"
         ),
         "{refused}"
     );
@@ -160,6 +165,39 @@ fn a_failed_install_and_a_program_that_does_not_come_are_errors() {
     let (passed, refused) = host.install(&["tumult-stress/cpu-stress", "--yes"]);
     assert!(!passed);
     assert!(refused.contains("still needs: stress-ng"), "{refused}");
+    assert!(
+        refused.contains("Installed stress-ng 1.2.3-test"),
+        "{refused}"
+    );
+}
+
+/// What an install put there before it broke is told, by the command and by
+/// a run.
+#[test]
+fn an_install_that_breaks_half_way_names_what_is_there() {
+    let host = host();
+    host.system.write("half", "stress-ng");
+    host.system.write("fails", "E: no\n");
+    let (passed, refused) = host.install(&["tumult-stress/cpu-stress", "--yes"]);
+    assert!(!passed);
+    assert!(
+        refused.contains("Installed stress-ng 1.2.3-test"),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("the package manager apt failed"),
+        "{refused}"
+    );
+
+    host.system.remove("installed/stress-ng");
+    host.let_a_run_install_in("lab");
+    let mut command = host.command(&["run", "experiment.toon", "--no-ingest"]);
+    let (passed, refused) = said(&command.env("TUMULT_ENVIRONMENT", "lab").output().unwrap());
+    assert!(!passed);
+    assert!(
+        refused.contains("Installed for this run: stress-ng 1.2.3-test with apt"),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -237,4 +275,24 @@ fn a_policy_that_lists_production_refuses_every_run() {
     assert!(!passed);
     assert!(refused.contains("counts as production"), "{refused}");
     assert!(host.system.calls().is_empty());
+}
+
+#[test]
+fn a_person_who_waits_for_another_install_is_told_so() {
+    let host = host();
+    let lock = host.system.lock();
+    let output = std::thread::scope(|scope| {
+        let mut waits = host.command(&["tools", "install", "tumult-stress/cpu-stress", "--yes"]);
+        let waits = scope.spawn(move || waits.output().unwrap());
+        // sleep: the command has to find the lock taken; it goes on after it
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        drop(lock);
+        waits.join().unwrap()
+    });
+    let (passed, text) = said(&output);
+    assert!(passed, "{text}");
+    assert!(
+        text.contains("another install of Tumult holds the lock"),
+        "{text}"
+    );
 }

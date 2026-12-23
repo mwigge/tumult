@@ -251,9 +251,11 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         move || tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config)
     };
     let result = tokio::task::spawn_blocking(run_experiment).await;
+    // Whatever the end of the run is, what was put on the host is told.
+    let installed = executor.installed();
+    super::packages::note(ingest, &run_id, &installed).await;
     let journal = match result {
         Ok(Ok(mut journal)) => {
-            super::packages::note(ingest, &run_id, &journal).await;
             note_advice_at_start(&mut journal.slo_impacts, &advice);
             journal.people = Some(people);
             journal
@@ -265,6 +267,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             // Its plan was refused, or a package could not be installed: no
             // step ran, so there is nothing to roll back.
             if matches!(e, tumult_core::runner::RunnerError::ToolPolicy(_)) {
+                let said = super::packages::and_installed(said, &installed);
                 super::packages::fail_before_a_step(ingest, &run_id, said).await;
                 return;
             }

@@ -4148,6 +4148,7 @@ async fn a_refused_plan_shows_no_tools() {
 struct InstallingExecutor {
     inner: RecordingExecutor,
     environment: Option<String>,
+    installed: Mutex<Vec<tumult_core::tool_policy::PackageRecord>>,
 }
 
 impl ActivityExecutor for InstallingExecutor {
@@ -4162,6 +4163,7 @@ impl ActivityExecutor for InstallingExecutor {
                 delay: Duration::ZERO,
             },
             environment: Some(environment.to_string()),
+            installed: Mutex::default(),
         }))
     }
 
@@ -4173,23 +4175,29 @@ impl ActivityExecutor for InstallingExecutor {
         Ok(binding::Tools::from([("package acme".into(), environment)]))
     }
 
+    /// It installs a package, and then can not start in `staging`.
     fn prepare(
         &self,
         _experiment: &Experiment,
         _stop: Option<&tokio_util::sync::CancellationToken>,
-    ) -> Result<Vec<tumult_core::tool_policy::PackageRecord>, tumult_core::tool_policy::PlanRefusal>
-    {
+    ) -> Result<(), tumult_core::tool_policy::PlanRefusal> {
         use tumult_core::tool_policy::{AskedBy, PackageRecord, PlanRefusal};
         let environment = self.environment.clone().unwrap_or_default();
-        if environment == "staging" {
-            return Err(PlanRefusal::NotTaken("apt failed".into()));
-        }
-        Ok(vec![PackageRecord {
+        let broken = environment == "staging";
+        self.installed.lock().unwrap().push(PackageRecord {
             name: "acme".into(),
             version: format!("1-{environment}"),
             manager: "apt".into(),
             asked_by: AskedBy::Setting,
-        }])
+        });
+        if broken {
+            return Err(PlanRefusal::NotTaken("apt failed".into()));
+        }
+        Ok(())
+    }
+
+    fn installed(&self) -> Vec<tumult_core::tool_policy::PackageRecord> {
+        self.installed.lock().unwrap().clone()
     }
 }
 
@@ -4218,6 +4226,7 @@ async fn a_run_installs_for_its_own_environment_and_its_trail_says_what() {
                         delay: Duration::ZERO,
                     },
                     environment: None,
+                    installed: Mutex::default(),
                 })
             }),
         );
@@ -4246,22 +4255,22 @@ async fn a_run_installs_for_its_own_environment_and_its_trail_says_what() {
             .filter(|row| row["event"] == "packages_installed")
             .filter_map(|row| row["detail"].as_str())
             .collect();
+        let package = format!("acme 1-{env} with apt, asked by the setting");
+        assert_eq!(installed, [package.as_str()]);
         if env == "staging" {
-            assert!(installed.is_empty(), "{installed:?}");
             assert!(fx.executed.lock().unwrap().is_empty(), "a step ran");
-            continue;
+            assert_eq!(
+                run_row(&fx, &run_id)["error"],
+                format!("runner: apt failed. Installed for the run: {package}")
+            );
         }
-        assert_eq!(installed, ["acme 1-dev with apt, asked by the setting"]);
     }
 }
 
-#[test]
-fn a_run_that_installed_nothing_gets_no_event() {
-    let mut journal = tumult_lake::duckdb_store::sample_journal(
-        "x",
-        tumult_core::types::ExperimentStatus::Completed,
-    );
-    assert_eq!(super::packages::detail_of(&journal), None);
-    journal.tool_policy = Some(tumult_core::tool_policy::ToolPolicyRecord::default());
-    assert_eq!(super::packages::detail_of(&journal), None);
+#[tokio::test]
+async fn a_run_that_installed_nothing_gets_no_event() {
+    let fx = fixture().await;
+    super::packages::note(&fx.ingest, "no-such-run", &[]).await;
+    assert!(audit_events(&fx, "no-such-run").is_empty());
+    assert_eq!(super::packages::and_installed("why".into(), &[]), "why");
 }

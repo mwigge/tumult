@@ -12,6 +12,10 @@ use crate::session::SshSession;
 /// What starts the line of a program that is not there.
 const LACKS: &str = "tumult-lacks ";
 
+/// The most bytes of an answer: some numbers and the description of a
+/// system.
+const MOST_ANSWER: usize = 64 * 1024;
+
 /// What a remote host lacks for one tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteLack {
@@ -41,7 +45,7 @@ pub async fn missing_on_the_host(args: &NativeArgs) -> Result<RemoteLack, Native
         .await
         .map_err(|e| NativeError::execution_context("SSH connect failed", e))?;
     let result = session
-        .execute_with_input("sh -s", question(&programs).as_bytes())
+        .ask("sh -s", question(&programs).as_bytes(), MOST_ANSWER)
         .await
         .map_err(|e| NativeError::execution_context("SSH execute failed", e))?;
     let _ = session.close().await;

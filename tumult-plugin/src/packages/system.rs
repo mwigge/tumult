@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::Manager;
+use super::{Limits, Manager};
 
 /// With the `test-programs` feature, which only the tests of the workspace
 /// turn on, this variable names the root folder of the system a test makes.
@@ -14,15 +14,18 @@ use super::Manager;
 pub const TEST_SYSTEM_ROOT: &str = "TUMULT_TEST_SYSTEM_ROOT";
 
 /// The folders a package manager and its helpers may be in, from the root.
-const FOLDERS: [&str; 7] = [
-    "usr/bin",
-    "bin",
-    "usr/sbin",
-    "sbin",
+const FOLDERS: [&str; 4] = ["usr/bin", "bin", "usr/sbin", "sbin"];
+
+/// The folders Homebrew may be in. The user who installed it owns them, so
+/// no other manager is looked for there.
+const FOLDERS_OF_BREW: [&str; 3] = [
     "opt/homebrew/bin",
     "usr/local/bin",
     "home/linuxbrew/.linuxbrew/bin",
 ];
+
+/// The lock of the installs, from the root. Only root writes in its folder.
+const LOCK: &str = "run/tumult-install.lock";
 
 /// The system Tumult runs on, or the one a test made.
 #[derive(Debug, Clone)]
@@ -31,6 +34,7 @@ pub struct System {
     /// The user the process counts as.
     user: u32,
     read_only: bool,
+    pub(super) limits: Limits,
 }
 
 impl System {
@@ -50,6 +54,7 @@ impl System {
             root: PathBuf::from("/"),
             user: this_user(),
             read_only: is_read_only(Path::new("/usr")),
+            limits: Limits::default(),
         }
     }
 
@@ -65,6 +70,7 @@ impl System {
             read_only: root.join("read-only").exists(),
             root,
             user,
+            limits: Limits::default(),
         }
     }
 
@@ -81,7 +87,7 @@ impl System {
             Manager::of_os_release(&release)?
         };
         let program = manager.commands(&[]).first()?.first().copied()?;
-        self.program(program).map(|_| manager)
+        self.program(manager, program).map(|_| manager)
     }
 
     /// Whether the file system of the programs is read-only, as in a
@@ -107,20 +113,35 @@ impl System {
         }
     }
 
-    /// The path of the program `name` of a package manager, in the first of
-    /// the fixed folders that holds it. Root or the user that runs Tumult
+    /// This system, with `limits` for an install.
+    #[must_use]
+    pub fn with_limits(self, limits: Limits) -> Self {
+        Self { limits, ..self }
+    }
+
+    /// The lock file of the installs.
+    pub(super) fn lock_path(&self) -> PathBuf {
+        self.root.join(LOCK)
+    }
+
+    /// The path of the program `name` of `manager`, in the first of
+    /// its fixed folders that holds it. Root or the user that runs Tumult
     /// owns the file, and no one else may write it.
     #[must_use]
-    pub(super) fn program(&self, name: &str) -> Option<PathBuf> {
-        FOLDERS
+    pub(super) fn program(&self, manager: Manager, name: &str) -> Option<PathBuf> {
+        let folders = match manager {
+            Manager::Brew => &FOLDERS_OF_BREW[..],
+            _ => &FOLDERS[..],
+        };
+        folders
             .iter()
             .map(|folder| self.root.join(folder).join(name))
-            .find(|path| is_a_safe_program(path))
+            .find(|path| is_a_safe_program(path, this_user()))
     }
 }
 
 /// The user that runs this process.
-fn this_user() -> u32 {
+pub(super) fn this_user() -> u32 {
     #[cfg(unix)]
     // SAFETY: geteuid has no preconditions and can not fail.
     return unsafe { libc::geteuid() };
@@ -128,9 +149,9 @@ fn this_user() -> u32 {
     return 1;
 }
 
-/// Whether `path` is a program that only root or this user may write.
+/// Whether `path` is a program that only root or `user` may write.
 /// Tumult knows no package manager of a system that is not a Unix.
-pub(super) fn is_a_safe_program(path: &Path) -> bool {
+pub(super) fn is_a_safe_program(path: &Path, user: u32) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
@@ -138,12 +159,12 @@ pub(super) fn is_a_safe_program(path: &Path) -> bool {
             meta.is_file()
                 && meta.mode() & 0o111 != 0
                 && meta.mode() & 0o022 == 0
-                && (meta.uid() == 0 || meta.uid() == this_user())
+                && (meta.uid() == 0 || meta.uid() == user)
         })
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = (path, user);
         false
     }
 }

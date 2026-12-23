@@ -79,12 +79,16 @@ pub async fn cmd_tools_install(tool: &str, options: InstallOptions) -> Result<()
     });
     crate::outln!("Installing...");
     let (named, under) = (tool.to_string(), policy.clone());
-    let installed = tokio::task::spawn_blocking(move || {
-        for_a_person(&named, &under, manager, &|| stop.is_cancelled())
+    let shown = order.packages;
+    let (installed, why) = tokio::task::spawn_blocking(move || {
+        for_a_person(&named, &under, (manager, &shown), &|| stop.is_cancelled())
     })
-    .await??;
+    .await?;
     for package in &installed {
         crate::outln!("Installed {} {}", package.name, package.version);
+    }
+    if let Some(why) = why {
+        return Err(why.into());
     }
     let still = missing_of_tool(tool, &policy).map_err(anyhow::Error::msg)?;
     if still.is_empty() {

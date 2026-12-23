@@ -4,11 +4,12 @@ use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use tumult_test_utils::{until, PackageSystem};
 
-use super::install::home_of_this_user;
-use super::system::{cleaned, is_a_safe_program, is_read_only, MOST_OUTPUT};
+use super::install::{home_of_this_user, Output};
+use super::system::{cleaned, is_a_safe_program, is_read_only, this_user, MOST_OUTPUT};
 use super::*;
 
 const GO_ON: Stop<'static> = &|| false;
@@ -16,7 +17,10 @@ const GO_ON: Stop<'static> = &|| false;
 fn a_system(family: &str) -> (tempfile::TempDir, PackageSystem, System) {
     let dir = tempfile::tempdir().unwrap();
     let made = PackageSystem::make(dir.path(), family);
-    let system = System::made_in(dir.path().to_path_buf());
+    let system = System::made_in(dir.path().to_path_buf()).with_limits(Limits {
+        grace: Duration::from_secs(1),
+        ..Limits::default()
+    });
     (dir, made, system)
 }
 
@@ -73,8 +77,8 @@ fn each_manager_has_its_own_column() {
 
 #[test]
 fn an_entry_with_alternatives_gives_the_first_one_that_has_a_package() {
-    let kafka = "kafka-topics|kafka-topics.sh|docker";
-    assert_eq!(package_of_entry(kafka, Manager::Apt), Some("docker.io"));
+    let kafka = "kafka-topics|kafka-topics.sh|docker|podman";
+    assert_eq!(package_of_entry(kafka, Manager::Apk), Some("docker-cli"));
     assert_eq!(package_of_entry(kafka, Manager::Pacman), Some("kafka"));
     assert_eq!(package_of_entry("k6", Manager::Apt), None);
     assert!(elsewhere("k6").unwrap().contains("grafana.com"));
@@ -121,9 +125,9 @@ fn a_command_takes_no_source_skips_no_check_and_removes_nothing() {
     assert_eq!(
         Manager::ALL.map(words),
         [
-            "apt-get update && apt-get install --yes --no-remove -- stress-ng",
+            "apt-get update && apt-get install --yes --no-remove --no-install-recommends -- stress-ng",
             "apk add --no-cache -- stress-ng",
-            "dnf install --assumeyes -- stress-ng",
+            "dnf install --assumeyes --setopt=install_weak_deps=False -- stress-ng",
             "pacman -S --needed --noconfirm -- stress-ng",
             "brew install --formula -- stress-ng",
         ]
@@ -210,7 +214,7 @@ fn an_install_runs_the_shown_commands_and_reads_the_version_on_each_system() {
         (
             "debian",
             Manager::Apt,
-            "dpkg-query --show --showformat=${Version}\\n -- stress-ng",
+            "dpkg-query --show --showformat=${db:Status-Status} ${Version}\\n -- stress-ng",
         ),
         (
             "alpine",
@@ -230,7 +234,7 @@ fn an_install_runs_the_shown_commands_and_reads_the_version_on_each_system() {
         assert_eq!(system.manager(), Some(manager));
 
         let installed = system
-            .install(manager, || vec!["stress-ng"], GO_ON)
+            .install(manager, &["stress-ng"], || vec!["stress-ng"], GO_ON)
             .unwrap();
 
         assert_eq!(
@@ -243,7 +247,10 @@ fn an_install_runs_the_shown_commands_and_reads_the_version_on_each_system() {
         );
         assert!(made.programs().join("stress-ng").exists());
         let shown = manager.commands_in_words(&["stress-ng"]);
-        let mut calls: Vec<&str> = shown.split(" && ").collect();
+        // The version is asked before too: an install that breaks tells what
+        // it put there.
+        let mut calls = vec![version];
+        calls.extend(shown.split(" && "));
         calls.push(version);
         assert_eq!(made.calls(), calls);
     }
@@ -271,7 +278,7 @@ fn a_package_manager_gets_a_small_fixed_environment() {
     ] {
         let (_dir, made, system) = a_system(family);
         system
-            .install(manager, || vec!["stress-ng"], GO_ON)
+            .install(manager, &["stress-ng"], || vec!["stress-ng"], GO_ON)
             .unwrap();
 
         let got = made.environment();
@@ -301,7 +308,10 @@ fn a_package_manager_gets_a_small_fixed_environment() {
 #[test]
 fn nothing_is_started_when_nothing_is_needed_any_more() {
     let (_dir, made, system) = a_system("debian");
-    assert_eq!(system.install(Manager::Apt, Vec::new, GO_ON), Ok(vec![]));
+    assert_eq!(
+        system.install(Manager::Apt, &[], Vec::new, GO_ON),
+        Ok(vec![])
+    );
     assert_eq!(made.calls(), Vec::<String>::new());
 }
 
@@ -315,10 +325,10 @@ fn a_failed_install_tells_the_end_of_the_output_without_control_characters() {
     );
 
     let error = system
-        .install(Manager::Apt, || vec!["stress-ng"], GO_ON)
+        .install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], GO_ON)
         .unwrap_err();
 
-    let InstallError::Failed("apt", status, output) = &error else {
+    let InstallError::Failed("apt", status, output) = &error.why else {
         panic!("{error:?}");
     };
     assert_eq!(status, "exit status: 100");
@@ -340,8 +350,8 @@ fn a_package_manager_that_is_gone_is_an_error() {
     let (dir, _made, system) = a_system("debian");
     std::fs::remove_file(dir.path().join("usr/bin/apt-get")).unwrap();
     assert_eq!(
-        system.install(Manager::Apt, || vec!["stress-ng"], GO_ON),
-        Err(InstallError::NoManager("apt"))
+        system.install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], GO_ON),
+        Err(InstallError::NoManager("apt").into())
     );
 }
 
@@ -350,16 +360,29 @@ fn a_package_that_does_not_say_its_version_is_unknown() {
     let (dir, made, system) = a_system("debian");
     std::fs::remove_file(dir.path().join("usr/bin/dpkg-query")).unwrap();
     let installed = system
-        .install(Manager::Apt, || vec!["stress-ng"], GO_ON)
+        .install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], GO_ON)
         .unwrap();
     assert_eq!(installed[0].version, "unknown");
     assert!(made.programs().join("stress-ng").exists());
-    assert_eq!(Manager::version_in("x", "\n  \n"), None);
+    assert_eq!(Manager::Pacman.version_in("x", "\n  \n"), None);
     assert_eq!(
-        Manager::version_in("x", "x 1.0 extra\ny 2\n").unwrap(),
+        Manager::Pacman
+            .version_in("x", "x 1.0 extra\ny 2\n")
+            .unwrap(),
         "1.0"
     );
-    let long = Manager::version_in("x", &"9".repeat(500)).unwrap();
+    let dpkg = |line: &str| Manager::Apt.version_in("x", line);
+    assert_eq!(dpkg("installed 1.0\n").unwrap(), "1.0");
+    assert_eq!(dpkg("half-configured 1.0\n").unwrap(), "1.0");
+    for gone in [
+        "config-files 1.0\n",
+        "not-installed \n",
+        "installed \n",
+        "1.0\n",
+    ] {
+        assert_eq!(dpkg(gone), None, "{gone}");
+    }
+    let long = Manager::Pacman.version_in("x", &"9".repeat(500)).unwrap();
     assert_eq!(long.len(), 100);
 }
 
@@ -371,20 +394,17 @@ fn a_stop_ends_the_package_manager_and_what_it_started() {
         if stubborn {
             made.write("stubborn", "");
         }
-        let started = std::time::Instant::now();
+        let started = Instant::now();
 
-        let stopped = system.install(Manager::Apt, || vec!["stress-ng"], &|| made.is_held());
-
-        assert_eq!(stopped, Err(InstallError::Stopped));
-        let ended = (0..100).any(|_| {
-            // sleep: the system takes a moment to clear a process that was killed
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            !made.still_runs()
+        let stopped = system.install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], &|| {
+            made.is_held()
         });
-        assert!(ended, "stubborn: {stubborn}");
+
+        assert_eq!(stopped, Err(InstallError::Stopped.into()));
+        assert!(!made.still_runs(), "stubborn: {stubborn}");
         // Held installs end by themselves after ten seconds.
-        assert!(started.elapsed() < std::time::Duration::from_secs(8));
-        let waited = started.elapsed() >= std::time::Duration::from_secs(1);
+        assert!(started.elapsed() < Duration::from_secs(8));
+        let waited = started.elapsed() >= Duration::from_secs(1);
         assert!(waited || !stubborn, "it was killed at once");
         made.remove("slow");
         assert!(!made.programs().join("stress-ng").exists());
@@ -394,8 +414,8 @@ fn a_stop_ends_the_package_manager_and_what_it_started() {
 #[test]
 fn a_stop_that_came_before_starts_nothing() {
     let (_dir, made, system) = a_system("debian");
-    let stopped = system.install(Manager::Apt, || vec!["stress-ng"], &|| true);
-    assert_eq!(stopped, Err(InstallError::Stopped));
+    let stopped = system.install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], &|| true);
+    assert_eq!(stopped, Err(InstallError::Stopped.into()));
     assert_eq!(made.calls(), Vec::<String>::new());
 }
 
@@ -414,8 +434,13 @@ fn the_home_is_the_one_the_system_lists_for_the_user() {
 
 #[test]
 fn a_program_of_root_is_safe_and_one_that_is_not_there_is_not() {
-    assert!(is_a_safe_program(Path::new("/bin/sh")));
-    assert!(!is_a_safe_program(Path::new("/no/such/program")));
+    assert!(is_a_safe_program(Path::new("/bin/sh"), 1));
+    let (dir, _made, _system) = a_system("debian");
+    let mine = dir.path().join("usr/bin/apt-get");
+    let me = this_user();
+    assert!(is_a_safe_program(&mine, me));
+    assert!(!is_a_safe_program(&mine, me + 1), "another user owns it");
+    assert!(!is_a_safe_program(Path::new("/no/such/program"), 0));
 }
 
 #[test]
@@ -430,13 +455,13 @@ fn two_installs_at_once_start_one_package_manager() {
         vec!["stress-ng"]
     };
     std::thread::scope(|scope| {
-        let first = scope.spawn(|| system.install(Manager::Apt, needed, GO_ON));
+        let first = scope.spawn(|| system.install(Manager::Apt, &["stress-ng"], needed, GO_ON));
         assert!(
             until(|| made.started() || first.is_finished()),
             "the first install runs"
         );
         let second = scope.spawn(|| {
-            system.install(Manager::Apt, needed, &|| {
+            system.install(Manager::Apt, &["stress-ng"], needed, &|| {
                 waits.store(true, Ordering::SeqCst);
                 false
             })
@@ -460,19 +485,281 @@ fn two_installs_at_once_start_one_package_manager() {
 
 #[test]
 fn a_stop_ends_the_wait_for_another_install() {
-    let (dir, _made, system) = a_system("debian");
-    let held = std::fs::File::open(dir.path().join("usr/bin/apt-get")).unwrap();
-    held.lock().unwrap();
+    let (_dir, made, system) = a_system("debian");
+    let held = made.lock();
     let asked = AtomicBool::new(false);
     let stop = || asked.swap(true, Ordering::SeqCst);
     std::thread::scope(|scope| {
-        let waiting = scope.spawn(|| system.install(Manager::Apt, || vec!["stress-ng"], &stop));
-        let begun = std::time::Instant::now();
+        let waiting = scope
+            .spawn(|| system.install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], &stop));
+        let begun = Instant::now();
         assert!(until(|| {
-            waiting.is_finished() || begun.elapsed() > std::time::Duration::from_secs(5)
+            waiting.is_finished() || begun.elapsed() > Duration::from_secs(5)
         }));
         // A wait that no stop ends gets the lock, and the test ends.
         drop(held);
-        assert_eq!(waiting.join().unwrap(), Err(InstallError::Stopped));
+        assert_eq!(waiting.join().unwrap(), Err(InstallError::Stopped.into()));
     });
+}
+
+/// The client of Docker has no package of its own on each release of apt,
+/// and on Arch. Its package there is the daemon, and an engine that Tumult
+/// installs runs no container of the target.
+#[test]
+fn no_container_engine_is_installed_to_get_a_client() {
+    for manager in [Manager::Apt, Manager::Pacman] {
+        assert_eq!(package_of_entry("docker|podman", manager), None);
+        assert_eq!(
+            package_of_entry("kafka-topics|docker|podman", manager),
+            None
+        );
+    }
+    assert!(elsewhere("docker|podman")
+        .unwrap()
+        .contains("docs.docker.com/engine/install"));
+    for row in rows() {
+        for manager in Manager::ALL {
+            let package = row.package(manager).unwrap_or_default();
+            assert!(!["docker.io", "podman", "moby-engine"].contains(&package));
+        }
+    }
+    assert_eq!(row("docker").unwrap().package(Manager::Pacman), None);
+}
+
+/// Replace the `apt-get` of the system in `dir`.
+fn write_manager(dir: &Path, body: &str) {
+    let script = format!("#!/bin/sh\n[ \"$1\" = update ] && exit 0\n{body}\n");
+    tumult_test_utils::write_executable(dir.join("usr/bin/apt-get"), &script);
+}
+
+/// The leader ends when it is told to, and a child of its group does not,
+/// as a script of a package may.
+#[test]
+fn a_stop_ends_a_child_that_outlives_the_package_manager() {
+    let (dir, made, system) = a_system("debian");
+    let pid = dir.path().join("child");
+    let child = format!(
+        "trap '' TERM; echo $$ > {0}.x; mv {0}.x {0}; i=0; while [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done",
+        pid.display()
+    );
+    write_manager(
+        dir.path(),
+        &format!("sh -c \"{}\" &\nwait", child.replace('$', "\\$")),
+    );
+    let free = AtomicBool::new(false);
+    let lives = || {
+        let child: i32 = std::fs::read_to_string(&pid)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // SAFETY: signal 0 only asks whether the process is there.
+        unsafe { libc::kill(child, 0) == 0 }
+    };
+
+    std::thread::scope(|scope| {
+        let stopping = scope.spawn(|| {
+            system.install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], &|| {
+                pid.exists()
+            })
+        });
+        assert!(until(|| pid.exists() || stopping.is_finished()));
+        // The next install gets the lock when no process is left.
+        let _lock = made.lock();
+        free.store(!lives(), Ordering::SeqCst);
+        assert_eq!(stopping.join().unwrap(), Err(InstallError::Stopped.into()));
+    });
+
+    assert!(free.load(Ordering::SeqCst), "the lock was free too early");
+    assert!(!lives());
+}
+
+#[test]
+fn only_an_agreed_package_is_installed() {
+    let (_dir, made, system) = a_system("debian");
+    let needed = || vec!["stress-ng", "redis-tools"];
+    let refused = system.install(Manager::Apt, &["stress-ng"], needed, GO_ON);
+    let refused = refused.unwrap_err();
+    assert_eq!(refused, InstallError::NotAgreed("redis-tools").into());
+    assert!(refused.why.to_string().contains("ask again"));
+    assert_eq!(made.calls(), Vec::<String>::new());
+    let one_less = system.install(
+        Manager::Apt,
+        &["stress-ng", "redis-tools"],
+        || vec!["redis-tools"],
+        GO_ON,
+    );
+    assert_eq!(one_less.unwrap().len(), 1);
+}
+
+#[test]
+fn an_install_that_breaks_half_way_tells_what_it_put_there() {
+    for stop in [false, true] {
+        let (dir, made, system) = a_system("debian");
+        let both = ["stress-ng", "redis-tools"];
+        // It was there before, so this install did not bring it.
+        made.write("installed/redis-tools", "");
+        made.write("half", "stress-ng");
+        made.write(if stop { "slow" } else { "fails" }, "E: no");
+
+        let broken = system
+            .install(Manager::Apt, &both, || both.to_vec(), &|| made.is_held())
+            .unwrap_err();
+
+        assert_eq!(broken.why == InstallError::Stopped, stop);
+        assert_eq!(
+            broken.installed,
+            [Installed {
+                package: "stress-ng",
+                version: "1.2.3-test".into()
+            }]
+        );
+        drop(dir);
+    }
+}
+
+#[test]
+fn an_install_ends_at_its_limit_and_says_what_took_the_time() {
+    let (dir, made, _system) = a_system("debian");
+    let short = |whole| {
+        System::made_in(dir.path().to_path_buf()).with_limits(Limits {
+            whole: Duration::from_secs(whole),
+            grace: Duration::from_secs(1),
+        })
+    };
+    let begun = Instant::now();
+    let install = |whole| {
+        short(whole)
+            .install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], &|| {
+                begun.elapsed() > Duration::from_secs(9)
+            })
+            .unwrap_err()
+            .why
+    };
+    let lock = made.lock();
+    let waited = install(0);
+    assert_eq!(waited, InstallError::Locked(0));
+    assert!(waited
+        .to_string()
+        .starts_with("another install of Tumult holds the lock"));
+    assert_eq!(made.calls(), Vec::<String>::new());
+    drop(lock);
+
+    made.write("slow", "");
+    assert_eq!(install(1), InstallError::TimedOut("apt", 1));
+    assert!(!made.still_runs());
+    assert_eq!(Limits::default().whole, Duration::from_mins(15));
+    assert_eq!(Limits::default().grace, Duration::from_secs(10));
+}
+
+/// A program that everyone may open is no lock: any user could hold it.
+#[test]
+fn the_lock_is_a_file_that_only_its_owner_may_open() {
+    let (dir, _made, system) = a_system("debian");
+    let install = || system.install(Manager::Apt, &[], Vec::new, GO_ON);
+    let program = std::fs::File::open(dir.path().join("usr/bin/apt-get")).unwrap();
+    program.lock().unwrap();
+    assert_eq!(install(), Ok(vec![]));
+    let lock = dir.path().join("run/tumult-install.lock");
+    let mode = std::fs::metadata(&lock).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    let refused = || {
+        let why = install().unwrap_err().why;
+        assert!(matches!(why, InstallError::BadLock(_)), "{why}");
+    };
+    std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o644)).unwrap();
+    refused();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::rename(&lock, &elsewhere).unwrap();
+    std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &lock).unwrap();
+    refused();
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    refused();
+
+    // Homebrew does not run as root: its lock is its own program.
+    let (dir, _made, system) = a_system("macos");
+    let brew = system.install(Manager::Brew, &[], Vec::new, GO_ON);
+    assert_eq!(brew, Ok(vec![]));
+    assert!(!dir.path().join("run/tumult-install.lock").exists());
+}
+
+/// A script of a package writes files as root, from the root folder, and
+/// reads nothing.
+#[test]
+fn a_package_manager_starts_with_a_plain_umask_and_in_the_root_folder() {
+    let (dir, _made, system) = a_system("debian");
+    // SAFETY: umask sets a number of this process and can not fail. Other
+    // tests make their files with modes of their own.
+    let before = unsafe { libc::umask(0o007) };
+    let done = system.install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], GO_ON);
+    // SAFETY: as above.
+    unsafe { libc::umask(before) };
+    done.unwrap();
+    let read = |file: &str| std::fs::read_to_string(dir.path().join(file)).unwrap();
+    assert_eq!(read("umask").trim(), "0022");
+    assert_eq!(read("folder").trim(), "/");
+    assert_eq!(read("input"), "");
+}
+
+/// A folder of Homebrew belongs to a user, and a link in it can lead to any
+/// program of root.
+#[test]
+fn a_program_in_a_folder_of_homebrew_is_no_other_manager() {
+    let (dir, _made, system) = a_system("debian");
+    std::fs::remove_file(dir.path().join("usr/bin/apt-get")).unwrap();
+    for folder in ["home/linuxbrew/.linuxbrew/bin", "usr/local/bin"] {
+        let folder = dir.path().join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/env", folder.join("apt-get")).unwrap();
+        assert_eq!(system.manager(), None);
+    }
+}
+
+#[test]
+fn the_output_on_disk_stays_small_and_its_end_is_kept() {
+    let (dir, _made, system) = a_system("debian");
+    let size = dir.path().join("size");
+    write_manager(
+        dir.path(),
+        &format!(
+            "i=0\nwhile [ $i -lt 8 ]; do head -c 1048576 /dev/zero; sleep 0.2; i=$((i+1)); done\n\
+             wc -c < /proc/$$/fd/1 > {}\necho the end\nexit 3",
+            size.display()
+        ),
+    );
+    let broken = system
+        .install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], GO_ON)
+        .unwrap_err();
+    assert!(
+        broken.why.to_string().ends_with("the end"),
+        "{}",
+        broken.why
+    );
+    if cfg!(target_os = "linux") {
+        let size: u64 = std::fs::read_to_string(size)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(size < 4 * 1024 * 1024, "{size} bytes on disk");
+    }
+}
+
+#[test]
+fn the_kept_output_is_the_end_of_all_that_was_written() {
+    use std::io::Write as _;
+    let mut output = Output::new().unwrap();
+    output.file.write_all(b"small").unwrap();
+    output.empty_when_full().unwrap();
+    assert_eq!(output.file.metadata().unwrap().len(), 5);
+    output.file.write_all(&vec![b'a'; 1024 * 1024]).unwrap();
+    output.empty_when_full().unwrap();
+    assert_eq!(output.file.metadata().unwrap().len(), 0);
+    output.file.write_all(b"last").unwrap();
+    let end = output.end().unwrap();
+    assert_eq!(end.len(), 16 * 1024);
+    assert!(end.ends_with("aaaalast") && !end.contains("small"));
 }

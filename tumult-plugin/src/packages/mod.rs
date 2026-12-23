@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 mod install;
 mod system;
 
-pub use install::{InstallError, Installed, Stop};
+pub use install::{Broken, InstallError, Installed, Limits, Stop};
 pub use system::System;
 #[cfg(feature = "test-programs")]
 pub use system::TEST_SYSTEM_ROOT;
@@ -72,7 +72,9 @@ impl Manager {
 
     /// The commands that install `packages`, each with the name of its
     /// program first. No option adds a source, skips a check of a signature
-    /// or removes a package, and the names come after `--`.
+    /// or removes a package, and the names come after `--`. A package that
+    /// is only recommended is left out: the one of the Docker client
+    /// recommends the Docker daemon.
     ///
     /// # Panics
     ///
@@ -87,10 +89,23 @@ impl Manager {
         let mut commands: Vec<Vec<&'static str>> = match self {
             Self::Apt => vec![
                 vec!["apt-get", "update"],
-                vec!["apt-get", "install", "--yes", "--no-remove", "--"],
+                vec![
+                    "apt-get",
+                    "install",
+                    "--yes",
+                    "--no-remove",
+                    "--no-install-recommends",
+                    "--",
+                ],
             ],
             Self::Apk => vec![vec!["apk", "add", "--no-cache", "--"]],
-            Self::Dnf => vec![vec!["dnf", "install", "--assumeyes", "--"]],
+            Self::Dnf => vec![vec![
+                "dnf",
+                "install",
+                "--assumeyes",
+                "--setopt=install_weak_deps=False",
+                "--",
+            ]],
             Self::Pacman => vec![vec!["pacman", "-S", "--needed", "--noconfirm", "--"]],
             Self::Brew => vec![vec!["brew", "install", "--formula", "--"]],
         };
@@ -117,7 +132,7 @@ impl Manager {
             Self::Apt => vec![
                 "dpkg-query",
                 "--show",
-                "--showformat=${Version}\\n",
+                "--showformat=${db:Status-Status} ${Version}\\n",
                 "--",
                 package,
             ],
@@ -138,14 +153,22 @@ impl Manager {
 
     /// The version in `output`, what [`Self::version_command`] printed for
     /// `package`: the first line, without the name of the package.
-    fn version_in(package: &str, output: &str) -> Option<String> {
+    fn version_in(self, package: &str, output: &str) -> Option<String> {
         let line = output
             .lines()
             .map(str::trim)
             .find(|line| !line.is_empty())?;
-        let version = line
-            .strip_prefix(package)
-            .map_or(line, |rest| rest.trim_start_matches(['-', ' ']));
+        // What dpkg still knows of a package that is gone.
+        if line.starts_with("not-installed") || line.starts_with("config-files") {
+            return None;
+        }
+        let version = match self {
+            // The state comes first: `installed`, or `half-configured`.
+            Self::Apt => line.split_once(' ')?.1,
+            _ => line
+                .strip_prefix(package)
+                .map_or(line, |rest| rest.trim_start_matches(['-', ' '])),
+        };
         let version: String = version
             .chars()
             .take_while(char::is_ascii_graphic)

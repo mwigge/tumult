@@ -86,6 +86,8 @@ pub struct ProviderExecutor {
     /// The packages the first call of `tools_of` named: what an approval
     /// of the run binds.
     bound_packages: OnceLock<BTreeSet<String>>,
+    /// The packages this executor installed.
+    installed: std::sync::Mutex<Vec<PackageRecord>>,
 }
 
 /// When the texts of this process name no folder of the host, the record
@@ -145,6 +147,7 @@ impl ProviderExecutor {
             copies: copies::RunCopies::default(),
             load_folders: load_folder::LoadFolders::default(),
             bound_packages: OnceLock::new(),
+            installed: std::sync::Mutex::default(),
         }
     }
 
@@ -172,6 +175,12 @@ impl ProviderExecutor {
         let path = self.environment.path_of_programs();
         let lacks = install::lacks_of(experiment, self.plugins(), &path);
         install::refusal(experiment, &lacks, policy, &path).map(PlanRefusal::NotTaken)
+    }
+
+    fn kept_packages(&self) -> std::sync::MutexGuard<'_, Vec<PackageRecord>> {
+        self.installed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The tool policy this executor judges each step with.
@@ -681,7 +690,7 @@ impl ActivityExecutor for ProviderExecutor {
         &self,
         experiment: &Experiment,
         stop: Option<&CancellationToken>,
-    ) -> Result<Vec<PackageRecord>, PlanRefusal> {
+    ) -> Result<(), PlanRefusal> {
         // First, as a host that lacks a program refuses the run: nothing is
         // installed for a run that does not start.
         remote_programs::check(experiment, stop).map_err(PlanRefusal::NotTaken)?;
@@ -692,8 +701,13 @@ impl ActivityExecutor for ProviderExecutor {
             || self.environment.path_of_programs(),
             self.bound_packages.get(),
             stop,
+            |packages| self.kept_packages().extend(packages),
         )
         .map_err(PlanRefusal::NotTaken)
+    }
+
+    fn installed(&self) -> Vec<PackageRecord> {
+        self.kept_packages().clone()
     }
 
     /// The verdict on the plan, then the private copy of each script

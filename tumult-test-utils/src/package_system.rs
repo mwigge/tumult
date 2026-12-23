@@ -11,14 +11,21 @@ const MANAGER: &str = r#"#!/bin/sh
 root='@root@'
 printf '%s\n' "${0##*/} $*" >> "$root/calls"
 env > "$root/environment"
+pwd > "$root/folder"
+umask > "$root/umask"
+[ -t 0 ] || cat > "$root/input"
+for last in "$@"; do :; done
+known() { [ -e "$root/installed/$last" ]; }
 case "${0##*/} $1" in
   "apt-get update") exit 0 ;;
-  "dpkg-query "*|"rpm "*) echo "1.2.3-test"; exit 0 ;;
-  "apk info") for last in "$@"; do :; done; echo "$last-1.2.3-test"; exit 0 ;;
-  "pacman -Q"|"brew list") for last in "$@"; do :; done; echo "$last 1.2.3-test"; exit 0 ;;
+  "dpkg-query "*) known || exit 1; echo "installed 1.2.3-test"; exit 0 ;;
+  "rpm "*) known || exit 1; echo "1.2.3-test"; exit 0 ;;
+  "apk info") known || exit 1; echo "$last-1.2.3-test"; exit 0 ;;
+  "pacman -Q"|"brew list") known || exit 1; echo "$last 1.2.3-test"; exit 0 ;;
 esac
 : > "$root/started"
 if [ -e "$root/stubborn" ]; then trap '' TERM; fi
+if [ -e "$root/half" ]; then : > "$root/installed/$(cat "$root/half")"; fi
 if [ -e "$root/slow" ]; then
   sleep 60 &
   echo "$$ $!" > "$root/pids"
@@ -33,6 +40,7 @@ if [ -e "$root/fails" ]; then cat "$root/fails"; exit 100; fi
 names=
 for word in "$@"; do
   if [ -n "$names" ]; then
+    : > "$root/installed/$word"
     for program in $(cat "$root/gives/$word"); do
       printf '#!/bin/sh\nexit 0\n' > "$root/programs/$program"
       chmod 755 "$root/programs/$program"
@@ -61,7 +69,15 @@ impl PackageSystem {
     #[must_use]
     pub fn make(folder: &Path, family: &str) -> Self {
         let root = folder.to_path_buf();
-        for made in ["etc", "usr/bin", "gives", "programs"] {
+        for made in [
+            "etc",
+            "run",
+            "usr/bin",
+            "usr/local/bin",
+            "gives",
+            "installed",
+            "programs",
+        ] {
             std::fs::create_dir_all(root.join(made)).expect("a folder of the system");
         }
         let system = Self { root };
@@ -72,17 +88,10 @@ impl PackageSystem {
             system.write(&format!("gives/{redis}"), "redis-cli\n");
         }
         let script = MANAGER.replace("@root@", &system.root.display().to_string());
-        for name in [
-            "apt-get",
-            "dpkg-query",
-            "apk",
-            "dnf",
-            "rpm",
-            "pacman",
-            "brew",
-        ] {
+        for name in ["apt-get", "dpkg-query", "apk", "dnf", "rpm", "pacman"] {
             write_executable(system.root.join("usr/bin").join(name), &script);
         }
+        write_executable(system.root.join("usr/local/bin/brew"), &script);
         system
     }
 
@@ -102,7 +111,8 @@ impl PackageSystem {
     /// `read-only` makes it read-only, `fails` is what an install prints
     /// before it fails, and `slow` holds an install until it is removed, or for
     /// ten seconds, so that a test of code that does not stop it ends; a
-    /// file `stubborn` makes it ignore an order to end.
+    /// file `stubborn` makes it ignore an order to end. `half` names a
+    /// package that is installed before the rest is held or fails.
     ///
     /// # Panics
     ///
@@ -118,6 +128,25 @@ impl PackageSystem {
     /// When it can not be removed.
     pub fn remove(&self, file: &str) {
         std::fs::remove_file(self.root.join(file)).expect("a file of the system");
+    }
+
+    /// Hold the lock of the installs, as another Tumult does, until the file
+    /// is dropped.
+    ///
+    /// # Panics
+    ///
+    /// When the lock can not be taken.
+    #[must_use]
+    pub fn lock(&self) -> std::fs::File {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(self.root.join("run/tumult-install.lock"))
+            .expect("the lock file");
+        file.lock().expect("the lock");
+        file
     }
 
     /// Whether an install started.

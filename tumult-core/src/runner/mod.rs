@@ -245,7 +245,8 @@ pub trait ActivityExecutor: Send + Sync {
     }
 
     /// Makes ready what the cleared plan of `experiment` needs before its
-    /// first step, and gives the packages it installed. The runner calls it
+    /// first step. What it installed is in [`installed`](Self::installed),
+    /// also when it ends with an error. The runner calls it
     /// after [`clear_plan`](Self::clear_plan), once, before the load, the
     /// controls and every step. When `stop` fires it ends early with an
     /// error. The default, for an executor that starts no program, makes
@@ -258,9 +259,15 @@ pub trait ActivityExecutor: Send + Sync {
         &self,
         experiment: &crate::types::Experiment,
         stop: Option<&CancellationToken>,
-    ) -> Result<Vec<crate::tool_policy::PackageRecord>, crate::tool_policy::PlanRefusal> {
+    ) -> Result<(), crate::tool_policy::PlanRefusal> {
         let _ = (experiment, stop);
-        Ok(Vec::new())
+        Ok(())
+    }
+
+    /// Every package this executor installed so far, the oldest first. The
+    /// default, for an executor that installs nothing, has none.
+    fn installed(&self) -> Vec<crate::tool_policy::PackageRecord> {
+        Vec::new()
     }
 
     /// This executor for a run in `environment`, the one its operator or

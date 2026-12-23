@@ -239,7 +239,8 @@ pub(crate) fn refusal(
 
 /// Install what `experiment` lacks, when the operator lets it. `bound`
 /// holds the names an approval of the run binds: another package is not
-/// installed.
+/// installed. Each package goes to `installed`, also one of an install that
+/// failed or was stopped half way.
 ///
 /// # Errors
 ///
@@ -252,13 +253,16 @@ pub(crate) fn for_the_run(
     path: impl Fn() -> std::ffi::OsString,
     bound: Option<&std::collections::BTreeSet<String>>,
     stop: Option<&CancellationToken>,
-) -> Result<Vec<PackageRecord>, String> {
+    installed: impl FnOnce(Vec<PackageRecord>),
+) -> Result<(), String> {
     let lacks = || lacks_of(experiment, plugins, &path());
     let first = lacks();
     let Some((manager, packages)) = planned(experiment, &first, policy)? else {
         // The check of the plan, just before, refused what is missing.
-        return Ok(Vec::new());
+        return Ok(());
     };
+    // Also what the check under the lock keeps to: a wait can be long.
+    let agreed: Vec<&'static str> = packages.iter().map(|planned| planned.package).collect();
     let names = named(Some((manager, packages)));
     let unbound = names
         .iter()
@@ -275,23 +279,26 @@ pub(crate) fn for_the_run(
         _ => Vec::new(),
     };
     let stopped = || stop.is_some_and(CancellationToken::is_cancelled);
-    let installed = System::this()
-        .install(manager, needed, &stopped)
-        .map_err(|error| failed(&error, policy))?;
-    // Told in the log now: a run that is refused below has no journal.
-    let installed = records(installed, manager, AskedBy::Setting);
-    let still = lacks();
-    if !still.is_empty() {
-        let reasons: Vec<String> = still
-            .iter()
-            .map(|lack| in_words(lack, &path(), policy))
-            .collect();
-        return Err(format!(
-            "the packages were installed, but {}",
-            reasons.join("; ")
-        ));
+    let (made, why) = match System::this().install(manager, &agreed, needed, &stopped) {
+        Ok(made) => (made, None),
+        Err(broken) => (broken.installed, Some(broken.why)),
+    };
+    installed(records(made, manager, AskedBy::Setting));
+    if let Some(why) = why {
+        return Err(failed(&why, policy));
     }
-    Ok(installed)
+    let still = lacks();
+    if still.is_empty() {
+        return Ok(());
+    }
+    let reasons: Vec<String> = still
+        .iter()
+        .map(|lack| in_words(lack, &path(), policy))
+        .collect();
+    Err(format!(
+        "the packages were installed, but {}",
+        reasons.join("; ")
+    ))
 }
 
 /// The records of `installed`, each told in the log of this process.
@@ -547,21 +554,22 @@ pub fn missing_of_tool(tool: &str, policy: &ToolPolicy) -> Result<Vec<String>, S
 }
 
 /// Install with `manager` the packages for the programs of `tool` that are
-/// still missing, for the person who asked.
-///
-/// # Errors
-///
-/// Returns why not each package was installed.
+/// still missing, for the person who saw the list `shown` and said yes: no
+/// other package is installed. Gives each package that was installed, and
+/// why not every one was.
 pub fn for_a_person(
     tool: &str,
     policy: &ToolPolicy,
-    manager: Manager,
+    (manager, shown): (Manager, &[&'static str]),
     stop: Stop<'_>,
-) -> Result<Vec<PackageRecord>, InstallError> {
+) -> (Vec<PackageRecord>, Option<InstallError>) {
     let needed = || {
         let missing = missing_of_tool(tool, policy).unwrap_or_default();
         order_of(&missing, manager).packages
     };
-    let installed = System::this().install(manager, needed, stop)?;
-    Ok(records(installed, manager, AskedBy::Person))
+    let (made, why) = match System::this().install(manager, shown, needed, stop) {
+        Ok(made) => (made, None),
+        Err(broken) => (broken.installed, Some(broken.why)),
+    };
+    (records(made, manager, AskedBy::Person), why)
 }

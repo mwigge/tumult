@@ -214,3 +214,94 @@ async fn a_daemon_without_the_setting_refuses_the_definition() {
     assert_eq!(body["valid"], false, "{body}");
     assert!(host.system.calls().is_empty());
 }
+
+/// The dry run of `ask` and the status of the same request as a run.
+async fn both(p: &People, ask: &Value) -> (Value, u16) {
+    let base = &p.srv.base;
+    let (status, shown) = post_auth(base, "/api/runs/dry-run", &p.olga, ask.clone()).await;
+    assert_eq!(status, 200, "{shown}");
+    let (status, _) = post_auth(base, "/api/runs", &p.olga, ask.clone()).await;
+    (shown, status)
+}
+
+/// A request that names no environment is one for `dev`, in the dry run as
+/// in the run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_that_names_no_environment_is_one_for_dev_everywhere() {
+    for (listed, taken) in [("dev", true), ("lab", false)] {
+        let host = Host::new(&[listed]);
+        let p = host.daemon().await;
+        let id = register(&p.srv.base, &p.olga, TOON).await;
+
+        let (shown, status) = both(&p, &json!({"registry_id": id})).await;
+
+        assert_eq!(shown["allowed"], taken, "{listed}: {shown}");
+        assert_eq!(shown["tools"].get(PACKAGE).is_some(), taken, "{shown}");
+        assert_eq!(shown["execution_context"]["env"], "dev", "{shown}");
+        assert_eq!(status, if taken { 202 } else { 422 }, "{listed}");
+    }
+}
+
+/// Two runs wait for one package. The first one installs it, and the second
+/// one asks for less than was approved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_package_that_is_there_by_now_voids_no_approval() {
+    let host = Host::new(&["lab"]);
+    let p = host.daemon().await;
+    let base = &p.srv.base;
+    let id = register(base, &p.olga, TOON).await;
+    let one = ask_t3(base, &p.olga, &id, "lab").await;
+    let two = ask_t3(base, &p.olga, &id, "lab").await;
+    let pin = detail(base, &p.olga, &two).await["approval"]["request"]["pin_hash"].clone();
+    assert_eq!(approve(base, &p.root, &one).await.0, 200);
+    ended(base, &p.olga, &one).await;
+
+    let (status, body) = approve(base, &p.root, &two).await;
+
+    assert_eq!(status, 200, "{body}");
+    let done = ended(base, &p.olga, &two).await;
+    assert_eq!(done["run"]["state"], "passed", "{done}");
+    assert_eq!(done["approval"]["request"]["pin_hash"], pin, "{done}");
+    assert!(!events(&done).contains(&"packages_installed"), "{done}");
+}
+
+/// A package that did not bring its program is on the host all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_can_not_start_tells_what_was_installed_for_it() {
+    let host = Host::new(&["lab"]);
+    host.system.write("gives/stress-ng", "other\n");
+    let p = host.daemon().await;
+    let base = &p.srv.base;
+    let id = register(base, &p.olga, TOON).await;
+    let run_id = ask_t3(base, &p.olga, &id, "lab").await;
+    assert_eq!(approve(base, &p.root, &run_id).await.0, 200);
+
+    let done = ended(base, &p.olga, &run_id).await;
+
+    assert_eq!(done["run"]["state"], "failed", "{done}");
+    let package = "stress-ng 1.2.3-test with apt, asked by the setting";
+    assert_eq!(detail_of(&done, "packages_installed"), package);
+    let error = done["run"]["error"].as_str().unwrap();
+    let named = format!("Installed for the run: {package}");
+    assert!(error.ends_with(&named), "{error}");
+}
+
+/// The start of a campaign judges its experiments for its environment.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_campaign_starts_only_where_its_packages_may_be_installed() {
+    let host = Host::new(&["lab"]);
+    let p = host.daemon().await;
+    let base = &p.srv.base;
+    let day = json!({
+        "toon": "title: a day\nexperiments[1]:\n  - path: one.toon\n",
+        "experiments": {"one.toon": TOON},
+    });
+    let (status, body) = post_auth(base, "/api/gamedays/validate", &p.olga, day).await;
+    assert_eq!(status, 200, "{body}");
+    let id = body["gameday_registry_id"].as_str().unwrap();
+    let start = format!("/api/gamedays/{id}/runs");
+    for (env, wanted) in [("dev", 422), ("lab", 202)] {
+        let (status, body) = post_auth(base, &start, &p.olga, json!({"env": env})).await;
+        assert_eq!(status, wanted, "{env}: {body}");
+    }
+}

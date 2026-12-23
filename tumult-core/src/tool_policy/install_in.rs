@@ -61,6 +61,38 @@ pub struct PackageRecord {
     pub asked_by: AskedBy,
 }
 
+impl PackageRecord {
+    /// Each of `packages` with its version, its manager and who asked:
+    /// `None` for no package.
+    #[must_use]
+    pub fn all_in_words<'a>(packages: impl IntoIterator<Item = &'a Self>) -> Option<String> {
+        let named: Vec<String> = packages
+            .into_iter()
+            .map(|package| {
+                format!(
+                    "{} {} with {}, asked by the {}",
+                    package.name,
+                    package.version,
+                    package.manager,
+                    package.asked_by.as_str()
+                )
+            })
+            .collect();
+        (!named.is_empty()).then(|| named.join("; "))
+    }
+}
+
+impl Experiment {
+    /// Whether the experiment says that its target is in production.
+    #[must_use]
+    pub fn targets_production(&self) -> bool {
+        self.target
+            .as_ref()
+            .and_then(|target| target.environment.as_deref())
+            .is_some_and(|name| env_class(name) == EnvClass::Production)
+    }
+}
+
 impl ToolPolicyRecord {
     /// `record` with the `packages` that were installed for the run. A run
     /// that installed none keeps `record` as it is.
@@ -103,14 +135,9 @@ impl ToolPolicy {
     /// target is in production.
     #[must_use]
     pub fn installs_for(&self, experiment: &Experiment) -> Option<&str> {
-        let production = experiment
-            .target
-            .as_ref()
-            .and_then(|target| target.environment.as_deref())
-            .is_some_and(|name| env_class(name) == EnvClass::Production);
         let environment = self.environment.as_deref()?;
         let listed = self.file.install_in.iter().any(|name| name == environment);
-        (listed && !production).then_some(environment)
+        (listed && !experiment.targets_production()).then_some(environment)
     }
 }
 
@@ -143,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_file_that_lets_a_run_install_in_production_is_refused_with_its_line() {
-        for name in ["prod", "Production", "prod-eu", "live.eu"] {
+        for name in ["prod", "Production", "eu-prod", "prod1", "live.eu"] {
             for seat in [Seat::Cli, Seat::Service] {
                 let dir = tempfile::tempdir().unwrap();
                 let path = dir.path().join("tools.toon");
@@ -225,6 +252,12 @@ mod tests {
         // A journal of an older version has no such list.
         let old: ToolPolicyRecord = serde_json::from_str("{\"digest\":\"\"}").unwrap();
         assert!(old.packages.is_empty());
+        assert_eq!(PackageRecord::all_in_words([]), None);
+        assert_eq!(
+            PackageRecord::all_in_words([&package, &package]).unwrap(),
+            "stress-ng 0.17 with apt, asked by the setting; stress-ng 0.17 with apt, asked by \
+             the setting"
+        );
         assert_eq!(AskedBy::Person.as_str(), "person");
         assert_eq!(AskedBy::Setting.as_str(), "setting");
     }

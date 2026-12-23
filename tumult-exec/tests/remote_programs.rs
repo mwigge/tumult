@@ -56,7 +56,7 @@ fn plan(method: Vec<Activity>) -> Experiment {
 
 struct Bench {
     dir: tempfile::TempDir,
-    _env: EnvGuard,
+    env: EnvGuard,
 }
 
 fn bench() -> Bench {
@@ -65,7 +65,7 @@ fn bench() -> Bench {
     env.set("HOME", dir.path());
     std::fs::create_dir(dir.path().join("programs")).unwrap();
     tumult_test_utils::write_executable(dir.path().join("programs/dirname"), "exit 0\n");
-    Bench { dir, _env: env }
+    Bench { dir, env }
 }
 
 impl Bench {
@@ -78,8 +78,8 @@ impl Bench {
 fn prepared(host: &Host, experiment: &Experiment) -> Result<(), String> {
     let executor = ProviderExecutor::new(host.policy(), HashMap::new());
     let made = executor.prepare(experiment, None);
-    made.map(|packages| assert!(packages.is_empty()))
-        .map_err(|refused| refused.to_string())
+    assert!(executor.installed().is_empty());
+    made.map_err(|refused| refused.to_string())
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn a_program_the_remote_host_lacks_refuses_the_run_with_the_command_to_run_there
         refused,
         "method step 1 runs tumult-stress/cpu-stress on a remote host that does not hold \
          stress-ng. Tumult installs nothing on a remote host. Run there as root: dnf install \
-         --assumeyes -- stress-ng"
+         --assumeyes --setopt=install_weak_deps=False -- stress-ng"
     );
     let sent = host.sent();
     assert!(sent.contains("command -v 'stress-ng'"), "{sent}");
@@ -165,4 +165,41 @@ fn a_plain_command_on_a_remote_host_is_not_asked_for_programs() {
     *function = "execute".into();
     assert_eq!(prepared(&host, &experiment), Ok(()));
     assert_eq!(host.sent(), "");
+}
+
+/// Nothing is installed here for a run that a remote host refuses.
+#[test]
+fn a_remote_host_that_lacks_a_program_keeps_this_one_as_it_is() {
+    let mut bench = bench();
+    let system = tumult_test_utils::PackageSystem::make(&bench.dir.path().join("here"), "debian");
+    bench
+        .env
+        .set("TUMULT_TEST_SYSTEM_ROOT", system.root())
+        .set("TUMULT_TEST_SYSTEM_PATH", system.programs());
+    let host = bench.host("ID=debian\n");
+    let policy = host.policy_with("install_in[1]: lab\n");
+    let executor = ProviderExecutor::new(Arc::new(policy), HashMap::new());
+    let executor = executor.in_environment("lab").unwrap();
+    let mut here = on_the_host(&host, "cpu-stress");
+    let Provider::Native { arguments, .. } = &here.provider else {
+        panic!("a native step");
+    };
+    here.provider = Provider::Script {
+        plugin: "tumult-stress".into(),
+        function: "cpu-stress".into(),
+        arguments: serde_json::from_value(arguments["arguments"].clone()).unwrap(),
+        timeout_s: None,
+    };
+    let experiment = plan(vec![here.clone(), on_the_host(&host, "cpu-stress")]);
+
+    let refused = executor.prepare(&experiment, None).unwrap_err().to_string();
+    assert!(refused.contains("on a remote host"), "{refused}");
+    assert!(system.calls().is_empty(), "{:?}", system.calls());
+
+    // Alone, the step here gets its package.
+    let mut programs = plan(vec![here]);
+    tumult_test_utils::write_executable(system.programs().join("dirname"), "exit 0\n");
+    programs.title = "here".into();
+    executor.prepare(&programs, None).unwrap();
+    assert_eq!(executor.installed().len(), 1);
 }

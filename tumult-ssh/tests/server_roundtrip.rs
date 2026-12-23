@@ -954,28 +954,49 @@ async fn native_run_tool_checks_the_host_key_and_the_arguments_before_it_connect
     .is_ok());
 }
 
-/// The question for the programs reaches the shell of the host, and only
-/// what is not on its path comes back.
-#[tokio::test]
-async fn the_host_says_which_programs_of_a_tool_it_lacks() {
-    let dir = tempfile::TempDir::new().unwrap();
-    // The host key is learnt into the known hosts of this HOME only.
-    let _env = {
-        let mut env = tumult_test_utils::EnvGuard::lock();
-        env.set("HOME", dir.path());
-        env
-    };
-    let (bin, calls) = stand_ins(&dir);
-    let port = spawn_shell_server(bin, dir.path().join("got")).await;
-    let mut args = executor_args(port, &write_client_key(&dir), "unused");
+/// The host with the stand-ins of `dir`, and the arguments of a tool on it.
+/// The host key is learnt into the known hosts of the `HOME` of the guard.
+async fn host_of_a_tool(dir: &tempfile::TempDir) -> (NativeArgs, tumult_test_utils::EnvGuard) {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", dir.path());
+    let port = spawn_shell_server(dir.path().join("bin"), dir.path().join("got")).await;
+    let mut args = executor_args(port, &write_client_key(dir), "unused");
     args.remove("command");
     args.insert("host_key_policy".into(), "trust-on-first-use".into());
     args.insert("plugin".into(), "tumult-process".into());
     args.insert("function".into(), "process-exists".into());
     args.insert("arguments".into(), serde_json::json!({"name": "nginx"}));
+    (args, env)
+}
+
+/// The question for the programs reaches the shell of the host, and only
+/// what is not on its path comes back.
+#[tokio::test]
+async fn the_host_says_which_programs_of_a_tool_it_lacks() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (_bin, calls) = stand_ins(&dir);
+    let (args, _env) = host_of_a_tool(&dir).await;
 
     let lack = tumult_ssh::missing_on_the_host(&args).await.unwrap();
 
     assert_eq!(lack.missing, ["dirname"]);
     assert!(!calls.exists(), "it started a program of the tool");
+}
+
+/// The answer is a few lines. A host that sends more is not read to its
+/// end.
+#[tokio::test]
+async fn a_host_that_answers_without_end_is_not_read_to_its_end() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (bin, _calls) = stand_ins(&dir);
+    // The question ends with a look at the description of the system.
+    let line = "x".repeat(1024);
+    let flood = format!("i=0; while [ $i -lt 100 ]; do echo {line}; i=$((i+1)); done");
+    tumult_test_utils::fake_bin(&bin, "cat", &flood);
+    let (args, _env) = host_of_a_tool(&dir).await;
+
+    let refused = tumult_ssh::missing_on_the_host(&args).await.unwrap_err();
+
+    let refused = refused.to_string();
+    assert!(refused.contains("more than 65536 bytes"), "{refused}");
 }

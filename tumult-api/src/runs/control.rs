@@ -33,7 +33,7 @@ pub struct CreateRunRequest {
     execution_hash: Option<String>,
 }
 
-fn default_env() -> String {
+pub(super) fn default_env() -> String {
     "dev".into()
 }
 

@@ -606,9 +606,205 @@ fn a_person_installs_each_package_of_a_tool_once() {
     assert_eq!(order.without.len(), 1);
 
     let tool = "tumult-stress/cpu-stress";
-    let installed = for_a_person(tool, &bench.policy(), Manager::Apt, &|| false).unwrap();
+    let (installed, why) = for_a_person(
+        tool,
+        &bench.policy(),
+        (Manager::Apt, &["stress-ng"]),
+        &|| false,
+    );
 
+    assert_eq!(why, None);
     assert_eq!(installed.len(), 1);
     assert_eq!(installed[0].name, "stress-ng");
     assert_eq!(installed[0].asked_by, AskedBy::Person);
+
+    // What was shown is all that is installed.
+    std::fs::remove_file(bench.system.programs().join("stress-ng")).unwrap();
+    let calls = bench.system.calls().len();
+    let (installed, why) = for_a_person(tool, &bench.policy(), (Manager::Apt, &[]), &|| false);
+    assert!(installed.is_empty());
+    assert!(why
+        .unwrap()
+        .to_string()
+        .contains("the package stress-ng is needed too"));
+    assert_eq!(bench.system.calls().len(), calls);
+}
+
+/// A policy that lets a run install in `lab` and look at a redis.
+fn with_redis(bench: &Bench) -> ToolPolicy {
+    bench.policy_of(&PolicyFile {
+        install_in: vec!["lab".into()],
+        targets: vec!["demo-redis".into()],
+        service_functions: vec!["tumult-stress/cpu-stress".into()],
+        ..PolicyFile::default()
+    })
+}
+
+fn ping() -> Activity {
+    step(
+        "tumult-db-redis",
+        "redis-ping",
+        json!({"redis_host": "demo-redis"}),
+    )
+}
+
+/// A program goes, or another run brings one, while the run waits for the
+/// lock: the check under the lock keeps to what was agreed on, and leaves
+/// out what is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_changes_during_the_wait_for_the_lock_is_seen_and_never_adds_a_package() {
+    for goes in [true, false] {
+        let bench = bench("debian");
+        let redis = bench.system.programs().join("redis-cli");
+        if goes {
+            tumult_test_utils::write_executable(&redis, "#!/bin/sh\nexit 0\n");
+        }
+        let mut both = stress();
+        both.method.push(ping());
+        let executor = in_env(with_redis(&bench), Some("lab"));
+        executor.tools_of(&both).unwrap();
+        let lock = bench.system.lock();
+        let made = std::thread::scope(|scope| {
+            let running = scope.spawn(|| executor.prepare(&both, None));
+            // sleep: the run reads what is missing before it waits for the lock
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            if goes {
+                std::fs::remove_file(&redis).unwrap();
+            } else {
+                tumult_test_utils::write_executable(&redis, "#!/bin/sh\nexit 0\n");
+            }
+            drop(lock);
+            running.join().unwrap()
+        });
+        let calls = bench.system.calls().join("\n");
+        assert!(!calls.contains("redis-tools"), "{calls}");
+        if goes {
+            let refused = made.unwrap_err().to_string();
+            assert!(
+                refused.contains("the package redis-tools is needed too"),
+                "{refused}"
+            );
+            assert!(refused.contains("nothing was installed"), "{refused}");
+            assert!(executor.installed().is_empty());
+        } else {
+            made.unwrap();
+            assert_eq!(executor.installed().len(), 1);
+        }
+    }
+}
+
+/// Whatever the end of the install is, the executor says what is there now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_package_that_was_installed_is_told_when_the_run_can_not_start() {
+    for end in ["fails", "slow", "no program"] {
+        let bench = bench("debian");
+        bench.system.write("half", "stress-ng");
+        if end == "no program" {
+            bench.system.write("gives/stress-ng", "other\n");
+        } else {
+            bench.system.write(end, "E: no\n");
+        }
+        let executor = bench.executor(Some("lab"));
+        let stop = CancellationToken::new();
+        let ended = std::thread::scope(|scope| {
+            let running = scope.spawn(|| run(&stress(), &executor, Some(stop.clone())));
+            if end == "slow" {
+                assert!(until(|| bench.system.is_held() || running.is_finished()));
+                stop.cancel();
+            }
+            running.join().unwrap()
+        });
+        let installed = executor.installed();
+        assert_eq!(installed.len(), 1, "{end}");
+        assert_eq!(installed[0].name, "stress-ng", "{end}");
+        match ended {
+            Ok(journal) => {
+                assert_eq!(end, "slow");
+                assert_eq!(journal.status, ExperimentStatus::Interrupted);
+                assert_eq!(journal.tool_policy.unwrap().packages, installed);
+            }
+            Err(refused) => assert_ne!(end, "slow", "{refused}"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_day_that_can_not_start_names_what_it_installed_and_keeps_out_of_production() {
+    use tumult_core::runner::run_gameday;
+    let bench = bench("debian");
+    bench.system.write("gives/redis-tools", "other\n");
+    let executor = in_env(with_redis(&bench), Some("lab"));
+    let day = serde_json::from_value(json!({
+        "title": "a day",
+        "experiments": [{"path": "one.toon"}, {"path": "two.toon"}],
+        "scoring": {"pass_threshold": 0.5},
+    }))
+    .unwrap();
+    let controls = Arc::new(ControlRegistry::new());
+    let config = RunConfig::new(executor.tool_policy());
+    let both = [stress(), plan(vec![ping()])];
+
+    let refused = run_gameday(&day, &both, &executor, &controls, &config).unwrap_err();
+
+    let refused = refused.to_string();
+    for package in ["stress-ng 1.2.3-test", "redis-tools 1.2.3-test"] {
+        assert!(refused.contains(package), "{refused}");
+    }
+}
+
+/// The program of the shared load is not installed for a day that runs
+/// against production.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shared_load_of_a_day_in_production_installs_nothing() {
+    use tumult_core::runner::run_gameday;
+    let bench = bench("macos");
+    bench.system.write("uid", "1000");
+    bench.system.write("gives/k6", "k6\n");
+    let executor = in_env(bench.policy().on_seat(Seat::Cli), Some("lab"));
+    let day = serde_json::from_value(json!({
+        "title": "a day",
+        "experiments": [{"path": "one.toon"}],
+        "scoring": {"pass_threshold": 0.5},
+        "load": {"tool": "k6", "script": "examples/http-api.js", "vus": 1, "duration_s": 1.0},
+    }))
+    .unwrap();
+    let mut first = plan(vec![]);
+    let target = json!({"system": "shop", "environment": "eu-prod"});
+    first.target = Some(serde_json::from_value(target).unwrap());
+    let controls = Arc::new(ControlRegistry::new());
+    let config = RunConfig::new(executor.tool_policy());
+
+    let refused = run_gameday(&day, &[first], &executor, &controls, &config).unwrap_err();
+
+    assert!(
+        refused
+            .to_string()
+            .contains("the load needs the program k6"),
+        "{refused}"
+    );
+    assert!(bench.system.calls().is_empty());
+}
+
+/// The executor of a run in an environment is the one that was asked for,
+/// with the values of its run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_in_an_environment_keeps_its_injected_values() {
+    let bench = bench("debian");
+    let mut say = ping();
+    say.provider = Provider::Process {
+        path: "/bin/sh".into(),
+        arguments: vec!["-c".into(), "echo \"$TUMULT_CONFIG_HOST\"".into()],
+        env: HashMap::new(),
+        timeout_s: Some(5.0),
+    };
+    let entry = tumult_core::tool_policy::AllowedStep::exactly(&say.provider);
+    let policy = bench.policy_of(&PolicyFile {
+        allow_steps: entry.into_iter().collect(),
+        ..PolicyFile::default()
+    });
+    let values = HashMap::from([("TUMULT_CONFIG_HOST".to_string(), "db-1".to_string())]);
+    let executor = ProviderExecutor::new(Arc::new(policy), values);
+    let executor = executor.in_environment("lab").unwrap();
+    let outcome = executor.execute(&say);
+    assert_eq!(outcome.output.as_deref(), Some("db-1"), "{outcome:?}");
 }

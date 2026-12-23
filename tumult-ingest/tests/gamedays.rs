@@ -568,3 +568,46 @@ async fn a_campaign_whose_second_experiment_can_not_start_fails_before_the_first
         assert!(!error.contains('/'), "it names no folder: {error}");
     }
 }
+
+/// Refuses each plan but in the environment `dev`, the one of the seeded
+/// campaign.
+struct OnlyInDev {
+    environment: Option<String>,
+}
+impl ActivityExecutor for OnlyInDev {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        NoopExecutor.execute(activity)
+    }
+
+    fn in_environment(&self, environment: &str) -> Option<Arc<dyn ActivityExecutor>> {
+        Some(Arc::new(Self {
+            environment: Some(environment.to_string()),
+        }))
+    }
+
+    fn refusals_of(
+        &self,
+        _experiment: &tumult_core::types::Experiment,
+    ) -> Vec<tumult_core::tool_policy::PlanRefusal> {
+        if self.environment.as_deref() == Some("dev") {
+            return Vec::new();
+        }
+        vec![tumult_core::tool_policy::PlanRefusal::NotTaken(
+            "another environment".into(),
+        )]
+    }
+}
+
+#[tokio::test]
+async fn a_campaign_checks_each_experiment_for_its_own_environment() {
+    let fx = fixture_with(Arc::new(|_| {
+        Arc::new(OnlyInDev { environment: None }) as Arc<dyn ActivityExecutor>
+    }));
+    seed_campaign(&fx, &[("probe one", PROBE_TOON)]).await;
+
+    let enqueued = tumult_ingest::gamedays::advance_campaigns(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    assert_eq!(enqueued, 1);
+}

@@ -8,7 +8,7 @@ dd,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
 df,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
 dig,bind9-dnsutils,bind-tools,bind-utils,bind,bind,
 dirname,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
-docker,docker.io,docker-cli,docker-cli,docker,docker,
+docker,,docker-cli,docker-cli,,docker,Install the Docker client by hand: https://docs.docker.com/engine/install/ (Debian 13 has it as docker-cli).
 du,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
 find,findutils,findutils,findutils,findutils,,It is part of macOS.
 getent,libc-bin,musl-utils,glibc-common,glibc,,It is a program of Linux only.
@@ -37,7 +37,7 @@ pg_isready,postgresql-client,postgresql17-client,postgresql,postgresql-libs,,Hom
 pg_restore,postgresql-client,postgresql17-client,postgresql,postgresql-libs,,Homebrew keeps libpq apart: install it by hand and list its bin folder under step_path.
 pgrep,procps,procps-ng,procps-ng,procps-ng,,It is part of macOS.
 ping,iputils-ping,iputils-ping,iputils,iputils,,It is part of macOS.
-podman,podman,podman,podman,podman,podman,
+podman,,,,,,Install the engine that runs your containers by hand: https://podman.io/docs/installation
 ps,procps,procps-ng,procps-ng,procps-ng,,It is part of macOS.
 psql,postgresql-client,postgresql17-client,postgresql,postgresql-libs,,Homebrew keeps libpq apart: install it by hand and list its bin folder under step_path.
 pumba,,,,,pumba,Get it from https://github.com/alexei-led/pumba
