@@ -46,9 +46,13 @@ pub fn cmd_validate<S: BuildHasher>(
     // A value that is not there yet leaves the verdict to the run, which
     // judges the plan once it is filled in.
     let admin = match fill_in(experiment.clone(), vars, &config, &secrets) {
-        Ok(filled) => Ok(clear_plan(&filled, &policy)?),
+        Ok(filled) => {
+            super::run::validate_filled_in(&filled)?;
+            Ok(clear_plan(&filled, &policy)?)
+        }
         Err(error) => Err(format!(
-            "Tool policy: WARNING — judged when the run fills in the values: {error}"
+            "Filled values: WARNING, not checked here: the run checks them\n\
+             Tool policy: WARNING — judged when the run fills in the values: {error}"
         )),
     };
 
