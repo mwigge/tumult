@@ -146,19 +146,18 @@ pub(crate) async fn submit(
         return Err(maybe_asked(Refused::Source(no_run)));
     };
     // The request stands, whatever becomes of the look at it.
-    let mut told = match stored(facts, run_id).await {
-        Ok(run) => state_of(facts, &run),
-        Err(_) => {
-            let state = text(&asked, "state").unwrap_or_default();
-            // A new request that is queued at once waits for no one.
-            let at_once = state == "queued" && asked["already_asked"] != true;
-            json!({
-                "run_id": run_id,
-                "state": state,
-                "means": meaning_of(state, !at_once),
-                "page": page_of(facts, run_id),
-            })
-        }
+    let mut told = if let Ok(run) = stored(facts, run_id).await {
+        state_of(facts, &run)
+    } else {
+        let state = text(&asked, "state").unwrap_or_default();
+        // A new request that is queued at once waits for no one.
+        let at_once = state == "queued" && asked["already_asked"] != true;
+        json!({
+            "run_id": run_id,
+            "state": state,
+            "means": meaning_of(state, !at_once),
+            "page": page_of(facts, run_id),
+        })
     };
     told["already_asked"] = json!(asked["already_asked"] == true);
     Ok(Answer::new(told))
