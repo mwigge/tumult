@@ -49,6 +49,13 @@ pub(crate) async fn register_definition(
     })
     .await?;
     if let Some(def) = existing {
+        if register_a_draft(state, &def.id).await? {
+            return Ok(Registration {
+                id: def.id,
+                name: def.name,
+                registered: true,
+            });
+        }
         return Ok(Registration {
             id: def.id,
             name: def.name,
@@ -85,4 +92,31 @@ pub(crate) async fn register_definition(
         .await
         .map_err(|e| internal(e.to_string()))?;
     Ok(registration)
+}
+
+/// Someone gives the text of the draft `id` as a file of their own: from now
+/// on it is a definition as any other. Whether it was only a draft.
+async fn register_a_draft(state: &ApiState, id: &str) -> Result<bool, ApiError> {
+    let known = id.to_string();
+    let is_draft = with_reader(&state.db_path, move |reader| {
+        let drafts = reader.draft_definitions().map_err(|e| e.to_string())?;
+        Ok(drafts.contains_key(&known))
+    })
+    .await?;
+    if !is_draft {
+        return Ok(false);
+    }
+    let Some(ingest) = state.ingest_handle() else {
+        return Err(unavailable(
+            "run registration is not wired (no ingest handle)",
+        ));
+    };
+    let id = id.to_string();
+    ingest
+        .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
+            writer.register_draft(&id).map_err(|e| e.to_string())
+        })))
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    Ok(true)
 }

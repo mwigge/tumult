@@ -284,6 +284,7 @@ pub mod approvals;
 mod ask;
 pub mod auth;
 pub mod authoring;
+mod drafts;
 pub mod error;
 pub use error::ApiError;
 pub mod events;
@@ -875,6 +876,9 @@ fn routes() -> Router<ApiState> {
         .route("/api/import/gameday", post(gamedays::import))
         .route("/api/authoring/catalog", get(authoring::catalog))
         .route("/api/authoring/scaffold", post(authoring::scaffold))
+        .route("/api/candidates", get(drafts::candidates))
+        .route("/api/drafts", post(drafts::create))
+        .route("/api/drafts/{id}", get(drafts::detail))
         .route("/api/registry", get(runs::registry_list))
         .route("/api/registry/{id}", get(runs::registry_detail))
         .route("/api/runs/validate", post(runs::validate))

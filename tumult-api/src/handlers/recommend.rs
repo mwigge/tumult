@@ -436,7 +436,7 @@ pub(crate) async fn recommend(
 fn registered_sql(name: &str) -> tumult_lake::bind::Bound {
     let mut binds = tumult_lake::bind::Binds::new();
     let sql = format!(
-        "SELECT id, name, definition_toon FROM run_registry WHERE name = {} \
+        "SELECT id, name, definition_toon FROM run_registry WHERE name = {} AND kind IS NULL \
          ORDER BY registered_at_ns DESC LIMIT 1",
         binds.text(name)
     );

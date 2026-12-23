@@ -1,0 +1,401 @@
+//! The drafts of experiments over the API: a candidate becomes a draft that
+//! only those who see its environment find, that runs only as any run does,
+//! and that starts and decides nothing.
+
+use std::collections::HashMap;
+
+use serde_json::{json, Value};
+use tumult_core::types::{Activity, ActivityType, Experiment, ExperimentTarget, Provider};
+use tumult_lake::{RegisteredDefinition, Store, MAX_DRAFTS};
+
+use crate::common::*;
+use crate::one_approver::{approve, detail, people, register, People};
+
+const HANG: &str = "tumult-db-redis::simulate-hang";
+
+fn step(plugin: &str, function: &str, arguments: HashMap<String, Value>) -> Activity {
+    Activity {
+        name: function.into(),
+        activity_type: ActivityType::Action,
+        provider: Provider::Script {
+            plugin: plugin.into(),
+            function: function.into(),
+            arguments,
+            timeout_s: None,
+        },
+        ..Default::default()
+    }
+}
+
+/// A definition with a step aimed at the Redis server `cache` of
+/// `environment`.
+fn redis(environment: &str) -> String {
+    let arguments = HashMap::from([
+        ("redis_host".to_string(), json!("cache.shop")),
+        ("redis_port".to_string(), json!(6379)),
+    ]);
+    let container = HashMap::from([("container_id".to_string(), json!("cache-1"))]);
+    let experiment = Experiment {
+        title: format!("cache drill of {environment}"),
+        target: Some(ExperimentTarget {
+            system: "cache".into(),
+            technology: Some("redis".into()),
+            environment: Some(environment.into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        method: vec![
+            step("tumult-db-redis", "simulate-hang", arguments),
+            step("tumult-containers", "pause-container", container),
+        ],
+        ..Default::default()
+    };
+    tumult_authoring::encode_experiment(&experiment).unwrap()
+}
+
+/// The server with a definition in staging and one in prod.
+async fn lab() -> People {
+    let p = people(spawn_server().await).await;
+    for environment in ["staging", "prod"] {
+        let toon = redis(environment);
+        let hash = tumult_lake::definition_hash(&toon);
+        let definition = RegisteredDefinition {
+            id: tumult_lake::definition_id(&hash),
+            name: format!("cache drill of {environment}"),
+            definition_toon: toon,
+            content_hash: hash,
+            registered_at_ns: 1,
+            registered_by: None,
+        };
+        exec_write(&p.srv, move |writer| {
+            writer
+                .register_definition(&definition)
+                .map_err(|e| e.to_string())
+        })
+        .await;
+    }
+    p
+}
+
+/// The id of the candidate that hangs the cache of `environment`.
+async fn hang(p: &People, token: &str, environment: &str) -> String {
+    candidate_of(p, token, environment, HANG).await
+}
+
+/// The id of the candidate `function` on the cache of `environment`.
+async fn candidate_of(p: &People, token: &str, environment: &str, function: &str) -> String {
+    let path = format!("/api/candidates?env={environment}&limit=50");
+    let (status, found) = get_auth(&p.srv.base, &path, token).await;
+    assert_eq!(status, 200, "{found}");
+    let candidates = found["candidates"].as_array().unwrap();
+    let found_one = candidates.iter().find(|c| c["function"] == function);
+    found_one.unwrap_or_else(|| panic!("{found}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+async fn draft(p: &People, token: &str, candidate: &str, values: Value) -> (u16, Value) {
+    let body = json!({ "candidate": candidate, "values": values });
+    post_auth(&p.srv.base, "/api/drafts", token, body).await
+}
+
+/// How many rows the lake has of what a run or a decision writes.
+fn rows_of_runs(p: &People) -> Vec<Value> {
+    let sql = "SELECT (SELECT count(*) FROM runs) AS runs, \
+               (SELECT count(*) FROM run_audit) AS audit, \
+               (SELECT count(*) FROM approval_requests) AS requests, \
+               (SELECT count(*) FROM approval_decisions) AS decisions";
+    let reader = Store::at(&p.srv.db_path).read_only().unwrap();
+    reader.query_json_rows(sql).unwrap()
+}
+
+#[tokio::test]
+async fn a_candidate_becomes_a_draft_with_its_reasons_and_starts_nothing() {
+    let p = lab().await;
+    let before = rows_of_runs(&p);
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+
+    let (status, made) = draft(&p, &p.olga, &candidate, json!({"duration": "20"})).await;
+
+    let logs = capture.snapshot();
+    assert_eq!(status, 201, "{made}");
+    assert_eq!(made["valid"], true, "{made}");
+    assert_eq!(made["made"], true);
+    assert_eq!(made["version"], 1);
+    assert_eq!(made["environment"], "staging");
+    assert_eq!(made["target"], "cache");
+    assert_eq!(made["drafted_by"], "olga");
+    assert_eq!(made["client"], Value::Null, "no agent asked");
+    assert_eq!(
+        (&made["tier"], &made["bound"]),
+        (&json!("T3"), &json!(false))
+    );
+    let toon = made["definition_toon"].as_str().unwrap();
+    assert!(toon.contains("duration: 20"), "{toon}");
+    assert_eq!(made["content_hash"], tumult_lake::definition_hash(toon));
+    assert_eq!(made["reasons"]["why"][0]["rule"], "never-tested");
+    assert_eq!(made["reasons"].get("draft"), None, "the text is given once");
+    let next = made["next"].to_string();
+    assert!(next.contains("an admin who did not ask"), "{next}");
+    assert_eq!(rows_of_runs(&p), before, "nothing was started or decided");
+    let line = &logs.named("api.draft.kept")[0];
+    assert_eq!(line["enduser.name"], "olga", "{}", logs.raw);
+    assert_eq!(line["tumult.draft.id"], made["id"]);
+
+    // Asked twice it is one draft, and the page of it says the same.
+    let (status, again) = draft(&p, &p.olga, &candidate, json!({"duration": "20"})).await;
+    assert_eq!((status, &again["made"]), (200, &json!(false)), "{again}");
+    assert_eq!(again["versions"].as_array().unwrap().len(), 1);
+    let path = format!("/api/drafts/{}", made["id"].as_str().unwrap());
+    let (status, read) = get_auth(&p.srv.base, &path, &p.anna).await;
+    assert_eq!(status, 200, "{read}");
+    for key in ["definition_toon", "content_hash", "reasons", "drafted_by"] {
+        assert_eq!(read[key], made[key], "{key}");
+    }
+}
+
+#[tokio::test]
+async fn a_changed_draft_is_a_new_version_and_an_approval_does_not_carry_over() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, first) = draft(&p, &p.olga, &candidate, json!({"duration": "1"})).await;
+    let ask = |made: &Value| json!({"registry_id": made["registry_id"], "env": "staging", "target": "cache"});
+    let (status, asked) = post_auth(base, "/api/runs", &p.olga, ask(&first)).await;
+    assert_eq!(status, 202, "{asked}");
+    assert_eq!(
+        (&asked["tier"], &asked["state"]),
+        (&json!("T3"), &json!("pending_approval"))
+    );
+    let run = asked["run_id"].as_str().unwrap();
+    assert_eq!(approve(base, &p.olga, run).await.0, 403, "an operator");
+    assert_eq!(approve(base, &p.root, run).await.0, 200);
+
+    let (status, second) = draft(&p, &p.olga, &candidate, json!({"duration": "2"})).await;
+
+    assert_eq!((status, &second["version"]), (201, &json!(2)), "{second}");
+    assert_eq!(second["id"], first["id"]);
+    assert_ne!(second["content_hash"], first["content_hash"]);
+    assert_eq!(second["versions"].as_array().unwrap().len(), 2);
+    let (_, asked) = post_auth(base, "/api/runs", &p.olga, ask(&second)).await;
+    assert_eq!(asked["state"], "pending_approval", "{asked}");
+    let waits = detail(base, &p.olga, asked["run_id"].as_str().unwrap()).await;
+    assert_eq!(waits["approval"]["decisions"], json!([]), "{waits}");
+}
+
+#[tokio::test]
+async fn a_draft_is_seen_only_by_those_who_see_its_environment() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let sam = add_scoped_token(&p.srv, "sam", "operator", &["staging"]).await;
+    let pia = add_scoped_token(&p.srv, "pia", "operator", &["prod"]).await;
+    let (_, all) = get_auth(base, "/api/candidates?limit=50", &sam).await;
+    assert_eq!(all["targets"], 1, "{all}");
+    assert!(!all.to_string().contains("prod"), "{all}");
+    let (status, _) = get_auth(base, "/api/candidates?env=prod", &sam).await;
+    assert_eq!(status, 403);
+
+    // A user with environments keeps a draft for one of them.
+    let candidate = hang(&p, &sam, "staging").await;
+    let (status, made) = draft(&p, &sam, &candidate, json!({})).await;
+    assert_eq!(status, 201, "{made}");
+    assert!(
+        made["next"].to_string().contains("An admin binds it"),
+        "{made}"
+    );
+    let id = made["id"].as_str().unwrap();
+    let registry_id = made["registry_id"].as_str().unwrap();
+
+    let path = format!("/api/drafts/{id}");
+    assert_eq!(get_auth(base, &path, &sam).await.0, 200);
+    assert_eq!(
+        get_auth(base, &path, &p.anna).await.0,
+        200,
+        "sees every one"
+    );
+    let hidden = get_auth(base, &path, &pia).await;
+    let invented = get_auth(base, "/api/drafts/draft-0", &pia).await;
+    assert_eq!(hidden, invented);
+    assert_eq!(hidden.0, 404);
+
+    // Nor does the registry, a dry run, a request or a schedule tell of it.
+    let listed = |body: &Value| body["definitions"].to_string().contains(registry_id);
+    let (_, of_sam) = get_auth(base, "/api/registry", &sam).await;
+    let (_, of_pia) = get_auth(base, "/api/registry", &pia).await;
+    assert!(listed(&of_sam) && !listed(&of_pia), "{of_pia}");
+    let row = of_sam["definitions"].as_array().unwrap().iter();
+    let row = row.clone().find(|row| row["id"] == registry_id).unwrap();
+    assert_eq!(row["draft"], json!({"id": id, "environment": "staging"}));
+    let unknown = |id: &str| json!({"error": format!("unknown registry id {id:?}")});
+    let (status, body) = get_auth(base, &format!("/api/registry/{registry_id}"), &pia).await;
+    assert_eq!((status, body), (404, unknown(registry_id)));
+    let ask = json!({
+        "registry_id": registry_id, "env": "prod", "name": "nightly", "interval_s": 86_400,
+    });
+    for path in ["/api/runs/dry-run", "/api/runs", "/api/schedules"] {
+        let (status, body) = post_auth(base, path, &pia, ask.clone()).await;
+        assert_eq!((status, body), (404, unknown(registry_id)), "{path}");
+    }
+    let (status, _) = draft(&p, &pia, &candidate, json!({})).await;
+    assert_eq!(status, 404, "nor does the id of a candidate");
+
+    // One who sees both runs it in its own environment only.
+    for path in ["/api/runs/dry-run", "/api/runs", "/api/schedules"] {
+        let (status, body) = post_auth(base, path, &p.olga, ask.clone()).await;
+        assert_eq!(status, 422, "{path}: {body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("staging"),
+            "{body}"
+        );
+    }
+}
+
+/// The user with environments asks for the run once an admin bound it.
+#[tokio::test]
+async fn a_bound_draft_has_the_tier_of_its_shape() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let sam = add_scoped_token(&p.srv, "sam", "operator", &["staging"]).await;
+    let pause = "tumult-containers::pause-container";
+    let candidate = candidate_of(&p, &sam, "staging", pause).await;
+    let (_, made) = draft(&p, &sam, &candidate, json!({})).await;
+    let ask = json!({
+        "registry_id": made["registry_id"], "env": "staging", "target": "cache",
+    });
+    let (status, body) = post_auth(base, "/api/runs", &sam, ask.clone()).await;
+    assert_eq!(status, 403, "{body}");
+
+    let (_, seen) = post_auth(base, "/api/runs/dry-run", &p.root, ask.clone()).await;
+    let bound = json!([{"sha256": seen["binding_hash"], "env": "staging", "target": "cache"}]);
+    let file = p.srv.db_path.with_extension("execution-bindings.json");
+    std::fs::write(file, bound.to_string()).unwrap();
+
+    let path = format!("/api/drafts/{}", made["id"].as_str().unwrap());
+    let (_, read) = get_auth(base, &path, &sam).await;
+    assert_eq!(read["bound"], true, "{read}");
+    assert_eq!(read["tier"], made["reasons"]["tier"]["bound"], "{read}");
+    assert_ne!(read["tier"], "T3", "{read}");
+    let (status, body) = post_auth(base, "/api/runs", &sam, ask).await;
+    assert_eq!((status, &body["tier"]), (202, &read["tier"]), "{body}");
+}
+
+#[tokio::test]
+async fn only_a_candidate_and_its_values_come_from_the_caller() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    for extra in ["toon", "path", "script", "url", "program", "environment"] {
+        let mut body = json!({ "candidate": candidate });
+        body[extra] = json!("x");
+        let (status, body) = post_auth(base, "/api/drafts", &p.olga, body).await;
+        assert_eq!(status, 422, "{extra}: {body}");
+    }
+    for (name, value) in [("redis_host", "db.prod"), ("duration", "3600"), ("x", "zz")] {
+        let (status, body) = draft(&p, &p.olga, &candidate, json!({ name: value })).await;
+        assert_eq!(status, 422, "{name}: {body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("duration"),
+            "{body}"
+        );
+        assert!(!body.to_string().contains(value), "{body}");
+    }
+    // A viewer reads what there is, and drafts nothing.
+    let vera = add_scoped_token(&p.srv, "vera", "viewer", &[]).await;
+    assert_eq!(get_auth(base, "/api/candidates", &vera).await.0, 200);
+    assert_eq!(draft(&p, &vera, &candidate, json!({})).await.0, 403);
+    for limit in ["0", "51"] {
+        let path = format!("/api/candidates?limit={limit}");
+        assert_eq!(get_auth(base, &path, &vera).await.0, 400, "{limit}");
+    }
+}
+
+#[tokio::test]
+async fn a_draft_of_an_agent_names_the_client_as_it_named_itself() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let ask = json!({"name": "agent of olga", "user_id": "u-olga", "kind": "mcp"});
+    let (_, token) = post_auth(base, "/api/tokens", &p.root, ask).await;
+
+    let answer = reqwest::Client::new()
+        .post(format!("{base}/api/drafts"))
+        .bearer_auth(token["token"].as_str().unwrap())
+        .header("tumult-agent-client", "claude-code\u{202e}")
+        .json(&json!({ "candidate": candidate }))
+        .send()
+        .await
+        .unwrap();
+
+    let made: Value = answer.json().await.unwrap();
+    assert_eq!(made["drafted_by"], "olga", "{made}");
+    assert_eq!(made["client"], "claude-code", "{made}");
+}
+
+#[tokio::test]
+async fn a_user_who_made_the_most_drafts_of_a_day_is_told_so() {
+    let p = lab().await;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    exec_write(&p.srv, |writer| {
+        let sql = format!(
+            "INSERT INTO experiment_drafts SELECT 'draft-old', n, 'experiment', 'reg-x', 'dev', \
+             'cand-x', 'olga', 'u-olga', NULL, '{{}}', epoch_ns(now()) \
+             FROM generate_series(1, {MAX_DRAFTS}) AS t (n)"
+        );
+        writer.execute(&sql, []).map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await;
+
+    let (status, body) = draft(&p, &p.olga, &candidate, json!({})).await;
+
+    assert_eq!(status, 409, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("24 hours"),
+        "{body}"
+    );
+}
+
+/// The text of a draft that someone gives as a file is a definition as any
+/// other: the draft hides it no more.
+#[tokio::test]
+async fn a_person_registers_the_text_of_a_draft() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let pia = add_scoped_token(&p.srv, "pia", "operator", &["prod"]).await;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let toon = made["definition_toon"].as_str().unwrap();
+
+    let body = json!({ "toon": toon });
+    let (_, valid) = post_auth(base, "/api/runs/validate", &pia, body).await;
+
+    assert_eq!(
+        valid["registered"], true,
+        "as when it were not there: {valid}"
+    );
+    assert_eq!(valid["registry_id"], made["registry_id"]);
+    let id = register(base, &pia, toon).await;
+    assert_eq!(
+        get_auth(base, &format!("/api/registry/{id}"), &pia).await.0,
+        200
+    );
+}
+
+/// A draft that never ran is no test that a person planned.
+#[tokio::test]
+async fn a_draft_is_no_risk_and_no_candidate() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, risks) = get_auth(base, "/api/risks", &p.olga).await;
+    let (_, before) = get_auth(base, "/api/candidates?limit=50", &p.olga).await;
+    draft(&p, &p.olga, &candidate, json!({})).await;
+
+    let (_, after) = get_auth(base, "/api/risks", &p.olga).await;
+    assert_eq!(after["summary"], risks["summary"]);
+    let (_, again) = get_auth(base, "/api/candidates?limit=50", &p.olga).await;
+    assert_eq!(again, before);
+}

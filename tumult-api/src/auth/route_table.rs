@@ -89,6 +89,11 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
         Role::Viewer,
     ),
     ("GET", "/api/authoring/catalog", Role::Viewer),
+    // What the generator suggests, and the drafts made of it: a read for
+    // all, a draft for those who may ask for its run.
+    ("GET", "/api/candidates", Role::Viewer),
+    ("GET", "/api/drafts/{id}", Role::Viewer),
+    ("POST", "/api/drafts", Role::Operator),
     ("GET", "/api/registry", Role::Viewer),
     ("GET", "/api/registry/{id}", Role::Viewer),
     ("GET", "/api/runs", Role::Viewer),

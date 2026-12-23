@@ -85,8 +85,10 @@ async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of
     assert_eq!(
         opened,
         [
+            "GET /api/candidates",
             "GET /api/dora/{article}",
             "GET /api/dr",
+            "GET /api/drafts/{id}",
             "GET /api/experiments",
             "GET /api/experiments/{id}",
             "GET /api/gamedays/board",
@@ -97,6 +99,7 @@ async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of
             "GET /api/slos",
             "GET /api/slos/{id}/runs",
             "GET /api/starmap",
+            "POST /api/drafts",
             "POST /api/runs",
             "POST /api/runs/dry-run",
             "POST /api/runs/validate",
@@ -135,8 +138,8 @@ async fn a_revoked_or_expired_token_for_mcp_or_one_of_a_disabled_user_names_no_o
     let (status, _) = get_auth(&srv.base, "/api/mcp/principal", &expiring).await;
     assert_eq!(status, 200);
 
-    // sleep: until the token expires
     let left = u64::try_from(soon - now_ns()).unwrap_or(0);
+    // sleep: until the token expires
     tokio::time::sleep(std::time::Duration::from_nanos(left + 100_000_000)).await;
     let (status, _) = get_auth(&srv.base, "/api/mcp/principal", &expiring).await;
     assert_eq!(status, 401, "an expired token");
