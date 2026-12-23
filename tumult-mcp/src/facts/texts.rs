@@ -37,9 +37,7 @@ const AGENDA: [(u32, &str); 4] = [
 /// The medal a day aims for.
 const AIM: &str = "gold";
 
-/// The seconds to recover for a step that declares no RTO, and whether a step
-/// must show a recovery.
-const RECOVERY_S: f64 = 30.0;
+/// Whether a step must show a recovery.
 const RECOVERY_REQUIRED: bool = true;
 
 /// The roles of a day, for a person to fill in.
@@ -265,7 +263,6 @@ fn day_of(steps: &[Value], environment: &str) -> GameDay {
             })
             .collect(),
         scoring: ScoringConfig {
-            mttr_target_s: RECOVERY_S,
             recovery_required: RECOVERY_REQUIRED,
             ..ScoringConfig::default()
         },

@@ -825,6 +825,47 @@ fn the_text_of_the_evidence_quotes_its_runs_and_signs_nothing() {
     );
 }
 
+/// The text is of the function and the environment asked for, as the
+/// evidence is.
+#[test]
+fn the_text_of_the_evidence_is_of_what_was_asked_for() {
+    let story = Story::new();
+    let mut server = story.on_the_lake();
+    let mut seen = Vec::new();
+    for narrowed in [
+        json!({ "article": "25" }),
+        json!({ "article": "25", "environment": "prod" }),
+        json!({ "article": "24" }),
+    ] {
+        let held = facts_of(&server.call("tumult_evidence", narrowed.clone()))["facts"].clone();
+        let mut ask = narrowed.clone();
+        ask["kind"] = json!("evidence");
+        let made = facts_of(&server.call("tumult_draft_text", ask));
+        let text = made["facts"]["text"].as_array().expect("the lines").clone();
+        let has = |line: String| assert!(text.contains(&json!(line)), "{line}: {text:#?}");
+        let count = |list: &str| held[list].as_array().map_or(0, Vec::len);
+        let word = |key: &str| held[key].as_str().expect("a text");
+        has(format!("Article: {} {}", word("article"), word("title")));
+        has(format!("Runs: {}", count("runs")));
+        if held["missing"].is_array() {
+            has(format!("Missing: {}", count("missing")));
+        }
+        assert!(!seen.contains(&text), "{narrowed} changes nothing");
+        seen.push(text);
+    }
+    // The register has one function, so another one shows that it is asked for.
+    let no_such = json!({ "article": "25", "function": "no-such" });
+    let evidence = server.call("tumult_evidence", no_such.clone());
+    let mut ask = no_such;
+    ask["kind"] = json!("evidence");
+    let made = server.call("tumult_draft_text", ask);
+    assert_eq!(
+        (is_error(&made), text(&made)),
+        (true, text(&evidence)),
+        "{evidence}"
+    );
+}
+
 /// The register says what is due; a person names the owner and saves it.
 #[test]
 fn a_plan_of_a_dr_test_takes_its_numbers_from_the_register() {

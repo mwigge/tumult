@@ -197,7 +197,7 @@ impl LakeLock {
         let mut held = held();
         if let Some(entry) = held.get_mut(&key) {
             entry.shares += 1;
-            if hold == Hold::Long && entry.said == Hold::OneWrite {
+            if (entry.said, hold) == (Hold::OneWrite, Hold::Long) {
                 say(&entry.file, hold.word());
                 entry.said = hold;
             }
@@ -548,7 +548,13 @@ mod tests {
                 .status()
                 .unwrap();
             assert!(made.success());
-            let refused = LakeLock::acquire(&lake);
+            // On a thread: an open that waits fails the test and does not
+            // hang it.
+            let (send, answer) = std::sync::mpsc::channel();
+            std::thread::spawn(move || send.send(LakeLock::acquire(&lake)));
+            let refused = answer
+                .recv_timeout(Duration::from_secs(10))
+                .expect("an answer at once");
             assert!(matches!(refused, Err(LockError::Io { .. })), "{refused:?}");
         }
         // With a reader the open of the pipe goes through.

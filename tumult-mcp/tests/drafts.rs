@@ -230,8 +230,11 @@ fn an_agent_goes_from_a_candidate_to_a_draft_to_a_run_that_a_person_approves() {
     assert_eq!(candidate.get("draft"), None, "a draft is a call of its own");
 
     let ask = json!({ "candidate": candidate["id"], "values": { "duration": "7" } });
-    let made = facts(&olga.call("tumult_draft_experiment", &ask));
+    let answer = olga.call("tumult_draft_experiment", &ask);
+    let made = facts(&answer);
     let id = made["draft"].as_str().expect("the id of the draft");
+    let links = answer["structuredContent"]["links"].to_string();
+    assert!(links.contains(&format!("tumult://draft/{id}")), "{links}");
     assert_eq!(
         (&made["kept"], &made["new_version"]),
         (&json!(true), &json!(true))
