@@ -241,7 +241,7 @@ fn a_v25_lake_gains_the_scenario_columns_and_keeps_its_runs_and_records() {
             CURRENT_SCHEMA_VERSION
         );
     }
-    assert_eq!(CURRENT_SCHEMA_VERSION, 36);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 37);
     let store = Store::open(&path).unwrap();
 
     // The rows stored before know of no scenario.
