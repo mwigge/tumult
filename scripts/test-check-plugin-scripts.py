@@ -440,12 +440,7 @@ class ArgumentTests(unittest.TestCase):
         unread = {"actions/hang.sh": "echo hang\n# TUMULT_REDIS_HOST is the host\n"}
         self.assertEqual(
             manifest_rules(ONE_ARGUMENT, unread),
-            [
-                (
-                    "unread-argument",
-                    "hang declares redis_host; its scripts never read TUMULT_REDIS_HOST",
-                )
-            ],
+            [("unread-argument", "hang declares redis_host; its scripts never read TUMULT_REDIS_HOST")],
         )
 
     def test_a_mention_that_expands_nothing_is_no_read(self):
@@ -454,27 +449,20 @@ class ArgumentTests(unittest.TestCase):
             'validate_host "TUMULT_REDIS_HOST" "x"\n',
             'echo "host: ${TUMULT_REDIS_HOST:-}"\n',
             "printf '%s\\n' \"$TUMULT_REDIS_HOST\"\n",
-            'log_info "$TUMULT_REDIS_HOST"\n',
+            "log_info \"$TUMULT_REDIS_HOST\"\n",
             "X='$TUMULT_REDIS_HOST'\n",
         ]:
             self.assertEqual(
-                [
-                    rule
-                    for rule, _ in manifest_rules(
-                        ONE_ARGUMENT, {"actions/hang.sh": text}
-                    )
-                ],
+                [rule for rule, _ in manifest_rules(ONE_ARGUMENT, {"actions/hang.sh": text})],
                 ["unread-argument"],
                 text,
             )
         for text in [
             'H="${TUMULT_REDIS_HOST:-x}"\n',
-            'redis-cli -h "$TUMULT_REDIS_HOST" ping\n',
+            "redis-cli -h \"$TUMULT_REDIS_HOST\" ping\n",
             "H=$(printf '%s' \"$TUMULT_REDIS_HOST\")\n",
         ]:
-            self.assertEqual(
-                manifest_rules(ONE_ARGUMENT, {"actions/hang.sh": text}), [], text
-            )
+            self.assertEqual(manifest_rules(ONE_ARGUMENT, {"actions/hang.sh": text}), [], text)
 
     def test_a_script_run_or_sourced_without_exec_is_followed_too(self):
         manifest = ONE_ARGUMENT.replace("actions[1]:", "actions[2]:") + (
@@ -491,12 +479,7 @@ class ArgumentTests(unittest.TestCase):
             }
             self.assertEqual(
                 manifest_rules(manifest, scripts),
-                [
-                    (
-                        "exec-at-defaults",
-                        "old-hang runs actions/hang.sh and does not declare redis_host",
-                    )
-                ],
+                [("exec-at-defaults", "old-hang runs actions/hang.sh and does not declare redis_host")],
                 runs,
             )
 
@@ -510,12 +493,7 @@ class ArgumentTests(unittest.TestCase):
         }
         self.assertEqual(
             manifest_rules(manifest, scripts),
-            [
-                (
-                    "exec-at-defaults",
-                    "old-hang runs actions/hang.sh and does not declare redis_host",
-                )
-            ],
+            [("exec-at-defaults", "old-hang runs actions/hang.sh and does not declare redis_host")],
         )
 
 
@@ -603,6 +581,7 @@ class OperatorPluginTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1)
         self.assertIn("plugins/p/plugin.toon:6: bundled-only-form", result.stdout)
+
 
     def test_an_operator_plugin_folder_is_checked_by_its_path(self):
         manifest = BUNDLED_FORMS.replace("absent: all", 'absent: "all"').replace(
