@@ -1538,6 +1538,9 @@ objective:
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn run_valid_experiment_returns_journal_and_persists() {
+        // Another test may name a daemon in the environment meanwhile.
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.remove("TUMULT_DAEMON_URL");
         let dir = TempDir::new().unwrap();
         let path = write_valid_experiment(dir.path());
         let journal_path = dir.path().join("journal.toon");
