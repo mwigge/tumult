@@ -28,6 +28,7 @@ import type {
     EvidenceAttachment,
     ManualDetail,
     ManualExperiment,
+    MapDependants,
     ManualImportInput,
     ManualPlan,
     ManualPlanDetail,
@@ -446,6 +447,13 @@ export const api = {
             Object.entries(params).filter(([, v]) => v !== ''),
         ).toString();
         return get<StarMap>(`/api/starmap${qs ? `?${qs}` : ''}`);
+    },
+
+    /** What the Star Map knows to depend on each of `targets`. */
+    mapDependants: (targets: string[], env?: string) => {
+        const qs = new URLSearchParams(targets.map((name) => ['target', name]));
+        if (env) qs.set('env', env);
+        return get<MapDependants>(`/api/starmap/dependants?${qs}`);
     },
 
     ask: async (question: string): Promise<AskResponse> => {

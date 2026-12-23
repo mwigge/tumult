@@ -2,7 +2,7 @@
     import { page } from '$app/state';
     import { onMount } from 'svelte';
     import { ACTIVE_RUN_STATES, api } from '#lib/api.js';
-    import { planVars } from '#lib/run-params.js';
+    import { planVars, runContext } from '#lib/run-params.js';
     import type { DryRunScope, ExperimentDetail, MeResponse, RunDetail, Span } from '#lib/types.js';
     import Waterfall from '#lib/components/Waterfall.svelte';
     import SpanDrawer from '#lib/components/SpanDrawer.svelte';
@@ -108,7 +108,9 @@
                 error = null;
                 if (!scope && !scopeFailed) {
                     try {
-                        const r = await api.dryRun(d.run.registry_id, planVars(d.run.params_json));
+                        const { env, target } = runContext(d.audit);
+                        const vars = planVars(d.run.params_json);
+                        const r = await api.dryRun(d.run.registry_id, vars, env, target);
                         if (stale()) return;
                         if (r.valid) scope = r.plan.scope;
                         else scopeFailed = true;
@@ -189,7 +191,7 @@
             style="margin-bottom: var(--space-4)"
             data-testid="run-scope"
         >
-            <ScopeSummary {scope} />
+            <ScopeSummary {scope} env={runContext(detail.audit).env} />
             <div class="plan-note" data-testid="run-scope-plan">
                 What the definition of this run plans to hit. It is a plan, not a measure of what
                 the run did.

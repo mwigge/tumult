@@ -1,14 +1,10 @@
-<script module lang="ts">
-    import type { DryRunScope } from '#lib/types.js';
-
-    /** Fault actions naming at least one target — the "affects N targets" count. */
-    export function targetedActions(scope: DryRunScope): number {
-        return scope.actions.filter((a) => Object.keys(a.targets).length > 0).length;
-    }
-</script>
-
 <script lang="ts">
-    let { scope }: { scope: DryRunScope } = $props();
+    import type { DryRunScope } from '#lib/types.js';
+    import { affectsText, targetNames } from '#lib/blast-radius.js';
+    import TargetDependants from '#lib/components/TargetDependants.svelte';
+
+    /** `env` is the environment of the run, for what depends on its target. */
+    let { scope, env }: { scope: DryRunScope; env?: string } = $props();
 
     /** One "key: value" target pair for display; non-strings render as JSON. */
     function targetPairs(targets: Record<string, unknown>): string {
@@ -16,8 +12,6 @@
             .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
             .join(', ');
     }
-
-    const affected = $derived(targetedActions(scope));
 </script>
 
 <div class="scope">
@@ -42,12 +36,18 @@
                 </li>
             {/each}
         </ul>
+        {#if scope.target}
+            <div class="hint">
+                Declared target: <span class="mono">{scope.target.system}</span>
+                {scope.target.environment ? `in ${scope.target.environment}` : ''}
+            </div>
+        {/if}
         <div class="hint">
-            Affects {affected} target{affected === 1 ? '' : 's'} across {scope.actions.length}
-            fault action{scope.actions.length === 1 ? '' : 's'}{scope.max_concurrent_faults !== null
-                ? ` · at most ${scope.max_concurrent_faults} concurrent`
-                : ''}.
+            {affectsText(scope)}{scope.max_concurrent_faults !== null
+                ? ` At most ${scope.max_concurrent_faults} at once.`
+                : ''}
         </div>
+        <TargetDependants targets={targetNames(scope)} {env} />
     {/if}
     {#if scope.guards.length > 0}
         <h3>Guards — halt when breached</h3>
