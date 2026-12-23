@@ -79,6 +79,19 @@ impl Binding {
         })
     }
 
+    /// Whether the package `name` asks for no new approval: it is there by
+    /// now, or the approval `bound` holds it for the same package manager,
+    /// perhaps for more tools.
+    fn installs_no_more(&self, bound: &Tools, name: &str) -> bool {
+        let manager = |how: &String| how.split(' ').next().map(str::to_string);
+        name.starts_with("package ")
+            && bound.contains_key(name)
+            && self
+                .tools
+                .get(name)
+                .is_none_or(|now| bound.get(name).and_then(manager) == manager(now))
+    }
+
     /// What changed since the stored approval request `stored`, whose run
     /// has the private fingerprint `stored_hash`. The words name a tool and
     /// never a value; the file of a `process` argument is named by the
@@ -104,12 +117,17 @@ impl Binding {
             let named: std::collections::BTreeSet<&String> =
                 bound.keys().chain(self.tools.keys()).collect();
             for name in named {
-                if bound.get(name) == self.tools.get(name) {
+                if bound.get(name) == self.tools.get(name) || self.installs_no_more(&bound, name) {
                     continue;
                 }
                 files_only &= files.contains_key(name);
                 let words = files.get(name).cloned();
-                changed.push(words.unwrap_or_else(|| format!("the tool {name}")));
+                changed.push(
+                    words.unwrap_or_else(|| match name.strip_prefix("package ") {
+                        Some(package) => format!("the package {package} to install"),
+                        None => format!("the tool {name}"),
+                    }),
+                );
             }
         }
         Changes {
@@ -261,11 +279,12 @@ impl super::RunQueue {
             &request.vars,
             &written,
             &experiment,
+            Some(&request.env),
         );
         if !refusals.is_empty() {
             return Ok(Reread::Refused(refusals));
         }
-        let executor = (shared.factory)(HashMap::new());
+        let executor = shared.executor_in(Some(&request.env));
         let now = Binding::of(&request, &experiment, &injected, executor.as_ref())
             .map_err(|refusal| refusal.to_string())?;
         let stored_hash = reader
@@ -293,7 +312,11 @@ impl super::RunQueue {
                 tools: now.tools,
             });
         }
-        Ok(Reread::Same { pin: now.pin })
+        // Fewer packages change nothing, and the request keeps its pin.
+        let pin = stored["pin_hash"].as_str().unwrap_or(&now.pin);
+        Ok(Reread::Same {
+            pin: pin.to_string(),
+        })
     }
 }
 
@@ -379,17 +402,54 @@ mod tests {
     #[test]
     fn each_tool_that_changed_came_or_went_is_named_once() {
         let was = stored(&[("a", "1"), ("b", "1"), ("c", "1")]);
-        let is = now(&[("a", "1"), ("b", "2"), ("d", "1")]);
+        let is = now(&[("a", "1"), ("b", "2"), ("d", "1"), ("package e", "1")]);
 
         let changed = is
             .changes(&request(), &was, Some("hash"), &Experiment::default())
             .words;
 
-        assert_eq!(changed, ["the tool b", "the tool c", "the tool d"]);
+        assert_eq!(
+            changed,
+            [
+                "the tool b",
+                "the tool c",
+                "the tool d",
+                "the package e to install"
+            ]
+        );
         assert_eq!(
             in_words(&changed),
-            "the tool b, the tool c and the tool d changed"
+            "the tool b, the tool c, the tool d and the package e to install changed"
         );
+    }
+
+    /// Less to install, or the same package for other tools, is what was
+    /// approved. Another package or another package manager is not.
+    #[test]
+    fn fewer_packages_change_nothing_and_another_one_does() {
+        let how = "apt installs it before the first step, for a, b";
+        let was = stored(&[("tool", "1"), ("package x", how), ("package y", how)]);
+        let changes = |named: &[(&str, &str)]| {
+            now(named)
+                .changes(&request(), &was, Some("hash"), &Experiment::default())
+                .words
+        };
+        for fewer in [
+            &[("tool", "1")][..],
+            &[("tool", "1"), ("package y", how)],
+            &[("tool", "1"), ("package y", "apt installs it, for b")],
+        ] {
+            assert_eq!(changes(fewer), Vec::<String>::new(), "{fewer:?}");
+        }
+        assert_eq!(
+            changes(&[("tool", "1"), ("package z", how)]),
+            ["the package z to install"]
+        );
+        assert_eq!(
+            changes(&[("tool", "1"), ("package x", "dnf installs it, for a")]),
+            ["the package x to install"]
+        );
+        assert_eq!(changes(&[("package x", how)]), ["the tool tool"]);
     }
 
     #[test]

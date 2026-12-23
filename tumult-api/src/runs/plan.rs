@@ -23,7 +23,9 @@ pub struct DryRunRequest {
     registry_id: String,
     #[serde(default)]
     vars: HashMap<String, String>,
-    env: Option<String>,
+    /// The environment of the run; `dev` when it is left out, as for a run.
+    #[serde(default = "super::control::default_env")]
+    env: String,
     target: Option<String>,
 }
 
@@ -38,7 +40,8 @@ pub struct DryRunRequest {
 ///   that says no with its `reason`. `stops` is `run` for a rule that ends
 ///   the run before its first step, and `approval` for one that holds its
 ///   approval as things are now;
-/// - with an `env`: `tier`, `needs_approval` and `approver_role`;
+/// - `tier`, `needs_approval` and `approver_role`, for the `env` of the
+///   request, or `dev`;
 /// - `execution_hash`: what `POST /api/runs` takes to ask for the plan that
 ///   was seen, with the same `env` and `target` and no other;
 /// - `tools`: each tool the plan uses with its digest, which an approval
@@ -56,11 +59,7 @@ pub async fn dry_run(
     Extension(principal): Extension<Principal>,
     Json(req): Json<DryRunRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if req
-        .env
-        .as_deref()
-        .is_some_and(|env| !principal.env_allowed(env))
-    {
+    if !principal.env_allowed(&req.env) {
         return Err(crate::error::forbidden(
             "environment is outside the principal's scopes",
         ));
@@ -143,7 +142,7 @@ async fn answer_of(
     let execution_hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
         .map_err(crate::error::bad_request)?;
 
-    let judged = super::judged(state, toon, &req.vars, &resolved).await?;
+    let judged = super::judged(state, toon, &req.vars, &resolved, Some(&req.env)).await?;
     // A daemon without a run queue runs nothing.
     let (judged, tools) = judged.unwrap_or_else(|| {
         let refusal = Refusal::new("run_queue.off", "run queue is not wired");
@@ -162,11 +161,8 @@ async fn answer_of(
         .map(crate::release::approver_role);
     let stopped = !refusals.is_empty();
     refusals.extend(holds_of(state, req, tier.as_deref(), &resolved).await?);
-    // A digest tells of a file of the host: it goes to one who could see a
-    // run of the plan, so not to a user with environment scopes who names no
-    // environment, and no answer with a refusal has any.
-    let could_see = principal.env_scopes.is_empty() || req.env.is_some();
-    let tools = if refusals.is_empty() && could_see {
+    // A digest tells of a file of the host: no answer with a refusal has any.
+    let tools = if refusals.is_empty() {
         tools
     } else {
         Tools::new()
@@ -212,7 +208,7 @@ async fn answer_of(
 
 /// The `execution_context` of the answer: the tier of the run in the
 /// environment it asks for and why no one could approve it, or the error of
-/// an execution that is not bound there. `null` without an environment.
+/// an execution that is not bound there.
 async fn context_of(
     state: &ApiState,
     principal: &Principal,
@@ -221,9 +217,7 @@ async fn context_of(
     injected: &HashMap<String, String>,
 ) -> Result<Value, ApiError> {
     use tumult_ingest::execution_policy::{classify_execution, is_bound};
-    let Some(env) = req.env.as_deref() else {
-        return Ok(Value::Null);
-    };
+    let env = req.env.as_str();
     let target = req.target.as_deref();
     let scoped = !principal.env_scopes.is_empty();
     let tier = match classify_execution(&state.db_path, resolved, injected, env, target, scoped) {
@@ -261,9 +255,10 @@ async fn holds_of(
     tier: Option<&str>,
     resolved: &Experiment,
 ) -> Result<Option<Value>, ApiError> {
-    let (Some(env), Some("T3")) = (req.env.clone(), tier) else {
+    if tier != Some(Tier::T3.as_str()) {
         return Ok(None);
-    };
+    }
+    let env = req.env.clone();
     if state.autopilot_policy_broken() {
         let refusal = Refusal::new("autopilot_policy", crate::release::BROKEN_POLICY);
         return Ok(Some(stopping("approval", &refusal)));

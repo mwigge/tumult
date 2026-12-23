@@ -10,6 +10,7 @@ use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
 use tumult_core::runner::{run_experiment, RunConfig};
 use tumult_core::slo::{check_named, note_advice_at_start, SloDefinition};
+use tumult_core::tool_policy::PackageRecord;
 use tumult_core::types::{Experiment, ExperimentStatus, Journal, RecoveryConfig};
 
 use tumult_exec::ProviderExecutor;
@@ -196,6 +197,9 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 
     if dry_run {
         print_dry_run(&experiment, &admin);
+        for line in tumult_exec::check::packages_to_install(&experiment, &policy) {
+            crate::outln!("Programs: {line}");
+        }
         return Ok(());
     }
 
@@ -292,11 +296,17 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // The user of the CLI owns the values: a refusal names the steps as
     // the filled plan does.
     let mut journal = run_experiment(&experiment, &executor_arc, &controls_arc, &run_config)
-        .map_err(|error| match &error {
-            tumult_core::runner::RunnerError::ToolPolicy(refusal) => {
-                anyhow::anyhow!(refusal.named_in(&experiment))
+        .map_err(|error| {
+            // A run that ends here has no journal to name them.
+            if let Some(named) = PackageRecord::all_in_words(&executor_arc.installed()) {
+                crate::errln!("Installed for this run: {named}");
             }
-            _ => error.into(),
+            match &error {
+                tumult_core::runner::RunnerError::ToolPolicy(refusal) => {
+                    anyhow::anyhow!(refusal.named_in(&experiment))
+                }
+                _ => error.into(),
+            }
         })?;
     note_advice_at_start(&mut journal.slo_impacts, &advice);
 

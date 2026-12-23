@@ -55,7 +55,8 @@ impl RunQueue {
     /// Every refusal a run of `definition_toon` with the values `vars` would
     /// get when it starts, and the tools it uses: none for a plan that is
     /// refused. `filled` is the plan with its values, and `written` the one
-    /// the texts name steps as.
+    /// the texts name steps as. `env` is the environment of the run, or
+    /// `None` when none is named yet.
     #[must_use]
     pub fn judge_plan(
         &self,
@@ -63,13 +64,14 @@ impl RunQueue {
         vars: &HashMap<String, String>,
         written: &Experiment,
         filled: &Experiment,
+        env: Option<&str>,
     ) -> (Vec<Refusal>, Tools) {
         let mut refusals: Vec<Refusal> = check_stored(&self.shared, definition_toon, vars)
             .err()
             .map(|reason| Refusal::new(RULE_DEFINITION, reason))
             .into_iter()
             .collect();
-        let executor = (self.shared.factory)(HashMap::new());
+        let executor = self.shared.executor_in(env);
         for refusal in executor.refusals_of(filled) {
             for (rule, reason) in refusal.lines_in(written) {
                 // A policy that was not taken fails the first check too.
@@ -97,10 +99,11 @@ impl RunQueue {
         &self,
         definition_toon: &str,
         vars: &HashMap<String, String>,
+        env: Option<&str>,
     ) -> Result<(), String> {
         check_stored(&self.shared, definition_toon, vars)?;
         let (written, filled) = self.written_and_filled(definition_toon, vars)?;
-        let (refusals, _) = self.judge_plan(definition_toon, vars, &written, &filled);
+        let (refusals, _) = self.judge_plan(definition_toon, vars, &written, &filled, env);
         if refusals.is_empty() {
             return Ok(());
         }

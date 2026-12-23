@@ -86,6 +86,7 @@ sudo install -o root -g root -m 0644 tools.toon /etc/tumult/tools.toon
 | [`secret_sources`](#secret_sources) | A folder of secret files a run may read | Service | `tumult tools allow-secret-folder` |
 | [`step_env`](#step_env) | A variable of Tumult that every step gets | Both | `tumult tools allow-step-env` |
 | [`step_path`](#step_path) | The folders a step finds its programs in | Both | None: edit the file |
+| [`install_in`](#install_in) | A run installs the packages its bundled tools lack | Both | None: edit the file |
 | [`load_scripts`](#load_scripts) | A folder of k6 scripts | Service | `tumult tools allow-load-folder` |
 
 Each `tumult tools allow-*` command takes `--policy <file>`. Without it,
@@ -356,6 +357,19 @@ step_path[7]: /usr/lib/postgresql/16/bin, /usr/local/sbin, /usr/local/bin, /usr/
 
 Without the list a step gets
 `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`.
+
+## `install_in`
+
+The environments in which a run installs the packages its bundled tools
+lack, before its first step. Without the list a run installs nothing.
+
+```toon
+install_in[2]: test, staging-1
+```
+
+Each entry is the exact name of one environment, with no pattern. A name
+that counts as production refuses the file with its line. The rules are in
+[Install the programs of a tool](install-programs.md#in-a-run).
 
 ## `load_scripts`
 

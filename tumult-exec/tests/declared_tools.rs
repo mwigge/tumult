@@ -139,9 +139,9 @@ fn a_declared_program_that_is_not_there_refuses_the_run_before_its_first_step() 
     assert_eq!(
         refused.to_string(),
         "the function tool-user/look needs the program no-such-program-of-the-test, and Tumult \
-         did not find it in the system folders of the steps. Ask the admin to install it there, \
-         or to list the folder that holds it under step_path in the tool policy. The log of the \
-         server names the folders"
+         did not find it in the system folders of the steps. The plugin is one of an admin \
+         folder, so Tumult installs nothing for it: ask the admin to install it. A program in \
+         another folder needs that folder under step_path in the tool policy"
     );
 }
 
@@ -162,9 +162,10 @@ fn on_the_cli_a_missing_program_names_the_system_folders_where_tumult_looked() {
         refused.to_string(),
         format!(
             "the function tool-user/look needs the program no-such-program-of-the-test, and \
-             Tumult did not find it in the system folders of the steps: {}. Install it in one \
-             of these folders, or ask the admin to list the folder that holds it under \
-             step_path in the tool policy",
+             Tumult did not find it in the system folders of the steps. The plugin is one of an \
+             admin folder, so Tumult installs nothing for it: ask the admin to install it. A \
+             program in another folder needs that folder under step_path in the tool policy. \
+             Tumult looked in: {}",
             system.display()
         )
     );
@@ -199,9 +200,10 @@ fn on_a_service_a_missing_program_names_no_folder_of_the_host() {
     });
 
     let text = "the function tool-user/look needs the programs cat, not-in-the-listed-folders, \
-                and Tumult did not find them in the step_path folders of the tool policy. Ask \
-                the admin to install them there, or to add the folder that holds them to \
-                step_path in the tool policy. The log of the server names the folders";
+                and Tumult did not find them in the step_path folders of the tool policy. The \
+                plugin is one of an admin folder, so Tumult installs nothing for it: ask the \
+                admin to install them. A program in another folder needs that folder under \
+                step_path in the tool policy";
     assert_eq!(said, [text, text]);
     let temp = bench.temp.path().display().to_string();
     assert!(said.iter().all(|said| !said.contains(&temp)), "{said:?}");
@@ -239,9 +241,10 @@ fn a_missing_program_names_the_step_path_folders_where_tumult_looked() {
 
     let said = format!(
         "the function tool-user/look needs the programs cat, not-in-the-listed-folders, and \
-         Tumult did not find them in the step_path folders of the tool policy: {}, {}. Install \
-         them in one of these folders, or ask the admin to add the folder that holds them to \
-         step_path in the tool policy",
+         Tumult did not find them in the step_path folders of the tool policy. The plugin is one \
+         of an admin folder, so Tumult installs nothing for it: ask the admin to install them. A \
+         program in another folder needs that folder under step_path in the tool policy. Tumult \
+         looked in: {}, {}",
         listed.display(),
         more.display()
     );

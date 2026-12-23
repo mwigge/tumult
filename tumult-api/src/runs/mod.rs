@@ -99,7 +99,8 @@ pub(crate) async fn slo_refusal(
 
 /// Every refusal a run of the definition `toon` with the values `vars` would
 /// get when it starts, and the tools it uses: `resolved` is its plan with
-/// its values filled in. The run queue judges it with the executor of a
+/// its values filled in, for a run in `env`, or `None` when no environment
+/// is named yet. The run queue judges it with the executor of a
 /// run, as the seat that runs it, and looks for its programs. `None` when
 /// the daemon has no run queue. Validate, the dry run, a request and a
 /// GameDay all ask it, so they refuse the same plans.
@@ -108,6 +109,7 @@ pub(crate) async fn judged(
     toon: &str,
     vars: &std::collections::HashMap<String, String>,
     resolved: &tumult_core::types::Experiment,
+    env: Option<&str>,
 ) -> Result<Option<(Vec<Refusal>, Tools)>, ApiError> {
     let Some(queue) = state.runs_handle().cloned() else {
         return Ok(None);
@@ -115,8 +117,10 @@ pub(crate) async fn judged(
     let written = tumult_core::engine::parse_experiment(toon)
         .map_err(|_| bad_request("the definition can not be read"))?;
     let (toon, vars, resolved) = (toon.to_string(), vars.clone(), resolved.clone());
+    let env = env.map(str::to_string);
     // It reads the plugin folders of the admin.
-    tokio::task::spawn_blocking(move || queue.judge_plan(&toon, &vars, &written, &resolved))
+    let judge = move || queue.judge_plan(&toon, &vars, &written, &resolved, env.as_deref());
+    tokio::task::spawn_blocking(judge)
         .await
         .map(Some)
         .map_err(|e| crate::sql_util::internal(format!("judge task failed: {e}")))
@@ -128,8 +132,9 @@ pub(crate) async fn refusals_of(
     toon: &str,
     vars: &std::collections::HashMap<String, String>,
     resolved: &tumult_core::types::Experiment,
+    env: Option<&str>,
 ) -> Result<Vec<Refusal>, ApiError> {
-    let judged = judged(state, toon, vars, resolved).await?;
+    let judged = judged(state, toon, vars, resolved, env).await?;
     Ok(judged.map(|(refusals, _)| refusals).unwrap_or_default())
 }
 

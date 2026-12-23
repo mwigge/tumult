@@ -2,8 +2,6 @@
 
 use std::path::PathBuf;
 
-// Each command of `tumult tools` allows one thing: the names say which.
-#[allow(clippy::enum_variant_names)]
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum ToolsAction {
     /// Allow one exact process step of an experiment in the tool policy
@@ -199,6 +197,24 @@ pub(crate) enum ToolsAction {
         /// ~/.tumult/tools.toon
         #[arg(long)]
         policy: Option<PathBuf>,
+    },
+    /// Install the packages that hold the programs one tool needs
+    ///
+    /// Shows the packages and the exact command, asks, and starts the
+    /// package manager of the system: apt, apk, dnf, pacman or brew. It
+    /// installs only what is missing, from the sources the system already
+    /// trusts. It needs root (brew: the user who owns Homebrew), never
+    /// starts sudo and never asks for a password.
+    Install {
+        /// A bundled plugin such as `tumult-stress`, one of its functions
+        /// such as `tumult-stress/cpu-stress`, `k6` or `oha`
+        tool: String,
+        /// Do not ask before the package manager starts
+        #[arg(long)]
+        yes: bool,
+        /// Show the packages and the command, and install nothing
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 

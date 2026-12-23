@@ -76,6 +76,16 @@ impl ActivityExecutor for ProcessExecutor {
         self.inner.clear_plan(experiment)
     }
 
+    /// It never has an environment, so a direct run over MCP installs no
+    /// package; it only looks at the hosts of the remote steps.
+    fn prepare(
+        &self,
+        experiment: &tumult_core::types::Experiment,
+        stop: Option<&CancellationToken>,
+    ) -> Result<(), tumult_core::tool_policy::PlanRefusal> {
+        self.inner.prepare(experiment, stop)
+    }
+
     fn tool_policy(&self) -> std::sync::Arc<tumult_core::tool_policy::ToolPolicy> {
         self.inner.tool_policy()
     }
@@ -126,6 +136,36 @@ mod tests {
         assert_eq!(places.bundled.len(), 1, "{places:?}");
         assert!(places.bundled[0].join("examples/http-api.js").is_file());
         assert!(std::sync::Arc::ptr_eq(&executor.tool_policy(), &policy));
+    }
+
+    /// The look at the host of a remote step is the one of the inner
+    /// executor: a stop that came before ends it.
+    #[test]
+    fn a_run_is_made_ready_by_the_inner_executor() {
+        let policy = std::sync::Arc::new(tumult_core::tool_policy::ToolPolicy::without_file());
+        let executor = ProcessExecutor::new(&Ok(policy), HashMap::new());
+        let stop = CancellationToken::new();
+        stop.cancel();
+        let arguments = serde_json::json!({
+            "host": "127.0.0.1", "port": 1, "user": "chaos",
+            "plugin": "tumult-process", "function": "process-exists",
+            "arguments": {"name": "nginx"},
+        });
+        let experiment = tumult_core::types::Experiment {
+            method: vec![Activity {
+                provider: Provider::Native {
+                    plugin: "tumult-ssh".into(),
+                    function: "run_tool".into(),
+                    arguments: serde_json::from_value(arguments).unwrap(),
+                },
+                ..Activity::default()
+            }],
+            ..Default::default()
+        };
+
+        let refused = executor.prepare(&experiment, Some(&stop)).unwrap_err();
+
+        assert_eq!(refused.to_string(), "stopped before the first step");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

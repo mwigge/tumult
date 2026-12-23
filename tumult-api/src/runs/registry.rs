@@ -73,7 +73,7 @@ pub async fn validate(
         Ok(preview) => preview,
         Err(e) => return Ok(Json(json!({"valid": false, "error": e}))),
     };
-    let refusals = super::refusals_of(&state, &req.toon, &req.vars, &experiment).await?;
+    let refusals = super::refusals_of(&state, &req.toon, &req.vars, &experiment, None).await?;
     if !refusals.is_empty() {
         let error = tumult_ingest::runs::Refusal::all_in_words(&refusals);
         return Ok(Json(

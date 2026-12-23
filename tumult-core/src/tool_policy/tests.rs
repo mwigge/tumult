@@ -66,6 +66,7 @@ fn policy(text: &str) -> ToolPolicy {
         seat: Seat::Service,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     }
 }
 
@@ -177,6 +178,7 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
             seat: Seat::Service,
             own: Vec::new(),
             function_lines: Vec::new(),
+            environment: None,
         };
 
         assert_eq!(
@@ -233,6 +235,7 @@ fn the_exact_remote_entry_of_an_ssh_step_clears_it() {
         seat: Seat::Service,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     };
 
     assert_eq!(judge(&policy, &step), by_admin("allow_remote", None));
@@ -489,6 +492,7 @@ fn an_ssh_entry_holds_the_user_and_the_port_and_a_step_must_match_both() {
         seat: Seat::Service,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     };
     let cases = [
         (
@@ -1355,6 +1359,7 @@ fn a_step_that_passes_the_arguments_of_a_control_is_refused() {
         seat: Seat::Service,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     };
     // A script gets each argument in upper case: any case is the name.
     for name in [
@@ -1826,6 +1831,7 @@ fn on_a_service_each_ssh_step_needs_an_entry_for_its_host_user_and_port() {
         seat: Seat::Service,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     };
     assert_eq!(
         judge_bundled(&from_the_cli, &step),
@@ -1887,6 +1893,7 @@ fn listing_load_folders(seat: Seat, folders: &[&Path]) -> ToolPolicy {
         seat,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     }
 }
 
@@ -2382,6 +2389,7 @@ fn listing_in_the_workspace(root: &Path) -> Listing {
         seat: Seat::Service,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     };
     Listing {
         policy,

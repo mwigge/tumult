@@ -312,7 +312,7 @@ async fn a_dry_run_says_which_rule_would_hold_the_approval_now() {
 }
 
 #[tokio::test]
-async fn a_dry_run_that_only_reads_needs_no_approval_and_one_without_an_environment_has_no_tier() {
+async fn a_dry_run_that_only_reads_needs_no_approval_and_one_without_an_environment_is_for_dev() {
     let p = people(spawn_server().await).await;
     let registry_id = register(&p.srv.base, &p.olga, crate::runs::PROBE_ONLY_TOON).await;
     let path = "/api/runs/dry-run";
@@ -326,9 +326,7 @@ async fn a_dry_run_that_only_reads_needs_no_approval_and_one_without_an_environm
     assert_eq!(reads["plan"]["scope"]["only_measures"], true, "{reads}");
     assert_eq!(reads["needs_approval"], false, "{reads}");
     assert_eq!(reads["approver_role"], Value::Null, "{reads}");
-    assert_eq!(nowhere["tier"], Value::Null, "{nowhere}");
-    assert_eq!(nowhere["needs_approval"], Value::Null, "{nowhere}");
-    assert_eq!(nowhere["allowed"], true, "{nowhere}");
+    assert_eq!(nowhere, reads);
 }
 
 /// The execution is bound to other environments than the one asked for.

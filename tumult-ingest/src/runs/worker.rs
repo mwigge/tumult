@@ -135,10 +135,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // which the API gives back, is made from fixed words and the names of
     // the experiment as written; the full text goes to the log.
     let written = plan.written();
-    // The values of the run stay in the fingerprint of its approval; a
-    // step gets a value of the server only where its own argument or env
-    // value names it, so the executor adds no variable.
-    let executor = factory(std::collections::HashMap::new());
+    let executor = super::executor_in(factory, Some(&request.env));
     // The approval is checked against the tools this executor will run.
     match changed_since_the_request(
         shared,
@@ -273,6 +270,9 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         move || tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config)
     };
     let result = tokio::task::spawn_blocking(run_experiment).await;
+    // Whatever the end of the run is, what was put on the host is told.
+    let installed = executor.installed();
+    super::packages::note(ingest, &run_id, &installed).await;
     let journal = match result {
         Ok(Ok(mut journal)) => {
             note_advice_at_start(&mut journal.slo_impacts, &advice);
@@ -283,6 +283,13 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             // The runner judges the plan again before its first step.
             tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %e.with_values(&experiment), "the run did not start");
             let said = format!("runner: {}", e.for_caller(Some(written)));
+            // Its plan was refused, or a package could not be installed: no
+            // step ran, so there is nothing to roll back.
+            if matches!(e, tumult_core::runner::RunnerError::ToolPolicy(_)) {
+                let said = super::packages::and_installed(said, &installed);
+                super::packages::fail_before_a_step(ingest, &run_id, said).await;
+                return;
+            }
             fail(ingest, &run_id, &executor, &said).await;
             return;
         }

@@ -67,39 +67,7 @@ impl Tier {
     }
 }
 
-/// Environment classes, matched case-insensitively on the env name: an
-/// exact class word, or a class word followed by a separator (`-`, `_`,
-/// `.`), so `prod`, `prod-eu`, `production_2` are production and `devprod`
-/// is not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EnvClass {
-    Production,
-    Staging,
-    Other,
-}
-
-const PRODUCTION_WORDS: [&str; 3] = ["prod", "production", "live"];
-const STAGING_WORDS: [&str; 6] = ["staging", "stage", "stg", "preprod", "pre-prod", "uat"];
-
-fn matches_class_word(env: &str, word: &str) -> bool {
-    env == word
-        || env.strip_prefix(word).is_some_and(|rest| {
-            rest.starts_with('-') || rest.starts_with('_') || rest.starts_with('.')
-        })
-}
-
-/// Classify a target-environment name. Deterministic; documented in ADR-013.
-#[must_use]
-pub fn env_class(env: &str) -> EnvClass {
-    let env = env.trim().to_lowercase();
-    if PRODUCTION_WORDS.iter().any(|w| matches_class_word(&env, w)) {
-        return EnvClass::Production;
-    }
-    if STAGING_WORDS.iter().any(|w| matches_class_word(&env, w)) {
-        return EnvClass::Staging;
-    }
-    EnvClass::Other
-}
+pub use tumult_core::environment::{env_class, EnvClass};
 
 /// Action-name fragments treated as destructive faults for tiering
 /// (case-insensitive substring match on the activity name and the provider
@@ -333,23 +301,6 @@ pub fn evaluate_t3_gate(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn env_classification_is_exact_or_separator_prefixed() {
-        assert_eq!(env_class("prod"), EnvClass::Production);
-        assert_eq!(env_class("PROD-eu"), EnvClass::Production);
-        assert_eq!(env_class("production_2"), EnvClass::Production);
-        assert_eq!(env_class("live.eu-west"), EnvClass::Production);
-        assert_eq!(env_class("staging"), EnvClass::Staging);
-        assert_eq!(env_class("STAGE-1"), EnvClass::Staging);
-        assert_eq!(env_class("pre-prod"), EnvClass::Staging);
-        assert_eq!(env_class("uat.eu"), EnvClass::Staging);
-        assert_eq!(env_class("dev"), EnvClass::Other);
-        assert_eq!(env_class("devprod"), EnvClass::Other); // no separator
-        assert_eq!(env_class("prodly"), EnvClass::Other);
-        assert_eq!(env_class(" prod "), EnvClass::Production); // trimmed
-        assert_eq!(env_class(""), EnvClass::Other);
-    }
 
     fn intro(fault_kinds: usize, has_rollback: bool, destructive: bool) -> Introspection {
         Introspection {

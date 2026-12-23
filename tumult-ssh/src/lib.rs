@@ -26,10 +26,12 @@
 pub mod config;
 pub mod error;
 pub mod native;
+mod remote_programs;
 pub mod session;
 pub(crate) mod telemetry;
 
 pub use config::{AuthMethod, HostKeyPolicy, SshConfig};
 pub use error::SshError;
 pub use native::{check_run_tool, run_bundled_tool, SshExecutor, RUN_TOOL};
+pub use remote_programs::{missing_on_the_host, RemoteLack};
 pub use session::{CommandResult, SshSession};

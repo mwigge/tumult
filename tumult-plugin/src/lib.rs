@@ -40,6 +40,7 @@ pub mod discovery;
 pub mod executor;
 pub mod manifest;
 pub mod native;
+pub mod packages;
 pub mod programs;
 pub mod registry;
 pub mod remote;

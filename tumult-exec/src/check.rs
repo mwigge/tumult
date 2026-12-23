@@ -9,12 +9,14 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use tumult_core::engine::{
     build_config_env, build_secret_env, check_definition, flatten_secrets, EngineError,
 };
-use tumult_core::tool_policy::{Place, PlanRefusal, RefusedStep, Seat, ToolPolicy, Verdict};
+use tumult_core::tool_policy::{Place, PlanRefusal, RefusedStep, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, Provider};
 use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
 use tumult_plugin::discovery::DiscoveryReport;
 use tumult_plugin::executor::{build_env_vars, validate_arguments, ExecutorError};
 use tumult_plugin::native::{NativeArgs, NativeExecutorRegistry};
+
+use crate::install::{Lack, Tool};
 
 #[cfg(test)]
 mod tests;
@@ -440,70 +442,80 @@ pub fn clear_to_start(
 }
 
 /// Which programs of the steps and the load of `experiment` are not on this
-/// machine, in words, or `None` when they all are. For `tumult validate` it
-/// is a warning: the machine that checks a file may not be the one that
-/// runs it. On a service the text names no folder.
+/// machine, in words, or `None` when they all are, or the run installs them
+/// (`install_in` of the tool policy). For `tumult validate` it is a
+/// warning: the machine that checks a file may not be the one that runs it.
+/// On a service the text names no folder.
 #[must_use]
 pub fn missing_programs(experiment: &Experiment, policy: &ToolPolicy) -> Option<String> {
-    let plugins = crate::policy::plugins_of(policy);
-    crate::missing_programs_of(experiment, &plugins, &path_of_the_programs(policy), policy)
+    let path = path_of_the_programs(policy);
+    let lacks = lacks_under(experiment, policy, &path);
+    crate::install::refusal(experiment, &lacks, policy, &path)
 }
 
-/// Why the load tool of `load` can not start: its program, or the one the
-/// operator names for it, is not on `path`, the path of the programs of
-/// the steps, where the driver looks for it. On the CLI it also names the
-/// folders of `path`, the only ones Tumult looks in, and the setting that
-/// names the program; on a service it names the tool only.
-pub(crate) fn missing_load_program(
+/// The packages a run of `experiment` installs before its first step under
+/// `policy`, one line each: none when nothing is missing or the operator
+/// does not let a run install.
+#[must_use]
+pub fn packages_to_install(experiment: &Experiment, policy: &ToolPolicy) -> Vec<String> {
+    let lacks = lacks_under(experiment, policy, &path_of_the_programs(policy));
+    let planned = crate::install::planned(experiment, &lacks, policy).unwrap_or_default();
+    crate::install::named(planned)
+        .into_iter()
+        .map(|(name, how)| format!("{name}: {how}"))
+        .collect()
+}
+
+fn lacks_under(experiment: &Experiment, policy: &ToolPolicy, path: &std::ffi::OsStr) -> Vec<Lack> {
+    crate::install::lacks_of(experiment, &crate::policy::plugins_of(policy), path)
+}
+
+/// What the load tool of `load` lacks: its program, or the one the operator
+/// names for it, is not on `path`, the path of the programs of the steps,
+/// where the driver looks for it.
+pub(crate) fn load_lack(
     load: &tumult_core::types::LoadConfig,
     path: &std::ffi::OsStr,
-    policy: &ToolPolicy,
-) -> Option<String> {
+) -> Option<Lack> {
     use tumult_core::types::LoadTool;
-    let (tool, setting) = match load.tool {
+    let (tool, variable) = match load.tool {
         LoadTool::K6 => ("k6", "TUMULT_K6_BINARY"),
         LoadTool::Oha => ("oha", "TUMULT_OHA_BINARY"),
         // The tool policy refuses it by its own rule.
         LoadTool::Jmeter => return None,
     };
-    let program = std::env::var(setting).unwrap_or_else(|_| tool.to_string());
+    let program = std::env::var(variable).unwrap_or_else(|_| tool.to_string());
     let found = if program.contains('/') {
         std::path::Path::new(&program).is_file()
     } else {
         tumult_plugin::programs::found_on(&program, path).is_some()
     };
-    if found {
-        return None;
-    }
-    let missing = format!("the load needs the program {tool}, and Tumult did not find it");
-    if policy.seat() == Seat::Service {
-        return Some(missing);
-    }
-    let folders = if policy.step_path().is_empty() {
-        "the system folders"
-    } else {
-        "the step_path folders of the tool policy"
-    };
-    Some(format!(
-        "{missing}. Tumult looks in {folders} only: {}. Install it in one of them, or set \
-         {setting} to its full path",
-        std::path::Path::new(path).display()
-    ))
+    (!found).then(|| Lack {
+        tool: Tool::Load {
+            variable,
+            set: program != tool,
+        },
+        missing: vec![tool.to_string()],
+    })
 }
 
 /// Why the shared load of a `GameDay` can not start on this machine: its
-/// program is not here. It is `None` for a day without a load.
+/// program is not here, and the day does not install it. It is `None` for a
+/// day without a load.
 #[must_use]
 pub fn missing_program_of_the_day(
     day: &tumult_core::types::GameDay,
     policy: &ToolPolicy,
 ) -> Option<String> {
-    let load = day.load.as_ref()?;
-    missing_load_program(load, &path_of_the_programs(policy), policy)
+    let plan = Experiment {
+        load: day.load.clone(),
+        ..Experiment::default()
+    };
+    missing_programs(&plan, policy)
 }
 
 /// The path the programs of the steps are looked up on under `policy`.
-fn path_of_the_programs(policy: &ToolPolicy) -> std::ffi::OsString {
+pub(crate) fn path_of_the_programs(policy: &ToolPolicy) -> std::ffi::OsString {
     let folders = Some(policy.step_path()).filter(|folders| !folders.is_empty());
     tumult_plugin::programs::path_of_the_steps(folders.as_deref())
 }

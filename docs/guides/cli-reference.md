@@ -507,6 +507,11 @@ error that names both, so no one thinks the rules of the home file apply.
 | `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
 | `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range of `/8` or longer (IPv6: `/32`) such as `10.0.0.0/8`, the start of container names and `*`, or `namespace:<name>` for Kubernetes. A fault that reaches every address without its target needs no target entry: `allow-function --for every-address` lists the function. An entry of this machine (`localhost`, a loopback or unspecified address) names one port. A range never holds a loopback, link-local, metadata or unspecified address, and `allow-target` warns of one that holds only those. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
 | `allow-cloud` | `--policy <POLICY>` | Let a step of the daemon or MCP call one function of `tumult-cloud` with the cloud account of the service: write a `cloud` entry `<provider>/<function>`. A function that destroys needs a `!` at the end, such as `aws/ec2_terminate_instance!`. A function that starts a stored template names the one it may start, such as `aws/fis_start_experiment:<template id>` or `azure/chaos_start:<subscription>/<resource group>/<experiment>`. See [cloud functions](../plugins/index.md#cloud-functions) |
+| `install` | `--yes`, `--dry-run` | Install the packages that hold the programs one tool needs and this machine lacks. The tool is a bundled plugin, `<plugin>/<function>`, `k6` or `oha`. It shows the packages and the command, asks, and starts the package manager of the system. `--yes` does not ask, `--dry-run` only shows. It needs root (Homebrew: the user who owns it), never starts `sudo`, and ends with an error when a program is still missing. See [Install the programs of a tool](../security/install-programs.md) |
+
+```bash
+tumult tools install tumult-stress/cpu-stress --dry-run
+```
 
 ```bash
 tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
@@ -1412,7 +1417,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with the telemetry, such as `authorization=Bearer <token>` |
 | `OTEL_SERVICE_NAME` | Service name of the telemetry. Default `tumult` |
 | `OTEL_RESOURCE_ATTRIBUTES` | More attributes of the telemetry, such as `deployment.environment.name=staging` |
-| `TUMULT_ENVIRONMENT` | The environment of the log lines when `OTEL_RESOURCE_ATTRIBUTES` sets none; see [Logging](logging.md) |
+| `TUMULT_ENVIRONMENT` | The environment of the log lines when `OTEL_RESOURCE_ATTRIBUTES` sets none; see [Logging](logging.md). On the CLI it is also the environment that [`install_in`](../security/install-programs.md#in-a-run) of the tool policy is read for |
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |

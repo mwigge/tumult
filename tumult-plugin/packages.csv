@@ -1,0 +1,58 @@
+program,apt,apk,dnf,pacman,brew,elsewhere
+awk,mawk,gawk,gawk,gawk,gawk,
+cat,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+cp,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+cut,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+date,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+dd,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+df,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+dig,bind9-dnsutils,bind-tools,bind-utils,bind,bind,
+dirname,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+docker,,docker-cli,docker-cli,,docker,Install the Docker client by hand: https://docs.docker.com/engine/install/ (Debian 13 has it as docker-cli).
+du,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+find,findutils,findutils,findutils,findutils,,It is part of macOS.
+getent,libc-bin,musl-utils,glibc-common,glibc,,It is a program of Linux only.
+grep,grep,grep,grep,grep,,It is part of macOS.
+head,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+host,bind9-host,bind-tools,bind-utils,bind,bind,
+ip,iproute2,iproute2-minimal,iproute,iproute2,,It is a program of Linux only.
+iptables,iptables,iptables,iptables-nft,iptables,,It is a program of Linux only.
+k6,,,,,k6,Get it from https://grafana.com/docs/k6/latest/set-up/install-k6/
+kafka-broker-api-versions,,,,,kafka,Get the Kafka tools from https://kafka.apache.org/downloads
+kafka-broker-api-versions.sh,,,,kafka,,Get the Kafka tools from https://kafka.apache.org/downloads
+kafka-consumer-groups,,,,,kafka,Get the Kafka tools from https://kafka.apache.org/downloads
+kafka-consumer-groups.sh,,,,kafka,,Get the Kafka tools from https://kafka.apache.org/downloads
+kafka-topics,,,,,kafka,Get the Kafka tools from https://kafka.apache.org/downloads
+kafka-topics.sh,,,,kafka,,Get the Kafka tools from https://kafka.apache.org/downloads
+mkdir,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+mktemp,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+mv,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+mysql,default-mysql-client,mariadb-client,mariadb,mariadb-clients,mysql,
+nslookup,bind9-dnsutils,bind-tools,bind-utils,bind,bind,
+oha,,,,oha,oha,Get it from https://github.com/hatoo/oha
+openssl,openssl,openssl,openssl,openssl,,It is part of macOS.
+pg_dump,postgresql-client,postgresql17-client,postgresql,postgresql-libs,,Homebrew keeps libpq apart: install it by hand and list its bin folder under step_path.
+pg_isready,postgresql-client,postgresql17-client,postgresql,postgresql-libs,,Homebrew keeps libpq apart: install it by hand and list its bin folder under step_path.
+pg_restore,postgresql-client,postgresql17-client,postgresql,postgresql-libs,,Homebrew keeps libpq apart: install it by hand and list its bin folder under step_path.
+pgrep,procps,procps-ng,procps-ng,procps-ng,,It is part of macOS.
+ping,iputils-ping,iputils-ping,iputils,iputils,,It is part of macOS.
+podman,,,,,,Install the engine that runs your containers by hand: https://podman.io/docs/installation
+ps,procps,procps-ng,procps-ng,procps-ng,,It is part of macOS.
+psql,postgresql-client,postgresql17-client,postgresql,postgresql-libs,,Homebrew keeps libpq apart: install it by hand and list its bin folder under step_path.
+pumba,,,,,pumba,Get it from https://github.com/alexei-led/pumba
+redis-cli,redis-tools,redis,redis,valkey,redis,
+rm,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+rmdir,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+sed,sed,sed,sed,sed,,It is part of macOS.
+setsid,util-linux,util-linux-misc,util-linux,util-linux,,Homebrew keeps util-linux apart: install it by hand and list its bin folder under step_path.
+sh,dash,busybox-binsh,bash,bash,,It is part of macOS.
+sha256sum,coreutils,coreutils,coreutils,coreutils,coreutils,
+sleep,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+stress-ng,stress-ng,stress-ng,stress-ng,stress-ng,stress-ng,
+tail,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+tc,iproute2,iproute2-tc,iproute-tc,iproute2,,It is a program of Linux only.
+timeout,coreutils,coreutils,coreutils,coreutils,coreutils,
+touch,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+tr,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+uname,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.
+wc,coreutils,coreutils,coreutils,coreutils,,It is part of macOS.

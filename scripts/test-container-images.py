@@ -56,6 +56,10 @@ SOCKET = "/var/run/docker.sock:/var/run/docker.sock"
 # runs the demo experiments, and has no socket when Krönika runs alone.
 ADDED = {(LABS, "tumultd"): (KRONIKA, "tumultd")}
 PLUGINS_PAGE = ROOT / "docs/plugins/index.md"
+# The one table of packages that Tumult installs from, built into the binary.
+PACKAGES = ROOT / "tumult-plugin/packages.csv"
+INSTALL_PAGE = ROOT / "docs/security/install-programs.md"
+MANAGERS = ("apt", "apk", "dnf", "pacman", "brew")
 
 # What a runtime stage must never install: a compiler or a build tool.
 BUILD_TOOLS = (
@@ -260,6 +264,83 @@ def manifest_functions():
         ):
             found[(manifest.parent.name, function)] = next(csv.reader([listed]))
     return found
+
+
+def package_rows():
+    """The rows of the table that Tumult installs from, by program."""
+    return {
+        row["program"]: row for row in csv.DictReader(PACKAGES.read_text().splitlines())
+    }
+
+
+def tools_by_program():
+    """The bundled tools that need each program."""
+    found = {"k6": {"`load:` with k6"}, "oha": {"`load:` with oha"}}
+    for plugin, entry in manifest_entries():
+        names, optional = alternatives(entry)
+        for name in names if not optional else []:
+            found.setdefault(name, set()).add(f"`{plugin}`")
+    return found
+
+
+def package_table():
+    """The table of the page on installs: one line for the programs that the
+    same tools need from the same packages."""
+    grouped = {}
+    needed_by = tools_by_program()
+    for program, row in package_rows().items():
+        tools = needed_by.get(program, set())
+        named = ", ".join(sorted(tools))
+        if len(tools) > 4 or row["apt"] == "coreutils":
+            named = "Most script plugins"
+        packages = tuple(row[manager] for manager in MANAGERS)
+        grouped.setdefault((named, packages), []).append(f"`{program}`")
+    lines = []
+    for (named, packages), programs in sorted(grouped.items()):
+        cells = [f"`{name}`" if name else "none" for name in packages]
+        lines.append(f"| {' | '.join([named, ', '.join(programs), *cells])} |")
+    return lines
+
+
+class PackageTableTests(unittest.TestCase):
+    """The table that Tumult installs from agrees with the table of the
+    images, and the page on installs shows it."""
+
+    def test_the_images_and_an_install_take_a_program_from_the_same_package(self):
+        # An image may pin a version in the name, as postgresql-client-16.
+        # Its package of the Docker client holds the daemon too: an image
+        # does not start that, and an install on a host would.
+        rows = package_rows()
+        compared = 0
+        for program, package in table()["packages"].items():
+            if program not in rows or program == "docker":
+                continue
+            compared += 1
+            apt = rows[program]["apt"]
+            with self.subTest(program=program, image=package, install=apt):
+                self.assertRegex(package, rf"^{re.escape(apt)}(-\d+)?$")
+        self.assertGreater(compared, 40)
+
+    def test_a_program_that_debian_lacks_has_no_package_of_apt(self):
+        rows = package_rows()
+        for program, why in table()["outside"].items():
+            if program not in rows or not why.startswith("Not in Debian"):
+                continue
+            with self.subTest(program=program):
+                self.assertEqual(rows[program]["apt"], "")
+
+    def test_each_program_a_tool_needs_has_a_row_and_no_row_is_left_over(self):
+        # The proxy daemon is a binary of Tumult itself, and `df` is only in
+        # the text of a hint.
+        needed = set(tools_by_program()) | {"df", "sh"}
+        self.assertEqual(sorted(needed), sorted(package_rows()))
+        native = set(table()["native"]) - {"tumult-net-proxyd"}
+        self.assertEqual(sorted(native - set(package_rows())), [])
+
+    def test_the_page_on_installs_shows_the_table(self):
+        page = INSTALL_PAGE.read_text()
+        shown = [line for line in page.splitlines() if line.count(" | ") == 6]
+        self.assertEqual(shown[1:], package_table())
 
 
 class ProgramTableTests(unittest.TestCase):

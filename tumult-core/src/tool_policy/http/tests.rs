@@ -502,6 +502,7 @@ fn a_placeholder_in_the_function_or_an_argument_name_of_a_native_step_is_refused
             seat: Seat::Service,
             own: Vec::new(),
             function_lines: Vec::new(),
+            environment: None,
         },
     ] {
         for step in [

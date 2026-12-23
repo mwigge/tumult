@@ -17,6 +17,7 @@ mod folder;
 #[cfg(test)]
 mod function_tests;
 mod http;
+mod install_in;
 mod judge;
 mod load_script;
 mod refusal;
@@ -44,6 +45,7 @@ pub use http::{
     HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
     CARRIES_SERVER_VALUE, HTTP_PLUGIN,
 };
+pub use install_in::{AskedBy, PackageRecord};
 pub use judge::{
     is_a_control_argument, sets_a_control_variable, sets_a_refused_variable,
     sets_a_setting_of_the_service, AdminEntry, Image, PluginSource, Rule, StepFacts, Verdict,
@@ -102,6 +104,10 @@ pub struct ToolPolicyRecord {
     /// got from the process that started them. Never a value.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub step_env: Vec<String>,
+    /// Each package that Tumult installed for the run before its first
+    /// step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<PackageRecord>,
 }
 
 /// What a run read of its host for its configuration and secrets: names
@@ -155,6 +161,9 @@ pub struct ToolPolicy {
     own: Vec<PathBuf>,
     /// The line of each entry of `service_functions` in the file.
     function_lines: Vec<usize>,
+    /// The environment of the run, as its operator or the daemon names it.
+    /// Never one that only the experiment names.
+    environment: Option<String>,
 }
 
 impl ToolPolicy {
@@ -168,6 +177,7 @@ impl ToolPolicy {
             seat: Seat::Service,
             own: Vec::new(),
             function_lines: Vec::new(),
+            environment: None,
         }
     }
 
@@ -246,6 +256,7 @@ impl ToolPolicy {
             seat: Seat::Service,
             own: Vec::new(),
             function_lines,
+            environment: None,
         }))
     }
 

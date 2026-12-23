@@ -16,6 +16,7 @@ mod gameday;
 mod gate;
 mod incident;
 mod init;
+mod install;
 mod load;
 mod manual;
 mod mcp;
@@ -93,6 +94,7 @@ pub use dora::{
     cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
 };
 pub use init::cmd_init;
+pub use install::{cmd_tools_install, InstallOptions};
 pub use mcp::{cmd_mcp_serve, ServeOptions as McpServeOptions, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;

@@ -10,6 +10,7 @@
 //! | [`assert_kept`] | always | compare a text with the file kept in the repository; `TUMULT_BLESS=1` keeps the new text |
 //! | [`HttpStub`], [`Reply`] | always | an HTTP server on `127.0.0.1` and a port of the system, that keeps each request it got |
 //! | [`fake_bin`], [`write_executable`] | always, Unix | an executable file that can be spawned at once, without the "Text file busy" race |
+//! | [`PackageSystem`] | always, Unix | a system with a stand-in package manager, so no test starts a real one |
 //! | [`take_interrupts`] | always, Unix | a stand-in script can trap `SIGINT`, also when the tests run as a background job |
 //! | [`cpu_time_of`] | always, Unix | bound what some code costs, whatever else the machine does |
 //! | [`in_a_mount_space`], [`bind`] | always, Linux | a test that mounts something, in a user and mount space of its own |
@@ -44,6 +45,8 @@ mod loopback;
 mod mount_space;
 #[cfg(feature = "otel")]
 mod otel;
+#[cfg(unix)]
+mod package_system;
 #[cfg(feature = "recorded")]
 pub mod recorded;
 #[cfg(feature = "sql-corpus")]
@@ -75,6 +78,8 @@ pub use otel::{
     attribute, capture_spans, capture_spans_async, install_recording_tracer, span_attribute,
     HistogramPoint, MetricCapture, MetricPoint,
 };
+#[cfg(unix)]
+pub use package_system::PackageSystem;
 #[cfg(feature = "tls")]
 pub use tls::{TestCa, TestCaFiles};
 #[cfg(feature = "builders")]

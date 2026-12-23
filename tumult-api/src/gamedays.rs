@@ -78,7 +78,8 @@ pub async fn validate(
         if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment, toon).await? {
             return Err(bad_request(format!("experiment {path:?}: {refusal}")));
         }
-        let refusals = crate::runs::refusals_of(&state, toon, &HashMap::new(), &experiment).await?;
+        let refusals =
+            crate::runs::refusals_of(&state, toon, &HashMap::new(), &experiment, None).await?;
         if !refusals.is_empty() {
             let reasons = tumult_ingest::runs::Refusal::all_in_words(&refusals);
             return Err(bad_request(format!("experiment {path:?}: {reasons}")));
@@ -366,6 +367,7 @@ pub async fn start_campaign(
             &definition.definition_toon,
             &HashMap::new(),
             &experiment,
+            Some(&req.env),
         )
         .await?;
         if !refusals.is_empty() {

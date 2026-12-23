@@ -85,14 +85,19 @@ async fn a_digest_goes_to_one_who_could_see_a_run_of_the_plan() {
     let ask = json!({"registry_id": registry_id});
 
     let seen = dry_run(&p, &p.olga, ask.clone()).await;
-    let scoped = dry_run(&p, &pia, ask).await;
+    let scoped = dry_run(&p, &pia, ask.clone()).await;
+    let lena = add_scoped_token(&p.srv, "lena", "operator", &["lab"]).await;
+    let (status, body) = post_auth(&p.srv.base, "/api/runs/dry-run", &lena, ask).await;
 
     assert!(
         seen["tools"]["file 1 of method step 1"].is_string(),
         "{seen}"
     );
-    assert_eq!(scoped["refusals"], json!([]), "{scoped}");
+    // With no environment named it is a run in `dev`, as the request of it.
+    let rule = &scoped["refusals"][0]["rule"];
+    assert_eq!(rule, "execution.not_bound", "{scoped}");
     assert_eq!(scoped["tools"], json!({}), "{scoped}");
+    assert_eq!(status, 403, "{body}");
 }
 
 // ── A file that keeps changing ──

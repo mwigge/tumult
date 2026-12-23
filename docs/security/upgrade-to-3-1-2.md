@@ -67,7 +67,8 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 | k6 no longer downloads another k6 for a script that needs an extension | k6 scripts that import an extension | Build a k6 with the extension. For a `load:` block, name it in `TUMULT_K6_BINARY`. For a `k6-start` step, install it as `k6` in the system path. See [Load testing](../guides/load-testing-guide.md) |
 | A script step runs 3600 seconds at most | Steps with a longer `timeout_s` | Lower it, or split the step |
 | `tumult-process` takes a `name` as the whole name, wants 6 characters in a `pattern`, and signals one process | Steps that kill or freeze by name | Write the whole name. For more than one process, set `count` |
-| `tumult run`, its `--dry-run` and `tumult gameday run` refuse a plan when a program of a step is missing | CI jobs that dry-run on a machine without the tools | Use `tumult validate` there: it warns and goes on |
+| `tumult run`, its `--dry-run` and `tumult gameday run` refuse a plan when a program of a step is missing | CI jobs that dry-run on a machine without the tools | Use `tumult validate` there: it warns and goes on. To get the program: `tumult tools install <tool>`. See [Install the programs of a tool](install-programs.md) |
+| A `run_tool` step is refused before the run when its remote host answers and lacks a program | Steps of `tumult-ssh` `run_tool` | Run the command of the refusal on that host |
 | Four templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `net-latency` takes `delay_ms`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
 | The scaffold takes a URL to probe, not a command | Callers that send `probe_command` | Send `probe_url` |
 
@@ -122,6 +123,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 
 | What changes | Who it touches | What to do |
 |---|---|---|
+| More names of an environment count as production or staging, such as `eu-prod`, `prd`, `prod1` and `eu-staging` | Runs in such an environment: they get a higher risk tier, and need an approval | Nothing, or rename the environment. See [which names count](../architecture/runs-and-approvals.md#which-names-count-as-production) |
+| A dry run with no `env` answers for `dev`, as the run does | Scripts that read a `null` tier | Send `env` |
 | A run reaches only the hosts, containers, namespaces and cloud functions you list. A function that drops data or loads the host needs an entry too | Every daemon and every MCP server | Follow [Set up a daemon after the upgrade](daemon-after-the-upgrade.md): four steps, with each list and its command |
 | There is one tool policy file. The system file beside a named file is an error, and nothing starts | A host with a system file and a file named by `--policy` or `TUMULT_TOOL_POLICY`. For the CLI, a file in the home folder counts too | Keep one, and move the other away. The error names both. See [The tool policy file](tool-policy-file.md) |
 | One person approves a run. For tier T3 that person is an admin, and never the one who asked | Teams that had two approvers for T3 | Have two people who can take part: one asks, an admin approves. A run that waits from 3.1.1 needs one approval now |

@@ -64,6 +64,7 @@ fn policy(text: &str, seat: Seat) -> ToolPolicy {
         seat,
         own: Vec::new(),
         function_lines: Vec::new(),
+        environment: None,
     }
 }
 

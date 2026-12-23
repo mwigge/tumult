@@ -106,7 +106,7 @@ async fn already_asked(
     Ok(Some((StatusCode::OK, Json(body)).into_response()))
 }
 
-fn default_env() -> String {
+pub(super) fn default_env() -> String {
     "dev".into()
 }
 
@@ -178,7 +178,14 @@ async fn ask(
     if let Some(refusal) = super::slo_refusal(state, &experiment, &def.definition_toon).await? {
         return Err(bad_request(refusal));
     }
-    let refusals = super::refusals_of(state, &def.definition_toon, &req.vars, &experiment).await?;
+    let refusals = super::refusals_of(
+        state,
+        &def.definition_toon,
+        &req.vars,
+        &experiment,
+        Some(&req.env),
+    )
+    .await?;
     if !refusals.is_empty() {
         return Err(super::can_not_start(&refusals));
     }

@@ -2,7 +2,9 @@
 # each, and the images that run the tools: which plugins each runs.
 # scripts/test-container-images.py checks this table against the manifests
 # of the bundled plugins, the native tools, the experiments of each stack
-# and the Dockerfiles, and docs/plugins/index.md shows it.
+# and the Dockerfiles, and docs/plugins/index.md shows it. The packages that
+# Tumult itself installs are in tumult-plugin/packages.csv; the same script
+# checks that both tables name the same package.
 
 # The packages that each base has already: debian:bookworm-slim, and the
 # Debian 13 slim base of python:3.13-slim.

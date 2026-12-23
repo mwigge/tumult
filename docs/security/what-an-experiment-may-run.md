@@ -229,6 +229,7 @@ See [When a run says that it is done](../architecture/runs-and-approvals.md#when
 | `host_variables` | The variables of the host the run read | `CHAOS_DB_HOST` |
 | `secret_files` | The secret files the run read, as written | `/run/secrets/db/password` |
 | `step_env` | The `step_env` variables the steps got | `DOCKER_HOST` |
+| `packages` | Each package Tumult installed for the run: name, version, package manager and who asked | `stress-ng`, `0.17.8`, `apt`, `setting` |
 
 It holds names only, never a value.
 
