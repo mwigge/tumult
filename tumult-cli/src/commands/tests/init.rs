@@ -201,6 +201,7 @@ fn judged_experiment() -> Experiment {
                 start_vus: 1,
                 ramp_up_s: 10.0,
             }),
+            max_rps: None,
         }),
         guards: vec![Guard {
             name: "error-budget".into(),

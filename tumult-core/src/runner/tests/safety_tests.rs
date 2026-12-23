@@ -193,6 +193,7 @@ fn baseline_only_runs_probes_without_controls_faults_load_or_rollbacks() {
         duration_s: None,
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     let mock = MockExecutor::always_succeed();
     let calls = mock.call_count.clone();
@@ -248,6 +249,7 @@ fn a_declared_load_whose_tool_has_no_adapter_fails_before_faults() {
         duration_s: None,
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     let mock = MockExecutor::always_succeed();
     let calls = mock.call_count.clone();

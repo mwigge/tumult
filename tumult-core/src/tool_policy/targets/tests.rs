@@ -410,6 +410,7 @@ fn load(tool: crate::types::LoadTool, script: &str) -> crate::types::LoadConfig 
         duration_s: None,
         thresholds: std::collections::HashMap::new(),
         profile: None,
+        max_rps: None,
     }
 }
 

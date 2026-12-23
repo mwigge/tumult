@@ -709,6 +709,7 @@ fn free_everywhere(secret: &str) -> Experiment {
             duration_s: None,
             thresholds: HashMap::new(),
             profile: None,
+            max_rps: None,
         }),
         ..Experiment::default()
     }

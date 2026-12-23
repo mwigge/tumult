@@ -402,21 +402,19 @@ impl K6LoadExecutor {
 #[must_use]
 pub fn k6_shape_args(config: &LoadConfig) -> Vec<String> {
     let plan = load_profile::plan(config);
+    let mut args = vec!["--vus".to_string(), plan.start_vus.to_string()];
     if config.profile.is_none() {
         let duration = config
             .duration_s
             .map_or_else(|| "30s".to_string(), |s| format!("{s}s"));
-        return vec![
-            "--vus".into(),
-            plan.start_vus.to_string(),
-            "--duration".into(),
-            duration,
-        ];
+        args.extend(["--duration".into(), duration]);
+    } else {
+        for stage in load_profile::k6_stages(&plan) {
+            args.extend(["--stage".into(), stage]);
+        }
     }
-    let mut args = vec!["--vus".to_string(), plan.start_vus.to_string()];
-    for stage in load_profile::k6_stages(&plan) {
-        args.push("--stage".into());
-        args.push(stage);
+    if let Some(rate) = config.max_rps {
+        args.extend(["--rps".into(), rate.to_string()]);
     }
     args
 }
@@ -647,6 +645,7 @@ mod tests {
             duration_s: Some(60.0),
             thresholds: std::collections::HashMap::new(),
             profile,
+            max_rps: None,
         }
     }
 

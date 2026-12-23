@@ -2,6 +2,7 @@
 
 use crate::types::{
     Activity, Experiment, LoadConfig, LoadProfile, LoadTool, Provider, TestKind, Tolerance,
+    MAX_LOAD_RPS,
 };
 
 use super::EngineError;
@@ -535,6 +536,12 @@ fn validate_load(experiment: &Experiment) -> Result<(), EngineError> {
     };
     if load.vus == Some(0) {
         return Err(invalid("vus must be at least 1"));
+    }
+    if load
+        .max_rps
+        .is_some_and(|rate| !(1..=MAX_LOAD_RPS).contains(&rate))
+    {
+        return Err(invalid(&format!("max_rps must be 1 to {MAX_LOAD_RPS}")));
     }
     let Some(profile) = load.profile.as_ref() else {
         return validate_seconds("load", "duration_s", load.duration_s);

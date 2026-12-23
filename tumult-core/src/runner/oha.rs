@@ -4,7 +4,7 @@
 //!
 //! oha cannot shape traffic over time, so the adapter runs the plan's
 //! [`load_profile::windows`] one process at a time
-//! (`-c <vus> -z <len> -w -t <timeout>`), parses each JSON summary into a
+//! (`-c <vus> -z <len> -w -t <timeout>`, and `-q <max_rps>` when there is one), parses each JSON summary into a
 //! [`LoadSample`], and aggregates the windows into the run's
 //! [`LoadResult`]. A soak profile with `sample_interval_s` therefore
 //! streams one sample per interval; a flat config is a single window and a
@@ -691,6 +691,8 @@ fn await_slot(
 struct WindowRunner {
     binary: String,
     url: std::ffi::OsString,
+    /// The most requests a second, of all users together.
+    max_rps: Option<u32>,
     /// `None` gives each window [`default_request_timeout`].
     request_timeout: Option<Duration>,
     grace: Duration,
@@ -750,8 +752,11 @@ impl WindowHost for WindowRunner {
             // The policy cleared the host of this URL only, so oha follows
             // no answer to another one, whatever its version does.
             .arg("--redirect")
-            .arg("0")
-            .arg(&self.url)
+            .arg("0");
+        if let Some(rate) = self.max_rps {
+            cmd.arg("-q").arg(rate.to_string());
+        }
+        cmd.arg(&self.url)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         let spawned = crate::spawn::alone(|| cmd.spawn());
@@ -1100,6 +1105,7 @@ impl LoadExecutor for OhaLoadExecutor {
         let runner = WindowRunner {
             binary,
             url: config.script.as_os_str().to_owned(),
+            max_rps: config.max_rps,
             request_timeout,
             grace: self.window_grace,
             control: Arc::clone(&control),
@@ -1862,6 +1868,7 @@ mod tests {
         let runner = WindowRunner {
             binary: "true".into(),
             url: "http://127.0.0.1:1/".into(),
+            max_rps: None,
             request_timeout: None,
             grace: Duration::from_secs(5),
             control: Arc::new(Control::default()),

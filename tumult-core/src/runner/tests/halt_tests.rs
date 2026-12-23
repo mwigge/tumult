@@ -128,6 +128,7 @@ fn halt_with_load(outcome: Result<LoadResult, String>) -> (Journal, Vec<String>,
         duration_s: Some(600.0),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
 
     let rollback_ran = Arc::new(AtomicBool::new(false));
@@ -306,6 +307,7 @@ fn guard_breach_aborts_the_load_instead_of_waiting_for_its_plan() {
         duration_s: Some(600.0),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
 
     let (guard_exit_sender, guard_exit_receiver) = mpsc::channel();

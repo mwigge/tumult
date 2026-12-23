@@ -614,6 +614,7 @@ mod tests {
                 duration_s: Some(60.0),
                 thresholds: HashMap::new(),
                 profile: None,
+                max_rps: None,
             }),
             experiments: vec![
                 GameDayExperiment {

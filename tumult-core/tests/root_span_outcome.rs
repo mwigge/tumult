@@ -572,6 +572,7 @@ fn under_missing_oha(title: &str) -> (Experiment, RunConfig) {
             duration_s: Some(1.0),
             thresholds: std::collections::HashMap::new(),
             profile: None,
+            max_rps: None,
         }),
         ..one_action(title)
     };

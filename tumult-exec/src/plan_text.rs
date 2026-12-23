@@ -93,8 +93,12 @@ fn load_line(load: &LoadConfig) -> String {
     };
     let users = load.vus.map(|vus| counted(vus, "user", "users"));
     let duration = load.duration_s.map(|s| format!("{s}s"));
+    let rate = load
+        .max_rps
+        .map(|rate| format!("at most {rate} requests a second"));
     let parts: Vec<String> = users
         .into_iter()
+        .chain(rate)
         .chain(duration)
         .chain([shape.to_string()])
         .collect();

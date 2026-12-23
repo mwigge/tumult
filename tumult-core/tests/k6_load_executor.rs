@@ -20,6 +20,7 @@ fn config() -> LoadConfig {
         duration_s: Some(1.0),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     }
 }
 

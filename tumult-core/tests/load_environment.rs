@@ -42,6 +42,7 @@ fn config(tool: LoadTool, script: &str) -> LoadConfig {
         duration_s: Some(0.2),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     }
 }
 

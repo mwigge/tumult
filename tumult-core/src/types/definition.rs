@@ -290,7 +290,14 @@ pub struct LoadConfig {
     /// Traffic shape; `None` is a flat `vus` for `duration_s`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<LoadProfile>,
+    /// The most requests a second of all users together, 1 to
+    /// [`MAX_LOAD_RPS`]; `None` is as many as the users can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rps: Option<u32>,
 }
+
+/// The highest `max_rps` a load may name.
+pub const MAX_LOAD_RPS: u32 = 10_000;
 
 // ── Regulatory Mapping ─────────────────────────────────────────
 
@@ -725,6 +732,7 @@ mod tests {
                     duration_s: Some(1.0),
                     thresholds: HashMap::new(),
                     profile: None,
+                    max_rps: None,
                 });
             }),
         ];
@@ -873,6 +881,7 @@ mod tests {
                 ("http_req_failed_rate".into(), 0.01),
             ]),
             profile: None,
+            max_rps: None,
         };
         let decoded: LoadConfig = toon_round_trip(&config);
         assert_eq!(decoded, config);

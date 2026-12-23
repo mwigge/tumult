@@ -218,6 +218,7 @@ fn with_a_load() -> Experiment {
             duration_s: Some(1.0),
             thresholds: std::collections::HashMap::new(),
             profile: None,
+            max_rps: None,
         }),
         ..experiment()
     }

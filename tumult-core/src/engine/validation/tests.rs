@@ -598,6 +598,7 @@ fn with_load(
             duration_s,
             thresholds: HashMap::new(),
             profile,
+            max_rps: None,
         }),
         ..Default::default()
     })

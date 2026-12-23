@@ -67,6 +67,7 @@ pub(super) fn experiment_with_load() -> Experiment {
         duration_s: Some(10.0),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     exp
 }
@@ -501,6 +502,7 @@ fn a_declared_load_runs_with_the_adapter_of_its_tool() {
         duration_s: Some(1.0),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
 
@@ -535,6 +537,7 @@ fn on_a_service_a_load_script_outside_the_listed_folders_is_refused_before_k6_st
         duration_s: Some(1.0),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     let config = RunConfig {
         tool_policy: Arc::new(crate::tool_policy::ToolPolicy::without_file()),
@@ -592,6 +595,7 @@ fn k6_gets_the_full_path_of_the_script_the_policy_took() {
         duration_s: Some(1.0),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     let policy =
         crate::tool_policy::ToolPolicy::without_file().on_seat(crate::tool_policy::Seat::Cli);

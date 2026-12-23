@@ -182,6 +182,7 @@ fn experiment(tool: LoadTool, end: End) -> Experiment {
             duration_s: Some(1.0),
             thresholds: std::collections::HashMap::new(),
             profile: None,
+            max_rps: None,
         }),
         method: vec![step("fault", ActivityType::Action)],
         rollbacks: vec![step("undo", ActivityType::Action)],

@@ -27,6 +27,7 @@ fn config(profile: Option<LoadProfile>, duration_s: f64) -> LoadConfig {
         duration_s: Some(duration_s),
         thresholds: HashMap::new(),
         profile,
+        max_rps: None,
     }
 }
 

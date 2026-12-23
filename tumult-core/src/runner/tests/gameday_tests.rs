@@ -517,6 +517,7 @@ pub(super) fn short_load(tool: LoadTool) -> LoadConfig {
         duration_s: Some(0.2),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     }
 }
 

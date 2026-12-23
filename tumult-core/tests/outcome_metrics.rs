@@ -309,6 +309,7 @@ fn a_run_whose_load_did_not_start_is_counted_and_timed_as_a_failure() {
             duration_s: Some(1.0),
             thresholds: std::collections::HashMap::new(),
             profile: None,
+            max_rps: None,
         }),
         ..one_action("load did not start")
     };

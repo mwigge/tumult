@@ -342,6 +342,7 @@ fn load(duration_s: f64, profile: Option<LoadProfile>) -> LoadConfig {
         duration_s: Some(duration_s),
         thresholds: HashMap::new(),
         profile,
+        max_rps: None,
     }
 }
 

@@ -352,7 +352,7 @@ fn every_field(secret: &std::path::Path) -> Experiment {
                      "confidence": "high", "rationale": "v", "prior_runs": 1},
         "baseline": {"duration_s": 1.0, "warmup_s": 1.0, "interval_s": 1.0,
                      "method": "static", "sigma": 1.0, "confidence": 1.0},
-        "load": {"tool": "oha", "script": "v", "vus": 1, "duration_s": 1.0,
+        "load": {"tool": "oha", "script": "v", "vus": 1, "duration_s": 1.0, "max_rps": 1,
                  "thresholds": {"v": 1.0},
                  "profile": {"type": "spike", "peak_vus": 2, "after_s": 1.0,
                              "hold_s": 1.0, "sample_interval_s": 1.0}},
@@ -806,11 +806,13 @@ fn sets_every_field_of_the_plans(experiment: &Experiment) {
         duration_s,
         thresholds,
         profile,
+        max_rps,
     }) = load
     else {
         panic!("no load");
     };
     assert!(vus.is_some() && duration_s.is_some() && !thresholds.is_empty());
+    assert!(max_rps.is_some());
     let Some(LoadProfile::Spike {
         peak_vus: _,
         after_s: _,
