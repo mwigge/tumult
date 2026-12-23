@@ -497,7 +497,7 @@ class ExternalPeerCheckTests(unittest.TestCase):
             self.assertIn(NO_PEER, result.stdout.splitlines())
 
     def test_a_peer_called_by_the_runner_fails(self):
-        for runner in ("svc:tumult", "svc:tumult-mcp"):
+        for runner in ("svc:tumult", "svc:tumult-mcp", "svc:tumultd"):
             with self.subTest(runner):
                 star = with_peer(ext_map(), "demo-sshd", runner)
                 with FakeDaemon(star=star) as daemon:

@@ -69,11 +69,16 @@ function isFollowing() {
   return Boolean(state.followed) && !state.followed.answer?.done;
 }
 
+// What the run help says while the page follows a run.
+function followingHelp(lesson) {
+  return state.followed.lesson === lesson?.id
+    ? "The run you asked for is not over yet. Follow it below."
+    : "The run you asked for is not over yet. Select its lesson to follow it.";
+}
+
 function updateRunControls() {
   const lesson = state.selected;
-  const busy = isFollowing()
-    ? "The run you asked for is not over yet. Select its lesson to follow it."
-    : busyHelp();
+  const busy = isFollowing() ? followingHelp(lesson) : busyHelp();
   $("run-start").disabled =
     !lesson?.steps.length ||
     !$("armed").checked ||

@@ -96,7 +96,7 @@ a database, a broker or a vendor API.
 | Client span of `checkout` | Peer on the map |
 |---|---|
 | `db.system.name=postgresql`, `db.namespace=orders`, `server.address=DB.internal` | `ext:orders`, technology `postgresql`: `db.namespace` comes first |
-| Any client span of `tumult` or `tumult-mcp` | none: these are probes of what Tumult tests |
+| Any client span of `tumult`, `tumult-mcp` or `tumultd` | none: these are probes of what Tumult tests |
 | Past 5,000 pairs of caller and peer | the map says `truncated` |
 
 Each key is in [Star Map mapping](../reference/star-map-mapping.md#ext-peers).

@@ -91,7 +91,7 @@ Its name is the first of these keys with a value (status as of December
 
 - [`db.system.name`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/db/)
   is the technology, never the name: two Postgres databases stay two nodes.
-- The runner's own spans (`tumult`, `tumult-mcp`) give no ext node.
+- The runner's own spans (`tumult`, `tumult-mcp`, `tumultd`) give no ext node.
 - One node, in the smallest environment of its callers, under its busiest
   caller.
 

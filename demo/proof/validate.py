@@ -364,7 +364,8 @@ def test_agentic_trajectories() -> None:
                 MCP_CONTAINER,
                 "sh",
                 "-c",
-                f"tumult agentic trajectory --pack {pack}",
+                # It writes a journal in its folder, and the root is read-only.
+                f"cd /tmp && tumult agentic trajectory --pack {pack}",
             ],
             capture_output=True,
             text=True,

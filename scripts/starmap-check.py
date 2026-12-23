@@ -52,7 +52,7 @@ MIN_WORKLOADS = 4
 MIN_DEFINITIONS = 8
 # The service names the runner reports as. The Star Map leaves out their
 # client spans (RUNNER_SERVICES in tumult-api/src/handlers/starmap.rs).
-RUNNERS = ("tumult", "tumult-mcp")
+RUNNERS = ("tumult", "tumult-mcp", "tumultd")
 TECHNOLOGY = "postgresql"
 # The service of the demo app, as its spans name it (demo/app).
 DEMO_APP = "svc:demo-app"

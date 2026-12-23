@@ -98,11 +98,11 @@ const GRAPH_ROW_LIMIT: usize = 50_000;
 /// spellings (an IP, a pod name); no map shows more nodes than the
 /// largest budget, so the read stops there and the map says `truncated`.
 const PEER_ROW_LIMIT: usize = MAX_BUDGET;
-/// The service names the runner reports as: `tumult`, and `tumult-mcp`
-/// in the demo, where the experiments run in the container of the MCP
-/// server. Their client spans are probes of the systems they test, not
+/// The service names a runner reports as: `tumult` for the CLI, `tumultd`
+/// for a run of the daemon, and `tumult-mcp` for the MCP server and the CLI
+/// in its container. Their client spans are probes of the systems they test, not
 /// calls the system makes, so they name no peer.
-const RUNNER_SERVICES: &[&str] = &["tumult", "tumult-mcp"];
+const RUNNER_SERVICES: &[&str] = &["tumult", "tumult-mcp", "tumultd"];
 
 #[derive(Deserialize)]
 pub(crate) struct StarMapParams {
@@ -2326,17 +2326,18 @@ mod tests {
         assert!(q.sql.contains("m.target_environment IN ($3, $4)"));
         assert_eq!(q.binds.params(), ["demo", "o'hare", "demo", "o'hare"]);
         let q = peers_sql(&window);
-        assert!(q.sql.contains("s.service_name NOT IN ($1, $2)"));
+        assert!(q.sql.contains("s.service_name NOT IN ($1, $2, $3)"));
         assert!(q
             .sql
-            .contains("s.ts_ns >= CAST($3 AS BIGINT) AND s.ts_ns < CAST($4 AS BIGINT)"));
-        assert!(q.sql.contains("s.target_environment IN ($6, $7)"));
+            .contains("s.ts_ns >= CAST($4 AS BIGINT) AND s.ts_ns < CAST($5 AS BIGINT)"));
+        assert!(q.sql.contains("s.target_environment IN ($7, $8)"));
         let child_from = (100 - PARENT_LOOKBACK_NS).to_string();
         assert_eq!(
             q.binds.params(),
             [
                 "tumult",
                 "tumult-mcp",
+                "tumultd",
                 "100",
                 "200",
                 child_from.as_str(),
