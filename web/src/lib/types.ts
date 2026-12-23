@@ -1507,7 +1507,7 @@ export interface DryRunPlan {
 
 /**
  * The dry-run plan's blast-radius summary (`plan.scope`): the declared note,
- * the fault actions with their target-identifying arguments, the guards and
+ * the actions with their target-identifying arguments, the guards and
  * the concurrent-fault cap. Always present — nulls/empty when undeclared.
  */
 export interface DryRunScope {
@@ -1523,6 +1523,52 @@ export interface DryRunScope {
     /** Nothing in the plan can act. A plan with no fault action can still have
      * a rollback, a control or a load. */
     only_measures: boolean;
+    /** The target the definition declares; null without one. */
+    target: { system: string; environment: string | null } | null;
+    /** The different targets the steps aim at, and how many steps act and name none. */
+    affects: {
+        targets: { name: string; namespace: string | null }[];
+        steps_without_target: number;
+    };
+}
+
+/** One node of the Star Map that depends on a target. */
+export interface MapDependant {
+    id: string;
+    kind: StarKind;
+    label: string;
+    /** 1 when it depends on the target directly. */
+    hops: number;
+    /** The node through which it depends on the target; null when directly. */
+    through: string | null;
+}
+
+/** One node of the Star Map with the name of a target. */
+export interface TargetNode {
+    id: string;
+    kind: StarKind;
+    label: string;
+    total: number;
+    direct: number;
+    /** How many are more steps away than the deepest focus of the map, so it may not show them. */
+    beyond_the_view: number;
+    /** The depth at which a focus on this node shows the others. */
+    depth: number;
+    /** The environment the map can be opened in; null for every one. */
+    map_env: string | null;
+    /** The nearest ones; `total` counts them all. */
+    dependants: MapDependant[];
+}
+
+/** `GET /api/starmap/dependants`: what depends on each target. */
+export interface MapDependants {
+    as_of_ns: number;
+    range: string;
+    env: string | null;
+    /** A source table was longer than its row limit; the answer is incomplete. */
+    truncated: boolean;
+    /** The nodes of a target, the one with the most dependants first; none when it is not on the map. */
+    targets: { target: string; nodes: TargetNode[] }[];
 }
 
 /** One rule that says no to a plan: what it stops, and why. */

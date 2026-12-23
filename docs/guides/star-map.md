@@ -261,6 +261,36 @@ the pairs in `possibly_same`.
 A pair is a suggestion, never evidence. It changes no node, edge, gap or
 score, and nothing is merged. A person decides.
 
+## What depends on a target
+
+The page of a run asks the map what depends on the target of its plan. The
+map finds the target by name, with the rule of
+[possibly the same](#possibly-the-same), and follows `depends_on`, `calls`
+and `runs_on` back from it.
+
+One target can be more than one node. On the demo, `demo-postgres` is
+`sys:demo/demo-postgres`, the system that experiments test, and
+`svc:demo-postgres`, the service that others depend on. Nothing joins them,
+so the page says that they are possibly the same. The link opens the map at
+the node that has the dependants.
+
+`GET /api/starmap/dependants` needs the Viewer role. It takes `target`, up
+to 10 times, with `env` and `range` as for the map. Each node of a target
+has:
+
+| Field | What it says |
+|---|---|
+| `id`, `kind`, `label` | Which node it is |
+| `total`, `direct` | How many nodes depend on it, and how many of them directly |
+| `dependants` | The 10 nearest, each with its `hops` and the node it goes `through` |
+| `depth`, `map_env` | The depth and the environment with which the map shows them. `map_env` is `null` when one of them names no environment |
+| `beyond_the_view` | How many are more than 4 steps away, so that the map may not show them |
+
+- A target that is not on the map has no nodes.
+- No dependant means that the map knows of none, not that there is none.
+- A user with scopes gets what the map shows them: no name and no count of
+  another environment, and no node that names none.
+
 ## The API
 
 `GET /api/starmap` needs the Viewer role.

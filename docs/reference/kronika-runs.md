@@ -91,13 +91,14 @@ Route `/runs/new`. How do I start a run of a registered experiment?
 |---|---|---|
 | Pick a definition | The experiments the run queue can run. A GameDay is not here: it starts on its own page | `GET /api/registry`, `GET /api/registry/{id}`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Fill in parameters | The parameters of the definition | `GET /api/registry/{id}` |
-| Dry run | The resolved plan, each rule that refuses it in plain words with what to do, and when no one could approve the run, why (Operator). **Start** stays off while a rule stops the run. [What a dry run tells you](../architecture/runs-and-approvals.md#what-a-dry-run-tells-you) | `POST /api/runs/dry-run` |
+| Dry run | The resolved plan, each rule that refuses it in plain words with what to do, and when no one could approve the run, why (Operator). **Start** stays off while a rule stops the run. [What a dry run tells you](../architecture/runs-and-approvals.md#what-a-dry-run-tells-you) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
 | Start | Queues the run, or asks for an approval (Operator) | `POST /api/runs`; writes `runs`, `run_audit`, `approval_requests` |
 
 See [when no approval can release a run](../architecture/runs-and-approvals.md#when-no-approval-can-release-a-run).
 
 - **API:** `GET /api/registry`, `GET /api/registry/{id}`,
-  `POST /api/runs/dry-run`, `POST /api/runs`.
+  `POST /api/runs/dry-run`, `GET /api/starmap/dependants`,
+  `POST /api/runs`.
 
 ### Run detail
 
@@ -108,7 +109,7 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 | Part | What it shows | Data from |
 |---|---|---|
 | Header | The run and its state, with the stop button (Operator) | `GET /api/runs/{id}`, `POST /api/runs/{id}/stop`; [`runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| Blast radius | The planned blast radius: a plan, not a measure | `POST /api/runs/dry-run` |
+| Blast radius | The planned [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan): the targets, and what may feel it, with a link to the Star Map. A plan, not a measure (Operator) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
 | Live trace | The trace of the run as it runs | `GET /api/experiments/{id}`, `GET /api/experiments/windows` |
 | Impact | Each probe against its forecast band. The only chart of a forecast; see [Forecasting](../guides/forecasting.md) | `GET /api/runs/{id}/impact`; [`probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), the forecast sidecar |
 | Approval chain | Approve and reject (Approver), break-glass (Admin) | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`, `POST /api/runs/{id}/break-glass`; [`approval_requests`, `approval_decisions`](../operate/lake-tables.md#runs-the-daemon-starts) |
@@ -116,7 +117,8 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 
 - **API:** `GET /api/runs/{id}`, `GET /api/runs/{id}/impact`,
   `GET /api/experiments/{id}`, `GET /api/experiments/windows`,
-  `POST /api/runs/dry-run`, `POST /api/runs/{id}/stop`,
+  `POST /api/runs/dry-run`, `GET /api/starmap/dependants`,
+  `POST /api/runs/{id}/stop`,
   `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`,
   `POST /api/runs/{id}/break-glass`.
 

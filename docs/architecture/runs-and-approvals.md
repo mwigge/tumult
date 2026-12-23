@@ -464,7 +464,7 @@ and the answer.
 | `refusals` | Each rule that says no: its `rule`, the `reason`, and what it `stops`: `run`, or `approval` for a rule that holds the approval as things are now |
 | `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. For `dev` when the request has no `env` |
 | `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan |
-| `plan` | The steps in order, with secret and configuration values masked. `plan.scope.only_measures` says whether nothing in it can act |
+| `plan` | The steps in order, with secret and configuration values masked. `plan.scope` is its [blast radius](#the-blast-radius-of-a-plan) |
 | `execution_hash` | What `POST /api/runs` takes to ask for the plan you saw. It is good for the same `env` and `target` only |
 
 **Example.** A plan with a step that the tool policy does not allow:
@@ -496,6 +496,23 @@ and the answer.
 | `autopilot_policy` and the names of its rules | [What can still hold a T3 approval](#what-can-still-hold-a-t3-approval) |
 
 No answer holds a secret value or a folder of the host.
+
+#### The blast radius of a plan
+
+The page of a run and **New run** show the same blast radius, so the person
+who asks and the person who approves see the same.
+
+| Part | Where it comes from |
+|---|---|
+| The target of each step | `plan.scope.actions`: the arguments that name a target, such as `container_id` |
+| The declared target | `plan.scope.target`: the `target` of the definition |
+| How many targets | `plan.scope.affects.targets`: different targets, not steps. A pause and an unpause of one container affect one target |
+| Steps that name no target | `plan.scope.affects.steps_without_target`. The page then says that there may be more, or that the target is not known |
+| Whether it can act at all | `plan.scope.only_measures` |
+| What may feel it | The [Star Map](../guides/star-map.md#what-depends-on-a-target): the systems that depend on the target, nearest first, with a link to the map |
+
+It is a plan, not a measure of what the run did. The Star Map part loads on
+its own: when the map is slow or fails, the rest of the page still works.
 
 The same refusals, with the same rules, end a validate, a request, an
 approval and a break-glass with the list `refusals`. The approval looks

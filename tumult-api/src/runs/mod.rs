@@ -15,6 +15,7 @@
 //! `plan` (dry-run + scope summary), `control` (create/stop/stop-all),
 //! `read` (list/detail/audit_verify), `runnable` (what the queue can run).
 
+mod aims;
 mod control;
 mod plan;
 mod read;

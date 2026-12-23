@@ -6,7 +6,7 @@
     import { dryRunBlocked } from '#lib/approval.js';
     import Badge from '#lib/components/Badge.svelte';
     import PlanRefusals from '#lib/components/PlanRefusals.svelte';
-    import ScopeSummary, { targetedActions } from '#lib/components/ScopeSummary.svelte';
+    import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import type {
         DryRunResponse,
         DryRunStep,
@@ -85,9 +85,10 @@
         dry !== null && dry.valid && dry.allowed && dryKey !== null && dryKey === currentKey,
     );
 
-    // Targeted fault actions in the current dry-run plan — the honest count
-    // behind the launch button's "affects N targets".
-    const affected = $derived(dry !== null && dry.valid ? targetedActions(dry.plan.scope) : 0);
+    // The different targets of the current dry-run plan, for the launch button.
+    const affected = $derived(
+        dry !== null && dry.valid ? dry.plan.scope.affects.targets.length : 0,
+    );
 
     // Why no one could approve the run the dry run would ask for, as the API
     // says it; null when an approval could release it.
@@ -344,7 +345,7 @@
                     </div>
                 {/if}
                 <h3>Blast radius</h3>
-                <ScopeSummary scope={plan.scope} />
+                <ScopeSummary scope={plan.scope} env={dry.execution_context?.env} />
                 {#if plan.hypothesis}
                     <h3>Hypothesis — {plan.hypothesis.title}</h3>
                     {#if plan.hypothesis.probes.length === 0}

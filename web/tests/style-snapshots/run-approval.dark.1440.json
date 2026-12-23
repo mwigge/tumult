@@ -648,6 +648,88 @@
       "display": "block",
       "margin": "8px 0px 0px"
     },
+    "div.shell > main[main].main > div.panel > div.scope > div.hint > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.hint #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > h3[heading] \"WHAT MAY FEEL IT\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 4px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > ul[list]": {
+      "display": "block",
+      "padding": "0px 0px 0px 24px",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > ul[list] > li[listitem]": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > ul[list] > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > ul[list] > li[listitem] > span.meta": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > ul[list] > li[listitem] #2": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > ul[list] > li[listitem] #2 > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > ul[list] > li[listitem] #2 > span.meta": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > p[paragraph] #2": {
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > p[paragraph] #2 > a[link] \"Open the blast radius on the Star Map\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel > div.scope > div.dependants > p[paragraph].hint #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px"
+    },
     "div.shell > main[main].main > div.panel > div.plan-note": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",

@@ -126,11 +126,26 @@ pub(super) struct Window {
 /// What a valid request asks for. It carries no time: the window is
 /// taken when the lake is read, which can be well after the request
 /// arrived when it waited for another build of the same map.
-struct Plan {
-    query: StarQuery,
+pub(super) struct Plan {
+    pub(super) query: StarQuery,
     range_s: i64,
     /// Empty means every environment.
     envs: Vec<String>,
+}
+
+impl StarMapParams {
+    /// The parameters of the whole map of `env` over `range`.
+    pub(super) fn of_window(range: Option<String>, env: Option<String>) -> Self {
+        Self {
+            range,
+            env,
+            focus: None,
+            depth: None,
+            kinds: None,
+            budget: None,
+            include: None,
+        }
+    }
 }
 
 impl Plan {
@@ -197,7 +212,7 @@ fn envs_for(principal: &Principal, env: Option<&str>) -> Result<Vec<String>, Api
     Ok(vec![env.to_string()])
 }
 
-fn validate(params: StarMapParams, principal: &Principal) -> Result<Plan, ApiError> {
+pub(super) fn validate(params: StarMapParams, principal: &Principal) -> Result<Plan, ApiError> {
     let range = params.range.unwrap_or_else(|| DEFAULT_RANGE.to_string());
     let Some(range_s) = parse_range(&range) else {
         return Err(bad_request(invalid_range(&range)));
@@ -1580,7 +1595,7 @@ fn assemble_traced(
 /// The cache key: every parameter that shapes the response, and the
 /// principal's scopes, never only the `env` parameter. JSON keeps the
 /// parts apart whatever characters they carry.
-fn cache_key(query: &StarQuery, scopes: &[String]) -> String {
+pub(super) fn cache_key(query: &StarQuery, scopes: &[String]) -> String {
     let mut scopes = scopes.to_vec();
     scopes.sort();
     scopes.dedup();
@@ -1618,7 +1633,7 @@ fn wants_fresh(headers: &HeaderMap) -> bool {
 /// The oldest stored response this request accepts. `no-cache` is
 /// honoured down to [`REFRESH_FLOOR`] and no further, so no viewer can
 /// make every request read the lake.
-fn max_age(headers: &HeaderMap) -> Duration {
+pub(super) fn max_age(headers: &HeaderMap) -> Duration {
     if wants_fresh(headers) {
         return REFRESH_FLOOR;
     }
@@ -1640,7 +1655,7 @@ fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
 /// The response for a serialised map: `304` when the caller already
 /// holds it. `private` because the body depends on who asked, `no-cache`
 /// so a browser revalidates with the `ETag` instead of trusting a copy.
-fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
+pub(super) fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
     let validators = [
         (ETAG, map.etag.clone()),
         (CACHE_CONTROL, "private, no-cache".to_string()),
@@ -1654,13 +1669,29 @@ fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
 
 /// Read, assemble and serialise on the blocking pool.
 async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<CachedMap, ApiError> {
+    let parent = tracing::Span::current();
+    let envs = window.envs.len();
+    build_with(state, window, move |inputs| {
+        let map = assemble_traced(&parent, &inputs, &query, envs);
+        serde_json::to_vec(&map)
+            .map(CachedMap::new)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Read the rows of the map in `window` and give them to `answer`, both on
+/// the blocking pool.
+pub(super) async fn build_with(
+    state: &ApiState,
+    window: Window,
+    answer: impl FnOnce(StarInputs) -> Result<CachedMap, String> + Send + 'static,
+) -> Result<CachedMap, ApiError> {
     let org = state.org();
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
     let binding = state.score_runtime().binding();
     let entity_events = state.entity_events;
-    let parent = tracing::Span::current();
-    let envs = window.envs.len();
     let read = move |reader: &Reader| {
         load(
             reader,
@@ -1673,18 +1704,12 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
             entity_events,
         )
     };
-    let assemble = move |inputs: StarInputs| {
-        let map = assemble_traced(&parent, &inputs, &query, envs);
-        serde_json::to_vec(&map)
-            .map(CachedMap::new)
-            .map_err(|e| e.to_string())
-    };
-    read_then_build(&state.db_path, read, assemble).await
+    read_then_build(&state.db_path, read, answer).await
 }
 
 /// The map `plan` asks for: the stored one, or the one `read` returns
 /// for the window as it is when the read starts.
-async fn cached<F, Fut>(
+pub(super) async fn cached<F, Fut>(
     cache: &StarMapCache,
     key: &str,
     max_age: Duration,

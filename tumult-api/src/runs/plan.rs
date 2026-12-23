@@ -279,23 +279,12 @@ async fn holds_of(
     Ok(hold.map(|(rule, reason)| stopping("approval", &Refusal::new(rule, reason))))
 }
 
-/// Provider argument keys that identify what a fault aims at; everything
-/// else (durations, rates, flags) stays out of the scope summary.
-const TARGET_ARG_KEYS: &[&str] = &[
-    "container",
-    "host",
-    "selector",
-    "process",
-    "interface",
-    "pod",
-    "namespace",
-];
-
 /// The blast-radius summary of a resolved experiment: the declared note, the
 /// fault-injecting method steps with their identifying arguments, the guards
 /// and the concurrent-fault cap. `only_measures` is whether nothing in the
 /// plan can act: a plan without a fault can still have a rollback, a control
-/// or a load. Nulls and empty lists stand for "nothing
+/// or a load. `target` is the target the definition declares, and `affects`
+/// the different targets the steps name. Nulls and empty lists stand for "nothing
 /// declared" — the block is always present.
 fn scope_of(experiment: &tumult_core::types::Experiment) -> Value {
     let actions: Vec<Value> = experiment
@@ -329,31 +318,22 @@ fn scope_of(experiment: &tumult_core::types::Experiment) -> Value {
         "guards": guards,
         "max_concurrent_faults": experiment.max_concurrent_faults,
         "only_measures": experiment.only_measures(),
+        "target": super::aims::declared(experiment),
+        "affects": super::aims::affects(experiment),
     })
 }
 
 /// One-line provider identity plus the arguments that name its target.
 fn provider_summary(provider: &tumult_core::types::Provider) -> (String, String, Value) {
     use tumult_core::types::Provider;
+    let targets = Value::Object(super::aims::target_arguments(provider));
     match provider {
         Provider::Native {
-            plugin,
-            function,
-            arguments,
+            plugin, function, ..
         }
         | Provider::Script {
-            plugin,
-            function,
-            arguments,
-            ..
-        } => {
-            let targets: serde_json::Map<String, Value> = arguments
-                .iter()
-                .filter(|(k, _)| TARGET_ARG_KEYS.contains(&k.as_str()))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            (plugin.clone(), function.clone(), Value::Object(targets))
-        }
-        Provider::Process { path, .. } => (String::from("process"), path.clone(), json!({})),
+            plugin, function, ..
+        } => (plugin.clone(), function.clone(), targets),
+        Provider::Process { path, .. } => (String::from("process"), path.clone(), targets),
     }
 }

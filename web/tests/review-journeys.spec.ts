@@ -28,6 +28,8 @@ const plan = {
         guards: [],
         max_concurrent_faults: null,
         only_measures: true,
+        target: null,
+        affects: { targets: [], steps_without_target: 0 },
     },
 };
 

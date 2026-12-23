@@ -149,6 +149,60 @@ const scope = {
     guards: [],
     max_concurrent_faults: null,
     only_measures: false,
+    target: { system: 'pg-eu-north', environment: 'staging' },
+    affects: { targets: [{ name: 'pg-eu-north', namespace: null }], steps_without_target: 0 },
+};
+
+/** What the Star Map says of the target of `scope`: two nodes of its name, one with dependants. */
+const dependants = {
+    as_of_ns: NOW_NS,
+    range: '7d',
+    env: null,
+    truncated: false,
+    targets: [
+        {
+            target: 'pg-eu-north',
+            nodes: [
+                {
+                    id: 'svc:pg-eu-north',
+                    kind: 'service',
+                    label: 'pg-eu-north',
+                    total: 2,
+                    direct: 1,
+                    beyond_the_view: 0,
+                    depth: 2,
+                    map_env: null,
+                    dependants: [
+                        {
+                            id: 'svc:orders',
+                            kind: 'service',
+                            label: 'orders',
+                            hops: 1,
+                            through: null,
+                        },
+                        {
+                            id: 'svc:shop',
+                            kind: 'service',
+                            label: 'shop',
+                            hops: 2,
+                            through: 'orders',
+                        },
+                    ],
+                },
+                {
+                    id: 'sys:staging/pg-eu-north',
+                    kind: 'system',
+                    label: 'pg-eu-north',
+                    total: 0,
+                    direct: 0,
+                    beyond_the_view: 0,
+                    depth: 1,
+                    map_env: null,
+                    dependants: [],
+                },
+            ],
+        },
+    ],
 };
 
 const definition = {
@@ -599,6 +653,7 @@ export const PAGES: SnapshotPage[] = [
             '/api/runs/run-1/impact': new Refusal(404, { error: 'not found' }),
             '/api/experiments/exp-1': { experiment: null, spans: [], logs: [], metrics: [] },
             '/api/runs/dry-run': { valid: true, registry_id: 'reg-1', plan: { scope } },
+            '/api/starmap/dependants': dependants,
         },
     },
     {
