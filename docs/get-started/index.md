@@ -61,8 +61,24 @@ export PATH="$PWD/target/release:$PATH"
 ```
 
 No Rust? Each [release](https://github.com/mwigge/tumult/releases) has
-`tumult` for Linux and macOS. Put `tumult` and `tumult-net-proxyd` from the
-archive on your `PATH`, and clone the repository for the examples.
+`tumult` ready to run. Take the archive whose name ends like this:
+
+| Your machine | Archive |
+|---|---|
+| Linux on Intel or AMD | `x86_64-unknown-linux-musl` |
+| Linux on ARM | `aarch64-unknown-linux-musl` |
+| Mac with an M chip | `aarch64-apple-darwin` |
+| Mac with an Intel chip | `x86_64-apple-darwin` |
+
+The `musl` archives start on every Linux, old or new. The
+`x86_64-unknown-linux-gnu` archive needs glibc 2.39 or newer: it starts on
+Arch Linux and Fedora 43, and not on Debian 12, Ubuntu 22.04 or Rocky
+Linux 9.
+
+Put `tumult` and `tumult-net-proxyd` from the archive on your `PATH`, and
+clone the repository for the examples. A release can come without the Mac
+archives; its notes say so. Version 3.1.3 is the last one for macOS: after
+it, Tumult is for Linux.
 
 ## 2. Start targets
 
