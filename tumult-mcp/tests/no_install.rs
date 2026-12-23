@@ -57,6 +57,7 @@ fn a_direct_run_says_how_to_install_and_installs_nothing() {
     let host = setup.outside.join("host");
     std::fs::create_dir_all(&host).unwrap();
     let system = PackageSystem::make(&host, "debian");
+    std::os::unix::fs::symlink("/usr/bin/dirname", system.programs().join("dirname")).unwrap();
     let policy = setup.outside.join("tools.toon");
     std::fs::write(
         &policy,

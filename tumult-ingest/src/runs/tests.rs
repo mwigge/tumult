@@ -2562,10 +2562,10 @@ async fn a_second_refusal_of_the_runner_names_the_step_as_written() {
     };
     let run_id = queue.enqueue(request, None).await.unwrap();
 
-    // After the durable start the run waits for its rollbacks.
+    // The run started and none of its steps ran: it has nothing to roll back.
     let mut error = String::new();
     for _ in 0..100 {
-        if read_run_state(&fx.db_path, &run_id).as_deref() == Some(run_state::ROLLBACK_PENDING) {
+        if read_run_state(&fx.db_path, &run_id).as_deref() == Some(run_state::FAILED) {
             error = run_row(&fx, &run_id)["error"]
                 .as_str()
                 .unwrap_or_default()

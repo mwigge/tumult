@@ -256,7 +256,8 @@ pub(crate) fn for_the_run(
     let lacks = || lacks_of(experiment, plugins, &path());
     let first = lacks();
     let Some((manager, packages)) = planned(experiment, &first, policy)? else {
-        return refusal(experiment, &first, policy, &path()).map_or(Ok(Vec::new()), Err);
+        // The check of the plan, just before, refused what is missing.
+        return Ok(Vec::new());
     };
     let names = named(Some((manager, packages)));
     let unbound = names

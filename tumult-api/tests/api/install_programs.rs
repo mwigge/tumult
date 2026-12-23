@@ -196,6 +196,7 @@ async fn a_failed_install_ends_the_run_with_no_step_and_no_output_of_the_host() 
     let done = ended(base, &p.olga, &run_id).await;
 
     assert_eq!(done["run"]["state"], "failed", "{done}");
+    assert_eq!(done["run"]["rollback_status"], "not_needed", "{done}");
     let error = done["run"]["error"].as_str().unwrap();
     assert!(error.contains("the package manager apt failed"), "{done}");
     assert!(error.contains("no step ran"), "{done}");

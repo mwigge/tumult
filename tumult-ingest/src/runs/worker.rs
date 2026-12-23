@@ -262,6 +262,12 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             // The runner judges the plan again before its first step.
             tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %e.with_values(&experiment), "the run did not start");
             let said = format!("runner: {}", e.for_caller(Some(written)));
+            // Its plan was refused, or a package could not be installed: no
+            // step ran, so there is nothing to roll back.
+            if matches!(e, tumult_core::runner::RunnerError::ToolPolicy(_)) {
+                super::packages::fail_before_a_step(ingest, &run_id, said).await;
+                return;
+            }
             record_failure(ingest, &run_id, &said).await;
             return;
         }

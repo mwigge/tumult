@@ -2,6 +2,7 @@
 //! lake keeps no column for them: the trail answers who asked and when.
 
 use tumult_core::types::Journal;
+use tumult_lake::{rollback_status, run_state};
 
 use super::exec_write;
 use crate::IngestWriter;
@@ -26,6 +27,26 @@ pub(super) async fn note(ingest: &IngestWriter, run_id: &str, journal: &Journal)
             name: "run.packages.not_recorded",
             { resilience.run.id = %run_id, error.message = %error },
             "the packages installed for a run could not be written to its audit trail"
+        );
+    }
+}
+
+/// End the started run `run_id` as failed for `error`, with no rollback:
+/// none of its steps ran. A failure after a step waits for its rollback.
+pub(super) async fn fail_before_a_step(ingest: &IngestWriter, run_id: &str, error: String) {
+    crate::daemon_metrics::run_failed();
+    let id = run_id.to_string();
+    let written = exec_write(ingest, move |writer| {
+        let not_needed = Some(rollback_status::NOT_NEEDED);
+        writer
+            .finish_run(&id, run_state::FAILED, None, not_needed, Some(&error))
+            .map_err(|e| e.to_string())
+    });
+    if let Err(error) = written.await {
+        tracing::error!(
+            name: "run.failure.not_recorded",
+            { resilience.run.id = %run_id, error.message = %error },
+            "the failure of a run could not be stored; the run stays recoverable"
         );
     }
 }
