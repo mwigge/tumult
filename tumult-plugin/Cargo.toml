@@ -21,10 +21,13 @@ libc = { workspace = true }
 sha2 = { workspace = true }
 # The patterns that a manifest gives its arguments.
 regex-lite = { workspace = true }
+# The output of a package manager goes to a file with no name.
+tempfile = { workspace = true }
 
 [features]
 # Only for the tests of the workspace: TUMULT_TEST_SYSTEM_PATH replaces the
-# system path that the programs of a script are looked up on.
+# system path that the programs of a script are looked up on, and
+# TUMULT_TEST_SYSTEM_ROOT the system a package is installed on.
 test-programs = []
 
 [build-dependencies]
@@ -33,7 +36,6 @@ sha2 = { workspace = true }
 
 [dev-dependencies]
 opentelemetry_sdk = { workspace = true }
-tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }
 

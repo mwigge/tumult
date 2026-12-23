@@ -1,0 +1,138 @@
+//! A system with a stand-in package manager, so no test starts a real one.
+
+use std::path::{Path, PathBuf};
+
+use crate::exec::write_executable;
+
+/// What each stand-in program of a package manager does: it writes its call
+/// and its environment down, and for an install it makes the programs of
+/// each package after `--`.
+const MANAGER: &str = r#"#!/bin/sh
+root='@root@'
+printf '%s\n' "${0##*/} $*" >> "$root/calls"
+env > "$root/environment"
+case "${0##*/} $1" in
+  "apt-get update") exit 0 ;;
+  "dpkg-query "*|"rpm "*) echo "1.2.3-test"; exit 0 ;;
+  "apk info") for last in "$@"; do :; done; echo "$last-1.2.3-test"; exit 0 ;;
+  "pacman -Q"|"brew list") for last in "$@"; do :; done; echo "$last 1.2.3-test"; exit 0 ;;
+esac
+: > "$root/started"
+while [ -e "$root/slow" ]; do sleep 0.02; done
+if [ -e "$root/fails" ]; then cat "$root/fails"; exit 100; fi
+names=
+for word in "$@"; do
+  if [ -n "$names" ]; then
+    for program in $(cat "$root/gives/$word"); do
+      printf '#!/bin/sh\nexit 0\n' > "$root/programs/$program"
+      chmod 755 "$root/programs/$program"
+    done
+  elif [ "$word" = -- ]; then
+    names=1
+  fi
+done
+"#;
+
+/// A stand-in system in a folder of a test: its `/etc/os-release`, the
+/// programs of its package manager and the folder its packages put their
+/// programs in.
+pub struct PackageSystem {
+    root: PathBuf,
+}
+
+impl PackageSystem {
+    /// A system of the family `family` (`debian`, `alpine`, `fedora`,
+    /// `arch` or `macos`) in `folder`, whose user is root. Its package
+    /// `stress-ng` holds `stress-ng`, and the one of redis `redis-cli`.
+    ///
+    /// # Panics
+    ///
+    /// When a file can not be written.
+    #[must_use]
+    pub fn make(folder: &Path, family: &str) -> Self {
+        let root = folder.to_path_buf();
+        for made in ["etc", "usr/bin", "gives", "programs"] {
+            std::fs::create_dir_all(root.join(made)).expect("a folder of the system");
+        }
+        let system = Self { root };
+        system.write("etc/os-release", &format!("NAME=\"Test\"\nID={family}\n"));
+        system.write("uid", "0\n");
+        system.write("gives/stress-ng", "stress-ng\n");
+        for redis in ["redis-tools", "redis", "valkey"] {
+            system.write(&format!("gives/{redis}"), "redis-cli\n");
+        }
+        let script = MANAGER.replace("@root@", &system.root.display().to_string());
+        for name in [
+            "apt-get",
+            "dpkg-query",
+            "apk",
+            "dnf",
+            "rpm",
+            "pacman",
+            "brew",
+        ] {
+            write_executable(system.root.join("usr/bin").join(name), &script);
+        }
+        system
+    }
+
+    /// The root folder of the system.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The folder the packages put their programs in.
+    #[must_use]
+    pub fn programs(&self) -> PathBuf {
+        self.root.join("programs")
+    }
+
+    /// Write `text` to `file` of the system. `uid` holds the user, a file
+    /// `read-only` makes it read-only, `fails` is what an install prints
+    /// before it fails, and `slow` holds an install until it is removed.
+    ///
+    /// # Panics
+    ///
+    /// When the file can not be written.
+    pub fn write(&self, file: &str, text: &str) {
+        std::fs::write(self.root.join(file), text).expect("a file of the system");
+    }
+
+    /// Remove `file` of the system.
+    ///
+    /// # Panics
+    ///
+    /// When it can not be removed.
+    pub fn remove(&self, file: &str) {
+        std::fs::remove_file(self.root.join(file)).expect("a file of the system");
+    }
+
+    /// Whether an install started.
+    #[must_use]
+    pub fn started(&self) -> bool {
+        self.root.join("started").exists()
+    }
+
+    /// Each call of a program of the package manager, in order.
+    #[must_use]
+    pub fn calls(&self) -> Vec<String> {
+        self.lines("calls")
+    }
+
+    /// The environment of the last call, one variable a line, sorted.
+    #[must_use]
+    pub fn environment(&self) -> Vec<String> {
+        let mut lines = self.lines("environment");
+        lines.sort();
+        lines
+    }
+
+    fn lines(&self, file: &str) -> Vec<String> {
+        std::fs::read_to_string(self.root.join(file))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+}
