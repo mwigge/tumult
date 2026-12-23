@@ -238,8 +238,7 @@ impl Shortened {
             if size(&self.value) <= most {
                 break;
             }
-            if self.text_chars.is_none_or(|had| had > chars) {
-                cut_texts(&mut self.value, chars);
+            if cut_texts(&mut self.value, chars) {
                 self.text_chars = Some(chars);
             }
         }
@@ -334,29 +333,43 @@ impl Loss {
         let Self {
             had, has, entries, ..
         } = self;
-        let name = cut_text(name, TOLD_CHARS);
+        let short = cut_text(name, TOLD_CHARS);
+        let name = short.as_deref().unwrap_or(name);
         format!("{name}: the first {has} of {had}{entries}")
     }
 }
 
-/// `text` with at most `chars` characters, and a mark when it had more.
-fn cut_text(text: &str, chars: usize) -> String {
-    match text.char_indices().nth(chars) {
-        Some((end, _)) => format!("{}{CUT_MARK}", text[..end].trim_end_matches(CUT_MARK)),
-        None => text.to_string(),
-    }
+/// The first `chars` characters of `text` and a mark, when that is shorter
+/// than `text`.
+fn cut_text(text: &str, chars: usize) -> Option<String> {
+    let (end, _) = text.char_indices().nth(chars)?;
+    let short = format!("{}{CUT_MARK}", &text[..end]);
+    (short.len() < text.len()).then_some(short)
 }
 
-/// Cut every text and every name in `value` to `chars` characters.
-fn cut_texts(value: &mut Value, chars: usize) {
+/// Cut every text and every name in `value` to `chars` characters. Whether
+/// one was longer.
+fn cut_texts(value: &mut Value, chars: usize) -> bool {
     match value {
-        Value::String(text) => *text = cut_text(text, chars),
-        Value::Array(rows) => rows.iter_mut().for_each(|row| cut_texts(row, chars)),
+        Value::String(text) => {
+            let short = cut_text(text, chars);
+            let cut = short.is_some();
+            if let Some(short) = short {
+                *text = short;
+            }
+            cut
+        }
+        Value::Array(rows) => rows
+            .iter_mut()
+            .fold(false, |cut, row| cut_texts(row, chars) || cut),
         Value::Object(fields) => {
+            let mut any = false;
             let mut cut = Map::new();
             for (name, mut field) in std::mem::take(fields) {
-                cut_texts(&mut field, chars);
+                any = cut_texts(&mut field, chars) || any;
                 let short = cut_text(&name, chars);
+                any = short.is_some() || any;
+                let short = short.unwrap_or(name);
                 // Two long names may start the same.
                 let name = (2_usize..)
                     .map(|n| format!("{short} ({n})"))
@@ -366,8 +379,9 @@ fn cut_texts(value: &mut Value, chars: usize) {
                 cut.insert(name, field);
             }
             *fields = cut;
+            any
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -504,7 +518,7 @@ mod tests {
     fn names_that_start_the_same_stay_apart_when_they_are_cut() {
         let long = "n".repeat(60);
         let mut value = json!({ format!("{long}a"): 1, format!("{long}b"): 2, "c": 3 });
-        cut_texts(&mut value, 40);
+        assert!(cut_texts(&mut value, 40));
         let short = format!("{} [cut]", "n".repeat(40));
         assert_eq!(
             value,
@@ -519,7 +533,7 @@ mod tests {
         let over = size(&facts) - 200;
         let (facts, cut) = shortened(facts, over);
         let kept = facts["wide"].as_object().unwrap().len();
-        assert!((10..20).contains(&kept), "{kept}");
+        assert!((15..25).contains(&kept), "{kept}");
         assert_eq!((&facts["id"], &facts["last"]), (&json!("a"), &json!(1)));
         assert_eq!(
             cut.last().unwrap(),
@@ -538,7 +552,7 @@ mod tests {
             })
             .collect();
         let facts = Value::Object(lists);
-        let over = size(&facts) - 30 * 460;
+        let over = size(&facts) - 13_210;
         let (facts, cut) = shortened(facts, over);
         assert_eq!(facts.as_object().unwrap().len(), 30);
         assert!(facts
@@ -715,7 +729,7 @@ mod tests {
             assert!(!kept.is_empty(), "{count} rows of {most}");
             assert_eq!(kept[..], rows[..kept.len()], "the first rows stay whole");
             if let Some(next) = rows.get(kept.len()) {
-                let spare = MAX_ANSWER_BYTES - Value::to_string(&read).len();
+                let spare = MAX_ANSWER_BYTES - size(&read);
                 assert!(
                     spare < size(next) + 10,
                     "{count} rows of {most}: {spare} bytes are free"

@@ -32,7 +32,7 @@ fn concurrency_child_worker() {
     let path = Path::new(&path);
 
     match mode.as_str() {
-        "write" => match AnalyticsStore::open(path) {
+        "write" => match AnalyticsStore::open_for_one_write(path) {
             Ok(_) => println!("{MARK}WRITE_OK"),
             Err(AnalyticsError::WriterLock(LockError::InUse(_))) => {
                 println!("{MARK}WRITE_LAKE_IN_USE");

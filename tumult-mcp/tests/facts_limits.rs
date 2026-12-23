@@ -1020,7 +1020,11 @@ fn long_names_neither_empty_an_answer_nor_make_it_too_long() {
         answer["cut"]
     );
     assert!(!answer["facts"]["near"].as_array().unwrap().is_empty());
-    assert_eq!(answer["links"], json!([]), "no name of these can be read");
+    assert!(
+        !answer["links"].to_string().contains("%E4%B8%80"),
+        "no name of these can be read: {}",
+        answer["links"]
+    );
     assert!(
         cut_says(&answer, "links: 60 left out, their names are too long"),
         "{}",

@@ -384,6 +384,55 @@ mod tests {
         assert!(other < half_a_second, "the other task waited {other:?}");
     }
 
+    /// The lake a child process of the next test reads, until its stdin
+    /// closes.
+    const READ_BY_A_CHILD: &str = "TUMULT_INGEST_READ_BY_A_CHILD";
+
+    #[test]
+    fn a_child_that_reads_the_lake() {
+        let Some(lake) = std::env::var_os(READ_BY_A_CHILD) else {
+            return;
+        };
+        let reader = Store::at(Path::new(&lake)).read_only().unwrap();
+        println!("reads");
+        std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        drop(reader);
+    }
+
+    /// A lock only shows between processes, so the reader is this test
+    /// program once more.
+    #[tokio::test]
+    async fn all_tries_of_a_reconnect_wait_as_long_as_one() {
+        use std::io::{BufRead, Read};
+        let dir = tempfile::TempDir::new().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        drop(Store::open(&lake).unwrap());
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "writer::tests::a_child_that_reads_the_lake"])
+            .arg("--nocapture")
+            .env(READ_BY_A_CHILD, &lake)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = std::io::BufReader::new(child.stdout.take().unwrap());
+        let reads = said
+            .by_ref()
+            .lines()
+            .any(|line| line.unwrap().ends_with("reads"));
+        assert!(reads, "the child reads the lake");
+
+        let started = std::time::Instant::now();
+        let refused = reconnect(&lake, 3).await.map(drop);
+        let waited = started.elapsed().as_secs();
+        drop(child.stdin.take());
+        child.wait().unwrap();
+
+        assert!(refused.is_err());
+        assert!((9..15).contains(&waited), "{waited} s");
+        assert!(reconnect(&lake, 3).await.is_ok(), "the reader let go");
+    }
+
     #[tokio::test]
     async fn reconnect_gives_up_after_bounded_attempts() {
         // Writer is not Debug, so no unwrap_err.

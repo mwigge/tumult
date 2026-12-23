@@ -79,7 +79,7 @@ fn writer_lock_child() {
             "RELEASED".to_string()
         }
         "write" => store_outcome(Store::open(lake)),
-        "write-analytics" => analytics_outcome(AnalyticsStore::open(lake)),
+        "write-analytics" => analytics_outcome(AnalyticsStore::open_for_one_write(lake)),
         "read" => match Store::at(lake).read_only() {
             Ok(reader) => {
                 let rows = reader

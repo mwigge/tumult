@@ -70,7 +70,7 @@ pub struct Store {
 
 impl Store {
     /// Open (creating if needed) the store at `path`, run the schema steps
-    /// it lacks, and return a handle. The store directory is created with
+    /// it lacks, let go of it, and return a handle. The store directory is created with
     /// mode `0o700`.
     ///
     /// # Errors
@@ -82,7 +82,7 @@ impl Store {
     /// schema step fails or the ledger of steps does not fit this build, or
     /// another error if the file cannot be opened.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        Self::open_to_write(path, Hold::Long).map(|(store, _)| store)
+        Self::open_to_write(path, Hold::OneWrite).map(|(store, _)| store)
     }
 
     /// [`Self::open`], and the writer that ran the schema steps. The lake is
