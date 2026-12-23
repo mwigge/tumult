@@ -17,7 +17,7 @@ fn a_hidden_process_that_was_left_alone_is_unclear_and_one_of_another_run_is_not
         time.sleep(60)";
     let policy = std::sync::Arc::new(ToolPolicy::without_file());
     let executor = tumult_exec::ProviderExecutor::new(policy, std::collections::HashMap::new());
-    executor.traces().expect("folders").expect("traces");
+    let traces = executor.traces().expect("folders").expect("traces");
     // This process is the parent of one of them, as of a step of another run.
     // The other lost its parent, as one that a step of this run left.
     let of_another = {
@@ -47,6 +47,28 @@ fn a_hidden_process_that_was_left_alone_is_unclear_and_one_of_another_run_is_not
     // SAFETY: the group of a shell that this test started and did not reap.
     unsafe { libc::kill(-group, libc::SIGKILL) };
     another_shell.wait().expect("the shell ends");
+    // A step of this run starts a shell with a small environment, which names
+    // no run, and that one starts the hidden program.
+    let script = "env -i PATH=/usr/bin sh -c 'python3 -c \"$0\" & echo $!; wait' \"$0\"";
+    let mut a_step = std::process::Command::new("sh")
+        .args(["-c", &format!("{script} & wait"), HIDES])
+        .env("TUMULT_RUN_DIR", traces.folder.join("0/run"))
+        .process_group(0)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("a step");
+    let mut of_a_step = std::io::BufReader::new(a_step.stdout.take().expect("its output"));
+    let mut words = String::new();
+    for _ in 0..2 {
+        std::io::BufRead::read_line(&mut of_a_step, &mut words).expect("a line");
+    }
+    let step = i32::try_from(a_step.id()).expect("a pid");
+    // SAFETY: a shell that this test started, by its pid. The rest lives on.
+    unsafe { libc::kill(step, libc::SIGKILL) };
+    a_step.wait().expect("the step ends");
+    let behind_a_small_environment = executor.end_own();
+    // SAFETY: its group: the group lasts while it has a process.
+    unsafe { libc::kill(-step, libc::SIGKILL) };
     let mut shell = std::process::Command::new("sh")
         .args(["-c", "python3 -c \"$0\" & echo $!", HIDES])
         .stdout(std::process::Stdio::piped())
@@ -75,6 +97,10 @@ fn a_hidden_process_that_was_left_alone_is_unclear_and_one_of_another_run_is_not
         of_a_hidden_one,
         Ok(()),
         "a hidden child of a hidden process"
+    );
+    assert!(
+        matches!(behind_a_small_environment, Err(NotEnded::Unknown(_))),
+        "{behind_a_small_environment:?}"
     );
     assert!(
         matches!(left_alone, Err(NotEnded::Unknown(_))),

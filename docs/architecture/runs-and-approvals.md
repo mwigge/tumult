@@ -82,7 +82,8 @@ for.
    up to 5 seconds. Only two looks in a row that find nothing count, 50
    milliseconds apart: a program that starts another and ends can be between
    two pids in one look. So each of these steps takes at least that long, also
-   for a run that left nothing.
+   for a run that left nothing, and it reads the processes of the host twice:
+   with 5000 processes that is one or two seconds more.
 2. It runs the rollback, when one is due.
 3. It looks again. A process that was there before the rollback and is gone
    now may have made its fault after it. So the rollback runs once more, and
@@ -194,7 +195,7 @@ daemon. Its name starts with `tumult-run-plugins-`.
 | The run ends and nothing is left | It is removed |
 | The run waits | Its claims stay: at most 1025 files of 32 bytes for the run, and as many for each retry that left something. All else is removed |
 | A later look finds nothing, or a person closes the run | It is removed |
-| It is gone while the run waits | "Can not tell": the run waits for a person. Keep a cleaner of the temp folder away from it |
+| It, or one of its claims, is gone while the run waits | "Can not tell": the run waits for a person. Keep a cleaner of the temp folder away from it |
 | It is gone after a crash, as with `PrivateTmp` under systemd | No reason to wait by itself. The daemon looks for a process with that folder in its environment, which every program of a step inherits. When it finds none, the run ends |
 
 A lake on a shared disk can move to another host. When both hosts have an

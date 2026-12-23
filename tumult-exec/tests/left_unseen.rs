@@ -139,3 +139,113 @@ fn claims_that_can_not_be_read_do_not_tell() {
         assert!(matches!(said, Err(NotEnded::Unknown(_))), "{how}: {said:?}");
     }
 }
+
+/// A session that the run claims and that does not show the run, so the run
+/// waits.
+fn a_silent_session(traces: &RunTraces) -> Child {
+    let child = Command::new("setsid")
+        .args(["sleep", "60"])
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .spawn()
+        .expect("a session");
+    a_moment();
+    let sessions = run_folder(traces).join("sessions");
+    std::fs::create_dir_all(&sessions).expect("the claims");
+    let start = &stat(child.id())[19];
+    std::fs::write(sessions.join(child.id().to_string()), start).expect("a claim");
+    child
+}
+
+/// A run that waits keeps its claims only. What a step linked from its folder
+/// is not of the run: no level of the folder is a way out of it.
+#[test]
+fn a_run_that_waits_removes_nothing_outside_its_folder() {
+    let outside = tempfile::tempdir().expect("a folder of somebody else");
+    let data = outside.path().join("data");
+    std::fs::create_dir_all(data.join("run/sessions")).expect("data");
+    let files = [
+        data.join("a"),
+        data.join("run/b"),
+        data.join("run/sessions/c"),
+    ];
+    for file in &files {
+        std::fs::write(file, "data".repeat(100)).expect("a file");
+    }
+    let file = outside.path().join("4242");
+    std::fs::write(&file, "9".repeat(5000)).expect("a file");
+    let link = |to: &std::path::Path, at: PathBuf| {
+        std::fs::create_dir_all(at.parent().expect("a folder")).expect("a folder");
+        std::os::unix::fs::symlink(to, at).expect("a link");
+    };
+    let executor = an_executor();
+    let traces = executor.traces().expect("folders").expect("traces");
+    let session = a_silent_session(&traces);
+    link(&data, traces.folder.join("elsewhere"));
+    link(&data.join("run"), traces.folder.join("1/run"));
+    link(
+        &data.join("run/sessions"),
+        traces.folder.join("2/run/sessions"),
+    );
+    link(&data, traces.folder.join("0/run/work"));
+    link(&file, run_folder(&traces).join("sessions/4243"));
+    std::fs::hard_link(&file, run_folder(&traces).join("sessions/4242")).expect("a second name");
+
+    let said = executor.end_own();
+    drop(executor);
+    let kept = traces.folder.exists();
+    an_executor().forget(&traces);
+
+    end(session);
+    assert!(said.is_err() && kept, "the run waits: {said:?}");
+    for file in &files {
+        let length = std::fs::metadata(file).map(|found| found.len());
+        assert_eq!(length.ok(), Some(400), "{}", file.display());
+    }
+    assert_eq!(std::fs::metadata(&file).expect("the file").len(), 5000);
+    assert!(!traces.folder.exists(), "the folder of the run goes");
+}
+
+/// The claims of a run that waits counted. When a cleaner took one, some or
+/// all of them, nothing tells what is left.
+#[test]
+fn a_claim_that_is_gone_while_the_run_waits_does_not_tell() {
+    for gone in [
+        "one of two",
+        "the claims",
+        "sessions",
+        "the parts",
+        "the folder",
+    ] {
+        let executor = an_executor();
+        let traces = executor.traces().expect("folders").expect("traces");
+        let session = a_silent_session(&traces);
+        let sessions = run_folder(&traces).join("sessions");
+        // A session that is over has no process, and its claim counts too.
+        std::fs::write(sessions.join("3999999"), "5\n").expect("a claim");
+        let first = executor.end_own();
+        let marked = executor.traces().expect("folders").expect("traces");
+        drop(executor);
+        let claim = sessions.join(session.id().to_string());
+        match gone {
+            "one of two" => std::fs::remove_file(&claim).expect("gone"),
+            "the claims" => {
+                std::fs::remove_file(&claim).expect("gone");
+                std::fs::remove_file(sessions.join("3999999")).expect("gone");
+            }
+            "sessions" => std::fs::remove_dir_all(&sessions).expect("gone"),
+            "the parts" => std::fs::remove_dir_all(traces.folder.join("0")).expect("gone"),
+            _ => std::fs::remove_dir_all(&traces.folder).expect("gone"),
+        }
+
+        let later = an_executor().end_left_behind(&marked);
+
+        an_executor().forget(&marked);
+        assert!(end(session), "{gone}: a silent session was signalled");
+        assert!(first.is_err(), "{gone}: {first:?}");
+        assert!(
+            matches!(later, Err(NotEnded::Unknown(_))),
+            "{gone}: {later:?}"
+        );
+    }
+}

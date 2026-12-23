@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
-use tumult_core::controls::ControlRegistry;
+use tumult_core::controls::{ControlHandler, ControlRegistry, LifecycleEvent};
 use tumult_core::runner::{
     left_of, roll_back_and_settle, rolled_back, run_experiment, ActivityExecutor, ActivityOutcome,
     LoadExecutor, LoadHandle, NotEnded, RunConfig,
@@ -403,4 +403,55 @@ fn an_executor_without_programs_holds_no_claim() {
         pids: None,
     };
     assert!(!Plain.holds_claims(&traces));
+}
+
+/// Stops the run when its end is told.
+struct StopsAtTheEnd(CancellationToken);
+
+impl ControlHandler for StopsAtTheEnd {
+    fn name(&self) -> &'static str {
+        "stops-at-the-end"
+    }
+
+    fn on_event(&self, event: &LifecycleEvent) {
+        if matches!(event, LifecycleEvent::AfterExperiment) {
+            self.0.cancel();
+        }
+    }
+}
+
+/// The controls hear the end of the run, and a stop comes then. The runner
+/// itself undoes the fault, also when its look found something before.
+#[test]
+fn a_stop_while_the_end_is_told_undoes_the_fault() {
+    for (controls, left) in [
+        (Vec::new(), false),
+        (Vec::new(), true),
+        (vec![a_control()], false),
+        (vec![a_control()], true),
+    ] {
+        let what = format!("{} controls, left: {left}", controls.len());
+        let leaves = Leaves::new(End::Normal, if left { 0 } else { 99 });
+        let executor: Arc<dyn ActivityExecutor> = leaves.clone();
+        let mut registry = ControlRegistry::new();
+        registry.register(Box::new(StopsAtTheEnd(leaves.stop.clone())));
+        let experiment = Experiment {
+            controls,
+            ..experiment()
+        };
+
+        let journal = run_experiment(
+            &experiment,
+            &executor,
+            &Arc::new(registry),
+            &leaves.config(),
+        )
+        .expect("a journal");
+
+        assert_eq!(journal.status, ExperimentStatus::Interrupted, "{what}");
+        assert!(rolled_back(&journal.rollback_results), "{what}");
+        assert_eq!(left_of(&journal.rollback_results).is_some(), left, "{what}");
+        let seen = leaves.seen.lock().unwrap();
+        assert_eq!(seen.iter().filter(|step| *step == "undo").count(), 1);
+    }
 }

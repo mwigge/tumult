@@ -371,3 +371,64 @@ async fn a_stop_while_the_run_looks_at_what_it_left_undoes_the_fault() {
     assert!(!lab.out("fault").exists(), "the fault is active: {detail}");
     assert_eq!(detail["run"]["rollback_status"], "completed", "{detail}");
 }
+
+/// A cleaner takes the claims of a run that waits and leaves its folder.
+/// Neither the next start nor a retry reads that as "nothing is left".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cleaner_that_takes_the_claims_only_does_not_end_the_run() {
+    let lab = Lab::new(&[("inject", CLAIMED_AND_SILENT), UNDO]);
+    let daemon = Daemon::start(lab.path()).await;
+    let run = lab.launch(&daemon).await;
+    let left = lab.process("left").await;
+    let detail = daemon.settled(&lab.operator, &run).await;
+    assert_waits(&detail, "it ends");
+    daemon.crash();
+    let claims = run_folders_of(&lab)
+        .into_iter()
+        .map(|part| part.join("sessions"));
+    for claim in claims
+        .filter_map(|sessions| std::fs::read_dir(sessions).ok())
+        .flatten()
+    {
+        std::fs::remove_file(claim.expect("a claim").path()).expect("it goes");
+    }
+
+    let daemon = Daemon::start(lab.path()).await;
+    let detail = daemon.settled(&lab.operator, &run).await;
+
+    assert!(left.lives(), "{detail}");
+    assert_waits(&detail, "after a restart");
+}
+
+/// The folders that the steps of the runs that wait had as `TUMULT_RUN_DIR`.
+fn run_folders_of(lab: &Lab) -> Vec<std::path::PathBuf> {
+    kept_folders(lab)
+        .iter()
+        .map(|folder| lab.path().join("tmp").join(folder))
+        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .flatten()
+        .map(|part| part.expect("a part").path().join("run"))
+        .collect()
+}
+
+/// A step links a folder of somebody else into the folder of its run. The
+/// reduction of a run that waits leaves it as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_out_of_the_folder_of_a_run_that_waits_empties_nothing() {
+    let links = "mkdir -p @OUT@/data/run\ntouch @OUT@/data/file @OUT@/data/run/file\n\
+         python3 -c 'import os; os.symlink(\"@OUT@/data\", \
+         os.environ[\"TUMULT_RUN_DIR\"] + \"/../../work\")'\n";
+    let inject = format!("{links}{CLAIMED_AND_SILENT}");
+    let lab = Lab::new(&[("inject", &inject), UNDO]);
+    let daemon = Daemon::start(lab.path()).await;
+    let run = lab.launch(&daemon).await;
+    let _left = lab.process("left").await;
+    let detail = daemon.settled(&lab.operator, &run).await;
+    assert_waits(&detail, "it ends");
+    // sleep: the executor of the run goes a moment after its last state.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    for file in ["data/file", "data/run/file"] {
+        assert!(lab.out(file).exists(), "{file} is gone: {detail}");
+    }
+}
