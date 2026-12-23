@@ -58,7 +58,7 @@
       "col": 1,
       "type": "database",
       "label": "Live lake",
-      "sublabel": "lake.duckdb, schema v36",
+      "sublabel": "lake.duckdb, schema v37",
       "sources": [
         {
           "path": "tumult-lake/src/schema/mod.rs",
@@ -158,7 +158,7 @@
       "col": 0,
       "type": "cloud",
       "label": "Upgrade copy",
-      "sublabel": "lake.duckdb.v34-to-v36.bak",
+      "sublabel": "lake.duckdb.v34-to-v37.bak",
       "sources": [
         {
           "path": "tumult-lake/src/backup.rs",

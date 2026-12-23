@@ -5,6 +5,8 @@
 //! Nothing here reads a clock: the time a rule compares with is the start
 //! of the newest run in the lake.
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 
@@ -13,6 +15,7 @@ use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 /// definition, or a fault by the service its arguments name.
 const FAULT_RUNS: &str = "\
 SELECT DISTINCT
+    run.attrs ->> 'target_environment' AS environment,
     coalesce(run.attrs ->> 'target_system', svc.label) AS target,
     fault.attrs ->> 'plugin' AS plugin,
     fault.attrs ->> 'function' AS fault_function,
@@ -30,20 +33,24 @@ WHERE
     yielded.rel = 'yielded'
     AND fault.attrs ->> 'plugin' IS NOT NULL
     AND coalesce(run.attrs ->> 'target_system', svc.label) IS NOT NULL
-ORDER BY target, plugin, fault_function, started_at_ns, status";
+ORDER BY environment, target, plugin, fault_function, started_at_ns, status";
 
-/// The start of the newest run.
-const NEWEST_RUN: &str = "SELECT max(started_at_ns) AS newest FROM experiments";
+/// The start of the newest run in each environment.
+const NEWEST_RUNS: &str = "\
+SELECT
+    run.attrs ->> 'target_environment' AS environment,
+    max(e.started_at_ns) AS newest
+FROM experiments AS e
+LEFT JOIN graph_nodes AS run ON run.id = concat('run:', e.experiment_id)
+GROUP BY environment
+ORDER BY environment";
 
-/// The newest version of each SLO in use, its service, and whether a run
-/// measured it.
+/// The newest version of each SLO in use, its environment and its service.
 const SLOS: &str = "\
 SELECT
+    d.spec_json ->> 'environment' AS environment,
     d.slo_id,
-    d.spec_json ->> 'service' AS service,
-    exists(
-        SELECT 1 FROM run_slo_impacts AS i WHERE i.slo_id = d.slo_id
-    ) AS measured
+    d.spec_json ->> 'service' AS service
 FROM slo_definitions AS d
 WHERE
     d.status = 'active'
@@ -53,7 +60,79 @@ WHERE
     )
 ORDER BY d.slo_id";
 
-/// Each declared dependency, by the names of its two services.
+/// Each SLO that a run measured, with the environment of the run.
+const MEASURED: &str = "\
+SELECT DISTINCT
+    run.attrs ->> 'target_environment' AS environment,
+    i.slo_id
+FROM run_slo_impacts AS i
+LEFT JOIN graph_nodes AS run ON run.id = concat('run:', i.experiment_id)
+ORDER BY environment, i.slo_id";
+
+/// The busiest minute of each service in the 30 days before its newest
+/// request, of those with 60 requests or more: how many requests
+/// it served and how long they took. A minute in which a run of Tumult put a
+/// load on something is left out: that was no traffic of its own.
+const PEAKS: &str = "\
+WITH served AS (
+    SELECT
+        nullif(target_environment, '') AS environment,
+        service_name AS service,
+        ts_ns // 60000000000 AS started_minute,
+        duration_ns
+    FROM spans
+    WHERE upper(span_kind) = 'SERVER' AND service_name <> ''
+    QUALIFY
+        ts_ns > max(ts_ns) OVER (
+            PARTITION BY nullif(target_environment, ''), service_name
+        ) - 2592000000000000
+),
+
+minutes AS (
+    SELECT
+        environment,
+        service,
+        started_minute,
+        count(*) AS requests,
+        quantile_cont(duration_ns, 0.95) / 1000000.0 AS p95_ms
+    FROM served
+    WHERE NOT EXISTS (
+        SELECT 1 FROM load_results AS l
+        WHERE
+            l.started_at_ns < (served.started_minute + 1) * 60000000000
+            AND l.ended_at_ns >= served.started_minute * 60000000000
+    )
+    GROUP BY environment, service, started_minute
+    HAVING count(*) >= 60
+)
+
+SELECT
+    environment,
+    service,
+    requests,
+    started_minute * 60000000000 AS at_ns,
+    p95_ms
+FROM minutes
+QUALIFY
+    row_number() OVER (
+        PARTITION BY environment, service
+        ORDER BY requests DESC, started_minute
+    ) = 1
+ORDER BY environment, service";
+
+/// Each target a run put a load on, with the environment of the run.
+const LOADED: &str = "\
+SELECT DISTINCT
+    run.attrs ->> 'target_environment' AS environment,
+    run.attrs ->> 'target_system' AS target
+FROM load_results AS l
+INNER JOIN graph_nodes AS run ON run.id = concat('run:', l.experiment_id)
+WHERE run.attrs ->> 'target_system' IS NOT NULL
+ORDER BY environment, target";
+
+/// Each declared dependency, by the names of its two services. The declared
+/// topology is of the whole organisation and names no environment: the Star
+/// Map shows it to every user.
 const DEPENDENCIES: &str = "\
 SELECT DISTINCT
     src.label AS dependent,
@@ -63,6 +142,9 @@ INNER JOIN graph_nodes AS src ON e.src = src.id
 INNER JOIN graph_nodes AS dst ON e.dst = dst.id
 WHERE e.rel = 'depends_on'
 ORDER BY dependent, dependency";
+
+/// How the store writes a column with no value.
+const NO_VALUE: &str = "NULL";
 
 /// One fault that one run injected on one target.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -74,6 +156,8 @@ pub struct FaultRun {
     /// How the run ended, such as `completed` or `deviated`.
     pub status: String,
     pub started_at_ns: i64,
+    /// The environment of the run, when it names one.
+    pub environment: Option<String>,
 }
 
 /// One SLO in use.
@@ -84,10 +168,34 @@ pub struct SloOn {
     pub service: String,
     /// Whether a run measured it.
     pub measured: bool,
+    /// The environment it is about, when it names one.
+    pub environment: Option<String>,
+}
+
+/// The busiest minute of one service.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Peak {
+    pub service: String,
+    /// The requests of that minute.
+    pub requests: i64,
+    /// The start of that minute.
+    pub at_ns: i64,
+    /// The 95th percentile of how long they took.
+    pub p95_ms: f64,
+    /// The environment of the service, when its telemetry names one.
+    pub environment: Option<String>,
+}
+
+/// A target that a run put a load on.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Loaded {
+    pub target: String,
+    /// The environment of the run, when it names one.
+    pub environment: Option<String>,
 }
 
 /// What the lake knows, for the rules.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Knowledge {
     /// The start of the newest run: the time the rules compare with.
     pub as_of_ns: Option<i64>,
@@ -95,6 +203,10 @@ pub struct Knowledge {
     pub slos: Vec<SloOn>,
     /// `(dependent, dependency)` by name.
     pub depends_on: Vec<(String, String)>,
+    /// The busiest minute of each service.
+    pub peaks: Vec<Peak>,
+    /// The targets a run put a load on.
+    pub loaded: Vec<Loaded>,
 }
 
 impl Knowledge {
@@ -108,21 +220,56 @@ impl Knowledge {
             clean(&mut run.target);
             clean(&mut run.function);
             clean(&mut run.status);
+            run.environment.iter_mut().for_each(clean);
         }
         for slo in &mut self.slos {
             clean(&mut slo.slo_id);
             clean(&mut slo.service);
+            slo.environment.iter_mut().for_each(clean);
         }
         for (dependent, dependency) in &mut self.depends_on {
             clean(dependent);
             clean(dependency);
         }
+        for peak in &mut self.peaks {
+            clean(&mut peak.service);
+            peak.environment.iter_mut().for_each(clean);
+        }
+        for loaded in &mut self.loaded {
+            clean(&mut loaded.target);
+            loaded.environment.iter_mut().for_each(clean);
+        }
+        // Two services that read the same once they are clean: the busiest.
+        self.peaks.sort_by(|a, b| {
+            (&a.service, &a.environment, b.requests, a.at_ns).cmp(&(
+                &b.service,
+                &b.environment,
+                a.requests,
+                b.at_ns,
+            ))
+        });
+        self.peaks
+            .dedup_by(|b, a| a.service == b.service && a.environment == b.environment);
+        self.loaded.sort();
+        self.loaded.dedup();
         self.runs.sort();
         self.runs.dedup();
         self.slos.sort();
         self.slos.dedup();
         self.depends_on.sort();
         self.depends_on.dedup();
+        self
+    }
+
+    /// Only the runs, the SLOs and the traffic that name the environment `env`: what
+    /// everyone who sees that environment may read.
+    #[must_use]
+    pub fn only(mut self, env: &str) -> Self {
+        self.runs.retain(|r| r.environment.as_deref() == Some(env));
+        self.slos.retain(|s| s.environment.as_deref() == Some(env));
+        self.peaks.retain(|p| p.environment.as_deref() == Some(env));
+        self.loaded
+            .retain(|l| l.environment.as_deref() == Some(env));
         self
     }
 
@@ -133,12 +280,34 @@ impl Knowledge {
     /// Returns the error of the first query that fails, or of a row whose
     /// time is not a number.
     pub fn read(store: &AnalyticsStore) -> Result<Self, AnalyticsError> {
-        let runs = store
-            .query(FAULT_RUNS)?
+        Self::read_in(store, &[])
+    }
+
+    /// What `store` knows of the environments `envs`, and of every one when
+    /// there are none in the list. A run, an SLO or a time of another
+    /// environment, or of one that is not known, changes nothing in it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_in(store: &AnalyticsStore, envs: &[String]) -> Result<Self, AnalyticsError> {
+        let runs = rows_in(store, FAULT_RUNS, envs)?
             .into_iter()
             .map(fault_run)
             .collect::<Result<_, _>>()?;
-        let slos = store.query(SLOS)?.into_iter().map(slo_on).collect();
+        let measured: BTreeSet<String> = rows_in(store, MEASURED, envs)?
+            .into_iter()
+            .map(|[_, slo]: [String; 2]| slo)
+            .collect();
+        let slos = rows_in(store, SLOS, envs)?
+            .into_iter()
+            .map(|[environment, slo_id, service]: [String; 3]| SloOn {
+                measured: measured.contains(&slo_id),
+                environment: named(environment),
+                slo_id,
+                service,
+            })
+            .collect();
         let depends_on = store
             .query(DEPENDENCIES)?
             .into_iter()
@@ -147,19 +316,29 @@ impl Knowledge {
                 (dependent, dependency)
             })
             .collect();
-        let newest = store.query(NEWEST_RUN)?;
-        let as_of_ns = newest
+        let peaks = rows_in(store, PEAKS, envs)?
             .into_iter()
-            .next()
-            .map(|row| columns::<1>(row)[0].clone())
-            .filter(|value| value != "NULL")
-            .map(|value| number(&value))
-            .transpose()?;
+            .map(peak)
+            .collect::<Result<_, _>>()?;
+        let loaded = rows_in(store, LOADED, envs)?
+            .into_iter()
+            .map(|[environment, target]: [String; 2]| Loaded {
+                target,
+                environment: named(environment),
+            })
+            .collect();
+        let newest: Vec<i64> = rows_in(store, NEWEST_RUNS, envs)?
+            .into_iter()
+            .map(|[_, newest]: [String; 2]| number(&newest))
+            .collect::<Result<_, _>>()?;
+        let as_of_ns = newest.into_iter().max();
         Ok(Self {
             as_of_ns,
             runs,
             slos,
             depends_on,
+            peaks,
+            loaded,
         }
         .sorted())
     }
@@ -168,7 +347,26 @@ impl Knowledge {
 /// The first `N` columns of `row`; a missing column reads as `NULL`.
 fn columns<const N: usize>(row: QueryRow) -> [String; N] {
     let values: Vec<String> = row.into();
-    std::array::from_fn(|i| values.get(i).cloned().unwrap_or_else(|| "NULL".into()))
+    std::array::from_fn(|i| values.get(i).cloned().unwrap_or_else(|| NO_VALUE.into()))
+}
+
+/// The environment in the column `value`; `None` for no value.
+fn named(value: String) -> Option<String> {
+    (value != NO_VALUE).then_some(value)
+}
+
+/// The rows of `sql`, whose first column is an environment, that are of one
+/// of `envs`; every row when there are none in the list.
+fn rows_in<const N: usize>(
+    store: &AnalyticsStore,
+    sql: &str,
+    envs: &[String],
+) -> Result<Vec<[String; N]>, AnalyticsError> {
+    let rows = store.query(sql)?.into_iter().map(columns);
+    let is_in = |env: &String| env != NO_VALUE && envs.contains(env);
+    Ok(rows
+        .filter(|row: &[String; N]| envs.is_empty() || is_in(&row[0]))
+        .collect())
 }
 
 fn number(value: &str) -> Result<i64, AnalyticsError> {
@@ -177,21 +375,26 @@ fn number(value: &str) -> Result<i64, AnalyticsError> {
         .map_err(|e| AnalyticsError::Internal(format!("a run time {value} is not a number: {e}")))
 }
 
-fn fault_run(row: QueryRow) -> Result<FaultRun, AnalyticsError> {
-    let [target, plugin, function, status, started] = columns(row);
+fn peak(row: [String; 5]) -> Result<Peak, AnalyticsError> {
+    let [environment, service, requests, at_ns, p95_ms] = row;
+    Ok(Peak {
+        service,
+        requests: number(&requests)?,
+        at_ns: number(&at_ns)?,
+        p95_ms: p95_ms.parse().map_err(|e| {
+            AnalyticsError::Internal(format!("a duration {p95_ms} is not a number: {e}"))
+        })?,
+        environment: named(environment),
+    })
+}
+
+fn fault_run(row: [String; 6]) -> Result<FaultRun, AnalyticsError> {
+    let [environment, target, plugin, function, status, started] = row;
     Ok(FaultRun {
         target,
         function: format!("{plugin}::{function}"),
         status,
         started_at_ns: number(&started)?,
+        environment: named(environment),
     })
-}
-
-fn slo_on(row: QueryRow) -> SloOn {
-    let [slo_id, service, measured] = columns(row);
-    SloOn {
-        slo_id,
-        service,
-        measured: measured == "true",
-    }
 }

@@ -26,6 +26,7 @@ use crate::error::ApiError;
 use tumult_ingest::runs::{Refusal, Tools};
 use tumult_lake::RegisteredDefinition;
 
+use crate::auth::Principal;
 use crate::error::{bad_request, not_found};
 use crate::sql_util::with_reader;
 use crate::ApiState;
@@ -33,13 +34,18 @@ use crate::ApiState;
 pub use control::{create, retry_rollback, stop, stop_all, CreateRunRequest};
 pub use plan::{dry_run, DryRunRequest};
 pub use read::{audit_verify, detail, list, ListParams};
+pub(crate) use registry::checked;
 pub use registry::{registry_detail, registry_list, validate, ValidateRequest};
 pub(crate) use runnable::require_runnable;
 
-/// Fetch one registered definition by id, or a 404 response.
+/// Fetch one registered definition by id, or a 404 response. A draft of an
+/// environment `principal` does not see is not there, and a draft runs only
+/// in its own environment: `env` is where a run of it would go.
 pub(crate) async fn registry_or_404(
     state: &ApiState,
+    principal: &Principal,
     registry_id: &str,
+    env: Option<&str>,
 ) -> Result<RegisteredDefinition, ApiError> {
     if registry_id.chars().count() > 100 {
         return Err(bad_request("registry id too long"));
@@ -49,7 +55,15 @@ pub(crate) async fn registry_or_404(
         reader.registry_definition(&id).map_err(|e| e.to_string())
     })
     .await?;
-    def.ok_or_else(|| not_found(format!("unknown registry id {registry_id:?}")))
+    let def = def.ok_or_else(|| unknown_definition(registry_id))?;
+    let draft = crate::drafts::draft_for(state, principal, registry_id).await?;
+    crate::drafts::require_its_environment(draft.as_ref(), env)?;
+    Ok(def)
+}
+
+/// The 404 of a definition that is not there.
+pub(crate) fn unknown_definition(registry_id: &str) -> ApiError {
+    not_found(format!("unknown registry id {registry_id:?}"))
 }
 
 /// Why a run of `experiment` may not start: an objective names a retired

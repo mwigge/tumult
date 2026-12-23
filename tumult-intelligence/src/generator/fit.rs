@@ -174,6 +174,26 @@ pub struct ArgumentSource {
     /// The declaration of a script argument, to check a value.
     #[serde(skip)]
     pub declared: Option<ScriptArgument>,
+    /// How a caller may set it in a draft; `None` when no caller may.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub may_set: Option<MaySet>,
+}
+
+/// An argument of a fault that a caller may set in a draft: how hard or how
+/// long the fault acts, and never what it acts on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MaySet {
+    /// The name, as a caller gives it.
+    pub name: String,
+    /// The kind of value in words, such as `whole number`.
+    pub kind: &'static str,
+    /// What the fault takes when no one sets it.
+    pub default: Option<String>,
+    /// The lowest and the highest value, for a number.
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    /// What it means.
+    pub means: String,
 }
 
 /// One function the generator may offer.
@@ -225,6 +245,11 @@ impl FitEntry {
         format!("{}::{}", self.plugin, self.function)
     }
 
+    /// The arguments a caller may set in a draft.
+    pub fn may_set(&self) -> impl Iterator<Item = &MaySet> {
+        self.arguments.iter().filter_map(|a| a.may_set.as_ref())
+    }
+
     /// Whether it applies to a target of any of `classes`.
     #[must_use]
     pub fn applies_to(&self, classes: &BTreeSet<TargetClass>) -> bool {
@@ -252,6 +277,10 @@ pub enum TableError {
     /// The table names an argument the function does not declare.
     #[error("the fit table sets {argument} of {function}, which it does not declare")]
     UnknownArgument { function: String, argument: String },
+    /// The table lets a caller set an argument that could name a target, a
+    /// secret, a path or a program.
+    #[error("the fit table lets a caller set {argument} of {function}, which is no number and no yes or no")]
+    NotToSet { function: String, argument: String },
     /// The data could not be read.
     #[error("{0}")]
     Unreadable(String),
@@ -292,7 +321,24 @@ struct Table {
     healthy: Vec<Healthy>,
     #[serde(default)]
     ends: Vec<EndRow>,
+    #[serde(default)]
+    may_set: Vec<MaySetRow>,
     never: Vec<NeverOffered>,
+}
+
+/// An argument that a caller may set in a draft, as the table writes it.
+/// The range is inside the one of the manifest: the fault still acts, and
+/// it ends well before its step is stopped.
+#[derive(Debug, Deserialize)]
+struct MaySetRow {
+    plugin: String,
+    function: String,
+    argument: String,
+    #[serde(default)]
+    min: Option<i64>,
+    #[serde(default)]
+    max: Option<i64>,
+    means: String,
 }
 
 /// How one fault ends, as the table writes it.
@@ -425,6 +471,9 @@ impl FitTable {
                 function: format!("{plugin}::{function}"),
             });
         }
+        for row in table.may_set {
+            fit.let_set(row)?;
+        }
         fit.add_unplaced_natives(native, &table.native, &never);
         fit.never = table
             .never
@@ -483,6 +532,47 @@ impl FitTable {
             }
         }
         probes
+    }
+
+    /// Let a caller set the argument that `row` names.
+    fn let_set(&mut self, row: MaySetRow) -> Result<(), TableError> {
+        let function = format!("{}::{}", row.plugin, row.function);
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|e| e.plugin == row.plugin && e.function == row.function)
+            .ok_or_else(|| TableError::UnknownFunction {
+                function: function.clone(),
+            })?;
+        let argument = entry.arguments.iter_mut().find(|a| a.name == row.argument);
+        let Some(argument) = argument else {
+            return Err(TableError::UnknownArgument {
+                function,
+                argument: row.argument,
+            });
+        };
+        let kind = argument.declared.as_ref().map(|declared| declared.kind);
+        let ranged = row.min.is_some() && row.max.is_some();
+        let settable = match kind {
+            Some(ArgumentType::Integer | ArgumentType::Number) => ranged,
+            Some(ArgumentType::Boolean) => !ranged,
+            _ => false,
+        };
+        if argument.secret || argument.from.is_some() || !settable {
+            return Err(TableError::NotToSet {
+                function,
+                argument: row.argument,
+            });
+        }
+        argument.may_set = Some(MaySet {
+            name: row.argument,
+            kind: kind.map_or("", ArgumentType::words),
+            default: argument.default.clone(),
+            min: row.min,
+            max: row.max,
+            means: row.means,
+        });
+        Ok(())
     }
 
     /// Add the functions of the script plugin `found`.
@@ -641,6 +731,7 @@ fn script_sources(arguments: &[ScriptArgument]) -> Vec<ArgumentSource> {
                 default: argument.default.clone(),
                 secret: is_secret(&argument.name),
                 declared: Some(argument.clone()),
+                may_set: None,
             }
         })
         .collect();
@@ -682,6 +773,7 @@ fn native_entry(
                 default: None,
                 secret: is_secret(d.name),
                 declared: None,
+                may_set: None,
             }
         })
         .collect();
@@ -782,6 +874,36 @@ healthy[0]:
         assert!(sources("tumult-kubernetes", "deployment_is_ready")
             .iter()
             .any(|(name, from, _)| name == "name" && *from == Some(Property::Name)));
+    }
+
+    /// A port is a number, so its kind alone would let a caller set it.
+    #[test]
+    fn a_caller_sets_no_argument_that_names_the_target_and_no_number_without_a_range() {
+        let mut table = FitTable::bundled().unwrap();
+        let mut set = |argument: &str, min, max| {
+            table.let_set(MaySetRow {
+                plugin: "tumult-db-redis".into(),
+                function: "simulate-hang".into(),
+                argument: argument.into(),
+                min,
+                max,
+                means: "a test".into(),
+            })
+        };
+        for (argument, min, max) in [
+            ("redis_port", Some(1), Some(9)),
+            ("redis_host", None, None),
+            ("duration", Some(1), None),
+            ("duration", None, Some(9)),
+            ("duration", None, None),
+        ] {
+            let refused = set(argument, min, max).unwrap_err();
+            assert!(
+                matches!(refused, TableError::NotToSet { .. }),
+                "{argument} {min:?} {max:?}: {refused}"
+            );
+        }
+        set("duration", Some(1), Some(9)).unwrap();
     }
 
     #[test]

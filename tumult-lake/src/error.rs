@@ -107,6 +107,12 @@ pub enum Refusal {
         "the journal of {experiment_id} is one of a run of the daemon, which stores it itself"
     )]
     RunOfTheDaemon { experiment_id: String },
+    /// The text of a draft is over the limit.
+    #[error("the draft is over {most} bytes")]
+    DraftTooLong { most: usize },
+    /// The user made as many drafts today as one may.
+    #[error("you made {most} drafts in the last 24 hours, and that is the most: ask again later")]
+    TooManyDrafts { most: i64 },
     /// A retired SLO is saved again as a draft before it is activated.
     #[error("the SLO {slo_id} is retired: save it again as a draft before it is activated")]
     SloRetired { slo_id: String },

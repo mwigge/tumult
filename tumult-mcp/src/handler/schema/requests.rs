@@ -17,10 +17,13 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DryRunTool {
-    /// The experiment file. Name this or `registry_id`.
+    /// The experiment file. Name this, `registry_id` or `draft`.
     pub experiment_path: Option<String>,
     /// A definition the daemon has. Only with a daemon.
     pub registry_id: Option<String>,
+    /// A draft of `tumult_draft_experiment`, by its id: its newest version, in
+    /// its environment and on its target. Only with a daemon.
+    pub draft: Option<String>,
     /// Where the run would go, such as `staging`. A daemon needs it, and
     /// without one it is refused.
     pub environment: Option<String>,
@@ -47,10 +50,12 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SubmitRunTool {
-    /// The experiment file. Name this or `registry_id`.
+    /// The experiment file. Name this, `registry_id` or `draft`.
     pub experiment_path: Option<String>,
     /// A definition the daemon has.
     pub registry_id: Option<String>,
+    /// A draft, by its id. It runs only in its own environment.
+    pub draft: Option<String>,
     /// Where the run goes, such as `staging`.
     pub environment: String,
     pub target: Option<String>,

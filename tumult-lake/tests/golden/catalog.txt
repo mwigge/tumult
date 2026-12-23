@@ -119,6 +119,18 @@ column evidence_attachments 8 added_at_ns BIGINT NOT NULL
 column evidence_attachments 9 media_type VARCHAR NULL
 column evidence_attachments 10 size_bytes BIGINT NULL
 constraint evidence_attachments PRIMARY KEY(id)
+table experiment_drafts
+column experiment_drafts 1 id VARCHAR NOT NULL
+column experiment_drafts 2 version BIGINT NOT NULL
+column experiment_drafts 3 kind VARCHAR NOT NULL
+column experiment_drafts 4 registry_id VARCHAR NOT NULL
+column experiment_drafts 5 environment VARCHAR NOT NULL
+column experiment_drafts 6 candidate VARCHAR NOT NULL
+column experiment_drafts 7 drafted_by VARCHAR NOT NULL
+column experiment_drafts 8 drafted_by_id VARCHAR NOT NULL
+column experiment_drafts 9 client VARCHAR NULL
+column experiment_drafts 10 reasons_json VARCHAR NOT NULL
+column experiment_drafts 11 drafted_at_ns BIGINT NOT NULL
 table experiments
 column experiments 1 experiment_id VARCHAR NOT NULL
 column experiments 2 title VARCHAR NOT NULL
@@ -908,4 +920,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 36
+schema_meta version 37

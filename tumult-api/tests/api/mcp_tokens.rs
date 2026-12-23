@@ -85,8 +85,11 @@ async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of
     assert_eq!(
         opened,
         [
+            "GET /api/backlog",
+            "GET /api/candidates",
             "GET /api/dora/{article}",
             "GET /api/dr",
+            "GET /api/drafts/{id}",
             "GET /api/experiments",
             "GET /api/experiments/{id}",
             "GET /api/gamedays/board",
@@ -97,6 +100,7 @@ async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of
             "GET /api/slos",
             "GET /api/slos/{id}/runs",
             "GET /api/starmap",
+            "POST /api/drafts",
             "POST /api/runs",
             "POST /api/runs/dry-run",
             "POST /api/runs/validate",

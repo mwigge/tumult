@@ -149,14 +149,8 @@ pub async fn create(
             "interval_s must be between {MIN_INTERVAL_S} and {MAX_INTERVAL_S} seconds"
         )));
     }
-    let registry_id = req.registry_id.clone();
-    let def = with_reader(&state.db_path, move |reader| {
-        reader
-            .registry_definition(&registry_id)
-            .map_err(|e| e.to_string())
-    })
-    .await?
-    .ok_or_else(|| not_found("unknown registry id"))?;
+    let def =
+        crate::runs::registry_or_404(&state, &principal, &req.registry_id, Some(&req.env)).await?;
     crate::runs::require_runnable(&state, &def).await?;
     let (experiment, injected) =
         crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)

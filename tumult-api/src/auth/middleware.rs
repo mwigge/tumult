@@ -97,6 +97,7 @@ const MCP_PRINCIPAL_PATH: &str = "/api/mcp/principal";
 /// token for MCP opens no other route: none that approves, rejects or stops
 /// a run, or breaks the glass.
 const ALSO_FOR_MCP: &[(&str, &str)] = &[
+    ("POST", "/api/drafts"),
     ("POST", "/api/runs"),
     ("POST", "/api/runs/dry-run"),
     ("POST", "/api/runs/validate"),

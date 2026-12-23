@@ -106,6 +106,9 @@
                 // are ignored (the user picks from the table as usual).
                 const preselect = page.url.searchParams.get('registry_id');
                 if (preselect && r.definitions.some((d) => d.id === preselect)) {
+                    // A draft names where it runs and what it hits.
+                    environment = page.url.searchParams.get('env') ?? '';
+                    target = page.url.searchParams.get('target') ?? '';
                     void select(preselect);
                 }
             })
@@ -228,6 +231,9 @@
                             >
                                 {e.name}
                             </button>
+                            {#if e.draft}
+                                <a href="/drafts/{e.draft.id}">draft for {e.draft.environment}</a>
+                            {/if}
                         </td>
                         <td class="mono" style="color: var(--text-dim)">{e.id}</td>
                         <td class="mono" style="color: var(--text-dim)">

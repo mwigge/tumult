@@ -5,6 +5,7 @@
     // experiments it picked. A run sheet says how to hold the day; it is
     // guidance and is not saved. The raw TOON stays as an advanced option.
     import { onMount } from 'svelte';
+    import { page } from '$app/state';
     import { api } from '#lib/api.js';
     import { DEFAULT_TIERS, MEDAL_ICON, fmtScore } from '#lib/gameday.js';
     import {
@@ -19,6 +20,7 @@
         planProblems,
         planToon,
         stepPath,
+        stepsOfLink,
     } from '#lib/gameday-plan.js';
     import type { GameDayBoard, RegistryEntry } from '#lib/types.js';
     import Panel from './Panel.svelte';
@@ -48,9 +50,9 @@
 
     // The frame of the day. The start is the value of a datetime-local field.
     let startLocal = $state('');
-    let durationMin = $state<number | null>(120);
+    let durationMin = $state<number | null>(PLAN_DEFAULTS.durationMin);
     let location = $state('');
-    let aim = $state('gold');
+    let aim = $state<string>(PLAN_DEFAULTS.aim);
     let teams = $state('');
     let roles = $state<PlanRole[]>(DEFAULT_ROLES.map((role) => ({ role, who: '' })));
     let agenda = $state<PlanAgendaItem[]>(DEFAULT_AGENDA.map((item) => ({ ...item })));
@@ -86,7 +88,11 @@
 
     onMount(() => {
         api.registry()
-            .then((r) => (definitions = r.definitions))
+            .then((r) => {
+                definitions = r.definitions;
+                // A draft of a GameDay links here with its experiments.
+                steps = stepsOfLink(page.url.searchParams, r.definitions);
+            })
             .catch((e) => (loadError = String(e)));
     });
 

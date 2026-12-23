@@ -169,6 +169,7 @@ impl TumultHandler {
             Place::GameDayScoreboard(id) => facts::gameday_scoreboard(&facts, id).await,
             Place::Risk(id) => facts::risk(&facts, id).await,
             Place::Run(id) => facts::run_findings(&facts, id).await,
+            Place::Draft(id) => facts::stored_draft(&facts, id).await,
             Place::StarNode(id) => facts::star_node(&facts, id).await,
             Place::FaultCatalog | Place::Faults(_) | Place::ToolPolicy => {
                 Err(Refused::Request("this fact is of the server".to_string()))

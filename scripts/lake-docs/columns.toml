@@ -203,7 +203,24 @@ definition_toon = { meaning = "The text of the experiment file. For a GameDay, a
 content_hash = { meaning = "The SHA-256 of the text, as hex. The daemon finds a file it already holds by this hash.", example = "hash-seed" }
 registered_at_ns = { meaning = "When the file was registered, in ns since 1970 UTC.", example = "1767225600000000000" }
 registered_by = { meaning = "The user who registered it. NULL when no user was signed in.", example = "alice" }
-kind = { meaning = "gameday for a GameDay campaign. NULL for an experiment.", example = "NULL" }
+kind = { meaning = "gameday for a GameDay campaign, draft for a draft that no person registered. NULL for an experiment.", example = "NULL" }
+
+[experiment_drafts]
+page = "daemon"
+row = "One row per version of a draft of an experiment. Rows are only added: another text is another version."
+
+[experiment_drafts.columns]
+id = { meaning = "The id of the draft: the same for the same user and candidate.", example = "draft-4f0c1d2e3a4b5c6d" }
+version = { meaning = "The version, from 1.", example = "1" }
+kind = { meaning = "What it is a draft of.", example = "experiment" }
+registry_id = { meaning = "The entry of run_registry with its text and its hash.", example = "reg-2fb1f1b0a0c3" }
+environment = { meaning = "The one environment it may run in. Only those who see it see the draft.", example = "staging" }
+candidate = { meaning = "The suggestion of the generator it came from.", example = "cand-9a8b7c6d5e4f3a2b" }
+drafted_by = { meaning = "The user it was drafted for.", example = "olga" }
+drafted_by_id = { meaning = "The id of that user, users.id.", example = "u-olga" }
+client = { meaning = "The name the client of the agent gave itself; nothing checks it. NULL when no agent asked.", example = "claude-code" }
+reasons_json = { meaning = "Why it was suggested, what it would prove and where each value came from, as JSON.", example = "{\"why\":[{\"rule\":\"never-tested\"}]}" }
+drafted_at_ns = { meaning = "When this version was made, in ns since 1970 UTC.", example = "1798034400000000000" }
 
 [runs]
 page = "daemon"

@@ -59,6 +59,30 @@ fn calls(place: &str) -> Vec<(&'static str, Value)> {
             json!({ "before": held(place), "after": broken(place) }),
         ),
         ("tumult_evidence", json!({ "article": "25" })),
+        ("tumult_suggest_experiments", json!({ "limit": 50 })),
+        (
+            "tumult_draft_text",
+            json!({ "kind": "evidence", "article": "25" }),
+        ),
+    ]
+}
+
+/// Each analyst tool whose answer names the environment `place` alone.
+fn calls_of_one(place: &str) -> Vec<(&'static str, Value)> {
+    vec![
+        ("tumult_backlog", json!({ "environment": place })),
+        (
+            "tumult_draft_text",
+            json!({ "kind": "dr_test", "target": format!("db-{place}") }),
+        ),
+        (
+            "tumult_draft_text",
+            json!({ "kind": "evidence", "article": "25", "environment": place }),
+        ),
+        (
+            "tumult_suggest_experiments",
+            json!({ "environment": place }),
+        ),
     ]
 }
 
@@ -129,7 +153,7 @@ fn the_daemon_and_the_lake_give_the_same_answer_to_every_tool_and_resource() {
     let session = http.session(Some(&story.daemon.viewer));
     let mut stdio = story.on_the_lake();
 
-    for (tool, arguments) in calls("prod") {
+    for (tool, arguments) in calls("prod").into_iter().chain(calls_of_one("prod")) {
         let asked = facts_of(&session.call(tool, &arguments));
         let local = facts_of(&stdio.call(tool, arguments.clone()));
         assert_eq!(timeless(asked), timeless(local), "{tool} {arguments}");
@@ -534,8 +558,21 @@ fn a_user_of_one_environment_sees_nothing_of_the_other() {
             );
         }
     }
+    for (tool, arguments) in calls_of_one("staging") {
+        let own = facts_of(&staging.call(tool, &arguments));
+        assert!(!names(&own, "prod"), "{tool} {arguments}: {own}");
+    }
     for (tool, arguments) in [
         ("tumult_run_findings", json!({ "run_id": broken("prod") })),
+        ("tumult_backlog", json!({ "environment": "prod" })),
+        (
+            "tumult_suggest_experiments",
+            json!({ "environment": "prod" }),
+        ),
+        (
+            "tumult_draft_text",
+            json!({ "kind": "dr_test", "target": "db-prod" }),
+        ),
         (
             "tumult_compare_runs",
             json!({ "before": broken("staging"), "after": broken("prod") }),
@@ -744,4 +781,127 @@ fn no_answer_holds_a_token_a_folder_of_the_server_or_an_entry_of_its_policy() {
     ] {
         assert!(!said.contains(secret), "an answer holds {secret}");
     }
+}
+
+/// The text quotes what the facts hold: each run with its id and digest and
+/// all that is missing. It says that no one signed it, and claims nothing.
+#[test]
+fn the_text_of_the_evidence_quotes_its_runs_and_signs_nothing() {
+    let story = Story::new();
+    let mut server = story.on_the_lake();
+    let article = json!({ "article": "25" });
+    let held = facts_of(&server.call("tumult_evidence", article))["facts"].clone();
+
+    let ask = json!({ "kind": "evidence", "article": "25" });
+    let made = facts_of(&server.call("tumult_draft_text", ask));
+
+    let lines: Vec<&str> = made["facts"]["text"]
+        .as_array()
+        .expect("the lines")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(lines[0].contains("NOT REVIEWED AND NOT SIGNED"), "{made}");
+    assert_eq!(made["facts"]["kept"], false);
+    let line_with = |part: &str| {
+        let found = lines.iter().find(|line| line.contains(part));
+        *found.unwrap_or_else(|| panic!("no line with {part}: {lines:#?}"))
+    };
+    for run in held["runs"].as_array().expect("the runs") {
+        let line = line_with(run["run_id"].as_str().expect("an id"));
+        assert!(line.contains(run["facts_sha256"].as_str().expect("a digest")));
+        assert!(
+            line.contains(run["outcome"].as_str().expect("an outcome")),
+            "{line}"
+        );
+    }
+    let missing = held["missing"].as_array().expect("what is missing");
+    line_with(&format!("Missing: {}", missing.len()));
+    line_with("It does not say that the entity complies");
+    let whole = lines.join("\n");
+    assert!(
+        !whole.contains("not known"),
+        "each part has its field: {whole}"
+    );
+}
+
+/// The text is of the function and the environment asked for, as the
+/// evidence is.
+#[test]
+fn the_text_of_the_evidence_is_of_what_was_asked_for() {
+    let story = Story::new();
+    let mut server = story.on_the_lake();
+    let mut seen = Vec::new();
+    for narrowed in [
+        json!({ "article": "25" }),
+        json!({ "article": "25", "environment": "prod" }),
+        json!({ "article": "24" }),
+    ] {
+        let held = facts_of(&server.call("tumult_evidence", narrowed.clone()))["facts"].clone();
+        let mut ask = narrowed.clone();
+        ask["kind"] = json!("evidence");
+        let made = facts_of(&server.call("tumult_draft_text", ask));
+        let text = made["facts"]["text"].as_array().expect("the lines").clone();
+        let has = |line: String| assert!(text.contains(&json!(line)), "{line}: {text:#?}");
+        let count = |list: &str| held[list].as_array().map_or(0, Vec::len);
+        let word = |key: &str| held[key].as_str().expect("a text");
+        has(format!("Article: {} {}", word("article"), word("title")));
+        has(format!("Runs: {}", count("runs")));
+        if held["missing"].is_array() {
+            has(format!("Missing: {}", count("missing")));
+        }
+        assert!(!seen.contains(&text), "{narrowed} changes nothing");
+        seen.push(text);
+    }
+    // The register has one function, so another one shows that it is asked for.
+    let no_such = json!({ "article": "25", "function": "no-such" });
+    let evidence = server.call("tumult_evidence", no_such.clone());
+    let mut ask = no_such;
+    ask["kind"] = json!("evidence");
+    let made = server.call("tumult_draft_text", ask);
+    assert_eq!(
+        (is_error(&made), text(&made)),
+        (true, text(&evidence)),
+        "{evidence}"
+    );
+}
+
+/// The register says what is due; a person names the owner and saves it.
+#[test]
+fn a_plan_of_a_dr_test_takes_its_numbers_from_the_register() {
+    let story = Story::new();
+    let mut server = story.on_the_lake();
+    let due = facts_of(&server.call("tumult_due", json!({ "environment": "prod" })));
+    let row = due["facts"]["dr_tests"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["system"] == "db-prod"))
+        .unwrap_or_else(|| panic!("{due}"));
+
+    let ask = json!({ "kind": "dr_test", "target": "db-prod" });
+    let made = facts_of(&server.call("tumult_draft_text", ask));
+
+    let plan = &made["facts"]["plan"];
+    assert_eq!(plan["name"], "DR test of db-prod in prod", "{made}");
+    assert_eq!(plan["target_environment"], "prod");
+    assert_eq!(plan["owner"], Value::Null, "a person names the owner");
+    for key in ["rto_target_s", "rpo_target_s", "interval_days"] {
+        assert_eq!(plan[key], row[key], "{key}: {made}");
+    }
+    assert_eq!(made["facts"]["why"]["state"], row["state"]);
+    let days = plan["due_at_ns"].as_i64().expect("a date") - now_ns();
+    assert!(days > 29 * 86_400_000_000_000, "a team has a month: {plan}");
+    let next = made["facts"]["next"].to_string();
+    assert!(next.contains("Name an owner") && next.contains("Tumult kept nothing"));
+
+    let unknown = json!({ "kind": "dr_test", "target": "no-such" });
+    let refused = server.call("tumult_draft_text", unknown);
+    assert!(is_error(&refused), "{refused}");
+    assert!(text(&refused).contains("no such target that you may see"));
+}
+
+fn now_ns() -> i64 {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970");
+    i64::try_from(since.as_nanos()).expect("a time that fits")
 }

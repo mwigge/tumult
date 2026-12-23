@@ -142,6 +142,7 @@ fn findings(stored: &Value) -> Value {
         "load": load,
         "steps": known(steps.len().into()),
         "steps_not_succeeded": known(failed.into()),
+        "draft": field(stored, "draft"),
     })
 }
 
@@ -167,6 +168,7 @@ pub(crate) async fn run_findings(facts: &Facts<'_>, id: &str) -> Result<Answer, 
     let stored = stored_run(facts, id).await?;
     Ok(Answer::new(findings(&stored))
         .with_links([Place::Run(id.to_string())])
+        .with_links(super::drafts::link_to(&stored["draft"]))
         .with_cut(steps_cut(&stored, id))
         .with_empty("objectives", || {
             Empty::None("the run declares no objective".to_string())

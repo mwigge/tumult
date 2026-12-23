@@ -1480,6 +1480,64 @@ export interface RegistryEntry {
     content_hash: string;
     registered_at_ns: number;
     registered_by: string | null;
+    /** The draft it is, when no person registered it. */
+    draft?: { id: string; environment: string } | null;
+}
+
+/** A step of a draft: the arguments it sets and where each came from. */
+export interface DraftStep {
+    function: string;
+    arguments: { name: string; value: string; source: string }[];
+}
+
+/** One version of a draft. */
+export interface DraftVersion {
+    version: number;
+    registry_id: string;
+    content_hash: string;
+    drafted_at_ns: number;
+}
+
+/** `GET /api/drafts/{id}`: a draft of an experiment with its reasons.
+    `client` is the name the client of an agent gave itself. */
+export interface DraftDetail extends DraftVersion {
+    id: string;
+    kind: string;
+    name: string;
+    environment: string;
+    target: string | null;
+    definition_toon: string;
+    drafted_by: string;
+    client: string | null;
+    candidate: string;
+    reasons: {
+        function: string;
+        why: { rule: string; says: string; inputs: Record<string, string> }[];
+        proves: { hypothesis: string; probe: string };
+        blast_radius: string;
+        fault: DraftStep;
+    };
+    tier: string | null;
+    bound: boolean | null;
+    next: string[];
+    versions: DraftVersion[];
+    came_of_it: DraftOutcome;
+}
+
+/** What came of a draft: its runs, the open risks that rest on them, and the
+    re-test of the last run that broke something. */
+export interface DraftOutcome {
+    says: string;
+    runs: {
+        run_id: string;
+        version: number;
+        state: RunExecState;
+        experiment_id: string | null;
+        queued_at_ns: number;
+        ended_at_ns: number | null;
+    }[];
+    risks: { id: string; rule: string; severity: string; title: string }[];
+    retest: { of_run: string; state: 'due' | 'held'; by_run: string | null } | null;
 }
 
 /** `GET /api/registry/{id}` — one definition including the TOON source. */
@@ -1630,6 +1688,8 @@ export interface RunRow {
     started_at_ns: number | null;
     ended_at_ns: number | null;
     definition_name: string | null;
+    /** The draft it is a run of; the detail of a run has it. */
+    draft?: { id: string; version: number } | null;
 }
 
 /** `GET /api/runs/{id}` audit entry (oldest first). */

@@ -13,6 +13,7 @@ pub(crate) mod approvals;
 pub(crate) mod auth;
 pub(crate) mod caller;
 pub(crate) mod changes;
+pub(crate) mod drafts;
 pub(crate) mod entities;
 pub(crate) mod forecast;
 pub(crate) mod ict;
@@ -44,6 +45,7 @@ fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         auth::sql_corpus(),
         caller::sql_corpus(),
         changes::sql_corpus(),
+        drafts::sql_corpus(),
         entities::sql_corpus(),
         forecast::sql_corpus(),
         ict::sql_corpus(),

@@ -4496,13 +4496,18 @@
     "description": "What Tumult says to a run before it starts: the plan, the risk tier, who has to approve it, each refusal and the tools it uses. It starts nothing; the daemon keeps the definition in its registry. Use it before tumult_submit_run, which takes its execution_hash.",
     "inputSchema": {
       "properties": {
+        "draft": {
+          "description": "A draft of `tumult_draft_experiment`, by its id: its newest version, in\nits environment and on its target. Only with a daemon.",
+          "nullable": true,
+          "type": "string"
+        },
         "environment": {
           "description": "Where the run would go, such as `staging`. A daemon needs it, and\nwithout one it is refused.",
           "nullable": true,
           "type": "string"
         },
         "experiment_path": {
-          "description": "The experiment file. Name this or `registry_id`.",
+          "description": "The experiment file. Name this, `registry_id` or `draft`.",
           "nullable": true,
           "type": "string"
         },
@@ -4577,6 +4582,11 @@
     "description": "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that only measures may start at once with no approval; any other waits for another person, and this tool can not approve. Follow it with tumult_run_status.",
     "inputSchema": {
       "properties": {
+        "draft": {
+          "description": "A draft, by its id. It runs only in its own environment.",
+          "nullable": true,
+          "type": "string"
+        },
         "environment": {
           "description": "Where the run goes, such as `staging`.",
           "type": "string"
@@ -4586,7 +4596,7 @@
           "type": "string"
         },
         "experiment_path": {
-          "description": "The experiment file. Name this or `registry_id`.",
+          "description": "The experiment file. Name this, `registry_id` or `draft`.",
           "nullable": true,
           "type": "string"
         },
@@ -4671,6 +4681,291 @@
       "type": "object"
     },
     "name": "tumult_run_status",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "type": "object"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "empty",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Faults worth a run on the systems of your registered experiments: why, what fits, where each value came from, and the risk tier. By fixed rules, no model. Use it for what to test; tumult_draft_experiment makes a draft of one. For open risks, use tumult_risks.",
+    "inputSchema": {
+      "properties": {
+        "environment": {
+          "description": "Only this environment.",
+          "nullable": true,
+          "type": "string"
+        },
+        "limit": {
+          "description": "How many candidates, 1 to 50 (default 10).",
+          "maximum": 50,
+          "minimum": 1,
+          "nullable": true,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tumult_suggest_experiments",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "type": "object"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "empty",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Make a draft experiment of a candidate of tumult_suggest_experiments, for a person to read. The daemon keeps it with its reasons and runs nothing. Asked twice it is one draft; other values make a new version. Then use tumult_dry_run with the draft.",
+    "inputSchema": {
+      "properties": {
+        "candidate": {
+          "description": "The `id` of the candidate.",
+          "type": "string"
+        },
+        "values": {
+          "description": "Only names from `may_set` of the candidate, each with a value as text.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "candidate"
+      ],
+      "type": "object"
+    },
+    "name": "tumult_draft_experiment",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "type": "object"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "empty",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Did we test this, and what came of it? Each draft with its candidate, its runs, the risks they left open and the re-test. Pick by draft, candidate, run, risk or target. For runs of other files, use tumult_run_findings.",
+    "inputSchema": {
+      "properties": {
+        "candidate": {
+          "description": "The id of a candidate.",
+          "nullable": true,
+          "type": "string"
+        },
+        "draft": {
+          "description": "The id of a draft.",
+          "nullable": true,
+          "type": "string"
+        },
+        "environment": {
+          "nullable": true,
+          "type": "string"
+        },
+        "risk": {
+          "description": "The id of a risk.",
+          "nullable": true,
+          "type": "string"
+        },
+        "run": {
+          "description": "A `run_id`, or the `experiment_id` of its evidence.",
+          "nullable": true,
+          "type": "string"
+        },
+        "target": {
+          "description": "The system a draft is for.",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tumult_backlog",
+    "outputSchema": {
+      "properties": {
+        "cut": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "type": "object"
+        },
+        "facts": {
+          "nullable": true,
+          "type": "object"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outside_text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cut",
+        "empty",
+        "facts",
+        "links",
+        "outside_text"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Write a draft for a person to finish, by fixed rules from the facts. kind dr_test: the plan of a DR test of target. kind gameday: a GameDay of 1 to 4 drafts of tumult_draft_experiment. kind evidence: the text for a DORA article, with run ids and digests. Nothing is kept, signed or attached.",
+    "inputSchema": {
+      "properties": {
+        "article": {
+          "description": "For `evidence`: the DORA article, such as `25`.",
+          "nullable": true,
+          "type": "string"
+        },
+        "drafts": {
+          "description": "For `gameday`: the ids of the drafts, in the order they are played.",
+          "items": {
+            "type": "string"
+          },
+          "nullable": true,
+          "type": "array"
+        },
+        "environment": {
+          "description": "For `dr_test` and `evidence`: only this environment.",
+          "nullable": true,
+          "type": "string"
+        },
+        "function": {
+          "description": "For `evidence`: only this function, by its id.",
+          "nullable": true,
+          "type": "string"
+        },
+        "kind": {
+          "description": "What `tumult_draft_text` writes.",
+          "enum": [
+            "dr_test",
+            "gameday",
+            "evidence"
+          ],
+          "type": "string"
+        },
+        "target": {
+          "description": "For `dr_test`: the system, as `tumult://dr-due` names it.",
+          "nullable": true,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "name": "tumult_draft_text",
     "outputSchema": {
       "properties": {
         "cut": {

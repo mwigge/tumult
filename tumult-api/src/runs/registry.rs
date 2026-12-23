@@ -8,6 +8,7 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_core::types::Experiment;
 
 use crate::auth::Principal;
 use crate::error::bad_request;
@@ -24,10 +25,15 @@ pub struct ValidateRequest {
 
 /// `GET /api/registry` — registered definitions (metadata only), newest
 /// first: the UI's registry picker. It lists only what the run queue can
-/// run, so a GameDay is not on it.
-pub async fn registry_list(State(state): State<ApiState>) -> Result<Json<Value>, ApiError> {
-    let rows = with_reader(&state.db_path, |reader| {
-        super::runnable::runnable_definitions(reader, 500)
+/// run, so a GameDay is not on it. A definition that is only a draft has its
+/// `draft`, with the `id` and the `environment`, and is listed for those who
+/// see that environment.
+pub async fn registry_list(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+) -> Result<Json<Value>, ApiError> {
+    let rows = with_reader(&state.db_path, move |reader| {
+        super::runnable::runnable_definitions(reader, &principal, 500)
     })
     .await?;
     Ok(Json(json!({"count": rows.len(), "definitions": rows})))
@@ -37,9 +43,10 @@ pub async fn registry_list(State(state): State<ApiState>) -> Result<Json<Value>,
 /// (the UI parses `${var}` placeholders from it for the parameter form).
 pub async fn registry_detail(
     State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let def = super::registry_or_404(&state, &id).await?;
+    let def = super::registry_or_404(&state, &principal, &id, None).await?;
     Ok(Json(json!({"definition": def})))
 }
 
@@ -57,29 +64,10 @@ pub async fn validate(
     if req.toon.chars().count() > 256_000 {
         return Err(bad_request("definition too large (max 256k chars)"));
     }
-    let (experiment, _injected) =
-        match crate::runs::prepare_for_api(&state.server_sources(), &req.toon, &req.vars) {
-            Ok(prepared) => prepared,
-            Err(e) => {
-                return Ok(Json(json!({"valid": false, "error": e})));
-            }
-        };
-    if let Some(refusal) = super::slo_refusal(&state, &experiment, &req.toon).await? {
-        return Ok(Json(json!({"valid": false, "error": refusal})));
-    }
-    // A placeholder that no value fills ends here, so the judge gets a plan
-    // with every value.
-    let preview = match super::preview_experiment(&req.toon, &req.vars) {
+    let preview = match checked(&state, &req.toon, &req.vars).await? {
         Ok(preview) => preview,
-        Err(e) => return Ok(Json(json!({"valid": false, "error": e}))),
+        Err(refused) => return Ok(Json(refused)),
     };
-    let refusals = super::refusals_of(&state, &req.toon, &req.vars, &experiment, None).await?;
-    if !refusals.is_empty() {
-        let error = tumult_ingest::runs::Refusal::all_in_words(&refusals);
-        return Ok(Json(
-            json!({"valid": false, "error": error, "refusals": refusals}),
-        ));
-    }
     // Register through the single-writer channel (content-hash dedup).
     // The authenticated principal when auth is enabled; "api" while open.
     let registration = crate::registry::register_definition(
@@ -97,4 +85,37 @@ pub async fn validate(
         "name": registration.name,
         "registered": registration.registered,
     })))
+}
+
+/// The definition `toon` with the values `vars`, as a page shows it, when it
+/// passes every check the daemon makes before it keeps one; else the answer
+/// that says why not. A file and a draft go through the same checks.
+pub(crate) async fn checked(
+    state: &ApiState,
+    toon: &str,
+    vars: &HashMap<String, String>,
+) -> Result<Result<Experiment, Value>, ApiError> {
+    let not_valid = |error: String| Ok(Err(json!({"valid": false, "error": error})));
+    let prepared = crate::runs::prepare_for_api(&state.server_sources(), toon, vars);
+    let (experiment, _injected) = match prepared {
+        Ok(prepared) => prepared,
+        Err(error) => return not_valid(error),
+    };
+    if let Some(refusal) = super::slo_refusal(state, &experiment, toon).await? {
+        return not_valid(refusal);
+    }
+    // A placeholder that no value fills ends here, so the judge gets a plan
+    // with every value.
+    let preview = match super::preview_experiment(toon, vars) {
+        Ok(preview) => preview,
+        Err(error) => return not_valid(error),
+    };
+    let refusals = super::refusals_of(state, toon, vars, &experiment, None).await?;
+    if refusals.is_empty() {
+        return Ok(Ok(preview));
+    }
+    let error = tumult_ingest::runs::Refusal::all_in_words(&refusals);
+    Ok(Err(
+        json!({"valid": false, "error": error, "refusals": refusals}),
+    ))
 }

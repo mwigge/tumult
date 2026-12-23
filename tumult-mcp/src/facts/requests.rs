@@ -115,11 +115,15 @@ pub(crate) async fn dry_run(facts: &Facts<'_>, wanted: &Wanted) -> Result<Answer
 
 /// The answer for a definition the daemon does not take.
 fn not_taken(said: &Value) -> Answer {
-    let refusals = match said["refusals"].as_array() {
+    with_refusals(json!({ "allowed": false, "refusals": refusals_in(said) }))
+}
+
+/// Why the daemon does not take a definition, each with its rule.
+pub(super) fn refusals_in(said: &Value) -> Vec<Value> {
+    match said["refusals"].as_array() {
         Some(refusals) => refusals.clone(),
         None => vec![json!({ "rule": "definition", "reason": field(said, "error") })],
-    };
-    with_refusals(json!({ "allowed": false, "refusals": refusals }))
+    }
 }
 
 /// `told` as an answer that says what no refusal means.
@@ -220,7 +224,9 @@ pub(crate) async fn run_status(facts: &Facts<'_>, id: &str) -> Result<Answer, Re
     let evidence = text(&run["run"], "experiment_id")
         .filter(|_| run["run"]["ended_at_ns"].is_number())
         .map(|id| Place::Run(id.to_string()));
-    Ok(Answer::new(state_of(facts, &run)).with_links(evidence))
+    Ok(Answer::new(state_of(facts, &run))
+        .with_links(evidence)
+        .with_links(super::drafts::link_to(&run["run"]["draft"])))
 }
 
 async fn stored(facts: &Facts<'_>, id: &str) -> Result<Value, Refused> {
@@ -246,6 +252,7 @@ fn state_of(facts: &Facts<'_>, stored: &Value) -> Value {
             "break_glass_by",
             "error",
             "registry_id",
+            "draft",
             "experiment_id",
             "queued_at_ns",
             "started_at_ns",

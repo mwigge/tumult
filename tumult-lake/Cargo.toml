@@ -40,6 +40,10 @@ chrono = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 opentelemetry.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+# The flags of the open of the lock file: no link is followed.
+libc = { workspace = true }
+
 [dev-dependencies]
 tempfile.workspace = true
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel", "sql-corpus"] }

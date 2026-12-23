@@ -82,6 +82,8 @@ exclude_re = [
     # `|`.
     "tumult-plugin/src/tree\\.rs.*replace \\| with \\^ in read_file",
     "tumult-exec/src/load_folder\\.rs.*replace \\| with \\^ in open_plain",
+    # The open flags of the lock file of a lake, for the same reason.
+    "tumult-lake/src/lake_lock\\.rs.*replace \\| with \\^ in open_lock_file",
     # A test makes files as the user that runs it, and a file owned by
     # another user than root needs root to make. The rule itself is
     # `owner_may_hold`, which its own tests pin.

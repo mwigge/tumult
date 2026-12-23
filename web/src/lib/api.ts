@@ -14,6 +14,7 @@ import type {
     CatalogResponse,
     CreateWebhookResponse,
     Dimensions,
+    DraftDetail,
     DryRunResponse,
     ExperimentDetail,
     GameDayBoard,
@@ -585,6 +586,8 @@ export const api = {
 
     registryDefinition: (id: string) =>
         get<{ definition: RegistryDefinition }>(`/api/registry/${encodeURIComponent(id)}`),
+
+    draft: (id: string) => get<DraftDetail>(`/api/drafts/${encodeURIComponent(id)}`),
 
     dryRun: (registry_id: string, vars: Record<string, string>, env?: string, target?: string) =>
         send<DryRunResponse>('POST', '/api/runs/dry-run', { registry_id, vars, env, target }),

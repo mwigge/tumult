@@ -67,6 +67,8 @@ const TABLES: &[&str] = &[
     "agentic_replay_outcomes",
     "runs",
     "run_registry",
+    // The drafts of experiments, one row a version.
+    "experiment_drafts",
     "run_audit",
     "run_schedules",
     "approval_requests",

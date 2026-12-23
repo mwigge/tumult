@@ -472,7 +472,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v37, newer than this build supports (v36); restore it with the build that made it, or a later one
+the backup holds a lake at schema v38, newer than this build supports (v37); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -850,7 +850,7 @@ the service files are in [Production deployment](production-deployment.md).
 
 `tumult-mcp [OPTIONS]` is a separate binary with the same server and the
 same flags as `tumult mcp serve`. It is in the container images and in a
-build from source, not in the release archives. It offers 52 tools; the
+build from source, not in the release archives. It offers 56 tools; the
 [MCP guide](mcp-guide.md) explains each one.
 
 | Area | Tools |

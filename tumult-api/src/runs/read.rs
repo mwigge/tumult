@@ -101,7 +101,8 @@ fn with_approved_count(request: Option<Value>, decisions: &[Value]) -> Option<Va
 
 /// `GET /api/runs/{id}` — one run with who asked for it (`requested_by`),
 /// who approved it (`approved_by`) and the admin who started it without an
-/// approval (`break_glass_by`), plus its audit trail (oldest first) and
+/// approval (`break_glass_by`), the `draft` it is a run of or `null`, plus
+/// its audit trail (oldest first) and
 /// its approval chain: `approval.request` (the pinned request with its
 /// `approved_count` and `approver_role`, `null` for T0 runs that never gate),
 /// `approval.decisions` (oldest first), and `approval.cannot_approve`: why
@@ -145,6 +146,8 @@ pub async fn detail(
         run["requested_by"] = json!(people.requested_by);
         run["approved_by"] = json!(people.approved_by);
         run["break_glass_by"] = json!(people.break_glass_by);
+        let registry_id = run["registry_id"].as_str().unwrap_or_default().to_string();
+        run["draft"] = crate::backlog::draft_of_a_run(reader, &principal, &registry_id)?;
         let cannot_approve = crate::release::for_run(
             reader,
             &db_path,

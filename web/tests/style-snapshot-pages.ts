@@ -203,6 +203,87 @@ const dependants = {
     ],
 };
 
+/** A draft that an agent asked for, in its second version. */
+const draft = {
+    id: 'draft-1',
+    version: 2,
+    kind: 'experiment',
+    name: 'simulate-hang on cache',
+    environment: 'staging',
+    target: 'cache',
+    registry_id: 'reg-draft-2',
+    content_hash: 'b'.repeat(64),
+    drafted_at_ns: NOW_NS - 60e9,
+    definition_toon: 'title: simulate-hang on cache\nkind: chaos\n',
+    drafted_by: 'olga',
+    client: 'claude-code',
+    candidate: 'cand-1',
+    reasons: {
+        function: 'tumult-db-redis::simulate-hang',
+        why: [
+            {
+                rule: 'never-tested',
+                says: 'No run injected tumult-db-redis::simulate-hang on cache.',
+                inputs: { runs: '0' },
+            },
+        ],
+        proves: {
+            hypothesis: 'cache stays healthy while the fault acts on it.',
+            probe: 'tumult-db-redis::redis-ping',
+        },
+        blast_radius: 'One redis, cache, in staging: it ends by itself.',
+        fault: {
+            function: 'tumult-db-redis::simulate-hang',
+            arguments: [
+                { name: 'duration', value: '20', source: 'the one who asked for the draft' },
+                { name: 'redis_host', value: 'cache.shop', source: 'the definition cache drill' },
+            ],
+        },
+    },
+    tier: 'T3',
+    bound: false,
+    next: [
+        'A person reads the draft and its reasons.',
+        'Dry-run it for staging and ask for the run. It waits until an admin who did not ask for it approves it.',
+    ],
+    versions: [
+        {
+            version: 2,
+            registry_id: 'reg-draft-2',
+            content_hash: 'b'.repeat(64),
+            drafted_at_ns: NOW_NS - 60e9,
+        },
+        {
+            version: 1,
+            registry_id: 'reg-draft-1',
+            content_hash: 'a'.repeat(64),
+            drafted_at_ns: NOW_NS - 3600e9,
+        },
+    ],
+    came_of_it: {
+        says: 'Tested: it broke in the run run-1, which ended deviated. No run since shows a fix.',
+        runs: [
+            {
+                run_id: 'run-1',
+                version: 1,
+                state: 'deviated',
+                experiment_id: 'exp-1',
+                queued_at_ns: NOW_NS - 1800e9,
+                ended_at_ns: NOW_NS - 1700e9,
+            },
+        ],
+        risks: [
+            {
+                id: 'r_1',
+                rule: 'latest_run_failed',
+                severity: 'high',
+                title: 'The latest run failed: simulate-hang on cache',
+            },
+        ],
+        retest: { of_run: 'run-1', state: 'due', by_run: null },
+    },
+};
+
 const definition = {
     id: 'reg-demo',
     name: 'demo',
@@ -661,6 +742,15 @@ export const PAGES: SnapshotPage[] = [
         api: {
             '/api/registry': { count: 1, definitions: [definition] },
             '/api/registry/reg-demo': { definition },
+        },
+    },
+    {
+        name: 'draft',
+        path: '/drafts/draft-1',
+        heading: 'simulate-hang on cache',
+        api: {
+            '/api/drafts/draft-1': draft,
+            '/api/runs/dry-run': { valid: true, registry_id: 'reg-draft-2', plan: { scope } },
         },
     },
     {

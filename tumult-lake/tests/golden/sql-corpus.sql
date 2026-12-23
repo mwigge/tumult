@@ -2033,6 +2033,30 @@ ALTER TABLE experiments ADD COLUMN IF NOT EXISTS requested_by VARCHAR;
 ALTER TABLE experiments ADD COLUMN IF NOT EXISTS approved_by VARCHAR;
 ALTER TABLE experiments ADD COLUMN IF NOT EXISTS break_glass_by VARCHAR;
 
+-- tumult-lake/migrations/V37__experiment_drafts.sql
+-- Step 37: the drafts of experiments, one row a version. A draft is a
+-- definition of run_registry with the kind 'draft': the row there has its
+-- text and its hash, and this row says who asked for it, through which
+-- client, for which environment, from which candidate and why. drafted_by_id
+-- is the id of the user, client the name the client of an agent gave itself,
+-- NULL when no agent asked. reasons_json is what the generator said of the
+-- candidate when the version was made. A row is never changed or removed. No
+-- key and no index, like the other tables that receive writes. The statement
+-- is IF NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS experiment_drafts (
+    id VARCHAR NOT NULL,
+    version BIGINT NOT NULL,
+    kind VARCHAR NOT NULL,
+    registry_id VARCHAR NOT NULL,
+    environment VARCHAR NOT NULL,
+    candidate VARCHAR NOT NULL,
+    drafted_by VARCHAR NOT NULL,
+    drafted_by_id VARCHAR NOT NULL,
+    client VARCHAR,
+    reasons_json VARCHAR NOT NULL,
+    drafted_at_ns BIGINT NOT NULL
+);
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2297,6 +2321,30 @@ SELECT
       AND (CAST($4 AS BIGINT) IS NULL OR changed_at_ns <= CAST($4 AS BIGINT))
     ORDER BY changed_at_ns DESC, recorded_at_ns DESC, id ASC
     LIMIT $5;
+
+-- tumult-lake/src/sql/drafts.rs:INSERT_DRAFT_DEFINITION
+INSERT INTO run_registry (id, name, definition_toon, content_hash, registered_at_ns, registered_by, kind) VALUES (?,?,?,?,?,?,'draft');
+
+-- tumult-lake/src/sql/drafts.rs:INSERT_DRAFT
+INSERT INTO experiment_drafts (id, version, kind, registry_id, environment, candidate, drafted_by, drafted_by_id, client, reasons_json, drafted_at_ns) VALUES (?,?,?,?,?,?,?,?,?,?,?);
+
+-- tumult-lake/src/sql/drafts.rs:COUNT_DRAFTS_SINCE
+SELECT count(*) FROM experiment_drafts WHERE drafted_by_id = ? AND drafted_at_ns > ?;
+
+-- tumult-lake/src/sql/drafts.rs:VERSIONS
+SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.id = ? ORDER BY d.version DESC;
+
+-- tumult-lake/src/sql/drafts.rs:IN_ENVIRONMENTS
+SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE $1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment) ORDER BY d.drafted_at_ns DESC, d.id, d.version DESC;
+
+-- tumult-lake/src/sql/drafts.rs:OF_DEFINITION
+SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.registry_id = ? ORDER BY d.drafted_at_ns, d.id;
+
+-- tumult-lake/src/sql/drafts.rs:DRAFT_DEFINITIONS
+SELECT d.registry_id, min(d.environment) AS environment, min_by(d.id, d.drafted_at_ns) AS id FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE r.kind = 'draft' GROUP BY d.registry_id;
+
+-- tumult-lake/src/sql/drafts.rs:REGISTER_DRAFT
+UPDATE run_registry SET kind = NULL WHERE id = ? AND kind = 'draft';
 
 -- tumult-lake/src/sql/entities.rs:COUNT_VERSIONS
 SELECT count(*) FROM entity_versions;
@@ -4951,6 +4999,9 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(run_registry)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'run_registry') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM run_registry t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(experiment_drafts)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'experiment_drafts') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM experiment_drafts t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(run_audit)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'run_audit') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM run_audit t);

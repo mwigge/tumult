@@ -123,6 +123,45 @@ ends[8]:
     by: itself
     after: "after its duration, 5 s by default"
     killed: "the server ends DEBUG SLEEP on its own timer"
+may_set[7]:
+  - plugin: tumult-db-mysql
+    function: kill-connections
+    argument: only_idle
+    means: "true: end the idle connections only"
+  - plugin: tumult-db-postgres
+    function: exhaust-connections
+    argument: connection_count
+    min: 1
+    max: 500
+    means: "how many idle connections it opens"
+  - plugin: tumult-db-postgres
+    function: exhaust-connections
+    argument: duration
+    min: 1
+    max: 60
+    means: "how long it holds them, in seconds"
+  - plugin: tumult-db-postgres
+    function: inject-latency
+    argument: latency_ms
+    min: 1
+    max: 60000
+    means: "how long the one slow query takes, in milliseconds"
+  - plugin: tumult-db-postgres
+    function: kill-connections
+    argument: only_idle
+    means: "true: end the idle connections only"
+  - plugin: tumult-db-redis
+    function: block-clients
+    argument: duration
+    min: 1
+    max: 60000
+    means: "how long clients wait, in milliseconds"
+  - plugin: tumult-db-redis
+    function: simulate-hang
+    argument: duration
+    min: 1
+    max: 60
+    means: "how long the server hangs, in seconds"
 never[160]:
   - plugin: tumult-agentic
     function: smoke

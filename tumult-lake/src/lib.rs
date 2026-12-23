@@ -66,6 +66,8 @@ mod changes;
 #[cfg(feature = "duckdb")]
 mod dr;
 #[cfg(feature = "duckdb")]
+mod drafts;
+#[cfg(feature = "duckdb")]
 pub mod duckdb_store;
 #[cfg(feature = "duckdb")]
 mod entities;
@@ -147,6 +149,9 @@ pub use backend::{AnalyticsBackend, StoreStats};
 pub use changes::{ChangeFilter, ChangeSource, ServiceChange};
 #[cfg(feature = "duckdb")]
 pub use dr::{DrScope, DrTestFilter, DrTestPosition, DEFAULT_DR_EXERCISE_TYPES};
+pub use drafts::{
+    DraftOf, KeptDraft, NewDraft, StoredDraft, DRAFT_WINDOW_NS, MAX_DRAFTS, MAX_DRAFT_BYTES,
+};
 #[cfg(feature = "duckdb")]
 pub use entities::{
     entity_key, EntityApplied, EntityEventKind, EntityEventRow, EntityEvictions, EntityLimits,

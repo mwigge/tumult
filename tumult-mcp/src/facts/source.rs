@@ -30,7 +30,9 @@ const KRONIKA_URL_ENV: &str = "TUMULT_MCP_KRONIKA_URL";
 const AGENT_CLIENT_HEADER: &str = "tumult-agent-client";
 
 /// Why nothing is asked for without a daemon.
-const NO_DAEMON: &str = "this server has no daemon, and only a daemon takes a request for a run. \
+const NO_DAEMON: &str =
+    "this server has no daemon, and only a daemon takes a request for a run or \
+     keeps a draft. \
      Set TUMULT_DAEMON_URL. On your own machine, over stdio, tumult_run_experiment runs the \
      experiment here";
 
@@ -322,6 +324,16 @@ impl<'a> Facts<'a> {
     ///
     /// Returns [`Refused`] when there is no daemon, or it refuses.
     pub(super) async fn post(&self, parts: &[&str], body: &Value) -> Result<Value, Refused> {
+        self.post_as_stored(parts, body).await.map(clean)
+    }
+
+    /// [`Self::post`], with every text of the answer as the daemon gave it:
+    /// for the text of a draft, whose lines have a meaning.
+    pub(super) async fn post_as_stored(
+        &self,
+        parts: &[&str],
+        body: &Value,
+    ) -> Result<Value, Refused> {
         let (status, body) = self.posted(parts, body).await?;
         self.taken(status, body)
     }
@@ -337,7 +349,7 @@ impl<'a> Facts<'a> {
         if status == StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        self.taken(status, body).map(Some)
+        self.taken(status, body).map(clean).map(Some)
     }
 
     async fn posted(&self, parts: &[&str], body: &Value) -> Result<(StatusCode, Value), Refused> {
@@ -352,10 +364,10 @@ impl<'a> Facts<'a> {
             .map_err(|_| Refused::Late)?
     }
 
-    /// The answer `body` to a `POST`, or its refusal.
+    /// The answer `body` to a `POST` as it came, or its refusal.
     fn taken(&self, status: StatusCode, body: Value) -> Result<Value, Refused> {
         if status.is_success() {
-            return Ok(clean(body));
+            return Ok(body);
         }
         Err(match refusal(status, &body, &self.from) {
             Refused::Request(said) => Refused::Request(from_the_definition(&said)),

@@ -840,7 +840,7 @@ fn a_request_that_waits_from_an_older_lake_is_bound_for_the_first_time() {
         "ALTER TABLE approval_requests DROP COLUMN tools",
         "ALTER TABLE approval_requests DROP COLUMN binding",
         "UPDATE schema_meta SET value = 35 WHERE key = 'version'",
-        "DELETE FROM schema_ledger WHERE step = 36",
+        "DELETE FROM schema_ledger WHERE step >= 36",
     ] {
         writer.execute(sql, []).unwrap();
     }

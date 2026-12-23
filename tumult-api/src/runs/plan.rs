@@ -64,7 +64,7 @@ pub async fn dry_run(
             "environment is outside the principal's scopes",
         ));
     }
-    let def = super::registry_or_404(&state, &req.registry_id).await?;
+    let def = super::registry_or_404(&state, &principal, &req.registry_id, Some(&req.env)).await?;
     super::require_runnable(&state, &def).await?;
     let answer = answer_of(&state, &principal, &req, &def).await?;
     log_the_dry_run(&principal, &def.id, &answer);

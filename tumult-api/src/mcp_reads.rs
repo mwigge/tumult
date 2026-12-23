@@ -24,8 +24,11 @@ use crate::ApiState;
 /// environments of the caller, says the same to every role, and changes
 /// nothing.
 pub const READS: &[&str] = &[
+    "/api/backlog",
+    "/api/candidates",
     "/api/dora/{article}",
     "/api/dr",
+    "/api/drafts/{id}",
     "/api/experiments",
     "/api/experiments/{id}",
     "/api/gamedays/board",

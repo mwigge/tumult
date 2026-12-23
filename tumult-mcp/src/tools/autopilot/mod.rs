@@ -31,13 +31,22 @@ fn now_ns() -> i64 {
 }
 
 fn open_store(store_path: &str) -> Result<tumult_lake::AnalyticsStore, ToolError> {
+    opened(store_path, tumult_lake::AnalyticsStore::open)
+}
+
+/// The store at `store_path`, opened with `open`; it is not made when it is
+/// not there.
+fn opened(
+    store_path: &str,
+    open: fn(&Path) -> Result<tumult_lake::AnalyticsStore, tumult_lake::AnalyticsError>,
+) -> Result<tumult_lake::AnalyticsStore, ToolError> {
     let path = Path::new(store_path);
     if !path.exists() {
         return Err(ToolError::NotFound(format!(
             "analytics store not found at {store_path}"
         )));
     }
-    tumult_lake::AnalyticsStore::open(path).map_err(|e| ToolError::Store(e.to_string()))
+    open(path).map_err(|e| ToolError::Store(e.to_string()))
 }
 
 /// Open the store read-only for the status/log view: Viewer-gated readback
@@ -558,7 +567,7 @@ pub fn autopilot_notify_change(
     source: &str,
     detail: Option<&str>,
 ) -> Result<StructuredReport, ToolError> {
-    let store = open_store(store_path)?;
+    let store = opened(store_path, tumult_lake::AnalyticsStore::open_for_one_write)?;
     store
         .record_change_event(service, now_ns(), source, detail)
         .map_err(|e| ToolError::Store(e.to_string()))?;

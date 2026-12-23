@@ -38,6 +38,7 @@ pub const EVIDENCE_TABLES: &[&str] = &[
     "autopilot_events",
     "entity_versions",
     "evidence_attachments",
+    "experiment_drafts",
     "experiments",
     "forecasts",
     "graph_edges",

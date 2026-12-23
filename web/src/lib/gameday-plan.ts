@@ -2,6 +2,10 @@
 // registers. The form only writes fields of the GameDay format; the run
 // sheet of the day is guidance and is not part of the definition.
 
+// What a day starts with. The draft of a GameDay over MCP starts with the
+// same: a test of tumult-mcp reads this file.
+import DAY from './gameday-day.json';
+
 /** One step of the plan: a registered experiment and the articles it covers. */
 export interface PlanStep {
     registryId: string;
@@ -37,20 +41,10 @@ export interface DayPlanForm {
 }
 
 /** The roles of a day, to fill in. */
-export const DEFAULT_ROLES: readonly string[] = [
-    'facilitator',
-    'responders',
-    'observers',
-    'scribe',
-];
+export const DEFAULT_ROLES: readonly string[] = DAY.roles;
 
 /** The agenda of a day of two hours. */
-export const DEFAULT_AGENDA: readonly PlanAgendaItem[] = [
-    { atMin: 0, title: 'Briefing: goal, steps, roles, how to stop' },
-    { atMin: 15, title: 'Play: run the campaign and respond' },
-    { atMin: 90, title: 'Score: open the scoreboard together' },
-    { atMin: 100, title: 'Debrief: what failed, what was slow, the fixes' },
-];
+export const DEFAULT_AGENDA: readonly PlanAgendaItem[] = DAY.agenda;
 
 /** The GameDay that the planning form builds. */
 export interface GameDayPlan {
@@ -69,12 +63,28 @@ export interface GameDayPlan {
     day: DayPlanForm;
 }
 
-/** The defaults of the GameDay format. */
+/** What a new plan starts with. */
 export const PLAN_DEFAULTS = {
-    passThreshold: 0.75,
-    mttrTargetS: 30,
-    recoveryRequired: true,
+    passThreshold: DAY.passThreshold,
+    mttrTargetS: DAY.mttrTargetS,
+    recoveryRequired: DAY.recoveryRequired,
+    durationMin: DAY.durationMin,
+    aim: DAY.aim,
 } as const;
+
+/**
+ * The steps that a link asks for in `experiments`: the registry ids of the
+ * definitions that are there, in its order.
+ */
+export function stepsOfLink(
+    query: Pick<URLSearchParams, 'get'>,
+    definitions: readonly { id: string; name: string }[],
+): PlanStep[] {
+    return listOf(query.get('experiments') ?? '').flatMap((id) => {
+        const found = definitions.find((definition) => definition.id === id);
+        return found ? [{ registryId: found.id, name: found.name, complianceMaps: '' }] : [];
+    });
+}
 
 /** The items of a comma separated list, trimmed, with no empty ones. */
 export function listOf(text: string): string[] {

@@ -25,6 +25,7 @@ mod dora_test_types;
 mod dr;
 mod dr_lab_evidence;
 mod dr_reports;
+mod drafts;
 #[cfg(unix)]
 mod dry_run;
 mod endpoints;

@@ -137,7 +137,7 @@ Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
 
 ## AI agents
 
-Tumult exposes 52 tools over MCP, on stdio or HTTP, for the revisions
+Tumult exposes 56 tools over MCP, on stdio or HTTP, for the revisions
 2025-11-25 and 2026-07-28 of the standard. Read-only tools need the
 `viewer` role, `tumult_autopilot_respond` needs `approver`,
 `tumult_topology_import` needs `admin`, the others `operator`.
@@ -151,16 +151,17 @@ Over HTTP each user makes a [token for MCP](docs/guides/mcp-guide.md#tokens-for-
 in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
 
 Ask "what broke, what is due, and what should we test next?" and the agent
-answers from the facts in your lake, with a link to each. Six
+answers from the facts in your lake, with a link to each. Seven
 [prompts](docs/guides/mcp-guide.md#prompts) start the common jobs. None of
 this starts or approves a run.
 
 <details>
-<summary>All 52 tools</summary>
+<summary>All 56 tools</summary>
 
 | Area | Tools |
 |---|---|
 | Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
+| Draft | `tumult_suggest_experiments`, `tumult_draft_experiment`, `tumult_draft_text`, `tumult_backlog` |
 | Ask for a run | `tumult_dry_run`, `tumult_submit_run`, `tumult_run_status` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
@@ -173,7 +174,7 @@ this starts or approves a run.
 | Manual registry | `tumult_manual_list`, `tumult_manual_get`, `tumult_manual_create_draft`, `tumult_manual_plans_list` |
 | Access | `tumult_whoami` |
 
-Forty-two tools return structured content. Over HTTP an agent starts nothing
+Forty-six tools return structured content. Over HTTP an agent starts nothing
 itself: `tumult_submit_run` asks the daemon. A person approves every run but
 T0, which only measures. Over stdio
 four tools run faults on your machine: `tumult_run_experiment`,
@@ -188,8 +189,8 @@ Go deeper: [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 From 3.1.1, read
 [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md): one row for
-each change that asks something of you. 3.1.2 moves the lake from v34 to v36.
-Back up the lake first: a 3.1.1 build refuses a v36 lake.
+each change that asks something of you. 3.1.2 moves the lake from v34 to v37.
+Back up the lake first: a 3.1.1 build refuses a v37 lake.
 
 From an older version, read the
 [release notes](https://tumult.rs/releases/) of each version on the way, and

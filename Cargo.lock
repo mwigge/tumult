@@ -8449,6 +8449,7 @@ dependencies = [
  "arrow",
  "chrono",
  "duckdb",
+ "libc",
  "opentelemetry",
  "parquet",
  "sea-query",

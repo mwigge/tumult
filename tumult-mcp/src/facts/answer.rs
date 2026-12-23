@@ -136,7 +136,9 @@ impl Answer {
     /// The answer as JSON, with `facts`.
     fn object(&self, facts: &Shortened) -> Map<String, Value> {
         let mut cut = self.cut.clone();
-        cut.extend(facts.told());
+        for told in facts.told() {
+            add_told(&mut cut, told);
+        }
         let links: Vec<String> = self.links.iter().map(Place::uri).collect();
         [
             ("facts", facts.value.clone()),
@@ -200,6 +202,25 @@ pub(super) fn first_of(list: &str, most: usize, had: usize) -> Option<String> {
     (had > most).then(|| format!("{list}: the first {most} of {had}"))
 }
 
+/// Add `told`, such as `runs: the first 12 of 20`, to `cut`. When `cut` says
+/// already that the list is the first 20 of 63, that line changes: there is
+/// one line per list, with the number there are.
+fn add_told(cut: &mut Vec<String>, told: String) {
+    const FIRST: &str = ": the first ";
+    let earlier = told.split_once(FIRST).and_then(|(list, kept)| {
+        let start = format!("{list}{FIRST}");
+        let line = cut.iter_mut().find(|line| line.starts_with(&start))?;
+        let (_, all) = line[start.len()..].split_once(" of ")?;
+        let (kept, _) = kept.split_once(" of ")?;
+        let both = format!("{start}{kept} of {all}");
+        Some((line, both))
+    });
+    match earlier {
+        Some((line, both)) => *line = both,
+        None => cut.push(told),
+    }
+}
+
 /// The most rounds of each loop that cuts. The facts get shorter in every
 /// round and a few are enough: this only keeps a fault here from holding up
 /// a call for good.
@@ -213,6 +234,11 @@ const TEXT_CHARS: [usize; 3] = [300, 100, 40];
 /// of a name in one: a name may come from outside.
 const MOST_TOLD: usize = 10;
 const TOLD_CHARS: usize = 100;
+
+/// The most names of fields that went, for one object, and the most
+/// characters of each.
+const MOST_NAMED: usize = 5;
+const NAMED_CHARS: usize = 40;
 
 /// Facts that lose what does not fit, the least useful first: the last rows
 /// of the longest lists, then the ends of long texts, then the last entries
@@ -231,8 +257,8 @@ struct Loss {
     place: String,
     had: usize,
     has: usize,
-    /// What its entries are called.
-    entries: &'static str,
+    /// The names of the fields that went; none for a list.
+    gone: Vec<String>,
 }
 
 impl Shortened {
@@ -289,7 +315,7 @@ impl Shortened {
         let Some(value) = self.value.pointer_mut(place) else {
             return false;
         };
-        let (had, has, entries) = match value {
+        let (had, has, mut names_gone) = match value {
             Value::Array(rows) => {
                 let had = rows.len();
                 let mut gone = 0;
@@ -301,12 +327,13 @@ impl Shortened {
                     // Its comma goes with it.
                     gone += size(&row) + 1;
                 }
-                (had, rows.len(), "")
+                (had, rows.len(), Vec::new())
             }
             Value::Object(fields) => {
                 let had = fields.len();
                 let mut gone = 0;
                 let names: Vec<String> = fields.keys().skip(1).cloned().collect();
+                let mut left_out = Vec::new();
                 for name in names.into_iter().rev() {
                     if gone >= over {
                         break;
@@ -314,8 +341,11 @@ impl Shortened {
                     let field = fields.remove(&name).unwrap_or_default();
                     // Its colon and its comma go with it.
                     gone += size(&json!(name)) + size(&field) + 2;
+                    left_out.push(name);
                 }
-                (had, fields.len(), " fields")
+                // In the order the facts had them.
+                left_out.reverse();
+                (had, fields.len(), left_out)
             }
             _ => return false,
         };
@@ -323,12 +353,16 @@ impl Shortened {
             return false;
         }
         match self.lost.iter_mut().find(|loss| loss.place == place) {
-            Some(loss) => loss.has = has,
+            Some(loss) => {
+                loss.has = has;
+                names_gone.append(&mut loss.gone);
+                loss.gone = names_gone;
+            }
             None => self.lost.push(Loss {
                 place: place.to_string(),
                 had,
                 has,
-                entries,
+                gone: names_gone,
             }),
         }
         true
@@ -355,12 +389,23 @@ impl Loss {
     fn told(&self) -> String {
         let name = self.place.trim_start_matches('/').replace('/', ".");
         let name = if name.is_empty() { "facts" } else { &name };
-        let Self {
-            had, has, entries, ..
-        } = self;
+        let Self { had, has, gone, .. } = self;
         let short = cut_text(name, TOLD_CHARS);
         let name = short.as_deref().unwrap_or(name);
-        format!("{name}: the first {has} of {had}{entries}")
+        let told = format!("{name}: the first {has} of {had}");
+        if gone.is_empty() {
+            return told;
+        }
+        let named: Vec<String> = gone
+            .iter()
+            .take(MOST_NAMED)
+            .map(|name| cut_text(name, NAMED_CHARS).unwrap_or_else(|| name.clone()))
+            .collect();
+        let more = match gone.len() - named.len() {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        format!("{told} fields, without {}{more}", named.join(", "))
     }
 }
 
@@ -372,12 +417,22 @@ fn cut_text(text: &str, chars: usize) -> Option<String> {
     (short.len() < text.len()).then_some(short)
 }
 
+/// Whether `text` is a SHA-256 in hex, alone or after `sha256:`.
+fn is_digest(text: &str) -> bool {
+    let digest = text.strip_prefix("sha256:").unwrap_or(text);
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Cut every text and every name in `value` to `chars` characters. Whether
 /// one was longer.
 fn cut_texts(value: &mut Value, chars: usize) -> bool {
     match value {
         Value::String(text) => {
-            let short = cut_text(text, chars);
+            // A part of a digest is no digest.
+            let short = cut_text(text, chars).filter(|_| !is_digest(text));
             let cut = short.is_some();
             if let Some(short) = short {
                 *text = short;
@@ -552,6 +607,69 @@ mod tests {
     }
 
     #[test]
+    fn a_digest_stays_whole_when_texts_are_cut() {
+        let sha = "0123456789abcdef".repeat(4);
+        for (text, cut) in [
+            (sha.clone(), false),
+            (format!("sha256:{sha}"), false),
+            (sha.to_uppercase(), true),
+            (format!("{sha}0"), true),
+            (format!("obey:{sha}"), true),
+            (sha.replace('0', "g"), true),
+        ] {
+            assert_eq!(cut_texts(&mut json!([text]), 40), cut, "{text}");
+        }
+    }
+
+    /// The tool gives the first rows of a long list, and then the size cuts
+    /// that list again: a reader needs the one number there are.
+    #[test]
+    fn a_list_that_is_cut_twice_is_told_once_with_the_first_total() {
+        let rows = vec!["x".repeat(3_000); 20];
+        for (first, of) in [
+            ("rows: the first 20 of 63", "63"),
+            ("rows: the first 20 of 500 or more", "500 or more"),
+        ] {
+            let (report, _) = Answer::new(json!({ "rows": rows, "other": rows }))
+                .with_cut(Some(first.to_string()))
+                .with_cut(Some("rows of the source were folded".to_string()))
+                .into_report();
+            let facts = &report.structured["facts"];
+            let kept = |list: &str| facts[list].as_array().unwrap().len();
+            assert!(kept("rows") < 20);
+            assert_eq!(
+                report.structured["cut"],
+                json!([
+                    format!("rows: the first {} of {of}", kept("rows")),
+                    "rows of the source were folded",
+                    format!("other: the first {} of 20", kept("other")),
+                ])
+            );
+        }
+    }
+
+    #[test]
+    fn the_first_fields_that_went_are_named() {
+        let facts = json!({ "a": 1, "missing": 2, "records": 3 });
+        let (_, cut) = shortened(facts, 13);
+        assert_eq!(
+            cut,
+            ["facts: the first 1 of 3 fields, without missing, records"]
+        );
+        let wide: Map<String, Value> = (0..9)
+            .map(|n| (format!("k{n}{}", "y".repeat(50)), json!(n)))
+            .collect();
+        let (_, cut) = shortened(json!({ "o": wide }), 10_000);
+        let named: Vec<String> = (1..=MOST_NAMED)
+            .map(|n| format!("k{n}{} [cut]", "y".repeat(38)))
+            .collect();
+        assert!(
+            cut[0].ends_with(&format!("without {} and 3 more", named.join(", "))),
+            "{cut:?}"
+        );
+    }
+
+    #[test]
     fn an_object_with_too_many_fields_loses_the_last_of_them() {
         let wide: Map<String, Value> = (0..100).map(|n| (format!("k{n:02}"), json!(n))).collect();
         let facts = json!({ "id": "a", "wide": wide, "last": 1 });
@@ -560,10 +678,8 @@ mod tests {
         let kept = facts["wide"].as_object().unwrap().len();
         assert!((15..25).contains(&kept), "{kept}");
         assert_eq!((&facts["id"], &facts["last"]), (&json!("a"), &json!(1)));
-        assert_eq!(
-            cut.last().unwrap(),
-            &format!("wide: the first {kept} of 100 fields")
-        );
+        let said = format!("wide: the first {kept} of 100 fields, without k{kept}, ");
+        assert!(cut.last().unwrap().starts_with(&said), "{cut:?}");
     }
 
     #[test]
@@ -598,10 +714,11 @@ mod tests {
     fn no_more_fields_go_than_it_takes() {
         // Each field takes seven bytes: its name, its value, `:` and `,`.
         let facts = json!({ "o": { "aa": 1, "bb": 2, "cc": 3 } });
-        for (over, kept) in [(1, 2), (7, 2), (8, 1)] {
+        for (over, kept, gone) in [(1, 2, "cc"), (7, 2, "cc"), (8, 1, "bb, cc")] {
             let (facts, cut) = shortened(facts.clone(), over);
             assert_eq!(facts["o"].as_object().unwrap().len(), kept, "{over}");
-            assert_eq!(cut, [format!("o: the first {kept} of 3 fields")]);
+            let said = format!("o: the first {kept} of 3 fields, without {gone}");
+            assert_eq!(cut, [said]);
         }
     }
 
@@ -659,8 +776,8 @@ mod tests {
         assert_eq!(
             cut,
             [
-                "0.a.in: the first 1 of 90 fields",
-                "0: the first 1 of 2 fields"
+                "0.a.in: the first 1 of 90 fields, without k01, k02, k03, k04, k05 and 84 more",
+                "0: the first 1 of 2 fields, without b"
             ]
         );
     }

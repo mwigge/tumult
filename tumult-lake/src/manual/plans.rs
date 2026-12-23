@@ -69,7 +69,11 @@ pub struct NewExercisePlan {
 }
 
 impl NewExercisePlan {
-    fn validate(&self) -> Result<(), PlanError> {
+    /// Check the plan as its save does.
+    ///
+    /// # Errors
+    /// Returns [`PlanError::Invalid`] for the first field that is wrong.
+    pub fn validate(&self) -> Result<(), PlanError> {
         for (field, value) in [("name", &self.name), ("owner", &self.owner)] {
             if value.trim().is_empty() {
                 return Err(PlanError::Invalid(format!("'{field}' must not be empty")));

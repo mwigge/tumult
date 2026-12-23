@@ -185,6 +185,10 @@
 //! `experiments.requested_by`, `approved_by` and `break_glass_by`, all NULL
 //! on the rows stored before v36.
 //!
+//! v37 keeps the drafts of experiments, step 37 of `crate::migrate`:
+//! `experiment_drafts`, one row a version, each a definition of
+//! `run_registry` with the kind `draft`.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -215,7 +219,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 36;
+pub const CURRENT_SCHEMA_VERSION: i64 = 37;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and
