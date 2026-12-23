@@ -661,7 +661,7 @@ mod tests {
     #[test]
     fn links_have_a_share_of_their_own_and_a_name_no_client_can_read_is_left_out() {
         let link =
-            |n: usize, chars: usize| Place::Run(format!("{n:03}{}", "\u{4e00}".repeat(chars)));
+            |n: usize, chars: usize| Place::StarNode(format!("{n:03}{}", "\u{4e00}".repeat(chars)));
         let (report, links) = Answer::new(json!({ "a": 1 }))
             .with_links(
                 (0..3)
@@ -673,7 +673,7 @@ mod tests {
         assert!(uris <= MAX_LINK_BYTES, "{uris}");
         assert_eq!(links.len(), 4);
         // Each address counts with its quotes and its comma.
-        let short = |n: usize| Place::Run(format!("{n:02}{}", "x".repeat(187)));
+        let short = |n: usize| Place::StarNode(format!("{n:02}{}", "x".repeat(183)));
         let (_, links) = Answer::new(json!({ "a": 1 }))
             .with_links((0..MAX_LINKS).map(short))
             .into_report();

@@ -995,7 +995,8 @@ fn long_names_neither_empty_an_answer_nor_make_it_too_long() {
         }
         writer.insert_spans(&spans).unwrap();
         for n in 0..25 {
-            let id = format!("{n}{}", "\u{4e00}".repeat(195));
+            // The API takes an id of 100 characters, and the lake a longer one.
+            let id = format!("{n:02}{}", "\u{4e00}".repeat(if n < 5 { 193 } else { 98 }));
             let run = journal(
                 &id,
                 &format!("Long {n}"),

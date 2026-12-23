@@ -195,16 +195,13 @@ impl LakeLock {
     ///
     /// Returns [`LakeInUse`] when another process holds the lock.
     pub fn check(lake: &Path) -> Result<(), LakeInUse> {
-        let mut patience = Patience::until(write_deadline());
-        loop {
-            match Self::acquire(lake) {
-                Err(LockError::InUse(in_use)) if !patience.lasts_for_a_writer(lake) => {
-                    return Err(in_use)
-                }
-                Err(LockError::InUse(_)) => patience.pause(),
-                Ok(_) | Err(LockError::Io { .. }) => return Ok(()),
-            }
-        }
+        let try_once = || match Self::acquire(lake) {
+            Err(LockError::InUse(in_use)) => Err(in_use),
+            Ok(_) | Err(LockError::Io { .. }) => Ok(()),
+        };
+        until_done(write_deadline(), try_once, |_, patience| {
+            patience.lasts_for_a_writer(lake)
+        })
     }
 }
 
@@ -253,6 +250,10 @@ fn say(file: &File, hold: Hold) {
 
 /// Make `word` all that `file` holds.
 fn write_word(mut file: &File, word: &[u8]) -> std::io::Result<()> {
+    // Most often there is no word to take out, and a check is no write.
+    if word.is_empty() && file.metadata()?.len() == 0 {
+        return Ok(());
+    }
     file.set_len(0)?;
     file.rewind()?;
     file.write_all(word)
@@ -283,10 +284,28 @@ fn is_held_for_one_write(lake: &Path) -> bool {
     }
 }
 
-/// How long one open for writing goes on trying.
-pub(crate) struct Patience {
-    /// No try after this.
+/// Do `try_once` until it is done, until `goes_on` says of its refusal that
+/// waiting does not help, or until `end`. It is done at least once.
+pub(crate) fn until_done<T, E>(
     end: Instant,
+    mut try_once: impl FnMut() -> Result<T, E>,
+    mut goes_on: impl FnMut(&E, &mut Patience) -> bool,
+) -> Result<T, E> {
+    let mut patience = Patience::default();
+    while !end.saturating_duration_since(Instant::now()).is_zero() {
+        match try_once() {
+            Err(refused) if goes_on(&refused, &mut patience) => {
+                std::thread::sleep(patience.pause());
+            }
+            done => return done,
+        }
+    }
+    try_once()
+}
+
+/// What stood in the way of one open for writing so far.
+#[derive(Default)]
+pub(crate) struct Patience {
     /// Whether something that soon lets go was in the way.
     waited: bool,
     /// Since when a writer that says nothing is in the way.
@@ -294,40 +313,36 @@ pub(crate) struct Patience {
 }
 
 impl Patience {
-    /// Until `end` at the latest.
-    pub(crate) fn until(end: Instant) -> Self {
-        Self {
-            end,
-            waited: false,
-            silent_since: None,
-        }
-    }
-
     /// Whether to go on while a reader of another process is in the way.
     pub(crate) fn lasts_for_a_reader(&mut self) -> bool {
-        self.waited = true;
-        self.silent_since = None;
-        Instant::now() < self.end
+        *self = Self {
+            waited: true,
+            silent_since: None,
+        };
+        true
     }
 
     /// Whether to go on while another process holds the writer lock of
     /// `lake`. Its file is read again each time: a daemon may have taken the
     /// lock since the last try. A holder that says nothing gets [`GRACE`],
     /// or after a wait one [`PAUSE`]: enough for one that has the lock and
-    /// not yet its word.
+    /// not yet its word, and for a check, which lets go at once.
     pub(crate) fn lasts_for_a_writer(&mut self, lake: &Path) -> bool {
         if is_held_for_one_write(lake) {
             return self.lasts_for_a_reader();
         }
-        let now = Instant::now();
-        let since = *self.silent_since.get_or_insert(now);
+        let since = self.silent_since.get_or_insert_with(Instant::now);
         let limit = if self.waited { PAUSE } else { GRACE };
-        now < self.end && now.duration_since(since) < limit
+        limit.checked_sub(since.elapsed()).is_some()
     }
 
-    /// The pause before the next try.
-    pub(crate) fn pause(&self) {
-        std::thread::sleep(PAUSE);
+    /// The pause before the next try. A holder that says nothing is looked
+    /// at more often: it has little time to show that it lets go.
+    fn pause(&self) -> Duration {
+        if self.silent_since.is_some() {
+            return PAUSE / 10;
+        }
+        PAUSE
     }
 }
 
@@ -445,7 +460,7 @@ mod tests {
         ] {
             std::fs::write(lock_path(&lake), word).unwrap();
             assert_eq!(is_held_for_one_write(&lake), known, "{word:?}");
-            let mut patience = Patience::until(write_deadline());
+            let mut patience = Patience::default();
             assert!(patience.lasts_for_a_writer(&lake), "the first try");
             // sleep: the time a holder that says nothing gets
             std::thread::sleep(GRACE);
@@ -460,7 +475,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let lake = dir.path().join("lake.duckdb");
         std::fs::write(lock_path(&lake), "short").unwrap();
-        let mut patience = Patience::until(write_deadline());
+        let mut patience = Patience::default();
         assert!(patience.lasts_for_a_writer(&lake));
         // sleep: longer than a holder that says nothing gets
         std::thread::sleep(GRACE);
@@ -471,7 +486,8 @@ mod tests {
             patience.lasts_for_a_writer(&lake),
             "it may write its word yet"
         );
-        patience.pause();
+        // sleep: one pause between two tries
+        std::thread::sleep(PAUSE);
         assert!(!patience.lasts_for_a_writer(&lake));
         // A short writer that comes then counts anew.
         std::fs::write(lock_path(&lake), "short").unwrap();
@@ -481,14 +497,35 @@ mod tests {
     }
 
     #[test]
-    fn no_wait_goes_on_after_its_end() {
+    fn a_wait_is_over_at_its_end_and_one_try_is_always_made() {
+        let tries = |end: Instant| {
+            let mut tries = 0;
+            let refused: Result<(), &str> = until_done(
+                end,
+                || {
+                    tries += 1;
+                    Err("no")
+                },
+                |_, patience| patience.lasts_for_a_reader(),
+            );
+            assert_eq!(refused, Err("no"));
+            tries
+        };
+        assert_eq!(tries(Instant::now()), 1);
+        let some = tries(Instant::now() + 3 * PAUSE);
+        assert!((2..=4).contains(&some), "{some}");
+    }
+
+    #[test]
+    fn a_holder_that_says_nothing_is_looked_at_more_often() {
         let dir = tempfile::tempdir().unwrap();
         let lake = dir.path().join("lake.duckdb");
-        let mut over = Patience::until(Instant::now());
-        assert!(!over.lasts_for_a_reader());
-        assert!(!over.lasts_for_a_writer(&lake));
-        std::fs::write(lock_path(&lake), "short").unwrap();
-        assert!(!over.lasts_for_a_writer(&lake));
+        let mut patience = Patience::default();
+        assert_eq!(patience.pause(), PAUSE);
+        assert!(patience.lasts_for_a_writer(&lake));
+        assert_eq!(patience.pause(), PAUSE / 10);
+        assert!(patience.lasts_for_a_reader());
+        assert_eq!(patience.pause(), PAUSE);
     }
 
     /// The open of the lake makes its folder, so a lake that is not there

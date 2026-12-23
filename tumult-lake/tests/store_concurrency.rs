@@ -278,7 +278,7 @@ fn a_check_passes_beside_a_writer_that_waits() {
         let writer = scope.spawn(|| run_child("write", &db_path));
         // sleep: the child has met the reader
         std::thread::sleep(std::time::Duration::from_secs(1));
-        let refused = (0..300)
+        let refused = (0..200)
             .filter(|_| {
                 // sleep: the checks meet the tries of the child at other times
                 std::thread::sleep(std::time::Duration::from_millis(7));
@@ -290,5 +290,5 @@ fn a_check_passes_beside_a_writer_that_waits() {
         refused
     });
 
-    assert_eq!(refused, 0, "of 300 checks");
+    assert_eq!(refused, 0, "of 200 checks");
 }

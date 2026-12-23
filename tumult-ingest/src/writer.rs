@@ -297,6 +297,10 @@ async fn reconnect_with(
         .unwrap_or_else(|e| Err(format!("the reconnect ended early: {e}")))
 }
 
+/// The pause after the first try of a reconnect. Each next one is longer by
+/// as much.
+const RECONNECT_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
 fn try_to_reconnect(
     make_writer: &dyn Fn() -> Result<Writer, String>,
     attempts: u32,
@@ -308,7 +312,7 @@ fn try_to_reconnect(
             Err(e) => {
                 last_err = e;
                 tracing::warn!(attempt, error = %last_err, "ingest writer reconnect attempt failed");
-                std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
+                std::thread::sleep(RECONNECT_PAUSE.saturating_mul(attempt));
             }
         }
     }

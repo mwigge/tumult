@@ -14,6 +14,9 @@ pub(crate) const FACT_MIME: &str = "application/json";
 /// The longest name of one thing in an address, in characters.
 const MAX_NAME_CHARS: usize = 200;
 
+/// The longest id of a run or a `GameDay` that the API takes, in characters.
+const MAX_ID_CHARS: usize = 100;
+
 /// A name in an address keeps its letters, its digits and `-._~`. Every
 /// other character is escaped, a `/` too: a name is one part of a path.
 const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
@@ -151,9 +154,15 @@ impl Place {
     }
 
     /// Whether a client can read this place: the name in its address is one
-    /// that [`Self::at`] takes.
+    /// that [`Self::at`] and the source of the facts take.
     pub(super) fn can_be_read(&self) -> bool {
-        self.parts().1.is_none_or(|name| checked_name(name).is_ok())
+        let most = match self {
+            Self::Run(_) | Self::GameDayScoreboard(_) => MAX_ID_CHARS,
+            _ => MAX_NAME_CHARS,
+        };
+        self.parts()
+            .1
+            .is_none_or(|name| checked_name(name).is_ok() && name.chars().count() <= most)
     }
 
     /// The place as a resource. Its name says the kind of the thing and
@@ -255,6 +264,22 @@ pub(crate) fn templates() -> Vec<ResourceTemplate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_place_can_be_read_when_the_source_takes_its_name() {
+        let name = |chars: usize| "\u{4e00}".repeat(chars);
+        for (place, can) in [
+            (Place::DrDue, true),
+            (Place::Run(name(100)), true),
+            (Place::Run(name(101)), false),
+            (Place::GameDayScoreboard(name(101)), false),
+            (Place::StarNode(name(200)), true),
+            (Place::StarNode(name(201)), false),
+            (Place::Risk(String::new()), false),
+        ] {
+            assert_eq!(place.can_be_read(), can, "{place:?}");
+        }
+    }
 
     /// One place of each kind, each with a name that needs its escapes.
     fn one_of_each() -> Vec<Place> {

@@ -20,7 +20,7 @@ use std::time::Instant;
 use duckdb::Connection;
 
 use crate::instance::{self, Access, Share};
-use crate::lake_lock::{Hold, Patience};
+use crate::lake_lock::{until_done, Hold};
 use crate::{LakeLock, LockError, StoreErrorKind};
 
 /// Why the lake was not opened for writing.
@@ -42,22 +42,15 @@ pub(crate) fn open_to_write(
     hold: Hold,
     end: Instant,
 ) -> Result<(LakeLock, Connection, Share), NotOpened> {
-    let mut patience = Patience::until(end);
-    loop {
-        let refused = match try_once(path, hold) {
-            Ok(opened) => return Ok(opened),
-            Err(refused) => refused,
-        };
-        let goes_on = match &refused {
+    until_done(
+        end,
+        || try_once(path, hold),
+        |refused, patience| match refused {
             NotOpened::Held => patience.lasts_for_a_reader(),
             NotOpened::Lock(LockError::InUse(_)) => patience.lasts_for_a_writer(path),
             NotOpened::Lock(LockError::Io { .. }) | NotOpened::DuckDb(_) => false,
-        };
-        if !goes_on {
-            return Err(refused);
-        }
-        patience.pause();
-    }
+        },
+    )
 }
 
 /// One try. The writer lock is let go when it fails.
