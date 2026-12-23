@@ -110,6 +110,85 @@ async fn a_topology_the_parser_refuses_changes_nothing() {
     assert!(depends_on(&map, "svc:shop", "svc:orders-db").is_some());
 }
 
+/// The words of the parser, which `tumult topology import` and the tool
+/// `tumult_topology_import` say too.
+#[tokio::test]
+async fn a_topology_too_large_or_not_text_is_refused_in_the_words_of_the_parser() {
+    let srv = spawn_server().await;
+    let send = |body: Vec<u8>| async {
+        let resp = reqwest::Client::new()
+            .post(format!("{}{TOPOLOGY}", srv.base))
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        let status = resp.status().as_u16();
+        (status, resp.json::<Value>().await.unwrap())
+    };
+
+    let mut largest = SHOP.as_bytes().to_vec();
+    largest.push(b'#');
+    largest.resize(2_097_152, b'x');
+    let (status, body) = send(largest.clone()).await;
+    assert_eq!(status, 200, "{body}");
+
+    largest.push(b'x');
+    let (status, body) = send(largest).await;
+    assert_eq!(status, 413, "{body}");
+    assert_eq!(
+        body["error"],
+        "the topology file is larger than 2 MiB (2097152 bytes)"
+    );
+    let (status, body) = send(vec![0xff, 0xfe]).await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"], "the topology file is not UTF-8");
+}
+
+/// A service may call itself, and two may call each other: real systems
+/// do. The same file twice changes nothing.
+#[tokio::test]
+async fn a_circle_in_the_topology_is_drawn_once_however_often_it_is_sent() {
+    const CIRCLE: &str = "[[service]]\nname = \"a\"\ndepends_on = [\"a\", \"b\", \"b\"]\n\
+                          [[service]]\nname = \"b\"\ndepends_on = [\"a\"]\n";
+    let srv = spawn_server().await;
+    let mut drawn = Vec::new();
+    for _ in 0..2 {
+        let (status, body) = post_topology(&srv.base, None, CIRCLE).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["dependencies"], 3, "{body}");
+        let (status, map) = get(&srv.base, "/api/starmap").await;
+        assert_eq!(status, 200, "{map}");
+        drawn.push(
+            map["edges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|edge| edge["rel"] == "depends_on")
+                .map(|edge| edge["id"].clone())
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(drawn[0], drawn[1]);
+    assert!(depends_on(&get(&srv.base, "/api/starmap").await.1, "svc:b", "svc:a").is_some());
+}
+
+/// The log says who replaced the topology.
+#[tokio::test]
+async fn an_import_is_logged_with_the_name_of_the_admin() {
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let srv = spawn_server().await;
+    let admin = add_scoped_token(&srv, "root", "admin", &[]).await;
+
+    let (status, body) = post_topology(&srv.base, Some(&admin), SHOP).await;
+    assert_eq!(status, 200, "{body}");
+
+    let logs = capture.snapshot();
+    let imported = logs.named("topology.imported");
+    assert_eq!(imported.len(), 1, "{}", logs.raw);
+    assert_eq!(imported[0]["user.name"], "root");
+    assert_eq!(imported[0]["resilience.topology.services"], 2);
+}
+
 #[tokio::test]
 async fn only_an_unscoped_admin_may_replace_the_declared_topology() {
     let srv = spawn_server().await;

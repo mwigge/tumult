@@ -56,6 +56,7 @@ change that asks something of you.
 | Page | Read it to |
 |---|---|
 | [MCP guide](../guides/mcp-guide.md) | See the tools, tokens and roles, the clients and origins, and the safety of the MCP server |
+| [What a browser is told](what-a-browser-is-told.md) | See the headers of the pages and reports of Krönika, and how to frame it on purpose |
 | [Production deployment](../guides/production-deployment.md) | Deploy the daemon and the MCP server safely |
 | [Variables and secrets](../guides/variables-and-secrets.md) | Run one experiment file in many places, with no secret in it |
 | [Security assessment](../security-assessment.md) | See what each release was scanned for, what CI checks on every change, and what was not checked |

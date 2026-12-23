@@ -80,7 +80,7 @@ Below them, **Saved in Krönika** has the link to the run.
 
 1. Select **Open the run in Krönika**. Krönika opens in a new tab and asks
    you to sign in.
-2. Sign in as `admin` with the password that `make demo` printed. It is
+2. Sign in as `admin` with the password that `make demo` showed. It is
    also in `.env`, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
 <!-- Screenshot to come: light-1440-04-kronika-sign-in.png of the
@@ -212,4 +212,4 @@ LAB_ENV_FILE=.env LAB_BROWSER_PYTHON=/path/to/python \
 ```
 
 It signs in to Krönika as a user of its own, `lab-journey`, and disables
-it at the end, so the password of `admin` stays as `make demo` printed it.
+it at the end, so the password of `admin` stays the one of `.env`.

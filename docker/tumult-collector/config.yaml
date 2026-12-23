@@ -142,7 +142,8 @@ extensions:
   health_check:
     endpoint: 0.0.0.0:13133
   zpages:
-    endpoint: 0.0.0.0:55679
+    # Debug pages that show the traces that pass: only for this container.
+    endpoint: 127.0.0.1:55679
 
 service:
   extensions: [health_check, zpages]

@@ -37,9 +37,9 @@ services:
   signoz:
     image: ghcr.io/aetherall/signoz-standalone:latest
     ports:
-      - "3301:8080"    # SigNoz UI
-      - "4317:4317"    # OTLP gRPC (SigNoz collector)
-      - "4318:4318"    # OTLP HTTP
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:3301:8080"    # SigNoz UI
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4317:4317"    # OTLP gRPC (SigNoz collector)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4318:4318"    # OTLP HTTP
     volumes:
       - signoz-clickhouse-data:/var/lib/clickhouse
       - signoz-data:/var/lib/signoz
@@ -82,12 +82,12 @@ services:
           cpus: "2"
           memory: 1G
     ports:
-      - "14317:4317"   # OTLP gRPC (Tumult sends here)
-      - "14318:4318"   # OTLP HTTP
-      - "14319:4319"   # OTel Arrow gRPC
-      - "18889:8889"   # Prometheus metrics (host + APM)
-      - "18888:8888"   # Collector self-telemetry
-      - "13133:13133"  # Health check
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:14317:4317"   # OTLP gRPC (Tumult sends here)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:14318:4318"   # OTLP HTTP
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:14319:4319"   # OTel Arrow gRPC
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:18889:8889"   # Prometheus metrics (host + APM)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:18888:8888"   # Collector self-telemetry
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13133:13133"  # Health check
     depends_on:
       signoz:
         condition: service_healthy
@@ -106,7 +106,7 @@ services:
     image: jaegertracing/all-in-one:1.56
     profiles: ["classic"]
     ports:
-      - "16686:16686"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:16686:16686"
     environment:
       - COLLECTOR_OTLP_ENABLED=true
     healthcheck:
@@ -121,7 +121,7 @@ services:
     image: prom/prometheus:v2.51.0
     profiles: ["classic"]
     ports:
-      - "19090:9090"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:19090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
     networks:
@@ -131,7 +131,7 @@ services:
     image: grafana/grafana:10.4.0
     profiles: ["classic"]
     ports:
-      - "13000:3000"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13000:3000"
     environment:
       # LOCAL TESTING ONLY — do not expose. Hardcoded demo credential for the
       # throwaway classic-profile Grafana; never reuse outside this stack.

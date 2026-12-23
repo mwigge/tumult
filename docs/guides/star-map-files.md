@@ -179,7 +179,7 @@ owner = "runtime-team"
 
 While tumultd runs, an admin with no environment scopes sends it. It
 replaces the whole declared topology and answers with the counts of
-`services` and `dependencies`; an error is `400` and changes nothing.
+`services` and `dependencies`; an error is `400`, or `413` for a file over 2 MiB, and changes nothing.
 
 ```bash
 curl -X POST --data-binary @topology.toml \

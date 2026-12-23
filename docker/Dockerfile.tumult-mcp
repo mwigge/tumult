@@ -13,7 +13,7 @@
 # Run, with the experiments of this folder in the workspace of the server. The
 # daemon says who the token of each caller names; without one, set a shared
 # token with TUMULT_MCP_TOKEN, and the server only reads:
-#   docker run -e TUMULT_DAEMON_URL=https://... -p 3100:3100 -v "$PWD:/workspace" tumult-mcp
+#   docker run -e TUMULT_DAEMON_URL=https://... -p 127.0.0.1:3100:3100 -v "$PWD:/workspace" tumult-mcp
 
 ARG BASE=tumult
 FROM ${BASE}

@@ -1130,6 +1130,167 @@ async fn the_daemon_answers_its_unknown_paths_in_the_json_shape_and_pages_with_t
     assert!(result.is_ok(), "daemon returned an error: {result:?}");
 }
 
+/// The headers of `path` that tell a browser what an answer may do.
+#[derive(Debug, PartialEq, Eq)]
+struct Told {
+    policy: Option<String>,
+    sniffing: Option<String>,
+    referrer: Option<String>,
+}
+
+/// What the answer to `GET path` tells a browser, asked for as HTML first
+/// when `as_page`, and its status and body.
+async fn told(http_port: u16, path: &str, as_page: bool) -> (u16, Told, String) {
+    let mut request = reqwest::Client::new().get(format!("http://127.0.0.1:{http_port}{path}"));
+    if as_page {
+        request = request.header("accept", BROWSER_ACCEPT);
+    }
+    let resp = request.send().await.unwrap();
+    let header = |name: &str| {
+        let mut values = resp.headers().get_all(name).iter();
+        let first = values.next().map(|v| v.to_str().unwrap().to_owned());
+        assert!(values.next().is_none(), "{path} has two {name} headers");
+        first
+    };
+    let told = Told {
+        policy: header("content-security-policy"),
+        sniffing: header("x-content-type-options"),
+        referrer: header("referrer-policy"),
+    };
+    (resp.status().as_u16(), told, resp.text().await.unwrap())
+}
+
+/// The sources that `policy` gives for `directive`, or nothing.
+fn sources<'a>(policy: &'a str, directive: &str) -> Option<Vec<&'a str>> {
+    policy.split(';').find_map(|part| {
+        let mut words = part.split_whitespace();
+        (words.next() == Some(directive)).then(|| words.collect())
+    })
+}
+
+/// The whole daemon in-process: each page of Krönika has a policy with the
+/// hash of its own inline script and no way for another site to frame it,
+/// each report has one that lets no script run, and a browser guesses the
+/// type of no answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_daemon_tells_a_browser_what_a_page_a_report_and_an_answer_may_do() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("metrics")).unwrap();
+    std::fs::write(
+        dir.path().join("metrics/experiment_count.yaml"),
+        METRIC_YAML,
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("reports/v2")).unwrap();
+    let kept = "<p>kept</p><script>a()</script>";
+    std::fs::write(dir.path().join("reports/kept.html"), kept).unwrap();
+    std::fs::write(dir.path().join("reports/v2/KRK-kept.html"), kept).unwrap();
+    let (grpc, grpc_port) = loopback_listener().await;
+    let (http, http_port) = loopback_listener().await;
+    daemon_env(&mut env, dir.path(), grpc_port, http_port);
+    let bound = Bound {
+        grpc: Some(grpc),
+        http: Some(http),
+    };
+    let mut daemon = tokio::spawn(serve_on(bound));
+    wait_until_serving(http_port, &mut daemon).await;
+
+    for path in ["/", "/index.html", "/runs.html", "/runs/a/b", "/metrics"] {
+        let (status, told, body) = told(http_port, path, true).await;
+        assert_eq!(status, 200, "{path}");
+        assert_eq!(told.sniffing.as_deref(), Some("nosniff"), "{path}");
+        assert_eq!(told.referrer.as_deref(), Some("same-origin"), "{path}");
+        let policy = told.policy.expect(path);
+        let script = body.split_once("<script>").expect(path).1;
+        let script = script.split_once("</script>").expect(path).0;
+        let hash = format!("'{}'", sha256_source(script));
+        assert_eq!(
+            sources(&policy, "script-src"),
+            Some(vec!["'self'", hash.as_str()]),
+            "{path}: {policy}"
+        );
+        for (directive, only) in [
+            ("default-src", "'none'"),
+            ("base-uri", "'none'"),
+            ("frame-ancestors", "'none'"),
+            ("connect-src", "'self'"),
+            ("img-src", "'self'"),
+            ("frame-src", "'self'"),
+            ("form-action", "'self'"),
+            ("style-src-elem", "'self'"),
+        ] {
+            assert_eq!(
+                sources(&policy, directive),
+                Some(vec![only]),
+                "{path}: {directive} of {policy}"
+            );
+        }
+        assert!(!policy.contains("unsafe-eval"), "{path}: {policy}");
+    }
+
+    for path in [
+        "/report?metric=experiment_count",
+        "/api/reports/kept.html",
+        "/api/reports/v2/KRK-kept/html",
+    ] {
+        let (status, told, body) = told(http_port, path, true).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert_eq!(told.sniffing.as_deref(), Some("nosniff"), "{path}");
+        assert_eq!(told.referrer.as_deref(), Some("same-origin"), "{path}");
+        let policy = told.policy.expect(path);
+        assert_eq!(sources(&policy, "default-src"), Some(vec!["'none'"]));
+        assert_eq!(sources(&policy, "script-src"), None, "{path}: {policy}");
+        assert_eq!(sources(&policy, "frame-ancestors"), Some(vec!["'self'"]));
+        assert_eq!(
+            sources(&policy, "sandbox"),
+            Some(vec![]),
+            "{path}: {policy}"
+        );
+    }
+
+    let asset = UiAssets::iter()
+        .find(|p| p.ends_with(".js"))
+        .expect("the web UI has scripts");
+    for (path, expected) in [
+        (format!("/{asset}"), 200),
+        ("/api/overview".into(), 200),
+        ("/api/nope".into(), 404),
+        ("/healthz".into(), 200),
+        ("/metrics".into(), 200),
+        ("/report".into(), 400),
+        ("/v1/traces".into(), 405),
+    ] {
+        let (status, told, body) = told(http_port, &path, false).await;
+        assert_eq!(status, expected, "{path}: {body}");
+        assert_eq!(told.sniffing.as_deref(), Some("nosniff"), "{path}");
+        assert_eq!(told.policy, None, "{path} is no page");
+    }
+
+    let status = std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(std::process::id().to_string())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let result = tokio::time::timeout(std::time::Duration::from_secs(30), daemon)
+        .await
+        .expect("daemon did not stop within 30s of SIGTERM")
+        .expect("daemon task panicked");
+    assert!(result.is_ok(), "daemon returned an error: {result:?}");
+}
+
+/// The source expression of `script` as a policy names it.
+fn sha256_source(script: &str) -> String {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(script.as_bytes());
+    format!(
+        "sha256-{}",
+        base64::engine::general_purpose::STANDARD.encode(digest)
+    )
+}
+
 /// A client that speaks only `version` of TLS and trusts the CA in
 /// `ca_pem` and no other.
 fn https_client(ca_pem: &str, version: reqwest::tls::Version) -> reqwest::Client {

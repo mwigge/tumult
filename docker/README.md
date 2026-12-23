@@ -107,8 +107,9 @@ daemon. Agentic QE takes it from `AQE_MCP_TOKEN`. A daemon with no TLS on a
 network you trust needs `TUMULT_MCP_DAEMON_INSECURE=1`. The demo stack has a
 daemon: use [`make mcp-token`](../demo/README.md#your-own-ai-agent) there.
 
-To call it from another machine, name the host or the address in the URL in
-`TUMULT_MCP_ALLOWED_HOSTS`, as the
+To call it from another machine, first
+[open its port](#who-can-reach-the-ports). Then name the host or the address
+in the URL in `TUMULT_MCP_ALLOWED_HOSTS`, as the
 [MCP guide](../docs/guides/mcp-guide.md#host-names) says.
 
 The tools read and write files in `/workspace`: the examples, the GameDays
@@ -146,6 +147,33 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | tumult | MCP server | 3100 |
 | Krönika demo (project `tumult-demo`) | tumultd: OTLP, web UI and API | 14317, 14318 |
 
+### Who can reach the ports
+
+The ports of every stack here are on 127.0.0.1, so only this machine reaches
+them. For the bundles, the Grafana stack and the optional collector, one
+variable gives another address:
+
+```bash
+export TUMULT_BIND_ADDRESS=192.0.2.7           # an address of this machine
+./start.sh observe
+```
+
+It holds for every port of the stacks you start from that shell. The Krönika
+demo and the learn labs do not read it.
+
+Before you set it:
+
+| Stack | What to do first |
+|---|---|
+| The MCP server | Set a strong `TUMULT_MCP_TOKEN`, such as the output of `openssl rand -hex 32`. Or name a daemon and turn the shared token off |
+| The test targets | They have fixed passwords. Open them only on a network you trust |
+| SigNoz, the collectors, Grafana | The collectors take data from anyone who reaches them. Open them only on a network you trust |
+
+Containers of the lab reach each other by name, on the `tumult-e2e` network.
+A container outside it can not reach a port on 127.0.0.1 through the address
+of the host: let it join `tumult-e2e`. Kafka gives its clients the address
+`localhost:19092`, so from another machine it does not work.
+
 ## Files
 
 | File | What it is |
@@ -172,6 +200,7 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | Problem | Fix |
 |---|---|
 | A port is taken | Change the port in the compose file |
+| Another machine can not reach a port | See [who can reach the ports](#who-can-reach-the-ports) |
 | The build is slow | Pull the published images: `docker compose pull` |
 | Kafka is slow to start | KRaft needs about 30 seconds: `docker compose logs kafka` |
 | SigNoz shows nothing | Wait 30 seconds for the first data |

@@ -620,6 +620,21 @@ fn the_page_says_its_period_and_when_it_was_made_in_words() {
     assert!(!html.contains("epoch ns"), "{html}");
 }
 
+/// A saved digest has no header, so the file says what it may do: no
+/// script, and nothing from elsewhere.
+#[test]
+fn the_page_holds_a_policy_before_anything_it_rules() {
+    let html = render_html(&digest_of(&runs("a", 1, day(2)), &run_count(), None));
+
+    let policy = html
+        .find(
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
+             style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">",
+        )
+        .expect("a policy");
+    assert!(policy < html.find("<title>").unwrap());
+}
+
 #[test]
 fn the_page_of_a_digest_over_all_data_says_so() {
     let mut report = digest_of(&runs("a", 2, day(2)), &run_count(), None);

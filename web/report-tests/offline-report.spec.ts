@@ -158,6 +158,19 @@ test('a bar of the timeline says what it shows when the reader points at it', as
     );
 });
 
+test('a script that gets into a saved report does not run', async ({ page }) => {
+    const report = fileURLToPath(reportOf(RECORDED));
+    const html = readFileSync(report, 'utf8');
+    const slipped = '<script>window.pwned = 1</script><img src=x onerror="window.pwned = 2">';
+    writeFileSync(report, html.replace('<main>', `${slipped}<main>`));
+
+    await page.goto(pathToFileURL(report).href);
+
+    // The script of the charts runs: the policy names it.
+    for (const id of CHARTS) await drawn(page, id);
+    expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
+});
+
 test('a text of a journal is text in a chart, never markup', async ({ page }) => {
     const step = '<img src=x onerror=window.pwned=1>';
     const probe = '<img src=y onerror=window.pwned=2>';

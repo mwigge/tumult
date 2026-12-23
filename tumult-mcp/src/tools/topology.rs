@@ -4,10 +4,12 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::io::Read as _;
 
 use tumult_graph::lineage::{compute_lineage, ControlServiceStatus};
 use tumult_graph::render::build_view;
-use tumult_graph::{parse_topology, topology_delta};
+use tumult_graph::topology::MAX_TOPOLOGY_BYTES;
+use tumult_graph::{topology_delta, topology_from_bytes};
 
 use crate::error::ToolError;
 use crate::tools::StructuredReport;
@@ -42,8 +44,8 @@ pub fn topology_import(
     path: Option<&str>,
 ) -> Result<StructuredReport, ToolError> {
     let content = match (toml_content, path) {
-        (Some(content), None) => content.to_string(),
-        (None, Some(path)) => std::fs::read_to_string(path)
+        (Some(content), None) => content.as_bytes().to_vec(),
+        (None, Some(path)) => read_topology_file(path)
             .map_err(|e| ToolError::NotFound(format!("cannot read topology file {path}: {e}")))?,
         _ => {
             return Err(ToolError::InvalidInput(
@@ -52,7 +54,7 @@ pub fn topology_import(
             ))
         }
     };
-    let doc = parse_topology(&content).map_err(|e| ToolError::InvalidInput(e.to_string()))?;
+    let doc = topology_from_bytes(&content).map_err(|e| ToolError::InvalidInput(e.to_string()))?;
     let delta = topology_delta(&doc);
 
     let store = open_store(store_path)?;
@@ -73,6 +75,16 @@ pub fn topology_import(
         text: format!("imported {services} services, {dependencies} dependencies\n"),
         structured,
     })
+}
+
+/// The bytes of the topology file at `path`, and of a file that is too
+/// large one byte more than the largest, which the parser refuses.
+fn read_topology_file(path: &str) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_TOPOLOGY_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// `topology_map`: the compliance-aware service map — declared services with

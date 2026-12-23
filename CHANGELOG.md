@@ -103,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `POST /api/runs/dry-run` answers whether the daemon would run the plan (`allowed`), its `tier`, `needs_approval`, `approver_role`, its `tools` when no rule refuses or holds it, and each refusal with its `rule`, its `reason` and what it `stops`. It starts nothing, and writes one line to the log of the daemon, `api.run.dry_run`.
 - `tumult validate` warns when a program that a step or the load needs is not on this machine.
 - `GET /api/runs/{id}` names who asked for the run (`requested_by`), who approved it (`approved_by`) and the admin who broke the glass (`break_glass_by`). The journal has the same names in an optional block, `people`, and the lake keeps them in `experiments`.
+- Docs: [What a browser is told](docs/security/what-a-browser-is-told.md): the headers the daemon sends with each page and report, why, and what to change in a proxy to frame Krönika on purpose.
 
 ### Changed
 
@@ -302,6 +303,12 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - A rejected run names no approver.
 - When k6 or oha is not found for a `load:` block, `tumult run` and `tumult gameday run` name the folders Tumult looks in and the setting that names the program, `TUMULT_K6_BINARY` or `TUMULT_OHA_BINARY`.
 - An imported journal keeps no names of who asked for its run and who approved it.
+- The topology import has limits, the same for `tumult topology import`, `POST /api/topology` and `tumult_topology_import`: 2 MiB, 5000 services, 20000 dependencies and 255 characters for a text. An empty name and a hidden character are refused. The API answers `413` to a file that is too large.
+- `tumult topology suggest` leaves out calls whose names an import refuses, and says how many. A comment at the top names each declared text that an import no longer takes, and each limit the file is over. A declared service always stays in the file.
+- The answer of the MCP server to a request over 2 MiB names the limit and the way out: a path in the workspace.
+- The OpenTelemetry example (`examples/otel`) joins the network of the demo and sends to `tumultd:4317` there. Start the demo first.
+- `make demo` and `install.sh` show the passwords of the demo on a terminal only. In a log or a pipe they name the file and the key.
+- The `report` job of the demo runs as the user of the image, not as root. A short job with no network, `report-folder`, opens `demo-out/` for it.
 
 ### Deprecated
 
@@ -402,6 +409,10 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - On a daemon or an MCP server, an entry of `http_hosts` for this machine names its port, as an entry of `targets` does; the service refuses a file with `localhost`, `[::1]` or a wildcard such as `*.dev.localhost` without a port, with the line of the entry. `allow-host` refuses to write such an entry into a file a service reads (the system file, or the file `TUMULT_TOOL_POLICY` names) and says the form that works, such as `localhost:8080`; into any other file it writes it with a warning. The CLI takes such an entry, as before. `ip6-localhost`, `ip6-loopback`, `localhost.localdomain`, `host.docker.internal`, `host.containers.internal`, `gateway.docker.internal` and `kubernetes.docker.internal` mean this machine too. A port in an entry or a URL is plain decimal, 1 to 65535. A URL needs `://` after its scheme: `http:host` and `http:/host` are refused on every seat. `allow-target` warns of an IPv6 range that holds only loopback addresses.
 - A bad item of any list of the policy file is refused with its own line, in every form of the list: inline with commas, pipes or tabs, a table, or one item a line.
 - `simulate-failover` of `tumult-db-redis` takes the arguments of `simulate-hang`, and its host is judged the same way.
+- The compose files of `docker/` publish every port on 127.0.0.1. `TUMULT_BIND_ADDRESS` gives another address to the test targets, the MCP server, SigNoz, the Grafana stack and the optional collector. To reach them from another machine, set it.
+- Krönika sends a content security policy with each page: no script runs but its own, and no other site can show it in a frame. Every answer of the daemon has `X-Content-Type-Options: nosniff`, and pages and reports have a `Referrer-Policy`.
+- A report the daemon serves runs no script and loads nothing. A saved report holds a policy too, and the report of `tumult report` names its one chart script by its hash.
+- The services of the demo stack drop every capability but the ones they need and can not gain new privileges. The demo app, its traffic and the collector have a read-only root. The debug pages of the collector are for its own container only. One service stays as its image is: SigNoz.
 
 ## [3.1.1] - 2026-12-17
 
