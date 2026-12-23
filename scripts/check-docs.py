@@ -433,7 +433,9 @@ def check_tool_policy_reference(errors: list[str], root: Path = ROOT) -> None:
     for shipped in sorted((root / SHIPPED_POLICIES).glob("*.toon")):
         if shipped.read_text(encoding="utf-8") not in blocks:
             name = shipped.relative_to(root).as_posix()
-            errors.append(f"{POLICY_PAGE}: does not show {name} as the repository ships it")
+            errors.append(
+                f"{POLICY_PAGE}: does not show {name} as the repository ships it"
+            )
 
 
 FRONT_MATTER_FIELD = re.compile(r"^(\w+):\s*[\"']?(.*?)[\"']?\s*$", re.M)
