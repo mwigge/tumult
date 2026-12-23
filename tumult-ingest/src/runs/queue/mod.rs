@@ -473,8 +473,9 @@ impl RunQueue {
         &self,
         definition_toon: &str,
         vars: &HashMap<String, String>,
+        env: Option<&str>,
     ) -> Result<(), String> {
-        self.judge_stored(definition_toon, vars)?;
+        self.judge_stored(definition_toon, vars, env)?;
         check_stored_slos(&self.shared, definition_toon)
     }
 
@@ -637,7 +638,7 @@ impl RunQueue {
         }
         // The plan, its environment, its target and its tools, as they are
         // now: an approval binds them.
-        let executor = (self.shared.factory)(HashMap::new());
+        let executor = self.shared.executor_in(Some(&request.env));
         let binding = Binding::of(&request, &resolved, &injected, executor.as_ref())
             .map_err(|refusal| EnqueueError::Refused(refusal.to_string()))?;
         let execution_hash = binding.execution_hash;

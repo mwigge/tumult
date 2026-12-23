@@ -41,6 +41,7 @@ pub const RUN_EVENTS: [&str; 30] = [
     "rollback_started",
     "rollback_tools_changed",
     "files_bound_again",
+    "packages_installed",
     "rollback_completed",
     "rollback_failed",
     "rollback_pending",

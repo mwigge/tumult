@@ -109,7 +109,12 @@ impl Binding {
                 }
                 files_only &= files.contains_key(name);
                 let words = files.get(name).cloned();
-                changed.push(words.unwrap_or_else(|| format!("the tool {name}")));
+                changed.push(
+                    words.unwrap_or_else(|| match name.strip_prefix("package ") {
+                        Some(package) => format!("the package {package} to install"),
+                        None => format!("the tool {name}"),
+                    }),
+                );
             }
         }
         Changes {
@@ -263,11 +268,12 @@ impl super::RunQueue {
             &request.vars,
             &written,
             &experiment,
+            Some(&request.env),
         );
         if !refusals.is_empty() {
             return Ok(Reread::Refused(refusals));
         }
-        let executor = (shared.factory)(HashMap::new());
+        let executor = shared.executor_in(Some(&request.env));
         let now = Binding::of(&request, &experiment, &injected, executor.as_ref())
             .map_err(|refusal| refusal.to_string())?;
         let stored_hash = reader

@@ -39,6 +39,7 @@ mod forecast;
 mod gamedays;
 mod gate;
 mod incidents;
+mod install_programs;
 mod journal_only;
 mod kept_lake;
 mod lab_evidence;

@@ -141,7 +141,7 @@ async fn answer_of(
     let execution_hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
         .map_err(crate::error::bad_request)?;
 
-    let judged = super::judged(state, toon, &req.vars, &resolved).await?;
+    let judged = super::judged(state, toon, &req.vars, &resolved, req.env.as_deref()).await?;
     // A daemon without a run queue runs nothing.
     let (judged, tools) = judged.unwrap_or_else(|| {
         let refusal = Refusal::new("run_queue.off", "run queue is not wired");

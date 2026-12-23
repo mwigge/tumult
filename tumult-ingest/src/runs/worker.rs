@@ -133,10 +133,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // which the API gives back, is made from fixed words and the names of
     // the experiment as written; the full text goes to the log.
     let written = plan.written();
-    // The values of the run stay in the fingerprint of its approval; a
-    // step gets a value of the server only where its own argument or env
-    // value names it, so the executor adds no variable.
-    let executor = factory(std::collections::HashMap::new());
+    let executor = super::executor_in(factory, Some(&request.env));
     // The approval is checked against the tools this executor will run.
     match changed_since_the_request(
         shared,
@@ -256,6 +253,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     let result = tokio::task::spawn_blocking(run_experiment).await;
     let journal = match result {
         Ok(Ok(mut journal)) => {
+            super::packages::note(ingest, &run_id, &journal).await;
             note_advice_at_start(&mut journal.slo_impacts, &advice);
             journal.people = Some(people);
             journal
