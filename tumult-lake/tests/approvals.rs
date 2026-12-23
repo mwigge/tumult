@@ -892,6 +892,18 @@ fn a_person_binds_only_a_run_that_still_waits() {
     writer.bind_again(&rebinding("run-1", "pin-1")).unwrap();
 }
 
+#[test]
+fn the_audit_detail_of_a_new_binding_gives_the_reason_and_both_pins() {
+    let new = rebinding("run-1", "pin-1");
+    assert_eq!(
+        new.voided_for("the entry expired"),
+        format!(
+            "the entry expired: pin pin-1 is void, the request binds pin {}",
+            new.pin_hash
+        )
+    );
+}
+
 /// The number is compared where the state is written: a run that was bound
 /// again after its release was read stays waiting.
 #[test]
