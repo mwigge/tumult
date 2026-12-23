@@ -6,7 +6,8 @@ use crate::exec::write_executable;
 
 /// What each stand-in program of a package manager does: it writes its call
 /// and its environment down, and for an install it makes the programs of
-/// each package after `--`.
+/// each package after `--`. `dnf` refuses a `--`, as its version 5 does, and
+/// its packages are the words after its last option.
 const MANAGER: &str = r#"#!/bin/sh
 root='@root@'
 printf '%s\n' "${0##*/} $*" >> "$root/calls"
@@ -22,6 +23,10 @@ case "${0##*/} $1" in
   "rpm "*) known || exit 1; echo "1.2.3-test"; exit 0 ;;
   "apk info") known || exit 1; echo "$last-1.2.3-test"; exit 0 ;;
   "pacman -Q"|"brew list") known || exit 1; echo "$last 1.2.3-test"; exit 0 ;;
+  "dnf "*)
+    for word in "$@"; do
+      [ "$word" != -- ] || { echo "Unknown argument \"--\" for command \"$1\"."; exit 2; }
+    done ;;
 esac
 : > "$root/started"
 if [ -e "$root/stubborn" ]; then trap '' TERM; fi
@@ -46,6 +51,8 @@ for word in "$@"; do
       chmod 755 "$root/programs/$program"
     done
   elif [ "$word" = -- ]; then
+    names=1
+  elif [ "${0##*/}" = dnf ] && [ "$word" = --setopt=install_weak_deps=False ]; then
     names=1
   fi
 done

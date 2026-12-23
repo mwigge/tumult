@@ -127,7 +127,7 @@ fn a_command_takes_no_source_skips_no_check_and_removes_nothing() {
         [
             "apt-get update && apt-get install --yes --no-remove --no-install-recommends -- stress-ng",
             "apk add --no-cache -- stress-ng",
-            "dnf install --assumeyes --setopt=install_weak_deps=False -- stress-ng",
+            "dnf install --assumeyes --setopt=install_weak_deps=False stress-ng",
             "pacman -S --needed --noconfirm -- stress-ng",
             "brew install --formula -- stress-ng",
         ]

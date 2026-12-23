@@ -99,12 +99,12 @@ impl Manager {
                 ],
             ],
             Self::Apk => vec![vec!["apk", "add", "--no-cache", "--"]],
+            // No `--`: dnf 5 refuses it. The assert above keeps an option out.
             Self::Dnf => vec![vec![
                 "dnf",
                 "install",
                 "--assumeyes",
                 "--setopt=install_weak_deps=False",
-                "--",
             ]],
             Self::Pacman => vec![vec!["pacman", "-S", "--needed", "--noconfirm", "--"]],
             Self::Brew => vec![vec!["brew", "install", "--formula", "--"]],

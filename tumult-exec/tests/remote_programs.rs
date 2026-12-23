@@ -97,7 +97,7 @@ fn a_program_the_remote_host_lacks_refuses_the_run_with_the_command_to_run_there
         refused,
         "method step 1 runs tumult-stress/cpu-stress on a remote host that does not hold \
          stress-ng. Tumult installs nothing on a remote host. Run there as root: dnf install \
-         --assumeyes --setopt=install_weak_deps=False -- stress-ng"
+         --assumeyes --setopt=install_weak_deps=False stress-ng"
     );
     let sent = host.sent();
     assert!(sent.contains("command -v 'stress-ng'"), "{sent}");
