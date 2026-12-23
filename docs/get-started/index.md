@@ -77,7 +77,8 @@ Linux 9.
 
 Put `tumult` and `tumult-net-proxyd` from the archive on your `PATH`, and
 clone the repository for the examples. A release can come without the Mac
-archives; its notes say so.
+archives; its notes say so. Version 3.1.3 is the last one for macOS: after
+it, Tumult is for Linux.
 
 ## 2. Start targets
 
