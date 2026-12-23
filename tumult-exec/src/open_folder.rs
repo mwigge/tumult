@@ -26,6 +26,12 @@ const AS_FOLDER: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
 
+/// No wait for a reader of a FIFO.
+const TO_CUT: OFlags = OFlags::WRONLY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::CLOEXEC);
+
 impl OpenFolder {
     /// Open the folder `path`, whose last part is no link.
     pub(crate) fn at(path: &Path) -> io::Result<Self> {
@@ -56,8 +62,7 @@ impl OpenFolder {
     /// The regular file `name` of this folder, open to write, when it has no
     /// other name. Anything else is an error, and so is a link.
     pub(crate) fn only_file(&self, name: &CStr) -> io::Result<(OwnedFd, Stat)> {
-        let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let file = openat(&self.0, name, flags, Mode::empty())?;
+        let file = openat(&self.0, name, TO_CUT, Mode::empty())?;
         let found = fstat(&file)?;
         if FileType::from_raw_mode(found.st_mode) == FileType::RegularFile && found.st_nlink == 1 {
             return Ok((file, found));
@@ -216,6 +221,21 @@ mod tests {
 
             assert_eq!(folder.remove(&name("d")).is_ok(), removed, "{deep}");
         }
+    }
+
+    #[test]
+    fn a_fifo_with_no_reader_is_not_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = OpenFolder::at(dir.path()).unwrap();
+        let path = name(dir.path().join("4242").to_str().unwrap());
+        // SAFETY: the path is a valid C string; mkfifo has no other needs.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+        let (done, opened) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(folder.only_file(&name("4242")).is_ok()));
+
+        let opened = opened.recv_timeout(std::time::Duration::from_secs(10));
+
+        assert_eq!(opened, Ok(false), "the open waits for a reader");
     }
 
     #[test]

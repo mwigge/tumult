@@ -44,6 +44,8 @@ exclude_re = [
     "tumult-lake/src/duckdb_store/ingest\\.rs.*replace > with >= in ingest_journal_inner",
     # This file is for Windows: Linux does not compile it.
     "tumult-net/src/ending/not_unix\\.rs",
+    # This module is for a system that is no Unix: Linux does not compile it.
+    "tumult-exec/src/kept\\.rs.*elsewhere::",
     # The twins of is_proxyd_process for other systems than Linux are not
     # compiled on Linux. The lines pin them, so the Linux one is still
     # mutated; if a line moves, the twin shows as missed again.

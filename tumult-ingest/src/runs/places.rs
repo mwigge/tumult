@@ -444,6 +444,11 @@ mod tests {
         let mut without = json!({"traces": null});
         mark_open(&mut without, |_| 1);
         assert_eq!(without, json!({"traces": null}));
+        // A place that kept no claim gets no mark.
+        let stored = json!({"traces": traces("/f")});
+        let mut clean = stored.clone();
+        mark_open(&mut clean, |_| 0);
+        assert_eq!(clean, stored);
     }
 
     #[test]

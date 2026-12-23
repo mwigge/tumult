@@ -108,3 +108,24 @@ impl RunQueue {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_that_ended_or_waits_for_its_rollback_takes_no_stop() {
+        for state in run_state::TERMINAL {
+            assert!(matches!(no_stop_for(state), Some(StopError::Terminal(of)) if of == *state));
+        }
+        assert!(matches!(
+            no_stop_for(run_state::ROLLBACK_PENDING),
+            Some(StopError::RollbackPending)
+        ));
+        assert!(matches!(
+            no_stop_for(run_state::ORPHANED),
+            Some(StopError::Orphaned)
+        ));
+        assert!(no_stop_for(run_state::RUNNING).is_none());
+    }
+}

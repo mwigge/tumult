@@ -242,12 +242,18 @@ fn started_by_another(pid: i32, stat: &Stat, sought: &Sought<'_>, spared: &BTree
         let Some(above) = stat_of(parent) else {
             return false;
         };
-        if sought.since.is_some_and(|since| above.start < since) {
+        if was_there_before(above.start, sought.since) {
             return true;
         }
         (child, parent) = (parent, above.parent);
     }
     false
+}
+
+/// Whether a process that started at `start` was there before a run that began
+/// at `since`. In the same tick the run may have started it.
+fn was_there_before(start: u64, since: Option<u64>) -> bool {
+    since.is_some_and(|since| start < since)
 }
 
 /// The processes that never get a signal, whatever a claim says: pid 1, this
@@ -564,6 +570,18 @@ mod tests {
             (Environment::Gone, false),
         ] {
             assert_eq!(environment.tells(), tells);
+        }
+    }
+
+    #[test]
+    fn a_process_of_the_tick_a_run_began_in_was_not_there_before() {
+        for (start, since, before) in [
+            (8, Some(9), true),
+            (9, Some(9), false),
+            (10, Some(9), false),
+            (8, None, false),
+        ] {
+            assert_eq!(was_there_before(start, since), before, "{start}");
         }
     }
 
