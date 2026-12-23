@@ -215,6 +215,8 @@ async fn a_key_names_one_request_of_one_user() {
     assert_eq!(again["run_id"], run_id);
     assert_ne!(again["state"], "pending_approval", "{again}");
 
+    let (status, longest) = ask(&srv, &olga, &with("request_key", json!("k".repeat(128)))).await;
+    assert_eq!(status, 202, "{longest}");
     for key in [String::new(), "  ".into(), "k".repeat(129)] {
         let (status, said) = ask(&srv, &olga, &with("request_key", json!(key))).await;
         assert_eq!(status, 400, "{said}");
