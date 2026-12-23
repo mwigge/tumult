@@ -152,7 +152,10 @@ fn a_user_makes_only_so_many_drafts_in_a_day() {
     other.drafted_by_id = "u-otto".into();
     let theirs = writer.keep_draft(&other, &definition("title: theirs", NOW + 100));
     assert_eq!(theirs.unwrap(), kept(1, true));
-    // A day after the first one there is room again.
+    // A day after the first one there is room again, and no second sooner.
+    assert_eq!(DRAFT_WINDOW_NS, 24 * 60 * 60 * 1_000_000_000);
+    let sooner = one_more(NOW + DRAFT_WINDOW_NS - 1_000_000_000);
+    assert_eq!(refusal(sooner), Refusal::TooManyDrafts { most: MAX_DRAFTS });
     let next_day = one_more(NOW + DRAFT_WINDOW_NS).unwrap();
     assert_eq!(next_day, kept(MAX_DRAFTS + 1, true));
 }
