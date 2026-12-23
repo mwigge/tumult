@@ -748,8 +748,38 @@ mod tests {
 
         assert!(missing.contains("Warning: "), "{missing}");
         assert!(missing.contains("MCP_LAB_ZONE"), "{missing}");
+        assert!(missing.contains("are not checked"), "{missing}");
         assert!(matches!(kept, ToolError::Validation(_)), "{kept}");
         assert!(kept.to_string().contains("allow-env"), "{kept}");
+    }
+
+    /// The version is too long only once the value is there.
+    #[test]
+    fn validate_and_the_dry_run_check_the_file_with_its_values_filled_in() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("version.toon");
+        let value = "v".repeat(129);
+        std::fs::write(
+            &path,
+            format!(
+                "title: version\ntarget:\n  system: shop\n  version: \"${{config.v}}\"\n\
+                 configuration:\n  v:\n    type: inline\n    value: \"{value}\"\nmethod[1]:\n  \
+                 - name: rest\n    activity_type: action\n    provider:\n      type: native\n      \
+                 plugin: tumult-hold\n      function: noop\n      arguments:\n        text: \
+                 nothing\n"
+            ),
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        let policy = crate::tools::test_support::tools_beside(path);
+
+        let checked = validate_experiment(path, policy, true).unwrap_err();
+        let looked = dry_run(path, &std::collections::BTreeMap::new(), &[], policy).unwrap_err();
+
+        assert_eq!(checked.to_string(), looked.to_string());
+        let said = checked.to_string();
+        assert!(said.contains("its values filled in, is not valid"), "{said}");
+        assert!(!said.contains(&value), "{said}");
     }
 
     // ── dry_run ───────────────────────────────────────────────

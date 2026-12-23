@@ -74,9 +74,16 @@ impl Source {
     /// Returns an error for a `TUMULT_MCP_KRONIKA_URL` that is no address
     /// to show to every caller.
     pub(crate) fn from_env(on_a_terminal: bool) -> std::io::Result<Self> {
+        Self::from_settings(|name| std::env::var(name).ok(), on_a_terminal)
+    }
+
+    /// [`Self::from_env`], with the value `read` gives for each setting.
+    fn from_settings(
+        read: impl Fn(&str) -> Option<String>,
+        on_a_terminal: bool,
+    ) -> std::io::Result<Self> {
         let setting = |name: &str| {
-            std::env::var(name)
-                .ok()
+            read(name)
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())
         };
@@ -522,23 +529,33 @@ mod tests {
     #[test]
     fn the_token_of_the_server_is_kept_only_for_the_person_at_the_terminal() {
         let mut env = EnvGuard::lock();
-        env.remove("TUMULT_DAEMON_INSECURE")
-            .remove(KRONIKA_URL_ENV)
-            .set(DAEMON_TOKEN_ENV, "kro_of_the_server");
-
-        env.remove(DAEMON_URL_ENV);
-        let from_env = |on_a_terminal| Source::from_env(on_a_terminal).expect("no link is set");
-        assert!(matches!(from_env(true), Source::Lake));
-        env.set(DAEMON_URL_ENV, "http://tumultd:4318");
-        assert!(matches!(from_env(true), Source::NotADaemon(_)));
-        env.set(DAEMON_URL_ENV, " http://127.0.0.1:4318/ ");
-        let kept = |on_a_terminal| match from_env(on_a_terminal) {
+        env.remove("TUMULT_DAEMON_INSECURE");
+        let beside = |url: &'static str, on_a_terminal| {
+            let settings = [
+                (DAEMON_TOKEN_ENV, "kro_of_the_server"),
+                (DAEMON_URL_ENV, url),
+            ];
+            of_settings(&settings, on_a_terminal).expect("no link is set")
+        };
+        assert!(matches!(beside("", true), Source::Lake));
+        let in_the_clear = beside("http://tumultd:4318", true);
+        assert!(matches!(in_the_clear, Source::NotADaemon(_)));
+        let kept = |on_a_terminal| match beside(" http://127.0.0.1:4318/ ", on_a_terminal) {
             Source::Daemon(daemon) => (daemon.url, daemon.terminal_token),
             _ => panic!("a daemon on loopback is one"),
         };
         let url = "http://127.0.0.1:4318".to_string();
         assert_eq!(kept(true), (url.clone(), Some("kro_of_the_server".into())));
         assert_eq!(kept(false), (url, None));
+    }
+
+    /// The source of a server with `settings` and no other.
+    fn of_settings(settings: &[(&str, &str)], on_a_terminal: bool) -> std::io::Result<Source> {
+        let read = |name: &str| {
+            let found = settings.iter().find(|(known, _)| *known == name);
+            found.map(|(_, value)| (*value).to_string())
+        };
+        Source::from_settings(read, on_a_terminal)
     }
 
     /// Every caller sees the address in the link to a run.
@@ -575,28 +592,25 @@ mod tests {
 
     #[test]
     fn a_page_links_the_daemon_only_for_the_person_at_the_terminal() {
-        let mut env = EnvGuard::lock();
-        env.remove(KRONIKA_URL_ENV)
-            .set(DAEMON_URL_ENV, "https://ops:s3cret@daemon.example.org:4318");
-        let pages = |on_a_terminal| match Source::from_env(on_a_terminal) {
+        let daemon = (DAEMON_URL_ENV, "https://ops:s3cret@daemon.example.org:4318");
+        let pages = |link, on_a_terminal| match of_settings(
+            &[daemon, (KRONIKA_URL_ENV, link)],
+            on_a_terminal,
+        ) {
             Ok(Source::Daemon(daemon)) => daemon.pages,
             _ => panic!("a daemon over https is one"),
         };
-        assert_eq!(pages(false), None);
-        let shown = pages(true);
+        assert_eq!(pages("", false), None);
+        let shown = pages("", true);
         assert_eq!(shown.as_deref(), Some("https://daemon.example.org:4318"));
-        env.set(KRONIKA_URL_ENV, "https://kronika.example.org/");
         for on_a_terminal in [false, true] {
-            assert_eq!(
-                pages(on_a_terminal).as_deref(),
-                Some("https://kronika.example.org")
-            );
+            let shown = pages("https://kronika.example.org/", on_a_terminal);
+            assert_eq!(shown.as_deref(), Some("https://kronika.example.org"));
         }
-        env.set(KRONIKA_URL_ENV, "https://ops:s3cret@kronika.example.org");
-        assert!(Source::from_env(false).is_err());
         // Without a daemon the setting is refused too.
-        env.remove(DAEMON_URL_ENV);
-        assert!(Source::from_env(false).is_err());
+        let link = (KRONIKA_URL_ENV, "https://ops:s3cret@kronika.example.org");
+        assert!(of_settings(&[daemon, link], false).is_err());
+        assert!(of_settings(&[link], false).is_err());
     }
 
     #[tokio::test]

@@ -2,6 +2,9 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_run_experiment_persists_journal_and_ingests() {
+    // Beside a daemon the journal goes there.
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove("TUMULT_DAEMON_URL");
     let tmp = tempfile::tempdir().unwrap();
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
