@@ -5,6 +5,7 @@
 
 mod support;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -28,6 +29,11 @@ struct Story {
 
 impl Story {
     fn new() -> Self {
+        Self::under(Setup::policy_of_the_steps)
+    }
+
+    /// The daemon takes the policy file that `policy` gives.
+    fn under(policy: impl Fn(&Setup) -> PathBuf) -> Self {
         let setup = Setup::new();
         let mark = setup.outside.join("ran");
         support::write_process_experiment(
@@ -36,7 +42,7 @@ impl Story {
             "touch",
             &[mark.to_str().expect("a UTF-8 path")],
         );
-        let policy = setup.policy_of_the_steps();
+        let policy = policy(&setup);
         let (daemon, people) = Daemon::that_runs(&setup.outside, &policy);
         Self {
             setup,
@@ -247,7 +253,14 @@ fn a_request_is_refused_for_another_plan_than_the_one_that_was_seen() {
 /// the daemon takes it no more. The key still finds the run.
 #[test]
 fn a_retry_gets_the_run_of_its_key_before_the_file_is_checked() {
-    let story = Story::new();
+    // A policy of its own: a call of these tests lists the steps again in
+    // the one of the server.
+    let own = |setup: &Setup| setup.outside.join("admin").join("tools.toon");
+    let story = Story::under(|setup| {
+        std::fs::create_dir_all(setup.outside.join("admin")).unwrap();
+        std::fs::copy(setup.policy_of_the_steps(), own(setup)).unwrap();
+        own(setup)
+    });
     let server = story.server();
     let olga = server.session(Some(&story.daemon.operator));
     let seen = facts(&olga.call("tumult_dry_run", &the_run()));
@@ -267,8 +280,9 @@ fn a_retry_gets_the_run_of_its_key_before_the_file_is_checked() {
 
     // The policy of the daemon now refuses the step of the unchanged file.
     std::fs::write(&file, toon).unwrap();
-    let policy = story.setup.named_policy();
-    std::fs::write(policy, "http_hosts[1]: \"127.0.0.1:9\"\n").unwrap();
+    std::fs::write(own(&story.setup), "http_hosts[1]: \"127.0.0.1:9\"\n").unwrap();
+    let looked = facts(&olga.call("tumult_dry_run", &the_run()));
+    assert_eq!(looked["allowed"], false, "{looked}");
     let again = facts(&olga.call("tumult_submit_run", &asking(&seen, "k-1")));
     assert_eq!(again["run_id"], id, "{again}");
     assert_eq!(again["already_asked"], true, "{again}");
