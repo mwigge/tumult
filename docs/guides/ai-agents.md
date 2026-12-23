@@ -101,7 +101,7 @@ The answers below are real, and shortened.
 `{"candidate": "cand-4f35203171c0a993", "values": {"duration": "20"}}`:
 
 ```json
-{ "draft": "draft-7d4cbad992a732df", "version": 1, "content_hash": "b2c46975...",
+{ "draft": "draft-c25991835af75172", "version": 1, "content_hash": "022dc6f4...",
   "drafted_by": "olga", "client": "claude-code", "tier": "T3", "bound": false,
   "next": ["A person reads the draft and its reasons.",
            "Dry-run it for staging and ask for the run. It waits until an admin who did not ask for it approves it."] }
@@ -110,14 +110,14 @@ The answers below are real, and shortened.
 Its page in Krönika says "Drafted by an agent for olga" and shows the
 reasons. A user who does not see staging does not see the draft.
 
-**3. The run.** `tumult_dry_run` with `{"draft": "draft-7d4cbad992a732df"}` says
+**3. The run.** `tumult_dry_run` with `{"draft": "draft-c25991835af75172"}` says
 `allowed: true` and gives the `execution_hash`. Olga says yes, and
 `tumult_submit_run` answers `pending_approval`. An admin approves it.
 `tumult_run_status` then says:
 
 ```json
 { "state": "passed", "requested_by": "olga", "approved_by": "admin",
-  "experiment_id": "3917e53e-4019-4acb-9214-e96b106c1d9c" }
+  "experiment_id": "a3a6585c-7c6c-40d5-9b6d-ae4ed9bc2fd5" }
 ```
 
 **4. The lesson.** `tumult_run_findings` with that id:
@@ -136,8 +136,8 @@ gives the draft, its runs, the risks they left open and the re-test, in one
 answer:
 
 ```json
-{ "draft": "draft-7d4cbad992a732df", "came_of_it": {
-    "says": "Tested: it held in the run ba3bae6e-5ae5-8922-9d65-e525c6c2a68a.",
+{ "draft": "draft-c25991835af75172", "came_of_it": {
+    "says": "Tested: it held in the run 0dcb008a-d64e-8b25-88d8-accce1a56f1f.",
     "risks": [], "retest": null } }
 ```
 

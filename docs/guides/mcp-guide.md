@@ -934,8 +934,8 @@ subquery cannot hide a table, and the error names what it refused.
 Every token an agent reads costs time and money. Tumult helps in five ways:
 
 - **The tool list is short.** `tools/list` says in a line or two what each tool
-  does and when another fits better. The 56 tools take about 64 kB of JSON,
-  28 % less than the 44 tools before them.
+  does and when another fits better. The 56 tools take about 69 kB of JSON,
+  22 % less than the 44 tools before them.
 - **An answer with facts is at most 32 kB of text.** The longest lists lose their last
   rows, and `cut` says how many. Name an environment or a `limit` to get less.
 - **TOON is shorter than JSON.** It has no braces, few quotes and no commas
