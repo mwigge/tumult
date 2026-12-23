@@ -144,6 +144,16 @@ fn a_secret_is_read_ten_times_at_most_and_a_refused_one_once() {
         read(|_| Err(Unread::Refused("no".into()))),
         (1, Err("no".into()))
     );
+    // A name that is gone may be back in a moment; no other fault is.
+    let from = |kind: std::io::ErrorKind| Unread::from(std::io::Error::from(kind));
+    assert!(matches!(
+        from(std::io::ErrorKind::NotFound),
+        Unread::Moved(_)
+    ));
+    assert!(matches!(
+        from(std::io::ErrorKind::PermissionDenied),
+        Unread::Refused(_)
+    ));
 }
 
 #[test]
