@@ -239,8 +239,17 @@ async fn a_draft_is_seen_only_by_those_who_see_its_environment() {
         let (status, body) = post_auth(base, path, &pia, ask.clone()).await;
         assert_eq!((status, body), (404, unknown(registry_id)), "{path}");
     }
-    let (status, _) = draft(&p, &pia, &candidate, json!({})).await;
-    assert_eq!(status, 404, "nor does the id of a candidate");
+    // Nor does the id of a candidate, and nothing is kept there.
+    let kept = || {
+        let reader = Store::at(&p.srv.db_path).read_only().unwrap();
+        let sql = "SELECT count(*) AS n FROM experiment_drafts";
+        reader.query_json_rows(sql).unwrap()
+    };
+    let before = kept();
+    let hidden = draft(&p, &pia, &candidate, json!({})).await;
+    let invented = draft(&p, &pia, "cand-0", json!({})).await;
+    assert_eq!(hidden, invented);
+    assert_eq!((hidden.0, kept()), (404, before));
 
     // One who sees both runs it in its own environment only.
     for path in ["/api/runs/dry-run", "/api/runs", "/api/schedules"] {
