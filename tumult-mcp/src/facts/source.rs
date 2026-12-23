@@ -9,6 +9,7 @@ use tokio::time::Instant;
 use tumult_api::mcp_reads::{self, LakeState, Unread, MAX_ANSWER_BYTES};
 use tumult_otel::logging::{err_sources, sanitize_url};
 
+use super::answer::from_the_definition;
 use super::clean::{clean, clean_text};
 use super::places::{checked_name, escaped};
 use crate::error::ToolError;
@@ -67,31 +68,65 @@ impl Source {
     /// The source the settings name. `on_a_terminal` is whether the server
     /// speaks over stdio, to the person who started it: only then the token
     /// of `TUMULT_DAEMON_TOKEN` is the token of the caller.
-    pub(crate) fn from_env(on_a_terminal: bool) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a `TUMULT_MCP_KRONIKA_URL` that is no address
+    /// to show to every caller.
+    pub(crate) fn from_env(on_a_terminal: bool) -> std::io::Result<Self> {
         let setting = |name: &str| {
             std::env::var(name)
                 .ok()
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())
         };
+        let pages = setting(KRONIKA_URL_ENV)
+            .map(|url| link_base(&url))
+            .transpose()?;
         let Some(url) = setting(DAEMON_URL_ENV) else {
-            return Self::Lake;
+            return Ok(Self::Lake);
         };
         let client = check_daemon_url(&url).and_then(|()| client_of_the_daemon(CALL_TIME));
-        match client {
+        Ok(match client {
             Ok(client) => Self::Daemon(Daemon {
                 // The person at the terminal reaches the daemon at its URL.
-                pages: setting(KRONIKA_URL_ENV)
-                    .or_else(|| on_a_terminal.then(|| sanitize_url(&url)))
-                    .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
-                    .map(|url| url.trim_end_matches('/').to_string()),
+                pages: pages.or_else(|| {
+                    on_a_terminal
+                        .then(|| link_base(&sanitize_url(&url)).ok())
+                        .flatten()
+                }),
                 url: url.trim_end_matches('/').to_string(),
                 client,
                 terminal_token: setting(DAEMON_TOKEN_ENV).filter(|_| on_a_terminal),
             }),
             Err(error) => Self::NotADaemon(error.to_string()),
-        }
+        })
     }
+}
+
+/// `url`, the start of a link that goes to every caller, with no `/` at its
+/// end. The refusal does not repeat it: it may hold a login.
+fn link_base(url: &str) -> std::io::Result<String> {
+    let refused = |why: &str| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "{KRONIKA_URL_ENV} {why}. Every caller sees it in the link to a run: give the \
+                 http or https address of Krönika alone, such as https://kronika.example.org"
+            ),
+        )
+    };
+    let parsed = reqwest::Url::parse(url).map_err(|_| refused("is not a URL"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(refused("is not an http or https address"));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(refused("holds a user or a password"));
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(refused("holds a query or a fragment"));
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
 
 /// Why a fact is not given.
@@ -244,25 +279,52 @@ impl<'a> Facts<'a> {
     }
 
     /// The answer of the daemon to `POST` of `body` to the path `parts`, with
-    /// every text cleaned.
+    /// every text cleaned. A refusal may name parts of the definition, so it
+    /// is marked as text from outside.
     ///
     /// # Errors
     ///
     /// Returns [`Refused`] when there is no daemon, or it refuses.
     pub(super) async fn post(&self, parts: &[&str], body: &Value) -> Result<Value, Refused> {
+        let (status, body) = self.posted(parts, body).await?;
+        self.taken(status, body)
+    }
+
+    /// [`Self::post`], or `None` when the daemon does not have what `body`
+    /// names.
+    pub(super) async fn post_or_missing(
+        &self,
+        parts: &[&str],
+        body: &Value,
+    ) -> Result<Option<Value>, Refused> {
+        let (status, body) = self.posted(parts, body).await?;
+        if status == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        self.taken(status, body).map(Some)
+    }
+
+    async fn posted(&self, parts: &[&str], body: &Value) -> Result<(StatusCode, Value), Refused> {
         let Origin::Daemon(daemon, token) = &self.from else {
             return Err(Refused::Request(NO_DAEMON.to_string()));
         };
         let path = path_of(parts, &[])?;
         let request = daemon.client.post(daemon.at(&path)).json(body);
         let answer = daemon.answer(token.as_deref(), &self.client, request);
-        let (status, body) = tokio::time::timeout_at(self.deadline, answer)
+        tokio::time::timeout_at(self.deadline, answer)
             .await
-            .map_err(|_| Refused::Late)??;
+            .map_err(|_| Refused::Late)?
+    }
+
+    /// The answer `body` to a `POST`, or its refusal.
+    fn taken(&self, status: StatusCode, body: Value) -> Result<Value, Refused> {
         if status.is_success() {
             return Ok(clean(body));
         }
-        Err(refusal(status, &body, &self.from))
+        Err(match refusal(status, &body, &self.from) {
+            Refused::Request(said) => Refused::Request(from_the_definition(&said)),
+            other => other,
+        })
     }
 
     /// The status and the body the source answers to `path`.
@@ -461,20 +523,80 @@ mod tests {
     fn the_token_of_the_server_is_kept_only_for_the_person_at_the_terminal() {
         let mut env = EnvGuard::lock();
         env.remove("TUMULT_DAEMON_INSECURE")
+            .remove(KRONIKA_URL_ENV)
             .set(DAEMON_TOKEN_ENV, "kro_of_the_server");
 
         env.remove(DAEMON_URL_ENV);
-        assert!(matches!(Source::from_env(true), Source::Lake));
+        let from_env = |on_a_terminal| Source::from_env(on_a_terminal).expect("no link is set");
+        assert!(matches!(from_env(true), Source::Lake));
         env.set(DAEMON_URL_ENV, "http://tumultd:4318");
-        assert!(matches!(Source::from_env(true), Source::NotADaemon(_)));
+        assert!(matches!(from_env(true), Source::NotADaemon(_)));
         env.set(DAEMON_URL_ENV, " http://127.0.0.1:4318/ ");
-        let kept = |on_a_terminal| match Source::from_env(on_a_terminal) {
+        let kept = |on_a_terminal| match from_env(on_a_terminal) {
             Source::Daemon(daemon) => (daemon.url, daemon.terminal_token),
             _ => panic!("a daemon on loopback is one"),
         };
         let url = "http://127.0.0.1:4318".to_string();
         assert_eq!(kept(true), (url.clone(), Some("kro_of_the_server".into())));
         assert_eq!(kept(false), (url, None));
+    }
+
+    /// Every caller sees the address in the link to a run.
+    #[test]
+    fn a_link_starts_with_an_address_and_no_login() {
+        for (url, base) in [
+            (
+                "https://kronika.example.org/",
+                "https://kronika.example.org",
+            ),
+            ("http://127.0.0.1:4318", "http://127.0.0.1:4318"),
+            (
+                "https://example.org/kronika/",
+                "https://example.org/kronika",
+            ),
+        ] {
+            assert_eq!(link_base(url).unwrap(), base);
+        }
+        for url in [
+            "https://ops:s3cret@kronika.example.org",
+            "https://s3cret@kronika.example.org",
+            "https://:s3cret@kronika.example.org",
+            "https://kronika.example.org/?token=s3cret",
+            "https://kronika.example.org/#s3cret",
+            "javascript:s3cret",
+            "ftp://s3cret.example.org",
+            "s3cret.example.org",
+        ] {
+            let said = link_base(url).expect_err(url).to_string();
+            assert!(said.starts_with(KRONIKA_URL_ENV), "{url}: {said}");
+            assert!(!said.contains("s3cret"), "{url}: {said}");
+        }
+    }
+
+    #[test]
+    fn a_page_links_the_daemon_only_for_the_person_at_the_terminal() {
+        let mut env = EnvGuard::lock();
+        env.remove(KRONIKA_URL_ENV)
+            .set(DAEMON_URL_ENV, "https://ops:s3cret@daemon.example.org:4318");
+        let pages = |on_a_terminal| match Source::from_env(on_a_terminal) {
+            Ok(Source::Daemon(daemon)) => daemon.pages,
+            _ => panic!("a daemon over https is one"),
+        };
+        assert_eq!(pages(false), None);
+        let shown = pages(true);
+        assert_eq!(shown.as_deref(), Some("https://daemon.example.org:4318"));
+        env.set(KRONIKA_URL_ENV, "https://kronika.example.org/");
+        for on_a_terminal in [false, true] {
+            assert_eq!(
+                pages(on_a_terminal).as_deref(),
+                Some("https://kronika.example.org")
+            );
+        }
+        env.set(KRONIKA_URL_ENV, "https://ops:s3cret@kronika.example.org");
+        assert!(Source::from_env(false).is_err());
+        // Without a daemon the setting is refused too.
+        env.remove(DAEMON_URL_ENV);
+        assert!(Source::from_env(false).is_err());
     }
 
     #[tokio::test]

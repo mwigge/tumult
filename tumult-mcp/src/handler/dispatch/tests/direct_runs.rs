@@ -175,7 +175,7 @@ async fn a_refused_run_names_the_tool_to_use_or_the_daemon_that_is_missing() {
         handler.facts = Source::Lake;
         let alone = said(&handler, tool, arguments()).await;
         assert!(alone.contains("sets TUMULT_DAEMON_URL"), "{alone}");
-        handler.facts = Source::from_env(false);
+        handler.facts = Source::from_env(false).expect("no link is set");
         let beside = said(&handler, tool, arguments()).await;
         assert!(beside.contains("tumult_submit_run"), "{beside}");
         assert!(beside.contains(tool), "{beside}");

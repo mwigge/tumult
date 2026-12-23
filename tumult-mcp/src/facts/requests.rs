@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::answer::{Answer, Empty};
+use super::answer::{from_the_definition, Answer, Empty};
 use super::places::Place;
 use super::{field, fields, text, Facts, Refused};
 
@@ -51,13 +51,13 @@ impl Wanted {
     }
 }
 
-/// The definition of `wanted` on the daemon, or what the daemon says when
-/// it does not take the file.
-async fn registered(facts: &Facts<'_>, wanted: &Wanted) -> Result<Result<String, Value>, Refused> {
-    let toon = match &wanted.definition {
-        Definition::Registered(id) => return Ok(Ok(id.clone())),
-        Definition::File(toon) => toon,
-    };
+/// The registry id of the definition `toon` of `wanted`, which the daemon
+/// then has, or what the daemon says when it does not take the file.
+async fn registered(
+    facts: &Facts<'_>,
+    wanted: &Wanted,
+    toon: &str,
+) -> Result<Result<String, Value>, Refused> {
     let body = json!({ "toon": toon, "vars": wanted.vars });
     let said = facts.post(&["runs", "validate"], &body).await?;
     Ok(match text(&said, "registry_id") {
@@ -73,9 +73,12 @@ async fn registered(facts: &Facts<'_>, wanted: &Wanted) -> Result<Result<String,
 /// Returns [`Refused`] when the daemon gives no answer. A plan it would not
 /// run is an answer.
 pub(crate) async fn dry_run(facts: &Facts<'_>, wanted: &Wanted) -> Result<Answer, Refused> {
-    let id = match registered(facts, wanted).await? {
-        Ok(id) => id,
-        Err(said) => return Ok(not_taken(&said)),
+    let id = match &wanted.definition {
+        Definition::Registered(id) => id.clone(),
+        Definition::File(toon) => match registered(facts, wanted, toon).await? {
+            Ok(id) => id,
+            Err(said) => return Ok(not_taken(&said)),
+        },
     };
     let said = facts.post(&["runs", "dry-run"], &wanted.body(&id)).await?;
     if said["valid"] == false {
@@ -137,29 +140,64 @@ pub(crate) async fn submit(
     wanted: &Wanted,
     seen: &Seen,
 ) -> Result<Answer, Refused> {
-    let id = match registered(facts, wanted).await? {
-        Ok(id) => id,
-        Err(said) => {
-            let why = text(&said, "error").unwrap_or("the daemon does not take the definition");
-            return Err(Refused::Request(why.to_string()));
-        }
+    let asked = asked_for(facts, wanted, seen).await?;
+    let Some(run_id) = text(&asked, "run_id").filter(|id| !id.is_empty()) else {
+        let no_run = "the daemon answered and named no run".to_string();
+        return Err(maybe_asked(Refused::Source(no_run)));
     };
-    let mut body = wanted.body(&id);
-    body["execution_hash"] = json!(seen.execution_hash);
-    body["request_key"] = json!(seen.request_key);
-    let asked = facts.post(&["runs"], &body).await.map_err(maybe_asked)?;
-    let run_id = text(&asked, "run_id").unwrap_or_default();
     // The request stands, whatever becomes of the look at it.
     let mut told = match stored(facts, run_id).await {
         Ok(run) => state_of(facts, &run),
-        Err(_) => json!({
-            "run_id": run_id,
-            "state": field(&asked, "state"),
-            "page": page_of(facts, run_id),
-        }),
+        Err(_) => {
+            let state = text(&asked, "state").unwrap_or_default();
+            // A new request that is queued at once waits for no one.
+            let at_once = state == "queued" && asked["already_asked"] != true;
+            json!({
+                "run_id": run_id,
+                "state": state,
+                "means": meaning_of(state, !at_once),
+                "page": page_of(facts, run_id),
+            })
+        }
     };
     told["already_asked"] = json!(asked["already_asked"] == true);
     Ok(Answer::new(told))
+}
+
+/// What the daemon answers to the request for the run `wanted`.
+///
+/// The request goes first, under the id its definition has, and the file is
+/// checked only when the daemon does not have it: so a caller that lost an
+/// answer gets the run of its key, whatever became of the file since.
+async fn asked_for(facts: &Facts<'_>, wanted: &Wanted, seen: &Seen) -> Result<Value, Refused> {
+    let request = |id: &str| {
+        let mut body = wanted.body(id);
+        body["execution_hash"] = json!(seen.execution_hash);
+        body["request_key"] = json!(seen.request_key);
+        body
+    };
+    let toon = match &wanted.definition {
+        Definition::Registered(id) => {
+            let asked = facts.post(&["runs"], &request(id)).await;
+            return asked.map_err(maybe_asked);
+        }
+        Definition::File(toon) => toon,
+    };
+    let id = tumult_lake::definition_id(&tumult_lake::definition_hash(toon));
+    let asked = facts.post_or_missing(&["runs"], &request(&id)).await;
+    if let Some(asked) = asked.map_err(maybe_asked)? {
+        return Ok(asked);
+    }
+    match registered(facts, wanted, toon).await? {
+        Ok(id) => {
+            let asked = facts.post(&["runs"], &request(&id)).await;
+            asked.map_err(maybe_asked)
+        }
+        Err(said) => {
+            let why = text(&said, "error").unwrap_or("the daemon does not take the definition");
+            Err(Refused::Request(from_the_definition(why)))
+        }
+    }
 }
 
 /// A request with no clear answer: the daemon may have taken it.
@@ -216,7 +254,7 @@ fn state_of(facts: &Facts<'_>, stored: &Value) -> Value {
         ],
     );
     told["run_id"] = field(run, "id");
-    told["means"] = json!(meaning_of(state));
+    told["means"] = json!(meaning_of(state, !request.is_null()));
     told["page"] = json!(page_of(facts, text(run, "id").unwrap_or_default()));
     told["approval"] = approval_of(request, &stored["approval"]["cannot_approve"], state);
     told["trail"] = super::rows(stored, "audit")
@@ -258,7 +296,21 @@ fn approval_of(request: &Value, cannot_approve: &Value, state: &str) -> Value {
 }
 
 /// What the state `state` of a run means for one who waits for it.
-fn meaning_of(state: &str) -> &'static str {
+/// `approval` is whether a person approves it: no one is asked for a run
+/// that only measures.
+fn meaning_of(state: &str, approval: bool) -> String {
+    let means = state_means(state);
+    if approval {
+        return means.to_string();
+    }
+    if matches!(state, "queued" | "validating") {
+        return "it is queued and starts on its own. It needs no approval: nobody approves it"
+            .to_string();
+    }
+    format!("{means}. It needed no approval: nobody approved it")
+}
+
+fn state_means(state: &str) -> &'static str {
     match state {
         "pending_approval" => "it waits for a person to approve it; no step ran",
         "queued" | "validating" => {
@@ -269,9 +321,15 @@ fn meaning_of(state: &str) -> &'static str {
         "stopping" => "a person stopped it; its rollbacks run",
         "rollback_pending" => "it ended and its rollback did not: a person has to retry it",
         "orphaned" => "the daemon ended while it ran: its rollback comes first",
-        "rejected" => "a person refused it; no step ran",
-        "expired" => "no one approved it in time; no step ran. Ask for it again",
-        _ => "it ended",
+        "rejected" => {
+            "a person refused it; no step ran. To ask again, choose a new request_key: the old \
+             one names this run"
+        }
+        "expired" => {
+            "no one approved it in time; no step ran. To ask again, choose a new request_key: \
+             the old one names this run"
+        }
+        _ => "it ended. To run it again, ask with a new request_key: the old one names this run",
     }
 }
 
@@ -291,14 +349,32 @@ mod tests {
     fn every_state_of_a_run_that_did_not_end_has_a_meaning_of_its_own() {
         use tumult_lake::run_state::{ACTIVE, PENDING_APPROVAL, TERMINAL};
         for state in ACTIVE.into_iter().chain([PENDING_APPROVAL]) {
-            assert_ne!(meaning_of(state), "it ended", "{state}");
+            let said = meaning_of(state, true);
+            assert!(!said.starts_with("it ended."), "{state}: {said}");
+            assert!(!said.contains("request_key"), "{state}: {said}");
         }
         for state in TERMINAL {
-            let said = meaning_of(state);
+            let said = meaning_of(state, true);
             let never_ran = ["rejected", "expired"].contains(&state);
             assert_eq!(said.contains("no step ran"), never_ran, "{state}");
-            assert_eq!(said == "it ended", !never_ran, "{state}");
+            assert_eq!(said.starts_with("it ended."), !never_ran, "{state}");
+            // The old key gives this run for ever.
+            assert!(said.contains("a new request_key"), "{state}: {said}");
         }
+    }
+
+    #[test]
+    fn a_run_that_no_one_approves_says_so_in_each_state() {
+        use tumult_lake::run_state::{ACTIVE, TERMINAL};
+        for state in ACTIVE.into_iter().chain(TERMINAL) {
+            let said = meaning_of(state, false);
+            assert!(said.contains("nobody approve"), "{state}: {said}");
+            assert!(!said.contains("pending_approval"), "{state}: {said}");
+            assert!(!meaning_of(state, true).contains("nobody approve"));
+        }
+        let queued = meaning_of("queued", false);
+        assert!(queued.starts_with("it is queued and starts on its own"));
+        assert_eq!(queued, meaning_of("validating", false));
     }
 
     #[test]

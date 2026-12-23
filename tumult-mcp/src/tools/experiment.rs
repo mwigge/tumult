@@ -39,11 +39,12 @@ pub fn validate_experiment(
         Err(NotFilled::Refused(reason)) => return Err(ToolError::Validation(reason)),
         Err(NotFilled::Missing(reason)) => {
             return Ok(format!(
-                "{valid}\nWarning: the tool policy judges the plan once its values are there: \
-                 {reason}"
+                "{valid}\nWarning: the values it is filled in with are not checked, and the tool \
+                 policy judges the plan once its values are there: {reason}"
             ));
         }
     };
+    valid_when_filled(&filled).map_err(ToolError::Validation)?;
     clear_before_run(&filled, tool_policy, &experiment, runs_here)
         .map_err(ToolError::Validation)?;
     let missing = tool_policy
@@ -194,6 +195,20 @@ pub(super) fn check_slos(
     })
 }
 
+/// Checks the filled `experiment` as `tumult validate` checks a file. The
+/// refusal holds no value; the log of the server has the full text.
+fn valid_when_filled(experiment: &tumult_core::types::Experiment) -> Result<(), String> {
+    tumult_core::engine::validate_filled(experiment).map_err(|error| {
+        tracing::info!(
+            name: "mcp.experiment.filled_invalid",
+            target: tumult_otel::logging::SERVICE_ONLY,
+            { reason = %error.with_values() },
+            "the experiment, its values filled in, is not valid"
+        );
+        error.to_string()
+    })
+}
+
 /// The checks of the filled `experiment` before its first step. Each
 /// refusal goes to the caller in fixed words and the names of `written`,
 /// the experiment as written: never a value that was filled in. The full
@@ -204,15 +219,7 @@ pub(super) fn check_filled(
     slos: &[tumult_core::slo::SloDefinition],
     policy: &tumult_exec::TakenPolicy,
 ) -> Result<Cleared, Filled> {
-    tumult_core::engine::validate_filled(experiment).map_err(|error| {
-        tracing::info!(
-            name: "mcp.experiment.filled_invalid",
-            target: tumult_otel::logging::SERVICE_ONLY,
-            { reason = %error.with_values() },
-            "the experiment, its values filled in, is not valid"
-        );
-        Filled::Invalid(error.to_string())
-    })?;
+    valid_when_filled(experiment).map_err(Filled::Invalid)?;
     // Each SLO an objective names must be in a file of slo_paths.
     check_slos(experiment, slos, written).map_err(Filled::Invalid)?;
     clear_before_run(experiment, policy, written, true).map_err(Filled::Refused)

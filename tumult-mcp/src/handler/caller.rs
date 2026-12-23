@@ -216,7 +216,8 @@ pub(crate) fn direct_run_of(tool: &str) -> Option<DirectRun> {
         ),
         "tumult_autopilot_respond" => run(
             Some("approve"),
-            "Ask for the run with tumult_submit_run: a person approves it in Krönika",
+            "Ask for the run with tumult_submit_run: a person approves it in Krönika where it needs \
+             that",
         ),
         _ => None,
     }

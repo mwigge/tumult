@@ -383,7 +383,6 @@ fn tool_annotations_reflect_tool_behavior() {
         RunFindingsTool::tool(),
         CompareRunsTool::tool(),
         EvidenceTool::tool(),
-        DryRunTool::tool(),
         RunStatusTool::tool(),
     ];
     for tool in &read_only {
@@ -407,6 +406,14 @@ fn tool_annotations_reflect_tool_behavior() {
         assert_eq!(a.idempotent_hint, Some(false), "idempotent: {}", tool.name);
         assert_eq!(a.open_world_hint, Some(true), "open_world: {}", tool.name);
     }
+
+    // A dry run starts nothing, but beside a daemon it registers the
+    // definition: that is a write, and the same one each time.
+    let look = DryRunTool::tool().annotations.expect("annotations");
+    assert_eq!(look.read_only_hint, Some(false));
+    assert_eq!(look.destructive_hint, Some(false));
+    assert_eq!(look.idempotent_hint, Some(true));
+    assert_eq!(look.open_world_hint, Some(false));
 
     // A request for a run: destructive and open-world, as the run is, and
     // one key asks once.

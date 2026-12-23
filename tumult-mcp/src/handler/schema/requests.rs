@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 tool!(
     DryRunTool,
     name = "tumult_dry_run",
-    description = "What Tumult says to a run before it starts: the plan, the risk tier, who has to approve it, each refusal and the tools it uses. It starts nothing. Use it before tumult_submit_run, which takes its execution_hash.",
-    read_only_hint = true,
+    description = "What Tumult says to a run before it starts: the plan, the risk tier, who has to approve it, each refusal and the tools it uses. It starts nothing; the daemon keeps the definition in its registry. Use it before tumult_submit_run, which takes its execution_hash.",
+    destructive_hint = false,
+    read_only_hint = false,
     idempotent_hint = true,
     open_world_hint = false
 );
@@ -18,10 +19,12 @@ tool!(
 pub struct DryRunTool {
     /// The experiment file. Name this or `registry_id`.
     pub experiment_path: Option<String>,
-    /// A definition the daemon has.
+    /// A definition the daemon has. Only with a daemon.
     pub registry_id: Option<String>,
-    /// Where the run would go, such as `staging`. A daemon needs it.
+    /// Where the run would go, such as `staging`. A daemon needs it, and
+    /// without one it is refused.
     pub environment: Option<String>,
+    /// What the run aims at. Only with a daemon.
     pub target: Option<String>,
     /// The values of the `${name}` placeholders.
     #[serde(default)]
@@ -33,7 +36,7 @@ pub struct DryRunTool {
 tool!(
     SubmitRunTool,
     name = "tumult_submit_run",
-    description = "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that needs approval waits for another person: this tool can not approve. Follow it with tumult_run_status.",
+    description = "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that only measures may start at once with no approval; any other waits for another person, and this tool can not approve. Follow it with tumult_run_status.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = true,
@@ -54,10 +57,11 @@ pub struct SubmitRunTool {
     /// The values of the `${name}` placeholders.
     #[serde(default)]
     pub vars: BTreeMap<String, String>,
-    /// The `execution_hash` of the dry run: another plan is refused.
+    /// The `execution_hash` of the dry run: another plan, environment or
+    /// target is refused.
     pub execution_hash: String,
     /// A name you choose for this request. A second call with it starts
-    /// nothing twice.
+    /// nothing twice, also once the run ended: choose a new one to ask again.
     pub request_key: String,
 }
 
