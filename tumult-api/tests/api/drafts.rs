@@ -391,11 +391,149 @@ async fn a_draft_is_no_risk_and_no_candidate() {
     let base = &p.srv.base;
     let candidate = hang(&p, &p.olga, "staging").await;
     let (_, risks) = get_auth(base, "/api/risks", &p.olga).await;
-    let (_, before) = get_auth(base, "/api/candidates?limit=50", &p.olga).await;
+    let candidates = || async {
+        let (_, mut found) = get_auth(base, "/api/candidates?limit=50", &p.olga).await;
+        for candidate in found["candidates"].as_array_mut().unwrap() {
+            // The one thing that changes: it names the drafts made of it.
+            candidate.as_object_mut().unwrap().remove("drafts");
+        }
+        found
+    };
+    let before = candidates().await;
     draft(&p, &p.olga, &candidate, json!({})).await;
 
     let (_, after) = get_auth(base, "/api/risks", &p.olga).await;
     assert_eq!(after["summary"], risks["summary"]);
-    let (_, again) = get_auth(base, "/api/candidates?limit=50", &p.olga).await;
-    assert_eq!(again, before);
+    assert_eq!(candidates().await, before);
+}
+
+/// End the run `run` as `state`, as the queue does, with evidence of the id
+/// `evidence`.
+async fn end_run(p: &People, run: &str, state: &'static str, evidence: &str) {
+    let (run, evidence) = (run.to_string(), evidence.to_string());
+    exec_write(&p.srv, move |writer| {
+        writer
+            .execute(
+                "UPDATE runs SET state = ?, experiment_id = ?, ended_at_ns = queued_at_ns + 1 \
+                 WHERE id = ?",
+                [state, &evidence, &run],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await;
+}
+
+/// "Did we test this, and what came of it?" from each end of the chain.
+#[tokio::test]
+async fn a_candidate_its_draft_its_runs_and_the_retest_lead_to_each_other() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let token = p.olga.as_str();
+    let backlog = |query: String| async move {
+        let path = format!("/api/backlog?{query}");
+        let (status, body) = get_auth(base, &path, token).await;
+        assert_eq!(status, 200, "{body}");
+        body
+    };
+    assert_eq!(backlog(String::new()).await["drafts"], json!([]));
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let id = made["id"].as_str().unwrap();
+    let ask = |key: &str| {
+        json!({
+            "registry_id": made["registry_id"], "env": "staging", "target": "cache",
+            "request_key": key,
+        })
+    };
+    let row = backlog(format!("draft={id}")).await["drafts"][0].clone();
+    assert_eq!(row["came_of_it"]["runs"], json!([]), "{row}");
+    assert!(row["came_of_it"]["says"]
+        .as_str()
+        .unwrap()
+        .contains("not tested"));
+
+    let (_, first) = post_auth(base, "/api/runs", &p.olga, ask("k-1")).await;
+    let first = first["run_id"].as_str().unwrap().to_string();
+    end_run(&p, &first, "deviated", "exp-fail").await;
+    let row = backlog(format!("candidate={candidate}")).await["drafts"][0].clone();
+    assert_eq!(row["draft"], id, "{row}");
+    let retest = &row["came_of_it"]["retest"];
+    assert_eq!(
+        (&retest["of_run"], &retest["state"]),
+        (&json!(first), &json!("due"))
+    );
+    // The risk that rests on the run leads to the draft, and back.
+    let risk = &row["came_of_it"]["risks"][0];
+    assert_eq!(risk["rule"], "latest_run_failed", "{row}");
+    let by_risk = backlog(format!("risk={}", risk["id"].as_str().unwrap())).await;
+    assert_eq!(by_risk["drafts"][0]["draft"], id, "{by_risk}");
+
+    let (_, second) = post_auth(base, "/api/runs", &p.olga, ask("k-2")).await;
+    let second = second["run_id"].as_str().unwrap().to_string();
+    end_run(&p, &second, "passed", "exp-pass").await;
+    for query in [
+        format!("run={second}"),
+        "run=exp-pass".into(),
+        "target=cache".into(),
+    ] {
+        let body = backlog(query.clone()).await;
+        assert_eq!(body["total"], 1, "{query}: {body}");
+        let came = &body["drafts"][0]["came_of_it"];
+        assert_eq!(came["retest"]["by_run"], json!(second), "{query}: {came}");
+        assert!(
+            came["says"].as_str().unwrap().contains("held again"),
+            "{came}"
+        );
+    }
+    for none in [
+        "run=x",
+        "target=x",
+        "draft=x",
+        "candidate=x",
+        "risk=x",
+        "env=prod",
+    ] {
+        assert_eq!(backlog(none.to_string()).await["total"], 0, "{none}");
+    }
+
+    // Each end names the draft: the run, its evidence, the candidate.
+    let named = json!({"id": id, "version": 1});
+    let run = detail(base, &p.olga, &second).await;
+    assert_eq!(run["run"]["draft"], named, "{run}");
+    let (_, evidence) = get_auth(base, "/api/experiments/exp-pass", &p.olga).await;
+    assert_eq!(evidence["draft"], named, "{evidence}");
+    let (_, page) = get_auth(base, &format!("/api/drafts/{id}"), &p.olga).await;
+    assert_eq!(
+        page["came_of_it"]["runs"].as_array().unwrap().len(),
+        2,
+        "{page}"
+    );
+    let path = "/api/candidates?env=staging&limit=50";
+    let (_, found) = get_auth(base, path, &p.olga).await;
+    let of_it = found["candidates"].as_array().unwrap();
+    let of_it = of_it.iter().find(|c| c["id"] == json!(candidate)).unwrap();
+    assert_eq!(of_it["drafts"][0]["id"], id, "{of_it}");
+}
+
+#[tokio::test]
+async fn the_backlog_tells_a_user_nothing_of_another_environment() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let sam = add_scoped_token(&p.srv, "sam", "viewer", &["staging"]).await;
+    let (_, of_prod) = draft(&p, &p.olga, &hang(&p, &p.olga, "prod").await, json!({})).await;
+    draft(&p, &p.olga, &hang(&p, &p.olga, "staging").await, json!({})).await;
+
+    let (_, seen) = get_auth(base, "/api/backlog", &sam).await;
+    assert_eq!(seen["total"], 1, "{seen}");
+    assert!(!seen.to_string().contains("prod"), "{seen}");
+    let path = format!("/api/backlog?draft={}", of_prod["id"].as_str().unwrap());
+    let hidden = get_auth(base, &path, &sam).await;
+    assert_eq!(
+        hidden,
+        get_auth(base, "/api/backlog?draft=draft-0", &sam).await
+    );
+    assert_eq!(get_auth(base, "/api/backlog?env=prod", &sam).await.0, 403);
+    assert_eq!(get_auth(base, "/api/backlog?limit=0", &sam).await.0, 400);
+    assert_eq!(get_auth(base, "/api/backlog?limit=101", &sam).await.0, 400);
 }

@@ -165,6 +165,15 @@ SELECT r.experiment_id FROM runs r LEFT JOIN (SELECT experiment_id, any_value(ta
 -- tumult-api/src/forecast/run_impact.rs:samples_sql("exp-1")
 SELECT probe_name, phase, ts_ns, value FROM probe_samples WHERE experiment_id = $1 ORDER BY ts_ns ASC;
 
+-- tumult-api/src/backlog.rs:runs_sql(&[])
+SELECT r.id, r.registry_id, r.state, r.experiment_id, r.queued_at_ns, r.ended_at_ns FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE EXISTS (SELECT 1 FROM experiment_drafts d WHERE d.registry_id = r.registry_id) AND (TRUE);
+
+-- tumult-api/src/backlog.rs:runs_sql(&["prod".to_string()])
+SELECT r.id, r.registry_id, r.state, r.experiment_id, r.queued_at_ns, r.ended_at_ns FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE EXISTS (SELECT 1 FROM experiment_drafts d WHERE d.registry_id = r.registry_id) AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($1));
+
+-- tumult-api/src/backlog.rs:definition_sql("run-1")
+SELECT r.registry_id FROM runs r WHERE r.experiment_id = $1 LIMIT 1;
+
 -- tumult-api/src/gamedays.rs:GAMEDAY
 SELECT * FROM run_registry WHERE id = ? AND kind = 'gameday';
 

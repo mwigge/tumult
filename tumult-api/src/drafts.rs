@@ -3,13 +3,15 @@
 //!
 //! * `GET /api/candidates` (Viewer): the faults worth a run on the targets of
 //!   the environments the caller sees, each with why and where its values
-//!   came from ([`tumult_intelligence::generator`]).
+//!   came from ([`tumult_intelligence::generator`]), and the `drafts` made
+//!   of it.
 //! * `POST /api/drafts` (Operator): the draft of one candidate. The body
 //!   names the candidate and the few values its fault lets a caller set, and
 //!   no path, program, address or text of its own. The draft goes through
 //!   the checks of `POST /api/runs/validate`.
 //! * `GET /api/drafts/{id}` (Viewer): a draft with its text, its reasons, its
-//!   versions and what a person has to do.
+//!   versions, what a person has to do, and what came of it
+//!   ([`crate::backlog`]).
 //!
 //! A draft is a definition of the registry with the kind `draft`. Who sees
 //! its environment sees it; to anyone else it does not exist, here, in the
@@ -71,8 +73,9 @@ pub(crate) async fn candidates(
         return Err(bad_request(format!("limit is 1 to {MAX_LIMIT}")));
     }
     let envs = crate::handlers::risks::envs_for(&principal, query.env)?;
+    let drafts = crate::backlog::by_candidate(&state, &principal, envs.clone()).await?;
     let lake = read_lake(&state, envs).await?;
-    let found = tokio::task::spawn_blocking(move || {
+    let mut found = tokio::task::spawn_blocking(move || {
         let generated = lake.suggest(limit);
         json!({
             "targets": lake.targets(),
@@ -84,6 +87,10 @@ pub(crate) async fn candidates(
     })
     .await
     .map_err(|e| internal(format!("the generator failed: {e}")))?;
+    for candidate in found["candidates"].as_array_mut().into_iter().flatten() {
+        let made = candidate["id"].as_str().and_then(|id| drafts.get(id));
+        candidate["drafts"] = json!(made.unwrap_or(&Vec::new()));
+    }
     Ok(Json(found))
 }
 
@@ -215,7 +222,9 @@ pub(crate) async fn detail(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let versions = versions_of(&state, &principal, &id).await?;
-    shown(&state, &principal, &versions, None).map(Json)
+    let mut answer = shown(&state, &principal, &versions, None)?;
+    answer["came_of_it"] = crate::backlog::of_the_draft(&state, &principal, &versions).await?;
+    Ok(Json(answer))
 }
 
 /// The versions of the draft `id`, the newest first, when `principal` sees

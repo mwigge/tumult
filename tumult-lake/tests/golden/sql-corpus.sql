@@ -2334,6 +2334,9 @@ SELECT count(*) FROM experiment_drafts WHERE drafted_by_id = ? AND drafted_at_ns
 -- tumult-lake/src/sql/drafts.rs:VERSIONS
 SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.id = ? ORDER BY d.version DESC;
 
+-- tumult-lake/src/sql/drafts.rs:IN_ENVIRONMENTS
+SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE $1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment) ORDER BY d.drafted_at_ns DESC, d.id, d.version DESC;
+
 -- tumult-lake/src/sql/drafts.rs:OF_DEFINITION
 SELECT d.*, r.name, r.content_hash, r.definition_toon FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.registry_id = ? ORDER BY d.drafted_at_ns, d.id;
 

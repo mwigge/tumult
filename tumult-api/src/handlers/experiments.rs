@@ -428,8 +428,10 @@ pub(crate) async fn experiment_detail(
 
         let metrics = metric_points(reader, &info)?;
         let evidence = super::evidence::of_run(reader, &id)?;
+        let draft = crate::backlog::draft_of_evidence(reader, &principal, &id)?;
 
         Ok(Some(json!({
+            "draft": draft,
             "experiment": info,
             "spans": spans,
             "logs": logs,

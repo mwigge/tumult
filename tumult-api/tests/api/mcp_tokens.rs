@@ -85,6 +85,7 @@ async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of
     assert_eq!(
         opened,
         [
+            "GET /api/backlog",
             "GET /api/candidates",
             "GET /api/dora/{article}",
             "GET /api/dr",

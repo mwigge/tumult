@@ -20,6 +20,14 @@ pub(crate) const VERSIONS: &str = "SELECT d.*, r.name, r.content_hash, r.definit
     WHERE d.id = ? \
     ORDER BY d.version DESC";
 
+/// The versions of the drafts of the environments `$1`, of every one when it
+/// is NULL, the newest first.
+pub(crate) const IN_ENVIRONMENTS: &str = "SELECT d.*, r.name, r.content_hash, r.definition_toon \
+    FROM experiment_drafts AS d \
+    INNER JOIN run_registry AS r ON d.registry_id = r.id \
+    WHERE $1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment) \
+    ORDER BY d.drafted_at_ns DESC, d.id, d.version DESC";
+
 /// The drafts of the definition `?`, the oldest first.
 pub(crate) const OF_DEFINITION: &str = "SELECT d.*, r.name, r.content_hash, r.definition_toon \
     FROM experiment_drafts AS d \
@@ -49,6 +57,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_DRAFT,
         COUNT_DRAFTS_SINCE,
         VERSIONS,
+        IN_ENVIRONMENTS,
         OF_DEFINITION,
         DRAFT_DEFINITIONS,
         REGISTER_DRAFT,

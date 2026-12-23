@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Refusal, StoreError};
 use crate::runs::RegisteredDefinition;
 use crate::sql;
-use crate::{Reader, Writer};
+use crate::{Reader, SqlParam, Writer};
 
 /// The most versions one user may make in [`DRAFT_WINDOW_NS`].
 pub const MAX_DRAFTS: i64 = 50;
@@ -184,6 +184,20 @@ impl Reader {
     /// Returns an error if the query fails or a row cannot be read.
     pub fn draft_versions(&self, id: &str) -> Result<Vec<StoredDraft>, StoreError> {
         drafts(self.query_json_rows_bound(sql::drafts::VERSIONS, &[id])?)
+    }
+
+    /// The versions of the drafts of the environments `envs`, of every one
+    /// when there are none in the list, the newest first.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails or a row cannot be read.
+    pub fn drafts_in(&self, envs: &[String]) -> Result<Vec<StoredDraft>, StoreError> {
+        let envs = if envs.is_empty() {
+            SqlParam::Null
+        } else {
+            SqlParam::text_list(envs)
+        };
+        drafts(self.query_json_rows_bound(sql::drafts::IN_ENVIRONMENTS, &[envs])?)
     }
 
     /// The drafts of the definition `registry_id`, the oldest first, also
