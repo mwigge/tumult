@@ -499,14 +499,17 @@ mod tests {
     #[test]
     fn a_wait_is_over_at_its_end_and_one_try_is_always_made() {
         let tries = |end: Instant| {
-            let mut tries = 0;
+            let (mut tries, mut waits) = (0, 0);
             let refused: Result<(), &str> = until_done(
                 end,
                 || {
                     tries += 1;
                     Err("no")
                 },
-                |_, patience| patience.lasts_for_a_reader(),
+                |_, patience| {
+                    waits += 1;
+                    patience.lasts_for_a_reader() && waits < 20
+                },
             );
             assert_eq!(refused, Err("no"));
             tries

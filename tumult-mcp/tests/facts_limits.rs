@@ -375,6 +375,24 @@ fn an_empty_list_says_whether_there_is_none_or_it_is_not_known() {
     assert!(compared["empty"]["changes"]
         .as_str()
         .is_some_and(|why| why.starts_with("none: ")));
+    let risks = answer_of(&server.call("tumult_risks", json!({})));
+    assert_eq!(
+        risks["empty"],
+        json!({ "suppressed": "none: no risk that you may see is accepted" })
+    );
+    // The lake holds runs, and none for one of these.
+    for asked in [
+        json!({ "outcome": "aborted" }),
+        json!({ "target": "nowhere" }),
+        json!({ "environment": "nowhere" }),
+    ] {
+        let runs = answer_of(&server.call("tumult_run_findings", asked.clone()));
+        assert_eq!(
+            runs["empty"],
+            json!({ "runs": "none: no run that you may see matches" }),
+            "{asked}"
+        );
+    }
     let nowhere = json!({ "environment": "nowhere" });
     let nowhere = answer_of(&server.call("tumult_due", nowhere));
     assert_each_empty_list_is_explained(&nowhere, "tumult_due nowhere");
