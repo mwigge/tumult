@@ -110,7 +110,7 @@ processors:
   batch:
 exporters:
   otlp/tumultd:                      # otelarrow/tumultd works the same way
-    endpoint: ${env:TUMULTD_OTLP_ENDPOINT:-tumultd.host:14317}
+    endpoint: ${env:TUMULTD_OTLP_ENDPOINT:-tumultd:4317}
     tls:
       insecure: true
     headers:
@@ -122,6 +122,11 @@ service:
       processors: [resourcedetection, batch]
       exporters: [otlp/tumultd]
 ```
+
+`tumultd:4317` is the daemon of the demo, for a Collector on its network
+`tumult-demo`. The port 14317 of the demo is on 127.0.0.1, so a container does
+not reach it through the address of the host. For another daemon, set
+`TUMULTD_OTLP_ENDPOINT`.
 
 A host event without `host.id` (from `resourcedetection`) is dropped.
 `metadata_collection_interval` is the report interval. Both wire forms are

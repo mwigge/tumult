@@ -23,7 +23,7 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.tumult-mcp
     ports:
-      - "3100:3100"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:3100:3100"
     # User 10001 of the image, with a read-only root. It writes the lake
     # (tumult-store, the same volume as before 3.1.2, now in the home of
     # that user), the workspace and /tmp. DOCKER_SOCKET_GID is the group
@@ -33,6 +33,8 @@ services:
     tmpfs:
       - /tmp:size=256m
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       tumult-mcp-volumes:
         condition: service_completed_successfully
@@ -48,7 +50,8 @@ services:
       TUMULT_MCP_WORKSPACE: /workspace
       # The other containers call the server by this name; localhost always
       # works. To call it from another machine, name the address or the host
-      # of this machine in TUMULT_MCP_ALLOWED_HOSTS.
+      # of this machine in TUMULT_MCP_ALLOWED_HOSTS, and publish the port
+      # there with TUMULT_BIND_ADDRESS. Set a strong TUMULT_MCP_TOKEN first.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
       # The daemon that says who each token names. Empty: the server only
       # reads. It must be https, or on a network you trust with

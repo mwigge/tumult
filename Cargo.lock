@@ -8125,6 +8125,7 @@ dependencies = [
  "arrow",
  "axum",
  "axum-server",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "indexmap",
@@ -8315,6 +8316,7 @@ dependencies = [
 name = "tumult-graph"
 version = "3.1.1"
 dependencies = [
+ "icu_properties",
  "serde",
  "serde_json",
  "tempfile",
@@ -8322,6 +8324,7 @@ dependencies = [
  "tumult-core",
  "tumult-lake",
  "tumult-test-utils",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -8728,6 +8731,7 @@ dependencies = [
  "async-trait",
  "axum",
  "axum-server",
+ "base64 0.22.1",
  "clap",
  "mime_guess",
  "reqwest 0.12.28",

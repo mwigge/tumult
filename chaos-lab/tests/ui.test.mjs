@@ -251,7 +251,7 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     // It says who to sign in as: learner does not see the runs of the tour.
     assert.equal(
       await page.locator("#kronika-status").textContent(),
-      "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo printed, to read its steps, its journal and its traces.",
+      "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo wrote to .env, to read its steps, its journal and its traces.",
     );
     const steps = page
       .getByRole("list", { name: "What happened" })
@@ -1186,7 +1186,7 @@ async function learnerRunsALab(base) {
       // Krönika asks for a sign in: the card says who to sign in as.
       assert.match(
         await page.getByRole("link", { name: /Open Krönika/ }).textContent(),
-        /Sign in as admin, with the password that make demo printed\./,
+        /Sign in as admin, with the password that make demo wrote to \.env\./,
       );
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });

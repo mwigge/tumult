@@ -129,6 +129,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       # Exercise the authenticated store probe, not merely an HTTP listener.
       test: ["CMD-SHELL", "curl -sf -H \"Authorization: Bearer $${KRONIKA_BOOTSTRAP_TOKEN}\" http://localhost:4318/healthz"]
@@ -157,6 +159,10 @@ services:
     # activity_results, graph) fill in through the daemon's single writer.
     # The suite must finish even when an experiment deviates or fails
     # (tumult exits non-zero on both), so failures are tallied, not fatal.
+    # Its root is not read-only: docker cp of make demo-check reads the
+    # journals after it stops, and a tmpfs is empty by then.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       HOME: /tmp
       TUMULT_OTEL_ENABLED: "true"
@@ -294,16 +300,39 @@ services:
           memory: 512M
     restart: "no"
 
+  # Opens ../demo-out for the user of the report job, once at each start.
+  # Docker makes the folder on the host as root when it is not there. It may
+  # change the mode of files that others own, and nothing else.
+  report-folder:
+    image: ${KRONIKA_IMAGE:-tumult-kronika:latest}
+    user: "0:0"
+    command: ["chmod", "-R", "a+rwX", "/out"]
+    volumes:
+      - ../demo-out:/out
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          pids: 16
+          cpus: "0.25"
+          memory: 16M
+    restart: "no"
+
   report:
     image: ${KRONIKA_IMAGE:-tumult-kronika:latest}
     container_name: ${KRONIKA_NAME_PREFIX:-tumult-kronika}-report
     # One-shot: fetches rendered reports from tumultd's live /report
     # endpoint (DuckDB allows a single read-write process, so reports must be
     # served by the daemon, not by opening the store from this container).
-    # Writes into the host bind-mounted ./demo-out; runs as root so the bind
-    # mount is writable regardless of host uid, and files are chmod'ed
-    # world-readable afterwards.
-    user: root
+    # Writes into ../demo-out of the host as the user kronika of the image.
+    # The umask lets everyone on the host change and delete the files.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # The daemon asks for a token on every route once it has one.
       TUMULT_DAEMON_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required}
@@ -312,16 +341,17 @@ services:
       - -c
       - |
         set -e
+        umask 000
         sleep 5
-        mkdir -p /out
         for m in experiment_count hypothesis_pass_rate deviation_rate experiment_duration_s experiment_coverage action_duration_s; do
           curl -sf -H "Authorization: Bearer $$TUMULT_DAEMON_TOKEN" "http://tumultd:4318/report?metric=$$m" -o "/out/$$m.html"
         done
-        chmod -R a+rwX /out
     volumes:
       # ../demo-out = repo root (bind sources resolve against this file's dir).
       - ../demo-out:/out
     depends_on:
+      report-folder:
+        condition: service_completed_successfully
       tumultd:
         condition: service_healthy
       seed:
@@ -330,7 +360,7 @@ services:
       resources:
         limits:
           cpus: "0.25"
-          memory: 64M
+          memory: 48M
     restart: "no"
 
   forecastd:

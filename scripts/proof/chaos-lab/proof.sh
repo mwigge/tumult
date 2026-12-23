@@ -163,7 +163,7 @@ finish() {
     rm -rf "$clone"
     for log in "$work"/*-"$mode"-run"$run".log; do
         [[ -f "$log" ]] || continue
-        # The hints of make demo print the password of admin.
+        # On a terminal, the hints of make demo show the password of admin.
         sed -i.bak 's/^\(  Password:  \).*/\1(removed)/' "$log" && rm -f "$log.bak"
     done
     exit "$status"

@@ -31,7 +31,7 @@ function kronikaCard(url) {
     node("strong", "Krönika, the web UI of Tumult"),
     node(
       "span",
-      "Every run of the tour and the labs is saved here, with its steps, its journal and its traces. Sign in as admin, with the password that make demo printed.",
+      "Every run of the tour and the labs is saved here, with its steps, its journal and its traces. Sign in as admin, with the password that make demo wrote to .env.",
     ),
     node("span", "Open Krönika", "scenario-number"),
   );

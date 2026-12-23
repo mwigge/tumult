@@ -72,6 +72,14 @@ export OTEL_EXPORTER_OTLP_CERTIFICATE=/etc/tumult/ca.pem
 - `tumultd` sends its own telemetry to itself over loopback. It needs none
   of this.
 
+### Krönika behind a proxy
+
+A proxy with TLS in front of the daemon needs no change. The daemon sends a
+content security policy with each page. Do not let the proxy add a script to
+a page: the browser refuses it. No other site can show Krönika in a frame.
+To frame it on purpose, change one directive in the proxy:
+[Behind a proxy](../security/what-a-browser-is-told.md#behind-a-proxy).
+
 ### MCP tokens and roles
 
 Over HTTP, set `TUMULT_DAEMON_URL` and let each user give their agent a
@@ -329,7 +337,9 @@ them, and no step can install a program.
 - A service that holds the Docker socket joins the group of the socket
   (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root
   on the host: there the tool policy, not the user of the image, keeps the
-  steps in bounds. Mount the socket only where a tool needs Docker.
+  steps in bounds. Mount the socket only where a tool needs Docker. Who may
+  start a run over MCP on such a server can reach Docker through it, so give
+  a token for MCP only to people you trust with that host.
 - A one-shot job, `tumult-mcp-volumes`, gives the volumes of `tumult-mcp` to
   its user at each start. A stack from before 3.1.2 wrote them as root.
 - An image has a named policy file or the system file, never both: Tumult

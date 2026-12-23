@@ -198,6 +198,11 @@ fn meta_line(report: &Report) -> String {
     format!("{period} · made {}", fmt_datetime(report.generated_at_ns))
 }
 
+/// What a browser lets a saved digest do, which has no header: use the
+/// styles in the file. No script runs and nothing is loaded.
+const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; \
+     base-uri 'none'; form-action 'none'";
+
 /// Render a report as a clean, self-contained HTML digest: inline CSS and
 /// inline SVG charts, nothing loaded from elsewhere.
 #[must_use]
@@ -208,6 +213,7 @@ pub fn render_html(report: &Report) -> String {
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{POLICY}">
 <title>{title}</title>
 <style>
   body {{ font-family: -apple-system, "Segoe UI", Roboto, sans-serif; margin: 2rem auto;

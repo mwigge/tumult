@@ -78,7 +78,7 @@ Useful for developing the app or reproducing a fault behavior in isolation:
 
 ```bash
 # 1. A throwaway Postgres
-docker run --rm -d --name demo-pg -p 5432:5432 \
+docker run --rm -d --name demo-pg -p 127.0.0.1:5432:5432 \
   -e POSTGRES_DB=orders -e POSTGRES_USER=demo -e POSTGRES_PASSWORD=demo \
   postgres:16-alpine
 

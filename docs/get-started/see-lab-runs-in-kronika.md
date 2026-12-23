@@ -50,7 +50,7 @@ The run itself, its checks and its downloads, stays in the lab either way.
 
 ## 3. Sign in as learner
 
-`make demo` printed a second sign-in, for the user `learner`. The password
+`make demo` names a second sign-in, for the user `learner`. The password
 is in `.env`, as `LAB_LEARNER_PASSWORD`:
 
 ```bash

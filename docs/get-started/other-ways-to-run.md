@@ -47,8 +47,9 @@ make demo        # make demo-stop stops it and keeps its data
 ```
 
 It writes the secrets to `.env` when they are missing, starts the stack and
-prints the addresses, the web UI at <http://localhost:14318/>, the password
-of `admin` and what to try first. `make ui` is another name for it.
+prints the addresses, the web UI at <http://localhost:14318/>, and what to
+try first. On a terminal it shows the password of `admin` too; in a log it
+names the line of `.env`. `make ui` is another name for it.
 
 At the first sign-in the UI asks `admin` for a new password of 12 characters
 or more. Lost it? `make demo-reset` deletes the demo data and starts again

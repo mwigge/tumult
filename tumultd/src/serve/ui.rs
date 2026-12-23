@@ -1,8 +1,10 @@
 //! The compiled web UI (SvelteKit static SPA), embedded into the binary and
 //! served as the fallback of the HTTP server.
 
-use axum::http::{Method, StatusCode, Uri};
+use axum::http::{HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+
+use super::browser_policy;
 
 /// The compiled web UI (SvelteKit static SPA), embedded into the binary.
 /// `web/build/` must exist at compile time — run `npm ci && npm run build`
@@ -36,6 +38,8 @@ pub(super) async fn ui_handler(uri: axum::http::Uri) -> Response {
         } else {
             "no-cache"
         };
+        let policy =
+            (mime.essence_str() == "text/html").then(|| browser_policy::of_ui_page(&file.data));
         let mut resp = (
             [(header::CONTENT_TYPE, mime.as_ref().to_string())],
             file.data,
@@ -45,11 +49,24 @@ pub(super) async fn ui_handler(uri: axum::http::Uri) -> Response {
             header::CACHE_CONTROL,
             cache.parse().expect("static header value"),
         );
+        if let Some(policy) = policy {
+            resp.headers_mut()
+                .insert(header::CONTENT_SECURITY_POLICY, policy);
+        }
         return resp;
     }
     match UiAssets::get("200.html") {
         Some(file) => (
-            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/html; charset=utf-8"),
+                ),
+                (
+                    header::CONTENT_SECURITY_POLICY,
+                    browser_policy::of_ui_page(&file.data),
+                ),
+            ],
             file.data,
         )
             .into_response(),

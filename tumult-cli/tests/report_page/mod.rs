@@ -184,6 +184,21 @@ pub fn chart_host<'a>(html: &'a str, id: &str) -> &'a str {
 
 /// The script that draws the charts, as the binary embeds it.
 pub fn chart_script() -> String {
+    read_chart_script()
+}
+
+/// The source that the policy of a report with a chart names: the SHA-256
+/// of the one script element that runs.
+pub fn chart_script_source() -> String {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let element = format!("\n{}\n", read_chart_script());
+    let digest = sha2::Sha256::digest(element.as_bytes());
+    let digest = base64::engine::general_purpose::STANDARD.encode(digest);
+    format!("'sha256-{digest}'")
+}
+
+fn read_chart_script() -> String {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/commands/report/html/report-charts.js"

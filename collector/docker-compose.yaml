@@ -17,14 +17,14 @@ services:
     volumes:
       - ./otel-collector-dev.yaml:/etc/otelcol-contrib/config.yaml:ro
     ports:
-      - "4317:4317"   # OTLP gRPC
-      - "4318:4318"   # OTLP HTTP
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4317:4317"   # OTLP gRPC
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4318:4318"   # OTLP HTTP
     depends_on:
       - jaeger
 
   jaeger:
     image: jaegertracing/all-in-one:1.56
     ports:
-      - "16686:16686"  # Jaeger UI
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:16686:16686"  # Jaeger UI
     environment:
       - COLLECTOR_OTLP_ENABLED=true

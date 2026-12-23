@@ -148,7 +148,8 @@ def check_env_file(clone):
 
 def check_addresses(clone):
     """Each address the hints of make demo print answers, and the hints say
-    where the password of admin is."""
+    where the password of admin is. The log is no terminal, so it does not
+    hold the password itself."""
     hints = clone.log.split("The Tumult demo is up", 1)[-1]
     printed = re.findall(r"http://localhost:(\d+)(/\S*)", hints)
     ports = {int(port) for port, _ in printed}
@@ -167,8 +168,8 @@ def check_addresses(clone):
         clone.line(ok, f"http://localhost:{port}{path} answers (HTTP {status})")
     password = clone.value("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD") or ""
     clone.line(
-        f"Password:  {password}\n" in hints,
-        "the hints print the password of admin of .env",
+        bool(password) and password not in clone.log,
+        "the log of make demo does not hold the password of admin",
     )
     clone.line(
         f"The password is in {clone.path}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD."

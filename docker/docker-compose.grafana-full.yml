@@ -34,9 +34,9 @@ services:
     volumes:
       - ../collector/otel-collector-grafana.yaml:/etc/otelcol-contrib/config.yaml:ro
     ports:
-      - "4317:4317"     # OTLP gRPC (Tumult default endpoint)
-      - "4318:4318"     # OTLP HTTP
-      - "23133:13133"   # health check (13133 belongs to the demo stack)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4317:4317"     # OTLP gRPC (Tumult default endpoint)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4318:4318"     # OTLP HTTP
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:23133:13133"   # health check (13133 belongs to the demo stack)
     # No healthcheck: the contrib image is shell-less; readiness is
     # visible at http://localhost:23133/ (health_check extension).
     depends_on:
@@ -56,7 +56,7 @@ services:
       - ./grafana-full/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo-data:/var/tempo
     ports:
-      - "13200:3200"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13200:3200"
     # No healthcheck: the tempo image is shell-less; check
     # http://localhost:13200/ready from the host instead.
     networks:
@@ -69,7 +69,7 @@ services:
       - ./grafana-full/mimir.yaml:/etc/mimir/mimir.yaml:ro
       - mimir-data:/data/mimir
     ports:
-      - "19009:9009"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:19009:9009"
     # No healthcheck: the mimir image is shell-less; check
     # http://localhost:19009/ready from the host instead.
     networks:
@@ -82,7 +82,7 @@ services:
       - ./grafana-full/loki.yaml:/etc/loki/loki.yaml:ro
       - loki-data:/loki
     ports:
-      - "13100:3100"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13100:3100"
     # No healthcheck: the loki image is shell-less; check
     # http://localhost:13100/ready from the host instead.
     networks:
@@ -91,7 +91,7 @@ services:
   grafana:
     image: grafana/grafana:12.4.6
     ports:
-      - "13001:3000"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13001:3000"
     environment:
       # LOCAL REFERENCE ONLY — do not expose. Hardcoded demo credential
       # for this throwaway stack; never reuse outside it.
