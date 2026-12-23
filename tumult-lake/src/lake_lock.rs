@@ -447,6 +447,7 @@ mod tests {
             assert_eq!(is_held_for_one_write(&lake), known, "{word:?}");
             let mut patience = Patience::until(write_deadline());
             assert!(patience.lasts_for_a_writer(&lake), "the first try");
+            // sleep: the time a holder that says nothing gets
             std::thread::sleep(GRACE);
             assert_eq!(patience.lasts_for_a_writer(&lake), known, "{word:?}");
         }
@@ -461,6 +462,7 @@ mod tests {
         std::fs::write(lock_path(&lake), "short").unwrap();
         let mut patience = Patience::until(write_deadline());
         assert!(patience.lasts_for_a_writer(&lake));
+        // sleep: longer than a holder that says nothing gets
         std::thread::sleep(GRACE);
         assert!(patience.lasts_for_a_writer(&lake), "for the short one");
 

@@ -371,6 +371,7 @@ mod tests {
         let half_a_second = std::time::Duration::from_millis(500);
         let waits = tokio::spawn(reconnect_with(
             move || {
+                // sleep: an open that waits for a reader
                 std::thread::sleep(half_a_second);
                 Err("held".into())
             },
@@ -395,7 +396,8 @@ mod tests {
         };
         let reader = Store::at(Path::new(&lake)).read_only().unwrap();
         println!("reads");
-        std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        let said = std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        assert_eq!(said, 0, "the parent only closes the stdin");
         drop(reader);
     }
 

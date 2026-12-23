@@ -90,9 +90,12 @@ impl Answer {
         loop {
             let object = self.object(&facts);
             let over = shown(&object).len().saturating_sub(MAX_ANSWER_BYTES);
+            if over == 0 {
+                return (object, self.links);
+            }
             // From the size the facts have now, so each round takes
-            // something. It is over too when nothing more can go.
-            if over == 0 || !facts.shorten_by(over) {
+            // something, until nothing more can go.
+            if !facts.shorten_by(over) {
                 return (object, self.links);
             }
         }
@@ -235,42 +238,44 @@ impl Shortened {
         let most = had.saturating_sub(over);
         self.take_rows(most);
         for chars in TEXT_CHARS {
-            if size(&self.value) <= most {
+            if self.over(most) == 0 {
                 break;
             }
             if cut_texts(&mut self.value, chars) {
                 self.text_chars = Some(chars);
             }
         }
-        while size(&self.value) > most {
-            let Some(place) = largest(&self.value) else {
+        while let Some(place) = largest(&self.value) {
+            if !self.take_from(&place, self.over(most)) {
                 break;
-            };
-            self.take_from(&place, most);
+            }
         }
         size(&self.value) < had
+    }
+
+    /// By how many bytes the facts are over `most`.
+    fn over(&self, most: usize) -> usize {
+        size(&self.value).saturating_sub(most)
     }
 
     /// Take the last rows off the longest lists until the facts are at most
     /// `most` bytes, or each list has one row.
     fn take_rows(&mut self, most: usize) {
         for _ in 0..MOST_LISTS_CUT {
-            if size(&self.value) <= most {
-                return;
-            }
             let Some((_, place)) = longest_list(&self.value, "") else {
                 return;
             };
-            self.take_from(&place, most);
+            if !self.take_from(&place, self.over(most)) {
+                return;
+            }
         }
     }
 
-    /// Take the last entries off the list or object at `place` until the
-    /// facts are at most `most` bytes, or it has one entry.
-    fn take_from(&mut self, place: &str, most: usize) {
-        let over = size(&self.value).saturating_sub(most);
+    /// Take the last entries off the list or object at `place` until `over`
+    /// bytes are gone, or it has one entry. Whether one went.
+    fn take_from(&mut self, place: &str, over: usize) -> bool {
         let Some(value) = self.value.pointer_mut(place) else {
-            return;
+            return false;
         };
         let (had, has, entries) = match value {
             Value::Array(rows) => {
@@ -296,8 +301,11 @@ impl Shortened {
                 }
                 (had, fields.len(), " fields")
             }
-            _ => return,
+            _ => return false,
         };
+        if has == had {
+            return false;
+        }
         match self.lost.iter_mut().find(|loss| loss.place == place) {
             Some(loss) => loss.has = has,
             None => self.lost.push(Loss {
@@ -307,6 +315,7 @@ impl Shortened {
                 entries,
             }),
         }
+        true
     }
 
     /// What was lost, in words.
@@ -589,6 +598,12 @@ mod tests {
         let uris: usize = links.iter().map(|link| link.uri.len() + 3).sum();
         assert!(uris <= MAX_LINK_BYTES, "{uris}");
         assert_eq!(links.len(), 4);
+        // Each address counts with its quotes and its comma.
+        let short = |n: usize| Place::Run(format!("{n:02}{}", "x".repeat(187)));
+        let (_, links) = Answer::new(json!({ "a": 1 }))
+            .with_links((0..MAX_LINKS).map(short))
+            .into_report();
+        assert_eq!((links[0].uri.len(), links.len()), (202, MAX_LINKS - 1));
         assert_eq!(
             report.structured["cut"],
             json!([
@@ -761,7 +776,8 @@ mod tests {
             let links = (0..numbers.below(50))
                 .map(|n| format!("{n}{}", numbers.text(300)))
                 .collect();
-            checked(&facts.into(), links, &format!("round {round}"));
+            let read = checked(&facts.into(), links, &format!("round {round}"));
+            assert_eq!(read["outside_text"], OUTSIDE_TEXT, "round {round}");
         }
     }
 
