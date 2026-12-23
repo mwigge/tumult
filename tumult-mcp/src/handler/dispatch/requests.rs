@@ -4,8 +4,6 @@
 //! Without a daemon the dry run is the check of `tumult run --dry-run` on
 //! this machine, and there is nothing to ask for a run.
 
-use std::collections::HashMap;
-
 use rmcp::model::CallToolRequestParams;
 
 use crate::facts::{self, Answer, Definition, Facts, Refused, Seen, Wanted};
@@ -182,12 +180,13 @@ fn check_here(
         .flatten()
         .map(|path| in_workspace(handler, path))
         .collect::<Result<Vec<_>, _>>()?;
-    let vars: HashMap<String, String> = args.vars.clone().into_iter().collect();
     Ok(
-        tools::dry_run(&path, &vars, &slo_paths, &handler.tool_policy()).map_err(|e| match e {
-            crate::error::ToolError::Validation(said) => said,
-            other => other.to_string(),
-        }),
+        tools::dry_run(&path, &args.vars, &slo_paths, &handler.tool_policy()).map_err(
+            |e| match e {
+                crate::error::ToolError::Validation(said) => said,
+                other => other.to_string(),
+            },
+        ),
     )
 }
 

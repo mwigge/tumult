@@ -146,6 +146,7 @@ async fn every_tool_that_runs_a_step_runs_it_over_stdio_and_is_refused_over_http
                 .find(|(listed, _)| *listed == name)
                 .unwrap_or_else(|| panic!("{name}: say in the table if it starts a step"));
             let Runs(arguments) = steps else {
+                assert!(!matches!(steps, Never("")), "{name}: say what it does");
                 assert_eq!(direct_run_of(name), None, "{name}");
                 // The call stops at its arguments, not at the rule.
                 let wrong = serde_json::json!({ "no_tool_takes_this": true });

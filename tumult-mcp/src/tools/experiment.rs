@@ -28,7 +28,7 @@ pub fn validate_experiment(
     let experiment = parse_file(experiment_path)?;
     let no_vars = std::collections::HashMap::new();
     check_before_run(&experiment, &no_vars, tool_policy).map_err(ToolError::Validation)?;
-    let mut said = format!(
+    let valid = format!(
         "Valid: '{}' — {} method steps, {} rollbacks",
         experiment.title,
         experiment.method.len(),
@@ -38,10 +38,10 @@ pub fn validate_experiment(
         Ok(filled) => filled,
         Err(NotFilled::Refused(reason)) => return Err(ToolError::Validation(reason)),
         Err(NotFilled::Missing(reason)) => {
-            said.push_str(&format!(
-                "\nWarning: the tool policy judges the plan once its values are there: {reason}"
+            return Ok(format!(
+                "{valid}\nWarning: the tool policy judges the plan once its values are there: \
+                 {reason}"
             ));
-            return Ok(said);
         }
     };
     clear_before_run(&filled, tool_policy, &experiment, runs_here)
@@ -50,12 +50,12 @@ pub fn validate_experiment(
         .as_ref()
         .ok()
         .and_then(|policy| tumult_exec::check::missing_programs(&filled, policy));
-    if let Some(missing) = missing {
-        said.push_str(&format!(
-            "\nWarning: a run on this machine is refused: {missing}"
-        ));
-    }
-    Ok(said)
+    Ok(match missing {
+        Some(missing) => {
+            format!("{valid}\nWarning: a run on this machine is refused: {missing}")
+        }
+        None => valid,
+    })
 }
 
 fn parse_file(path: &str) -> Result<tumult_core::types::Experiment, ToolError> {
@@ -89,10 +89,11 @@ pub fn read_definition(path: &str, named: &str) -> Result<String, ToolError> {
 /// Returns a [`ToolError`] with the reason when a run would be refused.
 pub fn dry_run(
     experiment_path: &str,
-    vars: &std::collections::HashMap<String, String>,
+    vars: &std::collections::BTreeMap<String, String>,
     slo_paths: &[String],
     tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<String, ToolError> {
+    let vars = &vars.clone().into_iter().collect();
     let written = parse_file(experiment_path)?;
     check_before_run(&written, vars, tool_policy).map_err(ToolError::Validation)?;
     let filled = filled_from_host(&written, vars, tool_policy).map_err(
@@ -759,10 +760,10 @@ mod tests {
         .unwrap();
         let path = path.to_str().unwrap();
         let policy = crate::tools::test_support::tools_beside(path);
-        let vars = std::collections::HashMap::from([("zone".to_string(), "a-1".to_string())]);
+        let vars = std::collections::BTreeMap::from([("zone".to_string(), "a-1".to_string())]);
 
         let said = dry_run(path, &vars, &[], policy).unwrap();
-        let unfilled = dry_run(path, &std::collections::HashMap::new(), &[], policy).unwrap_err();
+        let unfilled = dry_run(path, &std::collections::BTreeMap::new(), &[], policy).unwrap_err();
 
         assert!(said.contains("Experiment: drain ${zone}\n"), "{said}");
         assert!(said.contains("  1. rest (Action)\n"), "{said}");
@@ -1008,6 +1009,10 @@ objective:
 
     /// A policy that allows the plugin `p` of the catalog in `dir` with its
     /// tree of now.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the tools take the policy as a run takes it, also when it was not taken"
+    )]
     fn policy_with_plugin_p(dir: &std::path::Path) -> tumult_exec::TakenPolicy {
         let admin = dir.join("admin");
         std::fs::create_dir_all(&admin).unwrap();
