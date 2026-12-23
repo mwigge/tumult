@@ -571,6 +571,28 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    /// A GameDay in this process, with no daemon to send the journal to.
+    /// Other tests set the variable, so each run holds the environment.
+    fn gameday_run(
+        workspace: &Path,
+        gameday_path: &str,
+        force: bool,
+        slo_paths: &[String],
+        store_path: &Path,
+        tool_policy: &tumult_exec::TakenPolicy,
+    ) -> Result<String, ToolError> {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.remove("TUMULT_DAEMON_URL");
+        super::gameday_run(
+            workspace,
+            gameday_path,
+            force,
+            slo_paths,
+            store_path,
+            tool_policy,
+        )
+    }
+
     fn create_request<'a>(
         output_path: &'a Path,
         experiments: &'a [String],
