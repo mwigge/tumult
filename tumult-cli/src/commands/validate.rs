@@ -51,8 +51,7 @@ pub fn cmd_validate<S: BuildHasher>(
             Ok(clear_plan(&filled, &policy)?)
         }
         Err(error) => Err(format!(
-            "Filled values: WARNING, not checked here: the run checks them\n\
-             Tool policy: WARNING — judged when the run fills in the values: {error}"
+            "Tool policy: WARNING — judged when the run fills in the values: {error}"
         )),
     };
 
@@ -93,6 +92,9 @@ pub fn cmd_validate<S: BuildHasher>(
     }
 
     // Report config/secret resolution
+    if config_result.is_err() || secrets_result.is_err() || admin.is_err() {
+        crate::outln!("Filled values: WARNING, not checked here: the run checks them");
+    }
     match config_result {
         Ok(_) => crate::outln!("Configuration: all values resolved"),
         Err(e) => crate::outln!("Configuration: WARNING — {e}"),
