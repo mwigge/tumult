@@ -148,8 +148,13 @@ pub(super) fn execute_script_provider(
         Ok(root) => root,
         Err(reason) => return refused(reason),
     };
-    if let Err(reason) = settle_load_script(policy, load_folders, discovered, &root, &mut arguments)
-    {
+    if let Err(reason) = settle_load_script(
+        policy,
+        (load_folders, copies),
+        discovered,
+        &root,
+        &mut arguments,
+    ) {
         return refused(reason);
     }
     let missing = tumult_plugin::programs::missing_on(declared.programs, run.programs);
@@ -358,7 +363,7 @@ pub(crate) fn bundled_load_root(
 /// run.
 fn settle_load_script(
     policy: &ToolPolicy,
-    load_folders: &crate::load_folder::LoadFolders,
+    (load_folders, copies): (&crate::load_folder::LoadFolders, &crate::copies::RunCopies),
     discovered: &DiscoveredPlugin,
     root: &std::path::Path,
     arguments: &mut HashMap<String, String>,
@@ -376,7 +381,7 @@ fn settle_load_script(
     let places = LoadPlaces {
         bundled: vec![root.to_path_buf()],
         copied: load_folders
-            .copy_for(policy, std::path::Path::new(&given))?
+            .copy_for(policy, copies, std::path::Path::new(&given))?
             .into_iter()
             .collect(),
         ..LoadPlaces::of_this_process()
@@ -429,7 +434,10 @@ mod tests {
 
         let settled = settle_load_script(
             &ToolPolicy::without_file(),
-            &crate::load_folder::LoadFolders::default(),
+            (
+                &crate::load_folder::LoadFolders::default(),
+                &crate::copies::RunCopies::default(),
+            ),
             &plugin,
             std::path::Path::new("/srv/copy"),
             &mut arguments,

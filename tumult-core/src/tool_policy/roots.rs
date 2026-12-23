@@ -44,7 +44,7 @@ impl Roots {
     #[must_use]
     pub fn of_this_service(policy: Option<&Path>) -> Self {
         let mut never: Vec<PathBuf> = NEVER_LISTED.iter().map(PathBuf::from).collect();
-        never.push(std::env::temp_dir());
+        never.push(crate::spawn::folder::temp_folder());
         // The home of the service: `HOME` when it is set and not empty,
         // else the home the system gives the user.
         let mut homes = vec![PathBuf::from("/root"), PathBuf::from("/home/*")];

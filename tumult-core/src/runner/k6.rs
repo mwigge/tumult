@@ -181,7 +181,7 @@ impl LoadExecutor for K6LoadExecutor {
         let summary_file = tempfile::Builder::new()
             .prefix("tumult-k6-summary-")
             .suffix(".json")
-            .tempfile()
+            .tempfile_in(crate::spawn::folder::temp_folder())
             .map_err(|e| format!("failed to create k6 summary file: {e}"))?;
 
         let otel = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")

@@ -10,6 +10,8 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use tumult_spawn::folder::replace_file;
+
 use crate::{pidfile, startup_log};
 
 /// The variable that names the folder of the run to each program of it.
@@ -50,7 +52,7 @@ pub(crate) fn key_of(listen: SocketAddr) -> String {
 
 /// The pidfile of the proxy on `listen`, one for all runs of this host.
 pub(crate) fn pidfile_path(listen: SocketAddr) -> PathBuf {
-    std::env::temp_dir().join(format!("tumult-net-{}.pid", key_of(listen)))
+    tumult_spawn::folder::temp_folder().join(format!("tumult-net-{}.pid", key_of(listen)))
 }
 
 impl<'a> RunFolder<'a> {
@@ -87,8 +89,8 @@ impl<'a> RunFolder<'a> {
         let start = daemon
             .start
             .map_or_else(String::new, |start| start.to_string());
-        std::fs::write(&claim, format!("{start}\n"))?;
-        std::fs::write(self.record(listen), format!("{}\n{start}\n", daemon.pid))
+        replace_file(&claim, &format!("{start}\n"))?;
+        replace_file(&self.record(listen), &format!("{}\n{start}\n", daemon.pid))
     }
 
     /// The proxy of this run on `listen`.
@@ -199,5 +201,37 @@ mod tests {
         let other = addr("127.0.0.1:2");
         std::fs::create_dir(run.record(other)).unwrap();
         assert!(run.proxy_on(other).is_err(), "it can not be read");
+    }
+
+    /// A step of the run can write in its folder too: what it put under a name
+    /// of a proxy is replaced, and what that led to stays as it is.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_under_the_name_of_a_proxy_is_never_written_through() {
+        let listen = addr("127.0.0.1:1");
+        let daemon = Daemon {
+            pid: 4242,
+            start: Some(99),
+        };
+        for hard in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let run = RunFolder::new(dir.path());
+            startup_log::create_private_dir(&dir.path().join("sessions")).unwrap();
+            let outside = tempfile::tempdir_in(dir.path().parent().unwrap()).unwrap();
+            let file = outside.path().join("file");
+            std::fs::write(&file, "data").unwrap();
+            for at in [run.record(listen), run.claim(daemon)] {
+                if hard {
+                    std::fs::hard_link(&file, at).unwrap();
+                } else {
+                    std::os::unix::fs::symlink(&file, at).unwrap();
+                }
+            }
+
+            run.take(listen, daemon).unwrap();
+
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "data", "{hard}");
+            assert_eq!(run.proxy_on(listen).unwrap(), Some(daemon));
+        }
     }
 }

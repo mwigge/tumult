@@ -435,12 +435,11 @@ fn claims_of(folder: &Path) -> (Vec<Claim>, Option<&'static str>) {
             if claims.len() >= MOST_CLAIMS {
                 return (claims.into_iter().collect(), Some(TOO_MANY));
             }
-            let start = start_in(&sessions, session.to_string().as_bytes());
-            if start.is_err() {
-                odd = Some(NOT_READ);
-            }
-            let start = start.unwrap_or_default();
-            claims.insert(Claim { session, start });
+            let Some((claim, unread)) = claim_in(&sessions, session) else {
+                continue;
+            };
+            odd = unread.or(odd);
+            claims.insert(claim);
         }
     }
     (claims.into_iter().collect(), odd)
@@ -457,6 +456,24 @@ fn pid_in(name: &[u8]) -> Option<i32> {
         return None;
     }
     text.parse().ok().filter(|pid| *pid > 1)
+}
+
+/// The claim of `session` in the open folder `sessions`, and why it does not
+/// tell everything. `None` when it is gone: its script removed it since the
+/// names were read. The plan of a run that waits counts it still
+/// ([`crate::left_behind`]).
+fn claim_in(sessions: &File, session: i32) -> Option<(Claim, Option<&'static str>)> {
+    match start_in(sessions, session.to_string().as_bytes()) {
+        Ok(start) => Some((Claim { session, start }, None)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some((
+            Claim {
+                session,
+                start: None,
+            },
+            Some(NOT_READ),
+        )),
+    }
 }
 
 /// The start time in the first bytes of the claim `name` of the folder
@@ -571,6 +588,20 @@ mod tests {
         ] {
             assert_eq!(environment.tells(), tells);
         }
+    }
+
+    /// A script removes its own claim when it ends, also between the list of
+    /// the names and the look at one.
+    #[test]
+    fn a_claim_that_is_gone_by_now_is_none_and_one_that_is_no_file_can_not_be_read() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("4243")).unwrap();
+        let sessions = File::open(folder.path()).unwrap();
+
+        assert!(claim_in(&sessions, 4242).is_none());
+        let (claim, unread) = claim_in(&sessions, 4243).expect("it is there");
+        assert_eq!((claim.session, claim.start), (4243, None));
+        assert_eq!(unread, Some(NOT_READ));
     }
 
     #[test]

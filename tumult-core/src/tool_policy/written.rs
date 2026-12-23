@@ -129,7 +129,7 @@ fn forms_with_link(path: &Path) -> Vec<PathBuf> {
 /// Whether `form` lies in a folder a run makes in the temp folder of the
 /// system.
 fn in_a_folder_of_a_run(form: &Path) -> bool {
-    let temp = forms_of(&std::env::temp_dir());
+    let temp = forms_of(&crate::spawn::folder::temp_folder());
     form.ancestors().any(|folder| {
         let of_temp = folder
             .parent()

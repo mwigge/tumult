@@ -8,9 +8,16 @@ description = "One spawn of a child process at a time, for every Tumult crate th
 
 [dependencies]
 tempfile = { workspace = true }
+tracing = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
+# The folder of a run is removed through open folders, and no link or mount in
+# it is entered (openat2, unlinkat); see src/open_folder.rs.
+rustix = { version = "1", features = ["fs", "process"] }
+
+[dev-dependencies]
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false }
 
 [lints]
 workspace = true

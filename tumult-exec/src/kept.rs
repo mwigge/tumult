@@ -8,7 +8,7 @@
 //!
 //! A step can write to that folder, so it is read and removed as the folder
 //! of somebody else: each part is opened from the one it is in, and no link
-//! is followed ([`crate::open_folder`]).
+//! is followed and no mount entered ([`tumult_core::spawn::open_folder`]).
 //!
 //! What is trusted: the plan in the lake names the folder. Who can write the
 //! lake can name the folder of another run of this user, and its claims are
@@ -16,21 +16,9 @@
 //! and a folder is removed only when it is private to this user, has the name
 //! of a folder of a run, and is directly in the temp folder of this process.
 
-use std::io;
-use std::path::Path;
-
 /// The most claims that are kept for one run: one more than a look reads, so
 /// too many stay too many.
 const MOST: usize = 1025;
-
-fn not_removed(path: &Path, error: &io::Error) {
-    tracing::warn!(
-        name: "run.folder.not_removed",
-        target: tumult_core::tool_policy::SERVICE_ONLY,
-        { file.path = %path.display(), error.message = %error },
-        "a folder of a run that ended could not be removed as a whole"
-    );
-}
 
 #[cfg(not(unix))]
 pub(crate) use elsewhere::{count_claims, forget, keep_claims_only};
@@ -47,8 +35,10 @@ mod on_unix {
 
     use rustix::fs::{ftruncate, Mode};
 
-    use super::{not_removed, MOST};
-    use crate::open_folder::OpenFolder;
+    use tumult_core::spawn::folder::{not_removed, temp_folder};
+    use tumult_core::spawn::open_folder::{both, OpenFolder};
+
+    use super::MOST;
 
     /// How the name of each folder of a run starts.
     const PREFIX: &str = "tumult-run-";
@@ -79,11 +69,20 @@ mod on_unix {
             claims += match sessions.map(|sessions| sessions.names()) {
                 Ok(Ok(names)) => names.iter().filter(|name| is_claim(name)).count(),
                 Ok(Err(_)) => 1,
-                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => 1,
+                Err(error) if can_not_be_read(&error) => 1,
                 Err(_) => 0,
             };
         }
         claims.min(MOST)
+    }
+
+    /// Whether `error` of an open says that something is there that this user,
+    /// or Tumult, may not enter.
+    fn can_not_be_read(error: &io::Error) -> bool {
+        matches!(
+            error.kind(),
+            io::ErrorKind::PermissionDenied | io::ErrorKind::CrossesDevices
+        )
     }
 
     /// Remove everything of the private folder `path` but its claims.
@@ -127,7 +126,7 @@ mod on_unix {
     fn each(folder: &OpenFolder, mut act: impl FnMut(&CStr) -> io::Result<()>) -> io::Result<()> {
         let mut all = Ok(());
         for name in folder.names()? {
-            all = all.and(act(&name));
+            all = both(all, act(&name));
         }
         all
     }
@@ -135,11 +134,16 @@ mod on_unix {
     /// A claim is read up to its first bytes only: no more of it stays. What
     /// is no file of its own, such as a link or a second name of another file,
     /// is not cut: an empty folder takes its place, which no look can read
-    /// either.
-    fn shorten(sessions: &OpenFolder, claim: &CStr) -> io::Result<()> {
-        let Ok((file, found)) = sessions.only_file(claim) else {
-            sessions.remove(claim)?;
-            return sessions.make(claim);
+    /// either. One that is gone was removed by the script whose session ended,
+    /// and nothing takes its place.
+    pub(super) fn shorten(sessions: &OpenFolder, claim: &CStr) -> io::Result<()> {
+        let (file, found) = match sessions.only_file(claim) {
+            Ok(own) => own,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => {
+                sessions.remove(claim)?;
+                return sessions.make(claim);
+            }
         };
         if u64::try_from(found.st_size).is_ok_and(|size| size > CLAIM_BYTES) {
             ftruncate(&file, CLAIM_BYTES)?;
@@ -150,14 +154,14 @@ mod on_unix {
     /// Remove the folder `path` of a run that is over: only one that Tumult
     /// made for this user in the temp folder of this process.
     pub(crate) fn forget(path: &Path) {
-        forget_in(&std::env::temp_dir(), path);
+        forget_in(&temp_folder(), path);
     }
 
     /// Whether `path` is where this process makes the folder of a run:
     /// directly in its temp folder, with such a name.
     #[cfg(target_os = "linux")]
     pub(crate) fn is_of_a_run(path: &Path) -> bool {
-        is_of_a_run_in(&std::env::temp_dir(), path)
+        is_of_a_run_in(&temp_folder(), path)
     }
 
     fn is_of_a_run_in(temp: &Path, path: &Path) -> bool {
@@ -172,15 +176,19 @@ mod on_unix {
     }
 
     pub(super) fn forget_in(temp: &Path, path: &Path) {
-        if !is_of_a_run_in(temp, path) {
+        if std::fs::symlink_metadata(path).is_err() {
             return;
+        }
+        if !is_of_a_run_in(temp, path) {
+            return not_removed(path, &io::Error::other("it is no folder of a run here"));
         }
         let removed = match OpenFolder::at(path) {
             Ok(folder) if is_private(&folder) => folder.empty().and_then(|()| {
                 // Only an empty folder goes by its name.
                 std::fs::remove_dir(path)
             }),
-            _ => return,
+            Ok(_) => Err(io::Error::other("it has another owner or mode")),
+            Err(error) => Err(error),
         };
         if let Err(error) = removed {
             not_removed(path, &error);
@@ -217,7 +225,9 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
 
-    use super::on_unix::forget_in;
+    use std::path::Path;
+
+    use super::on_unix::{forget_in, shorten};
     use super::*;
 
     const PREFIX: &str = "tumult-run-";
@@ -366,6 +376,18 @@ mod tests {
         assert!(!deeper.exists(), "that is its temp folder now");
     }
 
+    /// A script removes its own claim when it ends, also between the list of
+    /// the claims and the look at one.
+    #[test]
+    fn a_claim_that_is_gone_gets_nothing_in_its_place() {
+        let sessions = folder(PREFIX);
+        let open = tumult_core::spawn::open_folder::OpenFolder::at(sessions.path()).unwrap();
+
+        shorten(&open, c"4242").expect("it is over");
+
+        assert!(names_in(sessions.path()).is_empty());
+    }
+
     /// What is gone already is removed; what stays is said in the log.
     #[test]
     fn only_a_folder_that_stays_is_a_warning() {
@@ -389,5 +411,72 @@ mod tests {
         let event = &logs.named("run.folder.not_removed")[0];
         assert_eq!(event["file.path"], stays.path().display().to_string());
         assert_eq!(names_in(stays.path()), ["locked"], "the others go");
+    }
+
+    /// A step can change the mode of the folder of its run: it stays then, and
+    /// the log says so.
+    #[test]
+    fn a_folder_that_is_not_forgotten_is_in_the_log() {
+        let open = folder(PREFIX);
+        fs::set_permissions(open.path(), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::DEBUG, || {
+            forget(open.path());
+        });
+
+        let said = logs.named("run.folder.not_removed");
+        assert_eq!(said.len(), 1, "{}", logs.raw);
+        assert_eq!(said[0]["file.path"], open.path().display().to_string());
+    }
+
+    /// What a step mounted in the folder of its run, on the folder itself, or
+    /// on a claim is not of the run: nothing in it goes or is cut.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_is_mounted_in_the_folder_of_a_run_stays_whole() {
+        use tumult_test_utils::{bind, in_a_mount_space};
+        if !in_a_mount_space("kept::tests::what_is_mounted_in_the_folder_of_a_run_stays_whole") {
+            return;
+        }
+        for act in [keep_claims_only, forget] {
+            for at in [
+                "",
+                "0",
+                "0/run",
+                "0/run/sessions",
+                "0/run/x",
+                "0/run/sessions/4242",
+            ] {
+                let outside = folder("another-");
+                for data in ["run/sessions/4243", "sessions/4243", "4243"] {
+                    let file = outside.path().join(data);
+                    fs::create_dir_all(file.parent().unwrap()).unwrap();
+                    fs::write(file, "9".repeat(100)).unwrap();
+                }
+                let run = folder(PREFIX).keep();
+                fs::create_dir_all(run.join("0/run/sessions")).unwrap();
+                fs::create_dir_all(run.join("0/run/x")).unwrap();
+                fs::write(run.join("0/run/sessions/4242"), "1").unwrap();
+                let of_a_file = at.ends_with("4242");
+                let what = if of_a_file { "4243" } else { "" };
+                bind(&outside.path().join(what), &run.join(at));
+
+                let logs =
+                    tumult_otel::logging::testing::capture_json(tracing::Level::DEBUG, || {
+                        act(&run)
+                    });
+
+                for data in ["run/sessions/4243", "sessions/4243", "4243"] {
+                    let left = fs::metadata(outside.path().join(data)).map(|found| found.len());
+                    assert_eq!(left.ok(), Some(100), "{at:?} {data}");
+                }
+                assert!(run.exists());
+                let said = logs.named("run.folder.not_removed");
+                assert_eq!(said.len(), 1, "{at:?}: {}", logs.raw);
+                assert_eq!(said[0]["file.path"], run.display().to_string());
+                let why = said[0]["error.message"].as_str().unwrap();
+                assert!(why.contains("something is mounted"), "{at:?}: {why}");
+            }
+        }
     }
 }

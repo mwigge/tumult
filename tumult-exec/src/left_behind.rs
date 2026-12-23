@@ -189,6 +189,8 @@ fn end_from(
     };
     let mut look = clean_twice(|| crate::reach::end_and_look(sought), END_WITHIN)
         .map_err(|error| not_known(&format!("/proc: {error}")))?;
+    // Nothing tells a claim that its script removed at its end from one that a
+    // cleaner took, so of a run that waits each one that is gone counts.
     let counted = traces.open_claims.filter(|_| here).unwrap_or(0);
     if crate::kept::count_claims(&traces.folder) < counted {
         look.odd = look.odd.or(Some("claims of the run are gone"));

@@ -37,8 +37,6 @@ mod kept;
 mod left_behind;
 mod load_folder;
 mod native;
-#[cfg(unix)]
-mod open_folder;
 pub mod policy;
 mod process;
 #[cfg(target_os = "linux")]
@@ -785,7 +783,7 @@ impl ActivityExecutor for ProviderExecutor {
         }
         for (_, script) in tools::load_scripts_of(experiment) {
             self.load_folders
-                .copy_for(&self.policy, &script)
+                .copy_for(&self.policy, &self.copies, &script)
                 .map_err(PlanRefusal::NotTaken)?;
         }
         for step in &admin_steps {

@@ -464,8 +464,7 @@ impl StepEnvironment {
 /// is removed when this is dropped.
 #[derive(Debug)]
 pub struct RunFolder {
-    /// Held so the folder lives as long as the run.
-    folder: tempfile::TempDir,
+    folder: std::path::PathBuf,
     environment: StepEnvironment,
 }
 
@@ -483,7 +482,7 @@ impl RunFolder {
         builder.prefix("tumult-run-");
         #[cfg(unix)]
         builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        let folder = builder.tempdir()?;
+        let folder = builder.tempdir_in(crate::folder::temp_folder())?;
         let home = folder.path().join("home");
         let tmp = folder.path().join("tmp");
         for made in [&home, &tmp] {
@@ -495,7 +494,7 @@ impl RunFolder {
                 Some(folders) => environment.with_path(folders),
                 None => environment,
             },
-            folder,
+            folder: folder.keep(),
         })
     }
 
@@ -508,7 +507,13 @@ impl RunFolder {
     /// Where the folder is.
     #[must_use]
     pub fn path(&self) -> &Path {
-        self.folder.path()
+        &self.folder
+    }
+}
+
+impl Drop for RunFolder {
+    fn drop(&mut self) {
+        crate::folder::remove(&self.folder);
     }
 }
 

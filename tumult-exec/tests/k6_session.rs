@@ -520,3 +520,41 @@ fn the_load_of_a_traced_run_is_claimed_in_its_private_folder() {
         Err("the folder of the run could not be made; the log of the service says why".into())
     );
 }
+
+/// The private copy of a load folder is in the traces of the run: the next
+/// start of a service that crashed removes it with them.
+#[test]
+fn the_copy_of_a_load_folder_goes_with_the_traces_of_a_run_that_crashed() {
+    use tumult_core::runner::ActivityExecutor as _;
+    let mode = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    let bench = Bench::new();
+    let seen = waiting_k6(&bench);
+    let script = bench.write("listed/load.js", "");
+    std::fs::set_permissions(&script, mode(0o444)).expect("mode");
+    std::fs::set_permissions(bench.path("listed"), mode(0o555)).expect("mode");
+    let crashed = listing_a_load_folder(&bench, "listed");
+    let traces = crashed.traces().expect("folders").expect("traces");
+    let start = bench::script_with(
+        &crashed,
+        "tumult-loadtest",
+        "k6-start",
+        &[("k6_script", &script.display().to_string())],
+    );
+    std::fs::set_permissions(bench.path("listed"), mode(0o755)).expect("mode");
+    assert!(start.success, "{start:?}");
+    pid_said(&seen);
+    // A crash runs no clean-up.
+    std::mem::forget(crashed);
+
+    let next = bench::provided_only(std::collections::HashMap::new());
+    assert_eq!(next.end_left_behind(&traces), Ok(()));
+    next.forget(&traces);
+
+    let left: Vec<_> = std::fs::read_dir(bench.path(""))
+        .expect("the bench")
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("tumult-run-"))
+        .collect();
+    assert_eq!(left, Vec::<String>::new());
+}

@@ -8654,7 +8654,10 @@ name = "tumult-spawn"
 version = "3.1.1"
 dependencies = [
  "libc",
+ "rustix 1.1.6",
  "tempfile",
+ "tracing",
+ "tumult-test-utils",
 ]
 
 [[package]]

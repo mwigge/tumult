@@ -276,6 +276,8 @@ What Tumult can see of the processes of a run has limits too:
 | A program that starts its successor and ends, again and again within about a millisecond | It can miss it every time |
 | A program that hides its environment, as `sudo` does, started by hand in the terminal of `tumult run`, from a shell that is newer than the run | It can not tell it from one of the run, and the run says so |
 
+- Tumult removes the folders of a run at its end, and enters nothing that a
+  step mounted there. On macOS it sees only a mount of another file system.
 - With `/proc` mounted with `hidepid`, a process that a step starts as another
   user, as with `sudo`, can not be seen after its run. The daemon warns of it
   once in its log when it starts (`run.left_behind.proc_hides`).

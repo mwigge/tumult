@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use tumult_core::spawn::folder;
 use tumult_plugin::discovery::DiscoveredPlugin;
 use tumult_plugin::tree::PluginTree;
 
@@ -37,13 +38,15 @@ pub(crate) struct RunCopies {
 #[derive(Default)]
 struct Copies {
     /// The private folder of the run, made with the first copy.
-    folder: Option<tempfile::TempDir>,
+    folder: Option<PathBuf>,
     /// Whether a service stored where the folder is, to look there after a
     /// crash.
     traced: bool,
     /// How many claims count for the next look, when the last one was not
     /// clean.
     open: Option<usize>,
+    /// How many folders of load scripts were copied.
+    loads: usize,
     /// For each plugin name: the folder of its tree and its plugin root.
     made: HashMap<String, (PathBuf, PathBuf)>,
 }
@@ -77,7 +80,7 @@ impl RunCopies {
     pub(crate) fn run_folder_of(&self, plugin: &DiscoveredPlugin) -> Result<PathBuf, String> {
         let tree = self.tree_of(plugin)?;
         let folder = beside(&tree, "run");
-        make_private_folder(&folder).map_err(|error| {
+        self.made_folder(&folder).map_err(|error| {
             format!(
                 "the folder of the run of the plugin '{}' could not be made: {error}",
                 plugin.manifest.name
@@ -119,19 +122,30 @@ impl RunCopies {
     /// The private folder, when a plugin or a service made it already.
     pub(crate) fn folder(&self) -> Option<PathBuf> {
         let copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        copies
-            .folder
-            .as_ref()
-            .map(|folder| folder.path().to_path_buf())
+        copies.folder.clone()
+    }
+
+    /// Make `folder`, which is in the private folder that a copy made.
+    fn made_folder(&self, folder: &Path) -> std::io::Result<()> {
+        let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        copies.make_private_folder(folder).map(drop)
+    }
+
+    /// A new folder in the private folder for the copy of a folder of load
+    /// scripts, so it goes with the run, also after a crash. No part of it is
+    /// named `run`: what a script finds there claims nothing.
+    pub(crate) fn folder_for_a_load(&self) -> std::io::Result<PathBuf> {
+        let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let number = copies.loads.to_string();
+        copies.loads += 1;
+        copies.make_private_folder(&Path::new("k6-files").join(number))
     }
 
     /// The folder `net/run` of the private folder, where the proxies of the
     /// run are named.
     pub(crate) fn proxies(&self) -> std::io::Result<PathBuf> {
         let mut copies = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let folder = copies.private_folder()?.join("net/run");
-        make_private_folder(&folder)?;
-        Ok(folder)
+        copies.make_private_folder(Path::new("net/run"))
     }
 
     /// Whether the claims of the run stay for a later look: `clean` is what
@@ -142,7 +156,7 @@ impl RunCopies {
         let claims = copies
             .folder
             .as_ref()
-            .map_or(0, |folder| crate::kept::count_claims(folder.path()));
+            .map_or(0, |folder| crate::kept::count_claims(folder));
         copies.open = Some(claims).filter(|claims| !clean && copies.traced && *claims > 0);
     }
 
@@ -161,9 +175,9 @@ impl RunCopies {
         if !copies.traced {
             return Ok(None);
         }
-        let claims = copies.private_folder()?.join("load/run/sessions");
-        make_private_folder(&claims)?;
-        Ok(Some(claims))
+        copies
+            .make_private_folder(Path::new("load/run/sessions"))
+            .map(Some)
     }
 
     /// The folder of the copy of `plugin`, made by [`Self::root_of`].
@@ -185,29 +199,18 @@ fn beside(tree: &Path, name: &str) -> PathBuf {
         .map_or_else(|| tree.join(name), |number| number.join(name))
 }
 
-/// Make `folder` and its parents, for its owner only.
-fn make_private_folder(folder: &Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(folder)
-}
-
 impl Drop for Copies {
     /// At every end of the run, before the folder goes: end the sessions
     /// the run left ([`crate::left_behind`]).
     fn drop(&mut self) {
-        let Some(folder) = self.folder.as_ref() else {
+        let Some(folder) = self.folder.take() else {
             return;
         };
-        crate::left_behind::end_claims(folder.path());
-        if self.open.is_none() {
-            return;
-        }
-        let kept = self.folder.take().map(tempfile::TempDir::keep);
-        if let Some(folder) = kept {
+        crate::left_behind::end_claims(&folder);
+        if self.open.is_some() {
             crate::kept::keep_claims_only(&folder);
+        } else {
+            folder::remove(&folder);
         }
     }
 }
@@ -222,12 +225,21 @@ impl Copies {
             builder.prefix("tumult-run-plugins-");
             #[cfg(unix)]
             builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-            self.folder = Some(builder.tempdir()?);
+            self.folder = Some(builder.tempdir_in(folder::temp_folder())?.keep());
         }
         self.folder
-            .as_ref()
-            .map(tempfile::TempDir::path)
+            .as_deref()
             .ok_or_else(|| std::io::Error::other("no private folder"))
+    }
+
+    /// Make `folder`, a path in the private folder, and those on the way to
+    /// it, for their owner only. A step can write there: a link on the way is
+    /// an error.
+    fn make_private_folder(&mut self, folder: &Path) -> std::io::Result<PathBuf> {
+        let private = self.private_folder()?;
+        let below = folder.strip_prefix(private).unwrap_or(folder);
+        folder::make_below(private, below)?;
+        Ok(private.join(below))
     }
 
     /// Write the tree of `plugin` into a new folder of the private folder,
@@ -319,7 +331,7 @@ mod tests {
             let run = copies.proxies().expect("a folder of the run");
             let folder = copies.folder().expect("the private folder");
             if claims {
-                make_private_folder(&run.join("sessions")).expect("the claims");
+                std::fs::create_dir(run.join("sessions")).expect("the claims");
                 std::fs::write(run.join("sessions/4242"), "").expect("a claim");
             }
 
@@ -335,6 +347,27 @@ mod tests {
             );
             crate::kept::forget(&folder);
             assert!(!folder.exists(), "{what}");
+        }
+    }
+
+    /// A step can put a link where the next folder of the run is made.
+    #[cfg(unix)]
+    #[test]
+    fn no_folder_of_a_run_is_made_through_a_link() {
+        let outside = tempfile::tempdir().unwrap();
+        for planted in ["net", "load"] {
+            let copies = RunCopies::default();
+            let private = copies.traced_folder().unwrap();
+            std::os::unix::fs::symlink(outside.path(), private.join(planted)).unwrap();
+
+            let made = match planted {
+                "net" => copies.proxies().is_ok(),
+                _ => copies.load_claims().is_ok(),
+            };
+
+            assert!(!made, "{planted}");
+            let inside = std::fs::read_dir(outside.path()).unwrap().count();
+            assert_eq!(inside, 0, "{planted}");
         }
     }
 }

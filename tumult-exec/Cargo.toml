@@ -28,8 +28,8 @@ tracing = { workspace = true }
 # The private copy of the plugins of a run lives in a temp folder.
 tempfile = { workspace = true }
 
-# The folder of a run is removed through open folders, and no link in it is
-# followed (openat, unlinkat); see src/open_folder.rs.
+# A claim that is too long is cut, and the owner of a folder is checked; see
+# src/kept.rs.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 

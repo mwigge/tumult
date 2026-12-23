@@ -57,7 +57,7 @@ impl Claim {
         let start = start_of(pid);
         let file = sessions.join(pid.to_string());
         let text = start.map_or_else(String::new, |start| start.to_string());
-        std::fs::write(&file, format!("{text}\n"))
+        crate::spawn::folder::replace_file(&file, &format!("{text}\n"))
             .map_err(|error| format!("the load could not be claimed for its run: {error}"))?;
         Ok(Self { file, pid, start })
     }
@@ -84,4 +84,32 @@ impl Claim {
 /// where there is no `/proc`, or no such process.
 fn start_of(pid: u32) -> Option<u64> {
     crate::spawn::proc::start_of(i32::try_from(pid).ok()?)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A step can write in the folder of its run: what it put under the name
+    /// of the claim is replaced, and what that led to stays as it is.
+    #[test]
+    fn a_link_under_the_name_of_a_claim_is_never_written_through() {
+        let outside = tempfile::tempdir().unwrap();
+        let file = outside.path().join("file");
+        std::fs::write(&file, "data").unwrap();
+        for hard in [false, true] {
+            let sessions = tempfile::tempdir().unwrap();
+            let at = sessions.path().join("4242");
+            if hard {
+                std::fs::hard_link(&file, &at).unwrap();
+            } else {
+                std::os::unix::fs::symlink(&file, &at).unwrap();
+            }
+
+            Claim::write(sessions.path(), 4242).unwrap();
+
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "data", "{hard}");
+            assert!(std::fs::symlink_metadata(&at).unwrap().is_file());
+        }
+    }
 }

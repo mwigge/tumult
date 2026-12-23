@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tumult_core::tool_policy::{LoadCopy, ToolPolicy};
 use tumult_plugin::tree::{PluginTree, TreeFile};
 
+use crate::copies::RunCopies;
+
 /// How many files a folder of load scripts may hold.
 pub(crate) const MAX_FILES: usize = 2_000;
 
@@ -35,21 +37,9 @@ pub(crate) struct LoadFolders {
 struct LoadFolder {
     tree: PluginTree,
     digest: String,
-    /// The copy, made when the run starts.
-    copy: std::sync::OnceLock<Result<Copied, String>>,
-}
-
-struct Copied {
-    /// Removed when the run ends.
-    folder: tempfile::TempDir,
-    /// The top of the copy in it.
-    inner: PathBuf,
-}
-
-impl Copied {
-    fn top(&self) -> PathBuf {
-        self.folder.path().join(&self.inner)
-    }
+    /// The top of the copy in the private folder of the run, made when the run
+    /// starts.
+    copy: std::sync::OnceLock<Result<PathBuf, String>>,
 }
 
 impl LoadFolders {
@@ -82,6 +72,7 @@ impl LoadFolders {
     pub(crate) fn copy_for(
         &self,
         policy: &ToolPolicy,
+        run: &RunCopies,
         given: &Path,
     ) -> Result<Option<LoadCopy>, String> {
         let Some((listed, script)) = policy.load_folder_of(given) else {
@@ -89,7 +80,7 @@ impl LoadFolders {
         };
         let folder = self.folder(&listed)?;
         folder.check_entry(&listed, &script)?;
-        let copy = folder.top()?;
+        let copy = folder.top(run)?;
         Ok(Some(LoadCopy { listed, copy }))
     }
 
@@ -101,7 +92,7 @@ impl LoadFolders {
                 let copied = folder.as_ref().ok()?.copy.get()?.as_ref().ok()?;
                 Some(LoadCopy {
                     listed: listed.clone(),
-                    copy: copied.top(),
+                    copy: copied.clone(),
                 })
             })
             .collect()
@@ -184,9 +175,9 @@ impl LoadFolder {
 
     /// The top of the private copy, made the first time and checked against
     /// the digest each time.
-    fn top(&self) -> Result<PathBuf, String> {
+    fn top(&self, run: &RunCopies) -> Result<PathBuf, String> {
         let copied = self.copy.get_or_init(|| {
-            self.write().map_err(|error| {
+            self.write(run).map_err(|error| {
                 tracing::error!(
                     name: "load.folder.not_copied",
                     target: tumult_core::tool_policy::SERVICE_ONLY,
@@ -198,7 +189,7 @@ impl LoadFolder {
                     .to_string()
             })
         });
-        let top = copied.as_ref().map_err(Clone::clone)?.top();
+        let top = copied.clone()?;
         let now = tumult_plugin::tree::folder_digest(&top);
         if now.as_ref() != Ok(&self.digest) {
             return Err("the private copy of the load scripts changed during the run".into());
@@ -206,23 +197,18 @@ impl LoadFolder {
         Ok(top)
     }
 
-    fn write(&self) -> std::io::Result<Copied> {
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("tumult-run-load-");
-        #[cfg(unix)]
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
-        let folder = builder.tempdir()?;
+    fn write(&self, run: &RunCopies) -> std::io::Result<PathBuf> {
+        let mut top = run.folder_for_a_load()?;
         // k6 may read a path from the script it started with and not from
         // the module that names it. Then a `..` that stays in the tree for
         // the module climbs out of it, by the depth of the module at most:
         // so many empty folders keep it in the private folder.
         let depth = |file: &TreeFile| file.path.matches('/').count();
         let padding = self.tree.files().iter().map(depth).max().unwrap_or(0);
-        let mut inner: PathBuf = std::iter::repeat_n("in", padding).collect();
-        inner.push("load");
-        let copied = Copied { folder, inner };
-        self.tree.write_into(&copied.top())?;
-        Ok(copied)
+        top.extend(std::iter::repeat_n("in", padding));
+        top.push("load");
+        self.tree.write_into(&top)?;
+        Ok(top)
     }
 }
 
@@ -345,7 +331,8 @@ mod tests {
         let loaded = read(&dir).unwrap();
         std::fs::write(dir.path().join("lib/x.js"), "two").unwrap();
 
-        let top = loaded.top().unwrap();
+        let run = RunCopies::default();
+        let top = loaded.top(&run).unwrap();
 
         assert_eq!(
             std::fs::read_to_string(top.join("lib/x.js")).unwrap(),
@@ -353,9 +340,11 @@ mod tests {
         );
         assert_ne!(read(&dir).unwrap().digest, loaded.digest);
         // One folder above the copy is still in the private folder.
-        let private = loaded.copy.get().unwrap().as_ref().unwrap();
-        assert!(top.parent().unwrap() != private.folder.path());
-        assert!(top.starts_with(private.folder.path()));
+        let private = run.folder().unwrap().join("k6-files/0");
+        assert!(top.parent().unwrap() != private);
+        assert!(top.starts_with(private));
+        let next = read(&folder(&[("a.js", "one")])).unwrap();
+        assert!(!next.top(&run).unwrap().starts_with(top), "one for each");
     }
 
     #[test]
@@ -363,11 +352,13 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = folder(&[("a.js", "one")]);
         let loaded = read(&dir).unwrap();
-        let file = loaded.top().unwrap().join("a.js");
+        let run = RunCopies::default();
+        let file = loaded.top(&run).unwrap().join("a.js");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::fs::write(&file, "two").unwrap();
 
-        assert!(loaded.top().unwrap_err().contains("changed during the run"));
+        let said = loaded.top(&run).unwrap_err();
+        assert!(said.contains("changed during the run"));
     }
 
     #[test]

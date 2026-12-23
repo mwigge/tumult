@@ -427,8 +427,15 @@ async fn a_link_out_of_the_folder_of_a_run_that_waits_empties_nothing() {
     let _left = lab.process("left").await;
     let detail = daemon.settled(&lab.operator, &run).await;
     assert_waits(&detail, "it ends");
-    // sleep: the executor of the run goes a moment after its last state.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The reduction removes the link itself, a moment after the last state.
+    let folders = kept_folders(&lab);
+    let link = lab.path().join("tmp").join(&folders[0]).join("work");
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while std::fs::symlink_metadata(&link).is_ok() {
+        assert!(std::time::Instant::now() < deadline, "the link stays");
+        // sleep: poll interval of a bounded wait for the end of the clean-up.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 
     for file in ["data/file", "data/run/file"] {
         assert!(lab.out(file).exists(), "{file} is gone: {detail}");
