@@ -39,6 +39,8 @@ pub struct DryRunRequest {
 ///   the run before its first step, and `approval` for one that holds its
 ///   approval as things are now;
 /// - with an `env`: `tier`, `needs_approval` and `approver_role`;
+/// - `execution_hash`: what `POST /api/runs` takes to ask for the plan that
+///   was seen, with the same `env` and `target` and no other;
 /// - `tools`: each tool the plan uses with its digest, which an approval
 ///   binds.
 ///
@@ -179,7 +181,11 @@ async fn answer_of(
         "needs_approval": tier.as_ref().map(|_| approver.is_some()),
         "approver_role": approver.map(|role| role.as_str()),
         "tools": tools,
-        "execution_hash": tumult_ingest::execution_policy::preview_token(&execution_hash),
+        "execution_hash": tumult_ingest::execution_policy::preview_token(
+            &execution_hash,
+            req.env.as_deref(),
+            req.target.as_deref(),
+        ),
         "execution_context": context,
         "plan": {
             "title": experiment.title,

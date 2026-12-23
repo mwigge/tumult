@@ -179,7 +179,9 @@ async fn one_key_asks_for_one_run_whatever_its_tier_and_however_often_it_is_sent
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_key_names_one_request_of_one_user() {
     let srv = spawn_server().await;
-    let (root, olga) = olga_of_staging(&srv).await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &["staging", "prod"]).await;
+    let olga = token_for_mcp(&srv, "olga").await;
     let id = registered(&srv, &olga).await;
     let body = json!({
         "registry_id": id, "env": "staging", "request_key": "k-1",
@@ -192,6 +194,7 @@ async fn a_key_names_one_request_of_one_user() {
         other
     };
     for other in [
+        with("env", json!("prod")),
         with("target", json!("orders")),
         with("vars", json!({"a": "b"})),
         with("registry_id", json!(probe_only(&srv, &root).await)),
@@ -200,6 +203,10 @@ async fn a_key_names_one_request_of_one_user() {
         assert_eq!(status, 409, "{other}: {said}");
         let said = said["error"].as_str().unwrap();
         assert!(said.contains("request_key"), "{said}");
+        // A caller that lost the first answer still finds the run.
+        for word in [first["run_id"].as_str().unwrap(), "pending_approval"] {
+            assert!(said.contains(word), "{said}");
+        }
     }
     let (status, theirs) = ask(&srv, &root, &body).await;
     assert_eq!(status, 202, "{theirs}");
@@ -220,6 +227,69 @@ async fn a_key_names_one_request_of_one_user() {
     for key in [String::new(), "  ".into(), "k".repeat(129)] {
         let (status, said) = ask(&srv, &olga, &with("request_key", json!(key))).await;
         assert_eq!(status, 400, "{said}");
+    }
+}
+
+/// The run is of an environment the user no longer has: a read of it is a
+/// 404, so the refusal of its key does not name it either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_names_no_run_outside_the_environments_of_now() {
+    let srv = spawn_server().await;
+    add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &["staging", "prod"]).await;
+    let olga = token_for_mcp(&srv, "olga").await;
+    let id = registered(&srv, &olga).await;
+    let body = |env: &str| json!({"registry_id": id, "env": env, "request_key": "k-1"});
+    let (_, first) = ask(&srv, &olga, &body("prod")).await;
+    let run_id = first["run_id"].as_str().unwrap();
+    exec_write(&srv, |writer| {
+        writer
+            .set_user_env_scopes("u-olga", &["staging".to_string()])
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    let (status, said) = ask(&srv, &olga, &body("staging")).await;
+
+    assert_eq!(status, 409, "{said}");
+    assert!(!said.to_string().contains(run_id), "{said}");
+}
+
+/// What a person read is the plan, where it goes and what it aims at. The
+/// hash of a dry run is good for all of that and for nothing else, also for
+/// a run of probes that starts with no approval.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hash_of_a_dry_run_is_good_for_its_environment_and_target_only() {
+    let srv = spawn_server().await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+    add_scoped_token(&srv, "olga", "operator", &[]).await;
+    let olga = token_for_mcp(&srv, "olga").await;
+    for id in [registered(&srv, &olga).await, probe_only(&srv, &root).await] {
+        let run = |env: Option<&str>, target: Option<&str>| json!({"registry_id": id, "env": env, "target": target});
+        let own = run(Some("staging"), None);
+        let mut hashes = Vec::new();
+        for look in [own.clone(), run(None, None)] {
+            let (_, seen) = post_auth(&srv.base, "/api/runs/dry-run", &olga, look).await;
+            hashes.push(seen["execution_hash"].clone());
+        }
+        let before = runs(&srv);
+
+        for (hash, mut other) in [
+            (&hashes[0], run(Some("prod"), None)),
+            (&hashes[0], run(Some("staging"), Some("orders"))),
+            // The dry run named no environment.
+            (&hashes[1], own.clone()),
+        ] {
+            other["execution_hash"] = hash.clone();
+            let (status, said) = ask(&srv, &olga, &other).await;
+            assert_eq!(status, 409, "{other}: {said}");
+            let said = said["error"].as_str().unwrap();
+            assert!(said.contains("environment and the target"), "{said}");
+        }
+        assert_eq!(runs(&srv), before, "nothing was asked for");
+        let mut same = own;
+        same["execution_hash"] = hashes[0].clone();
+        assert_eq!(ask(&srv, &olga, &same).await.0, 202);
     }
 }
 
