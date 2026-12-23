@@ -270,7 +270,7 @@ breaks the glass.
 | `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
-| `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. |
+| `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. `plan.scope` is its [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan). |
 | `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
@@ -355,6 +355,7 @@ breaks the glass.
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/starmap` | viewer | The Star Map graph. See [Star Map data](../guides/star-map-data.md). |
+| `GET /api/starmap/dependants` | viewer | What depends on a target, by its name on the Star Map. Query: `target` (1 to 10 times), `env`, `range`. An environment outside your scopes is a `403`. See [What depends on a target](../guides/star-map.md#what-depends-on-a-target). |
 | `GET /api/topology` | viewer | The older call graph of services and targets, kept beside the Star Map. Query: `range`. |
 | `GET /api/topology/suggest` | operator | The declared topology with the calls it does not declare, as a TOML file to review. Stores nothing. |
 | `GET /api/scores` | viewer | The [compliance score](kronika-shared.md#the-scores) of each experiment and target, and `portfolio`, the company score. Query: `range`. |

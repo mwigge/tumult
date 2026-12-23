@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod build;
 mod cluster;
 mod concentration;
+mod dependants;
 mod graph;
 #[cfg(test)]
 mod host_tests;
@@ -25,6 +26,7 @@ mod spine;
 #[cfg(test)]
 mod tests;
 
+pub use dependants::{dependants, Dependant, NamedTarget, Sight, TargetNode, LISTED_DEPENDANTS};
 pub use input::{
     ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow, Details,
     ExperimentRow, FunctionRow, GapRow, HostRow, ObjectRow, OrgUnitRow, PeerRow, PostureRow,

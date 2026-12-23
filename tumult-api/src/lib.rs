@@ -89,6 +89,8 @@
 //!   the Star Map: organisation, ICT entities, systems, components,
 //!   services, workloads and the evidence against them as one graph,
 //!   assembled per request by `tumult_graph::starmap`.
+//! * `GET /api/starmap/dependants?target=&env=&range=`: the nodes of that
+//!   map with the name of each `target`, and what depends on them.
 //! * `POST /api/ask` — natural-language → SQL → rows, guarded by
 //!   `tumult_intelligence::sql_guard`; degrades to `{configured:false}` when no LLM
 //!   is reachable.
@@ -769,6 +771,10 @@ fn routes() -> Router<ApiState> {
         .route("/api/slos/{id}/activate", post(handlers::slos::activate))
         .route("/api/slos/{id}/retire", post(handlers::slos::retire))
         .route("/api/starmap", get(handlers::starmap::starmap))
+        .route(
+            "/api/starmap/dependants",
+            get(handlers::starmap_dependants::of_targets),
+        )
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))
         .route("/api/org", post(handlers::org::load))

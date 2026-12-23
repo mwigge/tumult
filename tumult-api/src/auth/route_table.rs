@@ -41,6 +41,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/slos/{id}/activate", Role::Approver),
     ("POST", "/api/slos/{id}/retire", Role::Approver),
     ("GET", "/api/starmap", Role::Viewer),
+    ("GET", "/api/starmap/dependants", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
     ("GET", "/api/gate/{target}", Role::Viewer),

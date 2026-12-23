@@ -25,6 +25,7 @@ pub(crate) mod slo_runs;
 pub(crate) mod slos;
 pub mod starmap;
 pub(crate) mod starmap_cache;
+pub(crate) mod starmap_dependants;
 pub mod topology;
 pub mod traces;
 

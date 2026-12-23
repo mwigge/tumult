@@ -193,7 +193,10 @@ async fn the_target_is_two_nodes_and_the_one_with_dependants_comes_first() {
     assert_eq!(nodes.as_array().unwrap().len(), 2, "{nodes}");
     let service = &nodes[0];
     assert_eq!(service["id"], "svc:demo-postgres", "{nodes}");
-    assert_eq!(labels(service), ["demo-app", "order-archive", "demo-traffic"]);
+    assert_eq!(
+        labels(service),
+        ["demo-app", "order-archive", "demo-traffic"]
+    );
     assert_eq!(service["total"], 3);
     assert_eq!(service["direct"], 2);
     assert_eq!(service["beyond_the_view"], 0);
