@@ -702,7 +702,7 @@ mod tests {
         let home = tempfile::TempDir::new().unwrap();
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("HOME", home.path())
-            .set("TUMULT_DAEMON_URL", "http://127.0.0.1:4318")
+            .set("TUMULT_DAEMON_URL", "http://127.0.0.1:1")
             .remove(AUTH_CONFIG_ENV)
             .remove(TOKEN_ENV);
         let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);

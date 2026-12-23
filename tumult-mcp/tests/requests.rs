@@ -256,22 +256,22 @@ fn what_the_daemon_refuses_is_told_in_its_words_and_nothing_is_asked_for() {
 fn a_user_asks_for_and_sees_only_the_runs_of_their_environments() {
     let story = Story::new();
     let server = story.server();
-    let sven = server.session(Some(&story.people.sven));
+    let scoped = server.session(Some(&story.people.sven));
     let olga = server.session(Some(&story.daemon.operator));
     let viewer = server.session(Some(&story.daemon.viewer));
     let mut prod = the_run();
     prod["environment"] = json!("prod");
 
-    let said = refused(&sven.call("tumult_dry_run", &prod));
+    let said = refused(&scoped.call("tumult_dry_run", &prod));
     assert!(said.contains("outside the principal's scopes"), "{said}");
     let seen = facts(&olga.call("tumult_dry_run", &prod));
     let mut ask = asking(&seen, "k-1");
     ask["environment"] = json!("prod");
-    let said = refused(&sven.call("tumult_submit_run", &ask));
+    let said = refused(&scoped.call("tumult_submit_run", &ask));
     assert!(said.contains("outside the principal's scopes"), "{said}");
     let asked = facts(&olga.call("tumult_submit_run", &ask));
     let id = json!({"run_id": asked["run_id"]});
-    let said = refused(&sven.call("tumult_run_status", &id));
+    let said = refused(&scoped.call("tumult_run_status", &id));
     assert!(said.contains("unknown run id"), "{said}");
     // The same key of another user is another request.
     assert_eq!(story.runs(), 1);
