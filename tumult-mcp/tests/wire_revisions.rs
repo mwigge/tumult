@@ -24,7 +24,7 @@ const SLOW: Duration = Duration::from_secs(5);
 fn use_the_server(mut ask: impl FnMut(&str, Value) -> Value) {
     let listed = ask("tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().map(Vec::len);
-    assert_eq!(tools, Some(52), "{listed}");
+    assert_eq!(tools, Some(56), "{listed}");
 
     let who = ask(
         "tools/call",

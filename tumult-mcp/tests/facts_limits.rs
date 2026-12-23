@@ -345,7 +345,6 @@ fn an_empty_list_says_whether_there_is_none_or_it_is_not_known() {
         ("tumult_due", json!({}), "slo_tests"),
         ("tumult_due", json!({}), "evidence"),
         ("tumult_suggest_experiments", json!({}), "candidates"),
-        ("tumult_backlog", json!({}), "drafts"),
     ] {
         let answer = answer_of(&server.call(tool, arguments));
         assert!(
@@ -356,10 +355,20 @@ fn an_empty_list_says_whether_there_is_none_or_it_is_not_known() {
         );
         assert_each_empty_list_is_explained(&answer, tool);
     }
-    let runs = answer_of(&server.call("tumult_run_findings", json!({})));
-    assert!(runs["empty"]["runs"]
-        .as_str()
-        .is_some_and(|why| why.starts_with("none: ")));
+    // The lake is the only place of a run and of a draft: no row means none.
+    for (tool, list) in [
+        ("tumult_run_findings", "runs"),
+        ("tumult_backlog", "drafts"),
+    ] {
+        let answer = answer_of(&server.call(tool, json!({})));
+        assert!(
+            answer["empty"][list]
+                .as_str()
+                .is_some_and(|why| why.starts_with("none: ")),
+            "{tool}: {answer}"
+        );
+        assert_each_empty_list_is_explained(&answer, tool);
+    }
     for uri in ["tumult://dr-due", "tumult://gameday-board"] {
         let answer = read(&server.request("resources/read", json!({ "uri": uri }))).unwrap();
         assert_each_empty_list_is_explained(&answer, uri);
