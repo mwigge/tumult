@@ -75,7 +75,8 @@ pub(super) fn validate(handler: &TumultHandler, params: &CallToolRequestParams) 
     Ok(tokio::task::block_in_place(|| {
         tools::validate_experiment(&path, &tool_policy, handler.direct_runs)
     })
-    .map(ToolOutput::from))
+    // It repeats the title, and a warning the names of steps.
+    .map(|said| ToolOutput::from(crate::facts::from_the_definition(&said))))
 }
 
 /// Dispatch `tumult_create_experiment`: scaffold a new experiment file from a
