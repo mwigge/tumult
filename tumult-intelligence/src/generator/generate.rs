@@ -10,9 +10,10 @@ use tumult_ingest::approvals::{classify, introspect, TierInput};
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::draft::{draft, Draft, SetArgument, Step};
-use super::fit::{FitEntry, FitTable, MaySet};
-use super::knowledge::Knowledge;
-use super::rules::{fire, Facts, Fired};
+use super::fit::{FitEntry, FitTable, MaySet, TargetClass};
+use super::knowledge::{Knowledge, Peak};
+use super::load;
+use super::rules::{fire, peak_without_load_test, Facts, Fired};
 use super::target::{Known, Target};
 
 /// What a candidate would prove.
@@ -35,15 +36,17 @@ pub struct TierOf {
     pub says: String,
 }
 
-/// One suggested fault on one target, with its draft.
+/// One suggested fault or load on one target, with its draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Candidate {
     /// The same for the same target, environment and fault, so a caller can
     /// ask for the draft of it later.
     pub id: String,
+    /// `fault` or `load`.
+    pub kind: &'static str,
     /// The id of the target node.
     pub target: String,
-    /// `plugin::function` of the fault.
+    /// `plugin::function` of the fault, or `load::oha`.
     pub function: String,
     /// The classes of target the fault applies to and this target is of,
     /// such as `redis`.
@@ -106,10 +109,27 @@ pub struct Generated {
     pub candidates_total: usize,
 }
 
-/// One fault on one target that a rule fired for, before its draft.
+/// What acts on a target.
+#[derive(Clone, Copy)]
+enum Acts<'a> {
+    Fault(&'a FitEntry),
+    /// The load that repeats a busy minute.
+    Load(&'a Peak),
+}
+
+impl Acts<'_> {
+    fn function(self) -> String {
+        match self {
+            Self::Fault(entry) => entry.id(),
+            Self::Load(_) => load::LOAD.to_string(),
+        }
+    }
+}
+
+/// One fault or load on one target that a rule fired for, before its draft.
 struct Ranked<'a> {
     target: &'a Target,
-    entry: &'a FitEntry,
+    acts: Acts<'a>,
     why: Vec<Fired>,
 }
 
@@ -120,14 +140,14 @@ impl Ranked<'_> {
 
     /// The id of the candidate.
     fn id(&self) -> String {
-        candidate_id(self.target, self.entry)
+        candidate_id(self.target, self.acts)
     }
 }
 
-/// The id of the candidate of `entry` on `target`: a digest, so it holds no
+/// The id of the candidate of `acts` on `target`: a digest, so it holds no
 /// text from outside.
-fn candidate_id(target: &Target, entry: &FitEntry) -> String {
-    let named = serde_json::json!([target.id, target.environment, entry.id()]).to_string();
+fn candidate_id(target: &Target, acts: Acts<'_>) -> String {
+    let named = serde_json::json!([target.id, target.environment, acts.function()]).to_string();
     format!("cand-{}", &tumult_lake::definition_hash(&named)[..16])
 }
 
@@ -169,17 +189,17 @@ pub fn generate(
         a.rank()
             .cmp(&b.rank())
             .then_with(|| a.target.id.cmp(&b.target.id))
-            .then_with(|| a.entry.id().cmp(&b.entry.id()))
+            .then_with(|| a.acts.function().cmp(&b.acts.function()))
     });
     generated.candidates_total = ranked.len();
     for fault in ranked {
         if generated.candidates.len() >= limit {
             break;
         }
-        let id = fault.entry.id();
+        let id = fault.acts.function();
         match candidate(
             fault.target,
-            fault.entry,
+            fault.acts,
             table,
             plugins,
             fault.why,
@@ -226,7 +246,7 @@ pub fn draft_of(
         .into_iter()
         .find(|fault| fault.id() == id)
         .ok_or(NotDrafted::NoSuchCandidate)?;
-    candidate(fault.target, fault.entry, table, plugins, fault.why, values)
+    candidate(fault.target, fault.acts, table, plugins, fault.why, values)
         .map_err(NotDrafted::Refused)
 }
 
@@ -247,12 +267,12 @@ fn not_offered(target: &Target, function: String, reason: &str) -> NotOffered {
     }
 }
 
-/// Add each fault of `target` that a rule fires for to `ranked`, and a
+/// Add each fault and the load of `target` that a rule fires for to `ranked`, and a
 /// target of no known class to the faults not offered.
 fn ranked_of<'a>(
     target: &'a Target,
     table: &'a FitTable,
-    knowledge: &Knowledge,
+    knowledge: &'a Knowledge,
     ranked: &mut Vec<Ranked<'a>>,
     generated: &mut Generated,
 ) {
@@ -283,44 +303,75 @@ fn ranked_of<'a>(
         if why.is_empty() {
             continue;
         }
-        ranked.push(Ranked { target, entry, why });
+        let acts = Acts::Fault(entry);
+        ranked.push(Ranked { target, acts, why });
+    }
+    if !classes.contains(&TargetClass::HttpService) {
+        return;
+    }
+    let environment = target.environment.as_deref();
+    if let Some((peak, fired)) = peak_without_load_test(knowledge, &target.label, environment) {
+        ranked.push(Ranked {
+            target,
+            acts: Acts::Load(peak),
+            why: vec![fired],
+        });
     }
 }
 
-/// The candidate of `entry` on `target` with `values` set by a caller, or
-/// why it is not offered.
+/// The candidate of `acts` on `target` with `values` set by a caller, or why
+/// it is not offered.
 fn candidate(
     target: &Target,
-    entry: &FitEntry,
+    acts: Acts<'_>,
     table: &FitTable,
     plugins: &DiscoveryReport,
     why: Vec<Fired>,
     values: &BTreeMap<String, String>,
 ) -> Result<Candidate, String> {
-    let hypothesis = format!(
-        "{} stays healthy while {} acts on it, and is healthy again after.",
-        target.label,
-        entry.id()
-    );
+    let hypothesis = match acts {
+        Acts::Fault(entry) => format!(
+            "{} stays healthy while {} acts on it, and is healthy again after.",
+            target.label,
+            entry.id()
+        ),
+        Acts::Load(_) => format!(
+            "{} answers its busiest minute again, in time and with few errors.",
+            target.label
+        ),
+    };
     let Draft {
         experiment,
         fault,
         probe,
         rollback,
-    } = draft(entry, target, table, plugins, &hypothesis, values)?;
+    } = match acts {
+        Acts::Fault(entry) => draft(entry, target, table, plugins, &hypothesis, values)?,
+        Acts::Load(peak) => load::draft(target, peak, table, plugins, &hypothesis, values)?,
+    };
     let on_a_service = on_a_service(&experiment, plugins)?;
     let toon = tumult_authoring::encode_experiment(&experiment).map_err(|e| e.to_string())?;
     let environment = target.environment.clone().unwrap_or_default();
     Ok(Candidate {
-        id: candidate_id(target, entry),
-        may_set: entry.may_set().cloned().collect(),
-        fits: target
-            .classes()
-            .intersection(&entry.fits)
-            .map(|class| class.as_str())
-            .collect(),
+        id: candidate_id(target, acts),
+        kind: match acts {
+            Acts::Fault(_) => "fault",
+            Acts::Load(_) => "load",
+        },
+        may_set: match acts {
+            Acts::Fault(entry) => entry.may_set().cloned().collect(),
+            Acts::Load(_) => load::may_set(),
+        },
+        fits: match acts {
+            Acts::Fault(entry) => target
+                .classes()
+                .intersection(&entry.fits)
+                .map(|class| class.as_str())
+                .collect(),
+            Acts::Load(_) => vec![TargetClass::HttpService.as_str()],
+        },
         target: target.id.clone(),
-        function: entry.id(),
+        function: acts.function(),
         proves: Proves {
             hypothesis,
             probe: probe.function.clone(),

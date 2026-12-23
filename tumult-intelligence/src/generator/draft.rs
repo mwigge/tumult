@@ -27,7 +27,7 @@ pub const PROBE_TIMEOUT_S: f64 = 10.0;
 const GUARD_BREACHES: u32 = 2;
 
 /// The source of a value that a caller set.
-const SET_BY_THE_CALLER: &str = "the one who asked for the draft";
+pub(super) const SET_BY_THE_CALLER: &str = "the one who asked for the draft";
 
 /// The pause after the fault, before the steady state is checked again.
 const SETTLE_S: f64 = 5.0;
@@ -244,7 +244,7 @@ fn provider(entry: &FitEntry, step: &[SetArgument], timeout_s: f64) -> Provider 
     }
 }
 
-fn activity(name: &str, kind: ActivityType, provider: Provider) -> Activity {
+pub(super) fn activity(name: &str, kind: ActivityType, provider: Provider) -> Activity {
     Activity {
         name: name.to_string(),
         activity_type: kind,
@@ -313,7 +313,7 @@ fn this_machine_in<'s>(entry: &FitEntry, set: &'s [SetArgument]) -> Option<&'s s
 
 /// Whether `value`, a host, `host:port`, an address or a URL, names this
 /// machine.
-fn names_this_machine(value: &str) -> bool {
+pub(super) fn names_this_machine(value: &str) -> bool {
     let rest = value.split_once("://").map_or(value, |(_, rest)| rest);
     let authority = rest.split('/').next().unwrap_or(rest);
     let host = authority
@@ -537,16 +537,7 @@ pub(crate) fn draft(
         ));
     }
     let (probe, probe_arguments) = probe_for(table, entry, &fault_arguments, target)?;
-    let healthy = probe
-        .healthy
-        .clone()
-        .ok_or_else(|| format!("{} has no healthy answer", probe.id()))?;
-    let mut check = activity(
-        &format!("{}-is-healthy", probe.function),
-        ActivityType::Probe,
-        self::provider(probe, &probe_arguments, PROBE_TIMEOUT_S),
-    );
-    check.tolerance = Some(healthy);
+    let (check, probe) = check_step(probe, probe_arguments)?;
     let mut fault = activity(
         &entry.function,
         ActivityType::Action,
@@ -563,23 +554,12 @@ pub(crate) fn draft(
                 .to_string(),
             "generated".to_string(),
         ],
-        target: Some(ExperimentTarget {
-            system: target.label.clone(),
-            technology: target.technology.clone(),
-            environment: Some(environment.clone()),
-            criticality: None,
-            namespace: None,
-            version: None,
-        }),
+        target: Some(declared(target, &environment)),
         steady_state_hypothesis: Some(Hypothesis {
             title: format!("{} is healthy", target.label),
             probes: vec![check.clone()],
         }),
-        guards: vec![Guard {
-            name: format!("{}-guard", target.label),
-            probe: check,
-            min_breaches: GUARD_BREACHES,
-        }],
+        guards: vec![guard(target, check)],
         blast_radius: Some(blast_radius(entry, target, &environment) + &what_was_set(values)),
         max_concurrent_faults: Some(1),
         method: vec![fault],
@@ -595,18 +575,68 @@ pub(crate) fn draft(
             function: entry.id(),
             arguments: fault_arguments,
         },
-        probe: Step {
-            function: probe.id(),
-            arguments: probe_arguments,
-        },
+        probe,
         rollback: rollback.map(|(_, step)| step),
     })
+}
+
+/// The target block of a draft on `target` in `environment`.
+pub(super) fn declared(target: &Target, environment: &str) -> ExperimentTarget {
+    ExperimentTarget {
+        system: target.label.clone(),
+        technology: target.technology.clone(),
+        environment: Some(environment.to_string()),
+        criticality: None,
+        namespace: None,
+        version: None,
+    }
+}
+
+/// The guard of a draft on `target`: the run halts when `check` fails
+/// [`GUARD_BREACHES`] times in a row.
+pub(super) fn guard(target: &Target, check: Activity) -> Guard {
+    Guard {
+        name: format!("{}-guard", target.label),
+        probe: check,
+        min_breaches: GUARD_BREACHES,
+    }
+}
+
+/// The step of the probe `entry` aimed at `target`, with its healthy answer.
+///
+/// # Errors
+///
+/// As [`aim`], and when the table has no healthy answer for it.
+pub(super) fn probe_step(entry: &FitEntry, target: &Target) -> Result<(Activity, Step), String> {
+    check_step(entry, aim(entry, target)?)
+}
+
+/// The step of the probe `entry` with `arguments`, and its healthy answer.
+fn check_step(entry: &FitEntry, arguments: Vec<SetArgument>) -> Result<(Activity, Step), String> {
+    let healthy = entry
+        .healthy
+        .clone()
+        .ok_or_else(|| format!("{} has no healthy answer", entry.id()))?;
+    let mut check = activity(
+        &format!("{}-is-healthy", entry.function),
+        ActivityType::Probe,
+        provider(entry, &arguments, PROBE_TIMEOUT_S),
+    );
+    check.tolerance = Some(healthy);
+    let step = Step {
+        function: entry.id(),
+        arguments,
+    };
+    Ok((check, step))
 }
 
 /// Whether `experiment` passes what a run checks before its first step:
 /// `tumult validate`, the argument checks of each step, and the judge of
 /// the CLI with no policy file. A `process` step is refused first.
-fn passes_every_check(experiment: &Experiment, plugins: &DiscoveryReport) -> Result<(), String> {
+pub(super) fn passes_every_check(
+    experiment: &Experiment,
+    plugins: &DiscoveryReport,
+) -> Result<(), String> {
     let process = Place::providers_of(experiment)
         .into_iter()
         .any(|(_, provider)| matches!(provider, Provider::Process { .. }));

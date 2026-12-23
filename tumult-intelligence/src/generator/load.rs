@@ -1,0 +1,293 @@
+//! A load candidate: the busiest minute the telemetry shows of a service,
+//! as a load profile that a run can repeat. No model takes part: the number
+//! of users comes from the requests of that minute and how long they took.
+
+use std::collections::{BTreeMap, HashMap};
+
+use tumult_core::types::{
+    ActivityType, Experiment, Hypothesis, LoadConfig, LoadProfile, LoadTool, NfrCriticality,
+    NfrKind, NfrObjective, NfrOperator, Provider, TestKind,
+};
+use tumult_plugin::discovery::DiscoveryReport;
+
+use super::draft::{
+    activity, declared, guard, names_this_machine, passes_every_check, probe_step, Draft,
+    SetArgument, Step, SET_BY_THE_CALLER,
+};
+use super::fit::{FitTable, MaySet, Property};
+use super::knowledge::Peak;
+use super::target::Target;
+
+/// The function a load candidate names: no plugin has it, the runner starts
+/// the load tool itself.
+pub(crate) const LOAD: &str = "load::oha";
+
+/// The seconds a load lasts when no one sets it, and the range a caller may
+/// set.
+const DURATION_S: i64 = 120;
+const MIN_DURATION_S: i64 = 60;
+const MAX_DURATION_S: i64 = 600;
+
+/// The seconds in which the load rises to its users.
+const RAMP_UP_S: i64 = 30;
+
+/// The most users of a draft: a load is no attack on the service.
+const MAX_USERS: i64 = 200;
+
+/// The requests a second of `peak`.
+fn a_second(peak: &Peak) -> f64 {
+    #[allow(clippy::cast_precision_loss)] // a count of one minute
+    let requests = peak.requests as f64;
+    requests / 60.0
+}
+
+/// How many users, each asking again as soon as it has its answer, give
+/// about the requests of `peak`: the requests a second times the seconds of
+/// one answer, by its 95th percentile. At least one, at most
+/// [`MAX_USERS`].
+fn users(peak: &Peak) -> i64 {
+    let users = (a_second(peak) * peak.p95_ms / 1_000.0).ceil();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    let users = users.clamp(1.0, MAX_USERS as f64) as i64;
+    users
+}
+
+/// What a caller may set of a load: how long it lasts.
+pub(crate) fn may_set() -> Vec<MaySet> {
+    vec![MaySet {
+        name: "duration_s".to_string(),
+        kind: "whole number",
+        default: Some(DURATION_S.to_string()),
+        min: Some(MIN_DURATION_S),
+        max: Some(MAX_DURATION_S),
+        means: "how long the load lasts, in seconds, with its rise".to_string(),
+    }]
+}
+
+/// The seconds of the load: what a caller set, else the default.
+fn duration(values: &BTreeMap<String, String>) -> Result<(i64, &'static str), String> {
+    if values.keys().any(|name| name != "duration_s") {
+        return Err(format!("values may set only duration_s of {LOAD}"));
+    }
+    let Some(asked) = values.get("duration_s") else {
+        return Ok((DURATION_S, "a rule of the generator"));
+    };
+    asked
+        .parse::<i64>()
+        .ok()
+        .filter(|seconds| (MIN_DURATION_S..=MAX_DURATION_S).contains(seconds))
+        .map(|seconds| (seconds, SET_BY_THE_CALLER))
+        .ok_or_else(|| {
+            format!("duration_s: it must be a whole number, {MIN_DURATION_S} to {MAX_DURATION_S}")
+        })
+}
+
+/// The draft of a load on `target` that repeats `peak`, or why there is
+/// none.
+///
+/// # Errors
+///
+/// Returns the reason when the node names no environment or no address, when
+/// a caller set something else than its duration, or when the draft fails a
+/// check a run makes before its first step, the check of a load profile
+/// among them.
+pub(crate) fn draft(
+    target: &Target,
+    peak: &Peak,
+    table: &FitTable,
+    plugins: &DiscoveryReport,
+    proves: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<Draft, String> {
+    if let Some(reason) = target.uncarried() {
+        return Err(reason);
+    }
+    let environment = target
+        .environment
+        .clone()
+        .ok_or_else(|| format!("{} names no environment", target.label))?;
+    let url = target
+        .properties
+        .get(&Property::Url)
+        .ok_or_else(|| format!("{} records no address to send a load to", target.label))?;
+    if names_this_machine(&url.value) {
+        return Err(format!(
+            "{} records {}, the machine that runs Tumult: a load there loads that machine",
+            target.label, url.value
+        ));
+    }
+    let entry = table
+        .entry("tumult-http", "check")
+        .ok_or("the fit table has no probe for an address")?;
+    let (check, probe) = probe_step(entry, target)?;
+    let (seconds, set_by) = duration(values)?;
+    let users = users(peak);
+    let measured = format!(
+        "the busiest minute of the telemetry, {} requests",
+        peak.requests
+    );
+    let set = |name: &str, value: String, source: &str| SetArgument {
+        name: name.to_string(),
+        value,
+        source: source.to_string(),
+    };
+    let mut arguments = vec![
+        set("duration_s", seconds.to_string(), set_by),
+        set(
+            "ramp_up_s",
+            RAMP_UP_S.to_string(),
+            "a rule of the generator",
+        ),
+        set("url", url.value.clone(), &url.source),
+        set("vus", users.to_string(), &measured),
+    ];
+    arguments.sort();
+    let hold = Provider::Native {
+        plugin: "tumult-hold".to_string(),
+        function: "hold".to_string(),
+        arguments: HashMap::from([("seconds".to_string(), seconds.into())]),
+    };
+    let experiment = Experiment {
+        title: format!("the busiest minute of {}", target.label),
+        description: Some(proves.to_string()),
+        tags: vec!["load".to_string(), "generated".to_string()],
+        kind: TestKind::Performance,
+        target: Some(declared(target, &environment)),
+        nfr: objectives(peak),
+        steady_state_hypothesis: Some(Hypothesis {
+            title: format!("{} answers", target.label),
+            probes: vec![check.clone()],
+        }),
+        guards: vec![guard(target, check)],
+        blast_radius: Some(format!(
+            "One service, {}, in {environment}: at most {users} users for {seconds} s, each \
+             waiting for its answer. The load ends by itself.",
+            target.label
+        )),
+        method: vec![activity("hold-for-the-load", ActivityType::Probe, hold)],
+        load: Some(LoadConfig {
+            tool: LoadTool::Oha,
+            script: url.value.clone().into(),
+            vus: u32::try_from(users).ok(),
+            duration_s: Some(seconds_as_float(seconds)),
+            thresholds: HashMap::new(),
+            profile: Some(LoadProfile::Ramp {
+                start_vus: 1,
+                ramp_up_s: seconds_as_float(RAMP_UP_S),
+            }),
+        }),
+        ..Default::default()
+    };
+    passes_every_check(&experiment, plugins)?;
+    Ok(Draft {
+        experiment,
+        fault: Step {
+            function: LOAD.to_string(),
+            arguments,
+        },
+        probe,
+        rollback: None,
+    })
+}
+
+/// `seconds` as the definition holds them.
+fn seconds_as_float(seconds: i64) -> f64 {
+    #[allow(clippy::cast_precision_loss)] // at most some minutes
+    let seconds = seconds as f64;
+    seconds
+}
+
+/// What the load holds the service to: few errors, and answers that take at
+/// most twice as long as in the minute it repeats.
+fn objectives(peak: &Peak) -> Vec<NfrObjective> {
+    let objective = |id: &str, kind, metric: &str, threshold: f64| NfrObjective {
+        id: id.to_string(),
+        kind,
+        metric: metric.to_string(),
+        operator: NfrOperator::Lte,
+        threshold,
+        window_s: None,
+        criticality: NfrCriticality::Major,
+        description: None,
+        slo: None,
+    };
+    vec![
+        objective("few-errors", NfrKind::Availability, "load.error_rate", 0.01),
+        objective(
+            "answers-in-time",
+            NfrKind::Latency,
+            "load.latency_p95_ms",
+            (2.0 * peak.p95_ms).ceil().max(1.0),
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(requests: i64, p95_ms: f64) -> Peak {
+        Peak {
+            service: "cart".into(),
+            requests,
+            at_ns: 0,
+            p95_ms,
+            environment: Some("staging".into()),
+        }
+    }
+
+    #[test]
+    fn the_users_of_a_load_are_the_requests_a_second_times_the_time_of_an_answer() {
+        for (requests, p95_ms, expected) in [
+            (6_000, 50.0, 5),
+            (6_000, 51.0, 6),
+            (60, 1.0, 1),
+            (60, 0.0, 1),
+            (600_000, 1_000.0, MAX_USERS),
+            (12_000, 1_000.0, 200),
+            (11_940, 1_000.0, 199),
+        ] {
+            assert_eq!(
+                users(&peak(requests, p95_ms)),
+                expected,
+                "{requests} {p95_ms}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_caller_sets_only_how_long_the_load_lasts() {
+        let set = |name: &str, value: &str| {
+            duration(&BTreeMap::from([(name.to_string(), value.to_string())]))
+        };
+        assert_eq!(duration(&BTreeMap::new()).unwrap().0, DURATION_S);
+        for value in ["60", "600"] {
+            let (seconds, source) = set("duration_s", value).unwrap();
+            assert_eq!(
+                (seconds.to_string().as_str(), source),
+                (value, SET_BY_THE_CALLER)
+            );
+        }
+        for (name, value) in [
+            ("duration_s", "59"),
+            ("duration_s", "601"),
+            ("duration_s", "1e2"),
+            ("duration_s", ""),
+            ("vus", "100"),
+            ("url", "http://other"),
+        ] {
+            let refused = set(name, value).unwrap_err();
+            assert!(refused.contains("duration_s"), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_load_expects_answers_in_twice_the_time_of_the_minute_it_repeats() {
+        let limits: Vec<f64> = objectives(&peak(600, 12.2))
+            .iter()
+            .map(|o| o.threshold)
+            .collect();
+        assert_eq!(limits, [0.01, 25.0]);
+        assert_eq!(objectives(&peak(600, 0.1))[1].threshold, 1.0);
+    }
+}
