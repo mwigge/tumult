@@ -177,9 +177,21 @@ fn a_caller_learns_nothing_of_another_environment() {
     };
     assert_eq!(told(&beside), told(&alone));
     let everyone = beside.seen_by(&[]);
-    assert_eq!(everyone.targets(), 2, "the newest version of each name");
-    assert_eq!(beside.seen_by(&["prod", "staging"]).targets(), 1);
+    // One name in two environments is two targets.
+    assert_eq!(everyone.targets(), 3);
+    assert_eq!(beside.seen_by(&["prod", "staging"]).targets(), 2);
     assert_eq!(beside.seen_by(&["lab"]).targets(), 0);
+}
+
+#[test]
+fn the_newest_version_of_a_definition_in_an_environment_is_its_target() {
+    let made = Made::new()
+        .registered(&redis("cache drill", "cache", Some("staging")), 1)
+        .registered(&redis("cache drill", "cache of now", Some("staging")), 2)
+        .registered(&redis("cache drill", "cache", Some("prod")), 3);
+    let lake = made.seen_by(&["staging"]);
+    assert_eq!(lake.targets(), 1);
+    assert!(hang(&lake).proves.hypothesis.starts_with("cache of now"));
 }
 
 #[test]

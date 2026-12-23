@@ -11,8 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use tumult_core::engine::parse_experiment;
-use tumult_core::types::{ActivityType, Experiment, Provider};
-use tumult_intelligence::generator::{generate, FitTable, Knowledge, Property, Target};
+use tumult_core::types::{ActivityType, Experiment, LoadTool, Provider};
+use tumult_intelligence::generator::{
+    generate, target_of_definition, FitTable, Knowledge, Peak, Property, Target,
+};
 
 /// The folders of the shipped examples and demo experiments.
 const DIRS: [&str; 3] = ["examples", "demo/experiments", "demo/kronika/experiments"];
@@ -367,5 +369,69 @@ fn the_generator_matches_the_shipped_examples_it_is_kept_to_and_the_score_holds_
     assert!(
         matched >= FLOOR,
         "the score {matched} is under its floor {FLOOR}"
+    );
+}
+
+/// The kind `load`: each shipped load of an HTTP service. The telemetry
+/// shows a minute with the traffic of its users, and the candidate puts as
+/// many users on the same address, with the same tool, and watches the
+/// service with the same probe plugin.
+#[test]
+fn a_busy_minute_gives_the_load_that_the_shipped_examples_put_on_a_service() {
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let mut seen = Vec::new();
+    for file in shipped() {
+        let text = std::fs::read_to_string(root().join(&file)).expect("the file reads");
+        // An example runs on the machine that reads it: a draft never does.
+        let Ok(experiment) = parse_experiment(&text.replace("127.0.0.1", "checkout.shop")) else {
+            continue;
+        };
+        let Some(load) = experiment.load.as_ref().filter(|l| l.tool == LoadTool::Oha) else {
+            continue;
+        };
+        let target = target_of_definition(&file, &experiment, &table, &plugins, "the file")
+            .expect("a shipped file names its target");
+        let users = load.vus.expect("a shipped load says its users");
+        let knowledge = Knowledge {
+            peaks: vec![Peak {
+                service: target.label.clone(),
+                requests: i64::from(users) * 60,
+                at_ns: 1,
+                p95_ms: 1_000.0,
+                environment: target.environment.clone(),
+            }],
+            ..Knowledge::default()
+        };
+        let generated = generate(&[target], &table, &knowledge, &plugins, 10);
+        let candidate = generated
+            .candidates
+            .iter()
+            .find(|candidate| candidate.kind == "load")
+            .unwrap_or_else(|| panic!("{file}: {generated:#?}"));
+        let drafted = parse_experiment(&candidate.draft).expect("a draft parses");
+        let made = drafted.load.expect("a load");
+        assert_eq!(
+            (made.tool, &made.script),
+            (LoadTool::Oha, &load.script),
+            "{file}"
+        );
+        // A draft stops at 200 users; one shipped load has 400.
+        assert_eq!(made.vus, Some(users.min(200)), "{file}");
+        assert_eq!(candidate.probe.function, "tumult-http::check", "{file}");
+        assert_eq!(
+            drafted.target.expect("a target").system,
+            experiment.target.expect("a target").system
+        );
+        seen.push(file);
+    }
+    assert_eq!(
+        seen,
+        [
+            "examples/api-malformed-input.toon",
+            "examples/api-saturation.toon",
+            "examples/checkout-soak-oha.toon",
+            "examples/checkout-spike-oha.toon",
+        ]
     );
 }

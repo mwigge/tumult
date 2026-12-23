@@ -3,11 +3,11 @@
 //! system, technology and environment, and its steps name the values a
 //! step can aim at: the container, the host, the URL.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Serialize;
-use tumult_core::types::{Experiment, Provider};
+use tumult_core::types::{Experiment, LoadTool, Provider};
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 use tumult_plugin::discovery::DiscoveryReport;
 
@@ -96,8 +96,8 @@ fn arguments_of(provider: &Provider) -> Option<(&str, &str, BTreeMap<String, Str
     Some((plugin.as_str(), function.as_str(), text))
 }
 
-/// The target `experiment` names, with each value its steps aim at, the
-/// first step that names a value first. `None` when it names no target.
+/// The target `experiment` names, with the address its load goes to and each
+/// value its steps aim at, the first step that names a value first. `None` when it names no target.
 #[must_use]
 pub fn target_of_definition(
     id: &str,
@@ -111,6 +111,11 @@ pub fn target_of_definition(
     target.technology.clone_from(&declared.technology);
     target.environment.clone_from(&declared.environment);
     target.source = source.to_string();
+    // The address a person put a load on comes before one a probe looks at.
+    if let Some(load) = experiment.load.as_ref().filter(|l| l.tool == LoadTool::Oha) {
+        let url = load.script.to_string_lossy();
+        target = target.with(Property::Url, &url, source);
+    }
     let probes = experiment
         .steady_state_hypothesis
         .iter()
@@ -146,7 +151,8 @@ pub fn registered_targets(
 }
 
 /// [`registered_targets`] of the environments `envs`, and of every one when
-/// there are none in the list: the newest version of each definition there.
+/// there are none in the list: the newest version of each definition in each
+/// environment.
 /// A definition of another environment, or one whose environment is not
 /// known, is not told of, not even as one that can not be read.
 fn targets_in(
@@ -156,21 +162,33 @@ fn targets_in(
     envs: &[String],
 ) -> Result<Registered, AnalyticsError> {
     let mut registered = Registered::default();
-    let mut done = None;
+    // The name that is read, the environments its versions named so far, and
+    // whether its newest version could not be read.
+    let mut of_name = (String::new(), BTreeSet::new(), false);
     for row in store.query(DEFINITIONS)? {
         let [name, toon] = columns(row);
-        if done.as_ref() == Some(&name) {
+        if of_name.0 != name {
+            of_name = (name.clone(), BTreeSet::new(), false);
+        }
+        let (_, seen, unreadable) = &mut of_name;
+        if *unreadable {
             continue;
         }
         let parsed = tumult_core::engine::parse_experiment(&toon);
         let environment = parsed
             .as_ref()
             .ok()
-            .and_then(|experiment| experiment.target.as_ref()?.environment.as_ref());
-        if !envs.is_empty() && !environment.is_some_and(|env| envs.contains(env)) {
+            .and_then(|experiment| experiment.target.as_ref()?.environment.clone());
+        let is_in = |env: &String| envs.contains(env);
+        if !envs.is_empty() && !environment.as_ref().is_some_and(is_in) {
             continue;
         }
-        done = Some(name.clone());
+        // An older version that can not be read is told of no more.
+        let first = seen.is_empty();
+        if !seen.insert(environment) || (parsed.is_err() && !first) {
+            continue;
+        }
+        *unreadable = parsed.is_err();
         let experiment = match parsed {
             Ok(experiment) => experiment,
             Err(e) => {
