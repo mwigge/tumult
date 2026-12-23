@@ -146,6 +146,7 @@ mod tests {
         let provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        crate::logging::testing::never_drop(&provider);
         (provider, exporter)
     }
 

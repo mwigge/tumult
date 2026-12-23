@@ -161,6 +161,17 @@ pub struct ExportCapture {
     _provider: SdkLoggerProvider,
 }
 
+/// Keeps `provider` for as long as the process runs.
+///
+/// The subscriber of a test ends while other tests start theirs. `tracing`
+/// can then drop the one that ended under the lock of its registry. The last
+/// drop of a provider logs an event, and the first such event needs that lock:
+/// every test would wait for ever. The subscriber of a program stays until
+/// the program ends.
+pub(crate) fn never_drop(provider: &SdkLoggerProvider) {
+    std::mem::forget(provider.clone());
+}
+
 impl ExportCapture {
     /// Starts capturing with the level and local-only targets of `options`.
     ///
@@ -175,6 +186,7 @@ impl ExportCapture {
         let provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        never_drop(&provider);
         let pipeline = Pipeline {
             local_only: options.local_only_targets.clone(),
             ..pipeline(&sink, options.default_level)

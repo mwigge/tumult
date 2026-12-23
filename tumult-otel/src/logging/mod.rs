@@ -825,6 +825,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
 
         tracing::subscriber::with_default(subscriber, || {
@@ -849,6 +850,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
 
         tracing::subscriber::with_default(subscriber, || {
@@ -907,6 +909,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
         let tracer_provider = opentelemetry_sdk::trace::SdkTracerProvider::builder().build();
         let tracer = tracer_provider.tracer("pipeline-tests");
@@ -957,6 +960,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
 
         tracing::subscriber::with_default(subscriber, || {
