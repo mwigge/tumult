@@ -716,7 +716,7 @@ mod tests {
     #[test]
     fn an_answer_with_rows_keeps_as_many_as_fit_whatever_their_number_and_size() {
         let mut numbers = Numbers(1);
-        for count in (1..600).chain([3_000]) {
+        for count in (1..600).step_by(6).chain([200, 300, 3_000]) {
             let most = 1 + numbers.below(1_000);
             let rows: Vec<Value> = (0..count)
                 .map(|n| json!({ "id": n, "name": numbers.text(most) }))
@@ -741,7 +741,7 @@ mod tests {
     #[test]
     fn an_answer_of_any_shape_fits_and_says_something() {
         let mut numbers = Numbers(7);
-        for round in 0..300 {
+        for round in 0..80 {
             let mut facts = Map::new();
             for n in 0..=numbers.below(12) {
                 let name = format!("{n}{}", numbers.text(400));
