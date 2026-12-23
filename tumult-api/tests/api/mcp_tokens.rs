@@ -61,7 +61,8 @@ async fn asked(base: &str, method: &str, path: &str, token: &str) -> u16 {
 }
 
 /// Every route of the API, each asked with a token for MCP: only the reads
-/// of the MCP server, who the token names and the request for a run take it.
+/// of the MCP server, who the token names, the look at a run and the request
+/// for one take it.
 #[tokio::test]
 async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of_the_api() {
     let srv = spawn_server().await;
@@ -92,10 +93,13 @@ async fn a_token_for_mcp_opens_the_reads_of_mcp_one_by_one_and_no_other_route_of
             "GET /api/gamedays/{id}/scoreboard",
             "GET /api/mcp/principal",
             "GET /api/risks",
+            "GET /api/runs/{id}",
             "GET /api/slos",
             "GET /api/slos/{id}/runs",
             "GET /api/starmap",
             "POST /api/runs",
+            "POST /api/runs/dry-run",
+            "POST /api/runs/validate",
         ]
     );
     let (status, me) = get_auth(&srv.base, "/api/me", &mcp).await;

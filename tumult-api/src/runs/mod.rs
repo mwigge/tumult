@@ -200,8 +200,20 @@ fn structural_fault(
         Err(fault) => Some(fault),
         Ok(preview) => tumult_core::engine::validate_experiment(&preview)
             .err()
+            .or_else(|| as_written(toon, vars))
             .map(|e| format!("validate: {e}")),
     }
+}
+
+/// The fault `tumult validate` finds in the definition as the caller sent
+/// it, before any value is read: a requirement no one knows, for example.
+fn as_written(
+    toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+) -> Option<tumult_core::engine::EngineError> {
+    use tumult_core::engine::{check_definition, parse_experiment};
+    let written = parse_experiment(toon).ok()?;
+    check_definition(&written, vars).err()
 }
 
 /// Resolve a display artifact with placeholders instead of reading credential
@@ -213,7 +225,7 @@ pub(crate) fn preview_experiment(
     vars: &std::collections::HashMap<String, String>,
 ) -> Result<tumult_core::types::Experiment, String> {
     use tumult_core::{
-        engine::{apply_template_vars, parse_experiment},
+        engine::{apply_template_vars, parse_experiment, validate_placeholders},
         types::ConfigValue,
     };
     let raw = parse_experiment(toon).map_err(|e| format!("parse: {e}"))?;
@@ -237,7 +249,12 @@ pub(crate) fn preview_experiment(
                 .map(move |key| (format!("{group}.{key}"), "[REDACTED]".to_string()))
         })
         .collect::<std::collections::HashMap<_, _>>();
-    apply_template_vars(&raw, vars, &config, &secrets).map_err(|e| format!("template: {e}"))
+    apply_template_vars(&raw, vars, &config, &secrets).map_err(|error| {
+        // A placeholder that nothing fills is told in the words of the CLI
+        // and of MCP.
+        let unfilled = validate_placeholders(&raw, vars).err();
+        format!("template: {}", unfilled.unwrap_or(error))
+    })
 }
 
 /// The statements of the runs, for the SQL corpus.

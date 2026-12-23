@@ -260,7 +260,8 @@ impl Writer {
     /// the same transaction.
     ///
     /// # Errors
-    /// Returns an error if any row or audit event cannot be persisted.
+    /// Returns [`Refusal::AlreadyAsked`] for a run the lake has, and an error
+    /// if any row or audit event cannot be persisted.
     pub fn insert_gated_run_by_agent(
         &self,
         run: &crate::NewRun,
@@ -270,6 +271,7 @@ impl Writer {
         agent: Option<&str>,
     ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
+            self.require_new_run(&run.id)?;
             self.conn.execute(
                 sql::runs::INSERT_RUN,
                 params![

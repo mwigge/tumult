@@ -31,6 +31,7 @@ pub const READS: &[&str] = &[
     "/api/gamedays/board",
     "/api/gamedays/{id}/scoreboard",
     "/api/risks",
+    "/api/runs/{id}",
     "/api/slos",
     "/api/slos/{id}/runs",
     "/api/starmap",

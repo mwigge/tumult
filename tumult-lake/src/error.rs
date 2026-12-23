@@ -86,6 +86,9 @@ pub enum Refusal {
     /// The approver already decided on the run.
     #[error("approver {approver} already decided on run {run_id}")]
     AlreadyDecided { approver: String, run_id: String },
+    /// The run was asked for already, under the same key.
+    #[error("run {run_id} was asked for already")]
+    AlreadyAsked { run_id: String },
     /// The run does not wait for an approval.
     #[error("run not awaiting approval")]
     NotAwaitingApproval,

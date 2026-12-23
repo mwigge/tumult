@@ -31,6 +31,68 @@ pub struct CreateRunRequest {
     #[serde(default)]
     target: Option<String>,
     execution_hash: Option<String>,
+    /// The name of the request, chosen by the caller: a second one of the
+    /// same user with the same name gives the first run back.
+    request_key: Option<String>,
+}
+
+/// The longest name of a request, in characters.
+const MAX_KEY_CHARS: usize = 128;
+
+/// The id of the run that `principal` asks for under `key`: the same for
+/// the same user and key, so a second request finds the first.
+fn run_id_for(principal: &Principal, key: &str) -> Result<String, ApiError> {
+    use sha2::Digest as _;
+    if key.trim().is_empty() || key.chars().count() > MAX_KEY_CHARS {
+        return Err(bad_request(format!(
+            "request_key has 1 to {MAX_KEY_CHARS} characters"
+        )));
+    }
+    let named = json!(["request for a run", principal.user_id, key]).to_string();
+    let digest = sha2::Sha256::digest(named.as_bytes());
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    let id = uuid::Builder::from_custom_bytes(bytes).into_uuid();
+    Ok(id.to_string())
+}
+
+/// The answer to a second request for the run `run_id`, or `None` when it
+/// was not asked for yet. A key that named another request is a 409.
+async fn already_asked(
+    state: &ApiState,
+    run_id: &str,
+    req: &CreateRunRequest,
+) -> Result<Option<Response>, ApiError> {
+    let lookup = run_id.to_string();
+    let found = with_reader(&state.db_path, move |reader| {
+        let Some(run) = reader.run_get(&lookup).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        let trail = reader.run_audit_trail(&lookup).map_err(|e| e.to_string())?;
+        let context = trail
+            .iter()
+            .find(|event| event["event"] == "requested_context")
+            .and_then(|event| event["detail"].as_str())
+            .and_then(|detail| serde_json::from_str::<Value>(detail).ok())
+            .unwrap_or_default();
+        Ok(Some((run, context)))
+    })
+    .await?;
+    let Some((run, context)) = found else {
+        return Ok(None);
+    };
+    let vars = run["params_json"].as_object().cloned().unwrap_or_default();
+    let same = run["registry_id"] == json!(req.registry_id)
+        && Value::Object(vars) == json!(req.vars)
+        && context["env"] == json!(req.env)
+        && context["target"] == json!(req.target);
+    if !same {
+        return Err(crate::error::conflict(
+            "this request_key names another request of yours: choose a new one for this run",
+        ));
+    }
+    let body = json!({"run_id": run_id, "state": run["state"], "already_asked": true});
+    Ok(Some((StatusCode::OK, Json(body)).into_response()))
 }
 
 fn default_env() -> String {
@@ -51,7 +113,8 @@ fn default_env() -> String {
 /// no one is asked to approve it. A GameDay is a 422: it starts on its own page. The
 /// `enqueued`/`requested` audit event records the authenticated principal
 /// as actor. A scoped principal may only launch into its own environments:
-/// any other `env` is a 403.
+/// any other `env` is a 403. A `request_key` names the request: a second one
+/// with it starts nothing and is a 200 with the first run.
 pub async fn create(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -68,15 +131,41 @@ pub async fn create(
             req.env
         )));
     }
-    let def = super::registry_or_404(&state, &req.registry_id).await?;
-    super::require_runnable(&state, &def).await?;
+    let run_id = match req.request_key.as_deref() {
+        Some(key) => Some(run_id_for(&principal, key)?),
+        None => None,
+    };
+    let Some(asked) = run_id.clone() else {
+        return ask(&state, queue, &principal, None, &req).await;
+    };
+    if let Some(answer) = already_asked(&state, &asked, &req).await? {
+        return Ok(answer);
+    }
+    match ask(&state, queue, &principal, run_id, &req).await {
+        Ok(answer) => Ok(answer),
+        // The same request came at the same moment, and was first.
+        Err(error) => already_asked(&state, &asked, &req).await?.ok_or(error),
+    }
+}
+
+/// Check the run `req` of `principal` and ask the run queue for it, under
+/// the id `run_id` when the request has a name.
+async fn ask(
+    state: &ApiState,
+    queue: &tumult_ingest::RunQueue,
+    principal: &Principal,
+    run_id: Option<String>,
+    req: &CreateRunRequest,
+) -> Result<Response, ApiError> {
+    let def = super::registry_or_404(state, &req.registry_id).await?;
+    super::require_runnable(state, &def).await?;
     let (experiment, injected) =
         crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
             .map_err(bad_request)?;
-    if let Some(refusal) = super::slo_refusal(&state, &experiment, &def.definition_toon).await? {
+    if let Some(refusal) = super::slo_refusal(state, &experiment, &def.definition_toon).await? {
         return Err(bad_request(refusal));
     }
-    let refusals = super::refusals_of(&state, &def.definition_toon, &req.vars, &experiment).await?;
+    let refusals = super::refusals_of(state, &def.definition_toon, &req.vars, &experiment).await?;
     if !refusals.is_empty() {
         return Err(super::can_not_start(&refusals));
     }
@@ -104,13 +193,14 @@ pub async fn create(
     let request = RunRequest {
         registry_id: def.id,
         definition_toon: def.definition_toon,
-        vars: req.vars,
-        env: req.env,
-        target: req.target,
+        vars: req.vars.clone(),
+        env: req.env.clone(),
+        target: req.target.clone(),
     };
     if tier != tumult_ingest::approvals::Tier::T0 {
         return match queue
             .request_gated_through(
+                run_id,
                 request,
                 tier,
                 principal.actor(),
@@ -120,7 +210,7 @@ pub async fn create(
             .await
         {
             Ok(run_id) => {
-                log_the_agent(&principal, &run_id);
+                log_the_agent(principal, &run_id);
                 Ok((
                     StatusCode::ACCEPTED,
                     Json(json!({
@@ -143,6 +233,7 @@ pub async fn create(
     }
     match queue
         .enqueue_through(
+            run_id,
             request,
             principal.actor(),
             principal.through_agent_detail(),
@@ -151,7 +242,7 @@ pub async fn create(
         .await
     {
         Ok(run_id) => {
-            log_the_agent(&principal, &run_id);
+            log_the_agent(principal, &run_id);
             Ok((
                 StatusCode::ACCEPTED,
                 Json(json!({"run_id": run_id, "state": run_state::QUEUED})),

@@ -2850,6 +2850,9 @@ ORDER BY line, rowid;
 -- tumult-lake/src/sql/runs.rs:INSERT_RUN
 INSERT INTO runs (id, registry_id, state, params_json, queued_at_ns) VALUES (?,?,?,CAST(? AS JSON),?);
 
+-- tumult-lake/src/sql/runs.rs:COUNT_RUN
+SELECT COUNT(*) FROM runs WHERE id = ?;
+
 -- tumult-lake/src/sql/runs.rs:SET_GAMEDAY
 UPDATE runs SET gameday_id = ? WHERE id = ?;
 

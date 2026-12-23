@@ -93,9 +93,14 @@ const MCP_PRINCIPAL_PATH: &str = "/api/mcp/principal";
 
 /// The routes a token for MCP opens besides [`MCP_PRINCIPAL_PATH`] and the
 /// reads of [`crate::mcp_reads::READS`], as a token for the API does: the
-/// MCP server asks for a run as the user of the token. A token for MCP
-/// opens no other route.
-const ALSO_FOR_MCP: &[(&str, &str)] = &[("POST", "/api/runs")];
+/// MCP server looks at a run and asks for it as the user of the token. A
+/// token for MCP opens no other route: none that approves, rejects or stops
+/// a run, or breaks the glass.
+const ALSO_FOR_MCP: &[(&str, &str)] = &[
+    ("POST", "/api/runs"),
+    ("POST", "/api/runs/dry-run"),
+    ("POST", "/api/runs/validate"),
+];
 
 /// The kinds of token a request to `method` and `path` may carry.
 fn token_kinds_for(method: &str, path: &str) -> &'static [&'static str] {

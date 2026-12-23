@@ -503,7 +503,7 @@ impl RunQueue {
         actor: Option<String>,
         expected_hash: Option<String>,
     ) -> Result<String, EnqueueError> {
-        self.enqueue_through(request, actor, None, expected_hash)
+        self.enqueue_through(None, request, actor, None, expected_hash)
             .await
     }
 
@@ -515,6 +515,7 @@ impl RunQueue {
     /// See [`EnqueueError`].
     pub async fn enqueue_through(
         &self,
+        run_id: Option<String>,
         request: RunRequest,
         actor: Option<String>,
         agent: Option<String>,
@@ -525,7 +526,7 @@ impl RunQueue {
             .clone()
             .try_acquire_owned()
             .map_err(|_| EnqueueError::Full)?;
-        let run_id = uuid::Uuid::new_v4().to_string();
+        let run_id = run_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let params_json = if request.vars.is_empty() {
             None
         } else {
@@ -600,7 +601,7 @@ impl RunQueue {
         actor: Option<String>,
         expected_hash: Option<String>,
     ) -> Result<String, EnqueueError> {
-        self.request_gated_through(request, tier, actor, None, expected_hash)
+        self.request_gated_through(None, request, tier, actor, None, expected_hash)
             .await
     }
 
@@ -612,6 +613,7 @@ impl RunQueue {
     /// See [`EnqueueError`].
     pub async fn request_gated_through(
         &self,
+        run_id: Option<String>,
         request: RunRequest,
         tier: Tier,
         actor: Option<String>,
@@ -652,7 +654,7 @@ impl RunQueue {
                 "execution inputs changed since preview; request again".into(),
             ));
         }
-        let run_id = uuid::Uuid::new_v4().to_string();
+        let run_id = run_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let now = now_ns();
         let approval = ApprovalRequest {
             run_id: run_id.clone(),

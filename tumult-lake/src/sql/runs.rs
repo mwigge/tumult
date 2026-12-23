@@ -7,6 +7,9 @@ pub(crate) const INSERT_RUN: &str =
     "INSERT INTO runs (id, registry_id, state, params_json, queued_at_ns) \
     VALUES (?,?,?,CAST(? AS JSON),?)";
 
+/// Count the run `?`: the table has no key.
+pub(crate) const COUNT_RUN: &str = "SELECT COUNT(*) FROM runs WHERE id = ?";
+
 pub(crate) const SET_GAMEDAY: &str = "UPDATE runs SET gameday_id = ? WHERE id = ?";
 
 /// A run that ended before it came to the lake: a campaign of
@@ -177,6 +180,7 @@ pub(crate) fn active_runs() -> String {
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         INSERT_RUN,
+        COUNT_RUN,
         SET_GAMEDAY,
         INSERT_IMPORTED_RUN,
         INSERT_DEFINITION,

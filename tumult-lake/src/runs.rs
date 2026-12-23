@@ -232,7 +232,8 @@ impl Writer {
     /// kept.
     ///
     /// # Errors
-    /// Returns an error if any row or audit event cannot be persisted.
+    /// Returns [`crate::Refusal::AlreadyAsked`] for a run the lake has, and
+    /// an error if any row or audit event cannot be persisted.
     pub fn insert_run_by_agent(
         &self,
         run: &NewRun,
@@ -240,6 +241,7 @@ impl Writer {
         agent: Option<&str>,
     ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
+            self.require_new_run(&run.id)?;
             self.conn.execute(
                 sql::runs::INSERT_RUN,
                 params![
@@ -252,6 +254,22 @@ impl Writer {
             )?;
             self.insert_run_audit(&run.id, "enqueued", None, run.actor.as_deref())?;
             self.insert_run_extras(&run.id, context, agent, run.actor.as_deref())
+        })
+    }
+
+    /// Refuse a second run with the id `run_id`. Caller owns the enclosing
+    /// transaction.
+    pub(crate) fn require_new_run(&self, run_id: &str) -> Result<(), StoreError> {
+        let known: i64 = self
+            .conn
+            .query_row(sql::runs::COUNT_RUN, params![run_id], |row| row.get(0))?;
+        if known == 0 {
+            return Ok(());
+        }
+        Err(StoreError::Refused {
+            reason: crate::Refusal::AlreadyAsked {
+                run_id: run_id.to_string(),
+            },
         })
     }
 
