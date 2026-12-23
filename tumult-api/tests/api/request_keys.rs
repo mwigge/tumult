@@ -265,7 +265,13 @@ async fn the_hash_of_a_dry_run_is_good_for_its_environment_and_target_only() {
     add_scoped_token(&srv, "olga", "operator", &[]).await;
     let olga = token_for_mcp(&srv, "olga").await;
     for id in [registered(&srv, &olga).await, probe_only(&srv, &root).await] {
-        let run = |env: Option<&str>, target: Option<&str>| json!({"registry_id": id, "env": env, "target": target});
+        let run = |env: Option<&str>, target: Option<&str>| {
+            let mut asked = json!({"registry_id": id, "target": target});
+            if let Some(env) = env {
+                asked["env"] = json!(env);
+            }
+            asked
+        };
         let own = run(Some("staging"), None);
         let mut hashes = Vec::new();
         for look in [own.clone(), run(None, None)] {
@@ -277,7 +283,7 @@ async fn the_hash_of_a_dry_run_is_good_for_its_environment_and_target_only() {
         for (hash, mut other) in [
             (&hashes[0], run(Some("prod"), None)),
             (&hashes[0], run(Some("staging"), Some("orders"))),
-            // The dry run named no environment.
+            // The dry run named no environment, so it was one for dev.
             (&hashes[1], own.clone()),
         ] {
             other["execution_hash"] = hash.clone();
