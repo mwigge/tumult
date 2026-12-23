@@ -463,7 +463,7 @@ mod tests {
 
                 let logs =
                     tumult_otel::logging::testing::capture_json(tracing::Level::DEBUG, || {
-                        act(&run)
+                        act(&run);
                     });
 
                 for data in ["run/sessions/4243", "sessions/4243", "4243"] {
