@@ -190,7 +190,7 @@ pub(super) fn first_of(list: &str, most: usize, had: usize) -> Option<String> {
 /// The most rounds of each loop that cuts. The facts get shorter in every
 /// round and a few are enough: this only keeps a fault here from holding up
 /// a call for good.
-const MOST_ROUNDS: usize = 200;
+const MOST_ROUNDS: usize = 64;
 
 /// The longest text that is left, in characters, for each time the texts are
 /// cut. The last still holds the name of every field.
@@ -236,8 +236,11 @@ impl Shortened {
     fn shorten_by(&mut self, over: usize) -> bool {
         let had = size(&self.value);
         let most = had.saturating_sub(over);
-        let mut rounds = 0..MOST_ROUNDS;
-        while rounds.next().is_some() && self.take_rows(most) {}
+        for _ in 0..MOST_ROUNDS {
+            if !self.take_rows(most) {
+                break;
+            }
+        }
         for chars in TEXT_CHARS {
             if size(&self.value) <= most {
                 break;
@@ -246,8 +249,11 @@ impl Shortened {
                 self.text_chars = Some(chars);
             }
         }
-        let mut rounds = 0..MOST_ROUNDS;
-        while rounds.next().is_some() && self.take_entries(most) {}
+        for _ in 0..MOST_ROUNDS {
+            if !self.take_entries(most) {
+                break;
+            }
+        }
         size(&self.value) < had
     }
 
