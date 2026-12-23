@@ -12,8 +12,9 @@
 # caller names. Each user makes a token for MCP in the daemon and gives it to
 # their agent: see "Tokens for agents" in docs/guides/mcp-guide.md. No token of
 # a caller is kept here, and the server has none of its own: the daemon starts
-# each run an agent asks for, once a person approves it. For a daemon on another
-# host, set TUMULT_DAEMON_URL in mcp.env to its https address. Without a daemon
+# each run an agent asks for, once a person approves it. A run that only
+# measures (tier T0) needs no approval. For a daemon on another host, set
+# TUMULT_DAEMON_URL in mcp.env to its https address. Without a daemon
 # a server like this one only reads.
 #
 # The server binds LOCALHOST only; terminate TLS and authenticate ingress at a

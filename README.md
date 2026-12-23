@@ -174,7 +174,8 @@ this starts or approves a run.
 | Access | `tumult_whoami` |
 
 Forty-two tools return structured content. Over HTTP an agent starts nothing
-itself: `tumult_submit_run` asks the daemon, and a person approves. Over stdio
+itself: `tumult_submit_run` asks the daemon. A person approves every run but
+T0, which only reads. Over stdio
 four tools run faults on your machine: `tumult_run_experiment`,
 `tumult_gameday_run`, `tumult_autopilot_run` (with `execute=true`) and
 `tumult_autopilot_respond` (with `approve=true`).

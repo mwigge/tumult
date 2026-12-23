@@ -30,14 +30,19 @@ flowchart LR
 
 ## What an agent may start
 
-Nothing, on its own. Over HTTP an agent asks for a run as its user. The daemon
-judges it, and a person who did not ask approves it in Krönika.
+Over HTTP an agent asks for a run as its user, and the daemon judges it.
+
+- **A run that only measures** starts at once, with no approval. That is a plan
+  of probes alone, which an admin has [bound](execution-bindings.md) to that
+  environment and target: tier T0.
+- **Every other run** waits until a person who did not ask approves it in
+  Krönika.
 
 | Step | Who | Tool |
 |---|---|---|
 | Look at the run | The agent | `tumult_dry_run` |
 | Ask for it | The agent, as its user | `tumult_submit_run` |
-| Approve it | Another person | The page of the run in Krönika |
+| Approve it, unless it is T0 | Another person | The page of the run in Krönika |
 | Follow it | The agent | `tumult_run_status` |
 
 [Ask for a run](mcp-guide.md#ask-for-a-run) has the picture and an example.

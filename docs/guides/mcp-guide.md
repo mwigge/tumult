@@ -17,12 +17,12 @@ run experiments, and read journals. Roles and safety labels keep it from doing m
 ```mermaid
 flowchart TD
     accTitle: Tumult MCP trust boundary
-    accDescr: A local or HTTP MCP client authenticates to the Tumult server, which authorizes tool calls before it reads the workspace. Over HTTP the server asks the daemon for a run: the daemon judges it, a person approves it where it needs that, and the daemon runs it against the target. Over stdio the server runs it as the person who started it.
+    accDescr: A local or HTTP MCP client authenticates to the Tumult server, which authorizes tool calls before it reads the workspace. Over HTTP the server asks the daemon for a run: the daemon judges it, a person approves it unless it only measures, and the daemon runs it against the target. Over stdio the server runs it as the person who started it.
     client[MCP client] --> transport[stdio or Streamable HTTP]
     transport --> auth[Authentication and role check]
     auth --> server[Tumult MCP tools]
     server --> workspace[Workspace: the one folder the tools work in]
-    server -->|HTTP: asks for a run| daemon[tumultd: judges it,<br/>a person approves]
+    server -->|HTTP: asks for a run| daemon[tumultd: judges it,<br/>a person approves<br/>unless it only measures]
     daemon --> targets[Target systems]
     server -->|stdio: runs it as you| targets
 ```
@@ -267,14 +267,20 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 
 ## Ask for a run
 
-An agent looks at a run, asks for it, and follows it. The daemon judges it. A
-person approves it. No tool approves, rejects or stops a run, or breaks the
-glass.
+An agent looks at a run, asks for it, and follows it. The daemon judges it. No
+tool approves, rejects or stops a run, or breaks the glass.
+
+| The run | Its tier | What happens when an agent asks |
+|---|---|---|
+| Only probes, and an admin has [bound the plan](execution-bindings.md) to that environment and target | T0 | It starts at once. Nobody approves it |
+| Every other run | T1 to T3 | It waits until a person who did not ask approves it |
+
+The dry run says which it is, in `needs_approval`.
 
 ```mermaid
 sequenceDiagram
-    accTitle: An agent asks for a run, the daemon judges it, a person approves it
-    accDescr: The agent calls tumult_dry_run. The MCP server sends the file to the daemon with the token of the caller, and gives back the tier, the approver, the refusals and the execution hash. The agent calls tumult_submit_run with that hash and a request key. The daemon compares the plan, judges it again and lets it wait for approval, with the user as the requester. Another person approves it on its page in Krönika. The daemon reads the plan and the tools once more and runs the steps. The agent asks tumult_run_status and sees how it ended.
+    accTitle: An agent asks for a run that needs approval
+    accDescr: This is a run of tier T1 to T3. The agent calls tumult_dry_run. The MCP server sends the file to the daemon with the token of the caller, and gives back the tier, the approver, the refusals and the execution hash. The agent calls tumult_submit_run with that hash and a request key. The daemon compares the plan, judges it again and lets it wait for approval, with the user as the requester. Another person approves it on its page in Krönika. The daemon reads the plan and the tools once more and runs the steps. The agent asks tumult_run_status and sees how it ended.
     actor person as Another person
     participant agent as Agent of olga
     participant mcp as tumult-mcp
@@ -293,17 +299,22 @@ sequenceDiagram
 
 | Tool | What it does | What it needs |
 |---|---|---|
-| `tumult_dry_run` | Says what the daemon says to the run: the tier, who approves it, each refusal, the tools and the plan. Nothing starts | A file of the workspace or a `registry_id`, and an `environment` |
+| `tumult_dry_run` | Says what the daemon says to the run: the tier, whether it needs approval and by whom, each refusal, the tools and the plan. Nothing starts | A file of the workspace or a `registry_id`, and an `environment` |
 | `tumult_submit_run` | Asks for the run, as your user | The same, the `execution_hash` of the dry run and a `request_key` you choose |
 | `tumult_run_status` | Says where the run stands | The `run_id` |
 
 - **A look starts nothing.** The daemon keeps the definition it looked at in
-  its registry, as Krönika does when you validate one.
-- **Another plan is refused.** When the file, a value or a secret changed
-  since the dry run, `tumult_submit_run` says to make it again.
+  its registry, as Krönika does when you validate one. So the tool is not
+  marked read-only, and a client may ask you before it calls it.
+- **Another run is refused.** The `execution_hash` is good for the plan, the
+  environment and the target of its dry run. When one of them, a value or a
+  secret changed, or the daemon restarted, make the dry run again.
 - **One key asks once.** A second call with the same `request_key` gives the
-  first run back, with `already_asked: true`. The key with another run is
-  refused. So a client that got no answer calls again with the same key.
+  first run back, with `already_asked: true`, before the daemon compares the
+  `execution_hash`. A client that got no answer calls again with the same key.
+- **A key names one run for good.** With another file, value, environment or
+  target it is refused, and the refusal names the first run and its state.
+  After a run expired, was rejected or ended, choose a new key to ask again.
 - **You can not approve it, and nor can your agent.** You are the requester.
 - **Approved is not for good.** A run can go from `queued` back to
   `pending_approval`, when the plan, a tool or a file changed after the
@@ -311,23 +322,25 @@ sequenceDiagram
 - `approval.pin` and `approval.binding` say which state of the request waits:
   the page in Krönika shows the same.
 - `page` is the page of the run. Set `TUMULT_MCP_KRONIKA_URL` to the address
-  of Krönika in a browser, and it is a whole link.
+  of Krönika in a browser, and it is a whole link. Every caller sees it, so the
+  server does not start when the address holds a user, a password or a query.
 
 ### Where a run may start
 
 | The server runs | `tumult_dry_run` | `tumult_submit_run`, `tumult_run_status` | `tumult_run_experiment`, `tumult_gameday_run`, autopilot |
 |---|---|---|---|
 | Over HTTP with `TUMULT_DAEMON_URL` | The daemon answers | The daemon answers | Refused, with the tool to use |
-| Over HTTP without a daemon | Checks the plan on the server | Refused | Refused |
+| Over HTTP without a daemon | Checks the file on the server. It refuses `registry_id`, `environment` and `target`: nothing there judges them | Refused | Refused |
 | Over stdio with `TUMULT_DAEMON_URL` | The daemon answers, with your `TUMULT_DAEMON_TOKEN` | The daemon answers | Run on your machine, under the tool policy |
-| Over stdio without a daemon | The check of `tumult run --dry-run`, in its words | Refused | Run on your machine, under the tool policy |
+| Over stdio without a daemon | The check of `tumult run --dry-run`, in its words. It refuses the same three | Refused | Run on your machine, under the tool policy |
 
 Autopilot here is `tumult_autopilot_run`, and `tumult_autopilot_respond` with
 `approve=true`. A deny stays open over HTTP.
 
 `tumult_validate` checks a file with the tool policy of the server. A program
 or a value that is not on the server is a warning over HTTP, as the daemon
-runs the file. The daemon has the last word: ask `tumult_dry_run`.
+runs the file. When a value is missing, the filled file is not checked, and the
+warning says so. The daemon has the last word: ask `tumult_dry_run`.
 
 ### A worked example: ask for a run
 
@@ -372,8 +385,10 @@ the `run_id`:
 
 `tumult_run_findings` with that `experiment_id` says what the run found.
 
-When the tool policy of the daemon does not allow a step, `allowed` is `false`,
-the refusal names it, and there is no `execution_hash` to ask with:
+When the tool policy of the daemon does not allow a step, `allowed` is `false`
+and the refusal names it. The daemon does not register such a file, so its
+answer has no `execution_hash`. For a `registry_id` it has one, and
+`tumult_submit_run` is refused all the same:
 
 ```json
 { "facts": { "allowed": false, "refusals": [{

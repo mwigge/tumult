@@ -514,7 +514,7 @@ Scopes are `env_scopes` or `environments`.
 |---|---|
 | `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
 | `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
-| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run: when the inputs changed since, the run is a 409. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409. |
+| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run, for its plan, `env` and `target`: when one of them changed, or the daemon restarted, the run is a 409. A dry run without an `env` gives a token that no run takes. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409 that names the first run and its state. The key names that run for good: choose a new one to ask again. |
 | `POST /api/runs/{id}/approve` | `{"note"?, "pin", "binding"}`: `pin_hash` and `binding` of the request you read, in `approval.request` of `GET /api/runs/{id}`. Any other field is a 422. |
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
 | `POST /api/runs/{id}/break-glass` | `{"justification", "pin", "binding"}`: 10 characters or more, and what `approve` takes |

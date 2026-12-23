@@ -7,7 +7,8 @@
 #      agent, which calls http://tumult-mcp:3100/mcp with it. See "Tokens for
 #      agents" in docs/guides/mcp-guide.md. No token of a caller is kept here,
 #      and the server has none of its own: the daemon starts each run an agent
-#      asks for, once a person approves it.
+#      asks for, once a person approves it. A run that only measures (tier
+#      T0) needs no approval.
 #      Expose the server externally only through an Ingress that terminates
 #      TLS, and add its host to TUMULT_MCP_ALLOWED_HOSTS below.
 #
@@ -67,8 +68,8 @@ spec:
             # Remove this when the daemon has TLS and the URL is https.
             - name: TUMULT_DAEMON_INSECURE
               value: "1"
-            # Krönika as a browser reaches it, for the link to the page of a
-            # run. Without it an agent gets the path of the page.
+            # Krönika as a browser reaches it, with no login, for the link to
+            # the page of a run. Without it an agent gets the path of the page.
             # - name: TUMULT_MCP_KRONIKA_URL
             #   value: https://kronika.example.org
             # To export telemetry, add OTEL_EXPORTER_OTLP_ENDPOINT with a

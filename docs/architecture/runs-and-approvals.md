@@ -316,6 +316,7 @@ and the answer.
 | `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. `null` without an `env` |
 | `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan, and for a user with environment scopes who sends no `env` |
 | `plan` | The steps in order, with secret and configuration values masked |
+| `execution_hash` | What `POST /api/runs` takes to ask for the plan you saw. It is good for the same `env` and `target` only |
 
 **Example.** A plan with a step that the tool policy does not allow:
 
