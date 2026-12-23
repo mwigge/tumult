@@ -295,10 +295,9 @@ mod tests {
         }
         for state in TERMINAL {
             let said = meaning_of(state);
-            assert!(
-                said == "it ended" || said.contains("no step ran"),
-                "{state}"
-            );
+            let never_ran = ["rejected", "expired"].contains(&state);
+            assert_eq!(said.contains("no step ran"), never_ran, "{state}");
+            assert_eq!(said == "it ended", !never_ran, "{state}");
         }
     }
 

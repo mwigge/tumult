@@ -147,6 +147,15 @@ fn an_agent_looks_at_a_run_asks_for_it_once_and_follows_it_to_its_end() {
     assert!(trail.contains("through_agent"), "{trail}");
     assert!(trail.contains("wire-test"), "the client is named: {trail}");
 
+    // The daemon has the definition now: its id names the same run.
+    let mut by_id = asking(&seen, "k-1");
+    by_id["registry_id"] = seen["registry_id"].clone();
+    let both = refused(&olga.call("tumult_submit_run", &by_id));
+    assert!(both.contains("name one of"), "{both}");
+    by_id.as_object_mut().unwrap().remove("experiment_path");
+    let same = facts(&olga.call("tumult_submit_run", &by_id));
+    assert_eq!(same["run_id"], id.as_str(), "{same}");
+
     let again = facts(&olga.call("tumult_submit_run", &asking(&seen, "k-1")));
     assert_eq!(again["run_id"], id.as_str(), "{again}");
     assert_eq!(again["already_asked"], true, "{again}");

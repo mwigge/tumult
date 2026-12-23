@@ -194,6 +194,30 @@ fn check_here(
 mod tests {
     use super::*;
 
+    /// A tool that waits for the daemon holds no place of the tools that
+    /// work in this process, and every other tool takes one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn requests_and_facts_take_no_place_of_the_other_tools() {
+        use crate::handler::test_support::stub_runtime;
+        let handler =
+            TumultHandler::with_auth(std::env::temp_dir(), crate::handler::McpAuth::none());
+        let places = u32::try_from(crate::handler::MAX_CONCURRENT_TOOL_CALLS).unwrap();
+        let _all = handler.semaphore.acquire_many(places).await.unwrap();
+        for (tool, answers) in [
+            ("tumult_dry_run", true),
+            ("tumult_risks", true),
+            ("tumult_whoami", false),
+        ] {
+            // An argument no tool takes: the call ends at once, once it may go.
+            let mut params = CallToolRequestParams::new(tool);
+            let wrong = serde_json::json!({ "no_tool_takes_this": true });
+            params.arguments = wrong.as_object().cloned();
+            let call = handler.handle_call_tool_request(params, stub_runtime());
+            let done = tokio::time::timeout(std::time::Duration::from_millis(500), call).await;
+            assert_eq!(done.is_ok(), answers, "{tool}");
+        }
+    }
+
     #[test]
     fn a_request_key_names_something_and_is_not_too_long() {
         for key in ["a", &"k".repeat(MAX_KEY_CHARS)] {
