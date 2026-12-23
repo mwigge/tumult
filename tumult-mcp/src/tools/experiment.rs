@@ -614,7 +614,9 @@ mod tests {
     use tempfile::TempDir;
 
     /// A run in this process, with no daemon to send the journal to.
-    /// Other tests set the variable, so each run holds the environment.
+    /// Other tests set the variable, so each run holds the environment. A
+    /// test that holds it already calls `super::run_experiment`: a second
+    /// guard on one thread waits for itself.
     fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredReport, ToolError> {
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.remove("TUMULT_DAEMON_URL");
@@ -930,7 +932,7 @@ objective:
                 )
                 .unwrap();
 
-                let err = run_experiment(run_request(
+                let err = super::run_experiment(run_request(
                     path.to_str().unwrap(),
                     "on-deviation",
                     &journal_path,
@@ -985,7 +987,7 @@ objective:
             for toon in [refused_step, unknown_slo] {
                 std::fs::write(&path, &toon).unwrap();
 
-                let err = run_experiment(RunExperimentRequest {
+                let err = super::run_experiment(RunExperimentRequest {
                     // No policy file: a process step is refused.
                     tool_policy: &no_policy_file,
                     ..run_request(
@@ -1090,7 +1092,7 @@ objective:
     ) -> String {
         let path = dir.join("oracle.toon");
         std::fs::write(&path, toon).unwrap();
-        run_experiment(RunExperimentRequest {
+        super::run_experiment(RunExperimentRequest {
             tool_policy: policy,
             ..run_request(
                 path.to_str().unwrap(),
@@ -1118,7 +1120,7 @@ objective:
             &[],
             &[],
         ));
-        run_experiment(RunExperimentRequest {
+        super::run_experiment(RunExperimentRequest {
             tool_policy: &policy,
             ..run_request(
                 path.to_str().unwrap(),
@@ -1459,7 +1461,7 @@ objective:
             &["127.0.0.1:9"],
         ));
 
-        let err = run_experiment(RunExperimentRequest {
+        let err = super::run_experiment(RunExperimentRequest {
             tool_policy: &tools,
             ..run_request(
                 path.to_str().unwrap(),
@@ -1594,7 +1596,7 @@ objective:
         let journal_path = dir.path().join("journal.toon");
         let store_path = dir.path().join("analytics.duckdb");
 
-        let result = run_experiment(run_request(
+        let result = super::run_experiment(run_request(
             &path,
             "on-deviation",
             &journal_path,
@@ -1878,7 +1880,7 @@ method[1]:
         let path = dir.join("sources.toon");
         std::fs::write(&path, toon).unwrap();
         let journal_path = dir.join("journal.json");
-        run_experiment(RunExperimentRequest {
+        super::run_experiment(RunExperimentRequest {
             tool_policy: policy,
             ..run_request(
                 path.to_str().unwrap(),
@@ -1906,7 +1908,7 @@ method[1]:
         let path = dir.join("sources.toon");
         std::fs::write(&path, toon).unwrap();
         let journal_path = dir.join("journal.toon");
-        let err = run_experiment(RunExperimentRequest {
+        let err = super::run_experiment(RunExperimentRequest {
             tool_policy: policy,
             ..run_request(
                 path.to_str().unwrap(),

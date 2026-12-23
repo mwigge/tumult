@@ -216,10 +216,15 @@ const MOST_PARENTS: usize = 64;
 /// parents tells, up to one that names a run or that was there before this
 /// run began. A parent that hides itself, as `sudo` does, or that names no
 /// run, as a shell with a small environment, is asked for its own parent.
+/// The parents of this process were there before it, and so before the run,
+/// also when they started in the tick in which the run began.
 /// Only a look of the process that ran the run can tell.
 fn started_by_another(pid: i32, stat: &Stat, sought: &Sought<'_>, spared: &BTreeSet<i32>) -> bool {
     if !sought.own {
         return false;
+    }
+    if spared.contains(&pid) {
+        return true;
     }
     let me = std::process::id();
     let (mut child, mut parent) = (pid, stat.parent);
@@ -916,6 +921,34 @@ mod tests {
         }
 
         assert_eq!(said, [false, true, true, false, false, false]);
+    }
+
+    /// The program that started this one can hide its environment, as `sudo`
+    /// does, and start in the tick in which the run began.
+    #[test]
+    fn no_parent_of_the_process_that_ran_the_run_comes_from_it() {
+        let folder = Path::new("/nowhere");
+        let own = Sought {
+            own: true,
+            ..sought(folder)
+        };
+        let parent = stat_of(i32::try_from(std::process::id()).unwrap())
+            .unwrap()
+            .parent;
+        let stat = stat_of(parent).unwrap();
+        // The parents of the parent do not show who started it.
+        let since = Some(stat.start);
+
+        let said = [
+            Sought { since, ..own },
+            Sought {
+                since,
+                ..sought(folder)
+            },
+        ]
+        .map(|sought| started_by_another(parent, &stat, &sought, &spared()));
+
+        assert_eq!(said, [true, false]);
     }
 
     #[test]

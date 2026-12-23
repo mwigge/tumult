@@ -567,7 +567,9 @@ mod tests {
     use tempfile::TempDir;
 
     /// A game day in this process, with no daemon to send the journal to.
-    /// Other tests set the variable, so each run holds the environment.
+    /// Other tests set the variable, so each run holds the environment. A
+    /// test that holds it already calls `super::gameday_run`: a second guard
+    /// on one thread waits for itself.
     fn gameday_run(
         workspace: &Path,
         gameday_path: &str,
@@ -887,7 +889,7 @@ mod tests {
             ))
             .unwrap();
 
-            let err = gameday_run(
+            let err = super::gameday_run(
                 dir.path(),
                 out.to_str().unwrap(),
                 false,
@@ -935,7 +937,7 @@ mod tests {
         ))
         .unwrap();
 
-        let said = gameday_run(
+        let said = super::gameday_run(
             dir.path(),
             out.to_str().unwrap(),
             false,
@@ -990,7 +992,7 @@ mod tests {
         .unwrap();
         let listed = crate::tools::test_support::listing(dir.path(), &["MCP_DAY_TOLD_TOK"], &[]);
 
-        let said = gameday_run(
+        let said = super::gameday_run(
             dir.path(),
             out.to_str().unwrap(),
             false,
@@ -1314,7 +1316,7 @@ objective:
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
-        let refused = gameday_run(
+        let refused = super::gameday_run(
             dir.path(),
             out.to_str().unwrap(),
             false,
@@ -1366,7 +1368,7 @@ objective:
         std::fs::write(dir.path().join("no-oha"), "").unwrap();
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
-        let report = gameday_run(
+        let report = super::gameday_run(
             dir.path(),
             out.to_str().unwrap(),
             false,
@@ -1470,7 +1472,7 @@ objective:
         .unwrap();
         let listed = crate::tools::test_support::listing(dir.path(), &["MCP_3C_DAY"], &[]);
 
-        let said = gameday_run(
+        let said = super::gameday_run(
             dir.path(),
             out.to_str().unwrap(),
             false,
@@ -1510,7 +1512,7 @@ objective:
         ))
         .unwrap();
         let run = |policy: &tumult_exec::TakenPolicy| {
-            gameday_run(
+            super::gameday_run(
                 dir.path(),
                 out.to_str().unwrap(),
                 false,
