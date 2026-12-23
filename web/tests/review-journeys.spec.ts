@@ -172,6 +172,8 @@ test('Start submits the preview fingerprint and explicit destination', async ({ 
                     error: null,
                 },
                 plan,
+                allowed: true,
+                refusals: [],
             };
         if (path === '/api/runs') {
             submitted = route.request().postDataJSON();
@@ -216,6 +218,14 @@ test('an unbound scoped preview explains the binding requirement and cannot star
                 registry_id: definition.id,
                 execution_hash: 'needs-administrator-review',
                 plan,
+                allowed: false,
+                refusals: [
+                    {
+                        rule: 'execution.not_bound',
+                        reason: 'Ask the administrator to bind this execution fingerprint.',
+                        stops: 'run',
+                    },
+                ],
                 execution_context: {
                     env: 'staging',
                     error: 'Ask the administrator to bind this execution fingerprint.',

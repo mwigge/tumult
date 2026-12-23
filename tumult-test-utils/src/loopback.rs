@@ -81,6 +81,7 @@ mod tests {
         let copy = listener.try_clone().unwrap();
         drop(listener);
         let child = std::thread::spawn(move || {
+            // sleep: the time a starting child holds its copy, the thing under test.
             std::thread::sleep(Duration::from_millis(200));
             drop(copy);
         });

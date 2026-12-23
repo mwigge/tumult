@@ -8,7 +8,7 @@
 session_start_of() {
     START_OF=""
     [ -r "/proc/$1/stat" ] || return 0
-    read -r START_OF < "/proc/$1/stat" 2>/dev/null || return 0
+    read -r START_OF 2>/dev/null < "/proc/$1/stat" || return 0
     # After the name in parentheses, the start time is the 20th field.
     START_OF="${START_OF##*) }"
     START_I=0
@@ -26,33 +26,4 @@ session_start_of() {
 claim_session() {
     session_start_of "$$"
     printf '%s\n' "${START_OF}" > "${1:?}/$$"
-}
-
-# Print the process groups of the session $1 whose leader started at $2,
-# one per line: the groups of every process that is in the session and
-# started no earlier than the leader. Nothing while the pid $1 is a
-# process that started at another time. Nothing where there is no /proc.
-session_groups() {
-    session_start_of "$1"
-    if [ -n "${START_OF}" ] && [ "${START_OF}" != "$2" ]; then
-        return 0
-    fi
-    for GROUPS_STAT in /proc/[0-9]*/stat; do
-        read -r GROUPS_LINE < "${GROUPS_STAT}" 2>/dev/null || continue
-        GROUPS_LINE="${GROUPS_LINE##*) }"
-        # state ppid pgrp session ...
-        GROUPS_STATE="${GROUPS_LINE%% *}"
-        GROUPS_LINE="${GROUPS_LINE#* }"
-        GROUPS_LINE="${GROUPS_LINE#* }"
-        GROUPS_PGRP="${GROUPS_LINE%% *}"
-        GROUPS_LINE="${GROUPS_LINE#* }"
-        GROUPS_SESSION="${GROUPS_LINE%% *}"
-        [ "${GROUPS_SESSION}" = "$1" ] || continue
-        [ "${GROUPS_STATE}" != Z ] || continue
-        GROUPS_PID="${GROUPS_STAT#/proc/}"
-        session_start_of "${GROUPS_PID%/stat}"
-        [ -n "${START_OF}" ] && [ "${START_OF}" -ge "$2" ] || continue
-        [ "${GROUPS_PGRP}" -gt 1 ] && echo "${GROUPS_PGRP}"
-    done
-    return 0
 }

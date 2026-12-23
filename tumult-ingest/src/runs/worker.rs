@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
@@ -8,6 +9,7 @@ use tumult_core::types::{Experiment, ExperimentStatus, Journal, RunPeople};
 use tumult_lake::{rollback_status, run_state, AdviceAtStart, NewBinding, Store, StoreError};
 
 use super::binding::{rebinding, Binding, SeenBy};
+use super::places::keep_claims;
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
 use super::slos::slos_for_run;
@@ -147,6 +149,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     ) {
         Ok(Bound::Same) => {}
         Ok(Bound::Changed(rebind)) => {
+            keep_claims(ingest, &run_id, &executor).await;
             void_the_approval(ingest, &run_id, *rebind).await;
             return;
         }
@@ -154,17 +157,17 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             approval = Some(rebind.bound());
             let written = store_write(ingest, move |writer| writer.bind_files_again(&rebind));
             if let Err(error) = written.await {
-                record_failure(ingest, &run_id, &error.to_string()).await;
+                fail(ingest, &run_id, &executor, &error.to_string()).await;
                 return;
             }
         }
         Err(error) => {
-            record_failure(ingest, &run_id, &refused.unwrap_or(error)).await;
+            fail(ingest, &run_id, &executor, &refused.unwrap_or(error)).await;
             return;
         }
     }
     if let Some(error) = refused {
-        record_failure(ingest, &run_id, &error).await;
+        fail(ingest, &run_id, &executor, &error).await;
         return;
     }
     let checked = (|| {
@@ -193,7 +196,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         Ok(checked) => checked,
         Err(refused) => {
             tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %refused.full, "the filled plan is refused");
-            record_failure(ingest, &run_id, &refused.caller).await;
+            fail(ingest, &run_id, &executor, &refused.caller).await;
             return;
         }
     };
@@ -201,10 +204,26 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // evidence says why the test ran then. A run is never held for it here.
     let advice = advice_at_start(&shared.db_path, &experiment, &run_id);
 
+    // A run that nobody could find after a crash does not start.
+    let traces = match executor.traces() {
+        Ok(traces) => traces,
+        Err(error) => {
+            fail(ingest, &run_id, &executor, &error).await;
+            return;
+        }
+    };
+    let plan = plan.with_traces(traces);
+    let written = plan.written();
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,
         Err(error) => {
-            record_failure(ingest, &run_id, &format!("recovery plan: {error}")).await;
+            fail(
+                ingest,
+                &run_id,
+                &executor,
+                &format!("recovery plan: {error}"),
+            )
+            .await;
             return;
         }
     };
@@ -224,7 +243,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     .await
     {
         tracing::error!(run_id = %run_id, %error, "durable start refused; no provider dispatched");
-        record_failure(ingest, &run_id, &error).await;
+        fail(ingest, &run_id, &executor, &error).await;
         return;
     }
     crate::daemon_metrics::run_started();
@@ -264,11 +283,12 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             // The runner judges the plan again before its first step.
             tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %e.with_values(&experiment), "the run did not start");
             let said = format!("runner: {}", e.for_caller(Some(written)));
-            record_failure(ingest, &run_id, &said).await;
+            fail(ingest, &run_id, &executor, &said).await;
             return;
         }
         Err(e) => {
-            record_failure(ingest, &run_id, &format!("runner task: {e}")).await;
+            look_after_a_panic(&executor).await;
+            fail(ingest, &run_id, &executor, &format!("runner task: {e}")).await;
             return;
         }
     };
@@ -505,6 +525,7 @@ pub(super) async fn complete_or_cleanup(
     token: &CancellationToken,
     mut journal: Journal,
 ) {
+    keep_claims(ingest, run_id, &executor).await;
     let first = record_completion(ingest, run_id, experiment, &journal, token, false).await;
     let Err(error) = first else {
         return;
@@ -517,10 +538,12 @@ pub(super) async fn complete_or_cleanup(
     // A run that rolls back only once its method started, and whose method
     // never started, injected nothing: a stop leaves its target as it was.
     let nothing_injected =
-        experiment.rollbacks_only_after_method && journal.method_results.is_empty();
-    if journal.rollback_results.is_empty() && !nothing_injected {
+        tumult_core::runner::injected_nothing(experiment, &journal.method_results);
+    if !tumult_core::runner::rolled_back(&journal.rollback_results) && !nothing_injected {
         let rolled_back =
-            roll_back_after_late_stop(experiment, executor, controls, &mut journal).await;
+            roll_back_after_late_stop(experiment, Arc::clone(&executor), controls, &mut journal)
+                .await;
+        keep_claims(ingest, run_id, &executor).await;
         if let Err(error) = rolled_back {
             record_failure(ingest, run_id, &format!("late-stop cleanup: {error}")).await;
             return;
@@ -528,6 +551,16 @@ pub(super) async fn complete_or_cleanup(
     }
     if let Err(error) = record_completion(ingest, run_id, experiment, &journal, token, true).await {
         tracing::error!(%run_id, %error, "stopped-run completion failed; leaving run recoverable");
+    }
+}
+
+/// End what a run claimed whose runner panicked, and note whether something is
+/// left: nobody settled it.
+async fn look_after_a_panic(executor: &Arc<dyn tumult_core::runner::ActivityExecutor>) {
+    let executor = Arc::clone(executor);
+    let looked = tokio::task::spawn_blocking(move || executor.end_own()).await;
+    if let Err(error) = looked {
+        tracing::error!(%error, "the look at what a run left failed");
     }
 }
 
@@ -539,8 +572,10 @@ pub(super) const METHOD_STARTED: &str = "method_started";
 /// The controls of `experiment`, and one more that writes
 /// [`METHOD_STARTED`] for `run_id` before the first method step. The step
 /// waits for the write. A write that fails stops the run: no method step
-/// runs that a recovery could not see.
-fn marking_the_method(
+/// runs that a recovery could not see. The runner then rolls back by the
+/// steps that started, not by the mark: none started, so nothing is
+/// undone, and one that did would be undone with no mark too.
+pub(super) fn marking_the_method(
     experiment: &Experiment,
     executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
     ingest: &IngestWriter,
@@ -606,7 +641,7 @@ async fn roll_back_after_late_stop(
 ) -> Result<(), tokio::task::JoinError> {
     let experiment = experiment.clone();
     let results = tokio::task::spawn_blocking(move || {
-        tumult_core::runner::run_orphan_rollback(&experiment, &executor, &controls)
+        tumult_core::runner::roll_back_and_settle(&experiment, &executor, &controls)
     })
     .await?;
     let failures = results
@@ -644,6 +679,10 @@ async fn record_completion(
         rollback_status::FAILED
     }
     .to_string();
+    // The verdict of the experiment stays in its journal, also when the run
+    // waits for a person.
+    let left = tumult_core::runner::left_of(&journal.rollback_results)
+        .map(|left| format!("a fault may still be active: {left}"));
     let experiment_id = journal.experiment_id.clone();
     let experiment = experiment.clone();
     let id = run_id.to_string();
@@ -667,8 +706,19 @@ async fn record_completion(
                  its place"
             );
         }
+        if let Some(left) = &left {
+            writer
+                .insert_run_audit(&id, "rollback_failed", Some(left), None)
+                .map_err(|e| e.to_string())?;
+        }
         writer
-            .finish_run(&id, &state, Some(&experiment_id), Some(&rb), None)
+            .finish_run(
+                &id,
+                &state,
+                Some(&experiment_id),
+                Some(&rb),
+                left.as_deref(),
+            )
             .map_err(|e| e.to_string())
     })
     .await;
@@ -697,6 +747,18 @@ pub(super) async fn claim(ingest: &IngestWriter, run_id: &str) -> bool {
     tracing::error!(run_id = %run_id, %error, "run claim failed; no provider dispatched");
     record_failure(ingest, run_id, &format!("run claim failed: {error}")).await;
     false
+}
+
+/// Fail the run `run_id` with `error` once it has an `executor`. The claims
+/// that this one keeps count for the next look, so they are marked first.
+async fn fail(
+    ingest: &IngestWriter,
+    run_id: &str,
+    executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
+    error: &str,
+) {
+    keep_claims(ingest, run_id, executor).await;
+    record_failure(ingest, run_id, error).await;
 }
 
 async fn record_failure(ingest: &IngestWriter, run_id: &str, error: &str) {

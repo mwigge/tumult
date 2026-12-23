@@ -38,21 +38,14 @@ async fn the_daemon_log_outlives_readiness_and_is_removed_by_the_rollback() {
     let mut env = tumult_test_utils::EnvGuard::lock();
     env.set("TUMULT_NET_PROXYD", env!("CARGO_BIN_EXE_tumult-net-proxyd"));
     let listen = tumult_test_utils::unused_addr();
-    let key: String = listen
-        .to_string()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    // The user's runtime directory when there is one, the temp directory
-    // otherwise.
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
-        .filter(|runtime_dir| runtime_dir.is_dir())
-        .unwrap_or_else(std::env::temp_dir);
-    let dir = base.join(format!("tumult-net-{key}.log.d"));
+    let key = listen.to_string().replace(['.', ':'], "-");
+    let folder = tempfile::tempdir().expect("the folder of a run");
+    let run = tumult_net::RunFolder::new(folder.path());
+    let dir = folder.path().join(format!("proxy-{key}.log.d"));
     let log = dir.join("stderr.log");
 
     start_proxy(
+        run,
         listen,
         tumult_test_utils::unused_addr(),
         tumult_net::FaultProfile::default(),
@@ -63,7 +56,7 @@ async fn the_daemon_log_outlives_readiness_and_is_removed_by_the_rollback() {
     // assertion must not leave the daemon running.
     let kept = log.is_file();
     let modes = (mode_of(&dir), mode_of(&log));
-    let stopped = stop_proxy(listen).await;
+    let stopped = stop_proxy(run, listen).await;
 
     assert!(
         kept,

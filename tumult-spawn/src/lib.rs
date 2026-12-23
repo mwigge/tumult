@@ -20,6 +20,10 @@
 //! it is open.
 
 pub mod environment;
+pub mod folder;
+#[cfg(unix)]
+pub mod open_folder;
+pub mod proc;
 
 use std::sync::{Mutex, PoisonError};
 

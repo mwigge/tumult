@@ -80,31 +80,145 @@ Every way to start a run is in
 The queue runs 2 runs at a time and holds 32 more (`TUMULTD_RUN_CONCURRENCY`,
 `TUMULTD_RUN_QUEUE_DEPTH`). When it is full, a new run gets HTTP 429.
 
-When the daemon starts, a run that was still active is marked `orphaned`,
-and its rollbacks run again. If one fails, the run shows `rollback_pending`
-for an operator to check. So does a run whose stored rollback can not be
-filled again: the tool policy can not be taken or no longer lists what it
-reads, a listed variable is now unset, or the stored plan can not be read.
-Its error starts with "a fault may still be active", its audit trail has
-`rollback_failed`, and the log of the service names the `tumult tools`
-command that lists what it reads.
+## When a run says that it is done
 
-To run a pending rollback, fix the cause (list the variable or the folder
-again, set the variable in the environment of the daemon), then retry it:
+Every end of a run takes the same steps: the normal end, a stop, a timeout, a
+halt of a guard, the recovery after a crash, and a retry that a person asks
+for.
+
+1. Tumult ends the processes the run claimed, and looks for what is left, for
+   up to 5 seconds. Only two looks in a row that find nothing count, 50
+   milliseconds apart: a program that starts another and ends can be between
+   two pids in one look. So each of these steps takes at least that long, also
+   for a run that left nothing, and it reads the processes of the host twice:
+   with 5000 processes that is one or two seconds more.
+2. It runs the rollback, when one is due.
+3. It looks again. A process that was there before the rollback and is gone
+   now may have made its fault after it. So the rollback runs once more, and
+   then comes a last look.
+
+```mermaid
+flowchart TD
+    accTitle: When a run says that it is done
+    accDescr: Tumult ends the processes the run claimed and looks for what is left, then runs the rollback and looks again. When a process was there before the rollback and is gone after it, the rollback runs once more with a last look. A last look that finds nothing ends the run. Any other last look leaves it in rollback_pending.
+    first[End what the run claimed, and look] --> undo[Run the rollback]
+    undo --> second[Look again]
+    second -->|something ended in the meantime| again[Run the rollback once more, and look]
+    second -->|nothing is left, before and after| done[The run ends]
+    second -->|something is left, or nothing tells| waits[rollback_pending]
+    again -->|nothing is left| done
+    again -->|something is left| waits
+```
+
+The run ends only when the last look finds nothing. Else it waits in
+`rollback_pending`, with an error that starts with "a fault may still be
+active". The verdict of the experiment stays in its journal, also when the run
+waits. The rollbacks of the journal then have an entry for it:
+
+```text
+name: processes left behind
+status: failed
+error: a process that a step of the run started still runs on the host of the service; the log of the service names it
+```
+
+On the CLI, `tumult run` and `tumult gameday run` say it on stderr with the pid
+and the program, and exit `1`. An answer of MCP or of the API names no process
+and no folder: the log of the service does.
+
+## Recovery after a crash
+
+When the daemon starts, a run that was still active is marked `orphaned`.
+The daemon then takes the steps above:
+
+1. It ends what the run left on its host, such as a k6 or an oha that still
+   sends load. Each run keeps the folder where its steps and its load
+   claimed their
+   [sessions](../security/what-an-experiment-may-run.md#processes-a-run-started-end-with-the-run)
+   in its recovery plan. A recovery adds the folder of its own steps, so the
+   next start also finds what a killed recovery left.
+2. It runs the rollback steps, and once more when a process ended in the
+   meantime. When the tool policy refuses one, the others still run.
+3. It ends the run `aborted`, but only when it knows that nothing is left.
+   Else the run waits in `rollback_pending`. Its error starts with "a fault
+   may still be active", and its audit trail has `rollback_failed` with the
+   reason.
+
+A start of the daemon never says that a rollback is complete when it can not
+tell. It tries again at each start for every run in `rollback_pending`.
+
+### Finish a run that waits
+
+Fix the cause, then ask for a retry. Only an admin may:
 
 ```bash
 tumult rollback retry <run-id>
 ```
 
-This calls `POST /api/runs/{id}/retry-rollback`. Only an admin may call it:
-an operator, a viewer or an approver gets 403, and MCP has no tool for it.
-The daemon runs the stored rollback by the same path as a start of the
-daemon, one retry at a time. The audit trail of the run gets
-`rollback_retry_requested` with who asked. The answer is in fixed words:
-`completed`, or `still pending` with no value and no path of the host; the
-log of the service says why. A run that is not in `rollback_pending` gets
-409. A start of the daemon still runs the rollback of every run in
-`rollback_pending`.
+The retry looks again, runs the rollback steps, and ends the run when it can.
+
+| What you see in the error of the run | Why | What to do |
+|---|---|---|
+| "a process that a step of the run started still runs" | A process of the run lives, and no claim lets the daemon end it. The claims are gone, for example with the temp folder, or the process belongs to no claimed session | End the process. The log line `run.left_behind` gives its pid. Then retry |
+| "the service can not tell whether a process ... still runs" | One of these: the run ran on the host or in a container that may still live; the folder of the run has another owner or mode; a process in a claimed session does not show that it comes from the run; the environment of a process can not be read; this system has no `/proc` | Look for the process on the host where the run ran. The log line `run.left_behind` names the processes in doubt. Then retry: the retry ends the run |
+| "the stored traces of the run can not be read" | The recovery plan is damaged | Look for a k6, an oha or a script of the run. Then retry: the retry ends the run |
+| "an earlier version of Tumult started the run" | A run of 3.1.1 or older was active during the upgrade. It stored nothing to find its processes by | The same |
+| "the stored rollback can not run", with a step and a rule | The tool policy refuses the step, or can not be taken | Allow the step with the command in the log, then retry |
+| "the stored rollback can not run", with a variable or "configuration changed" | A listed variable is unset, or its value changed since the run | Set the variable again as it was, then retry |
+| "the stored rollback can not run", with "definition unparseable" or "invalid persisted recovery plan" | The stored plan or definition can not be read | Undo the fault by hand, then retry with `--close` |
+| "rollback activities failed", with the steps | A rollback step ran and failed | Fix what it needs, then retry |
+
+When nobody can tell, the retry of a person ends the run. The run and its
+audit then say that the rollback steps ran, that nobody could check for
+processes left behind, and who asked.
+
+No run waits for good. When the cause can not be fixed, undo the fault by
+hand and close the run:
+
+```bash
+tumult rollback retry <run-id> --close
+```
+
+This tries once more. When the rollback still can not complete, the run ends
+`aborted` with the rollback status `failed`. Its error and the audit event
+`rollback_closed` say who closed it and what may still be active.
+
+A container takes the processes of a run with it, but only when its process 1
+ended with the daemon. The daemon looks at process 1 when the run starts:
+
+| Process 1 when the run started | After a restart of the container |
+|---|---|
+| The daemon | The run is recovered |
+| `tini`, `docker-init`, `dumb-init` or `catatonit`, and the daemon is the child it started. Our image is this case | The run is recovered |
+| One of these, with a shell or another program between it and the daemon | The run waits for a person |
+| A shell, systemd, the pause of a pod or any other program | The run waits for a person |
+
+A daemon that comes into a container with `docker exec`, or shares the pids of
+the host, is never such a child.
+
+The claims of a run are in its private folder, in the temp folder of the
+daemon. Its name starts with `tumult-run-plugins-`.
+
+| When | The private folder |
+|---|---|
+| The run ends and nothing is left | It is removed |
+| The run waits | Its claims stay: at most 1025 files of 32 bytes for the run, and as many for each retry that left something. All else is removed |
+| A later look finds nothing, or a person closes the run | It is removed |
+| It, or one of its claims, is gone while the run waits | "Can not tell": the run waits for a person. Keep a cleaner of the temp folder away from it |
+| It is gone after a crash, as with `PrivateTmp` under systemd | No reason to wait by itself. The daemon looks for a process with that folder in its environment, which every program of a step inherits. When it finds none, the run ends |
+| A step mounted something in it, or left a part that can not be removed | That part stays, and all else goes. Tumult never enters a mount. The event `run.folder.not_removed` in the log of the daemon names the folder and says why. Unmount it, then remove the folder by hand |
+| The daemon starts with another `TMPDIR` | "Can not tell": it reads and removes only folders in its own temp folder. Start it with the old one, then retry the rollback |
+
+A lake on a shared disk can move to another host. When both hosts have an
+`/etc/machine-id` and the two differ, the daemon can not tell what still runs
+on the first host, and the run waits for a person.
+
+Both commands call `POST /api/runs/{id}/retry-rollback`. An operator, a
+viewer or an approver gets 403, and MCP has no tool for it. The daemon runs
+one retry at a time. The audit trail of the run gets
+`rollback_retry_requested` with who asked. The answer names no value and no
+path of the host; the log of the service says more. A run that is not in
+`rollback_pending` gets 409. So does a stop of a run in `rollback_pending`: it
+has ended, and a retry is what it needs.
 
 The retry is an action of the daemon, not a new part of it, so it adds no
 row to platform health: a pending rollback already shows there as a run in
@@ -121,7 +235,7 @@ The state is in `runs.state`, and each change is in the audit trail.
 ```mermaid
 stateDiagram-v2
     accTitle: The states of a daemon run
-    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose approval was used or ran out, or that the worker cannot claim, fails. A run in validating whose plan or tool changed after the approval goes back to pending_approval. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails. A run that had not started ends aborted.
+    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose approval was used or ran out, or that the worker cannot claim, fails. A run in validating whose plan or tool changed after the approval goes back to pending_approval. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails or a process of the run may be left. A run that had not started ends aborted. A retry by an admin ends a run in rollback_pending as aborted when it completes, and closes it when asked to.
     [*] --> queued: T0
     [*] --> pending_approval: T1 to T3
     pending_approval --> queued: approved, or break-glass
@@ -152,7 +266,8 @@ stateDiagram-v2
     stopping --> orphaned: daemon start
     rollback_pending --> orphaned: daemon start
     orphaned --> aborted: nothing ran, or the rollbacks are done
-    orphaned --> rollback_pending: a rollback fails
+    orphaned --> rollback_pending: a rollback fails, or a process may be left
+    rollback_pending --> aborted: a retry completes it, or an admin closes it
 ```
 
 - `passed`, `deviated`, `failed`, `aborted`, `rejected` and `expired` are

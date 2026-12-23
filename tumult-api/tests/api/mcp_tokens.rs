@@ -121,7 +121,8 @@ async fn a_token_for_the_api_names_no_one_to_mcp() {
 async fn a_revoked_or_expired_token_for_mcp_or_one_of_a_disabled_user_names_no_one() {
     let srv = spawn_server().await;
     let (root, mcp) = olga_for_mcp(&srv).await;
-    let soon = now_ns() + 2_000_000_000;
+    // Long enough for the first use on a busy machine.
+    let soon = now_ns() + 10_000_000_000;
     let (status, made) = make_token(
         &srv.base,
         &root,
@@ -134,8 +135,9 @@ async fn a_revoked_or_expired_token_for_mcp_or_one_of_a_disabled_user_names_no_o
     let (status, _) = get_auth(&srv.base, "/api/mcp/principal", &expiring).await;
     assert_eq!(status, 200);
 
-    // sleep: the token of two seconds expires
-    tokio::time::sleep(std::time::Duration::from_millis(2_100)).await;
+    // sleep: until the token expires
+    let left = u64::try_from(soon - now_ns()).unwrap_or(0);
+    tokio::time::sleep(std::time::Duration::from_nanos(left + 100_000_000)).await;
     let (status, _) = get_auth(&srv.base, "/api/mcp/principal", &expiring).await;
     assert_eq!(status, 401, "an expired token");
 

@@ -10,12 +10,10 @@
 //! drafts such a file from the calls between services for a person to
 //! review; it declares nothing.
 
-use icu_properties::props::DefaultIgnorableCodePoint;
-use icu_properties::CodePointSetData;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use unicode_general_category::{get_general_category, GeneralCategory};
 
+use crate::hidden::is_hidden;
 use crate::model::{Edge, EdgeRel, GraphDelta, Node, NodeKind};
 use crate::service::normalize_service;
 
@@ -284,33 +282,6 @@ fn refused_text(text: &str) -> Option<Refused> {
         return Some(Refused::TooLong);
     }
     text.chars().find(|c| is_hidden(*c)).map(Refused::Hidden)
-}
-
-/// The braille pattern with no dot. It shows as a blank, and Unicode counts
-/// it as a symbol.
-const BRAILLE_BLANK: char = '\u{2800}';
-
-/// Whether `c` is a character that no reader can see, that changes how the
-/// text around it shows, or that looks like a plain space and is none: a
-/// control character, a format character such as a bidi mark or a
-/// zero-width space, a line separator, any space but the plain one, and
-/// what Unicode says to show as nothing (`Default_Ignorable_Code_Point`),
-/// such as a variation selector.
-fn is_hidden(c: char) -> bool {
-    if c == ' ' {
-        return false;
-    }
-    if c == BRAILLE_BLANK || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(c) {
-        return true;
-    }
-    matches!(
-        get_general_category(c),
-        GeneralCategory::Control
-            | GeneralCategory::Format
-            | GeneralCategory::LineSeparator
-            | GeneralCategory::ParagraphSeparator
-            | GeneralCategory::SpaceSeparator
-    )
 }
 
 /// A TOML error of `text` on one line: the line it points at, then what is

@@ -120,7 +120,8 @@ def alternatives(entry):
 
 
 def native_programs():
-    """The programs that the Rust code of the native tools starts by name."""
+    """The programs that the Rust code of the native tools starts by name in
+    a Linux image: not those of a test, or of another system."""
     patterns = (
         r'Command::new\("([a-z][\w.-]*)"\)',
         r'_BINARY"\)\s*\.unwrap_or_else\(\|_\| "([a-z][\w-]*)"',
@@ -129,10 +130,19 @@ def native_programs():
         r'Command::new\("/bin/([a-z]+)"\)',
     )
     found = set()
+    elsewhere = re.compile(
+        r'^#\[cfg\(any\(test, (?:all\(unix, )?not\(target_os = "linux"\)\)+\]\n.*?^}\n',
+        re.M | re.S,
+    )
     for source in ROOT.glob("tumult-*/src/**/*.rs"):
         if "test" in source.name or source.parts[-2].endswith("tests"):
             continue
-        text = source.read_text().split("#[cfg(test)]", 1)[0]
+        if source.is_relative_to(ROOT / "tumult-test-utils"):
+            continue
+        if source.name in ("not_unix.rs", "other_unix.rs"):
+            continue
+        text = elsewhere.sub("", source.read_text())
+        text = re.split(r"#\[cfg\((?:all\()?test\b", text, maxsplit=1)[0]
         for pattern in patterns:
             found.update(re.findall(pattern, text))
     return found

@@ -17,6 +17,7 @@
 
 mod binding;
 mod judge;
+mod places;
 mod queue;
 mod reconcile;
 mod recovery_plan;

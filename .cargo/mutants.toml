@@ -42,10 +42,17 @@ exclude_re = [
     # nothing and succeeds (a journal with no objectives takes that path),
     # so `>=` stores the same rows as `>`.
     "tumult-lake/src/duckdb_store/ingest\\.rs.*replace > with >= in ingest_journal_inner",
+    # This file is for Windows: Linux does not compile it.
+    "tumult-net/src/ending/not_unix\\.rs",
+    # This module is for a system that is no Unix: Linux does not compile it.
+    "tumult-exec/src/kept\\.rs.*elsewhere::",
+    "tumult-spawn/src/folder\\.rs.*system::",
+    # Its twin for another Unix, which Linux does not compile either.
+    "tumult-spawn/src/open_folder\\.rs.*replace mount_of -> io::Result<rustix::fs::Dev>",
     # The twins of is_proxyd_process for other systems than Linux are not
     # compiled on Linux. The lines pin them, so the Linux one is still
     # mutated; if a line moves, the twin shows as missed again.
-    "tumult-net/src/actions\\.rs:(484|490):5: replace is_proxyd_process -> bool",
+    "tumult-net/src/actions\\.rs:(458|465):5: replace is_proxyd_process -> std::io::Result<bool>",
     # The default of `probes` is an empty list. An empty leaked Vec is the
     # same empty list, so no test can tell the two apart.
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::probes -> &'static\\[&'static str\\] with Vec::leak\\(Vec::new\\(\\)\\)",
@@ -80,8 +87,22 @@ exclude_re = [
     # mount is read-only" passes the tests. A folder the service may write
     # on a mount that is not read-only is pinned by the tests of read_only.
     "tumult-core/src/tool_policy/load_script\\.rs.*(replace on_a_read_only_mount -> bool with false|replace == with != in on_a_read_only_mount)",
-    # The end of a run skips a claim of pid 1 before it reads the process.
-    # With pid 1 let through, the check that follows refuses it too: init
-    # names no file of the private copy of a run.
-    "tumult-exec/src/sessions\\.rs.*replace > with >= in end_sessions",
+    # The defaults of `end_left_behind` and `end_own` are for an executor that starts no
+    # program: they are Ok(()) already, so the change is the same code.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::end_(left_behind|own) -> Result<\\(\\), NotEnded> with Ok\\(\\(\\)\\)",
+    # A claim that is a file of another user needs root to make, and the kernel
+    # gives descriptor 0 to nobody while a test has its input.
+    "tumult-exec/src/reach\\.rs.*replace (\\|\\| with && in start_in|< with <= in open)",
+    # The defaults of `count_claims` and `forget` do nothing already, so the
+    # change is the same code.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(count_claims -> usize with 0|forget with \\(\\))",
+    # A claim of just 32 bytes is cut to 32 bytes: it stays as it is.
+    "tumult-exec/src/kept\\.rs.*replace > with >= in .*shorten",
+    # A test can not mount a /proc with hidepid: what is read of the mounts has
+    # its own test, `a_proc_that_hides_processes_is_known_by_its_mount_options`.
+    "tumult-exec/src/.*replace warn_of_hidden_processes with \\(\\)",
+    "tumult-exec/src/left_behind\\.rs.*delete ! in warn_of_hidden_processes",
+    # `setsid` fails only for a process that leads a group already, and a
+    # process that was just forked leads none: no test can make it fail.
+    "tumult-core/src/runner/claim\\.rs.*delete - in lead_a_session",
 ]

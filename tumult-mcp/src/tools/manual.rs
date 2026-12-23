@@ -227,8 +227,7 @@ pub fn manual_create_draft(
             "analytics store not found at {store_path}"
         )));
     }
-    let writer = Store::open(path)
-        .and_then(|store| store.writer())
+    let (_, writer) = Store::open_to_write(path, tumult_lake::Hold::OneWrite)
         .map_err(|e| ToolError::Store(e.to_string()))?;
     let id = writer.create_manual_draft(draft).map_err(draft_error)?;
     let mut structured = Map::new();

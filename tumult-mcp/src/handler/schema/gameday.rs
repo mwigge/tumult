@@ -5,7 +5,7 @@ use super::default_list_limit;
 tool!(
     GameDayRunTool,
     name = "tumult_gameday_run",
-    description = "Run every experiment of a GameDay file under its shared load: it injects real faults. Ask a person first. Returns the GameDay score. An earlier journal is refused unless force. An objective that names an SLO needs its file in slo_paths.",
+    description = "Run every experiment of a GameDay file under its shared load: it injects real faults. Ask a person first. Returns the GameDay score. An earlier journal is refused unless force. Its k6 script is a bundled one or in a load_scripts folder of the tool policy. An objective that names an SLO needs its file in slo_paths.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tumult_core::engine::parse_experiment;
+use tumult_core::runner::RunTraces;
 use tumult_core::tool_policy::ToolPolicy;
 use tumult_core::types::Experiment;
 
@@ -17,6 +18,27 @@ pub(super) struct RecoveryPlan {
     definition: Experiment,
     vars: HashMap<String, String>,
     config_hash: String,
+    /// What finds the processes of the run after a crash; `null` for an
+    /// executor that starts none. A plan of an earlier version has no such
+    /// field. Only written here: [`traces_in`] reads them, so traces that
+    /// can not be read do not keep the rollback from its run.
+    #[serde(skip_deserializing)]
+    traces: Option<RunTraces>,
+}
+
+/// The traces in the stored plan `stored`, read apart from the rest of it:
+/// what a run left is ended also when its rollback can not be filled.
+/// `None` for a run of an earlier version, which stored none.
+///
+/// # Errors
+///
+/// The stored traces can not be read.
+pub(super) fn traces_in(stored: &serde_json::Value) -> Option<Result<Option<RunTraces>, String>> {
+    let traces = stored.get("traces")?;
+    Some(
+        serde_json::from_value(traces.clone())
+            .map_err(|_| "the stored traces of the run can not be read".to_string()),
+    )
 }
 
 impl RecoveryPlan {
@@ -33,7 +55,13 @@ impl RecoveryPlan {
             config_hash: configuration_hash(&read.config)?,
             definition,
             vars: vars.clone(),
+            traces: None,
         })
+    }
+
+    /// The plan with the `traces` of its run.
+    pub(super) fn with_traces(self, traces: Option<RunTraces>) -> Self {
+        Self { traces, ..self }
     }
 
     /// The plan without its load, for a recovery: it runs the rollbacks

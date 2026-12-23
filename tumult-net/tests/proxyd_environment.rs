@@ -1,11 +1,12 @@
 //! The chaos proxy daemon starts with only the variables that shape its
-//! log; nothing else of the process that starts it reaches it.
+//! log and the folder of its run; nothing else of the process that starts it
+//! reaches it.
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeSet;
 
 #[tokio::test]
-async fn the_proxy_daemon_gets_only_the_variables_of_its_log() {
+async fn the_proxy_daemon_gets_only_the_variables_of_its_log_and_its_run() {
     let mut env = tumult_test_utils::EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
     let daemon = tumult_test_utils::fake_bin(
@@ -23,6 +24,7 @@ async fn the_proxy_daemon_gets_only_the_variables_of_its_log() {
     env.set("TUMULT_ENVIRONMENT", "test");
 
     let started = tumult_net::actions::start_proxy(
+        tumult_net::RunFolder::new(dir.path()),
         tumult_test_utils::unused_addr(),
         tumult_test_utils::unused_addr(),
         tumult_net::FaultProfile::default(),
@@ -35,7 +37,7 @@ async fn the_proxy_daemon_gets_only_the_variables_of_its_log() {
         .lines()
         .map(str::to_string)
         .collect();
-    let mut expected: BTreeSet<String> = ["RUST_LOG", "TUMULT_ENVIRONMENT"]
+    let mut expected: BTreeSet<String> = ["RUST_LOG", "TUMULT_ENVIRONMENT", "TUMULT_RUN_DIR"]
         .iter()
         .map(ToString::to_string)
         .collect();

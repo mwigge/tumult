@@ -10,24 +10,47 @@ use anyhow::{bail, Result};
 use super::manual::Daemon;
 
 /// `tumult rollback retry <run_id>`: the rollback of `run_id` once more.
+/// With `close`, a run whose rollback can still not run to its end ends as
+/// it is, and says so.
 ///
 /// # Errors
 ///
 /// Returns an error when the daemon refuses the request, or when the
 /// rollback is still pending: a fault of the run may still be active.
-pub async fn cmd_rollback_retry(daemon: &Daemon, run_id: &str, json: bool) -> Result<()> {
+pub async fn cmd_rollback_retry(
+    daemon: &Daemon,
+    run_id: &str,
+    close: bool,
+    json: bool,
+) -> Result<()> {
     let path = format!(
         "/api/runs/{}/retry-rollback",
         super::gate::encode_segment(run_id)
     );
-    let answer = daemon.post(&path, &serde_json::json!({})).await?;
+    let body = if close {
+        serde_json::json!({"close": true})
+    } else {
+        serde_json::json!({})
+    };
+    let answer = daemon.post(&path, &body).await?;
     if json {
         crate::outln!("{}", serde_json::to_string_pretty(&answer)?);
     }
     match answer["rollback"].as_str() {
         Some("completed") => {
+            if json {
+                return Ok(());
+            }
+            match answer["note"].as_str() {
+                Some(note) => crate::outln!("run {run_id} ended: {note}"),
+                None => crate::outln!("the rollback of run {run_id} ran to its end"),
+            }
+            Ok(())
+        }
+        Some("closed") => {
             if !json {
-                crate::outln!("the rollback of run {run_id} ran to its end");
+                let note = answer["note"].as_str().unwrap_or_default();
+                crate::outln!("run {run_id} ended: {note}");
             }
             Ok(())
         }

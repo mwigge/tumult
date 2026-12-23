@@ -14,7 +14,11 @@ use tumult_plugin::native::{
 
 use crate::actions;
 use crate::config::FaultProfile;
+use crate::owner::RunFolder;
 use crate::probes;
+
+/// The name of the plugin.
+pub const PLUGIN: &str = "tumult-net";
 
 /// Functions `tumult-net` provides to the experiment runner.
 const FUNCTIONS: &[&str] = &[
@@ -190,7 +194,7 @@ pub struct NetExecutor;
 #[async_trait::async_trait(?Send)]
 impl NativeExecutor for NetExecutor {
     fn name(&self) -> &'static str {
-        "tumult-net"
+        PLUGIN
     }
 
     /// A proxy listens on a port of the machine Tumult runs on.
@@ -237,80 +241,106 @@ impl NativeExecutor for NetExecutor {
         &[]
     }
 
+    /// Only a probe: a proxy belongs to a run, see [`run`].
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
-        // Validate the function name before touching arguments, so typos
-        // fail with the available-function list instead of argument errors.
-        if !FUNCTIONS.contains(&function) {
-            return Err(NativeError::unknown_function(
-                self.name(),
-                function,
-                FUNCTIONS,
-            ));
-        }
-
-        match function {
-            "reachable" | "measured_latency" => probe(function, args).await,
-            "answers" => answers(args).await,
-            // The rollback only needs the listen address.
-            "stop_proxy" => actions::stop_proxy(arg_addr(args, "listen")?)
-                .await
-                .map_err(NativeError::execution),
-            "inject_latency" => {
-                let (listen, upstream) = endpoints(args)?;
-                let delay_ms = as_ms(args, "delay_ms")?;
-                let jitter_ms = as_ms(args, "jitter_ms")?;
-                actions::inject_latency(listen, upstream, delay_ms, jitter_ms, seed(args)?)
-                    .await
-                    .map_err(NativeError::execution)
-            }
-            "throttle_bandwidth" => {
-                let (listen, upstream) = endpoints(args)?;
-                actions::throttle_bandwidth(listen, upstream, as_usize(args, "rate_bps")?)
-                    .await
-                    .map_err(NativeError::execution)
-            }
-            "fragment_stream" => {
-                let (listen, upstream) = endpoints(args)?;
-                actions::fragment_stream(listen, upstream, as_usize(args, "slice_bytes")?)
-                    .await
-                    .map_err(NativeError::execution)
-            }
-            "corrupt_bytes" => {
-                let (listen, upstream) = endpoints(args)?;
-                let probability = as_prob(args, "probability")?;
-                actions::corrupt_bytes(listen, upstream, probability, seed(args)?)
-                    .await
-                    .map_err(NativeError::execution)
-            }
-            "terminate_connections" => {
-                let (listen, upstream) = endpoints(args)?;
-                let probability = as_prob(args, "probability")?;
-                actions::terminate_connections(listen, upstream, probability, seed(args)?)
-                    .await
-                    .map_err(NativeError::execution)
-            }
-            "start_proxy" => {
-                let (listen, upstream) = endpoints(args)?;
-                let profile = FaultProfile {
-                    delay_ms: as_ms(args, "delay_ms")?,
-                    jitter_ms: as_ms(args, "jitter_ms")?,
-                    rate_bps: as_usize(args, "rate_bps")?,
-                    slice_bytes: as_usize(args, "slice_bytes")?,
-                    corrupt_prob: as_prob(args, "corrupt_prob")?,
-                    terminate_prob: as_prob(args, "terminate_prob")?,
-                    seed: seed(args)?,
-                };
-                actions::start_proxy(listen, upstream, profile)
-                    .await
-                    .map_err(NativeError::execution)
-            }
-            _ => Err(NativeError::unknown_function(
-                self.name(),
-                function,
-                FUNCTIONS,
-            )),
-        }
+        run(function, args, None).await
     }
+}
+
+/// Run `function` for the run whose folder is `run`. A proxy belongs to that
+/// run; a probe needs none.
+///
+/// # Errors
+///
+/// The error of the function, or that a proxy has no run to belong to.
+pub async fn run(
+    function: &str,
+    args: &NativeArgs,
+    run: Option<RunFolder<'_>>,
+) -> Result<String, NativeError> {
+    // Validate the function name before touching arguments, so typos
+    // fail with the available-function list instead of argument errors.
+    if !FUNCTIONS.contains(&function) {
+        return Err(NativeError::unknown_function(PLUGIN, function, FUNCTIONS));
+    }
+
+    match function {
+        "reachable" | "measured_latency" => probe(function, args).await,
+        "answers" => answers(args).await,
+        // The rollback only needs the listen address.
+        "stop_proxy" => actions::stop_proxy(owner(run)?, arg_addr(args, "listen")?)
+            .await
+            .map_err(NativeError::execution),
+        "inject_latency" => {
+            let (listen, upstream) = endpoints(args)?;
+            let delay_ms = as_ms(args, "delay_ms")?;
+            let jitter_ms = as_ms(args, "jitter_ms")?;
+            actions::inject_latency(
+                owner(run)?,
+                listen,
+                upstream,
+                delay_ms,
+                jitter_ms,
+                seed(args)?,
+            )
+            .await
+            .map_err(NativeError::execution)
+        }
+        "throttle_bandwidth" => {
+            let (listen, upstream) = endpoints(args)?;
+            actions::throttle_bandwidth(owner(run)?, listen, upstream, as_usize(args, "rate_bps")?)
+                .await
+                .map_err(NativeError::execution)
+        }
+        "fragment_stream" => {
+            let (listen, upstream) = endpoints(args)?;
+            actions::fragment_stream(
+                owner(run)?,
+                listen,
+                upstream,
+                as_usize(args, "slice_bytes")?,
+            )
+            .await
+            .map_err(NativeError::execution)
+        }
+        "corrupt_bytes" => {
+            let (listen, upstream) = endpoints(args)?;
+            let probability = as_prob(args, "probability")?;
+            actions::corrupt_bytes(owner(run)?, listen, upstream, probability, seed(args)?)
+                .await
+                .map_err(NativeError::execution)
+        }
+        "terminate_connections" => {
+            let (listen, upstream) = endpoints(args)?;
+            let probability = as_prob(args, "probability")?;
+            actions::terminate_connections(owner(run)?, listen, upstream, probability, seed(args)?)
+                .await
+                .map_err(NativeError::execution)
+        }
+        "start_proxy" => {
+            let (listen, upstream) = endpoints(args)?;
+            let profile = FaultProfile {
+                delay_ms: as_ms(args, "delay_ms")?,
+                jitter_ms: as_ms(args, "jitter_ms")?,
+                rate_bps: as_usize(args, "rate_bps")?,
+                slice_bytes: as_usize(args, "slice_bytes")?,
+                corrupt_prob: as_prob(args, "corrupt_prob")?,
+                terminate_prob: as_prob(args, "terminate_prob")?,
+                seed: seed(args)?,
+            };
+            actions::start_proxy(owner(run)?, listen, upstream, profile)
+                .await
+                .map_err(NativeError::execution)
+        }
+        _ => Err(NativeError::unknown_function(PLUGIN, function, FUNCTIONS)),
+    }
+}
+
+/// The run that a proxy belongs to.
+fn owner(run: Option<RunFolder<'_>>) -> Result<RunFolder<'_>, NativeError> {
+    run.ok_or_else(|| {
+        NativeError::Failed("a chaos proxy belongs to a run, and none runs here".into())
+    })
 }
 
 /// The `listen` and `upstream` addresses of a proxy function.
@@ -476,6 +506,12 @@ mod tests {
         }
     }
 
+    /// [`run`] for a run that has a folder.
+    async fn in_a_run(function: &str, args: &NativeArgs) -> Result<String, NativeError> {
+        let folder = RunFolder::new(std::path::Path::new("/nowhere"));
+        run(function, args, Some(folder)).await
+    }
+
     fn host_and_port(port: u16) -> NativeArgs {
         NativeArgs::from([
             ("host".into(), serde_json::json!("127.0.0.1")),
@@ -581,10 +617,7 @@ mod tests {
     #[tokio::test]
     async fn invalid_listen_address_is_typed_error() {
         let args = NativeArgs::from([("listen".into(), serde_json::json!("not-an-addr"))]);
-        let err = NetExecutor
-            .execute("inject_latency", &args)
-            .await
-            .unwrap_err();
+        let err = in_a_run("inject_latency", &args).await.unwrap_err();
         assert!(
             matches!(err, NativeError::InvalidArgument { .. }),
             "expected InvalidArgument, got: {err:?}"
@@ -594,8 +627,7 @@ mod tests {
 
     #[tokio::test]
     async fn missing_listen_address_is_typed_error() {
-        let err = NetExecutor
-            .execute("stop_proxy", &NativeArgs::new())
+        let err = in_a_run("stop_proxy", &NativeArgs::new())
             .await
             .unwrap_err();
         assert!(matches!(err, NativeError::MissingArgument { .. }));
@@ -608,8 +640,16 @@ mod tests {
         let reserved = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
         let listen = reserved.local_addr().expect("read the bound address");
         let args = NativeArgs::from([("listen".into(), serde_json::json!(listen.to_string()))]);
-        let output = NetExecutor.execute("stop_proxy", &args).await.unwrap();
-        assert!(output.contains("no chaos proxy running"));
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Some(RunFolder::new(dir.path()));
+        let output = run("stop_proxy", &args, folder).await.unwrap();
+        assert!(output.contains("no chaos proxy of this run"));
+
+        let without_a_run = NetExecutor.execute("stop_proxy", &args).await;
+        assert!(without_a_run
+            .unwrap_err()
+            .to_string()
+            .contains("belongs to a run"));
     }
 
     /// listen == upstream with every optional argument present: each arm's
@@ -640,10 +680,8 @@ mod tests {
             "corrupt_bytes",
             "terminate_connections",
         ] {
-            let err = NetExecutor
-                .execute(function, &proxy_loop_args())
-                .await
-                .unwrap_err();
+            let folder = Some(RunFolder::new(std::path::Path::new("/nowhere")));
+            let err = run(function, &proxy_loop_args(), folder).await.unwrap_err();
             assert!(
                 matches!(err, NativeError::Execution { .. }),
                 "{function}: expected Execution, got: {err:?}"
@@ -661,7 +699,7 @@ mod tests {
             ("listen".into(), serde_json::json!("127.0.0.1:64124")),
             ("upstream".into(), serde_json::json!("not-an-addr")),
         ]);
-        let err = NetExecutor.execute("start_proxy", &args).await.unwrap_err();
+        let err = in_a_run("start_proxy", &args).await.unwrap_err();
         assert!(
             matches!(err, NativeError::InvalidArgument { .. }),
             "expected InvalidArgument, got: {err:?}"
@@ -734,7 +772,7 @@ mod tests {
         for (function, key, value, expected) in cases {
             let mut args = proxy_loop_args();
             args.insert(key.into(), value);
-            let err = NetExecutor.execute(function, &args).await.unwrap_err();
+            let err = in_a_run(function, &args).await.unwrap_err();
             assert!(
                 matches!(err, NativeError::InvalidArgument { .. }),
                 "{function} {key}: expected InvalidArgument, got: {err:?}"
@@ -750,7 +788,7 @@ mod tests {
     #[tokio::test]
     async fn a_listen_address_that_is_not_text_names_the_value_given() {
         let args = NativeArgs::from([("listen".into(), serde_json::json!(8080))]);
-        let err = NetExecutor.execute("stop_proxy", &args).await.unwrap_err();
+        let err = in_a_run("stop_proxy", &args).await.unwrap_err();
         assert_eq!(
             err.to_string(),
             "invalid argument `listen`: expected text, got 8080"

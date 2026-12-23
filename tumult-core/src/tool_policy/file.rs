@@ -855,6 +855,7 @@ impl PolicyFile {
             if pattern.clears_nothing_on_a_service() {
                 tracing::warn!(
                     name: "tool_policy.target_clears_nothing",
+                    target: super::SERVICE_ONLY,
                     { entry = %target },
                     "a targets entry of the tool policy clears no target on a service"
                 );

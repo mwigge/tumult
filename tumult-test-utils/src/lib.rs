@@ -12,6 +12,7 @@
 //! | [`fake_bin`], [`write_executable`] | always, Unix | an executable file that can be spawned at once, without the "Text file busy" race |
 //! | [`take_interrupts`] | always, Unix | a stand-in script can trap `SIGINT`, also when the tests run as a background job |
 //! | [`cpu_time_of`] | always, Unix | bound what some code costs, whatever else the machine does |
+//! | [`in_a_mount_space`], [`bind`] | always, Linux | a test that mounts something, in a user and mount space of its own |
 //! | [`until`] | always | wait for a file or the end of a process, with one generous limit |
 //! | [`unused_addr`] | always | a loopback address for a program that must be told its port |
 //! | [`capture_spans`], [`capture_spans_async`] | `otel` | the spans a piece of code finished, isolated per test |
@@ -39,6 +40,8 @@ mod http_stub;
 mod interrupt;
 mod leak;
 mod loopback;
+#[cfg(target_os = "linux")]
+mod mount_space;
 #[cfg(feature = "otel")]
 mod otel;
 #[cfg(feature = "recorded")]
@@ -65,6 +68,8 @@ pub use http_stub::{HttpStub, Reply};
 pub use interrupt::take_interrupts;
 pub use leak::{overlap_guesses, overlap_guesses_as_config, parts_beyond};
 pub use loopback::unused_addr;
+#[cfg(target_os = "linux")]
+pub use mount_space::{bind, in_a_mount_space};
 #[cfg(feature = "otel")]
 pub use otel::{
     attribute, capture_spans, capture_spans_async, install_recording_tracer, span_attribute,

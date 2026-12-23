@@ -283,8 +283,9 @@ a healthy system.
 
 Set `rollbacks_only_after_method: true` when an undo would change a target
 that was already down. Then a run whose check before fails runs no
-rollback, whatever the strategy. A run that started its method runs them
-as the strategy says. On the daemon this holds for a stop that comes after
+rollback, whatever the strategy. Nor does a run that a guard or a stop ends
+before its first step started. A run that started a step runs them as the
+strategy says, also when that step was stopped at once. On the daemon this holds for a stop that comes after
 the run ended, and for a run found after a crash: before the first method
 step, the daemon writes `method_started` to the audit of the run. A run
 found after a crash with no such event gets no rollback; with it, the run

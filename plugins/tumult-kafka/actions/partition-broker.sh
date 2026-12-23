@@ -54,6 +54,7 @@ if ! command -v iptables >/dev/null 2>&1; then
     exit 1
 fi
 
+. "$(dirname "$0")/../../lib/iptables.sh"
 . "$(dirname "$0")/../lib/partition.sh"
 . "$(dirname "$0")/../lib/broker-here.sh"
 

@@ -6,7 +6,7 @@ use tumult_risk::model::{DAY_NS, STALE_AFTER_NS};
 
 use super::answer::{first_of, Answer, Empty};
 use super::places::Place;
-use super::risks::{links_of, no_risk};
+use super::risks::{judged_targets, links_of, no_risk};
 use super::source::CALL_TIME;
 use super::{field, fields, rows, text, Facts, Refused};
 
@@ -55,10 +55,12 @@ fn last_runs(targets: &[Value]) -> impl Iterator<Item = Place> + '_ {
         .map(|id| Place::Run(id.to_string()))
 }
 
-/// What it means that no DR test of `dr` is late.
-fn no_dr_test(dr: &DrDue) -> Empty {
+/// What it means that no DR test of `dr`, read for `environment`, is late.
+fn no_dr_test(facts: &Facts<'_>, environment: Option<&str>, dr: &DrDue) -> Empty {
     match rows(&dr.body, "targets").len() {
-        0 => Empty::NotKnown("no target has a DR test or a plan for one".to_string()),
+        0 => facts.shows_no("a DR test or a plan for one", environment, || {
+            Empty::NotKnown("no target has a DR test or a plan for one".to_string())
+        }),
         targets => Empty::None(format!(
             "the DR tests of all {targets} targets are in order"
         )),
@@ -73,7 +75,7 @@ fn no_dr_test(dr: &DrDue) -> Empty {
 pub(crate) async fn dr_due(facts: &Facts<'_>) -> Result<Answer, Refused> {
     let dr = dr_view(facts, None).await?;
     let links: Vec<Place> = last_runs(&dr.late).collect();
-    let means = no_dr_test(&dr);
+    let means = no_dr_test(facts, None, &dr);
     Ok(Answer::new(json!({
         "as_of_ns": field(&dr.body, "as_of_ns"),
         "states": dr.body["summary"]["states"],
@@ -144,10 +146,13 @@ impl SloTests {
         first_of("SLOs read for slo_tests", self.read, self.active).map(|cut| cut + &why)
     }
 
-    /// What it means that none is late.
-    fn none(&self) -> Empty {
+    /// What it means that none is late, for the call that asked for
+    /// `environment`.
+    fn none(&self, facts: &Facts<'_>, environment: Option<&str>) -> Empty {
         if self.active == 0 {
-            return Empty::NotKnown("there is no active SLO".to_string());
+            return facts.shows_no("an active SLO", environment, || {
+                Empty::NotKnown("there is no active SLO".to_string())
+            });
         }
         if self.read < self.active {
             return Empty::NotKnown(format!(
@@ -241,7 +246,9 @@ pub(crate) async fn due(facts: &Facts<'_>, environment: Option<&str>) -> Result<
         .chain(of_slos)
         .chain(links_of(&evidence))
         .collect();
-    let (no_dr, no_slo, no_evidence) = (no_dr_test(&dr), slos.none(), no_risk(&risks));
+    let no_dr = no_dr_test(facts, environment, &dr);
+    let no_slo = slos.none(facts, environment);
+    let no_evidence = no_risk(facts, environment, judged_targets(&risks));
     let cut = slos.cut();
     Ok(Answer::new(json!({
         "as_of_ns": now_ns,
@@ -296,7 +303,8 @@ mod tests {
                 active,
                 read,
             };
-            let none = match tests.none() {
+            let lake = Facts::of_the_lake(tokio::time::Instant::now());
+            let none = match tests.none(&lake, None) {
                 Empty::None(_) => "none",
                 Empty::NotKnown(_) => "not known",
             };

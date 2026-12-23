@@ -113,13 +113,30 @@ What a script gets, and what it gives back:
 | Time | The `timeout_s` of the step, 300 seconds when it gives none, and never more than 3600 |
 | Output | At most 8 MiB of each stream is kept |
 | The end | On a timeout or a stop, Tumult kills the process group of the script: the script and every process it started there |
+| What the script leaves | A step ends when its script exited and its output is closed. A process that stays must not hold that output: start it with `>/dev/null 2>&1`, or send its output to a file in `TUMULT_RUN_DIR`. Else the step runs until its `timeout_s` and fails |
 
-A process that leaves the group, with `setsid`, lives on. To end it:
+A process that leaves the group, with `setsid`, lives on. There are two ways to
+end it. Do both, as `entropy-drain` and `stop-entropy-drain` of
+tumult-timewarp do:
 
-| Plugin | What to do |
+| Who ends it | What the script does |
 |---|---|
-| Your own | Write its pid to a file in `TUMULT_RUN_DIR`, the folder of the run of the plugin. End it in the stop function of the plugin, as `entropy-drain` and `stop-entropy-drain` of tumult-timewarp do |
-| Bundled | Also write an empty file named for the pid in `sessions/` of that folder. The process stays the leader of its session, with a script of the plugin as its command. Tumult then ends the session when the run ends |
+| The stop function of the plugin | Write the pid to a file in `TUMULT_RUN_DIR`, the folder of the run of the plugin. The stop function reads it, checks that the process is its own, and ends it |
+| Tumult, at the end of the run | Name the session in `sessions/` of that folder. The name of the file is the pid of the session leader, and the file holds the start time of the leader, the 22nd field of `/proc/<pid>/stat` |
+
+```bash
+# In the script that leads the session; its program name holds no blank.
+mkdir -p "${TUMULT_RUN_DIR}/sessions"
+cut -d ' ' -f 22 "/proc/$$/stat" > "${TUMULT_RUN_DIR}/sessions/$$"
+```
+
+Keep `TUMULT_RUN_DIR` in the environment of the process: Tumult signals only a
+process that shows it. Always claim the session of a program that sets its
+title, such as `sshd`, nginx, PostgreSQL or Redis: the title writes over the
+environment, and without a claim nothing shows that it comes from the run. With
+the claim the run waits for a person, and its stop function must end it. A run with a process that Tumult can not end waits in
+`rollback_pending`: see
+[When a run says that it is done](../architecture/runs-and-approvals.md#when-a-run-says-that-it-is-done).
 
 An action, `actions/kill-worker.sh`:
 
@@ -210,6 +227,11 @@ Tips:
 - Start each script with `set -eu`.
 - Make an action safe to run twice where you can.
 - Add a rollback action for each fault that does not end by itself.
+- An undo may run more than once. A run rolls back again when a process of it
+  ended while the rollback ran, and a retry runs every rollback step again.
+  Make an undo succeed when there is nothing to undo, and make it remove every
+  copy of the fault. `unpause-container` and `start-container` do so with
+  `if_not: ok`.
 - Name the plugin `tumult-<technology>`.
 
 ## Shared checks

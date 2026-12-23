@@ -20,6 +20,7 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 mod activity;
+mod claim;
 /// K6 load executor — spawns k6 and parses its summary into a `LoadResult`.
 pub mod driver_environment;
 mod experiment;
@@ -33,10 +34,14 @@ pub mod oha;
 mod phases;
 pub(crate) mod robustness;
 mod sampler;
+mod settle;
 mod telemetry;
 
-pub use experiment::{run_experiment, run_experiment_with_sampling, run_orphan_rollback};
+pub use experiment::{
+    injected_nothing, run_experiment, run_experiment_with_sampling, run_orphan_rollback,
+};
 pub use gameday::{run_gameday, run_gameday_with_wiring, ExperimentWiring};
+pub use settle::{left_of, roll_back_and_settle, rolled_back, settle, Settled, LEFT_BEHIND};
 pub use telemetry::epoch_nanos_now;
 
 pub(crate) const TRACER_NAME: &str = "tumult-engine";
@@ -71,6 +76,15 @@ pub enum RunnerError {
     /// The tool policy refuses a step of the plan. No step ran.
     #[error("{0}")]
     ToolPolicy(crate::tool_policy::PlanRefusal),
+    /// The run did not start its method, and a probe before it left
+    /// something: `left` says what.
+    #[error("{error}; a fault may still be active: {left}")]
+    Left {
+        /// Why the run did not start.
+        error: Box<RunnerError>,
+        /// What is left, for the reader of the run.
+        left: String,
+    },
 }
 
 impl RunnerError {
@@ -95,6 +109,10 @@ impl RunnerError {
                 },
                 |written| unknown.as_in(written).to_string(),
             ),
+            Self::Left { error, left } => format!(
+                "{}; a fault may still be active: {left}",
+                error.for_caller(written)
+            ),
             Self::LoadStart(_) => "load startup failed; the log of the service says why".into(),
             Self::LoadScriptRefused(_) => crate::tool_policy::LOAD_SCRIPT_RULE.into(),
             Self::InvalidRecovery(_) => {
@@ -113,6 +131,10 @@ impl RunnerError {
     pub fn with_values(&self, filled: &crate::types::Experiment) -> String {
         match self {
             Self::ToolPolicy(refusal) => refusal.named_in(filled),
+            Self::Left { error, left } => format!(
+                "{}; a fault may still be active: {left}",
+                error.with_values(filled)
+            ),
             other => other.to_string(),
         }
     }
@@ -281,6 +303,70 @@ pub trait ActivityExecutor: Send + Sync {
         std::sync::Arc::new(crate::tool_policy::ToolPolicy::without_file())
     }
 
+    /// What a service stores of the run of this executor, before its first
+    /// step, to find what the run left when the service crashes. The
+    /// default is for an executor that starts no program.
+    ///
+    /// # Errors
+    ///
+    /// Why the run can not be traced. Such a run does not start.
+    fn traces(&self) -> Result<Option<RunTraces>, String> {
+        Ok(None)
+    }
+
+    /// The folder where the runner claims the k6 or the oha of the `load:`
+    /// block while it runs. Only a run that a service traces
+    /// ([`traces`](Self::traces)) has one. The default has none.
+    ///
+    /// # Errors
+    ///
+    /// Why the folder can not be made. The load does not start then.
+    fn load_claims(&self) -> Result<Option<std::path::PathBuf>, String> {
+        Ok(None)
+    }
+
+    /// End what a run of an earlier process of the service left on this
+    /// host, from the `traces` that process stored.
+    ///
+    /// The default is for an executor that starts no program.
+    ///
+    /// # Errors
+    ///
+    /// [`NotEnded`]: what the run left still runs, or nothing tells.
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
+        let _ = traces;
+        Ok(())
+    }
+
+    /// How many claims that a later look needs the folder of `traces` holds.
+    ///
+    /// The default is for an executor that starts no program.
+    fn count_claims(&self, traces: &RunTraces) -> usize {
+        let _ = traces;
+        0
+    }
+
+    /// Remove the folders of the run with `traces`: it is over, or a person
+    /// closed it, and no later look needs its claims.
+    ///
+    /// The default is for an executor that starts no program.
+    fn forget(&self, traces: &RunTraces) {
+        let _ = traces;
+    }
+
+    /// End what the run of this executor claimed, and look for what is left
+    /// of it, within a bounded time. The end of every run asks
+    /// ([`settle`](fn@settle)), before it says that it is done.
+    ///
+    /// The default is for an executor that starts no program.
+    ///
+    /// # Errors
+    ///
+    /// [`NotEnded`]: something still runs, or nothing tells.
+    fn end_own(&self) -> Result<(), NotEnded> {
+        Ok(())
+    }
+
     /// Where the k6 script of a load of a run of this executor is looked
     /// for, besides the folders of the tool policy. The runner asks only
     /// for a k6 load. The default is the places of this process, with no
@@ -288,6 +374,73 @@ pub trait ActivityExecutor: Send + Sync {
     fn load_places(&self) -> crate::tool_policy::LoadPlaces {
         crate::tool_policy::LoadPlaces::of_this_process()
     }
+}
+
+/// What a service stores of a run to find, after a crash, the processes its
+/// steps left on the host.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RunTraces {
+    /// The private folder of the run: every script step has it in its
+    /// environment, and a session that outlives its step is claimed in it.
+    pub folder: std::path::PathBuf,
+    /// The folder of `HOME` and `TMPDIR` of the steps: a `process` step has
+    /// it in its environment too. `None` in the plan of an earlier version.
+    #[serde(default)]
+    pub home: Option<std::path::PathBuf>,
+    /// When the run began, in clock ticks since boot. A process whose
+    /// environment can not be read may come from the run only if it started
+    /// later.
+    #[serde(default)]
+    pub since: Option<u64>,
+    /// How many claims `folder` held when a look at the run was not clean.
+    /// They count for the next look: when one is gone then, nothing tells what
+    /// is left. `None` for a run with no such look.
+    #[serde(default)]
+    pub open_claims: Option<usize>,
+    /// Where the processes of the run have their pids. `None` when the
+    /// system does not tell.
+    pub pids: Option<PidPlace>,
+}
+
+/// Why the end of what a run left is not known to be complete. The words
+/// name no folder of the host, and on a service no process either.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotEnded {
+    /// A process of the run still runs, and no claim lets the service end
+    /// it.
+    StillRuns(String),
+    /// Nothing tells whether one does.
+    Unknown(String),
+}
+
+/// The boot of a host and the space of its pids. A pid means the same
+/// process only in the same place.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PidPlace {
+    /// The id of the boot of the host.
+    pub boot: String,
+    /// The id of the machine (`/etc/machine-id`), when it has one. Another
+    /// boot on another machine does not tell that the first one ended.
+    #[serde(default)]
+    pub machine: Option<String>,
+    /// The start time of the process 1, in clock ticks since boot: another
+    /// one for each container. `None` when it can not be read.
+    pub init_start: Option<u64>,
+    /// The number of the space of the pids. The system may give it again once
+    /// the space ended.
+    #[serde(default)]
+    pub space: Option<u64>,
+    /// Whether the pids are those of a container, not of the host.
+    pub container: bool,
+    /// Whether that place ends with the process that ran the run, and every
+    /// process in it: it was process 1, or the child that a known init as
+    /// process 1 waited for. Read when the run began.
+    #[serde(default)]
+    pub ends_with_it: bool,
+    /// The control group of the process that ran the run, which its steps
+    /// inherit. `None` when it can not be read.
+    #[serde(default)]
+    pub control_group: Option<String>,
 }
 
 /// Handle to a running load test process.
@@ -346,14 +499,22 @@ pub fn load_executor_for(
     tool: &LoadTool,
     policy: &crate::tool_policy::ToolPolicy,
 ) -> Result<std::sync::Arc<dyn LoadExecutor>, String> {
+    claimed_load_executor_for(tool, policy, None)
+}
+
+/// [`load_executor_for`], with the folder `claims` where the driver is
+/// claimed while it runs.
+fn claimed_load_executor_for(
+    tool: &LoadTool,
+    policy: &crate::tool_policy::ToolPolicy,
+    claims: Option<std::path::PathBuf>,
+) -> Result<std::sync::Arc<dyn LoadExecutor>, String> {
+    let environment = driver_environment::DriverEnvironment::of(policy).claimed_in(claims);
     let adapter: std::sync::Arc<dyn LoadExecutor> = match tool {
-        LoadTool::K6 => std::sync::Arc::new(k6::K6LoadExecutor::new(
-            driver_environment::DriverEnvironment::of(policy),
-        )),
-        LoadTool::Oha => std::sync::Arc::new(
-            oha::OhaLoadExecutor::default()
-                .with_environment(driver_environment::DriverEnvironment::of(policy)),
-        ),
+        LoadTool::K6 => std::sync::Arc::new(k6::K6LoadExecutor::new(environment)),
+        LoadTool::Oha => {
+            std::sync::Arc::new(oha::OhaLoadExecutor::default().with_environment(environment))
+        }
         LoadTool::Jmeter => {
             return Err("no load adapter for jmeter; supported tools: k6, oha".into())
         }

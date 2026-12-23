@@ -28,6 +28,11 @@ tracing = { workspace = true }
 # The private copy of the plugins of a run lives in a temp folder.
 tempfile = { workspace = true }
 
+# A claim that is too long is cut, and the owner of a folder is checked; see
+# src/kept.rs.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
 [dev-dependencies]
 # The tests find their stand-in programs, never a real program of the machine.
 tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }

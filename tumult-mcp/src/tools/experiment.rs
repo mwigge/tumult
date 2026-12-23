@@ -613,6 +613,14 @@ mod tests {
     use crate::tools::test_support::write_valid_experiment;
     use tempfile::TempDir;
 
+    /// A run in this process, with no daemon to send the journal to.
+    /// Other tests set the variable, so each run holds the environment.
+    fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredReport, ToolError> {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.remove("TUMULT_DAEMON_URL");
+        super::run_experiment(request)
+    }
+
     // ── validate_experiment ───────────────────────────────────
 
     /// The answer of the tool on a machine that runs the experiment at

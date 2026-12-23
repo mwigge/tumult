@@ -302,6 +302,10 @@ pub async fn cmd_gameday_run(
             ej.duration_ms
         );
     }
+    let mut left = None;
+    for run in &journal.experiment_journals {
+        left = left.or(super::run::left_behind(run));
+    }
     let ran = journal.experiment_journals.len();
     for (i, skipped) in gameday.experiments.iter().enumerate().skip(ran) {
         crate::outln!("  #{} [SKIP] {}", i + 1, skipped.path.display());
@@ -361,6 +365,9 @@ pub async fn cmd_gameday_run(
     // its score
     if !journal.passed() {
         return Err(NotPassed(journal.status_text()).into());
+    }
+    if let Some(left) = left {
+        return Err(left.into());
     }
     if let Some(not_stored) = not_stored {
         return Err(not_stored.into());
@@ -482,8 +489,7 @@ async fn import_the_day(day: &tumult_lake::GameDayImport<'_>) -> Result<(bool, O
 fn import_into_the_lake(day: &tumult_lake::GameDayImport<'_>) -> Result<bool> {
     let db_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to resolve analytics store path")?;
-    let writer = tumult_lake::Store::open(&db_path)
-        .and_then(|store| store.writer())
+    let (_, writer) = tumult_lake::Store::open_to_write(&db_path, tumult_lake::Hold::OneWrite)
         .with_context(|| format!("failed to open analytics store: {}", db_path.display()))?;
     Ok(writer.import_gameday(day)?.imported)
 }

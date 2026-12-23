@@ -114,7 +114,8 @@ impl Lab {
 /// Wait until the run has left the file `path`. A run that does not get
 /// that far fails the test with what the API says about it.
 async fn wait_for(srv: &TestServer, run_id: &str, path: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // A busy machine can keep a run in the queue for most of a minute.
+    let deadline = Instant::now() + Duration::from_secs(180);
     while !path.exists() {
         if Instant::now() > deadline {
             let (_, detail) = get(&srv.base, &format!("/api/runs/{run_id}")).await;

@@ -12,7 +12,7 @@ use tumult_core::tool_policy::{LoadPlaces, ToolPolicy};
 use tumult_plugin::arguments::arguments_of_a_step;
 use tumult_plugin::declared::RUN_DIR;
 use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport, PluginOrigin, ALLOW_PLUGIN};
-use tumult_plugin::executor::execute_script_on;
+use tumult_plugin::executor::{execute_script_on, ExecutorError};
 
 use super::{fired, timeout_of};
 use tumult_core::types::{MAX_SCRIPT_TIMEOUT_S, SCRIPT_TIMEOUT_S};
@@ -29,6 +29,8 @@ pub(super) struct OfTheRun<'a> {
     pub(super) load_folders: &'a crate::load_folder::LoadFolders,
     /// The path the programs of its steps are looked up on.
     pub(super) programs: &'a std::ffi::OsStr,
+    /// The programs of its steps that did not end.
+    pub(super) stuck: &'a crate::process::StuckSteps,
 }
 
 /// Dispatch a script provider call to the discovered plugin's script.
@@ -70,7 +72,7 @@ pub(super) fn execute_script_provider(
         base,
         policy,
         load_folders,
-        programs: lookup,
+        ..
     } = *run;
     let start = std::time::Instant::now();
     let refused = |reason: String| ActivityOutcome {
@@ -146,15 +148,26 @@ pub(super) fn execute_script_provider(
         Ok(root) => root,
         Err(reason) => return refused(reason),
     };
-    if let Err(reason) = settle_load_script(policy, load_folders, discovered, &root, &mut arguments)
-    {
+    if let Err(reason) = settle_load_script(
+        policy,
+        (load_folders, copies),
+        discovered,
+        &root,
+        &mut arguments,
+    ) {
         return refused(reason);
     }
-    let missing = tumult_plugin::programs::missing_on(declared.programs, lookup);
+    let missing = tumult_plugin::programs::missing_on(declared.programs, run.programs);
     if !missing.is_empty() {
-        return refused(missing_programs(plugin, function, &missing, lookup, policy));
+        return refused(missing_programs(
+            plugin,
+            function,
+            &missing,
+            run.programs,
+            policy,
+        ));
     }
-    let programs = match copies.programs_of(discovered, function, declared.programs, lookup) {
+    let programs = match copies.programs_of(discovered, function, declared.programs, run.programs) {
         Ok(programs) => programs,
         Err(reason) => return refused(reason),
     };
@@ -177,44 +190,57 @@ pub(super) fn execute_script_provider(
     ));
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
     match result {
-        Ok(result) => {
-            let success = result.succeeded();
-            let stdout = result.stdout.trim();
-            let stderr = result.stderr.trim();
-            ActivityOutcome {
-                success,
-                output: if stdout.is_empty() {
-                    None
-                } else {
-                    Some(stdout.to_string())
-                },
-                error: if success {
-                    if stderr.is_empty() {
-                        None
-                    } else {
-                        Some(stderr.to_string())
-                    }
-                } else if stderr.is_empty() {
-                    let status = result.exit_status.code().map_or_else(
-                        || "termination by signal".to_string(),
-                        |code| format!("exit code {code}"),
-                    );
-                    Some(format!(
-                        "script '{}' failed ({status})",
-                        script_rel.display()
-                    ))
-                } else {
-                    Some(stderr.to_string())
-                },
-                duration_ms,
-            }
-        }
+        Ok(result) => outcome_of(&result, script_rel, duration_ms),
         Err(e) => ActivityOutcome {
             success: false,
             output: None,
-            error: Some(e.to_string()),
+            error: Some(words_of(&e, run.stuck)),
             duration_ms,
         },
+    }
+}
+
+/// The outcome of the script `script`, which ended with `result`.
+fn outcome_of(
+    result: &tumult_plugin::executor::ScriptResult,
+    script: &std::path::Path,
+    duration_ms: u64,
+) -> ActivityOutcome {
+    let success = result.succeeded();
+    let stdout = result.stdout.trim();
+    let stderr = result.stderr.trim();
+    ActivityOutcome {
+        success,
+        output: if stdout.is_empty() {
+            None
+        } else {
+            Some(stdout.to_string())
+        },
+        error: if success {
+            if stderr.is_empty() {
+                None
+            } else {
+                Some(stderr.to_string())
+            }
+        } else if stderr.is_empty() {
+            let status = result.exit_status.code().map_or_else(
+                || "termination by signal".to_string(),
+                |code| format!("exit code {code}"),
+            );
+            Some(format!("script '{}' failed ({status})", script.display()))
+        } else {
+            Some(stderr.to_string())
+        },
+        duration_ms,
+    }
+}
+
+/// The words on `error` for the reader of the step. A script that still runs
+/// is noted as `stuck` and named.
+fn words_of(error: &ExecutorError, stuck: &crate::process::StuckSteps) -> String {
+    match error {
+        ExecutorError::NotEnded { why, pid } => format!("{why}; {}", stuck.note(*pid)),
+        other => other.to_string(),
     }
 }
 
@@ -337,7 +363,7 @@ pub(crate) fn bundled_load_root(
 /// run.
 fn settle_load_script(
     policy: &ToolPolicy,
-    load_folders: &crate::load_folder::LoadFolders,
+    (load_folders, copies): (&crate::load_folder::LoadFolders, &crate::copies::RunCopies),
     discovered: &DiscoveredPlugin,
     root: &std::path::Path,
     arguments: &mut HashMap<String, String>,
@@ -355,7 +381,7 @@ fn settle_load_script(
     let places = LoadPlaces {
         bundled: vec![root.to_path_buf()],
         copied: load_folders
-            .copy_for(policy, std::path::Path::new(&given))?
+            .copy_for(policy, copies, std::path::Path::new(&given))?
             .into_iter()
             .collect(),
         ..LoadPlaces::of_this_process()
@@ -408,7 +434,10 @@ mod tests {
 
         let settled = settle_load_script(
             &ToolPolicy::without_file(),
-            &crate::load_folder::LoadFolders::default(),
+            (
+                &crate::load_folder::LoadFolders::default(),
+                &crate::copies::RunCopies::default(),
+            ),
             &plugin,
             std::path::Path::new("/srv/copy"),
             &mut arguments,
@@ -416,5 +445,22 @@ mod tests {
 
         assert_eq!(settled, Ok(()));
         assert_eq!(arguments[LOAD_SCRIPT], "load.js");
+    }
+
+    #[test]
+    fn a_script_that_still_runs_is_named_and_kept_for_the_last_look() {
+        let stuck = crate::process::StuckSteps::new(crate::left_behind::Reader::Caller);
+        let stopped = words_of(&ExecutorError::Stopped, &stuck);
+        assert_eq!(stopped, "script stopped before it finished");
+        assert!(stuck.pids().is_empty());
+
+        let still_runs = ExecutorError::NotEnded {
+            why: "script timed out after 1s".into(),
+            pid: Some(4242),
+        };
+        let words = words_of(&still_runs, &stuck);
+        assert!(words.starts_with("script timed out after 1s; "), "{words}");
+        assert!(words.contains("still runs"), "{words}");
+        assert!(stuck.pids().contains(&4242));
     }
 }

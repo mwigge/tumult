@@ -347,27 +347,48 @@ pub async fn stop(
     }
 }
 
+/// The body of [`retry_rollback`]. It may be left out.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryRollbackRequest {
+    /// End the run as it is when its rollback can still not run to its end.
+    #[serde(default)]
+    close: bool,
+}
+
 /// `POST /api/runs/{id}/retry-rollback` (admin): run the stored rollback
 /// of a run in `rollback_pending` once more, after the admin fixed what
 /// kept it from running, without a restart of the daemon. The audit trail
 /// of the run names who asked. The answer is in fixed words: it holds no
 /// value and no path of the host; the log of the service says why a
-/// rollback is still pending.
+/// rollback is still pending. With `close`, such a run ends as it is, and
+/// its error says who closed it and what may still be active.
 pub async fn retry_rollback(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
+    body: Option<Json<RetryRollbackRequest>>,
 ) -> Result<Json<Value>, ApiError> {
     use tumult_ingest::RetriedRollback;
     let Some(queue) = state.runs_handle() else {
         return Err(unavailable("run queue is not wired"));
     };
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
-    match queue
-        .retry_rollback(&id, principal.actor().as_deref())
-        .await
-    {
+    let actor = principal.actor();
+    let Json(request) = body.unwrap_or_default();
+    let retried = if request.close {
+        queue.close_rollback(&id, actor.as_deref()).await
+    } else {
+        queue.retry_rollback(&id, actor.as_deref()).await
+    };
+    match retried {
         Ok(RetriedRollback::Completed) => Ok(Json(json!({"run_id": id, "rollback": "completed"}))),
+        Ok(RetriedRollback::Unchecked(note)) => Ok(Json(
+            json!({"run_id": id, "rollback": "completed", "note": note}),
+        )),
+        Ok(RetriedRollback::Closed(note)) => Ok(Json(
+            json!({"run_id": id, "rollback": "closed", "note": note}),
+        )),
         Ok(RetriedRollback::StillPending) => Ok(Json(json!({
             "run_id": id,
             "rollback": "still pending",

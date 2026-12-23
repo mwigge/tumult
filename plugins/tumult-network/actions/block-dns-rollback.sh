@@ -1,23 +1,46 @@
 #!/bin/sh
 # Rollback: remove tumult DNS block entries
-# Handles both /etc/hosts entries and iptables rules
+# Handles both /etc/hosts entries and iptables rules. It fails, with the
+# words of the tool, when an entry or a rule can not be read or removed. So
+# it also needs the rights to read the rules when only an entry was added:
+# nothing else shows that no rule is left.
 set -eu
 
 MARKER="tumult-dns-block"
 
-# Remove /etc/hosts entries if any
-if grep -q "${MARKER}" /etc/hosts 2>/dev/null; then
+# Remove /etc/hosts entries if any. grep exits with 1 for no entry, and
+# with more for a file it can not read.
+HOSTS=1
+if [ -e /etc/hosts ]; then
+    HOSTS=0
+    grep -q "${MARKER}" /etc/hosts || HOSTS=$?
+fi
+if [ "${HOSTS}" -gt 1 ]; then
+    echo "error: can not read /etc/hosts" >&2
+    exit 1
+fi
+if [ "${HOSTS}" -eq 0 ]; then
     sed -i.bak '/tumult-dns-block/d' /etc/hosts
     rm -f /etc/hosts.bak
     echo "DNS block entries removed from /etc/hosts"
 fi
 
-# Remove iptables rules if present
+# Remove the iptables rules with the comment of Tumult, on whatever port
+# block-dns took.
 if command -v iptables >/dev/null 2>&1 && [ "$(uname -s)" = "Linux" ]; then
-    iptables -D OUTPUT -p udp --dport 53 -j DROP -m comment --comment "${MARKER}" 2>/dev/null && \
-        echo "removed UDP DNS block rule" || true
-    iptables -D OUTPUT -p tcp --dport 53 -j DROP -m comment --comment "${MARKER}" 2>/dev/null && \
-        echo "removed TCP DNS block rule" || true
+    RULES=$(iptables -S OUTPUT 2>&1) || {
+        echo "error: can not read the iptables rules: ${RULES}" >&2
+        exit 1
+    }
+    BLOCKS=$(printf '%s\n' "${RULES}" \
+        | sed -n '/tumult-dns-block/s/.* -p \([a-z]*\) .*--dport \([0-9]*\) .*/\1 \2/p')
+    while read -r PROTO PORT; do
+        [ -n "${PORT}" ] || continue
+        iptables -D OUTPUT -p "${PROTO}" --dport "${PORT}" -j DROP -m comment --comment "${MARKER}"
+        echo "deleted the DNS block rule of ${PROTO} port ${PORT}"
+    done <<EOF
+${BLOCKS}
+EOF
 fi
 
 echo "DNS block rollback complete"

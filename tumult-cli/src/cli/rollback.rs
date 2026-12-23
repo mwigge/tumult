@@ -7,6 +7,10 @@ pub(crate) enum RollbackAction {
     Retry {
         /// The id of the run
         run_id: String,
+        /// End the run as it is when its rollback can still not run to its
+        /// end: the run then says who closed it and what may still be active
+        #[arg(long)]
+        close: bool,
         /// Print the JSON answer of the daemon
         #[arg(long)]
         json: bool,

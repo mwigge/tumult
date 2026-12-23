@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock};
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::controls::ControlIdentity;
-use tumult_core::runner::{ActivityExecutor, ActivityOutcome};
+use tumult_core::runner::{ActivityExecutor, ActivityOutcome, NotEnded, RunTraces};
 use tumult_core::tool_policy::{
     Place, PlanRefusal, PluginRecord, ToolPolicy, ToolPolicyRecord, Verdict,
 };
@@ -30,14 +30,19 @@ mod copies;
 mod digests;
 mod environment;
 mod hold;
+#[cfg(target_os = "linux")]
+mod init;
 mod k6_imports;
+mod kept;
+mod left_behind;
 mod load_folder;
 mod native;
 pub mod plan_text;
 pub mod policy;
 mod process;
+#[cfg(target_os = "linux")]
+mod reach;
 mod script;
-mod sessions;
 mod tools;
 
 use native::execute_native;
@@ -82,6 +87,10 @@ pub struct ProviderExecutor {
     load_folders: load_folder::LoadFolders,
     /// The folder of the run and the small environment of its steps.
     environment: environment::RunEnvironment,
+    /// When this executor was made, before the first step of its run.
+    since: Option<u64>,
+    /// The programs of the `process` steps that did not end.
+    stuck: process::StuckSteps,
 }
 
 /// When the texts of this process name no folder of the host, the record
@@ -129,6 +138,7 @@ impl ProviderExecutor {
         injected_env: HashMap<String, String>,
         today: Today,
     ) -> Self {
+        let reader = reader_of(&policy);
         Self {
             environment: environment::RunEnvironment::new(
                 policy.step_env(),
@@ -139,8 +149,15 @@ impl ProviderExecutor {
             today,
             plugins: OnceLock::new(),
             copies: copies::RunCopies::default(),
+            since: left_behind::now(),
+            stuck: process::StuckSteps::new(reader),
             load_folders: load_folder::LoadFolders::default(),
         }
+    }
+
+    /// Who reads what this executor says of the processes of its run.
+    fn reader(&self) -> left_behind::Reader {
+        reader_of(&self.policy)
     }
 
     /// The script plugins the policy lets a step run, read the first time
@@ -327,7 +344,15 @@ impl ProviderExecutor {
                 // The declared env, with the identity, wins over the
                 // injected env.
                 let env = self.merged_process_env(env);
-                execute_process(path, arguments, &env, base, timeout_s.as_ref(), stop)
+                execute_process(
+                    path,
+                    arguments,
+                    &env,
+                    base,
+                    timeout_s.as_ref(),
+                    stop,
+                    &self.stuck,
+                )
             }
             Provider::Script {
                 plugin,
@@ -352,6 +377,7 @@ impl ProviderExecutor {
                         policy: &self.policy,
                         load_folders: &self.load_folders,
                         programs: &self.environment.path_of_programs(),
+                        stuck: &self.stuck,
                     },
                     plugins,
                     plugin,
@@ -372,7 +398,7 @@ impl ProviderExecutor {
                     function,
                     arguments,
                 );
-                execute_native(plugin, function, &sent, &self.policy, stop)
+                execute_native(plugin, function, &sent, &self.policy, stop, &self.copies)
             }
         }
     }
@@ -410,6 +436,7 @@ pub fn take_policy(reader: &tumult_core::tool_policy::Reader) -> TakenPolicy {
     load_policy(reader).map(Arc::new).map_err(|error| {
         tracing::error!(
             name: "tool_policy.not_taken",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { error.message = %error.for_the_log(), file.path = %error.path().display() },
             "the tool policy file was not taken; the run is refused"
         );
@@ -482,6 +509,7 @@ pub fn warn_of_unknown_functions(policy: &ToolPolicy) {
         }
         tracing::warn!(
             name: "tool_policy.function_unknown",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { config.key = "service_functions", config.value = %entry },
             "an entry of service_functions names a function no plugin of the policy holds"
         );
@@ -500,6 +528,7 @@ pub fn list_plugins_under(reader: tumult_core::tool_policy::Reader) {
         Err(error) => {
             tracing::warn!(
                 name: "tool_policy.not_taken",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
                 { error.message = %error.for_the_log(), file.path = %error.path().display() },
                 "the tool policy file was not taken; the listings show the bundled plugins only"
             );
@@ -572,6 +601,40 @@ impl ActivityExecutor for PolicyNotTaken {
     fn tools_of(&self, _experiment: &Experiment) -> Result<BTreeMap<String, String>, PlanRefusal> {
         Err(PlanRefusal::NotTaken(self.reason.clone()))
     }
+
+    /// By the traces alone, whatever the policy says now.
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
+        left_behind::end(traces, left_behind::Reader::Caller)
+    }
+
+    fn count_claims(&self, traces: &RunTraces) -> usize {
+        kept::count_claims(&traces.folder)
+    }
+
+    fn forget(&self, traces: &RunTraces) {
+        forget(traces);
+    }
+}
+
+/// Who reads what an executor under `policy` says of the processes of a run.
+fn reader_of(policy: &ToolPolicy) -> left_behind::Reader {
+    match policy.seat() {
+        tumult_core::tool_policy::Seat::Cli => left_behind::Reader::User,
+        tumult_core::tool_policy::Seat::Service => left_behind::Reader::Caller,
+    }
+}
+
+/// Remove the folders that the run with `traces` left on this host.
+fn forget(traces: &RunTraces) {
+    kept::forget(&traces.folder);
+    if let Some(home) = &traces.home {
+        kept::forget(home);
+    }
+}
+
+/// Warn a service that starts of what no look at a run can see on this host.
+pub fn warn_of_hidden_processes() {
+    left_behind::warn_of_hidden_processes();
 }
 
 /// The outcome of a step that the tool policy refuses. It names the step
@@ -602,6 +665,58 @@ impl ActivityExecutor for ProviderExecutor {
 
     fn tool_policy(&self) -> Arc<ToolPolicy> {
         self.policy.clone()
+    }
+
+    /// The private folder of the run, which holds the claims of its
+    /// sessions and of its load, and the folder of the `HOME` of its steps.
+    /// Both are made now, so what is stored holds for every step.
+    fn traces(&self) -> Result<Option<RunTraces>, String> {
+        let folder = self
+            .copies
+            .traced_folder()
+            .map_err(|error| folder_not_made(&error))?;
+        let home = self.environment.folder()?;
+        Ok(Some(RunTraces {
+            open_claims: self.copies.open_claims(),
+            ..left_behind::traces_of(&folder, Some(home), self.since)
+        }))
+    }
+
+    /// What the steps of this run left. A run that made no folder started no
+    /// program.
+    fn end_own(&self) -> Result<(), NotEnded> {
+        let home = self.environment.made();
+        let Some(folder) = self.copies.folder().or_else(|| home.clone()) else {
+            return Ok(());
+        };
+        let traces = left_behind::traces_of(&folder, home, self.since);
+        let said = left_behind::end_own(&traces, self.reader(), &self.stuck.pids());
+        self.copies.looked(said.is_ok());
+        said
+    }
+
+    fn load_claims(&self) -> Result<Option<std::path::PathBuf>, String> {
+        self.copies
+            .load_claims()
+            .map_err(|error| folder_not_made(&error))
+    }
+
+    /// By the traces alone, whatever the policy says now.
+    fn end_left_behind(&self, traces: &RunTraces) -> Result<(), NotEnded> {
+        left_behind::end(traces, self.reader())
+    }
+
+    fn count_claims(&self, traces: &RunTraces) -> usize {
+        kept::count_claims(&traces.folder)
+    }
+
+    fn forget(&self, traces: &RunTraces) {
+        if self.copies.folder().as_ref() == Some(&traces.folder) {
+            // Its own folder goes with it.
+            self.copies.looked(true);
+            return;
+        }
+        forget(traces);
     }
 
     /// The places of this process, and the bundled k6 scripts in the
@@ -669,7 +784,7 @@ impl ActivityExecutor for ProviderExecutor {
         }
         for (_, script) in tools::load_scripts_of(experiment) {
             self.load_folders
-                .copy_for(&self.policy, &script)
+                .copy_for(&self.policy, &self.copies, &script)
                 .map_err(PlanRefusal::NotTaken)?;
         }
         for step in &admin_steps {
@@ -703,6 +818,17 @@ impl ActivityExecutor for ProviderExecutor {
             ..ToolPolicyRecord::default()
         }))
     }
+}
+
+/// [`environment::FOLDER_NOT_MADE`], with `error` in the log of the service.
+fn folder_not_made(error: &std::io::Error) -> String {
+    tracing::error!(
+        name: "run.folder_not_made",
+        target: tumult_core::tool_policy::SERVICE_ONLY,
+        { error.message = %error },
+        "the private folder of a run could not be made"
+    );
+    environment::FOLDER_NOT_MADE.to_string()
 }
 
 /// What a run is told when the private copy of its plugins can not be

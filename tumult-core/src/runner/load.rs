@@ -25,7 +25,12 @@ pub(super) fn executor_for(
     if let Some(executor) = &config.load_executor {
         return Ok(executor.clone());
     }
-    let adapter = super::load_executor_for(&load.tool, &config.tool_policy)
+    let claims = steps
+        .map(super::ActivityExecutor::load_claims)
+        .transpose()
+        .map_err(RunnerError::LoadStart)?
+        .flatten();
+    let adapter = super::claimed_load_executor_for(&load.tool, &config.tool_policy, claims)
         .map_err(RunnerError::LoadStart)?;
     if let crate::tool_policy::Verdict::Refused { rule } =
         config.tool_policy.judge_load_target(load)
