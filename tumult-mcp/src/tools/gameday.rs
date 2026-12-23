@@ -571,7 +571,7 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
-    /// A GameDay in this process, with no daemon to send the journal to.
+    /// A game day in this process, with no daemon to send the journal to.
     /// Other tests set the variable, so each run holds the environment.
     fn gameday_run(
         workspace: &Path,
