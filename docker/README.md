@@ -92,12 +92,12 @@ login only) to `/tmp/tumult-test-key`.
 ```
 
 This bundle starts no daemon, so its server only reads. It takes the shared
-token `TUMULT_MCP_TOKEN`, `tumult-dev` when you set none. To run experiments
-through it, name a `tumultd` it reaches and turn the shared token off:
+token `TUMULT_MCP_TOKEN`, `tumult-dev` when you set none. An agent asks for a
+run through it when you name a `tumultd` it reaches. That daemon runs it, on
+its own host. Turn the shared token off:
 
 ```bash
 export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318
-export TUMULT_MCP_DAEMON_TOKEN=kro_...         # an operator, for the journals
 TUMULT_MCP_TOKEN= ./start.sh tumult
 ```
 

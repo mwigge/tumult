@@ -9,7 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 
 - The MCP server has a setting for its workspace, the one folder its tools read and write files in: `--workspace`, else `TUMULT_MCP_WORKSPACE`, else the folder the server starts in. A path that is not a folder stops the start.
-- `TUMULT_MCP_HTTP_ALLOW` names the options of a run that a caller over HTTP may use: `never`, `no_ingest`.
 - The MCP server speaks revision 2026-07-28 of the standard beside 2025-11-25 and the older ones, over stdio and over HTTP. A client of 2026-07-28 needs no handshake and no session, and `server/discover` tells it what the server offers. Each result says how long the client may keep it.
 - `TUMULT_MCP_ALLOWED_HOSTS` names more hosts the MCP server answers to over HTTP. The compose files and the Kubernetes file name the hosts their own clients use. See [Host names](docs/guides/mcp-guide.md#host-names).
 - The span of a tool call over MCP joins the trace of a caller that sends a `traceparent`, in the `_meta` of the call or as a header.
@@ -386,7 +385,6 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - A test refuses a bundled script that starts a program, an image or shell code that an experiment names.
 - Every MCP tool refuses an argument it does not know, and names it. Before, the argument was dropped and the tool ran.
 - A GameDay file and an autopilot policy run over MCP can only name files in the workspace, links included. `tumult_gameday_run` makes the plan check and the requirement check of `tumult gameday run`, and `tumult_gameday_create` refuses a line break in a name.
-- Over HTTP the MCP server refuses the rollback strategy `never` and `no_ingest`, unless `TUMULT_MCP_HTTP_ALLOW` allows them. Over stdio both stay.
 - No MCP tool writes over the lake or a file DuckDB keeps next to it.
 - An agent CLI that the MCP server starts gets no token or password of the server. It starts in an empty folder, and the programs it starts end with it.
 - Every MCP tool a viewer may call reads the lake of the server, and no other.

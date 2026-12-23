@@ -248,12 +248,15 @@ new events are sent.
 #### Routes for a token for MCP
 
 A token for MCP opens these routes and no other. Each keeps the role and the
-environments of its user.
+environments of its user. No such token approves, rejects or stops a run, or
+breaks the glass.
 
 | Route | For |
 |---|---|
 | `GET /api/mcp/principal` | Who the token names |
-| `POST /api/runs` | A run, with its user as the requester |
+| `POST /api/runs/validate`, `POST /api/runs/dry-run` | `tumult_dry_run` |
+| `POST /api/runs` | `tumult_submit_run`: a run, with its user as the requester |
+| `GET /api/runs/{id}` | `tumult_run_status` |
 | `GET /api/risks`, `GET /api/dr`, `GET /api/slos`, `GET /api/slos/{id}/runs` | `tumult_risks`, `tumult_due` |
 | `GET /api/experiments`, `GET /api/experiments/{id}` | `tumult_run_findings`, `tumult_compare_runs` |
 | `GET /api/dora/{article}` | `tumult_evidence` |
@@ -278,7 +281,7 @@ environments of its user.
 | `GET /api/approvals` | viewer | The runs that wait for approval. |
 | `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. A plan or a tool that changed since the request, or since you read it, is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
-| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. A run that an approval on record can start already is a 409. |
+| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. The answer lists in `changed` the files that changed since the request, which the run takes as they are. A run that an approval on record can start already is a 409. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
 | `GET /api/schedules` | viewer | The schedules. |
 | `POST /api/schedules` | operator | Make a schedule. |
@@ -511,7 +514,7 @@ Scopes are `env_scopes` or `environments`.
 |---|---|
 | `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
 | `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
-| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run: when the inputs changed since, the run is a 409. |
+| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run: when the inputs changed since, the run is a 409. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409. |
 | `POST /api/runs/{id}/approve` | `{"note"?, "pin", "binding"}`: `pin_hash` and `binding` of the request you read, in `approval.request` of `GET /api/runs/{id}`. Any other field is a 422. |
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
 | `POST /api/runs/{id}/break-glass` | `{"justification", "pin", "binding"}`: 10 characters or more, and what `approve` takes |

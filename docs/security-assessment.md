@@ -176,7 +176,8 @@ alerts stay in the Security tab of the repository.
 | Logins | Passwords are hashed with argon2id, and tokens are stored as their SHA-256. After 5 failed logins, one more try is allowed every 10 seconds, per address and user name | `tumult-auth/src/lib.rs`, `tumult-api/src/auth/rate_limit.rs` |
 | MCP over HTTP | A request to a host name the server does not know is refused, and so is one from a web page of an origin that is not allowed. Where tokens are set, each request needs one. Then the MCP SDK reads it | `tumult-mcp/src/server/http.rs`, `tumult-mcp/src/server/hosts.rs` |
 | MCP roles | The role comes from the token of the request itself, and nothing of it stays on a session. A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role, and the import of a topology the admin role. A viewer reads only the lake of the server | `tumult-mcp/src/handler/dispatch.rs` |
-| MCP arguments | A tool refuses an argument it does not know. Over HTTP the rollback strategy `never` and `no_ingest` are refused unless the operator of the server allows them | `tumult-mcp/src/handler/dispatch.rs`, `tumult-mcp/src/server/settings.rs` |
+| MCP arguments | A tool refuses an argument it does not know | `tumult-mcp/src/handler/dispatch.rs` |
+| MCP runs | Over HTTP no tool runs a step in the server. A run goes to `tumultd` with the token of the caller, for the exact plan the caller saw, and a person who did not ask approves it. No token for MCP approves, rejects or stops a run, or breaks the glass | `tumult-mcp/src/handler/caller.rs`, `tumult-mcp/src/handler/dispatch/requests.rs`, `tumult-api/src/auth/middleware.rs` |
 | MCP paths | A path that a client sends, and each file that a GameDay file or an autopilot policy names, must stay inside the workspace of the server. No tool replaces a file that is not a journal, or a file of the lake | `tumult-mcp/src/tools/validation.rs` |
 | Agent CLIs | An agent CLI that the MCP server starts gets a short list of environment variables, an empty folder and at most 10 minutes. It runs as the user of the server | `tumult-agent-cli/src/runner.rs` |
 | Script plugins | The script must sit inside its plugin folder. Arguments reach it as `TUMULT_*` environment variables, never on a command line. A null byte or a bad name is refused. A timeout kills the whole process group. The script inherits the environment of Tumult | `tumult-plugin/src/executor.rs` |
@@ -286,7 +287,8 @@ prompt of an agent, and the agent answers with experiments
 So:
 
 - Read an experiment from an agent before it runs.
-- Have the MCP client ask a person before `tumult_run_experiment`,
+- Have the MCP client ask a person before `tumult_submit_run`,
+  `tumult_run_experiment`,
   `tumult_gameday_run`, `tumult_autopilot_run` with `execute` and
   `tumult_autopilot_respond` with `approve`.
 - On the server, these tools need the operator role, and an approval runs

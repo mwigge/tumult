@@ -3,26 +3,28 @@ title: MCP guide
 parent: Work with AI agents
 grand_parent: Guides
 nav_order: 1
-summary: "The 49 tools, the resources and prompts, how to connect, and how to keep agent context small"
+summary: "The 52 tools, the resources and prompts, how to connect, and how to keep agent context small"
 redirect_from:
   - /guides/token-efficiency.html
 ---
 
 # MCP guide
 
-Tumult has a Model Context Protocol server with 49 tools. An AI agent uses
+Tumult has a Model Context Protocol server with 52 tools. An AI agent uses
 them to answer questions from the facts in the lake, find faults, write and
 run experiments, and read journals. Roles and safety labels keep it from doing more than you allow.
 
 ```mermaid
 flowchart TD
     accTitle: Tumult MCP trust boundary
-    accDescr: A local or HTTP MCP client authenticates to the Tumult server, which authorizes tool calls before reading workspace evidence or invoking targets.
+    accDescr: A local or HTTP MCP client authenticates to the Tumult server, which authorizes tool calls before it reads the workspace. Over HTTP the server asks the daemon for a run: the daemon judges it, a person approves it where it needs that, and the daemon runs it against the target. Over stdio the server runs it as the person who started it.
     client[MCP client] --> transport[stdio or Streamable HTTP]
     transport --> auth[Authentication and role check]
     auth --> server[Tumult MCP tools]
     server --> workspace[Workspace: the one folder the tools work in]
-    server -->|operator role and your approval| targets[Target systems]
+    server -->|HTTP: asks for a run| daemon[tumultd: judges it,<br/>a person approves]
+    daemon --> targets[Target systems]
+    server -->|stdio: runs it as you| targets
 ```
 
 ## Start the server
@@ -90,12 +92,12 @@ anything.
 
 | Tool | Argument | The server |
 |------|----------|------------|
-| `tumult_run_experiment`, `tumult_validate` | `experiment_path` | reads it |
+| `tumult_run_experiment`, `tumult_validate`, `tumult_dry_run`, `tumult_submit_run` | `experiment_path` | reads it |
 | `tumult_read_journal`, `tumult_query_traces`, `tumult_report` | `journal_path` | reads it |
 | `tumult_analyze`, `tumult_compliance`, `tumult_trend` | `journals_path` | reads it |
 | `tumult_list_journals`, `tumult_list_experiments`, `tumult_gameday_list` | `path` | reads the folder |
 | `tumult_gameday_run`, `tumult_gameday_analyze` | `gameday_path` | reads it |
-| `tumult_run_experiment`, `tumult_gameday_run` | `slo_paths` | reads each |
+| `tumult_run_experiment`, `tumult_gameday_run`, `tumult_dry_run` | `slo_paths` | reads each |
 | `tumult_topology_import` | `path` | reads it |
 | `tumult_autopilot_run`, `tumult_autopilot_respond` | `policy_path` | reads it |
 | `tumult_run_experiment` | `journal_path` | writes it |
@@ -153,6 +155,7 @@ viewer reads only the lake the server is set up with.
 | Group | Tools |
 |---|---|
 | Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
+| Ask for a run | `tumult_dry_run`, `tumult_submit_run`, `tumult_run_status` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
 | GameDays | `tumult_gameday_run`, `tumult_gameday_analyze`, `tumult_gameday_create`, `tumult_gameday_list` |
@@ -164,12 +167,13 @@ viewer reads only the lake the server is set up with.
 | Manual registry | `tumult_manual_list`, `tumult_manual_get`, `tumult_manual_create_draft`, `tumult_manual_plans_list` |
 | Access | `tumult_whoami` |
 
-Thirty-nine tools return `structuredContent` and advertise its `outputSchema`. Ask
+Forty-two tools return `structuredContent` and advertise its `outputSchema`. Ask
 `tools/list` when you connect, so the client follows the server you run and
 not this page.
 
 A tool refuses an argument it does not know, and the error names it. So a
-call with `dry_run: true`, which no tool has, starts no fault.
+call with `dry_run: true`, which no tool has, starts no fault. To look
+before a run, use [`tumult_dry_run`](#ask-for-a-run).
 
 `tumult_trend` takes the metrics of [`tumult trend`](cli-reference.md#tumult-trend),
 the RTO and RPO ones too, and its text has the same table. The point of a run
@@ -181,8 +185,7 @@ larger margin as `improving`.
 `tumult_run_experiment` stores its journal by default and says if that
 worked: in the daemon of `TUMULT_DAEMON_URL` when the server has one, else
 in the lake. `no_ingest` turns it off, and `store_path` picks another lake.
-Over HTTP the server refuses `no_ingest`, and the rollback strategy `never`,
-unless you [allow them](#options-that-are-off-over-http).
+It runs over stdio only: over HTTP an agent [asks for a run](#ask-for-a-run).
 It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
 `force` is set. An objective that names an SLO needs the SLO file in
 `slo_paths`, as `--slo` of the CLI
@@ -190,11 +193,14 @@ It and `tumult_gameday_run` refuse to overwrite an earlier journal unless
 
 ### How a run flows
 
+This is the way of `tumult_run_experiment`, `tumult_gameday_run` and
+autopilot over stdio. Over HTTP the server refuses them.
+
 ```mermaid
 flowchart TD
     accTitle: Runs through MCP and autopilot
-    accDescr: An AI agent, an MCP client or the tour of the learn labs calls the MCP server. The server checks the token and the operator role, and runs one fault at a time: while another runs, a run is refused and autopilot stores a veto. tumult_run_experiment makes the check of tumult validate, then decides where the journal goes. With no TUMULT_DAEMON_URL, a lake that another process holds refuses the run before any step. The engine runs and the journal file is written. With TUMULT_DAEMON_URL the run rows go to that tumultd, else into the lake, written by the server. With no_ingest no rows are written. tumult_gameday_run checks every experiment, runs them in turn and writes the GameDay journal file; with TUMULT_DAEMON_URL it sends each run of the day to that tumultd, else it writes no rows. Autopilot, from tumult_autopilot_run or from tumult autopilot once with execute, opens the lake, stores each decision, and runs each enact decision with the same run tool. Its journals go to autopilot-journals.
-    agent["AI agent, MCP client<br/>or the tour of the labs"] --> auth["Token and role:<br/>operator"]
+    accDescr: An AI agent or an MCP client calls the MCP server over stdio. The server checks the token, when one is set, and the operator role, and runs one fault at a time: while another runs, a run is refused and autopilot stores a veto. tumult_run_experiment makes the check of tumult validate, then decides where the journal goes. With no TUMULT_DAEMON_URL, a lake that another process holds refuses the run before any step. The engine runs and the journal file is written. With TUMULT_DAEMON_URL the run rows go to that tumultd, else into the lake, written by the server. With no_ingest no rows are written. tumult_gameday_run checks every experiment, runs them in turn and writes the GameDay journal file; with TUMULT_DAEMON_URL it sends each run of the day to that tumultd, else it writes no rows. Autopilot, from tumult_autopilot_run or from tumult autopilot once with execute, opens the lake, stores each decision, and runs each enact decision with the same run tool. Its journals go to autopilot-journals.
+    agent["AI agent or MCP client,<br/>over stdio"] --> auth["Token and role:<br/>operator"]
     auth --> slot{"One fault at a time<br/>on this server"}
     slot -->|"another fault<br/>is running"| busy["Refused. Autopilot stores<br/>a veto instead"]
     slot -->|"tumult_run_experiment"| check
@@ -225,8 +231,7 @@ flowchart TD
 
 With `TUMULT_DAEMON_URL` set for the server, a run sends its journal to that
 daemon (`POST /api/import/journal`), with `TUMULT_DAEMON_TOKEN` as its token,
-and never writes a lake itself. The demo stack sets it, so each run through
-MCP, a run of the tour too, lands in Krönika.
+and never writes a lake itself.
 
 Without it, the server writes the lake. A lake has one writer, so before the
 first step `tumult_run_experiment` checks that no other process, such as a
@@ -259,6 +264,122 @@ from that list, and refuses the others. A run is local: it plays the pack
 against a built-in fake of the adapter you pick, injects every fault of the
 pack and checks every contract. The report names the adapter. To run the same
 pack from a shell, use `tumult agentic run --scenario <pack>`.
+
+## Ask for a run
+
+An agent looks at a run, asks for it, and follows it. The daemon judges it. A
+person approves it. No tool approves, rejects or stops a run, or breaks the
+glass.
+
+```mermaid
+sequenceDiagram
+    accTitle: An agent asks for a run, the daemon judges it, a person approves it
+    accDescr: The agent calls tumult_dry_run. The MCP server sends the file to the daemon with the token of the caller, and gives back the tier, the approver, the refusals and the execution hash. The agent calls tumult_submit_run with that hash and a request key. The daemon compares the plan, judges it again and lets it wait for approval, with the user as the requester. Another person approves it on its page in Krönika. The daemon reads the plan and the tools once more and runs the steps. The agent asks tumult_run_status and sees how it ended.
+    actor person as Another person
+    participant agent as Agent of olga
+    participant mcp as tumult-mcp
+    participant daemon as tumultd
+    agent->>mcp: tumult_dry_run
+    mcp->>daemon: validate, dry-run (token of olga)
+    daemon-->>agent: tier T3, approver admin, execution_hash
+    agent->>mcp: tumult_submit_run (execution_hash, request_key)
+    mcp->>daemon: POST /api/runs (token of olga)
+    daemon-->>agent: pending_approval, page of the run
+    person->>daemon: approves on the page in Krönika
+    daemon->>daemon: reads plan and tools again, runs the steps
+    agent->>mcp: tumult_run_status
+    daemon-->>agent: passed
+```
+
+| Tool | What it does | What it needs |
+|---|---|---|
+| `tumult_dry_run` | Says what the daemon says to the run: the tier, who approves it, each refusal, the tools and the plan. Nothing starts | A file of the workspace or a `registry_id`, and an `environment` |
+| `tumult_submit_run` | Asks for the run, as your user | The same, the `execution_hash` of the dry run and a `request_key` you choose |
+| `tumult_run_status` | Says where the run stands | The `run_id` |
+
+- **A look starts nothing.** The daemon keeps the definition it looked at in
+  its registry, as Krönika does when you validate one.
+- **Another plan is refused.** When the file, a value or a secret changed
+  since the dry run, `tumult_submit_run` says to make it again.
+- **One key asks once.** A second call with the same `request_key` gives the
+  first run back, with `already_asked: true`. The key with another run is
+  refused. So a client that got no answer calls again with the same key.
+- **You can not approve it, and nor can your agent.** You are the requester.
+- **Approved is not for good.** A run can go from `queued` back to
+  `pending_approval`, when the plan, a tool or a file changed after the
+  approval. `trail` says what changed.
+- `approval.pin` and `approval.binding` say which state of the request waits:
+  the page in Krönika shows the same.
+- `page` is the page of the run. Set `TUMULT_MCP_KRONIKA_URL` to the address
+  of Krönika in a browser, and it is a whole link.
+
+### Where a run may start
+
+| The server runs | `tumult_dry_run` | `tumult_submit_run`, `tumult_run_status` | `tumult_run_experiment`, `tumult_gameday_run`, autopilot |
+|---|---|---|---|
+| Over HTTP with `TUMULT_DAEMON_URL` | The daemon answers | The daemon answers | Refused, with the tool to use |
+| Over HTTP without a daemon | Checks the plan on the server | Refused | Refused |
+| Over stdio with `TUMULT_DAEMON_URL` | The daemon answers, with your `TUMULT_DAEMON_TOKEN` | The daemon answers | Run on your machine, under the tool policy |
+| Over stdio without a daemon | The check of `tumult run --dry-run`, in its words | Refused | Run on your machine, under the tool policy |
+
+Autopilot here is `tumult_autopilot_run`, and `tumult_autopilot_respond` with
+`approve=true`. A deny stays open over HTTP.
+
+`tumult_validate` checks a file with the tool policy of the server. A program
+or a value that is not on the server is a warning over HTTP, as the daemon
+runs the file. The daemon has the last word: ask `tumult_dry_run`.
+
+### A worked example: ask for a run
+
+olga is an operator. Her agent has a token for MCP of hers. The file
+`rest.toon` waits one second with `tumult-hold`. The answers are real, and
+shortened.
+
+The agent looks: `tumult_dry_run` with
+`{"experiment_path": "rest.toon", "environment": "lab"}`.
+
+```json
+{ "facts": {
+    "allowed": true, "refusals": [], "tier": "T3", "approver_role": "admin",
+    "execution_hash": "4411a585...", "cannot_approve": null,
+    "plan": { "title": "A step that waits", "method": [{ "name": "wait" }] } },
+  "empty": { "refusals": "none: the daemon would take this plan now" } }
+```
+
+It shows the plan to olga, then asks: `tumult_submit_run` with
+`{"experiment_path": "rest.toon", "environment": "lab",
+"execution_hash": "4411a585...", "request_key": "rest-1"}`.
+
+```json
+{ "facts": {
+    "run_id": "1ad31bb0-c3cb-8d79-935b-23436f73d081",
+    "state": "pending_approval", "requested_by": "olga", "already_asked": false,
+    "page": "https://kronika.example.org/runs/1ad31bb0-c3cb-8d79-935b-23436f73d081",
+    "approval": { "tier": "T3", "approver_role": "admin", "pin": "96a60f8c...", "binding": 1 },
+    "trail": [
+      { "event": "requested", "actor": "olga" },
+      { "event": "through_agent", "detail": "client gameday-demo (as stated)" }] } }
+```
+
+An admin opens the page and approves. The agent asks `tumult_run_status` with
+the `run_id`:
+
+```json
+{ "facts": { "state": "passed", "requested_by": "olga", "approved_by": "admin",
+    "experiment_id": "e24c2f1f-47e3-4e80-8859-dff0942a2551" },
+  "links": ["tumult://run/e24c2f1f-47e3-4e80-8859-dff0942a2551"] }
+```
+
+`tumult_run_findings` with that `experiment_id` says what the run found.
+
+When the tool policy of the daemon does not allow a step, `allowed` is `false`,
+the refusal names it, and there is no `execution_hash` to ask with:
+
+```json
+{ "facts": { "allowed": false, "refusals": [{
+    "rule": "tool.process_not_listed",
+    "reason": "activity 'wait': a process step runs only under an exact allow_steps entry of the tool policy" }] } }
+```
 
 ## Ask what broke, what is due and what to test next
 
@@ -469,21 +590,16 @@ MCP. Both need a session or a token for the API. An admin revokes any token.
 A disabled user, an expired or revoked token, or a token for the API gets a
 401.
 
-A token for MCP may also start a run on the daemon itself, with
-`POST /api/runs`, within the role and environments of its user. Its user is
-the requester and can not approve the run. The trail of the run has the event
-`through_agent` with the client name the caller stated, marked
-`(as stated)`, and the daemon writes the log line `api.run.through_agent`.
-
-A run of `tumult_run_experiment` still runs on the host of the MCP server, and
-the server sends the journal with its own `TUMULT_DAEMON_TOKEN`. The next part
-of this release moves those runs through the daemon, with the token of the
-caller.
+A run goes to the daemon with the token of the caller, within the role and
+environments of its user. That user is the requester and can not approve the
+run. The trail of the run has the event `through_agent` with the client name
+the caller stated, marked `(as stated)`, and the daemon writes the log line
+`api.run.through_agent`. Over HTTP the server has no token of its own.
 
 ```mermaid
 flowchart LR
     accTitle: How an agent acts as its user
-    accDescr: A user makes a token for MCP in the daemon and gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool or resource. It writes an audit line for each call. The daemon is ready to take a run with the same token; the runs of the MCP server move there in the next part of this release.
+    accDescr: A user makes a token for MCP in the daemon and gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool or resource. It writes an audit line for each call. A run goes to the daemon with the same token, and waits there for the approval of another person.
     user["User"] -->|"POST /api/tokens,<br/>kind mcp"| daemon[("tumultd")]
     user -->|"gives the token"| agent["Agent"]
     agent -->|"Bearer kro_..."| mcp["tumult-mcp"]
@@ -492,7 +608,7 @@ flowchart LR
     rule -->|"allowed"| tool["Tool"]
     rule -->|"refused"| refusal["Refusal"]
     mcp --> audit["Audit line:<br/>user, client, tool"]
-    tool -.->|"a run, next part<br/>of this release"| daemon
+    tool -->|"asks for a run,<br/>same token"| daemon
 ```
 
 Old shared tokens, from `TUMULT_MCP_TOKEN` or the file of
@@ -519,6 +635,8 @@ found" for what the server does not offer.
 | viewer, any user | `discover`, `fault_catalog`, `scaffold_experiment`, `agents`, the three `agentic_` tools, `validate`, `list_experiments`, `whoami` |
 | viewer, in the environments of the user | `risks`, `due`, `run_findings`, `compare_runs`, `evidence`: the daemon keeps the answer to them |
 | viewer, every environment | the journal, store, compliance, trend, coverage, `chaosgraph_`, topology map, autopilot status and manual tools |
+| viewer, in the environments of the user | `run_status` |
+| operator, in the environments of the user | `dry_run`, `submit_run`, as `POST /api/runs/dry-run` and `POST /api/runs` |
 | operator, any user | `create_experiment` |
 | operator, every environment | `run_experiment`, `report`, `gameday_create`, `gameday_run`, `recommend`, `autopilot_run`, `autopilot_export`, `autopilot_notify`, `manual_create_draft` |
 | approver | `autopilot_respond`, as `POST /api/runs/{id}/approve` |
@@ -561,8 +679,8 @@ limits of its address.
 |---|---|---|
 | Rate of one user, or of all who share one token | 20 a second, bursts of 60 | `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off), `TUMULT_MCP_RATE_LIMIT_BURST` |
 | Calls one user has open at once | 8, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_CALLS_AT_ONCE` (`0` for no bound) |
-| Tool calls that run at once for all users, but for those that read facts | 10, then the next waits until one ends | |
-| Calls that read facts at once for all users | 10. One user holds at most 4 of them. A call that gets no place within its 30 seconds ends with an error | |
+| Tool calls that run at once for all users, but for those that ask the daemon | 10, then the next waits until one ends | |
+| Calls that read facts or ask for a run at once for all users | 10. One user holds at most 4 of them. A call that gets no place within its 30 seconds ends with an error | |
 | Questions to the daemon open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |
 | Of those, questions of one known user | a quarter (8 of 32), then the next waits up to 2 seconds, then 503 | |
 | Of those, questions for tokens not known | half, then the next waits up to 2 seconds, then 503 | |
@@ -635,8 +753,8 @@ digest of the arguments, never the arguments or the token:
 ```json
 {"name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
  "mcp.through_agent": true, "mcp.client.name": "claude-code",
- "gen_ai.tool.name": "tumult_run_experiment",
- "mcp.arguments.digest": "9b1c...e04a", "mcp.outcome": "done", "duration_ms": 8312}
+ "gen_ai.tool.name": "tumult_submit_run",
+ "mcp.arguments.digest": "9b1c...e04a", "mcp.outcome": "done", "duration_ms": 212}
 ```
 
 The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
@@ -652,19 +770,6 @@ line counts the refusals it left out in `suppressed`. The lines
 `mcp.http.sources_full` (every kept address has a question open, so a new
 address gets 503) are bounded the same way. The Host line shows at most 64
 characters of the Host.
-
-### Options that are off over HTTP
-
-Over HTTP a caller cannot use two options of `tumult_run_experiment`:
-
-| Option | Why it is off |
-|---|---|
-| `rollback_strategy: "never"` | The fault stays in place after the run |
-| `no_ingest: true` | The run leaves no record in the lake |
-
-`TUMULT_MCP_HTTP_ALLOW` allows them, by name and separated by commas:
-`never,no_ingest`. A name it does not know stops the start. Over stdio the
-client runs as you do on your own machine, so both stay.
 
 ## Host names
 
@@ -719,11 +824,12 @@ No origin is allowed beyond these, and there is no wildcard.
 ## Safety
 
 Every tool says whether it is read-only, destructive, idempotent and open
-world. Five tools are destructive. Make your client ask a person before
+world. Six tools are destructive. Make your client ask a person before
 each of them, by name:
 
 | Tool | Destructive when |
 |---|---|
+| `tumult_submit_run` | always: it asks the daemon to run faults |
 | `tumult_run_experiment` | always: it runs faults |
 | `tumult_gameday_run` | always: it runs faults |
 | `tumult_autopilot_run` | `execute=true` |
@@ -757,8 +863,8 @@ subquery cannot hide a table, and the error names what it refused.
 Every token an agent reads costs time and money. Tumult helps in five ways:
 
 - **The tool list is short.** `tools/list` says in a line or two what each tool
-  does and when another fits better. The 49 tools take about 60 kB of JSON,
-  32 % less than the 44 tools before them.
+  does and when another fits better. The 52 tools take about 64 kB of JSON,
+  28 % less than the 44 tools before them.
 - **An answer with facts is at most 32 kB of text.** The longest lists lose their last
   rows, and `cut` says how many. Name an environment or a `limit` to get less.
 - **TOON is shorter than JSON.** It has no braces, few quotes and no commas

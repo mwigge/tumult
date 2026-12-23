@@ -98,7 +98,8 @@ objective is breached, and the run is completed.
 | Krönika, the API or a schedule | The SLOs the lake keeps, a draft or active |
 | `tumult run` | `--slo <file>`, once for each SLO |
 | `tumult gameday run` | `--slo <file>`, for every experiment of the GameDay |
-| An agent over MCP, `tumult_run_experiment` | `slo_paths`, a list of SLO files in the workspace |
+| An agent over HTTP, `tumult_submit_run` | The SLOs the lake keeps, as for Krönika |
+| An agent on your machine, `tumult_run_experiment` | `slo_paths`, a list of SLO files in the workspace |
 
 A run that names an SLO it does not have stops before its first step. To
 use an SLO saved in Krönika in `tumult run`, copy its file from the page

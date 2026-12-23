@@ -82,11 +82,6 @@ Tumult refuses to list these folders:
 | The root and the system | `/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib*`, `/var`, `/boot`, `/root`, and `/home` itself |
 | The kernel and devices | `/proc`, `/sys`, `/dev`, or a pseudo file system |
 
-`scripts/gameday-demo.sh` makes `examples/k6` read-only while its server
-runs, after it checked that the folder holds only the scripts git tracks. A
-run that is killed leaves it read-only; put it back with
-`chmod u+w examples/k6 examples/k6/*.js`.
-
 ## When the load runs
 
 ```mermaid

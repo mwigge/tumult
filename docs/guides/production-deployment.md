@@ -262,15 +262,16 @@ Create the first admin with `tumultd create-admin` while the service is stopped.
 Deploy the daemon first. Both files point the server at it, and hold no
 token of a caller: each user makes a
 [token for MCP](mcp-guide.md#tokens-for-agents) and gives it to their agent.
-The server has one token of its own, `TUMULT_DAEMON_TOKEN`: an API token of
-an operator with no environments, for the journals of its runs.
+The server has no token of its own. An agent
+[asks for a run](mcp-guide.md#ask-for-a-run) as its user, the daemon starts it
+on its host, and the tool policy of the daemon holds. Set
+`TUMULT_MCP_KRONIKA_URL` to the address of Krönika in a browser, and an answer
+links the page of the run.
 
 - **systemd:** `deploy/systemd/tumult-mcp.service` runs `tumult mcp serve` on
-  `127.0.0.1:3100`, beside `tumultd.service` on the same host. Its own token
-  is in `/etc/tumult/mcp.env`.
+  `127.0.0.1:3100`, beside `tumultd.service` on the same host.
 - **Kubernetes:** `deploy/k8s/tumult-mcp.yaml` binds `0.0.0.0` for the
-  Service, safe only because the daemon checks each token. Its own token is
-  the secret `tumult-mcp-daemon-token`. It sets `TUMULT_DAEMON_INSECURE=1`,
+  Service, safe only because the daemon checks each token. It sets `TUMULT_DAEMON_INSECURE=1`,
   since the Service of the daemon is plain HTTP inside the cluster: remove it
   when the daemon has TLS. Its health check is `GET /health` on the port plus
   one.
@@ -297,11 +298,12 @@ Kubernetes. When you upgrade:
 3. Give the caller of `tumult_topology_import` a token with the role `admin`.
    Over HTTP, give the agent a [token for MCP](mcp-guide.md#tokens-for-agents)
    of an admin user.
-4. When a caller over HTTP needs `no_ingest` or the rollback strategy
-   `never`, set `TUMULT_MCP_HTTP_ALLOW`.
-5. Set `TUMULT_DAEMON_URL`, and give each caller that starts runs a token for
-   MCP. A shared token only reads. On Kubernetes, make the secret
-   `tumult-mcp-daemon-token` first; `tumult-mcp-token` is no longer read.
+4. Set `TUMULT_DAEMON_URL`, and give each caller that asks for runs a token
+   for MCP. A shared token only reads. On Kubernetes, `tumult-mcp-token` is no
+   longer read.
+5. Give the daemon what the runs need: the programs, the network and the
+   entries of its [tool policy](../security/tool-policy-file.md). No run starts
+   on the host of a server over HTTP any more.
 6. Set `TUMULT_MCP_ALLOWED_HOSTS` to the [host names](mcp-guide.md#host-names)
    your clients use. A request to any other name but localhost is refused.
 

@@ -837,11 +837,12 @@ the service files are in [Production deployment](production-deployment.md).
 
 `tumult-mcp [OPTIONS]` is a separate binary with the same server and the
 same flags as `tumult mcp serve`. It is in the container images and in a
-build from source, not in the release archives. It offers 49 tools; the
+build from source, not in the release archives. It offers 52 tools; the
 [MCP guide](mcp-guide.md) explains each one.
 
 | Area | Tools |
 |---|---|
+| Ask for a run | `tumult_dry_run`, `tumult_submit_run`, `tumult_run_status` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
 | GameDays | `tumult_gameday_run`, `tumult_gameday_analyze`, `tumult_gameday_create`, `tumult_gameday_list` |
@@ -1356,7 +1357,7 @@ have written their journal file by then:
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
 | `agentic smoke`, `run` and `replay` | None: stop the daemon first |
-| The `tumult_run_experiment` tool of `tumult mcp serve`, without `no_ingest` and `TUMULT_DAEMON_URL`. It stops before the first step | Set `TUMULT_DAEMON_URL` for the server: the journal goes to `POST /api/import/journal` |
+| The `tumult_run_experiment` tool of `tumult mcp serve` over stdio, without `no_ingest` and `TUMULT_DAEMON_URL`. It stops before the first step | Set `TUMULT_DAEMON_URL` for the server: the journal goes to `POST /api/import/journal` |
 | The other tools of `tumult mcp serve` that write | None: stop the daemon first |
 | `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
 
@@ -1404,7 +1405,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_DAEMON_URL` for `mcp serve` | Over HTTP the server asks this daemon who each token for MCP names, and every request needs a token. A daemon not over HTTPS must be on loopback, unless `TUMULT_DAEMON_INSECURE=1` |
 | `TUMULT_MCP_RATE_LIMIT_RPS`, `TUMULT_MCP_RATE_LIMIT_BURST`, `TUMULT_MCP_CALLS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_PER_SOURCE`, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` | Limits of each caller of the MCP server, and of the questions to the daemon; see [Refusals and limits](mcp-guide.md#refusals-and-limits) |
 | `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |
-| `TUMULT_MCP_HTTP_ALLOW` | Options of a run that a caller over HTTP may use: `never`, `no_ingest`, separated by commas. Default none; see [Options that are off over HTTP](mcp-guide.md#options-that-are-off-over-http) |
+| `TUMULT_MCP_KRONIKA_URL` | Krönika as a browser reaches it. The answer about a run [asked for over MCP](mcp-guide.md#ask-for-a-run) then links its page. Without it, a server over HTTP gives the path of the page, and one over stdio uses `TUMULT_DAEMON_URL` |
 | `TUMULT_MCP_ALLOWED_HOSTS` | More host names the MCP server answers to over HTTP, separated by commas; see [Host names](mcp-guide.md#host-names) |
 | `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |

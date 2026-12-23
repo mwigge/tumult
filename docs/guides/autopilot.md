@@ -59,7 +59,9 @@ Without `--execute` nothing is injected. The probe of the first guard of each
 playbook still runs once against the target, to check that the gate can see
 the blast. The MCP server has the same loop as `tumult_autopilot_run`,
 `tumult_autopilot_status`, `tumult_autopilot_respond`,
-`tumult_autopilot_export` and `tumult_autopilot_notify`.
+`tumult_autopilot_export` and `tumult_autopilot_notify`. The pass and an
+approval work over stdio only: over HTTP an agent
+[asks for a run](mcp-guide.md#ask-for-a-run).
 
 Each command works on the lake: `--store`, else `TUMULT_LAKE_PATH`, else
 `~/.tumult/lake.duckdb`. With no lake there, it stops with an error.

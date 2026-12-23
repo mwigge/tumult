@@ -369,8 +369,8 @@ class DistributionTests(unittest.TestCase):
 
     def test_each_caller_that_starts_a_run_over_mcp_has_the_token_of_a_user(self):
         # Each file that names the run tool of tumult-mcp, and where its
-        # token comes from. gameday-demo.sh starts a server of its own on
-        # loopback, with no token and no daemon.
+        # token comes from. gameday-demo.sh asks for its runs: it makes a user
+        # and a token for MCP in a daemon of its own.
         source = {
             "labs/engine/tour/mcp.py": "LAB_MCP_TOKEN_FILE",
             "scripts/slo-dora-check.py": '"MCP_TOKEN"',

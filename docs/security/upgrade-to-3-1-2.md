@@ -138,7 +138,10 @@ Every field is in [How to add a tool](add-a-tool.md).
 | Over HTTP a shared token only reads, and goes in the next release | Callers with `TUMULT_MCP_TOKEN` or a token of `TUMULT_MCP_AUTH_CONFIG` | Set `TUMULT_DAEMON_URL` on the server. Each user makes a [token for MCP](../guides/mcp-guide.md#tokens-for-agents) and puts it in their client |
 | With `TUMULT_DAEMON_URL` set, every HTTP request needs a token, on loopback too | A server beside a daemon that had no token | The same: a token for MCP for each user |
 | `tumult_topology_import` needs the role `admin`, and `tumult_autopilot_respond` needs `approver` | Agents that call them as an operator | Use the token for MCP of a user with that role |
-| Over HTTP, `never` and `no_ingest` are off | Callers that leave a fault in place, or keep a run out of the lake | Stop using them, or allow them by name in `TUMULT_MCP_HTTP_ALLOW` |
+| Over HTTP no tool runs a step on the host of the server. `tumult_run_experiment`, `tumult_gameday_run`, `tumult_autopilot_run`, and `tumult_autopilot_respond` with `approve=true`, are refused | Every agent that runs experiments over HTTP | Set `TUMULT_DAEMON_URL`. The agent calls `tumult_dry_run`, then `tumult_submit_run`, and another person approves the run. See [Ask for a run](../guides/mcp-guide.md#ask-for-a-run). Over stdio nothing changes |
+| Without `TUMULT_DAEMON_URL` a server over HTTP reads and validates only | A server over HTTP with no `tumultd` | Start one and name it, or use the server over stdio |
+| The MCP server over HTTP needs no `TUMULT_DAEMON_TOKEN` | Your own compose, Kubernetes and systemd files | Remove it, and revoke that token. Over stdio it stays: it is your own token |
+| `tumult_validate` judges the tool policy too, as the CLI and the daemon do | Callers that read `Valid` as "it may run" | Read the refusal: it names the step and the rule |
 | A tool refuses an argument it does not know | Clients that send extra arguments | Remove the argument the error names |
 | `tumult_report` writes a new file only | Callers that wrote over an old report | Give each report a new name |
 | The server takes one request in a message, and some error codes are new | Clients of your own that send batches or read error codes | Send requests one by one. The codes are in the [changelog](https://github.com/mwigge/tumult/blob/main/CHANGELOG.md) |
@@ -151,7 +154,7 @@ Every field is in [How to add a tool](add-a-tool.md).
 | `tumult-mcp` reaches Docker through the group of the socket | Your own compose files that mount the socket | Set `group_add` to the group of the socket. `make demo` does it for you |
 | The `tumult` image is slim: no compiler, and only the programs its tools start | Images built on top of it, and runs that use k6, oha or the Kafka tools | Add what you need in your own image. See [which image runs which tools](../plugins/index.md#which-image-runs-which-tools) |
 | The demo stack no longer reads `TUMULT_MCP_TOKEN` | Your own client of the MCP server of the demo | `make mcp-token` prints a token for your agent. You may delete the old line from `.env` |
-| `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Make the token of the server itself, and give each user a token for MCP. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
+| `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Give each user a token for MCP. The server has no token of its own. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |
 | The test targets are the compose project `tumult-targets`, not `docker` | Scripts that call `docker compose -p docker` | Use the new name. `make up-targets` stops the old project and keeps its data |
 
 ## Go back

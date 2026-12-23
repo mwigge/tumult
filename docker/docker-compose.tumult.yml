@@ -55,9 +55,8 @@ services:
       # TUMULT_MCP_DAEMON_INSECURE=1.
       TUMULT_DAEMON_URL: ${TUMULT_MCP_DAEMON_URL:-}
       TUMULT_DAEMON_INSECURE: ${TUMULT_MCP_DAEMON_INSECURE:-}
-      # The token of the server itself, an operator of that daemon, for the
-      # journals of its runs.
-      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-}
+      # That daemon as a browser reaches it, for the link to a run.
+      TUMULT_MCP_KRONIKA_URL: ${TUMULT_MCP_KRONIKA_URL:-${TUMULT_MCP_DAEMON_URL:-}}
       # The shared token. It only reads. Set it to nothing to turn it off.
       TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}

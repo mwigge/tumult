@@ -2,15 +2,12 @@
 #
 #   1. Deploy the daemon first: deploy/k8s/tumultd.yaml. It checks the token
 #      of each caller. Without a daemon a server like this one only reads.
-#   2. Give the server a token of its own, of a user of the daemon with the
-#      role operator and no environments. It sends the journals of its runs
-#      with it (do NOT commit a real token):
-#        kubectl create secret generic tumult-mcp-daemon-token \
-#          --from-literal=token="$TOKEN"
-#   3. kubectl apply -f deploy/k8s/tumult-mcp.yaml
-#   4. Each user makes a token for MCP in the daemon and gives it to their
+#   2. kubectl apply -f deploy/k8s/tumult-mcp.yaml
+#   3. Each user makes a token for MCP in the daemon and gives it to their
 #      agent, which calls http://tumult-mcp:3100/mcp with it. See "Tokens for
-#      agents" in docs/guides/mcp-guide.md. No token of a caller is kept here.
+#      agents" in docs/guides/mcp-guide.md. No token of a caller is kept here,
+#      and the server has none of its own: the daemon starts each run an agent
+#      asks for, once a person approves it.
 #      Expose the server externally only through an Ingress that terminates
 #      TLS, and add its host to TUMULT_MCP_ALLOWED_HOSTS below.
 #
@@ -44,8 +41,8 @@ spec:
           # tumult-mcp. The args replace the image CMD.
           args: ["--transport", "http", "--host", "0.0.0.0", "--port", "3100"]
           # The tools read and write files in the workspace only: the
-          # experiments you put there and the journals of their runs. It is a
-          # volume of its own, apart from the one that holds the lake.
+          # experiments you put there. It is a volume of its own, apart from
+          # the one that holds the lake.
           workingDir: /workspace
           ports:
             - { name: mcp, containerPort: 3100 }
@@ -70,10 +67,10 @@ spec:
             # Remove this when the daemon has TLS and the URL is https.
             - name: TUMULT_DAEMON_INSECURE
               value: "1"
-            # The token of the server itself, for the journals of its runs.
-            - name: TUMULT_DAEMON_TOKEN
-              valueFrom:
-                secretKeyRef: { name: tumult-mcp-daemon-token, key: token }
+            # Krönika as a browser reaches it, for the link to the page of a
+            # run. Without it an agent gets the path of the page.
+            # - name: TUMULT_MCP_KRONIKA_URL
+            #   value: https://kronika.example.org
             # To export telemetry, add OTEL_EXPORTER_OTLP_ENDPOINT with a
             # nonempty gRPC URL, e.g. http://otel-collector.observability:4317.
           livenessProbe:

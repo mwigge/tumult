@@ -54,8 +54,8 @@ the same error. The check looks at:
 | Way to run | Its SLOs |
 |---|---|
 | `tumult run`, `tumult gameday run` | The files of `--slo` |
-| MCP `tumult_run_experiment`, `tumult_gameday_run` | The files of `slo_paths` |
-| A daemon run or a daemon GameDay | The SLOs the lake keeps, a draft or active. Validate, the dry run and `POST /api/runs` check them too, and say when an SLO is retired |
+| MCP `tumult_run_experiment`, `tumult_gameday_run`, over stdio | The files of `slo_paths` |
+| A daemon run, also one of MCP `tumult_submit_run`, or a daemon GameDay | The SLOs the lake keeps, a draft or active. Validate, the dry run and `POST /api/runs` check them too, and say when an SLO is retired |
 | MCP autopilot playbooks | None |
 
 | Way to run | When it checks | Where the error goes |

@@ -1,237 +1,231 @@
 #!/bin/sh
-# Tumult GameDay E2E Demo
+# Tumult demo: an agent asks for the experiments of a GameDay
 #
-# Runs a full DORA-compliant resilience GameDay against live infrastructure.
-# Everything starts, runs, and reports automatically.
+# An agent looks at each fault experiment of the Q2 PostgreSQL GameDay over
+# MCP, asks for it, and follows it. The daemon judges each one. You approve
+# it here, as the person who did not ask. The fault then runs against the
+# real PostgreSQL target.
 #
-# Prerequisites: Docker, Rust toolchain (or pre-built tumult binary)
+# Prerequisites: Docker, curl, python3, and the binaries:
+#   cargo build --release -p tumult-mcp -p tumultd
 #
 # Usage:
-#   ./scripts/gameday-demo.sh [--not-a-checkout]
+#   ./scripts/gameday-demo.sh [--yes]
 #
-# The demo makes examples/k6 read-only while its server runs (see below),
-# and first checks that the folder holds only the scripts git tracks, as
-# the index has them. Outside a git checkout it can not check, and starts
-# only with --not-a-checkout, once you have checked the folder yourself.
-# A run that is killed leaves the folder read-only; put it back with:
-#   chmod u+w examples/k6 examples/k6/*.js
+#   --yes  approve each run without a question, for a run with no terminal
 #
 # What happens:
-#   1. Starts chaos targets (PostgreSQL, Redis, Kafka, SSH)
-#   2. Starts tumult-mcp server (Streamable HTTP on :3100)
-#   3. Connects as an MCP client (simulating an agent)
-#   4. Discovers available plugins and actions
-#   5. Runs Q2 PostgreSQL Resilience GameDay (4 experiments)
-#   6. Analyzes results with resilience scoring
-#   7. Queries analytics store (SQL via DuckDB)
-#   8. Shows compliance mapping (DORA, NIS2)
-#   9. Cleans up
+#   1. Starts the chaos targets (PostgreSQL, Redis, Kafka, SSH)
+#   2. Starts tumultd on loopback, with a new lake in a temp folder and a
+#      tool policy that names the one container of the experiments
+#   3. Makes the operator olga and a token for MCP of hers
+#   4. Starts tumult-mcp (Streamable HTTP) beside that daemon
+#   5. As the agent of olga: tumult_dry_run, then tumult_submit_run
+#   6. As the admin: approves the run, when you say yes
+#   7. As the agent: tumult_run_status until it ended, tumult_run_findings
+#   8. Stops both servers and removes the temp folder
+#
+# The shared load and the score of the GameDay need the whole campaign:
+#   tumult gameday run gamedays/q2-postgres-resilience.gameday.toon --force
 
 set -eu
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-MCP_PID=""
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="127.0.0.1"
-PORT="3100"
-BASE="http://${HOST}:${PORT}/mcp"
+MCP_PORT="${MCP_PORT:-3100}"
+DAEMON_PORT="${DAEMON_PORT:-4418}"
+GRPC_PORT="${GRPC_PORT:-4417}"
+MCP="http://${HOST}:${MCP_PORT}/mcp"
+DAEMON="http://${HOST}:${DAEMON_PORT}"
+EXPERIMENTS="${EXPERIMENTS:-pg-connection-kill pg-container-pause pg-cpu-stress pg-mem-stress}"
+MCP_PID=""
+DAEMON_PID=""
+WORK=""
 
-# ── Helpers ──────────────────────────────────────────────────
-
-# The k6 scripts of the GameDay. On a service a load script runs only from
-# a folder the tool policy lists (an admin runs once:
-# tumult tools allow-load-folder <repository>/examples/k6), and only while
-# the folder and its scripts are read-only to the service. The demo makes
-# them read-only while the server runs, and writable again at the end.
-K6_DIR="${PROJECT_DIR}/examples/k6"
-
-NOT_A_CHECKOUT=0
+YES=0
 case "${1:-}" in
-    --not-a-checkout) NOT_A_CHECKOUT=1 ;;
+    --yes) YES=1 ;;
     "") ;;
     *)
-        echo "usage: $0 [--not-a-checkout]" >&2
+        echo "usage: $0 [--yes]" >&2
         exit 2
         ;;
 esac
 
-# A file in examples/k6 that git does not track, or that differs from the
-# index, is refused before the folder is made read-only: read-only, it
-# would pass as a load script of the operator.
-check_k6_dir() {
-    if ! git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-        if [ "$NOT_A_CHECKOUT" = 1 ]; then
-            echo "Not a git checkout: you checked that examples/k6 holds only your own scripts."
-            return 0
-        fi
-        echo "Not a git checkout, so the demo can not check that examples/k6 holds only" >&2
-        echo "the scripts of the repository. Check the folder, then run again with" >&2
-        echo "--not-a-checkout." >&2
-        exit 1
-    fi
-    found=$( (git -C "$PROJECT_DIR" ls-files --others -- examples/k6 &&
-        git -C "$PROJECT_DIR" diff --name-only -- examples/k6) | sort -u)
-    if [ -n "$found" ]; then
-        echo "examples/k6 holds files git does not track or that differ from the index:" >&2
-        echo "$found" | sed 's/^/  /' >&2
-        echo "Remove or restore them; the demo makes the folder read-only and its server" >&2
-        echo "would then take them as load scripts." >&2
-        exit 1
-    fi
-}
+# ── Helpers ──────────────────────────────────────────────────
 
 cleanup() {
     echo ""
     echo "Cleaning up..."
-    [ -n "$MCP_PID" ] && kill "$MCP_PID" 2>/dev/null && wait "$MCP_PID" 2>/dev/null
-    chmod u+w "$K6_DIR" "$K6_DIR"/*.js 2>/dev/null || true
-    echo "MCP server stopped."
-    echo "Run './start.sh down' to stop infrastructure."
+    for pid in $MCP_PID $DAEMON_PID; do
+        kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null || true
+    done
+    [ -n "$WORK" ] && rm -rf "$WORK"
+    echo "Both servers stopped. './start.sh down' stops the targets."
 }
 trap cleanup EXIT
 
-mcp() {
-    SESSION_HDR=""
-    [ -n "${SESSION:-}" ] && SESSION_HDR="-H mcp-session-id:${SESSION}"
-    curl -s -i --max-time "${4:-30}" -X POST "$BASE" \
-        -H "Content-Type: application/json" \
-        -H "Accept: text/event-stream, application/json" \
-        $SESSION_HDR \
-        -d "{\"jsonrpc\":\"2.0\",\"id\":$1,\"method\":\"$2\",\"params\":$3}" 2>&1
+binary() {
+    if [ -x "./target/release/$1" ]; then
+        echo "./target/release/$1"
+    elif command -v "$1" >/dev/null 2>&1; then
+        command -v "$1"
+    else
+        echo "Error: $1 not found. Build it: cargo build --release -p $1" >&2
+        exit 1
+    fi
 }
 
-extract() {
-    grep "data:" | head -1 | sed 's/^.*data: //'
+random() {
+    od -An -N24 -tx1 /dev/urandom | tr -d ' \n'
 }
 
-tool_text() {
-    python3 -c "
-import sys,json
-d=json.loads(sys.stdin.read())
-print(d['result']['content'][0]['text'])
-" 2>/dev/null
+# A value of the JSON on stdin, by its path, such as facts.approval.pin.
+field() {
+    python3 -c '
+import json, sys
+value = json.load(sys.stdin)
+for name in sys.argv[1].split("."):
+    value = value[int(name)] if isinstance(value, list) else value.get(name)
+    if value is None:
+        break
+print("" if value is None else value)
+' "$1"
 }
 
-# ── Banner ───────────────────────────────────────────────────
+# api <token> <method> <path> [body]: a request of a person to the daemon.
+api() {
+    printf 'header = "Authorization: Bearer %s"\n' "$1" |
+        curl -s --config - -X "$2" -H 'Content-Type: application/json' \
+            ${4:+--data "$4"} "$DAEMON$3"
+}
 
-echo ""
-echo "╔══════════════════════════════════════════════════════════════════════╗"
-echo "║  Tumult GameDay E2E Demo                                           ║"
-echo "║  DORA-compliant resilience testing against live infrastructure     ║"
-echo "╚══════════════════════════════════════════════════════════════════════╝"
-echo ""
+# tool <name> <arguments>: a call of the agent; prints the answer as JSON.
+tool() {
+    printf 'header = "Authorization: Bearer %s"\n' "$AGENT_TOKEN" |
+        curl -s --max-time 60 --config - -X POST "$MCP" \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: text/event-stream, application/json' \
+            -H 'MCP-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Method: tools/call' -H "Mcp-Name: $1" \
+            --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2,\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"gameday-demo\",\"version\":\"1.0\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}" |
+        python3 -c '
+import json, sys
+lines = [l.removeprefix("data:").strip() for l in sys.stdin.read().splitlines()]
+answers = [json.loads(l) for l in lines if l.startswith("{")]
+answer = next((a for a in answers if a.get("id") == 1), None)
+if answer is None or "error" in answer:
+    sys.exit(f"the server refused the call: {answer}")
+result = answer["result"]
+if result.get("isError"):
+    sys.exit("refused: " + result["content"][0]["text"])
+print(json.dumps(result["structuredContent"]))
+'
+}
 
-check_k6_dir
+wait_for() {
+    for _ in $(seq 1 60); do
+        curl -s -o /dev/null "$1" && return 0
+        sleep 0.5
+    done
+    echo "Error: nothing answers at $1" >&2
+    exit 1
+}
 
-# ── Step 0: Start infrastructure ─────────────────────────────
+# ── The targets ──────────────────────────────────────────────
 
-echo "── Starting chaos targets ──────────────────────────────────────────"
 cd "$PROJECT_DIR"
-./start.sh infra 2>&1 | grep -E "Starting|Started" | head -2
+TUMULTD="$(binary tumultd)"
+TUMULT_MCP="$(binary tumult-mcp)"
+WORK="$(mktemp -d)"
+
+echo "── Chaos targets ──"
+./start.sh infra 2>&1 | grep -E "Starting|Started" | head -2 || true
 sleep 5
 
-# Verify targets are healthy
-echo ""
-echo "Targets:"
-for svc in postgres redis kafka; do
-    STATUS=$(docker ps --format "{{.Names}} {{.Status}}" 2>/dev/null | grep "$svc" | head -1)
-    if echo "$STATUS" | grep -q "healthy"; then
-        echo "  ✓ $svc"
-    else
-        echo "  ⏳ $svc (starting...)"
+# ── The daemon and its people ────────────────────────────────
+
+echo "── The daemon ($DAEMON) ──"
+ADMIN_TOKEN="kro_$(random)"
+mkdir -m 700 "$WORK/policy"
+# A service reaches only the targets its operator lists.
+echo 'targets[1]: docker-postgres-1' >"$WORK/policy/tools.toon"
+chmod 600 "$WORK/policy/tools.toon"
+HOME="$WORK" TUMULT_LAKE_PATH="$WORK/lake.duckdb" \
+    TUMULT_TOOL_POLICY="$WORK/policy/tools.toon" \
+    KRONIKA_BOOTSTRAP_ADMIN_PASSWORD="$(random)" KRONIKA_BOOTSTRAP_TOKEN="$ADMIN_TOKEN" \
+    KRONIKA_OTLP_HTTP_ADDR="$HOST:$DAEMON_PORT" KRONIKA_OTLP_GRPC_ADDR="$HOST:$GRPC_PORT" \
+    KRONIKA_METRICS_DIR="$PROJECT_DIR/metrics" \
+    "$TUMULTD" serve >"$WORK/tumultd.log" 2>&1 &
+DAEMON_PID=$!
+wait_for "$DAEMON/api/me"
+
+OLGA="$(api "$ADMIN_TOKEN" POST /api/users '{"username":"olga","role":"operator"}' | field id)"
+AGENT_TOKEN="$(api "$ADMIN_TOKEN" POST /api/tokens \
+    "{\"name\":\"gameday demo\",\"kind\":\"mcp\",\"user_id\":\"$OLGA\"}" | field token)"
+if [ -z "$AGENT_TOKEN" ]; then
+    echo "Error: the daemon made no token for MCP; see its log:" >&2
+    tail -5 "$WORK/tumultd.log" >&2
+    exit 1
+fi
+echo "  olga is an operator. Her agent has a token for MCP."
+
+echo "── The MCP server ($MCP) ──"
+HOME="$WORK" TUMULT_LAKE_PATH="$WORK/mcp.duckdb" TUMULT_MCP_WORKSPACE="$PROJECT_DIR" \
+    TUMULT_DAEMON_URL="$DAEMON" TUMULT_MCP_KRONIKA_URL="$DAEMON" \
+    "$TUMULT_MCP" --transport http --port "$MCP_PORT" >"$WORK/mcp.log" 2>&1 &
+MCP_PID=$!
+wait_for "http://${HOST}:$((MCP_PORT + 1))/health"
+
+# ── Each experiment: look, ask, approve, follow ──────────────
+
+approved() {
+    [ "$YES" = 1 ] && return 0
+    printf '  You are the admin. Approve this run? [y/N] '
+    read -r answer </dev/tty
+    [ "$answer" = y ] || [ "$answer" = Y ]
+}
+
+for name in $EXPERIMENTS; do
+    echo ""
+    echo "── $name ──"
+    run="\"experiment_path\":\"gamedays/$name.toon\",\"environment\":\"lab\""
+    seen="$(tool tumult_dry_run "{$run}")"
+    if [ "$(echo "$seen" | field facts.allowed)" != True ]; then
+        echo "  The daemon would not run it:"
+        echo "  $(echo "$seen" | field facts.refusals.0.reason)"
+        continue
+    fi
+    echo "  Tier $(echo "$seen" | field facts.tier), approved by: $(echo "$seen" | field facts.approver_role)"
+    hash="$(echo "$seen" | field facts.execution_hash)"
+    asked="$(tool tumult_submit_run "{$run,\"execution_hash\":\"$hash\",\"request_key\":\"gameday-demo $name\"}")"
+    id="$(echo "$asked" | field facts.run_id)"
+    echo "  Asked for: $(echo "$asked" | field facts.state)"
+    echo "  Its page:  $(echo "$asked" | field facts.page)"
+    if ! approved; then
+        echo "  Not approved. It waits until its request expires."
+        continue
+    fi
+    pin="$(echo "$asked" | field facts.approval.pin)"
+    binding="$(echo "$asked" | field facts.approval.binding)"
+    api "$ADMIN_TOKEN" POST "/api/runs/$id/approve" "{\"pin\":\"$pin\",\"binding\":$binding}" >/dev/null
+    state=queued
+    while :; do
+        status="$(tool tumult_run_status "{\"run_id\":\"$id\"}")"
+        state="$(echo "$status" | field facts.state)"
+        case "$state" in
+            queued | validating | running | stopping) sleep 1 ;;
+            *) break ;;
+        esac
+    done
+    echo "  Ended: $state"
+    evidence="$(echo "$status" | field facts.experiment_id)"
+    if [ -n "$evidence" ]; then
+        found="$(tool tumult_run_findings "{\"run_id\":\"$evidence\"}")"
+        echo "  Found: $(echo "$found" | field facts.run.status), steps: $(echo "$found" | field facts.steps)"
     fi
 done
+
 echo ""
-
-# ── Step 1: Start MCP server ────────────────────────────────
-
-echo "── Starting MCP server (Streamable HTTP on :${PORT}) ───────────────"
-
-chmod a-w "$K6_DIR" "$K6_DIR"/*.js
-
-if [ -f "./target/release/tumult-mcp" ]; then
-    ./target/release/tumult-mcp --transport http --port "$PORT" &
-elif command -v tumult-mcp >/dev/null 2>&1; then
-    tumult-mcp --transport http --port "$PORT" &
-else
-    echo "Error: tumult-mcp not found. Build with: cargo build --release -p tumult-mcp"
-    exit 1
-fi
-MCP_PID=$!
-sleep 2
-
-# Initialize session
-INIT=$(mcp 1 "initialize" '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"gameday-demo","version":"1.0"}}' 5)
-SESSION=$(echo "$INIT" | grep -i "mcp-session-id" | head -1 | awk '{print $2}' | tr -d '\r\n')
-
-if [ -z "$SESSION" ]; then
-    echo "Error: Failed to connect to MCP server"
-    exit 1
-fi
-echo "  Session: ${SESSION}"
-echo ""
-
-# ── Step 2: Discover capabilities ────────────────────────────
-
-echo "── Discovering chaos capabilities ──────────────────────────────────"
-DISCOVER=$(mcp 2 "tools/call" '{"name":"tumult_discover","arguments":{}}' 10 | extract | tool_text)
-PLUGINS=$(echo "$DISCOVER" | head -1)
-ACTIONS=$(echo "$DISCOVER" | grep "::" | wc -l | tr -d ' ')
-echo "  $PLUGINS"
-echo "  Actions: $ACTIONS"
-echo ""
-
-# ── Step 3: Run GameDay ──────────────────────────────────────
-
-echo "── Running Q2 PostgreSQL Resilience GameDay ────────────────────────"
-echo "  Experiments: connection kill, container pause, CPU stress, memory stress"
-echo "  Compliance: DORA EU 2022/2554 Articles 11, 24, 25"
-echo "  Running... (this takes ~30 seconds)"
-echo ""
-
-GAMEDAY=$(mcp 3 "tools/call" '{"name":"tumult_gameday_run","arguments":{"gameday_path":"gamedays/q2-postgres-resilience.gameday.toon","force":true}}' 120 | extract | tool_text)
-
-echo "$GAMEDAY" | while IFS= read -r line; do echo "  $line"; done
-echo ""
-
-# ── Step 4: Analyze with resilience scoring ──────────────────
-
-echo "── Resilience Analysis ─────────────────────────────────────────────"
-ANALYSIS=$(mcp 4 "tools/call" '{"name":"tumult_gameday_analyze","arguments":{"gameday_path":"gamedays/q2-postgres-resilience.gameday.toon"}}' 15 | extract | tool_text)
-
-echo "$ANALYSIS" | while IFS= read -r line; do echo "  $line"; done
-echo ""
-
-# ── Step 5: Query analytics store ────────────────────────────
-
-echo "── Analytics Store ─────────────────────────────────────────────────"
-STATS=$(mcp 5 "tools/call" '{"name":"tumult_store_stats","arguments":{}}' 10 | extract | tool_text)
-echo "$STATS" | while IFS= read -r line; do echo "  $line"; done
-echo ""
-
-# ── Step 6: Cross-experiment trends ──────────────────────────
-
-echo "── Trend Analysis (SQL via DuckDB) ─────────────────────────────────"
-TRENDS=$(mcp 6 "tools/call" '{"name":"tumult_analyze_store","arguments":{"query":"SELECT status, count(*) as runs, round(avg(duration_ms)) as avg_ms, max(duration_ms) as max_ms FROM experiments GROUP BY status ORDER BY runs DESC"}}' 15 | extract | tool_text)
-echo "$TRENDS" | while IFS= read -r line; do echo "  $line"; done
-echo ""
-
-# ── Summary ──────────────────────────────────────────────────
-
-echo "╔══════════════════════════════════════════════════════════════════════╗"
-echo "║  GameDay Complete                                                   ║"
-echo "╠══════════════════════════════════════════════════════════════════════╣"
-echo "║                                                                     ║"
-echo "║  Pipeline:  Agent → MCP HTTP → tumult-core → plugins → targets     ║"
-echo "║  GameDay:   Q2 PostgreSQL Resilience Programme                      ║"
-echo "║  Transport: MCP Streamable HTTP on :${PORT}                          ║"
-echo "║  Store:     DuckDB persistent analytics                             ║"
-echo "║                                                                     ║"
-echo "║  Compliance frameworks:                                             ║"
-echo "║    DORA EU 2022/2554 — Art. 11 (recovery), Art. 24 (testing),      ║"
-echo "║                        Art. 25 (scenario-based testing)             ║"
-echo "║    NIS2 — Incident response and resilience testing                  ║"
-echo "║                                                                     ║"
-echo "║  Next: view traces in SigNoz → ./start.sh observe                  ║"
-echo "║        open http://localhost:3301                                    ║"
-echo "╚══════════════════════════════════════════════════════════════════════╝"
+echo "Agent, tumult-mcp, tumultd, your approval, PostgreSQL: each run is in the"
+echo "audit trail of the daemon under olga, and names who approved it."

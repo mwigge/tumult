@@ -74,7 +74,7 @@ The numbers are worked out in
 |---|---|---|
 | `tumult run`, with `TUMULT_DAEMON_URL` set | `GET /api/slos/{id}` with the token of `TUMULT_DAEMON_TOKEN` | Keeps no band, says why in a notice, and runs |
 | `tumult run`, no daemon | The lake at `TUMULT_LAKE_PATH` | The same |
-| MCP `tumult_run_experiment` | The daemon of `TUMULT_DAEMON_URL`, else the lake of its store path | Logs why, and runs |
+| MCP `tumult_run_experiment`, over stdio | The daemon of `TUMULT_DAEMON_URL`, else the lake of its store path | Logs why, and runs |
 | `tumult gameday run`, MCP `tumult_gameday_run` | The same, for each SLO a run of the day names, before the first step of the day | The same |
 
 When the daemon refuses the token, the notice names

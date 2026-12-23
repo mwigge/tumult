@@ -15,7 +15,7 @@ Tumult can inject faults into an agent to see how it copes.
 flowchart LR
     accTitle: Two ways AI agents meet Tumult
     accDescr: An agent asks Tumult for facts and drives it through the MCP server. Tumult tests an agent by injecting faults between the agent and its model.
-    a1[Your AI agent] -->|MCP tools| t1[Tumult answers from its facts,<br/>and runs experiments]
+    a1[Your AI agent] -->|MCP tools| t1[Tumult answers from its facts,<br/>and takes a request for a run]
     t2[Tumult] -->|faults, through a proxy| a2[The AI agent under test]
 ```
 
@@ -27,6 +27,22 @@ flowchart LR
 | What you get | A run in the lake, like any other | A score, and a verdict for each contract, such as `valid_json` |
 | What limits it | The role of its token and the tool policy | The proxy listens on `127.0.0.1` by default |
 | Read | [MCP guide](mcp-guide.md), [Agentic recommendations](agentic-recommendations.md) | [Agentic quickstart](agentic-quickstart.md), [live clients](agentic-live-clients.md), [observability](agentic-observability.md) |
+
+## What an agent may start
+
+Nothing, on its own. Over HTTP an agent asks for a run as its user. The daemon
+judges it, and a person who did not ask approves it in Krönika.
+
+| Step | Who | Tool |
+|---|---|---|
+| Look at the run | The agent | `tumult_dry_run` |
+| Ask for it | The agent, as its user | `tumult_submit_run` |
+| Approve it | Another person | The page of the run in Krönika |
+| Follow it | The agent | `tumult_run_status` |
+
+[Ask for a run](mcp-guide.md#ask-for-a-run) has the picture and an example.
+Over stdio the server is you, on your own machine: there it runs an
+experiment as `tumult run` does.
 
 ## Ask your agent
 
