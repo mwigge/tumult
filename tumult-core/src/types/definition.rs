@@ -610,6 +610,51 @@ impl Experiment {
                 .count(),
         }
     }
+
+    /// Whether nothing in this plan can act: every step the engine runs is a
+    /// probe, and there is no control and no load. A control runs a provider
+    /// at each of its hooks and has no type that says it only reads, and a
+    /// load sends traffic, so each of them acts.
+    #[must_use]
+    pub fn only_measures(&self) -> bool {
+        // Each field is named, with no `..`: a new one does not compile
+        // until someone says here whether it can act.
+        let Self {
+            method,
+            rollbacks,
+            steady_state_hypothesis,
+            guards,
+            controls,
+            load,
+            version: _,
+            title: _,
+            description: _,
+            tags: _,
+            kind: _,
+            target: _,
+            nfr: _,
+            rto_target_s: _,
+            rpo_target_s: _,
+            recovery: _,
+            configuration: _,
+            secrets: _,
+            blast_radius: _,
+            max_concurrent_faults: _,
+            rollbacks_only_after_method: _,
+            estimate: _,
+            baseline: _,
+            regulatory: _,
+        } = self;
+        let steady_state = steady_state_hypothesis.iter().flat_map(|h| &h.probes);
+        let mut steps = method
+            .iter()
+            .chain(rollbacks)
+            .chain(steady_state)
+            .chain(guards.iter().map(|guard| &guard.probe));
+        controls.is_empty()
+            && load.is_none()
+            && steps.all(|step| step.activity_type == ActivityType::Probe)
+    }
 }
 
 #[cfg(test)]
@@ -619,6 +664,76 @@ mod tests {
     use indexmap::IndexMap;
     use std::collections::HashMap;
     use std::path::PathBuf;
+
+    fn step(activity_type: ActivityType) -> Activity {
+        Activity {
+            activity_type,
+            ..Activity::default()
+        }
+    }
+
+    /// A plan with a step in each place that has steps, all of `kind`.
+    fn a_step_in_each_place(kind: ActivityType) -> Experiment {
+        Experiment {
+            method: vec![step(kind)],
+            rollbacks: vec![step(kind)],
+            steady_state_hypothesis: Some(Hypothesis {
+                title: "up".into(),
+                probes: vec![step(kind)],
+            }),
+            guards: vec![Guard {
+                name: "limit".into(),
+                probe: step(kind),
+                min_breaches: 1,
+            }],
+            ..Experiment::default()
+        }
+    }
+
+    #[test]
+    fn a_plan_only_measures_when_no_place_of_it_can_act() {
+        type Change = fn(&mut Experiment);
+        let probes = a_step_in_each_place(ActivityType::Probe);
+        assert!(probes.only_measures());
+        assert!(Experiment::default().only_measures());
+
+        let places: [(&str, Change); 6] = [
+            ("the method", |plan| {
+                plan.method.push(step(ActivityType::Action));
+            }),
+            ("the rollbacks", |plan| {
+                plan.rollbacks.push(step(ActivityType::Action));
+            }),
+            ("the steady state", |plan| {
+                let steady_state = plan.steady_state_hypothesis.as_mut().unwrap();
+                steady_state.probes.push(step(ActivityType::Action));
+            }),
+            ("a guard", |plan| {
+                plan.guards[0].probe = step(ActivityType::Action);
+            }),
+            ("a control", |plan| {
+                plan.controls.push(Control {
+                    name: "watch".into(),
+                    provider: step(ActivityType::Probe).provider,
+                });
+            }),
+            ("the load", |plan| {
+                plan.load = Some(LoadConfig {
+                    tool: LoadTool::Oha,
+                    script: PathBuf::from("http://127.0.0.1:9/"),
+                    vus: Some(1),
+                    duration_s: Some(1.0),
+                    thresholds: HashMap::new(),
+                    profile: None,
+                });
+            }),
+        ];
+        for (place, acts_in) in places {
+            let mut plan = probes.clone();
+            acts_in(&mut plan);
+            assert!(!plan.only_measures(), "{place} acts");
+        }
+    }
 
     #[test]
     fn activity_with_label_selector_round_trips() {

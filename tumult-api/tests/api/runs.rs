@@ -405,7 +405,7 @@ async fn the_vars_of_a_run_are_an_object_on_every_read() {
     assert_eq!(queue["queue"][0]["params_json"], vars, "{queue}");
 }
 
-/// A bound probe-only definition classifies T0 and enqueues directly.
+/// A bound definition that only measures classifies T0 and enqueues directly.
 /// The held executor pins its first probe while the backpressure test fills
 /// every waiting slot, independent of HTTP scheduling or machine speed.
 pub(crate) const PROBE_ONLY_TOON: &str = r#"
@@ -619,6 +619,7 @@ async fn dry_run_scope_summarizes_targets_and_guards() {
     let scope = &body["plan"]["scope"];
     assert_eq!(scope["blast_radius"], "demo stack only", "{body}");
     assert_eq!(scope["max_concurrent_faults"], 2, "{body}");
+    assert_eq!(scope["only_measures"], false, "{body}");
 
     let actions = scope["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 1, "probe steps are excluded: {body}");

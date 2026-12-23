@@ -31,7 +31,7 @@ rollbacks[1]:
       function: noop
 ";
 
-/// Probe-only definition: classifies T0, so a scheduled run enqueues and
+/// A definition that only measures: classifies T0, so a scheduled run enqueues and
 /// executes directly.
 const PROBE_TOON: &str = "
 title: scheduled probe experiment

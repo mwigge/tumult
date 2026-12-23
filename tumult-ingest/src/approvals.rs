@@ -7,8 +7,8 @@
 //! content hashes. Classification is pure and deterministic — same inputs,
 //! same tier — and unit-tested exhaustively.
 //!
-//! - **T0**: probe-only definitions, or definitions whose content hash is in
-//!   the daemon's pre-approved catalog. No approval; dispatch immediately.
+//! - **T0**: definitions that only measure, or whose content hash is in the
+//!   daemon's pre-approved catalog. No approval; dispatch immediately.
 //! - **T1**: standard experiments (single fault kind, rollback present,
 //!   non-production/staging environment). One approver ≠ requester.
 //! - **T2**: staging environments or destructive-named faults. One approver
@@ -105,8 +105,8 @@ pub fn env_class(env: &str) -> EnvClass {
 /// (case-insensitive substring match on the activity name and the provider
 /// function/path). This is a deliberately conservative *heuristic*: a
 /// destructive fault whose name matches none of these falls to T1/T2 via the
-/// other rules, never silently to T0 — T0 requires probe-only or an explicit
-/// catalog entry.
+/// other rules, never silently to T0: that takes a plan that only measures, or an
+/// explicit catalog entry.
 const DESTRUCTIVE_FRAGMENTS: [&str; 8] = [
     "kill",
     "terminate",
@@ -122,8 +122,8 @@ const DESTRUCTIVE_FRAGMENTS: [&str; 8] = [
 /// the resolved [`Experiment`] once at request time.
 #[derive(Debug, Clone)]
 pub struct Introspection {
-    /// Method has zero action steps (probes only).
-    pub probe_only: bool,
+    /// Nothing in the plan can act ([`Experiment::only_measures`]).
+    pub only_measures: bool,
     /// Definition declares at least one rollback activity.
     pub has_rollback: bool,
     /// Definition declares at least one guard.
@@ -179,7 +179,7 @@ pub fn introspect(experiment: &Experiment) -> Introspection {
     }
     let facts = experiment.structural_facts();
     Introspection {
-        probe_only: actions.is_empty(),
+        only_measures: experiment.only_measures(),
         has_rollback: facts.has_rollback,
         has_guard: facts.has_guard,
         has_steady_state: facts.has_steady_state,
@@ -207,7 +207,7 @@ pub struct TierInput {
 ///
 /// | # | rule                                                        | tier |
 /// |---|-------------------------------------------------------------|------|
-/// | 1 | catalog hash match OR probe-only definition                 | T0   |
+/// | 1 | catalog hash match OR a plan that only measures             | T0   |
 /// | 2 | production-class environment                                | T3   |
 /// | 3 | faults present AND no rollback declared                     | T3   |
 /// | 4 | more than one distinct fault kind                           | T3   |
@@ -219,7 +219,7 @@ pub fn classify(input: &TierInput) -> Tier {
     let mut tier = Tier::T1;
     let intro = &input.introspection;
     // T0 short-circuits: nothing else can raise it.
-    if input.catalog_matched || intro.probe_only {
+    if input.catalog_matched || intro.only_measures {
         return Tier::T0;
     }
     if env_class(&input.env) == EnvClass::Production {
@@ -353,7 +353,7 @@ mod tests {
 
     fn intro(fault_kinds: usize, has_rollback: bool, destructive: bool) -> Introspection {
         Introspection {
-            probe_only: fault_kinds == 0,
+            only_measures: fault_kinds == 0,
             has_rollback,
             has_guard: false,
             has_steady_state: true,
@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn probe_only_and_catalog_are_t0() {
+    fn a_plan_that_only_measures_and_the_catalog_are_t0() {
         assert_eq!(classify(&input("prod", intro(0, false, false))), Tier::T0);
         let mut catalog = input("prod", intro(1, true, true));
         catalog.catalog_matched = true;
@@ -459,7 +459,7 @@ rollbacks[1]:
         let intro = introspect(&experiment);
         assert_eq!(intro.fault_count, 3);
         assert_eq!(intro.fault_kinds, 2); // /bin/sleep + chaos/process_kill
-        assert!(!intro.probe_only);
+        assert!(!intro.only_measures);
         assert!(intro.has_rollback);
         assert!(intro.has_steady_state);
         assert!(intro.destructive); // "kill the thing" / process_kill
@@ -468,7 +468,7 @@ rollbacks[1]:
             Some(("/bin/sleep".into(), String::new()))
         );
 
-        let probe_only_toon = r#"
+        let measuring_toon = r#"
 title: observe only
 method[1]:
   - name: look
@@ -477,9 +477,9 @@ method[1]:
       type: process
       path: /bin/true
 "#;
-        let experiment = tumult_core::engine::parse_experiment(probe_only_toon).unwrap();
+        let experiment = tumult_core::engine::parse_experiment(measuring_toon).unwrap();
         let intro = introspect(&experiment);
-        assert!(intro.probe_only);
+        assert!(intro.only_measures);
         assert_eq!(intro.fault_count, 0);
         assert!(!intro.has_rollback);
         assert!(!intro.destructive);
@@ -515,6 +515,31 @@ rollbacks[1]:
         );
         assert!(intro.has_rollback);
         assert_eq!(intro.fault_count, 1);
+    }
+
+    /// A method of probes with something beside it that acts: the plan gets
+    /// the tier of its environment, and what acts is not counted as a fault.
+    #[test]
+    fn a_plan_that_can_act_gets_the_tier_of_its_environment() {
+        let probes = "title: look\nmethod[1]:\n  - name: look\n    activity_type: probe\n    \
+                      provider:\n      type: process\n      path: \"true\"\n";
+        let provider = "    provider:\n      type: process\n      path: \"true\"\n";
+        let tiers = |toon: &str| {
+            let experiment = tumult_core::engine::parse_experiment(toon).expect(toon);
+            let found = introspect(&experiment);
+            assert_eq!((found.fault_count, found.fault_kinds), (0, 0), "{toon}");
+            ["dev", "staging", "prod"].map(|env| classify(&input(env, found.clone())))
+        };
+        assert_eq!(tiers(probes), [Tier::T0; 3]);
+        for beside in [
+            format!("rollbacks[1]:\n  - name: undo\n    activity_type: action\n{provider}"),
+            format!("controls[1]:\n  - name: watch\n{provider}"),
+            "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/\"\n  vus: 1\n  duration_s: 1.0\n"
+                .to_string(),
+        ] {
+            let toon = format!("{probes}{beside}");
+            assert_eq!(tiers(&toon), [Tier::T1, Tier::T2, Tier::T3], "{toon}");
+        }
     }
 
     #[test]

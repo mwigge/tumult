@@ -298,7 +298,9 @@ const TARGET_ARG_KEYS: &[&str] = &[
 
 /// The blast-radius summary of a resolved experiment: the declared note, the
 /// fault-injecting method steps with their identifying arguments, the guards
-/// and the concurrent-fault cap. Nulls and empty lists stand for "nothing
+/// and the concurrent-fault cap. `only_measures` is whether nothing in the
+/// plan can act: a plan without a fault can still have a rollback, a control
+/// or a load. Nulls and empty lists stand for "nothing
 /// declared" — the block is always present.
 fn scope_of(experiment: &tumult_core::types::Experiment) -> Value {
     let actions: Vec<Value> = experiment
@@ -331,6 +333,7 @@ fn scope_of(experiment: &tumult_core::types::Experiment) -> Value {
         "actions": actions,
         "guards": guards,
         "max_concurrent_faults": experiment.max_concurrent_faults,
+        "only_measures": experiment.only_measures(),
     })
 }
 

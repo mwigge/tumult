@@ -323,6 +323,7 @@ async fn a_dry_run_that_only_reads_needs_no_approval_and_one_without_an_environm
     let (_, nowhere) = post_auth(&p.srv.base, path, &p.olga, ask).await;
 
     assert_eq!(reads["tier"], "T0", "{reads}");
+    assert_eq!(reads["plan"]["scope"]["only_measures"], true, "{reads}");
     assert_eq!(reads["needs_approval"], false, "{reads}");
     assert_eq!(reads["approver_role"], Value::Null, "{reads}");
     assert_eq!(nowhere["tier"], Value::Null, "{nowhere}");
