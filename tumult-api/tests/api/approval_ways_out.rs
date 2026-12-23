@@ -467,8 +467,8 @@ async fn a_rebind_between_the_approval_and_the_queue_leaves_the_run_waiting() {
         // The approval reads the digests of the tools before it writes.
         at(6).await;
         exec_write(&p.srv, move |writer| {
-            // sleep: the dispatch reads the binding while the writer is held
             tokio::task::block_in_place(|| {
+                // sleep: the dispatch reads the binding while the writer is held
                 std::thread::sleep(std::time::Duration::from_secs(1));
             });
             writer.bind_again(&rebind).map_err(|e| e.to_string())
