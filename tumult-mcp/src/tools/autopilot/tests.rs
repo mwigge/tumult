@@ -2113,6 +2113,21 @@ fn notify_change_records_the_event_and_rejects_a_missing_store() {
     assert!(matches!(err, ToolError::NotFound(_)), "got: {err}");
 }
 
+/// Others wait for a holder that says `short`, and are refused soon by one
+/// that says `long`. A long share that joins the lock takes `short` out.
+#[test]
+fn a_change_event_holds_the_lake_for_one_write_only() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = empty_store(dir.path());
+    let word = || std::fs::read_to_string(tumult_lake::lock_path(&db)).unwrap();
+    let _short = tumult_lake::AnalyticsStore::open_for_one_write(&db).unwrap();
+    assert_eq!(word(), "short");
+
+    autopilot_notify_change(db.to_str().unwrap(), "db", "deploy", None).unwrap();
+
+    assert_eq!(word(), "short");
+}
+
 #[test]
 fn respond_rejects_a_decision_that_is_not_proposable() {
     let dir = tempfile::TempDir::new().unwrap();
