@@ -19,7 +19,7 @@ base = [
 
 # The programs that the native tools start. They have no manifest: the Rust
 # code names each one.
-native = ["df", "k6", "kill", "oha", "sh", "tumult-net-proxyd"]
+native = ["df", "k6", "oha", "sh", "tumult-net-proxyd"]
 
 # Program = package. The package `tumult` is a binary that the build of the
 # image copies in.
@@ -43,7 +43,6 @@ head = "coreutils"
 host = "bind9-host"
 ip = "iproute2"
 iptables = "iptables"
-kill = "procps"
 mkdir = "coreutils"
 mktemp = "coreutils"
 mv = "coreutils"
@@ -122,4 +121,3 @@ experiments = ["chaos-lab", "perf-lab", "dr-lab", "resilience-lab"]
 
 [images.labs.outside]
 docker = "The labs hold no Docker socket. No lesson stops, starts or restarts a database container."
-kill = "No lesson runs k6 or a proxy step of tumult-net, the native tools that stop a process with it."
