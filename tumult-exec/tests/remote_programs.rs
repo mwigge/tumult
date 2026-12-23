@@ -151,3 +151,18 @@ fn a_stop_ends_the_look_at_a_remote_host() {
 
     assert_eq!(refused.to_string(), "stopped before the first step");
 }
+
+/// Only a tool of Tumult names its programs: a command of an admin entry
+/// opens no connection before its step.
+#[test]
+fn a_plain_command_on_a_remote_host_is_not_asked_for_programs() {
+    let bench = bench();
+    let host = bench.host("ID=debian\n");
+    let mut experiment = plan(vec![on_the_host(&host, "cpu-stress")]);
+    let Provider::Native { function, .. } = &mut experiment.method[0].provider else {
+        panic!("a native step");
+    };
+    *function = "execute".into();
+    assert_eq!(prepared(&host, &experiment), Ok(()));
+    assert_eq!(host.sent(), "");
+}

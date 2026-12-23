@@ -148,15 +148,17 @@ mod tests {
             "plugin": "tumult-process", "function": "process-exists",
             "arguments": {"name": "nginx"},
         });
-        let mut experiment = tumult_core::types::Experiment::default();
-        experiment.method = vec![Activity {
-            provider: Provider::Native {
-                plugin: "tumult-ssh".into(),
-                function: "run_tool".into(),
-                arguments: serde_json::from_value(arguments).unwrap(),
-            },
-            ..Activity::default()
-        }];
+        let experiment = tumult_core::types::Experiment {
+            method: vec![Activity {
+                provider: Provider::Native {
+                    plugin: "tumult-ssh".into(),
+                    function: "run_tool".into(),
+                    arguments: serde_json::from_value(arguments).unwrap(),
+                },
+                ..Activity::default()
+            }],
+            ..Default::default()
+        };
 
         let refused = executor.prepare(&experiment, Some(&stop)).unwrap_err();
 

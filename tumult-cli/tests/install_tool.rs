@@ -90,6 +90,12 @@ fn it_shows_the_command_and_installs_only_with_a_yes() {
     let (passed, refused) = host.install(&["tumult-stress/cpu-stress"]);
     assert!(!passed);
     assert!(refused.contains("give --yes"), "{refused}");
+    // A yes that a program wrote is none either.
+    std::fs::write(host.lab.path("yes"), "y\n").unwrap();
+    let mut piped = host.command(&["tools", "install", "tumult-stress/cpu-stress"]);
+    piped.stdin(std::fs::File::open(host.lab.path("yes")).unwrap());
+    let (passed, refused) = said(&piped.output().unwrap());
+    assert!(!passed && refused.contains("give --yes"), "{refused}");
     assert!(host.system.calls().is_empty());
 
     let (passed, done) = host.install(&["tumult-stress/cpu-stress", "--yes"]);
@@ -167,7 +173,9 @@ fn an_interrupt_ends_the_package_manager() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    assert!(until(|| host.system.started() || !matches!(child.try_wait(), Ok(None))));
+    assert!(until(
+        || host.system.started() || !matches!(child.try_wait(), Ok(None))
+    ));
     let sent = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()

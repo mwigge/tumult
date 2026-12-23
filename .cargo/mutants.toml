@@ -67,6 +67,9 @@ exclude_re = [
     # The default verdict of an executor on a plan is `Ok(None)`: the
     # mutant is the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::clear_plan -> .* with Ok\\(None\\)",
+    # The default of an executor that starts no program makes nothing ready
+    # and does the same in every environment: the mutants are the same code.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(prepare -> .* with Ok\\(vec!\\[\\]\\)|in_environment -> .* with None)",
     # The open flags of a file of a plugin tree, and of a folder of load
     # scripts, are three different bits: `^` of them is the same number as
     # `|`.
@@ -80,6 +83,8 @@ exclude_re = [
     # mount is read-only" passes the tests. A folder the service may write
     # on a mount that is not read-only is pinned by the tests of read_only.
     "tumult-core/src/tool_policy/load_script\\.rs.*(replace on_a_read_only_mount -> bool with false|replace == with != in on_a_read_only_mount)",
+    # The same holds for the mount of the programs a package would go to.
+    "tumult-plugin/src/packages/system\\.rs.*(replace is_read_only -> bool with false|replace != with == in is_read_only)",
     # The end of a run skips a claim of pid 1 before it reads the process.
     # With pid 1 let through, the check that follows refuses it too: init
     # names no file of the private copy of a run.

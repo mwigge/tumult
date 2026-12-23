@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tumult_test_utils::{until, PackageSystem};
 
-use super::system::{is_read_only, MOST_OUTPUT};
+use super::install::home_of_this_user;
+use super::system::{is_a_safe_program, is_read_only, MOST_OUTPUT};
 use super::*;
 
 const GO_ON: Stop<'static> = &|| false;
@@ -363,26 +364,58 @@ fn a_package_that_does_not_say_its_version_is_unknown() {
 }
 
 #[test]
-fn a_stop_ends_the_package_manager_and_installs_nothing() {
+fn a_stop_ends_the_package_manager_and_what_it_started() {
+    for stubborn in [false, true] {
+        let (_dir, made, system) = a_system("debian");
+        made.write("slow", "");
+        if stubborn {
+            made.write("stubborn", "");
+        }
+        let started = std::time::Instant::now();
+
+        let stopped = system.install(Manager::Apt, || vec!["stress-ng"], &|| made.is_held());
+
+        assert_eq!(stopped, Err(InstallError::Stopped));
+        let ended = (0..100).any(|_| {
+            // sleep: the system takes a moment to clear a process that was killed
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            !made.still_runs()
+        });
+        assert!(ended, "stubborn: {stubborn}");
+        // Held installs end by themselves after ten seconds.
+        assert!(started.elapsed() < std::time::Duration::from_secs(8));
+        let waited = started.elapsed() >= std::time::Duration::from_secs(1);
+        assert!(waited || !stubborn, "it was killed at once");
+        made.remove("slow");
+        assert!(!made.programs().join("stress-ng").exists());
+    }
+}
+
+#[test]
+fn a_stop_that_came_before_starts_nothing() {
     let (_dir, made, system) = a_system("debian");
-    made.write("slow", "");
-    let started = std::time::Instant::now();
-
-    let stopped = system.install(Manager::Apt, || vec!["stress-ng"], &|| made.started());
-
-    assert_eq!(stopped, Err(InstallError::Stopped));
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(9),
-        "it waited to kill"
-    );
-    made.remove("slow");
-    assert!(!made.programs().join("stress-ng").exists());
-
-    // A stop that came before starts nothing.
-    let before = made.calls().len();
     let stopped = system.install(Manager::Apt, || vec!["stress-ng"], &|| true);
     assert_eq!(stopped, Err(InstallError::Stopped));
-    assert_eq!(made.calls().len(), before);
+    assert_eq!(made.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn the_home_is_the_one_the_system_lists_for_the_user() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("HOME", "/of/the/caller");
+    let listed = std::process::Command::new("/bin/sh")
+        .args(["-c", "eval \"echo ~$(id -un)\""])
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    assert_eq!(home_of_this_user(), Path::new(listed.trim()));
+}
+
+#[test]
+fn a_program_of_root_is_safe_and_one_that_is_not_there_is_not() {
+    assert!(is_a_safe_program(Path::new("/bin/sh")));
+    assert!(!is_a_safe_program(Path::new("/no/such/program")));
 }
 
 #[test]
@@ -398,7 +431,10 @@ fn two_installs_at_once_start_one_package_manager() {
     };
     std::thread::scope(|scope| {
         let first = scope.spawn(|| system.install(Manager::Apt, needed, GO_ON));
-        assert!(until(|| made.started() || first.is_finished()), "the first install runs");
+        assert!(
+            until(|| made.started() || first.is_finished()),
+            "the first install runs"
+        );
         let second = scope.spawn(|| {
             system.install(Manager::Apt, needed, &|| {
                 waits.store(true, Ordering::SeqCst);
@@ -429,8 +465,14 @@ fn a_stop_ends_the_wait_for_another_install() {
     held.lock().unwrap();
     let asked = AtomicBool::new(false);
     let stop = || asked.swap(true, Ordering::SeqCst);
-    assert_eq!(
-        system.install(Manager::Apt, || vec!["stress-ng"], &stop),
-        Err(InstallError::Stopped)
-    );
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| system.install(Manager::Apt, || vec!["stress-ng"], &stop));
+        let begun = std::time::Instant::now();
+        assert!(until(|| {
+            waiting.is_finished() || begun.elapsed() > std::time::Duration::from_secs(5)
+        }));
+        // A wait that no stop ends gets the lock, and the test ends.
+        drop(held);
+        assert_eq!(waiting.join().unwrap(), Err(InstallError::Stopped));
+    });
 }

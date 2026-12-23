@@ -18,7 +18,17 @@ case "${0##*/} $1" in
   "pacman -Q"|"brew list") for last in "$@"; do :; done; echo "$last 1.2.3-test"; exit 0 ;;
 esac
 : > "$root/started"
-while [ -e "$root/slow" ]; do sleep 0.02; done
+if [ -e "$root/stubborn" ]; then trap '' TERM; fi
+if [ -e "$root/slow" ]; then
+  sleep 60 &
+  echo "$$ $!" > "$root/pids"
+  looks=0
+  while [ -e "$root/slow" ] && [ "$looks" -lt 500 ]; do
+    sleep 0.02
+    looks=$((looks + 1))
+  done
+  kill $!
+fi
 if [ -e "$root/fails" ]; then cat "$root/fails"; exit 100; fi
 names=
 for word in "$@"; do
@@ -90,7 +100,9 @@ impl PackageSystem {
 
     /// Write `text` to `file` of the system. `uid` holds the user, a file
     /// `read-only` makes it read-only, `fails` is what an install prints
-    /// before it fails, and `slow` holds an install until it is removed.
+    /// before it fails, and `slow` holds an install until it is removed, or for
+    /// ten seconds, so that a test of code that does not stop it ends; a
+    /// file `stubborn` makes it ignore an order to end.
     ///
     /// # Panics
     ///
@@ -112,6 +124,29 @@ impl PackageSystem {
     #[must_use]
     pub fn started(&self) -> bool {
         self.root.join("started").exists()
+    }
+
+    /// Whether `slow` holds an install now.
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        !self.lines("pids").is_empty()
+    }
+
+    /// Whether a process of the install that `slow` held still runs: the
+    /// package manager, or the one it started.
+    ///
+    /// # Panics
+    ///
+    /// When no install was held.
+    #[must_use]
+    pub fn still_runs(&self) -> bool {
+        let pids = self.lines("pids");
+        assert!(!pids.is_empty(), "no install was held");
+        pids[0]
+            .split_whitespace()
+            .filter_map(|pid| pid.parse::<libc::pid_t>().ok())
+            // SAFETY: signal 0 only asks whether the process is there.
+            .any(|pid| unsafe { libc::kill(pid, 0) } == 0)
     }
 
     /// Each call of a program of the package manager, in order.

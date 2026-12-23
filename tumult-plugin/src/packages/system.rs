@@ -128,49 +128,54 @@ fn this_user() -> u32 {
     return 1;
 }
 
-#[cfg(unix)]
-fn is_a_safe_program(path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    std::fs::metadata(path).is_ok_and(|meta| {
-        meta.is_file()
-            && meta.mode() & 0o111 != 0
-            && meta.mode() & 0o022 == 0
-            && (meta.uid() == 0 || meta.uid() == this_user())
-    })
-}
-
-#[cfg(not(unix))]
-fn is_a_safe_program(_path: &Path) -> bool {
-    false
+/// Whether `path` is a program that only root or this user may write.
+/// Tumult knows no package manager of a system that is not a Unix.
+pub(super) fn is_a_safe_program(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(path).is_ok_and(|meta| {
+            meta.is_file()
+                && meta.mode() & 0o111 != 0
+                && meta.mode() & 0o022 == 0
+                && (meta.uid() == 0 || meta.uid() == this_user())
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// Whether the mount of `folder` is read-only. A folder nothing can be told
 /// of counts as one that is not: the package manager then says why it
-/// fails.
-#[cfg(target_os = "linux")]
+/// fails. Only Linux is asked: macOS keeps `/usr` read-only, and Homebrew
+/// does not install there.
 #[cfg_attr(feature = "test-programs", allow(dead_code))]
 pub(super) fn is_read_only(folder: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt as _;
-    let Ok(folder) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
-        return false;
-    };
-    let mut mount = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    // SAFETY: `folder` ends with a zero byte, and the call fills `mount`
-    // before it gives 0.
-    let mount = unsafe {
-        if libc::statvfs(folder.as_ptr(), mount.as_mut_ptr()) != 0 {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let Ok(folder) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
             return false;
-        }
-        mount.assume_init()
-    };
-    mount.f_flag & libc::ST_RDONLY != 0
-}
-
-/// Homebrew does not install under `/usr`, which macOS keeps read-only.
-#[cfg(not(target_os = "linux"))]
-#[cfg_attr(feature = "test-programs", allow(dead_code))]
-pub(super) fn is_read_only(_folder: &Path) -> bool {
-    false
+        };
+        let mut mount = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        // SAFETY: `folder` ends with a zero byte, and the call fills `mount`
+        // before it gives 0.
+        let mount = unsafe {
+            if libc::statvfs(folder.as_ptr(), mount.as_mut_ptr()) != 0 {
+                return false;
+            }
+            mount.assume_init()
+        };
+        mount.f_flag & libc::ST_RDONLY != 0
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = folder;
+        false
+    }
 }
 
 /// The most characters of the output of a package manager that a log line,

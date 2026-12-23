@@ -13,8 +13,9 @@ use super::Manager;
 /// How long an install may take, with the wait for another one.
 const LIMIT: Duration = Duration::from_mins(15);
 
-/// How long a package manager that is told to end has, before it is killed.
-const GRACE: Duration = Duration::from_secs(10);
+/// How many times the end of a package manager is looked for, a [`PAUSE`]
+/// apart, before it is killed: ten seconds, and less in a test.
+const LOOKS_BEFORE_THE_KILL: u32 = if cfg!(test) { 20 } else { 200 };
 
 /// How often the wait looks at the stop and at the package manager.
 const PAUSE: Duration = Duration::from_millis(50);
@@ -224,8 +225,7 @@ fn end(child: &mut Child) {
     #[cfg(unix)]
     {
         signal_the_group(child, libc::SIGTERM);
-        let until = Instant::now() + GRACE;
-        while Instant::now() < until {
+        for _ in 0..LOOKS_BEFORE_THE_KILL {
             if !matches!(child.try_wait(), Ok(None)) {
                 return;
             }
@@ -288,33 +288,33 @@ fn environment_of(manager: Manager) -> Vec<(&'static str, OsString)> {
 
 /// The home folder that the system lists for the user of this process, not
 /// the one `HOME` names. The root folder when it lists none.
-#[cfg(unix)]
-fn home_of_this_user() -> PathBuf {
-    use std::os::unix::ffi::OsStringExt as _;
-    let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
-    let mut found: *mut libc::passwd = std::ptr::null_mut();
-    let mut text = vec![0 as libc::c_char; 16 * 1024];
-    // SAFETY: each pointer is to memory of this function that lives through
-    // the call, and `text` is as long as the call is told.
-    let result = unsafe {
-        libc::getpwuid_r(
-            libc::geteuid(),
-            entry.as_mut_ptr(),
-            text.as_mut_ptr(),
-            text.len(),
-            &raw mut found,
-        )
-    };
-    if result != 0 || found.is_null() {
-        return PathBuf::from("/");
+pub(super) fn home_of_this_user() -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        let mut text = vec![0 as libc::c_char; 16 * 1024];
+        // SAFETY: each pointer is to memory of this function that lives through
+        // the call, and `text` is as long as the call is told.
+        let _error = unsafe {
+            libc::getpwuid_r(
+                libc::geteuid(),
+                entry.as_mut_ptr(),
+                text.as_mut_ptr(),
+                text.len(),
+                &raw mut found,
+            )
+        };
+        // Null after an error too.
+        if found.is_null() {
+            return PathBuf::from("/");
+        }
+        // SAFETY: the call found the user: `found` is `entry`, filled, and its
+        // home folder is a text in `text` that ends with a zero byte.
+        let home = unsafe { std::ffi::CStr::from_ptr((*found).pw_dir) };
+        PathBuf::from(OsString::from_vec(home.to_bytes().to_vec()))
     }
-    // SAFETY: the call found the user: `found` is `entry`, filled, and its
-    // home folder is a text in `text` that ends with a zero byte.
-    let home = unsafe { std::ffi::CStr::from_ptr((*found).pw_dir) };
-    PathBuf::from(OsString::from_vec(home.to_bytes().to_vec()))
-}
-
-#[cfg(not(unix))]
-fn home_of_this_user() -> PathBuf {
+    #[cfg(not(unix))]
     PathBuf::from("/")
 }

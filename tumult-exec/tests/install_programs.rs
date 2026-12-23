@@ -569,3 +569,46 @@ async fn a_game_day_installs_for_every_experiment_before_the_first_one_starts() 
         .collect();
     assert_eq!(packages, [0, 1]);
 }
+
+#[test]
+fn a_package_is_named_once_with_each_tool_that_needs_it() {
+    let bench = bench("debian");
+    let policy = bench.policy().in_environment(Some("lab"));
+    let limits = json!({"workers": "1", "timeout": "1"});
+    let both = plan(vec![
+        step("tumult-stress", "cpu-stress", limits.clone()),
+        step("tumult-stress", "memory-stress", limits),
+    ]);
+    assert_eq!(
+        tumult_exec::check::packages_to_install(&both, &policy),
+        [
+            "package stress-ng: apt installs it before the first step, for \
+             tumult-stress/cpu-stress, tumult-stress/memory-stress"
+        ]
+    );
+    // It needs psql and pg_restore, which are in one package.
+    let restore = plan(vec![step("tumult-db-postgres", "restore", json!({}))]);
+    let named = tumult_exec::check::packages_to_install(&restore, &policy);
+    let client = "package postgresql-client: apt installs it before the first step, for \
+                  tumult-db-postgres/restore";
+    assert_eq!(named.iter().filter(|line| *line == client).count(), 1);
+    assert!(tumult_exec::check::packages_to_install(&both, &bench.policy()).is_empty());
+}
+
+#[test]
+fn a_person_installs_each_package_of_a_tool_once() {
+    use tumult_exec::install::{for_a_person, order_of};
+    use tumult_plugin::packages::Manager;
+    let bench = bench("debian");
+    let missing = ["psql", "pg_restore", "k6"].map(str::to_string);
+    let order = order_of(&missing, Manager::Apt);
+    assert_eq!(order.packages, ["postgresql-client"]);
+    assert_eq!(order.without.len(), 1);
+
+    let tool = "tumult-stress/cpu-stress";
+    let installed = for_a_person(tool, &bench.policy(), Manager::Apt, &|| false).unwrap();
+
+    assert_eq!(installed.len(), 1);
+    assert_eq!(installed[0].name, "stress-ng");
+    assert_eq!(installed[0].asked_by, AskedBy::Person);
+}
