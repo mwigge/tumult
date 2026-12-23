@@ -463,3 +463,49 @@ fn a_run_asked_for_through_an_agent_has_the_agent_in_its_trail() {
     );
     assert!(reader.verify_run_audit_chain("asked").unwrap());
 }
+
+/// The table has no key, so the write looks for the run itself.
+#[test]
+fn a_run_with_the_id_of_another_is_refused_and_leaves_the_first_as_it_is() {
+    let (_dir, store) = fixture();
+    let writer = store.writer().unwrap();
+    let run = |at| NewRun {
+        id: "asked".into(),
+        registry_id: "definition".into(),
+        params_json: None,
+        queued_at_ns: at,
+        actor: Some("olga".into()),
+    };
+    writer.insert_run_by_agent(&run(1), None, None).unwrap();
+    let request = tumult_lake::ApprovalRequest {
+        run_id: "asked".into(),
+        tier: "T3".into(),
+        pin_hash: "pin".into(),
+        env: "dev".into(),
+        target: None,
+        quorum_required: 1,
+        requested_by: "olga".into(),
+        requested_at_ns: 1,
+        expires_at_ns: i64::MAX,
+        tools: None,
+    };
+
+    let again = writer.insert_run_by_agent(&run(2), None, None);
+    let gated = writer.insert_gated_run_by_agent(&run(3), &request, None, None, None);
+
+    for refused in [again, gated] {
+        assert!(
+            matches!(
+                &refused,
+                Err(tumult_lake::StoreError::Refused {
+                    reason: tumult_lake::Refusal::AlreadyAsked { run_id }
+                }) if run_id == "asked"
+            ),
+            "{refused:?}"
+        );
+    }
+    let reader = store.read_only().unwrap();
+    assert_eq!(reader.run_get("asked").unwrap().unwrap()["queued_at_ns"], 1);
+    assert_eq!(reader.run_audit_trail("asked").unwrap().len(), 1);
+    assert!(reader.approval_request("asked").unwrap().is_none());
+}

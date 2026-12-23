@@ -4066,6 +4066,149 @@ async fn a_request_that_is_bound_again_never_gets_a_lower_tier() {
     assert_eq!(request["tier"], "T3");
 }
 
+/// A [`ToolsExecutor`] whose policy refuses the plan once `refuses` is set,
+/// and then knows no tool of it.
+struct RefusingExecutor {
+    tools: ToolsExecutor,
+    refuses: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ActivityExecutor for RefusingExecutor {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.tools.execute(activity)
+    }
+
+    fn tools_of(
+        &self,
+        experiment: &Experiment,
+    ) -> Result<binding::Tools, tumult_core::tool_policy::PlanRefusal> {
+        if self.refuses.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(binding::Tools::new());
+        }
+        self.tools.tools_of(experiment)
+    }
+
+    fn refusals_of(&self, _experiment: &Experiment) -> Vec<tumult_core::tool_policy::PlanRefusal> {
+        let refusal = tumult_core::tool_policy::PlanRefusal::NotTaken("the entry expired".into());
+        let refuses = self.refuses.load(std::sync::atomic::Ordering::SeqCst);
+        refuses.then_some(refusal).into_iter().collect()
+    }
+}
+
+/// The detail of the audit event `event` of the run `run_id`.
+fn detail_of(fx: &Fixture, run_id: &str, event: &str) -> String {
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    let trail = reader.run_audit_trail(run_id).unwrap();
+    let found = trail.iter().find(|row| row["event"] == event);
+    found.unwrap()["detail"].as_str().unwrap().to_string()
+}
+
+/// A tool that changed is named. A tool that the policy lets no step use any
+/// more did not change, so the trail gives the reason of the policy.
+#[tokio::test]
+async fn the_trail_says_why_an_approval_is_void() {
+    for (refuses, why) in [
+        (false, "the tool acme changed since the request: pin "),
+        (true, "the entry expired: pin "),
+    ] {
+        let fx = fixture().await;
+        let tools = Arc::new(Mutex::new(one_tool("1")));
+        let ends = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (executed, used, ended) = (
+            Arc::clone(&fx.executed),
+            Arc::clone(&tools),
+            Arc::clone(&ends),
+        );
+        let queue = RunQueue::spawn(
+            fx.ingest.clone(),
+            fx.db_path.clone(),
+            RunQueueConfig {
+                concurrency: 1,
+                queue_depth: 4,
+                sweep_interval: Duration::from_secs(3600),
+            },
+            Arc::new(move |_| {
+                Arc::new(RefusingExecutor {
+                    tools: ToolsExecutor {
+                        inner: RecordingExecutor {
+                            executed: Arc::clone(&executed),
+                            delay: Duration::ZERO,
+                        },
+                        tools: Arc::clone(&used),
+                    },
+                    refuses: Arc::clone(&ended),
+                })
+            }),
+        );
+        let run_id = queue
+            .request_gated(request(), crate::approvals::Tier::T3, Some("alice".into()))
+            .await
+            .unwrap();
+        approve(&fx, &run_id, "bob").await;
+        ends.store(refuses, std::sync::atomic::Ordering::SeqCst);
+        *tools.lock().unwrap() = one_tool("2");
+
+        queue.dispatch_approved(&run_id).await.unwrap();
+        await_event(&fx, &run_id, "approval_voided").await;
+
+        let detail = detail_of(&fx, &run_id, "approval_voided");
+        assert!(detail.starts_with(why), "{detail}");
+        assert!(
+            detail.contains(" is void, the request binds pin "),
+            "{detail}"
+        );
+    }
+}
+
+/// The request is bound again between the read and the write of a dispatch.
+/// The writer is held, so the two writes come in that order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dispatch_of_a_request_that_was_bound_again_leaves_the_run_waiting() {
+    let fx = fixture().await;
+    let tools = Arc::new(Mutex::new(one_tool("1")));
+    let (queue, run_id) = waiting_with_tools(&fx, &tools).await;
+    approve(&fx, &run_id, "bob").await;
+    let row = approval_row(&fx, &run_id);
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    let pin = row["pin_hash"].as_str().unwrap().to_string();
+    let rebind = tumult_lake::NewBinding {
+        run_id: run_id.clone(),
+        old: bound(&pin, 1),
+        pin_hash: pin,
+        tools: one_tool("1"),
+        tier: "T3".into(),
+        execution_hash: reader.run_execution_hash(&run_id).unwrap().unwrap(),
+        event: "request_changed",
+        detail: "a tool changed".into(),
+        actor: Some("carol".into()),
+        by_the_worker: false,
+    };
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let rebinds = exec_write(&fx.ingest, move |writer| {
+        tokio::task::block_in_place(|| wait.recv()).map_err(|e| e.to_string())?;
+        writer.bind_again(&rebind).map_err(|e| e.to_string())
+    });
+    let dispatches = async {
+        // sleep: the rebind is on the writer, and the dispatch reads before it
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        queue.dispatch_approved(&run_id).await
+    };
+    let lets_go = async {
+        // sleep: the dispatch read the request and waits for the writer
+        tokio::time::sleep(Duration::from_millis(1_200)).await;
+        go.send(()).unwrap();
+    };
+
+    let (rebound, dispatched, ()) = tokio::join!(rebinds, dispatches, lets_go);
+
+    rebound.unwrap();
+    assert!(
+        matches!(dispatched, Err(DispatchError::BoundAgain)),
+        "{dispatched:?}"
+    );
+    assert_eq!(run_row(&fx, &run_id)["state"], run_state::PENDING_APPROVAL);
+}
+
 /// The rollback after a restart runs with the tools of now, as a fault may
 /// be active, and the audit trail names the tool that is not as approved.
 #[tokio::test]
