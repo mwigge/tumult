@@ -226,14 +226,14 @@ Measured use in all: 2.1 GB.
 
 | Service | What it is for | Address | Memory limit | Measured use |
 |---|---|---|---|---|
-| `tumultd` | Krönika: the web UI, the API and the store of Tumult | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 45 MB |
+| `tumultd` | Krönika: the web UI, the API and the store of Tumult. It runs the demo experiments once you approve them | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 45 MB |
 | `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | stops when done |
 | `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 48 MB | stops when done |
 | `report-folder` | Opens `demo-out/` for `report`, then stops | none | 16 MB | stops when done |
 | `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | not started |
 | `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 1.9 GB |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 100 MB |
-| `tumult-mcp` | The MCP server of Tumult, which runs the demo experiments of the tour | `127.0.0.1:3100` | 1 GB | 20 MB |
+| `tumult-mcp` | The MCP server of Tumult. The tour and your agent ask it for a run, and it asks `tumultd` | `127.0.0.1:3100` | 1 GB | 20 MB |
 | `tumult-mcp-volumes` | Gives the volumes of `tumult-mcp` to its user, then stops | none | 64 MB | stops when done |
 | `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | 6 MB |
 | `demo-traffic` | Steady load on the order service | none | 128 MB | 2 MB |

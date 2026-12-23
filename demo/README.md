@@ -50,19 +50,19 @@ environment are fixed in [`CONTRACT.md`](./CONTRACT.md).
 ```mermaid
 flowchart TD
     accTitle: The demo stack
-    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The tour of the labs shell calls tumult-mcp over MCP. tumult-mcp runs the experiments and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd, and sends the journal of each run, of the sweep and of the tour, to tumultd of Krönika. demo-app and the runs send telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target and the performance lab against shop, with no Docker socket, and sends the journal of each lab run to tumultd and its traces to the collector.
+    accDescr: demo-traffic sends load to demo-app, which uses demo-postgres. demo-postgres streams to its standby, demo-postgres-standby. The tour of the labs shell asks tumult-mcp for a run over MCP, and tumult-mcp asks tumultd of Krönika. A person approves the run. tumultd runs it, and reaches the targets through the Docker socket, the tumult-net proxy and SSH to demo-sshd. demo-app sends telemetry to the collector, which forwards everything to SigNoz, and the traces and the host to tumultd. SIGNOZ=0 leaves SigNoz out. The labs shell runs the chaos lab against chaos-target and the performance lab against shop, with no Docker socket, and sends the journal of each lab run to tumultd and its traces to the collector.
     traffic[demo-traffic] -->|HTTP| app[demo-app :8080]
     app -->|SQL| pg[(demo-postgres :5433)]
     pg -->|streams to| standby[(demo-postgres-standby)]
     labs[labs shell :8088] -->|tour, MCP over HTTP| mcp[tumult-mcp :3100]
     labs -->|chaos lab, HTTP| target[chaos-target]
     labs -->|performance lab, oha| shop[shop]
-    mcp -->|Docker socket, net proxy| app
-    mcp -->|SSH| sshd[demo-sshd :2222]
-    mcp -->|journals| kronika[tumultd of Krönika :14318]
+    mcp -->|asks for a run| kronika[tumultd of Krönika :14318]
+    person[A person, as admin] -->|approves| kronika
+    kronika -->|Docker socket, net proxy| app
+    kronika -->|SSH| sshd[demo-sshd :2222]
     labs -->|journals, env lab| kronika
     app -->|OTLP| col[tumult-collector]
-    mcp -->|OTLP| col
     labs -->|OTLP| col
     col -->|traces, host| kronika
     col --> signoz[SigNoz :3301]
@@ -70,17 +70,18 @@ flowchart TD
 
 - **demo-app** sends a span per request; **demo-traffic** keeps a steady
   load on it, so there is always live signal to disrupt.
-- **tumult-mcp** is the MCP server. It runs the experiments with the
-  Tumult engine, and has the Docker socket so it can reach sibling
-  containers. The tour of the labs shell is its MCP client. `tumult run`
-  in it, as the fault sweep runs, sends the journal of each run to
-  Krönika, and so does each run of its MCP tools, a run of the tour too:
-  it has `TUMULT_DAEMON_URL`.
-- **tumult-collector** takes spans from the app and from the runs and
+- **tumult-mcp** is the MCP server. The tour of the labs shell is its MCP
+  client. It starts no step, so it has no Docker socket: it asks tumultd
+  for a run, as the user of the token.
+- **tumultd** judges each run, waits for a person who did not ask to approve
+  it, and runs it. It is the one container with the Docker socket. Its tool
+  policy, `docker/policies/demo.toon`, names the demo targets only, so a
+  step on another container of your machine is refused.
+- **tumult-collector** takes spans from the app and from the labs and
   sends them to **SigNoz**, and the traces and the host the demo runs on
   to **tumultd**, the daemon of Krönika, as well. It publishes no OTLP
   port: tumultd has 14317 and 14318.
-- **Krönika** is `tumultd` with its seed and report. `make demo-stop`
+- **Krönika** is that `tumultd` with its seed and report. `make demo-stop`
   stops the whole stack and keeps its data.
 - **labs** is the labs shell. Each lab run goes to Krönika in the
   environment `lab`, under its own legal entity, Tumult Learning Lab, so
@@ -96,10 +97,10 @@ The tour of the labs shell, at <http://localhost:8088/tour/>, drives Tumult
 through tumult-mcp, as an AI agent does. Each step of a lesson is one MCP
 tool call:
 
-1. **Run your first experiment**: discover, validate and run
+1. **Run your first experiment**: discover, validate, dry-run and ask for
    `demo-postgres.toon` (`tumult_discover`, `tumult_validate`,
-   `tumult_run_experiment`). The page says **Saved in Krönika** and links
-   to the run.
+   `tumult_dry_run`, `tumult_submit_run`). You approve the run in Krönika as
+   `admin`. The page then says **Saved in Krönika** and links to the run.
 2. **Read your run in Krönika**: the **Experiments** page lists the runs,
    and the **DORA** view shows what they prove.
 3. **Find what to test next**: the **Star Map** shows what was tested and
@@ -109,14 +110,15 @@ tool call:
    halts the run when demo-app turns unhealthy, so **halted** is the
    expected result.
 6. **From SLO to DORA**: read the test advice of two SLOs of api-worker,
-   then run `kronika/experiments/api-worker-jobs-slo.toon` with the file
-   of the SLO it names, and follow the run to the page of the SLO and to
+   then ask for `kronika/experiments/api-worker-jobs-slo.toon`, approve it,
+   and follow the run to the page of the SLO and to
    the DORA evidence. See
    [From SLO to DORA in the tour](../docs/get-started/tour-slo-to-dora.md).
 
-The tour runs the files of this folder, and the SLO example of the Krönika
-demo, one run at a time with the other labs. It calls tumult-mcp as the
-user `demo-tour`, an operator. `lab-setup` makes the token of that user at
+The tour asks for the files of this folder, and for the SLO example of the
+Krönika demo. It calls tumult-mcp as the user `demo-tour`, an operator, who
+can ask for a run and never approve one. While a request waits for you, the
+other labs can run. `lab-setup` makes the token of that user at
 the first start, keeps it at the next ones, and makes a new one before it
 ends. See [Take the tour](../docs/get-started/take-the-tour.md).
 
@@ -202,9 +204,11 @@ SIGNOZ=0 make demo-check   # the same without SigNoz
 The start is `scripts/demo-up.sh --check`. It takes the stack down with its
 volumes, every profile with it, and starts it as `make demo` does, without
 the warm-up. `SIGNOZ` of the command line or of `.env` counts, as for
-`make demo`. Every run of the check goes to the Krönika of the stack, as
-each run in tumult-mcp does. The check then asks that Krönika, on port
-14318 with the token of `admin` in `.env`.
+`make demo`. The check asks for each run through tumult-mcp as `demo-tour`,
+approves it as `admin` through the API, and prints both names
+(`scripts/stack_run.py`). A run that is refused or left waiting is a
+failure with its reason. The check then asks the Krönika of the stack, on
+port 14318 with the token of `admin` in `.env`.
 
 1. **Each journal is as expected**: `scripts/check-proof-journals.py`
    compares each journal with `demo/experiments/expectations.json`
@@ -262,7 +266,8 @@ is lower. The SLOs, the incident and the register of information stay as
 the seed made them.
 
 `make demo` uses the same script to warm the dashboards and fill Krönika
-with runs, without failing. That warm-up starts and deletes nothing.
+with runs, without failing. That warm-up runs the CLI in the container of
+`tumultd`, as you would, and approves nothing.
 
 ## Ports
 
@@ -308,7 +313,7 @@ the default ports.
 ## Limits
 
 The demo runs in plain Docker Compose; the only extra right is the Docker
-socket. Each service has a limit of memory and CPU; the table is in
+socket, which `tumultd` alone has. Each service has a limit of memory and CPU; the table is in
 [`CONTRACT.md`](./CONTRACT.md).
 
 - **No Kubernetes.** The `tumult-kubernetes` plugin is in the image and

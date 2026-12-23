@@ -15,10 +15,12 @@ engine of their own.
 ```mermaid
 flowchart LR
     accTitle: Ways a run starts
-    accDescr: A person, cron, a CI job or the Krönika seed starts a run with the tumult CLI. Krönika, a script, a schedule or a GameDay campaign starts a run in tumultd. An AI agent, an MCP client or the tour of the learn labs starts a run through the MCP server. All three run the same engine. The CLI and the MCP server write a journal file. The run rows go into the lake, written by the process itself or by tumultd.
+    accDescr: A person, cron, a CI job or the Krönika seed starts a run with the tumult CLI. Krönika, a script, a schedule or a GameDay campaign starts a run in tumultd. So does an AI agent over HTTP, or the tour of the learn labs: the MCP server asks tumultd for it. An AI agent or an MCP client over stdio starts a run in the MCP server on your machine. All three run the same engine. The CLI and the MCP server write a journal file. The run rows go into the lake, written by the process itself or by tumultd.
     person["A person, cron, a CI job,<br/>the Krönika seed"] --> cli["tumult CLI"]
     kronika["Krönika, a script,<br/>a schedule, a GameDay"] --> daemon["tumultd"]
-    agent["An AI agent, an MCP client,<br/>the tour of the labs"] --> mcp["MCP server"]
+    agent["An agent over stdio,<br/>on your machine"] --> mcp["MCP server<br/>over stdio"]
+    asks["An agent over HTTP,<br/>the tour of the labs"] --> http["MCP server<br/>over HTTP"]
+    http -->|"asks for the run"| daemon
     cli --> engine["One engine"]
     daemon --> engine
     mcp --> engine
@@ -49,7 +51,7 @@ The run rows are the rows of one run: see
 | A journal import, telemetry, a manual record | A script, any OTLP sender, an operator | See [runs that arrive without being run](#runs-that-arrive-without-being-run) | Below |
 | The CI gate | A CI job | A row in `service_changes` from `tumult change record`. The gate runs nothing | [Re-test after a change](retest-after-change.md) |
 | `tumult recommend` | A person | None. It prints drafts and runs nothing. With `--generate-experiments <DIR>`, it writes the drafts of an agent to that folder | [CLI reference](cli-reference.md#tumult-recommend) |
-| A learn lab of the demo stack | A learner in a browser | The run rows in the environment `lab`, written by `tumultd`: the lab runs `tumult run` with the token of `lab-runner`. The tour runs through MCP `tumult_run_experiment`, in the environment `demo` | [Where a lab run goes](../get-started/learn-labs.md#where-a-lab-run-goes) |
+| A learn lab of the demo stack | A learner in a browser | The run rows in the environment `lab`, written by `tumultd`: the lab runs `tumult run` with the token of `lab-runner`. The tour asks for its runs with `tumult_submit_run`, in the environment `demo`. A person approves each one, and `tumultd` runs it | [Where a lab run goes](../get-started/learn-labs.md#where-a-lab-run-goes) |
 | The chaos lab alone | A learner in a browser | None. The lab runs `tumult run --no-ingest` | [Chaos Lab README](https://github.com/mwigge/tumult/blob/main/chaos-lab/README.md) |
 
 ## What each path does not do

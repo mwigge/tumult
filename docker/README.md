@@ -27,7 +27,7 @@ can run depends on the tools, the rights and the system of the host.
 ```mermaid
 flowchart TD
     accTitle: The bundles of the Docker lab
-    accDescr: The infra bundle holds the targets, the observe bundle holds the OTel Collector and SigNoz, and the tumult bundle holds the MCP server. Tumult runs break the targets and send their spans to the collector, which forwards them to SigNoz. All bundles share the tumult-e2e network.
+    accDescr: The infra bundle holds the targets, the observe bundle holds the OTel Collector and SigNoz, and the tumult bundle holds the MCP server. Runs of the CLI break the targets and send their spans to the collector, which forwards them to SigNoz. The MCP server breaks nothing: it asks a daemon for a run. All bundles share the tumult-e2e network.
     subgraph infra[infra: test targets]
         targets[PostgreSQL, Redis, MySQL, Kafka, SSH server]
     end
@@ -39,7 +39,7 @@ flowchart TD
     end
     run[tumult run] -->|faults| targets
     run -->|spans| col
-    mcp -->|faults| targets
+    mcp -->|asks for a run| daemon[your tumultd]
 ```
 
 | Bundle | Compose file | Command | What starts |
@@ -94,7 +94,7 @@ login only) to `/tmp/tumult-test-key`.
 This bundle starts no daemon, so its server only reads. It takes the shared
 token `TUMULT_MCP_TOKEN`, `tumult-dev` when you set none. An agent asks for a
 run through it when you name a `tumultd` it reaches. That daemon runs it, on
-its own host. Turn the shared token off:
+its own host, so this container has no Docker socket. Turn the shared token off:
 
 ```bash
 export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318

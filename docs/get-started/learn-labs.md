@@ -54,7 +54,7 @@ runs at a time, in any lab of the shell.
 
 ### The tour
 
-An AI agent drives Tumult with the tools the tour uses.
+An AI agent asks for a run with the tools the tour uses. You approve it.
 
 ![The home page of the labs shell with the tour, the labs and Krönika](../images/3.0/screenshots/labs-home-tour.png)
 
@@ -98,7 +98,7 @@ run shows on the pages you use every day.
 
 | You run | Tumult runs it with | Environment | It counts for |
 |---|---|---|---|
-| A lesson of the tour | tumult-mcp, as an AI agent does | `demo` | Demo Firm |
+| A lesson of the tour | The daemon of Krönika. The tour asks for the run through tumult-mcp, as an AI agent does, and you approve it | `demo` | Demo Firm |
 | A lesson of any other lab | `tumult run`, which sends the journal to Krönika with the token of the user `lab-runner` | `lab` | Tumult Learning Lab, never Demo Firm |
 | The chaos lab alone, without the demo stack | `tumult run` | None in Krönika | Nothing: it keeps its runs to itself. See [Run it alone](chaos-lab.md#run-it-alone) |
 

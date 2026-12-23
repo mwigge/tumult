@@ -34,8 +34,8 @@ HOSTED = {
     "tour": Lab(
         path="tour",
         title="Tour",
-        summary="Run your first experiment through tumult-mcp, step by step, "
-        "and open it in Krönika.",
+        summary="Ask for your first run through tumult-mcp, step by step, "
+        "and approve it in Krönika.",
         make_app=lambda slot: tour_app(slot=slot),
         start=True,
     ),

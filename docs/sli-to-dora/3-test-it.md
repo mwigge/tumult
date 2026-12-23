@@ -73,11 +73,12 @@ its last whole day. It gives one band, with a reason in plain words.
    two SLOs with care and protect, each with its reason. -->
 
 6. Tick **I understand this breaks a part of the demo app of this stack**
-   and select **Run the lesson**. The experiment freezes a simulated
-   api-worker for 3 seconds. The run takes about 10 seconds.
+   and select **Run the lesson**. The tour asks for the run. Approve it in
+   Krönika as `admin`. The experiment freezes a simulated api-worker for 3
+   seconds. The run takes about 10 seconds.
 
    <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-run.png, the
-   two calls of the lesson, each with Pass. -->
+   three calls of the lesson, each with Pass. -->
 
 The step by step lesson is
 [From SLO to DORA in the tour](../get-started/tour-slo-to-dora.md).
@@ -85,8 +86,8 @@ The step by step lesson is
 ## What you see
 
 Below the calls, one line for each SLO says the band at the start of the
-run and what the run cost, such as `Band at start: care. 2 of 5 events
-bad, budget burned 0.02 %.`
+run and what the run cost, such as `Band at start: care. Bad events: 2.
+Budget burned: 0.02 %.`
 
 The freeze breaks the promise of the SLO on purpose. So the verdict of the
 objective is breached, and the run is completed.

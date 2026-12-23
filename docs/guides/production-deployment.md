@@ -325,8 +325,8 @@ them, and no step can install a program.
 | Image | User | Writable in compose | Docker socket |
 |---|---|---|---|
 | `tumult` (the CLI) | `tumult`, 10001 | Its home (`/home/tumult`, the lake), `/workspace`, `/tmp` | Not mounted |
-| `tumult-mcp` | `tumult`, 10001, of the `tumult` image | Its home, the journals or `/workspace`, `/tmp` | Mounted in the demo and in `docker/docker-compose.tumult.yml` |
-| `tumultd` | `kronika`, 10001 | `/data` (the lake), `/tmp` | Not mounted |
+| `tumult-mcp` | `tumult`, 10001, of the `tumult` image | Its home, the journals or `/workspace`, `/tmp` | Not mounted: over HTTP it starts no step |
+| `tumultd` | `kronika`, 10001 | `/data` (the lake, the files of a step), `/tmp` | Mounted in the demo stack only, by `docker/docker-compose.labs.yml` |
 
 - `/tmp` is a tmpfs: each run keeps the private copy of its plugins there.
   It may be mounted with `noexec`. A step then starts its programs through
@@ -339,9 +339,13 @@ them, and no step can install a program.
 - A service that holds the Docker socket joins the group of the socket
   (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root
   on the host: there the tool policy, not the user of the image, keeps the
-  steps in bounds. Mount the socket only where a tool needs Docker. Who may
-  start a run over MCP on such a server can reach Docker through it, so give
-  a token for MCP only to people you trust with that host.
+  steps in bounds. Mount the socket only where a tool needs Docker, in the
+  daemon and never in the MCP server that agents talk to. List only the
+  containers of your tests under
+  [`targets`](../security/tool-policy-file.md): a step on any other container
+  of that host is refused.
+- With a read-only root, set `TUMULT_FILES_DIR` to a folder the daemon may
+  write, such as `/data/files`. A backup or a ledger of a step goes there.
 - A one-shot job, `tumult-mcp-volumes`, gives the volumes of `tumult-mcp` to
   its user at each start. A stack from before 3.1.2 wrote them as root.
 - An image has a named policy file or the system file, never both: Tumult
@@ -370,7 +374,7 @@ Backups: [Data portability](data-portability.md).
 |---|---|
 | Release archives | `tumult`, or `tumultd`, each with the TCP helper `tumult-net-proxyd` and the bundled script plugins inside; install the programs the plugins start yourself |
 | CLI and MCP image | the CLI, `tumult-mcp`, the script plugins, examples and GameDays, the TCP helper, the Docker CLI and an SSH client |
-| Daemon image | `tumultd` with the web UI, the CLI, the script plugins, the metric definitions, the TCP helper, the Docker CLI, an SSH client and `stress-ng` |
+| Daemon image | `tumultd` with the web UI, the CLI, the script plugins, the metric definitions, the TCP helper, the Docker CLI, an SSH client, the PostgreSQL 16 client, `openssl` and `stress-ng` |
 | MCP on Kubernetes | auth, a workspace and a temp directory; no target access and no Docker socket |
 
 A listed plugin can still lack its tools (k6, oha, Docker), credentials or

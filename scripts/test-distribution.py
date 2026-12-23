@@ -405,8 +405,8 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(named, reads_only | checks)
 
     def test_each_caller_that_starts_a_run_over_mcp_has_the_token_of_a_user(self):
-        # Each file that names the run tool of tumult-mcp, and where its
-        # token comes from. gameday-demo.sh asks for its runs: it makes a user
+        # Each file that asks tumult-mcp for a run, and where its token comes
+        # from. gameday-demo.sh asks for its runs: it makes a user
         # and a token for MCP in a daemon of its own.
         source = {
             "labs/engine/tour/mcp.py": "LAB_MCP_TOKEN_FILE",
@@ -425,12 +425,12 @@ class DistributionTests(unittest.TestCase):
         workspace = re.search(r"TUMULT_MCP_WORKSPACE: (.+)$", service, re.M)[1]
         mounts = re.findall(r"^      - [^\s:]+:(/[^:\s]+)", service, re.M)
         callers = {
-            "labs/engine/tour/lessons.py": r'^\w+_DIR = "(/[^"]+)"$',
-            "scripts/slo-dora-check.py": r'^\w+ = "(/[^"]+\.(?:toon|json))"$',
+            "labs/engine/tour/lessons.py": (2, r'^\w+_DIR = "(/[^"]+)"$'),
+            "scripts/slo-dora-check.py": (1, r'^\w+ = "(/[^"]+\.toon)"$'),
         }
-        for caller, named in callers.items():
+        for caller, (least, named) in callers.items():
             paths = re.findall(named, (ROOT / caller).read_text(), re.M)
-            self.assertGreaterEqual(len(paths), 2, caller)
+            self.assertGreaterEqual(len(paths), least, caller)
             for path in map(Path, paths):
                 with self.subTest(file=caller, path=path.as_posix()):
                     self.assertTrue(path.is_relative_to(workspace))

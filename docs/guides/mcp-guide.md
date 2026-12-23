@@ -323,7 +323,7 @@ sequenceDiagram
 | Over stdio without a daemon | The check of `tumult run --dry-run`, in its words | Refused | Run on your machine, under the tool policy |
 
 Autopilot here is `tumult_autopilot_run`, and `tumult_autopilot_respond` with
-`approve=true`. A deny stays open over HTTP.
+`approve=true`, which is refused there. A deny stays open over HTTP.
 
 `tumult_validate` checks a file with the tool policy of the server. A program
 or a value that is not on the server is a warning over HTTP, as the daemon

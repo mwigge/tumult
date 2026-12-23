@@ -463,8 +463,8 @@ build_images() {
 }
 
 # The group of the Docker socket, as a container that mounts it sees it:
-# the group docker of a Linux host, root on Docker Desktop. tumult-mcp runs
-# as a user that is not root and joins this group to reach the socket.
+# the group docker of a Linux host, root on Docker Desktop. tumultd runs as
+# a user that is not root and joins this group to reach the socket.
 socket_group() {
     docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker.sock \
         tumult-mcp:demo -c %g /var/run/docker.sock
@@ -582,11 +582,11 @@ Try in Krönika:
                                      spent, one draft that bob can activate
   Author                             pick a fault; a wizard writes the experiment file
 
-The runs of the UI happen inside its own container. They do not touch the
-Docker targets that 'tumult run examples/...' uses.
+The runs of the UI happen in the container of Krönika. They reach the demo app
+and its databases, and no other container of this machine.
 
-In the learn labs: take the tour first. Its first lesson runs an experiment
-through tumult-mcp and links to the run in Krönika. Then open the chaos lab,
+In the learn labs: take the tour first. Its first lesson asks for a run, as an
+AI agent does. Sign in to Krönika as admin and approve it. Then open the chaos lab,
 run its first lesson, and read the journal checks of the run. That run is
 saved in Krönika, in the environment lab: the lesson page links to it.
 
@@ -603,6 +603,6 @@ Reset:   make demo-reset   (deletes all the data, starts again)
 Delete:  make demo-down    (stops the stack and deletes all its data)
 
 Start here: open $LABS_AT and select Take the tour.
-  It runs your first experiment and links to it in Krönika.
+  It asks for your first run. You approve it in Krönika.
   Your first hour, step by step: https://tumult.rs/get-started/first-hour.html
 HINTS

@@ -153,7 +153,8 @@ Every field is in [How to add a tool](add-a-tool.md).
 | What changes | Who it touches | What to do |
 |---|---|---|
 | `tumult` and `tumult-mcp` run as user 10001, not root | Your own compose files and `docker run` lines | Mount the lake at `/home/tumult/.tumult`, not `/root/.tumult`, and give the volume to 10001. The compose files of the repository do both |
-| `tumult-mcp` reaches Docker through the group of the socket | Your own compose files that mount the socket | Set `group_add` to the group of the socket. `make demo` does it for you |
+| The compose files give `tumult-mcp` no Docker socket and no key of a target. In the demo stack `tumultd` has them | Your own compose files, and scripts that run `tumult run` on a container in `demo-mcp` | Mount the socket in the daemon, and set `group_add` to its group. Ask for a run with `tumult_submit_run`, or run the CLI in `tumult-kronika-tumultd` |
+| The tour asks for its runs, and you approve them | Everyone who takes the tour, and scripts that call its API | Sign in to Krönika as `admin` and approve. See [Approve the run](../get-started/take-the-tour.md#4-approve-the-run) |
 | The `tumult` image is slim: no compiler, and only the programs its tools start | Images built on top of it, and runs that use k6, oha or the Kafka tools | Add what you need in your own image. See [which image runs which tools](../plugins/index.md#which-image-runs-which-tools) |
 | The demo stack no longer reads `TUMULT_MCP_TOKEN` | Your own client of the MCP server of the demo | `make mcp-token` prints a token for your agent. You may delete the old line from `.env` |
 | `deploy/k8s/tumult-mcp.yaml` and `deploy/systemd/tumult-mcp.service` name the daemon, and no shared token | Deployments made from these files | Give each user a token for MCP. The server has no token of its own. See [the MCP server in production](../guides/production-deployment.md#mcp-server) |

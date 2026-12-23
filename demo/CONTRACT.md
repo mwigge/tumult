@@ -61,7 +61,7 @@ value here without updating every component that references it.
 - `demo-sshd` — sshd container as the ssh fault target (reuse docker/Dockerfile.sshd) → 2222:22
 - `signoz`: observability UI (traces+metrics+dashboards), on by default, not with `SIGNOZ=0` → 3301:8080
 - `tumult-collector`: OTel collector, `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-1.yaml` (SigNoz kept in the pipelines, the default) or `signoz-0.yaml` (`SIGNOZ=0`). By default the traces go to both SigNoz and tumultd → no OTLP host port; 18888:8888, its self-telemetry
-- `tumult-mcp`: Tumult MCP server, HTTP transport → 3100:3100. Its workspace is `/demo`: the MCP tools read and write files there only, and `/demo/journals` is the volume of `/journals`. `tumult run` in it, and each run of its MCP tools, sends each journal to tumultd
+- `tumult-mcp`: Tumult MCP server, HTTP transport → 3100:3100. It starts no step and has no Docker socket: it asks tumultd for a run. Its workspace is `/demo`: the MCP tools read and write files there only, and `/demo/journals` is the volume of `/journals`. The CLI in it sends each journal to tumultd
 - `labs`: the labs shell, one app for every learn lab: the Tour at `/tour/`, an MCP client of `tumult-mcp`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`, which owns no target and uses the shop, the DR pair and `chaos-target`; one run at a time across the labs → 8088:8000
 - `chaos-target`: the teaching API the chaos lab breaks, the one of the standalone chaos lab, with no host port; in the resilience lab it is the payment provider of the shop
 - `shop`: the shop the performance lab loads with oha (`perf-lab/targets/shop`), with no host port; the lessons switch its build and set its faults through its control API; it starts alone, and the resilience lab turns on its calls to `dr-orders`, or to `chaos-target` as its payment provider, for its runs
@@ -71,7 +71,7 @@ value here without updating every component that references it.
 - `dr-setup`: one-shot, writes the passwords of the DR pair to the volume `dr-secrets`, which the pair, `dr-orders` and `labs` read, no network
 - `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and `demo-tour`, and writes the tokens of `lab-runner`, `learner` and `demo-tour` to the volume `lab-daemon`, which only `labs` reads, no host port
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
-- `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API)
+- `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API). It runs the demo experiments. `docker/docker-compose.labs.yml` gives it the Docker socket, the SSH key, the k6 scripts and the policy `docker/policies/demo.toon`; no other service has the socket
 - `seed`, `report`: one-shot services of Krönika: the demo suite and the reports, no host port
 - `forecastd`: the forecast sidecar of Krönika, profile `forecast` only, no host port
 
@@ -84,7 +84,7 @@ value here without updating every component that references it.
 | tumult-collector | 1G | 2 |
 | tumult-mcp | 1G | 4 |
 | demo-traffic | 128M | 0.5 |
-| tumultd | 1536M | 2 |
+| tumultd | 1536M | 4 (2 when Krönika runs alone) |
 | seed | 512M | 1 |
 | report | 64M | 0.25 |
 | signoz | 4G | 4 |
@@ -130,8 +130,10 @@ uses; round 3.1.1 measures that.
   `TUMULT_MCP_DAEMON_TOKEN` of `.env` (an operator token, no scope) or, when
   it is empty, `KRONIKA_BOOTSTRAP_TOKEN`. `scripts/demo-up.sh` asks tumultd
   for the token of the user `demo-mcp` once tumultd is up, and again when
-  tumultd no longer knows it. With the URL set, the MCP run tools send
-  each journal to tumultd and never write the lake of `tumult-mcp`
+  tumultd no longer knows it. The CLI in the container sends its journals
+  with it; the server over HTTP never uses it
+- tumult-mcp → tumultd for a run: the token of the caller. The daemon judges
+  the run, a user who did not ask approves it, and the daemon runs it
 - `SIGNOZ=0`: no SigNoz container (`--scale signoz=0`) and `signoz-0.yaml`
   of the collector; the default, `SIGNOZ=1`, keeps both
 - App → collector OTLP: `OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4318`
@@ -157,16 +159,17 @@ uses; round 3.1.1 measures that.
 ## Fault domains (docker-viable — NO k8s in demo)
 `demo/experiments/` holds 13 experiments targeting the demo stack.
 `expectations.json` in that directory says what the journal of each must hold.
-`make demo-check` runs all 13, runs the first once more in the same stack, and
-compares each journal with it. It then runs `examples/postgres-failover.toon`
+`make demo-check` asks for all 13 as `demo-tour`, approves each as `admin`,
+runs the first once more in the same stack, and compares the evidence of
+each in Krönika with it. It then runs `examples/postgres-failover.toon`
 and `examples/postgres-restore-rpo.toon` (their entries in
 `examples/expectations.json` name the proof `demo-check`), each on a fresh
 Postgres pair, and the demo GameDay
 `demo/kronika/gamedays/platform-resilience.gameday.toon` with the CLI, and
 compares their journals with their expectations. `tumult-mcp` mounts
 `examples/` at `/demo/examples` and `demo/kronika/` at `/demo/kronika` for
-them. `make demo`
-warms the dashboards with one per domain, named `demo-<domain>.toon`:
+them. `make demo` warms the dashboards with one per domain, named
+`demo-<domain>.toon`, with the CLI in the container of `tumultd`:
 - `demo-net.toon` — tumult-net userspace proxy: latency in front of demo-app
 - `demo-postgres.toon` — `pg_terminate_backend` through `docker exec`: kill connections
 - `demo-container.toon` — container pause (`docker pause`): pause demo-postgres briefly
@@ -191,7 +194,8 @@ Each experiment must `validate` clean and run against the live demo stack.
   `LAB_MCP_TOKEN_FILE`).
 - Its lessons run the experiments of `demo/experiments` only, named by
   their domain; the browser never sends a path. A lesson is armed before
-  it runs, and holds the one run of the labs shell while it runs.
+  it asks for its run, and holds the one run of the labs shell only while it
+  asks. A person approves the run in Krönika; the Tour never does.
 - After a run it asks tumultd for the run (`LAB_DAEMON_URL`, the token of
   `lab-runner`) and links to it in Krönika. The analytics, compliance and
   ChaosGraph views are the Experiments, DORA and Star Map pages of Krönika.

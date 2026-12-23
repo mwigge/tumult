@@ -15,6 +15,12 @@ MCP_TOKEN is a token for MCP of an operator of every environment. Without
 it, the suite reads the one of the user demo-tour, which lab-setup wrote to
 the volume of the labs.
 
+The suite asks for one run over MCP as that user, and approves it as admin,
+another user, with KRONIKA_BOOTSTRAP_TOKEN of .env. It prints both names.
+The runs that fill the graph it measures go into the lake of tumult-mcp
+itself, with the CLI in its container: they need no Docker, and Krönika gets
+none of them.
+
 Requires only the Python standard library. Exits non-zero if any test fails.
 """
 
@@ -30,13 +36,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 # The host ports of the stack follow .env: scripts/proof/ports.py reads them.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/proof"))
-import ports  # noqa: E402
-
-MCP_URL = (
-    os.environ.get("MCP_URL", ports.url("TUMULT_MCP_PORT", "")).rstrip("/") + "/mcp"
-)
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/proof"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import ports  # noqa: E402
+import stack_run  # noqa: E402
+
+MCP_BASE = os.environ.get("MCP_URL", ports.url("TUMULT_MCP_PORT", "")).rstrip("/")
+MCP_URL = MCP_BASE + "/mcp"
 # How to read a file of the labs container of the stack.
 LABS_CAT = (
     ["docker", "compose", "--env-file", str(ROOT / ".env"), "-p", "tumult-demo"]
@@ -131,11 +138,18 @@ def toks(chars: int) -> int:
 
 
 def run_demo(domain: str, times: int = 1) -> None:
+    """Run a demo experiment that needs no Docker with the CLI in the
+    container of tumult-mcp. With no daemon named, its journal goes into the
+    lake of that server, which the ChaosGraph tools read."""
+    path = f"/demo/experiments/demo-{domain}.toon"
+    journal = f"{JOURNAL_DIR}/demo-{domain}.journal.toon"
+    command = ["docker", "exec", "-e", "TUMULT_DAEMON_URL=", MCP_CONTAINER]
+    command += ["tumult", "run", path, "--journal-path", journal, "--force"]
     for _ in range(times):
-        structured(
-            "tumult_run_experiment",
-            {"experiment_path": f"/demo/experiments/demo-{domain}.toon", "force": True},
-        )
+        ran = subprocess.run(command, capture_output=True, text=True)
+        if ran.returncode != 0:
+            said = (ran.stdout + ran.stderr).strip().splitlines()[-1:]
+            raise SystemExit(f"demo-{domain} did not run in {MCP_CONTAINER}: {said}")
 
 
 def journal_bytes_total() -> tuple[int, int]:
@@ -174,7 +188,7 @@ def test_token_efficiency() -> None:
     print("\nChaosGraph — token efficiency (measured live):")
     # Ensure both experiments this test measures exist in the graph, so the suite
     # is robust on a fresh store (not just after a full populate sweep).
-    run_demo("postgres")
+    run_demo("agentic")
     run_demo("net")
 
     # 1) A targeted structural query is small.
@@ -308,6 +322,32 @@ def test_mcp_first_class() -> None:
     )
 
 
+# ── A run over MCP ─────────────────────────────────────────────────
+def test_a_run_over_mcp() -> None:
+    print("\nMCP: an agent asks for a run, and another user approves it:")
+    admin = ports.from_env_file("KRONIKA_BOOTSTRAP_TOKEN", ROOT / ".env") or ""
+    url = os.environ.get("KRONIKA_URL", ports.url("KRONIKA_HOST_HTTP_PORT", ""))
+    said: list[str] = []
+    try:
+        detail = stack_run.run_approved(
+            stack_run.Mcp(MCP_BASE, TOKEN),
+            stack_run.Kronika(url, admin),
+            "/demo/experiments/demo-postgres.toon",
+            said.append,
+        )
+    except stack_run.NoRun as error:
+        check("the daemon runs what an agent asked for", False, str(error))
+        return
+    for line in said:
+        print(f"         {line}")
+    status = detail["experiment"]["status"]
+    check(
+        "the daemon runs what an agent asked for",
+        status == "completed",
+        f"demo-postgres: {status}",
+    )
+
+
 # ── Agentic trajectory tests ───────────────────────────────────────
 def test_agentic_trajectories() -> None:
     print("\nAgentic — multi-turn trajectory fault modelling:")
@@ -358,6 +398,7 @@ def main() -> int:
     _init()
     test_token_efficiency()
     test_mcp_first_class()
+    test_a_run_over_mcp()
     test_agentic_trajectories()
 
     passed = sum(1 for ok, *_ in RESULTS if ok)

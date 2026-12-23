@@ -239,11 +239,11 @@ An empty cell means this pass has no note on it.
 
 ### What the compose files open
 
-| Compose file | Port 3100 of MCP | Docker socket in the MCP container | Tokens and passwords |
+| Compose file | Port 3100 of MCP | Docker socket | Tokens and passwords |
 |---|---|---|---|
-| `docker/docker-compose.demo.yml` | On 127.0.0.1 only | Mounted, writable | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
-| `docker/docker-compose.tumult.yml` | On 127.0.0.1, unless `TUMULT_BIND_ADDRESS` names another address | Mounted, writable | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
-| `docker/docker-compose.kronika.yml` | | | Needs its passwords and tokens set. Its ports are on 127.0.0.1 only |
+| `docker/docker-compose.demo.yml` | On 127.0.0.1 only | None. In the demo stack `tumultd` alone has it, writable, from `docker/docker-compose.labs.yml`. Its tool policy names three demo containers, and a person approves each run | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
+| `docker/docker-compose.tumult.yml` | On 127.0.0.1, unless `TUMULT_BIND_ADDRESS` names another address | None | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
+| `docker/docker-compose.kronika.yml` | | None | Needs its passwords and tokens set. Its ports are on 127.0.0.1 only |
 
 - Before you set `TUMULT_BIND_ADDRESS`, set a strong `TUMULT_MCP_TOKEN`, or
   name a daemon and turn the shared token off. See
