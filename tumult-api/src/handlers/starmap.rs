@@ -2396,12 +2396,12 @@ mod tests {
         );
         let q = peers_sql(&window);
         assert!(
-            q.sql.contains("ch.ts_ns >= CAST($5 AS BIGINT)"),
+            q.sql.contains("ch.ts_ns >= CAST($6 AS BIGINT)"),
             "{}",
             q.sql
         );
         assert_eq!(
-            q.binds.params()[4],
+            q.binds.params()[5],
             hour.to_string(),
             "the answer is looked for from one hour before the window"
         );
