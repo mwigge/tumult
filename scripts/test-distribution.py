@@ -1459,8 +1459,8 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertNotIn("8087", result.stdout)
         self.assertNotIn("control panel", result.stdout.lower())
         self.assertIn(
-            "In the learn labs: take the tour first. Its first lesson runs an "
-            "experiment\nthrough tumult-mcp and links to the run in Krönika.",
+            "In the learn labs: take the tour first. Its first lesson asks for a "
+            "run, as an\nAI agent does. You approve it in Krönika, as admin.",
             result.stdout,
         )
         self.assertIn(NOT_SHOWN, result.stdout)
@@ -1485,7 +1485,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertTrue(
             result.stdout.endswith(
                 "\nStart here: open http://localhost:8088/ and select Take the tour.\n"
-                "  It runs your first experiment and links to it in Krönika.\n"
+                "  It asks for your first run. You approve it in Krönika.\n"
                 "  Your first hour, step by step: "
                 "https://tumult.rs/get-started/first-hour.html\n"
             ),

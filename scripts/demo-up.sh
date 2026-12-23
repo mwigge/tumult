@@ -586,7 +586,7 @@ The runs of the UI happen in the container of Krönika. They reach the demo app
 and its databases, and no other container of this machine.
 
 In the learn labs: take the tour first. Its first lesson asks for a run, as an
-AI agent does. Sign in to Krönika as admin and approve it. Then open the chaos lab,
+AI agent does. You approve it in Krönika, as admin. Then open the chaos lab,
 run its first lesson, and read the journal checks of the run. That run is
 saved in Krönika, in the environment lab: the lesson page links to it.
 
