@@ -900,8 +900,8 @@ pub(super) fn expiry_date(expires: &str) -> Result<chrono::NaiveDate, String> {
         .map_err(|_| format!("the date `{expires}` of an entry is not YYYY-MM-DD"))
 }
 
-/// How often a policy file that is replaced while it is read is read.
-const READS: usize = 10;
+/// How often a file that is replaced while it is read is read.
+pub(super) const READS: usize = 10;
 
 /// What one read of the policy file found.
 pub(super) enum Found {

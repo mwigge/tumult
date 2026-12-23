@@ -164,7 +164,59 @@ fn listed_folder_of(path: &Path, folders: &[&Path]) -> Option<(PathBuf, PathBuf)
     None
 }
 
-/// The text of the file `rest` below the listed folder `folder` (its real
+/// Why one read of a secret file gave no text.
+#[derive(Debug, PartialEq, Eq)]
+enum Unread {
+    /// A name on the way or the file went away or was replaced: a rotated
+    /// secret does that, and a read again finds the new one.
+    Moved(String),
+    /// A rule refuses it.
+    Refused(String),
+}
+
+impl From<std::io::Error> for Unread {
+    fn from(error: std::io::Error) -> Self {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            return Self::Moved(error.to_string());
+        }
+        Self::Refused(error.to_string())
+    }
+}
+
+impl From<String> for Unread {
+    fn from(reason: String) -> Self {
+        Self::Refused(reason)
+    }
+}
+
+/// What `read` gives, read again while the secret moves, at most
+/// [`READS`](super::file::READS) times.
+fn read_until_it_stands(
+    mut read: impl FnMut() -> Result<String, Unread>,
+) -> Result<String, String> {
+    let mut moved = String::new();
+    for _ in 0..super::file::READS {
+        match read() {
+            Ok(text) => return Ok(text),
+            Err(Unread::Refused(reason)) => return Err(reason),
+            Err(Unread::Moved(reason)) => moved = reason,
+        }
+    }
+    Err(moved)
+}
+
+/// The text of the file `rest` below the listed folder `folder`, read again
+/// while it is replaced, with every check: see [`read_once`].
+fn read_below(
+    folder: &Path,
+    rest: &Path,
+    reader: u32,
+    roots: &super::roots::Roots,
+) -> Result<String, String> {
+    read_until_it_stands(|| read_once(folder, rest, reader, roots))
+}
+
+/// One read of the file `rest` below the listed folder `folder` (its real
 /// path), for the user `reader`, under the rules of
 /// [`ToolPolicy::read_secret_file`].
 ///
@@ -175,43 +227,45 @@ fn listed_folder_of(path: &Path, folders: &[&Path]) -> Option<(PathBuf, PathBuf)
 /// The file is opened at its real path without following a link, checked
 /// on the open file, and the walk is done again after the open: it must
 /// end at the open file.
-fn read_below(
+fn read_once(
     folder: &Path,
     rest: &Path,
     reader: u32,
     roots: &super::roots::Roots,
-) -> Result<String, String> {
+) -> Result<String, Unread> {
     use std::io::Read as _;
     guard_listed(folder, reader, roots)?;
     let real = resolve_below(folder, rest, reader)?;
-    let file = open_no_follow(&real).map_err(|error| error.to_string())?;
-    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    let file = open_no_follow(&real)?;
+    let metadata = file.metadata()?;
     if !metadata.is_file() {
-        return Err("it is not a regular file".into());
+        return Err(Unread::Refused("it is not a regular file".into()));
     }
     if writable_by_others(&metadata) {
-        return Err("the group or others may write it".into());
+        return Err(Unread::Refused("the group or others may write it".into()));
     }
     if !owned_by(&metadata, reader) {
-        return Err("it is owned by another user than root or the user of the service".into());
+        return Err(Unread::Refused(
+            "it is owned by another user than root or the user of the service".into(),
+        ));
     }
     if has_more_than_one_name(&metadata) {
-        return Err("it has more than one name: a hard link can lead to it from elsewhere".into());
+        return Err(Unread::Refused(
+            "it has more than one name: a hard link can lead to it from elsewhere".into(),
+        ));
     }
     guard_listed(folder, reader, roots)?;
     let again = resolve_below(folder, rest, reader)?;
-    let now = std::fs::metadata(&again).map_err(|error| error.to_string())?;
+    let now = std::fs::metadata(&again)?;
     if !same_file(&metadata, &now) {
-        return Err("the file changed while it was read".into());
+        return Err(Unread::Moved("the file changed while it was read".into()));
     }
     let mut bytes = Vec::new();
-    file.take(SECRET_FILE_CAP + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
+    file.take(SECRET_FILE_CAP + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > SECRET_FILE_CAP {
-        return Err(format!("it is larger than {SECRET_FILE_CAP} bytes"));
+        return Err(format!("it is larger than {SECRET_FILE_CAP} bytes").into());
     }
-    String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_string())
+    String::from_utf8(bytes).map_err(|_| Unread::Refused("it is not UTF-8 text".into()))
 }
 
 /// Judge the listed folder at its real path `real`, for the user
@@ -294,11 +348,13 @@ fn judge_folder(folder: &Path, metadata: &std::fs::Metadata, reader: u32) -> Res
 /// be swapped by another user. A link is followed only to a place inside
 /// the listed folder. The folder that holds the file itself may not be one
 /// that others may write at all: they could add a second name there.
-fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, String> {
+fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, Unread> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let out = || "a link on the way to it leads out of the secret folder".to_string();
+        let out = || {
+            Unread::Refused("a link on the way to it leads out of the secret folder".to_string())
+        };
         let mut at = folder.to_path_buf();
         let mut names: std::collections::VecDeque<std::ffi::OsString> =
             rest.iter().map(std::ffi::OsStr::to_os_string).collect();
@@ -311,16 +367,16 @@ fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, Str
                 at.pop();
                 continue;
             }
-            let here = std::fs::metadata(&at).map_err(|error| error.to_string())?;
+            let here = std::fs::metadata(&at)?;
             judge_folder(&at, &here, reader)?;
             let next = at.join(&name);
-            let entry = std::fs::symlink_metadata(&next).map_err(|error| error.to_string())?;
+            let entry = std::fs::symlink_metadata(&next)?;
             if !super::file::owner_may_hold(entry.uid(), reader) {
-                return Err(format!(
+                return Err(Unread::Refused(format!(
                     "{} on the way to it is owned by another user than root or the user of the \
                      service",
                     next.display()
-                ));
+                )));
             }
             if !entry.file_type().is_symlink() {
                 at = next;
@@ -328,9 +384,11 @@ fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, Str
             }
             links += 1;
             if links > 40 {
-                return Err("it is reached through too many links".into());
+                return Err(Unread::Refused(
+                    "it is reached through too many links".into(),
+                ));
             }
-            let target = std::fs::read_link(&next).map_err(|error| error.to_string())?;
+            let target = std::fs::read_link(&next)?;
             let below = if target.is_absolute() {
                 target
                     .strip_prefix(folder)
@@ -345,27 +403,26 @@ fn resolve_below(folder: &Path, rest: &Path, reader: u32) -> Result<PathBuf, Str
             }
         }
         let holder = at.parent().ok_or_else(out)?;
-        let mode = std::os::unix::fs::PermissionsExt::mode(
-            &std::fs::metadata(holder)
-                .map_err(|error| error.to_string())?
-                .permissions(),
-        );
+        let mode =
+            std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(holder)?.permissions());
         if !super::file::folder_mode_may_hold(mode, true) {
-            return Err(format!(
+            return Err(Unread::Refused(format!(
                 "the folder {} that holds it may be written by others than its owner",
                 holder.display()
-            ));
+            )));
         }
         Ok(at)
     }
     #[cfg(not(unix))]
     {
         let _ = reader;
-        let real = std::fs::canonicalize(folder.join(rest)).map_err(|error| error.to_string())?;
+        let real = std::fs::canonicalize(folder.join(rest))?;
         if real.starts_with(folder) {
             Ok(real)
         } else {
-            Err("a link on the way to it leads out of the secret folder".into())
+            Err(Unread::Refused(
+                "a link on the way to it leads out of the secret folder".into(),
+            ))
         }
     }
 }

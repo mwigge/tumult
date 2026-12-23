@@ -53,6 +53,99 @@ fn a_kubernetes_secret_volume_is_listed_and_read() {
     assert_eq!(read.as_deref(), Ok("kubernetes-token"));
 }
 
+/// Read the secret `token` of `folder` while `rotate` puts a new one there
+/// 500 times, each with its number. The refusals that came back.
+fn refused_while(folder: &Path, rotate: impl Fn(u32) + Sync) -> Vec<String> {
+    let me = me(folder);
+    std::thread::scope(|scope| {
+        let admin = scope.spawn(|| {
+            for n in 0..500 {
+                rotate(n);
+                // sleep: the time between two rotations, cut short
+                std::thread::sleep(std::time::Duration::from_micros(300));
+            }
+        });
+        let mut refused = Vec::new();
+        while !admin.is_finished() {
+            let read = read_in(&folder.join("token"), &[folder], me, &no_roots());
+            refused.extend(read.err());
+        }
+        refused
+    })
+}
+
+/// The kubelet makes a folder for each update, points `..data` to it and
+/// removes the old one. A run that starts at that moment reads one of them.
+#[test]
+fn a_kubernetes_secret_that_is_rotated_while_it_is_read_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let volume = kubernetes_volume(dir.path());
+
+    let refused = refused_while(&volume, |n| {
+        let stamp = volume.join(format!("..stamp-{n}"));
+        std::fs::create_dir(&stamp).unwrap();
+        std::fs::write(stamp.join("token"), format!("token {n}")).unwrap();
+        mode(&stamp.join("token"), 0o644);
+        mode(&stamp, 0o755);
+        let old = std::fs::read_link(volume.join("..data")).unwrap();
+        symlink(format!("..stamp-{n}"), volume.join("..data_tmp")).unwrap();
+        std::fs::rename(volume.join("..data_tmp"), volume.join("..data")).unwrap();
+        std::fs::remove_dir_all(volume.join(old)).unwrap();
+    });
+
+    assert!(refused.is_empty(), "{}: {}", refused.len(), refused[0]);
+}
+
+#[test]
+fn a_secret_file_that_is_replaced_while_it_is_read_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("secrets");
+    std::fs::create_dir(&folder).unwrap();
+    mode(&folder, 0o700);
+    let put = |n: u32| {
+        let next = folder.join("next");
+        std::fs::write(&next, format!("token {n}")).unwrap();
+        mode(&next, 0o600);
+        std::fs::rename(&next, folder.join("token")).unwrap();
+    };
+    put(0);
+
+    let refused = refused_while(&folder, put);
+
+    assert!(refused.is_empty(), "{}: {}", refused.len(), refused[0]);
+}
+
+/// A file that is not there, or never stands still, is refused in the end;
+/// a rule that refuses it does so at once.
+#[test]
+fn a_secret_is_read_ten_times_at_most_and_a_refused_one_once() {
+    use super::{read_until_it_stands, Unread};
+    let read = |answer: fn(u32) -> Result<String, Unread>| {
+        let mut reads = 0;
+        let said = read_until_it_stands(|| {
+            reads += 1;
+            answer(reads)
+        });
+        (reads, said)
+    };
+    assert_eq!(
+        read(|n| Err(Unread::Moved(format!("moved {n}")))),
+        (10, Err("moved 10".into()))
+    );
+    assert_eq!(
+        read(|n| if n == 10 {
+            Ok("x".into())
+        } else {
+            Err(Unread::Moved("moved".into()))
+        }),
+        (10, Ok("x".into()))
+    );
+    assert_eq!(
+        read(|_| Err(Unread::Refused("no".into()))),
+        (1, Err("no".into()))
+    );
+}
+
 #[test]
 fn a_name_in_a_sticky_folder_is_resolved_only_through_entries_of_root_or_the_service() {
     let dir = tempfile::tempdir().unwrap();
