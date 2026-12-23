@@ -207,6 +207,7 @@ const dependants = {
 const draft = {
     id: 'draft-1',
     version: 2,
+    newest_version: 2,
     kind: 'experiment',
     name: 'simulate-hang on cache',
     environment: 'staging',

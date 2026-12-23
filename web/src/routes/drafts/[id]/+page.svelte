@@ -4,7 +4,7 @@
     // what comes next. Names in it come from outside and show as text.
     import { page } from '$app/state';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
-    import { draftedBy, newRunHref } from '#lib/drafts.js';
+    import { draftedBy, draftHref, newRunHref } from '#lib/drafts.js';
     import type { DraftDetail, DryRunScope } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import MetaRow from '#lib/components/MetaRow.svelte';
@@ -15,6 +15,8 @@
     import StatusBadge from '#lib/components/StatusBadge.svelte';
 
     const id = $derived(page.params.id ?? '');
+    // Without one the page shows the version that was asked for last.
+    const version = $derived(page.url.searchParams.get('version') ?? undefined);
 
     let draft = $state<DraftDetail | null>(null);
     let error = $state<string | null>(null);
@@ -24,17 +26,23 @@
 
     $effect(() => {
         const draftId = id;
+        const wanted = version;
         let stale = false;
         draft = null;
         error = null;
         scope = null;
         void (async () => {
             try {
-                const read = await api.draft(draftId);
+                const read = await api.draft(draftId, wanted);
                 if (stale) return;
                 draft = read;
                 try {
-                    const dry = await api.dryRun(read.registry_id, {});
+                    const dry = await api.dryRun(
+                        read.registry_id,
+                        {},
+                        read.environment,
+                        read.target ?? undefined,
+                    );
                     if (!stale && dry.valid) scope = dry.plan.scope;
                 } catch {
                     // The words of the draft stay.
@@ -70,6 +78,15 @@
             </span>
         {/if}
     </div>
+
+    {#if draft.newest_version > draft.version}
+        <div class="panel by" style="margin-bottom: var(--space-4)" data-testid="newer-version">
+            <span>This is version {draft.version}. A newer version exists:</span>
+            <a href={draftHref({ id: draft.id, version: draft.newest_version })}>
+                version {draft.newest_version}
+            </a>
+        </div>
+    {/if}
 
     <MetaRow>
         <Panel variant="meta" title="Environment"><b>{draft.environment}</b></Panel>
@@ -171,7 +188,11 @@
             <tbody>
                 {#each draft.versions as version (version.version)}
                     <tr>
-                        <td>{version.version}</td>
+                        <td>
+                            <a href={draftHref({ id: draft.id, version: version.version })}>
+                                {version.version}
+                            </a>
+                        </td>
                         <td class="mono" title={version.content_hash}>
                             {shortId(version.content_hash)}
                         </td>

@@ -1481,7 +1481,7 @@ export interface RegistryEntry {
     registered_at_ns: number;
     registered_by: string | null;
     /** The draft it is, when no person registered it. */
-    draft?: { id: string; environment: string } | null;
+    draft?: { id: string; version: number; environment: string } | null;
 }
 
 /** A step of a draft: the arguments it sets and where each came from. */
@@ -1521,6 +1521,8 @@ export interface DraftDetail extends DraftVersion {
     bound: boolean | null;
     next: string[];
     versions: DraftVersion[];
+    /** The number of the newest text; the shown one can be older. */
+    newest_version: number;
     came_of_it: DraftOutcome;
 }
 

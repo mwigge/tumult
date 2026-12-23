@@ -49,7 +49,7 @@ test('New run opens with the draft, its environment and its target', async ({ pa
         content_hash: 'b'.repeat(64),
         registered_at_ns: 1,
         registered_by: 'olga',
-        draft: { id: 'draft-1', environment: 'staging' },
+        draft: { id: 'draft-1', version: 2, environment: 'staging' },
     };
     const target = targetOf('draft', {
         api: {
@@ -66,7 +66,7 @@ test('New run opens with the draft, its environment and its target', async ({ pa
     await expect(page.getByLabel('Environment')).toHaveValue('staging');
     await expect(page.getByLabel('Target')).toHaveValue('cache');
     const back = page.getByRole('link', { name: 'draft for staging' });
-    await expect(back).toHaveAttribute('href', '/drafts/draft-1');
+    await expect(back).toHaveAttribute('href', '/drafts/draft-1?version=2');
 });
 
 test('the page of a run leads back to its draft', async ({ page }) => {
@@ -75,7 +75,28 @@ test('the page of a run leads back to its draft', async ({ page }) => {
     await show(page, targetOf('run', { api: { '/api/runs/run-1': { ...base, run } } }));
 
     const link = page.getByRole('link', { name: 'version 2' });
-    await expect(link).toHaveAttribute('href', '/drafts/draft-1');
+    await expect(link).toHaveAttribute('href', '/drafts/draft-1?version=2');
+});
+
+test('the page of an older version shows it and says that a newer one exists', async ({ page }) => {
+    const asked: { version?: string | null; env?: string } = {};
+    page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === '/api/drafts/draft-1') asked.version = url.searchParams.get('version');
+        if (url.pathname === '/api/runs/dry-run') asked.env = request.postDataJSON().env;
+    });
+    const api = { '/api/drafts/draft-1': { ...draft, version: 1, newest_version: 2 } };
+    await show(page, { ...targetOf('draft', { api }), path: '/drafts/draft-1?version=1' });
+
+    const newer = page.getByTestId('newer-version');
+    await expect(newer).toContainText('This is version 1. A newer version exists');
+    await expect(newer.getByRole('link')).toHaveAttribute('href', '/drafts/draft-1?version=2');
+    // The blast radius is of the environment of the draft.
+    await expect.poll(() => asked).toEqual({ version: '1', env: 'staging' });
+
+    const now = { '/api/drafts/draft-1': { ...draft, version: 2, newest_version: 2 } };
+    await show(page, targetOf('draft', { api: now }));
+    await expect(newer).toHaveCount(0);
 });
 
 test('Plan a GameDay starts with the experiments a draft of a day links', async ({ page }) => {

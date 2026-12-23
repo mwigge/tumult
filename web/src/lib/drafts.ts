@@ -9,6 +9,11 @@ export function draftedBy(draft: Pick<DraftDetail, 'drafted_by' | 'client'>): st
         : `Drafted by an agent for ${draft.drafted_by}`;
 }
 
+/** The page of one version of a draft. */
+export function draftHref(draft: { id: string; version: number }): string {
+    return `/drafts/${encodeURIComponent(draft.id)}?version=${draft.version}`;
+}
+
 /** New run with the draft picked, in its environment and on its target. */
 export function newRunHref(
     draft: Pick<DraftDetail, 'registry_id' | 'environment' | 'target'>,

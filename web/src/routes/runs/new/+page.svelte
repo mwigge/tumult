@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { draftHref } from '#lib/drafts.js';
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
@@ -232,7 +233,7 @@
                                 {e.name}
                             </button>
                             {#if e.draft}
-                                <a href="/drafts/{e.draft.id}">draft for {e.draft.environment}</a>
+                                <a href={draftHref(e.draft)}>draft for {e.draft.environment}</a>
                             {/if}
                         </td>
                         <td class="mono" style="color: var(--text-dim)">{e.id}</td>

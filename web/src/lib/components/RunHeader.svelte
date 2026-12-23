@@ -3,6 +3,7 @@
     // two-step e-stop confirm, the post-redirect "awaiting approval" notice,
     // and the run metadata grid (timestamps, duration, actor, rollback,
     // experiment/registry links).
+    import { draftHref } from '#lib/drafts.js';
     import { api, fmtAgo, fmtDuration, fmtTs } from '#lib/api.js';
     import { runTimeNs, runWaitNs } from '#lib/duration.js';
     import type { RunRow } from '#lib/types.js';
@@ -151,7 +152,7 @@
     <Panel variant="meta" title="Registry"><b class="mono">{run.registry_id}</b></Panel>
     {#if run.draft}
         <Panel variant="meta" title="Draft">
-            <b><a href="/drafts/{run.draft.id}">version {run.draft.version}</a></b>
+            <b><a href={draftHref(run.draft)}>version {run.draft.version}</a></b>
         </Panel>
     {/if}
 </MetaRow>

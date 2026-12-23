@@ -587,7 +587,11 @@ export const api = {
     registryDefinition: (id: string) =>
         get<{ definition: RegistryDefinition }>(`/api/registry/${encodeURIComponent(id)}`),
 
-    draft: (id: string) => get<DraftDetail>(`/api/drafts/${encodeURIComponent(id)}`),
+    draft: (id: string, version?: string) =>
+        get<DraftDetail>(
+            `/api/drafts/${encodeURIComponent(id)}` +
+                (version ? `?version=${encodeURIComponent(version)}` : ''),
+        ),
 
     dryRun: (registry_id: string, vars: Record<string, string>, env?: string, target?: string) =>
         send<DryRunResponse>('POST', '/api/runs/dry-run', { registry_id, vars, env, target }),
