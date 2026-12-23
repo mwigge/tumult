@@ -98,4 +98,41 @@ mod tests {
         assert_eq!(set_or_default(PathBuf::new()), Path::new("/tmp"));
         assert_eq!(set_or_default("/var/tmp".into()), Path::new("/var/tmp"));
     }
+
+    #[test]
+    fn the_temp_folder_is_the_one_of_the_system() {
+        assert!(temp_folder().is_absolute() && temp_folder().is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_made_written_in_and_removed_and_what_stays_is_in_the_log() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |of: &Path, mode| {
+            std::fs::set_permissions(of, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let (goes, stays) = (dir.path().join("goes"), dir.path().join("stays"));
+        for folder in ["goes/a", "stays/a"] {
+            make_below(dir.path(), Path::new(folder)).unwrap();
+            replace_file(&dir.path().join(folder).join("file"), "text").unwrap();
+        }
+        let written = std::fs::read_to_string(stays.join("a/file")).unwrap();
+        mode(&stays.join("a"), 0o500);
+        let refused = make_below(&stays, Path::new("a/b")).unwrap_err();
+
+        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::DEBUG, || {
+            remove(&goes);
+            remove(&stays);
+        });
+
+        mode(&stays.join("a"), 0o700);
+        assert_eq!(written, "text");
+        assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!goes.exists() && stays.exists());
+        let said = logs.named("run.folder.not_removed");
+        assert_eq!(said.len(), 1, "{}", logs.raw);
+        assert_eq!(said[0]["file.path"], stays.display().to_string());
+        assert_eq!(SERVICE_ONLY, tumult_otel::logging::SERVICE_ONLY);
+    }
 }

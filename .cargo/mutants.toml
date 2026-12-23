@@ -46,6 +46,9 @@ exclude_re = [
     "tumult-net/src/ending/not_unix\\.rs",
     # This module is for a system that is no Unix: Linux does not compile it.
     "tumult-exec/src/kept\\.rs.*elsewhere::",
+    "tumult-spawn/src/folder\\.rs.*system::",
+    # Its twin for another Unix, which Linux does not compile either.
+    "tumult-spawn/src/open_folder\\.rs.*replace mount_of -> io::Result<rustix::fs::Dev>",
     # The twins of is_proxyd_process for other systems than Linux are not
     # compiled on Linux. The lines pin them, so the Linux one is still
     # mutated; if a line moves, the twin shows as missed again.

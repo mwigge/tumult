@@ -17,6 +17,8 @@ libc = { workspace = true }
 rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
+# The log of the service, read back by the tests of what it keeps.
+tumult-otel = { path = "../tumult-otel" }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false }
 
 [lints]

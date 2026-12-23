@@ -8657,6 +8657,7 @@ dependencies = [
  "rustix 1.1.6",
  "tempfile",
  "tracing",
+ "tumult-otel",
  "tumult-test-utils",
 ]
 

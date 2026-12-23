@@ -178,7 +178,7 @@ impl OpenFolder {
         // One that is there is of a write that ended early, or a step put it
         // there.
         self.remove(&new)?;
-        let file = openat(&self.0, &new, NEW, Mode::RUSR | Mode::WUSR)?;
+        let file = openat(&self.0, &new, NEW, Mode::RUSR.union(Mode::WUSR))?;
         std::fs::File::from(file).write_all(text.as_bytes())?;
         Ok(renameat(&self.0, &new, &self.0, name)?)
     }
