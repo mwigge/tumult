@@ -321,6 +321,7 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 
 ### Fixed
 
+- The Collector of the OpenTelemetry example (`examples/otel`) and the one of `docker/docker-compose.kronika-collector.yml` listen to other containers. They listened on localhost of their own container, so what an app sent was lost.
 - The approval of a tier T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
 - A run whose approval came while the run queue was full starts with the next **Approve** of the same person.
 - An approval whose request was rejected, used or expired in the meantime answers 409 with the reason. It answered 200 with the state `pending_approval`.
