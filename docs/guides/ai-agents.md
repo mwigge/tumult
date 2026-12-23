@@ -32,9 +32,9 @@ flowchart LR
 
 Over HTTP an agent asks for a run as its user, and the daemon judges it.
 
-- **A run that only measures** starts at once, with no approval. That is a plan
-  of probes alone, which an admin has [bound](execution-bindings.md) to that
-  environment and target: tier T0.
+- **A run that only measures** starts at once, with no approval, when an admin
+  has [bound](execution-bindings.md) its plan to that environment and target:
+  tier T0. [Nothing in such a plan can act](../architecture/runs-and-approvals.md#risk-tiers).
 - **Every other run** waits until a person who did not ask approves it in
   Krönika.
 

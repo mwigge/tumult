@@ -20,7 +20,7 @@ flowchart TD
   req["Run request: definition, env, target"] --> fp["Fingerprint of the resolved run"]
   fp --> bound{"A binding with this<br/>fingerprint, env and target?"}
   bound -->|no| t3["Tier T3.<br/>A user with environment scopes is refused."]
-  bound -->|yes| tier["Normal tier rules:<br/>probe only T0, production faults T3"]
+  bound -->|yes| tier["Normal tier rules:<br/>only measures T0, production T3"]
   t3 --> queue["One admin approves it.<br/>The approval binds this plan to the<br/>environment and target, for this run."]
 ```
 
@@ -28,10 +28,14 @@ flowchart TD
 
 | | Without a binding | With a binding |
 |---|---|---|
-| Tier | T3, also for a `dev` label or a run that says it only has probes | The normal rules. A probe-only plan is T0, faults in production stay T3, and the other risk rules still count |
+| Tier | T3, also for a `dev` label or a run that says it only has probes | The normal rules. A plan that only measures is T0, any other plan in production stays T3, and the other risk rules still count |
 | Who approves | One admin who did not ask for the run | Whoever [the tier](../architecture/runs-and-approvals.md) asks for |
 | A user with environment scopes | Cannot start it | Can start it in their environments |
 | An admin with environment scopes | Cannot approve it | Can approve it in their environments |
+
+A plan only measures when it has no action in the method, the rollbacks or the
+controls, and no load. A control always counts as an action. See
+[risk tiers](../architecture/runs-and-approvals.md#risk-tiers).
 
 The environment of an unbound run is only what the request says, so it
 proves no limit of a scoped user.

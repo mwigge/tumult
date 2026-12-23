@@ -272,7 +272,7 @@ tool approves, rejects or stops a run, or breaks the glass.
 
 | The run | Its tier | What happens when an agent asks |
 |---|---|---|
-| Only probes, and an admin has [bound the plan](execution-bindings.md) to that environment and target | T0 | It starts at once. Nobody approves it |
+| It [only measures](../architecture/runs-and-approvals.md#risk-tiers), and an admin has [bound the plan](execution-bindings.md) to that environment and target | T0 | It starts at once. Nobody approves it |
 | Every other run | T1 to T3 | It waits until a person who did not ask approves it |
 
 The dry run says which it is, in `needs_approval`.

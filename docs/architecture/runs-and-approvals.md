@@ -170,10 +170,15 @@ The highest rule that matches sets the tier.
 
 | Tier | When | Who approves | Approval ends after |
 |---|---|---|---|
-| T0 | The run only reads: no action in it. | no one | |
+| T0 | The run only measures: see below. | no one | |
 | T1 | Any other run. | one approver | 72 hours |
 | T2 | A staging environment, or a fault with a destructive name. | one approver | 24 hours |
 | T3 | A production environment, a fault without a rollback, more than one kind of fault, or no [execution binding](../guides/execution-bindings.md). | one admin | 4 hours |
+
+A run only measures when nothing in its plan can act: no action in the method,
+the rollbacks, the steady state or the guards, no control, and no load. A plan
+of probes with one of these gets the tier of its environment: T1, T2 in
+staging, T3 in production.
 
 - One approval starts a run. Nobody can approve their own run. An admin can
   approve every tier, and an approver can reject every tier.
@@ -315,7 +320,7 @@ and the answer.
 | `refusals` | Each rule that says no: its `rule`, the `reason`, and what it `stops`: `run`, or `approval` for a rule that holds the approval as things are now |
 | `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. `null` without an `env` |
 | `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan, and for a user with environment scopes who sends no `env` |
-| `plan` | The steps in order, with secret and configuration values masked |
+| `plan` | The steps in order, with secret and configuration values masked. `plan.scope.only_measures` says whether nothing in it can act |
 | `execution_hash` | What `POST /api/runs` takes to ask for the plan you saw. It is good for the same `env` and `target` only |
 
 **Example.** A plan with a step that the tool policy does not allow:

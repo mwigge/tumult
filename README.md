@@ -101,7 +101,7 @@ you start in Krönika:
 - **Only listed tools run.** An experiment runs the tools Tumult provides. An
   admin lists anything else in one file. No switch turns this off.
 - **One person approves.** Each run gets a risk tier, T0 to T3. All but T0,
-  which only reads, wait for one other person. For T3 that person is an admin.
+  which only measures, wait for one other person. For T3 that person is an admin.
 - **An agent acts as you.** Over HTTP it uses a token you made for it, with
   your role and no more. Each call is in the audit log under your name.
 - **A service reaches only what you list.** On the daemon and the MCP server
@@ -175,7 +175,7 @@ this starts or approves a run.
 
 Forty-two tools return structured content. Over HTTP an agent starts nothing
 itself: `tumult_submit_run` asks the daemon. A person approves every run but
-T0, which only reads. Over stdio
+T0, which only measures. Over stdio
 four tools run faults on your machine: `tumult_run_experiment`,
 `tumult_gameday_run`, `tumult_autopilot_run` (with `execute=true`) and
 `tumult_autopilot_respond` (with `approve=true`).
