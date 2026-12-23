@@ -340,6 +340,9 @@ impl Gate {
         request.extensions_mut().insert(Arc::clone(&held));
         request.extensions_mut().insert(caller);
         let response = next.run(request).await;
+        if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Err(too_large());
+        }
         let (parts, body) = response.into_parts();
         let body = body.into_data_stream().map(move |chunk| {
             let _open = &held;
@@ -615,6 +618,18 @@ impl Gate {
 fn forbidden(message: &str) -> Response {
     let body = serde_json::json!({ "code": REFUSED, "message": message, "data": null });
     (StatusCode::FORBIDDEN, Json(body)).into_response()
+}
+
+/// A 413 that says how much the server reads, and the way out: the tools
+/// that take a file take its path in the workspace too.
+fn too_large() -> Response {
+    let message = format!(
+        "The request is larger than {} MiB ({MAX_BODY_BYTES} bytes). Put a large file in the \
+         workspace of the server, and give the tool its path",
+        MAX_BODY_BYTES / (1024 * 1024)
+    );
+    let body = serde_json::json!({ "code": REFUSED, "message": message, "data": null });
+    (StatusCode::PAYLOAD_TOO_LARGE, Json(body)).into_response()
 }
 
 /// A 429 that says when to try again.

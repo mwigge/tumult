@@ -25,6 +25,8 @@ pub(crate) const INSERT_REPLAY_OUTCOME: &str = "INSERT INTO agentic_replay_outco
         run_id, replay_id, scenario, passed
     ) VALUES (?, ?, ?, ?)";
 
+pub(crate) const DELETE_EXPERIMENT: &str = "DELETE FROM experiments WHERE experiment_id = ?";
+
 pub(crate) const PURGE_EXPERIMENTS: &str =
     "DELETE FROM experiments WHERE started_at_ns < ? RETURNING experiment_id";
 
@@ -87,6 +89,7 @@ FROM (
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         EXPERIMENT_EXISTS,
+        DELETE_EXPERIMENT,
         AGENTIC_RUN_EXISTS,
         INSERT_AGENTIC_RUN,
         INSERT_CONTRACT_OUTCOME,

@@ -139,7 +139,11 @@ fn run_cleared(
     if let Some(ref token) = config.cancellation_token {
         if token.is_cancelled() {
             let now = epoch_nanos_now();
-            return Ok(make_interrupted_journal(experiment, now));
+            return Ok(make_interrupted_journal(
+                experiment,
+                config.id_of_the_run(),
+                now,
+            ));
         }
     }
 
@@ -147,7 +151,7 @@ fn run_cleared(
         experiment,
         controls,
         config,
-        experiment_id: uuid::Uuid::new_v4().to_string(),
+        experiment_id: config.id_of_the_run(),
         started: Instant::now(),
         started_at_ns: epoch_nanos_now(),
     };
@@ -828,7 +832,11 @@ fn run_probe_only(
     let started = Instant::now();
     let now = epoch_nanos_now();
     if super::activity::is_cancelled(config.cancellation_token.as_ref()) {
-        return Ok(make_interrupted_journal(experiment, now));
+        return Ok(make_interrupted_journal(
+            experiment,
+            config.id_of_the_run(),
+            now,
+        ));
     }
     // Definition controls may execute actions; only a fresh empty registry is
     // appropriate for a promised fault-free observation.
@@ -840,8 +848,7 @@ fn run_probe_only(
     } else {
         ExperimentStatus::Aborted
     };
-    let mut journal =
-        Journal::for_experiment(experiment, uuid::Uuid::new_v4().to_string(), status, now);
+    let mut journal = Journal::for_experiment(experiment, config.id_of_the_run(), status, now);
     journal
         .experiment_title
         .push_str(" [baseline-only observation]");

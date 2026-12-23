@@ -44,6 +44,10 @@ the same error. The check looks at:
   there.
 - For a script step: that its script is in its plugin folder, and that each
   argument name can be a variable name.
+- That the [tool policy](../security/what-an-experiment-may-run.md) lets
+  every step run.
+- That the programs of the script steps and of the load are on the machine.
+  For `tumult validate` a missing one is a warning.
 - That the run has every [SLO](slo-in-a-run.md#which-runs-take-an-slo) an
   objective names. Each way to run gets its SLOs in one place:
 
@@ -59,8 +63,9 @@ the same error. The check looks at:
 | `tumult validate`, `tumult run`, `tumult run --dry-run` | Before the first step | The terminal, exit code `1` |
 | `tumult gameday run` | Every experiment, before the first one starts | The terminal, with the file of the experiment |
 | MCP `tumult_validate`, `tumult_run_experiment`, `tumult_gameday_run` and autopilot playbooks | Before the first step | The error of the tool |
-| A daemon run from Krönika or the API, and a scheduled run | When the run starts, before any step | The run: state `failed`, the error, and `execution_failed` in its audit trail |
-| A daemon GameDay | Every experiment, before the first one starts | The GameDay run, in the same way |
+| A daemon run from Krönika or the API | At validate, the dry run, the request and the approval, and again when the run starts | The answer, with each refusal and its rule. After the start, the run: state `failed`, the error, and `execution_failed` in its audit trail |
+| A scheduled run | At its approval when it needs one, and when it starts, before any step | The run, in the same way |
+| A daemon GameDay | Every experiment, at validate and at the start of the campaign, before the first one starts | The answer, or the GameDay run |
 
 So a GameDay with one bad experiment runs nothing, and its error names that
 experiment. An experiment that fails while a GameDay of the CLI or MCP runs,

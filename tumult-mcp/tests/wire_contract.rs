@@ -630,6 +630,15 @@ fn the_http_transport_refuses_with_the_status_and_the_body_it_gave_before() {
     let session = http.session(Some(&token("viewer")));
     let reply = session.post_as(Some(&token("viewer")), &long);
     assert_eq!(reply.status, 413, "{}", reply.body);
+    assert_eq!(
+        reply.json(),
+        json!({
+            "code": -32015,
+            "message": "The request is larger than 2 MiB (2097152 bytes). Put a large \
+                file in the workspace of the server, and give the tool its path",
+            "data": null,
+        })
+    );
     assert_eq!(session.request("ping", &json!({}))["result"], json!({}));
 }
 

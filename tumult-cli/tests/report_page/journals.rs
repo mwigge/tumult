@@ -45,6 +45,7 @@ pub fn journal() -> Journal {
         target: None,
         slo_impacts: vec![],
         tool_policy: None,
+        people: None,
     }
 }
 

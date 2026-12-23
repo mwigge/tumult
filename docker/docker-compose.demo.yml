@@ -48,6 +48,12 @@ services:
     volumes:
       - ./init-postgres.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - ./demo-postgres-hba.conf:/etc/postgresql/demo-hba.conf:ro
+    # The entry point starts as root: it gives the data folder to the user
+    # postgres and then runs the server as that user. It keeps the rights
+    # for that and no other.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U demo -d orders"]
       interval: 5s
@@ -69,6 +75,8 @@ services:
     image: postgres:16-alpine
     container_name: demo-postgres-standby
     user: postgres
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # LOCAL TESTING ONLY: the demo credential of demo-postgres.
       PGPASSWORD: demo
@@ -122,6 +130,11 @@ services:
       PGUSER: demo
       PGPASSWORD: demo
       PGDATABASE: orders
+    # The app writes no file.
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       demo-postgres:
         condition: service_healthy
@@ -160,6 +173,12 @@ services:
       - sh
       - -c
       - "cp /test_key /demo/ssh-key/id_ed25519 && chown 10001:10001 /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
+    # The start gives the key to its user, on a new volume and on an old one.
+    # sshd locks each sign-in into an empty root, and changes to the user who
+    # signs in. Each of the six is needed.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:${DEMO_SSH_PORT:-2222}:22"
     volumes:
@@ -224,6 +243,10 @@ services:
       # Docker host, so the demo runs the same on any host and stores no real
       # machine id.
       - ./tumult-collector/demo-machine-id:/etc/machine-id:ro
+    # The image runs as user 10001, and this configuration writes no file.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TUMULTD_OTLP_ENDPOINT: http://tumultd:4318
       # Empty when this file runs alone; the stack reads it from .env.
@@ -297,6 +320,8 @@ services:
       - /tmp:size=256m
       - /demo:size=64m,uid=10001,gid=10001,mode=0755
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # The tools read and write files in this folder only.
       TUMULT_MCP_WORKSPACE: /demo
@@ -363,7 +388,8 @@ services:
 
   # Gives the volumes of tumult-mcp to its user, once at each start. A
   # stack from before 3.1.2 ran tumult-mcp as root, so its volumes hold
-  # files that root owns. It may change owners and nothing else.
+  # files that root owns. It may change owners, and read the
+  # private folders that tumult-mcp made.
   tumult-mcp-volumes:
     image: tumult-mcp:demo
     user: "0:0"
@@ -375,7 +401,7 @@ services:
     network_mode: none
     read_only: true
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
     deploy:
       resources:
@@ -391,6 +417,9 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.demo-traffic
     container_name: demo-traffic
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TARGET_URL: http://demo-app:8080
     depends_on:

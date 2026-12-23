@@ -39,6 +39,18 @@ pub struct LoadPlaces {
     pub files: Option<PathBuf>,
     /// The folders of bundled scripts.
     pub bundled: Vec<PathBuf>,
+    /// The copies the run made of folders of the `load_scripts` list.
+    pub copied: Vec<LoadCopy>,
+}
+
+/// The private copy a run made of a folder of load scripts: k6 starts from
+/// it, so the files that run are the files that were digested.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadCopy {
+    /// The listed folder, with every link followed.
+    pub listed: PathBuf,
+    /// Its copy.
+    pub copy: PathBuf,
 }
 
 impl LoadPlaces {
@@ -49,7 +61,16 @@ impl LoadPlaces {
             work: std::env::current_dir().ok(),
             files: files_folder(),
             bundled: Vec::new(),
+            copied: Vec::new(),
         }
+    }
+
+    /// `path` of the listed folder `listed` in the copy of that folder, or
+    /// `None` when the run made no copy.
+    fn in_the_copy(&self, listed: &Path, path: &Path) -> Option<PathBuf> {
+        let copy = self.copied.iter().find(|copy| copy.listed == listed)?;
+        let relative = path.strip_prefix(listed).ok()?;
+        Some(copy.copy.join(relative))
     }
 }
 
@@ -67,14 +88,32 @@ pub fn files_folder() -> Option<PathBuf> {
 impl ToolPolicy {
     /// The full path of the load script `given`, with every link followed,
     /// when the rule of the seat takes it. A relative `given` is read from
-    /// each place in turn.
+    /// each place in turn. A script of a listed folder is given as the file
+    /// of the copy the run made of that folder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::find_load_script`], and when the run has no copy of the
+    /// listed folder: the files of the folder itself were not checked.
+    pub fn load_script(&self, given: &Path, places: &LoadPlaces) -> Result<PathBuf, String> {
+        let path = self.find_load_script(given, places)?;
+        match self.load_folder_of(given) {
+            None => Ok(path),
+            Some((listed, _)) => places
+                .in_the_copy(&listed, &path)
+                .ok_or_else(|| refusal(given, "the run has no private copy of its folder")),
+        }
+    }
+
+    /// Where the load script `given` is, by the rule of [`Self::load_script`]
+    /// and before the run made a copy: the file is not one to start.
     ///
     /// # Errors
     ///
     /// Returns the rule, and on a service the command that lists a folder,
     /// when no place holds `given` as a regular file, or when a folder of
     /// the policy fails the owner and mode rule.
-    pub fn load_script(&self, given: &Path, places: &LoadPlaces) -> Result<PathBuf, String> {
+    pub fn find_load_script(&self, given: &Path, places: &LoadPlaces) -> Result<PathBuf, String> {
         let bundled = || {
             places
                 .bundled
@@ -108,6 +147,20 @@ impl ToolPolicy {
             }
         }
         bundled().ok_or_else(|| refusal(given, "it is not in a folder of load_scripts"))
+    }
+
+    /// The folder of the `load_scripts` list that holds the load script
+    /// `given` on a service, and the script in it, both with every link
+    /// followed. `None` for a bundled script and on the CLI.
+    #[must_use]
+    pub fn load_folder_of(&self, given: &Path) -> Option<(PathBuf, PathBuf)> {
+        if self.seat == Seat::Cli {
+            return None;
+        }
+        self.file.load_scripts.iter().find_map(|folder| {
+            let script = inside(folder, given)?;
+            Some((std::fs::canonicalize(folder).ok()?, script))
+        })
     }
 }
 

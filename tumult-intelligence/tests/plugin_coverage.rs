@@ -149,6 +149,7 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
             blast_radius: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         };
         assert!(store
             .ingest_journal_with_experiment(&journal, Some(&definition))

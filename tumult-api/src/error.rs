@@ -266,6 +266,7 @@ mod tests {
                 requested_by: "ada".into(),
                 requested_at_ns: 1,
                 expires_at_ns: 9,
+                tools: None,
             })
             .unwrap();
         writer

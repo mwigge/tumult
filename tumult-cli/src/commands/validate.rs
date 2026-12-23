@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 
 use tumult_core::engine::{
-    check_definition, fill_in, flatten_secrets, parse_experiment, resolve_config, resolve_secrets,
+    fill_in, flatten_secrets, parse_experiment, resolve_config, resolve_secrets,
 };
 use tumult_core::tool_policy::{Reader, ToolPolicy};
 use tumult_core::types::Experiment;
@@ -104,6 +104,11 @@ pub fn cmd_validate<S: BuildHasher>(
         Err(warning) => crate::outln!("{warning}"),
     }
 
+    // This machine may not be the one that runs the file.
+    if let Some(missing) = tumult_exec::check::missing_programs(&experiment, &policy) {
+        crate::outln!("Programs: WARNING, a run on this machine is refused: {missing}");
+    }
+
     crate::outln!("\nValidation passed.");
     Ok(())
 }
@@ -193,16 +198,12 @@ pub(crate) fn check_experiment<S: BuildHasher>(
     vars: &HashMap<String, String, S>,
     policy: &ToolPolicy,
 ) -> Result<()> {
-    check_definition(experiment, vars)?;
     // A plugin folder that was left out is printed, so it does not
-    // silently shrink the plugins there are. The plugins are those the
-    // tool policy lets a step run.
-    let discovery = tumult_exec::policy::plugins_of(policy);
-    for warning in &discovery.warnings {
-        crate::errln!("warning: {warning}");
-    }
-    tumult_exec::check::refuse_steps_that_cannot_run(experiment, vars, &discovery)?;
-    Ok(())
+    // silently shrink the plugins there are.
+    let warn = |warning: &str| crate::errln!("warning: {warning}");
+    Ok(tumult_exec::check::check_under(
+        experiment, vars, policy, warn,
+    )?)
 }
 
 /// Let the listings of this command (the catalog, the recommendations and
@@ -236,6 +237,16 @@ pub(crate) fn tool_policy() -> Result<Arc<ToolPolicy>> {
 /// admin allows a step.
 pub(crate) fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
     Ok(tumult_exec::check::clear_plan(experiment, policy)?)
+}
+
+/// [`clear_plan`] of a run that starts here, or of its dry run: a program
+/// that is not on this machine refuses the plan too.
+///
+/// # Errors
+///
+/// As [`clear_plan`], and for a missing program.
+pub(crate) fn clear_to_start(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
+    Ok(tumult_exec::check::clear_to_start(experiment, policy)?)
 }
 
 /// What `tumult validate` and a dry run say of the tool policy: that each

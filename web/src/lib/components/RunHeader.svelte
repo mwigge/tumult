@@ -139,7 +139,9 @@
     </Panel>
     <Panel variant="meta" title="Experiment">
         <b class="mono">
-            {#if run.experiment_id}
+            {#if run.experiment_id && active}
+                {run.experiment_id}
+            {:else if run.experiment_id}
                 <a href="/experiments/{run.experiment_id}">{run.experiment_id}</a>
             {:else}
                 —

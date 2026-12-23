@@ -37,7 +37,7 @@ tumult-mcp
 tumult-mcp --transport http --port 3100
 
 # Docker
-docker run --network tumult-e2e -p 3100:3100 tumult-mcp
+docker run --network tumult-e2e -p 127.0.0.1:3100:3100 tumult-mcp
 ```
 
 ## Live Demo

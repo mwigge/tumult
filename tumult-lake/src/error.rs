@@ -89,6 +89,21 @@ pub enum Refusal {
     /// The run does not wait for an approval.
     #[error("run not awaiting approval")]
     NotAwaitingApproval,
+    /// The request binds something else than what the one who releases the
+    /// run read.
+    #[error("the request changed since it was read")]
+    BoundAgain,
+    /// An approval of the run stands, so it needs no break-glass.
+    #[error(
+        "run {run_id} has an approval that stands, so it can start already and needs no \
+         break-glass: an admin who did not ask for it approves it once more to start it"
+    )]
+    ApprovalStands { run_id: String },
+    /// The journal names a run of the daemon, which stores its own.
+    #[error(
+        "the journal of {experiment_id} is one of a run of the daemon, which stores it itself"
+    )]
+    RunOfTheDaemon { experiment_id: String },
     /// A retired SLO is saved again as a draft before it is activated.
     #[error("the SLO {slo_id} is retired: save it again as a draft before it is activated")]
     SloRetired { slo_id: String },

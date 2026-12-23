@@ -96,6 +96,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
         blast_radius: None,
         slo_impacts: vec![],
         tool_policy: None,
+        people: None,
     };
     store
         .ingest_journal_with_experiment(&journal, Some(&exp))
@@ -478,4 +479,33 @@ fn missing_store_is_a_clean_error_on_every_tool() {
     ] {
         assert!(err.to_string().contains("store not found"), "{err}");
     }
+}
+
+/// The words of the parser, which `POST /api/topology` answers with too.
+#[test]
+fn an_import_refuses_a_file_too_large_or_not_text_in_the_words_of_the_parser() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = empty_store(dir.path());
+    let refusal = |bytes: &[u8]| {
+        let path = dir.path().join("topology.toml");
+        std::fs::write(&path, bytes).unwrap();
+        topology_import(&db.to_string_lossy(), None, Some(&path.to_string_lossy()))
+            .unwrap_err()
+            .to_string()
+    };
+
+    let mut large = TOPOLOGY_TOML.as_bytes().to_vec();
+    large.push(b'#');
+    large.resize(2_097_153, b'x');
+    let too_large = "the topology file is larger than 2 MiB (2097152 bytes)";
+    assert!(refusal(&large).ends_with(too_large), "{}", refusal(&large));
+    let inline = String::from_utf8(large).unwrap();
+    let inline = topology_import(&db.to_string_lossy(), Some(&inline), None).unwrap_err();
+    assert!(inline.to_string().ends_with(too_large), "{inline}");
+
+    let not_text = refusal(&[0xff, 0xfe]);
+    assert!(
+        not_text.ends_with("the topology file is not UTF-8"),
+        "{not_text}"
+    );
 }

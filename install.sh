@@ -239,10 +239,10 @@ echo "  tumult analyze --query 'SELECT * FROM experiments'  # SQL analytics"
 echo "  tumult init                                  # create your own experiment"
 echo ""
 if [ "$DEMO_UP" -eq 1 ]; then
-    sh "$TUMULT_DIR/scripts/demo-up.sh" --hints | sed '1{/^$/d;}'
+    sh "$TUMULT_DIR/scripts/demo-up.sh" --hints
 else
     info "The demo stack, with the web UI Krönika and demo data:"
-    echo "  make demo                                    # build and start it; it prints the addresses and the password"
+    echo "  make demo                                    # build and start it; it prints the addresses and where the password is"
 fi
 echo ""
 if [ -n "$SKIP_FLAG" ]; then

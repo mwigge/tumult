@@ -1,7 +1,9 @@
 //! The `tumultd serve` wiring: config, TLS ([`tls`]), the OTLP gRPC/HTTP
 //! servers, the background supervisors, and the shutdown drain. The
-//! embedded web UI lives in [`ui`], tests in `tests`.
+//! embedded web UI lives in [`ui`], what a browser is told about an answer
+//! in [`browser_policy`], tests in `tests`.
 
+mod browser_policy;
 #[cfg(test)]
 mod tests;
 mod tls;
@@ -465,6 +467,9 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
     // under the tool policy, read again for each run.
     announce_tool_policy(&tool_policy);
+    // The build an approval binds a native plugin to, read while the file
+    // of this process is the one that started.
+    std::thread::spawn(tumult_exec::of_this_build);
     let run_factory: tumult_ingest::runs::ExecutorFactory = {
         let reader = tool_policy.clone();
         std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env))
@@ -704,7 +709,10 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
             // that no route takes is a 404 of the ingest or the API router.
             // Every other path is the UI to GET and HEAD, and so is /metrics
             // when a browser asks for HTML.
-            .fallback(page_or_no_route);
+            .fallback(page_or_no_route)
+            .layer(axum::middleware::map_response(
+                browser_policy::tell_the_browser,
+            ));
         let result = match http_tls {
             Some(tls_config) => {
                 let handle = axum_server::Handle::new();
@@ -785,15 +793,13 @@ fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::R
         // The log names the file; the caller learns the rule and the line,
         // and no path.
         let policy = tumult_exec::take_policy(&reader)?;
-        let discovery = tumult_exec::policy::plugins_of(&policy);
-        for warning in &discovery.warnings {
+        let warn = |warning: &str| {
             tracing::warn!(
                 name: "runs.plugin_discovery.warning",
                 { warning = %warning },
                 "a script plugin was left out"
             );
-        }
-        tumult_exec::check::check_experiment(experiment, vars, &discovery)
-            .map_err(|e| e.to_string())
+        };
+        tumult_exec::check::check_under(experiment, vars, &policy, warn).map_err(|e| e.to_string())
     })
 }

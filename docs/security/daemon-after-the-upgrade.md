@@ -36,6 +36,10 @@ flowchart LR
 | A run read any variable and file of the host | Only listed ones | `tumult tools allow-env`, `allow-secret-folder` |
 | A step got the environment of the service | A small one, and `HOME` in a folder of its run | `tumult tools allow-step-env` for `DOCKER_HOST`, `KUBECONFIG`, `PGPASSFILE` |
 | Any k6 script ran | A bundled one, or one in a listed folder | `tumult tools allow-load-folder <folder>` |
+| A k6 script imported any file of the host | Only files of its own listed folder, at most 2000 files and 64 MiB | Keep the scripts and their modules in [one small folder](tool-policy-file.md#load_scripts) |
+| `approve` and `break-glass` took no pin | They need the `pin` and the `binding` of the request you read | Change your own scripts: [the body](../reference/http-api.md#runs-and-approvals) |
+| An approval held after a tool changed | The run [waits for a new approval](../architecture/runs-and-approvals.md#what-an-approval-binds) | Approve it again |
+| A `process` step could name a growing log as an argument | Its run [can not be approved](../architecture/runs-and-approvals.md#a-file-that-keeps-changing) | Let the program open the log itself |
 
 ## 1. Find what your experiments use
 
@@ -234,6 +238,8 @@ A run that is not refused runs for real, so use a test environment.
 | `this server reads a variable only if its tool policy lists it under env_names` | `tumult tools allow-env <NAME>` |
 | `this server reads a secret file only from a folder its tool policy lists under secret_sources` | `tumult tools allow-secret-folder <folder>` |
 | `the load script is refused` | `tumult tools allow-load-folder <folder>` |
+| `the folder of the load script may not be used` | The change the rest of the text names. The log line `load.folder.refused` names the place |
+| `the request of this run is not the one you read` | The `pin` and the `binding` of `GET /api/runs/{id}` in your script |
 | `the function <plugin>/<function> needs the program <program>, and Tumult did not find it` | Install the program in a folder of the steps, or list its folder under `step_path`. The log line `plugin.programs.missing` names the folders |
 | `a step may not set PATH, a variable the loader or a shell reads first` | Remove it from the `env` of the step; `tumult tools allow-step-env <NAME>` passes it from the service |
 | `the tool policy of this server could not be taken` | The rest of the text names the rule and the line. The log line `tool_policy.not_taken` names the file |

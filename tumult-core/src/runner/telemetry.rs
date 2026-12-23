@@ -13,10 +13,14 @@ use tumult_otel::attributes;
 use tumult_otel::instrument::ProbeEnd;
 
 /// Build a Journal for an experiment interrupted before it started.
-pub(crate) fn make_interrupted_journal(experiment: &Experiment, now_ns: i64) -> Journal {
+pub(crate) fn make_interrupted_journal(
+    experiment: &Experiment,
+    experiment_id: String,
+    now_ns: i64,
+) -> Journal {
     Journal::for_experiment(
         experiment,
-        uuid::Uuid::new_v4().to_string(),
+        experiment_id,
         ExperimentStatus::Interrupted,
         now_ns,
     )

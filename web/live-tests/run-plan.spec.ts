@@ -103,7 +103,9 @@ test('a run that waits for approval says that one admin approves it', async ({ p
     // A run of a command needs one approval, and no one gave it yet.
     await expect(page.getByTestId('approval-count')).toHaveText('0/1');
     await expect(
-        page.getByText('One approval binds this plan to its environment and target, for this run.'),
+        page.getByText(
+            'One approval binds this plan and its tools to its environment and target, for this run.',
+        ),
     ).toBeVisible();
 
     // The definition has no execution binding, so the run is tier T3.

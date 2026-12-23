@@ -110,7 +110,12 @@ async fn validate_dry_run_and_launch_refuse_a_run_that_names_a_retired_slo() {
     )
     .await;
     assert_eq!(status, 200, "{dry_run}");
-    assert_eq!(dry_run, json!({"valid": false, "error": RETIRED}));
+    assert_eq!(dry_run["valid"], false, "{dry_run}");
+    assert_eq!(dry_run["error"], RETIRED, "{dry_run}");
+    assert_eq!(
+        dry_run["refusals"],
+        json!([{"rule": "slo.not_in_use", "reason": RETIRED, "stops": "run"}])
+    );
 
     let (status, launched) =
         post(&srv.base, "/api/runs", json!({"registry_id": registry_id})).await;

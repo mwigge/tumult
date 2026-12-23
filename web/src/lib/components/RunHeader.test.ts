@@ -45,3 +45,23 @@ describe('the notice of a run that was just asked for', () => {
         expect(html).not.toContain('the run starts once one person approves it');
     });
 });
+
+describe('the evidence of a run', () => {
+    const header = (active: boolean) =>
+        render(RunHeader, {
+            props: {
+                run: { ...run, state: active ? 'running' : 'passed', experiment_id: 'exp-1' },
+                runId: 'run-1',
+                active,
+                canStop: true,
+                awaitingTier: null,
+                triggerActor: null,
+            },
+        }).body;
+
+    it('is a link once the run ended, as a run has its id before', () => {
+        expect(header(true)).toContain('exp-1');
+        expect(header(true)).not.toContain('href="/experiments/exp-1"');
+        expect(header(false)).toContain('href="/experiments/exp-1"');
+    });
+});

@@ -519,3 +519,52 @@ async fn a_campaign_whose_experiment_names_an_slo_in_use_starts() {
     assert_eq!(enqueued, 1);
     assert_eq!(children_of(&fx, "parent-1").len(), 1);
 }
+
+/// The executor of the daemon, under the policy of no policy file.
+fn real_executor() -> tumult_ingest::runs::ExecutorFactory {
+    Arc::new(|env| {
+        let policy = tumult_core::tool_policy::ToolPolicy::without_file();
+        Arc::new(tumult_exec::ProviderExecutor::new(Arc::new(policy), env))
+            as Arc<dyn ActivityExecutor>
+    })
+}
+
+/// A step the tool policy refuses, and a load whose program is not there:
+/// the day ends before the first experiment, which could run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_campaign_whose_second_experiment_can_not_start_fails_before_the_first_starts() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("TUMULT_OHA_BINARY", "no-such-program");
+    let runs = "title: it can run\nmethod[1]:\n  - name: say\n    activity_type: action\n    \
+                provider:\n      type: native\n      plugin: tumult-hold\n      function: noop\n      \
+                arguments:\n        text: here\n";
+    let refused = "title: a free step\nmethod[1]:\n  - name: free-step\n    \
+                   activity_type: action\n    provider:\n      type: process\n      path: echo\n";
+    let no_program = runs.replace(
+        "method[1]:",
+        "load:\n  tool: oha\n  script: \"http://orders.example/\"\n  vus: 1\n  \
+         duration_s: 1.0\nmethod[1]:",
+    );
+    for (second, why) in [
+        (refused, "activity 'free-step'"),
+        (no_program.as_str(), "the load needs the program oha"),
+    ] {
+        let fx = fixture_with(real_executor());
+        seed_campaign(&fx, &[("the first", runs), ("the second", second)]).await;
+
+        let enqueued =
+            tumult_ingest::gamedays::advance_campaigns(&fx.db_path, &fx.ingest, &fx.runs)
+                .await
+                .unwrap();
+
+        assert_eq!(enqueued, 0, "{why}");
+        assert!(children_of(&fx, "parent-1").is_empty(), "a step started");
+        let reader = Store::at(&fx.db_path).read_only().unwrap();
+        let parent = reader.run_get("parent-1").unwrap().unwrap();
+        assert_eq!(parent["state"], "failed", "{parent}");
+        let error = parent["error"].as_str().unwrap_or_default();
+        assert!(error.starts_with("experiment 'the second'"), "{error}");
+        assert!(error.contains(why), "{error}");
+        assert!(!error.contains('/'), "it names no folder: {error}");
+    }
+}

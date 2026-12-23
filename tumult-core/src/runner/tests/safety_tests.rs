@@ -329,3 +329,25 @@ fn panicking_rollback_does_not_skip_remaining_cleanup() {
         ["panic-cleanup", "remaining-cleanup"]
     );
 }
+
+/// The daemon stores the id of the evidence before the run starts, and an
+/// import looks at it.
+#[test]
+fn the_journal_has_the_id_the_run_was_given_and_a_new_one_without() {
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let id_with = |experiment_id: Option<&str>| {
+        let config = RunConfig {
+            experiment_id: experiment_id.map(str::to_string),
+            ..RunConfig::without_policy_file()
+        };
+        let controls = Arc::new(ControlRegistry::new());
+        run_experiment(&minimal_experiment(), &executor, &controls, &config)
+            .unwrap()
+            .experiment_id
+    };
+
+    assert_eq!(id_with(Some("exp-1")), "exp-1");
+    let new = id_with(None);
+    assert!(uuid::Uuid::parse_str(&new).is_ok(), "{new}");
+    assert_ne!(new, id_with(None));
+}

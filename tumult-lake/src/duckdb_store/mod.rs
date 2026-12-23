@@ -107,7 +107,7 @@ pub use types::{
     AgenticContractAnalytics, AgenticFaultAnalytics, AgenticRunAnalytics, RunTally, StoreStats,
 };
 
-pub(crate) use ingest::ingest_journal_with_experiment;
+pub(crate) use ingest::{ingest_journal_with_experiment, store_own_journal};
 pub(crate) use topology::refresh_topology;
 
 /// Embedded `DuckDB` analytics store for experiment journals.
@@ -420,6 +420,7 @@ pub fn sample_journal(
         regulatory: None,
         slo_impacts: vec![],
         tool_policy: None,
+        people: None,
     }
 }
 

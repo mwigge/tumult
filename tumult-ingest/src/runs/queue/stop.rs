@@ -1,9 +1,22 @@
 //! E-stop (`RunQueue::stop`).
 
-use tumult_lake::run_state;
+use tumult_lake::{run_state, StoreError};
 
 use super::{RunQueue, StopError};
-use crate::runs::{exec_write, read_run_state};
+use crate::runs::{read_run_state, store_write};
+use crate::IngestError;
+
+/// Why a run in `state` takes no stop, or `None` when it takes one.
+fn no_stop_for(state: &str) -> Option<StopError> {
+    if run_state::TERMINAL.contains(&state) {
+        return Some(StopError::Terminal(state.to_string()));
+    }
+    match state {
+        run_state::ROLLBACK_PENDING => Some(StopError::RollbackPending),
+        run_state::ORPHANED => Some(StopError::Orphaned),
+        _ => None,
+    }
+}
 
 impl RunQueue {
     /// Cancel a run and persist stop on the single writer. Waiting runs abort;
@@ -13,8 +26,8 @@ impl RunQueue {
     /// See [`StopError`].
     pub async fn stop(&self, run_id: &str, actor: Option<&str>) -> Result<(), StopError> {
         let state = read_run_state(&self.shared.db_path, run_id).ok_or(StopError::NotFound)?;
-        if run_state::TERMINAL.contains(&state.as_str()) {
-            return Err(StopError::Terminal(state));
+        if let Some(ended) = no_stop_for(&state) {
+            return Err(ended);
         }
         let token = self
             .shared
@@ -28,13 +41,22 @@ impl RunQueue {
         }
         let id = run_id.to_string();
         let actor = actor.map(str::to_string);
-        exec_write(&self.shared.ingest, move |writer| {
-            writer
-                .request_run_stop(&id, actor.as_deref())
-                .map_err(|e| e.to_string())
+        let stopped = store_write(&self.shared.ingest, move |writer| {
+            writer.request_run_stop(&id, actor.as_deref())
         })
-        .await
-        .map_err(StopError::Store)
+        .await;
+        match stopped {
+            Ok(()) => Ok(()),
+            // The run ended after its state was read above.
+            Err(IngestError::Store(StoreError::TransitionRefused { .. })) => {
+                let state = read_run_state(&self.shared.db_path, run_id);
+                let state = state.ok_or(StopError::NotFound)?;
+                Err(no_stop_for(&state).unwrap_or_else(|| {
+                    StopError::Store(format!("a run in {state} is not stopped"))
+                }))
+            }
+            Err(other) => Err(StopError::Store(other.to_string())),
+        }
     }
 
     /// Run the stored rollback of the run `run_id`, in `rollback_pending`,

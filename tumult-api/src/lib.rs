@@ -751,7 +751,11 @@ fn routes() -> Router<ApiState> {
         .route("/api/metrics/query", get(metrics_query))
         .route(
             "/api/topology",
-            get(topology).post(handlers::topology::import),
+            get(topology)
+                .post(handlers::topology::import)
+                .layer(DefaultBodyLimit::max(
+                    tumult_graph::topology::MAX_TOPOLOGY_BYTES,
+                )),
         )
         .route("/api/topology/suggest", get(handlers::topology::suggest))
         .route("/api/slo/suggest", get(handlers::slo::suggest))

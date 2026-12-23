@@ -8,7 +8,10 @@ pub(in crate::commands) mod measures;
 mod slos;
 mod steps;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use chrono::{DateTime, SecondsFormat, Utc};
+use sha2::{Digest, Sha256};
 use tumult_core::types::Journal;
 use tumult_lake::RunVerdict;
 
@@ -55,11 +58,13 @@ pub(crate) fn generate_html_report(journal: &Journal, frame: &ReportFrame<'_>) -
         context::regulatory(journal),
     ]
     .concat();
+    let script = script(&sections);
     format!(
         r#"<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tumult report: {title}</title>
 <style>
@@ -68,22 +73,38 @@ pub(crate) fn generate_html_report(journal: &Journal, frame: &ReportFrame<'_>) -
 <body>
 <main>
 {header}{sections}{footer}</main>
-{script}</body>
+{element}</body>
 </html>
 "#,
         header = header(journal, &title),
         footer = footer(frame),
-        script = script(&sections),
+        policy = policy(script.as_deref()),
+        element = script
+            .as_deref()
+            .map_or_else(String::new, |s| format!("<script>{s}</script>\n")),
     )
 }
 
 /// The script of the charts, for a report that has a chart. A report
 /// without one is a page without a script.
-fn script(sections: &str) -> String {
-    if !sections.contains(charts::OPTION) {
-        return String::new();
-    }
-    format!("<script>\n{CHARTS}\n</script>\n")
+fn script(sections: &str) -> Option<String> {
+    sections
+        .contains(charts::OPTION)
+        .then(|| format!("\n{CHARTS}\n"))
+}
+
+/// What a browser lets the report do, which is a file and has no header:
+/// use the styles in it and run `script`, named by its hash. No other
+/// script runs and nothing is loaded.
+fn policy(script: Option<&str>) -> String {
+    let script_src = script.map_or_else(String::new, |script| {
+        let digest = STANDARD.encode(Sha256::digest(script.as_bytes()));
+        format!("script-src 'sha256-{digest}'; ")
+    });
+    format!(
+        "default-src 'none'; {script_src}style-src 'unsafe-inline'; \
+         base-uri 'none'; form-action 'none'"
+    )
 }
 
 fn header(journal: &Journal, title: &str) -> String {

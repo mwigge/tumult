@@ -15,6 +15,8 @@
 //! attempted via [`tumult_core::runner::run_orphan_rollback`], and the
 //! outcome is recorded in the run audit trail.
 
+mod binding;
+mod judge;
 mod queue;
 mod reconcile;
 mod recovery_plan;
@@ -34,6 +36,8 @@ use tumult_lake::{Store, StoreError, Writer};
 
 use crate::{Batch, IngestError, IngestWriter};
 
+pub use binding::{Changes, Reread, Tools};
+pub use judge::{Refusal, RULE_DEFINITION};
 pub use queue::{
     definition_check, no_server_sources, prepare_run, DispatchError, EnqueueError, ExecutorFactory,
     RunCheck, RunQueue, RunQueueConfig, RunRequest, ServerSources, StopError,
@@ -61,9 +65,9 @@ struct Shared {
 struct WorkItem {
     run_id: String,
     request: RunRequest,
-    /// The approved canonical pin for gated runs (`None` for T0 direct
-    /// enqueues): re-verified by the worker before the run starts (T10).
-    approval_pin: Option<String>,
+    /// What the approval of a gated run binds (`None` for T0 direct
+    /// enqueues): checked again before the run starts (T10).
+    approval: Option<tumult_lake::BoundTo>,
     /// Held until the worker dequeues: bounds the waiting queue.
     _permit: tokio::sync::OwnedSemaphorePermit,
 }

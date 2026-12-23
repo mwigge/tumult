@@ -173,8 +173,8 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     // The values filled in must hold as well.
     validate_filled_in(&experiment)?;
     // The tool policy judges the plan as it runs: every step, the rollbacks
-    // among them, before the first one.
-    let admin = super::clear_plan(&experiment, &policy)?;
+    // among them, before the first one. A missing program refuses it too.
+    let admin = super::clear_to_start(&experiment, &policy)?;
     // Each SLO an objective names must be in a file of --slo.
     let slos = read_slo_files(slo_files)?;
     check_slos_named(&experiment, &slos)?;
@@ -255,6 +255,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         crate::errln!("{notice}");
     }
     let run_config = RunConfig {
+        experiment_id: None,
         version_resolver,
         baseline_mode,
         rollback_strategy,
@@ -715,6 +716,7 @@ mod tests {
             regulatory: None,
             slo_impacts: vec![],
             tool_policy: None,
+            people: None,
         }
     }
 

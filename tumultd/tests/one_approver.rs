@@ -6,8 +6,8 @@
 //! the test sees whether the daemon ran it.
 //!
 //! The step is a `process` step, so it runs only under an exact entry of
-//! the tool policy that the operator gives the daemon. The last test gives
-//! none, and an approved run of it is refused before its first step.
+//! the tool policy that the operator gives the daemon. Without one, no one
+//! is asked to approve the plan.
 
 use std::fs::File;
 use std::path::Path;
@@ -203,6 +203,13 @@ impl Daemon {
             .expect("a JSON answer")
     }
 
+    /// What an approval of the run `id` says that the approver read.
+    async fn shown(&self, token: &str, id: &str) -> Value {
+        let detail = self.run(token, id).await;
+        let request = &detail["approval"]["request"];
+        json!({"pin": request["pin_hash"], "binding": request["binding"]})
+    }
+
     /// Ask for a run of [`definition`] in `dev` as `token`; it waits.
     async fn ask(&self, token: &str, dir: &Path) -> String {
         self.ask_for(token, &definition(dir)).await
@@ -261,7 +268,11 @@ async fn a_run_one_user_asks_for_and_one_admin_approves_starts_and_ends_in_the_l
     );
 
     let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
         .await;
 
     assert_eq!(status, 200, "{approved}");
@@ -307,11 +318,16 @@ async fn an_autopilot_policy_that_does_not_load_holds_every_t3_approval() {
     let admin = add_user(&lake, "root", "admin");
     let policy = dir.path().join("policy.toml");
     std::fs::write(&policy, "autopilot = [").expect("a broken policy");
+    allow_the_step(dir.path(), &definition(dir.path()));
     let daemon = Daemon::start(dir.path(), Some(&policy)).await;
     let id = daemon.ask(&operator, dir.path()).await;
 
     let (status, answer) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
         .await;
 
     assert_eq!(status, 422, "{answer}");
@@ -330,42 +346,44 @@ async fn an_autopilot_policy_that_does_not_load_holds_every_t3_approval() {
     assert!(!dir.path().join(MARK).exists(), "nothing ran");
 }
 
-/// No tool policy of the operator names the step, so the approved run
-/// fails before its first step, and the reason names the step and the
-/// rule. The run names a policy file of its own, in its configuration and
-/// in the environment of its step, that would allow it: the daemon does
-/// not read it.
+/// No tool policy of the operator names the step, so the daemon does not
+/// take the plan, no one is asked to approve it, and the reason names the
+/// step and the rule. The run names a policy file of its own, in its
+/// configuration and in the environment of its step, that would allow it:
+/// the daemon does not read it.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_approved_run_with_a_free_process_step_is_refused_before_its_first_step() {
+async fn a_plan_with_a_free_process_step_is_refused_before_anyone_approves_it() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let lake = dir.path().join("lake.duckdb");
     let operator = add_user(&lake, "olga", "operator");
-    let admin = add_user(&lake, "root", "admin");
     let own = dir.path().join("own");
     let toon = naming_its_own_policy(&definition(dir.path()), &own.join("tools.toon"));
     allow_the_step(&own, &toon);
     let daemon = Daemon::start(dir.path(), None).await;
-    let id = daemon.ask_for(&operator, &toon).await;
 
-    let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
-        .await;
+    // The step may not name a policy; with no name in it, it is not listed.
+    for (toon, rule) in [
+        (toon, "tool.step_variable_refused"),
+        (definition(dir.path()), "tool.process_not_listed"),
+    ] {
+        let (status, answer) = daemon
+            .post("/api/runs/validate", &operator, &json!({"toon": toon}))
+            .await;
 
-    assert_eq!(status, 200, "{approved}");
-    let done = daemon.ended(&operator, &id).await;
-    assert_eq!(done["run"]["state"], run_state::FAILED, "{done}");
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["valid"], false, "{answer}");
+        let refusal = &answer["refusals"][0];
+        assert_eq!(refusal["rule"], rule, "{answer}");
+        let reason = refusal["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains("activity 'write-a-file'"), "{answer}");
+    }
     assert!(!dir.path().join(MARK).exists(), "the free step ran");
-    let reason = done["run"]["error"].as_str().unwrap_or_default();
-    assert!(
-        reason.contains("activity 'write-a-file'") && reason.contains("tool policy"),
-        "the reason names the step and the rule: {done}"
-    );
     let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
     assert!(log.contains("tool_policy.none"), "{log}");
 }
 
-/// The tool policy file of the operator may be written by others, so it is
-/// not taken. The approved run fails before its first step; what a caller
+/// Others may write the tool policy file of the operator from a moment on
+/// while the run waits, so the daemon does not take it. No approval starts the run, and what a caller
 /// of the API reads names neither the file nor why.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_policy_file_that_is_not_taken_refuses_the_run_and_the_api_names_no_path() {
@@ -376,19 +394,38 @@ async fn a_policy_file_that_is_not_taken_refuses_the_run_and_the_api_names_no_pa
     let admin = add_user(&lake, "root", "admin");
     allow_the_step(dir.path(), &definition(dir.path()));
     let tools = dir.path().join("tools.toon");
-    std::fs::set_permissions(&tools, std::fs::Permissions::from_mode(0o666)).expect("a mode");
     let daemon = Daemon::start(dir.path(), None).await;
     let id = daemon.ask(&operator, dir.path()).await;
+    std::fs::set_permissions(&tools, std::fs::Permissions::from_mode(0o666)).expect("a mode");
 
     let (status, approved) = daemon
-        .post(&format!("/api/runs/{id}/approve"), &admin, &json!({}))
+        .post(
+            &format!("/api/runs/{id}/approve"),
+            &admin,
+            &daemon.shown(&admin, &id).await,
+        )
+        .await;
+    let (_, validated) = daemon
+        .post(
+            "/api/runs/validate",
+            &operator,
+            &json!({"toon": definition(dir.path())}),
+        )
         .await;
 
-    let done = daemon.ended(&operator, &id).await;
-    let said = format!("{approved}{done}");
-    assert_eq!(done["run"]["state"], run_state::FAILED, "{status} {said}");
+    let waiting = daemon.run(&operator, &id).await;
+    let said = format!("{approved}{validated}{waiting}");
+    assert_eq!(status, 422, "{said}");
+    assert_eq!(
+        waiting["run"]["state"],
+        run_state::PENDING_APPROVAL,
+        "{said}"
+    );
     assert!(!dir.path().join(MARK).exists(), "the step ran");
-    assert!(said.contains(tumult_exec::POLICY_NOT_TAKEN), "{said}");
+    for answer in [&approved, &validated] {
+        let answer = answer.to_string();
+        assert!(answer.contains(tumult_exec::POLICY_NOT_TAKEN), "{answer}");
+    }
     for hidden in [tools.display().to_string(), "written by others".into()] {
         assert!(!said.contains(&hidden), "{said}");
     }
