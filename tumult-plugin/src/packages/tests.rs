@@ -18,8 +18,8 @@ fn a_system(family: &str) -> (tempfile::TempDir, PackageSystem, System) {
     let dir = tempfile::tempdir().unwrap();
     let made = PackageSystem::make(dir.path(), family);
     let system = System::made_in(dir.path().to_path_buf()).with_limits(Limits {
+        whole: Duration::from_secs(12),
         grace: Duration::from_secs(1),
-        ..Limits::default()
     });
     (dir, made, system)
 }
@@ -637,19 +637,51 @@ fn an_install_ends_at_its_limit_and_says_what_took_the_time() {
             .why
     };
     let lock = made.lock();
-    let waited = install(0);
+    let waited = std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| install(0));
+        let begun = Instant::now();
+        assert!(until(
+            || waiting.is_finished() || begun.elapsed() > Duration::from_secs(5)
+        ));
+        // A wait without a limit gets the lock, and the test ends.
+        drop(lock);
+        waiting.join().unwrap()
+    });
     assert_eq!(waited, InstallError::Locked(0));
     assert!(waited
         .to_string()
         .starts_with("another install of Tumult holds the lock"));
     assert_eq!(made.calls(), Vec::<String>::new());
-    drop(lock);
 
     made.write("slow", "");
     assert_eq!(install(1), InstallError::TimedOut("apt", 1));
     assert!(!made.still_runs());
     assert_eq!(Limits::default().whole, Duration::from_mins(15));
     assert_eq!(Limits::default().grace, Duration::from_secs(10));
+}
+
+#[test]
+fn a_wait_for_another_install_is_told_once() {
+    let (_dir, made, system) = a_system("debian");
+    let lock = made.lock();
+    let looks = std::sync::atomic::AtomicU32::new(0);
+    let logs = std::thread::scope(|scope| {
+        let begun = Instant::now();
+        let looks = &looks;
+        // A wait that no stop ends gets the lock, and the test ends.
+        scope.spawn(move || {
+            assert!(until(
+                || looks.load(Ordering::SeqCst) > 3 || begun.elapsed() > Duration::from_secs(5)
+            ));
+            drop(lock);
+        });
+        tumult_otel::logging::testing::capture_json(tracing::Level::WARN, || {
+            let stop = || looks.fetch_add(1, Ordering::SeqCst) == 3;
+            let stopped = system.install(Manager::Apt, &[], Vec::new, &stop);
+            assert_eq!(stopped, Err(InstallError::Stopped.into()));
+        })
+    });
+    assert_eq!(logs.named("tool.package.waiting").len(), 1);
 }
 
 /// A program that everyone may open is no lock: any user could hold it.
@@ -677,6 +709,13 @@ fn the_lock_is_a_file_that_only_its_owner_may_open() {
     refused();
     std::fs::remove_file(&lock).unwrap();
     std::fs::create_dir(&lock).unwrap();
+    refused();
+    std::fs::remove_dir(&lock).unwrap();
+    let fifo = std::process::Command::new("mkfifo")
+        .args(["-m", "600"])
+        .arg(&lock)
+        .status();
+    assert!(fifo.unwrap().success());
     refused();
 
     // Homebrew does not run as root: its lock is its own program.
@@ -748,7 +787,12 @@ fn the_kept_output_is_the_end_of_all_that_was_written() {
     output.file.write_all(b"small").unwrap();
     output.empty_when_full().unwrap();
     assert_eq!(output.file.metadata().unwrap().len(), 5);
-    output.file.write_all(&vec![b'a'; 1024 * 1024]).unwrap();
+    // One byte less than a full file, then a full one.
+    let full = 1024 * 1024;
+    output.file.write_all(&vec![b'a'; full - 6]).unwrap();
+    output.empty_when_full().unwrap();
+    assert_eq!(output.file.metadata().unwrap().len(), full as u64 - 1);
+    output.file.write_all(b"a").unwrap();
     output.empty_when_full().unwrap();
     assert_eq!(output.file.metadata().unwrap().len(), 0);
     output.file.write_all(b"last").unwrap();

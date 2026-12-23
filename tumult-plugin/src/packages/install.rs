@@ -290,28 +290,26 @@ impl System {
 
 /// The lock file at `path`, made when it is not there. Only root may open
 /// it, so no other user of the machine can hold the lock.
-#[cfg(unix)]
 fn lock_file(path: &std::path::Path) -> Result<File, String> {
-    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|error| error.to_string())?;
-    let meta = file.metadata().map_err(|error| error.to_string())?;
-    if !meta.is_file() || meta.uid() != super::system::this_user() || meta.mode() & 0o077 != 0 {
-        return Err("it is not a file that only its owner, root, may open".into());
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = file.metadata().map_err(|error| error.to_string())?;
+        if !meta.is_file() || meta.uid() != super::system::this_user() || meta.mode() & 0o077 != 0 {
+            return Err("it is not a file that only its owner, root, may open".into());
+        }
     }
     Ok(file)
-}
-
-#[cfg(not(unix))]
-fn lock_file(path: &std::path::Path) -> Result<File, String> {
-    File::create(path).map_err(|error| error.to_string())
 }
 
 /// Give `child` a process group of its own, and the umask 022 whatever the

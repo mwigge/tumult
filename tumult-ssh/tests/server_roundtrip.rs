@@ -983,20 +983,30 @@ async fn the_host_says_which_programs_of_a_tool_it_lacks() {
     assert!(!calls.exists(), "it started a program of the tool");
 }
 
-/// The answer is a few lines. A host that sends more is not read to its
-/// end.
+/// The answer is a few lines. A host that sends more than the limit is not
+/// read further.
 #[tokio::test]
 async fn a_host_that_answers_without_end_is_not_read_to_its_end() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let (bin, _calls) = stand_ins(&dir);
-    // The question ends with a look at the description of the system.
-    let line = "x".repeat(1024);
-    let flood = format!("i=0; while [ $i -lt 100 ]; do echo {line}; i=$((i+1)); done");
-    tumult_test_utils::fake_bin(&bin, "cat", &flood);
-    let (args, _env) = host_of_a_tool(&dir).await;
+    // The line about `dirname` comes first, then the stand-in of `cat`, with
+    // which the question ends.
+    let first = "tumult-lacks 0\n".len();
+    for (more, taken) in [(0, true), (1, false), (100_000, false)] {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (bin, _calls) = stand_ins(&dir);
+        let size = 65_536 - first + more;
+        let flood = format!("PATH=/usr/bin:/bin; head -c {size} /dev/zero | tr '\\0' x");
+        tumult_test_utils::fake_bin(&bin, "cat", &flood);
+        let (args, _env) = host_of_a_tool(&dir).await;
 
-    let refused = tumult_ssh::missing_on_the_host(&args).await.unwrap_err();
+        let answer = tumult_ssh::missing_on_the_host(&args).await;
 
-    let refused = refused.to_string();
-    assert!(refused.contains("more than 65536 bytes"), "{refused}");
+        match answer {
+            Ok(lack) => assert!(taken && lack.missing == ["dirname"], "{more}"),
+            Err(refused) => {
+                let refused = refused.to_string();
+                assert!(!taken, "{more}: {refused}");
+                assert!(refused.contains("more than 65536 bytes"), "{refused}");
+            }
+        }
+    }
 }
