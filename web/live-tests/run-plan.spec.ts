@@ -89,6 +89,10 @@ test('a run that waits for approval shows its blast radius as a plan', async ({ 
     await expect(panel.getByRole('heading')).toHaveText('Planned blast radius');
     await expect(panel).toContainText(NOTE);
     await expect(panel.getByRole('listitem')).toContainText(['break']);
+    // The step is a command: it names no target, and the page does not say 0.
+    await expect(panel).toContainText(
+        'No step names a target, so what this plan affects is not known.',
+    );
     await expect(panel.getByTestId('run-scope-plan')).toHaveText(
         'What the definition of this run plans to hit. It is a plan, not a measure of what the run did.',
     );
