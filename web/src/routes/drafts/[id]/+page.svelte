@@ -1,0 +1,177 @@
+<script lang="ts">
+    // A draft of an experiment, for a person to read before a run: who asked
+    // for it, why the fault is worth a run, what it would hit, its text, and
+    // what comes next. Names in it come from outside and show as text.
+    import { page } from '$app/state';
+    import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
+    import { draftedBy, newRunHref } from '#lib/drafts.js';
+    import type { DraftDetail, DryRunScope } from '#lib/types.js';
+    import Badge from '#lib/components/Badge.svelte';
+    import MetaRow from '#lib/components/MetaRow.svelte';
+    import PageHeader from '#lib/components/PageHeader.svelte';
+    import Panel from '#lib/components/Panel.svelte';
+    import ScopeSummary from '#lib/components/ScopeSummary.svelte';
+    import State from '#lib/components/State.svelte';
+
+    const id = $derived(page.params.id ?? '');
+
+    let draft = $state<DraftDetail | null>(null);
+    let error = $state<string | null>(null);
+    // The planned blast radius, from a dry run, which starts nothing. It needs
+    // an operator: a viewer reads the words of the draft alone.
+    let scope = $state<DryRunScope | null>(null);
+
+    $effect(() => {
+        const draftId = id;
+        let stale = false;
+        draft = null;
+        error = null;
+        scope = null;
+        void (async () => {
+            try {
+                const read = await api.draft(draftId);
+                if (stale) return;
+                draft = read;
+                try {
+                    const dry = await api.dryRun(read.registry_id, {});
+                    if (!stale && dry.valid) scope = dry.plan.scope;
+                } catch {
+                    // The words of the draft stay.
+                }
+            } catch (e) {
+                if (!stale) error = String(e);
+            }
+        })();
+        return () => {
+            stale = true;
+        };
+    });
+</script>
+
+{#if !draft}
+    <PageHeader title="Draft" back={{ href: '/runs/new', label: 'new run' }} />
+    {#if error}
+        <State kind="error" panel>{error}</State>
+    {:else}
+        <State kind="loading" height={320} />
+    {/if}
+{:else}
+    <PageHeader title={draft.name} back={{ href: '/runs/new', label: 'new run' }}>
+        <Badge tone="neutral" label="draft" />
+        <span class="sub mono">{draft.id}</span>
+    </PageHeader>
+
+    <div class="panel by" style="margin-bottom: var(--space-4)" data-testid="drafted-by">
+        <b>{draftedBy(draft)}</b>
+        {#if draft.client}
+            <span class="hint">
+                The agent calls itself “{draft.client}”. Nothing checks that name.
+            </span>
+        {/if}
+    </div>
+
+    <MetaRow>
+        <Panel variant="meta" title="Environment"><b>{draft.environment}</b></Panel>
+        <Panel variant="meta" title="Target"><b>{draft.target ?? '—'}</b></Panel>
+        <Panel variant="meta" title="Risk tier">
+            <b>{draft.tier ?? '—'}{draft.bound ? ' · bound' : ''}</b>
+        </Panel>
+        <Panel variant="meta" title="Version">
+            <b>{draft.version} ({fmtAgo(draft.drafted_at_ns)})</b>
+        </Panel>
+    </MetaRow>
+
+    <Panel title="What comes next" style="margin-bottom: var(--space-4)" data-testid="draft-next">
+        <ol>
+            {#each draft.next as step, i (i)}<li>{step}</li>{/each}
+        </ol>
+        <a href={newRunHref(draft)}>open it in New run →</a>
+    </Panel>
+
+    <Panel title="Why this test" style="margin-bottom: var(--space-4)" data-testid="draft-why">
+        <ul>
+            {#each draft.reasons.why as why, i (i)}
+                <li>{why.says} <span class="hint mono">{why.rule}</span></li>
+            {/each}
+        </ul>
+        <p>{draft.reasons.proves.hypothesis}</p>
+    </Panel>
+
+    <Panel title="Planned blast radius" style="margin-bottom: var(--space-4)">
+        {#if scope}
+            <ScopeSummary {scope} />
+        {:else}
+            <p>{draft.reasons.blast_radius}</p>
+        {/if}
+    </Panel>
+
+    <Panel title="What the fault sets" style="margin-bottom: var(--space-4)" scroll>
+        <table class="data" data-testid="draft-values">
+            <thead>
+                <tr><th>Argument</th><th>Value</th><th>Where it came from</th></tr>
+            </thead>
+            <tbody>
+                {#each draft.reasons.fault.arguments as argument (argument.name)}
+                    <tr>
+                        <td class="mono">{argument.name}</td>
+                        <td class="mono">{argument.value}</td>
+                        <td>{argument.source}</td>
+                    </tr>
+                {/each}
+            </tbody>
+        </table>
+    </Panel>
+
+    <Panel title="The experiment" style="margin-bottom: var(--space-4)" scroll>
+        <pre class="mono" data-testid="draft-text">{draft.definition_toon}</pre>
+    </Panel>
+
+    <Panel title="Versions" scroll>
+        <table class="data">
+            <thead>
+                <tr><th>Version</th><th>Hash</th><th>Definition</th><th>Drafted</th></tr>
+            </thead>
+            <tbody>
+                {#each draft.versions as version (version.version)}
+                    <tr>
+                        <td>{version.version}</td>
+                        <td class="mono" title={version.content_hash}>
+                            {shortId(version.content_hash)}
+                        </td>
+                        <td class="mono">{version.registry_id}</td>
+                        <td title={fmtTs(version.drafted_at_ns)}>
+                            {fmtAgo(version.drafted_at_ns)}
+                        </td>
+                    </tr>
+                {/each}
+            </tbody>
+        </table>
+        <p class="hint">
+            Each version is another text with another hash. An approval of one is none of the next.
+        </p>
+    </Panel>
+{/if}
+
+<style>
+    .by {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-3);
+        flex-wrap: wrap;
+    }
+    ol,
+    ul {
+        margin: 0 0 var(--space-2);
+        padding-left: var(--space-5);
+        line-height: var(--line-height-body);
+    }
+    .hint {
+        color: var(--text-dim);
+        font-size: var(--font-size-xs);
+    }
+    pre {
+        margin: 0;
+        font-size: var(--font-size-xs);
+        line-height: var(--line-height-body);
+    }
+</style>

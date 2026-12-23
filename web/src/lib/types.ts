@@ -1463,6 +1463,47 @@ export interface RegistryEntry {
     content_hash: string;
     registered_at_ns: number;
     registered_by: string | null;
+    /** The draft it is, when no person registered it. */
+    draft?: { id: string; environment: string } | null;
+}
+
+/** A step of a draft: the arguments it sets and where each came from. */
+export interface DraftStep {
+    function: string;
+    arguments: { name: string; value: string; source: string }[];
+}
+
+/** One version of a draft. */
+export interface DraftVersion {
+    version: number;
+    registry_id: string;
+    content_hash: string;
+    drafted_at_ns: number;
+}
+
+/** `GET /api/drafts/{id}`: a draft of an experiment with its reasons.
+    `client` is the name the client of an agent gave itself. */
+export interface DraftDetail extends DraftVersion {
+    id: string;
+    kind: string;
+    name: string;
+    environment: string;
+    target: string | null;
+    definition_toon: string;
+    drafted_by: string;
+    client: string | null;
+    candidate: string;
+    reasons: {
+        function: string;
+        why: { rule: string; says: string; inputs: Record<string, string> }[];
+        proves: { hypothesis: string; probe: string };
+        blast_radius: string;
+        fault: DraftStep;
+    };
+    tier: string | null;
+    bound: boolean | null;
+    next: string[];
+    versions: DraftVersion[];
 }
 
 /** `GET /api/registry/{id}` — one definition including the TOON source. */
