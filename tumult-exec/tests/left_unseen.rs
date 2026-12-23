@@ -283,3 +283,29 @@ fn a_chain_of_processes_that_end_is_found() {
     std::fs::write(&stop, "").expect("the chain ends");
     assert!(matches!(said, Err(NotEnded::StillRuns(_))), "{said:?}");
 }
+
+/// The folders of a clean run go too, and what a step linked from them stays.
+#[test]
+fn a_clean_run_removes_nothing_outside_its_folders() {
+    let outside = tempfile::tempdir().expect("a folder of somebody else");
+    let file = outside.path().join("deep/a");
+    std::fs::create_dir(outside.path().join("deep")).expect("a folder");
+    std::fs::write(&file, "data").expect("a file");
+    let executor = an_executor();
+    let traces = executor.traces().expect("folders").expect("traces");
+    let home = traces.home.clone().expect("a home");
+    std::fs::create_dir_all(run_folder(&traces)).expect("a folder");
+    for at in [
+        traces.folder.join("link"),
+        run_folder(&traces).join("link"),
+        home.join("link"),
+    ] {
+        std::os::unix::fs::symlink(outside.path(), at).expect("a link");
+    }
+
+    assert_eq!(executor.end_own(), Ok(()));
+    drop(executor);
+
+    assert!(!traces.folder.exists() && !home.exists());
+    assert!(file.exists(), "a link was followed");
+}
