@@ -340,6 +340,12 @@ fn a_busy_service_gets_a_draft_of_a_load_that_the_daemon_would_run() {
         &json!({ "environment": "staging" }),
     ));
     let candidates = found["candidates"].as_array().expect("the candidates");
+    let first = json!({ "environment": "staging", "limit": 1 });
+    let first = olga.call("tumult_suggest_experiments", &first);
+    assert_eq!(facts(&first)["candidates"], json!([candidates[0]]));
+    let cut = first["structuredContent"]["cut"].to_string();
+    let all = candidates.len().to_string();
+    assert!(cut.contains("candidates") && cut.contains(&all), "{cut}");
     let load = candidates.iter().find(|c| c["kind"] == "load");
     let load = load.unwrap_or_else(|| panic!("{found}"));
     let said = load["why"][0]["says"].as_str().expect("why");

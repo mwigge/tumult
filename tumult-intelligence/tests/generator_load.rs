@@ -9,7 +9,10 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, LoadExecution,
     LoadProfile, LoadResult, LoadTool, Provider, TestKind,
 };
-use tumult_intelligence::generator::{Candidate, Generated, Lake, PEAK_WITHOUT_LOAD_TEST};
+use tumult_intelligence::generator::{
+    generate, target_of_definition, Candidate, FitTable, Generated, Knowledge, Lake, Loaded, Peak,
+    PEAK_WITHOUT_LOAD_TEST,
+};
 use tumult_lake::{AnalyticsStore, RegisteredDefinition, SpanRow, Store};
 
 const MINUTE_NS: i64 = 60 * 1_000_000_000;
@@ -274,6 +277,41 @@ fn traffic_of_another_environment_is_no_reason_and_is_not_told() {
         panic!("{generated:#?}");
     };
     assert_eq!(candidate.environment.value, "prod");
+}
+
+/// Telemetry that names no environment may be of any: its traffic is a
+/// reason, and a load that names none took it away.
+#[test]
+fn traffic_and_a_load_of_no_named_environment_count_for_the_service() {
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let cart = cart("staging", Some(URL));
+    let target = target_of_definition("def:cart", &cart, &table, &plugins, "a test").unwrap();
+    let peaks = vec![Peak {
+        service: "cart".into(),
+        requests: 600,
+        at_ns: NOON_NS,
+        p95_ms: 100.0,
+        environment: None,
+    }];
+    let found = |loaded: Vec<Loaded>| {
+        let knowledge = Knowledge {
+            peaks: peaks.clone(),
+            loaded,
+            ..Knowledge::default()
+        };
+        let generated = generate(&[target.clone()], &table, &knowledge, &plugins, 10);
+        loads(&generated).len()
+    };
+    let loaded = |environment: Option<&str>| {
+        vec![Loaded {
+            target: "cart".into(),
+            environment: environment.map(str::to_string),
+        }]
+    };
+    assert_eq!(found(Vec::new()), 1);
+    assert_eq!(found(loaded(Some("prod"))), 1);
+    assert_eq!(found(loaded(None)), 0);
 }
 
 #[test]

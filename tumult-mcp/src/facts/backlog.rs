@@ -99,6 +99,42 @@ fn links_of(row: &Value) -> Vec<Place> {
 mod tests {
     use super::*;
 
+    /// An empty answer says "matches" only to one who asked for some drafts.
+    #[test]
+    fn each_name_asks_for_some_of_the_drafts_only() {
+        assert!(!Tested::default().picks());
+        let name = Some("x");
+        let none = Tested::default;
+        for asked in [
+            Tested {
+                environment: name,
+                ..none()
+            },
+            Tested {
+                target: name,
+                ..none()
+            },
+            Tested {
+                draft: name,
+                ..none()
+            },
+            Tested {
+                candidate: name,
+                ..none()
+            },
+            Tested {
+                run: name,
+                ..none()
+            },
+            Tested {
+                risk: name,
+                ..none()
+            },
+        ] {
+            assert!(asked.picks());
+        }
+    }
+
     #[test]
     fn a_draft_is_linked_to_its_runs_that_ended_and_the_risks_they_left() {
         let row = json!({

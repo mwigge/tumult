@@ -876,6 +876,36 @@ healthy[0]:
             .any(|(name, from, _)| name == "name" && *from == Some(Property::Name)));
     }
 
+    /// A port is a number, so its kind alone would let a caller set it.
+    #[test]
+    fn a_caller_sets_no_argument_that_names_the_target_and_no_number_without_a_range() {
+        let mut table = FitTable::bundled().unwrap();
+        let mut set = |argument: &str, min, max| {
+            table.let_set(MaySetRow {
+                plugin: "tumult-db-redis".into(),
+                function: "simulate-hang".into(),
+                argument: argument.into(),
+                min,
+                max,
+                means: "a test".into(),
+            })
+        };
+        for (argument, min, max) in [
+            ("redis_port", Some(1), Some(9)),
+            ("redis_host", None, None),
+            ("duration", Some(1), None),
+            ("duration", None, Some(9)),
+            ("duration", None, None),
+        ] {
+            let refused = set(argument, min, max).unwrap_err();
+            assert!(
+                matches!(refused, TableError::NotToSet { .. }),
+                "{argument} {min:?} {max:?}: {refused}"
+            );
+        }
+        set("duration", Some(1), Some(9)).unwrap();
+    }
+
     #[test]
     fn a_fault_with_no_ending_is_unplaced_and_an_ending_of_no_fault_is_refused() {
         let unsaid = scale_table("").unwrap();
