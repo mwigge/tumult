@@ -301,6 +301,8 @@ pub fn run_gameday_with_wiring(
     if let (Some(load), Some(first)) = (&gameday.load, &first) {
         clear_the_load(load, experiments, first.as_ref())?;
     }
+    let cancelled = || super::activity::is_cancelled(config.cancellation_token.as_ref());
+    let cancelled_before = cancelled();
     let mut packages = make_the_day_ready(gameday, experiments, wiring, config)?;
     let load_executor = gameday
         .load
@@ -329,10 +331,11 @@ pub fn run_gameday_with_wiring(
     let _gd_guard = gd_cx.attach();
 
     // Start shared load (if configured)
-    let cancelled = super::activity::is_cancelled(config.cancellation_token.as_ref());
+    let stopped_in_between = cancelled() && !cancelled_before;
     let load_handle = match (&gameday.load, &load_executor) {
-        // A day that was stopped while it was made ready starts no load.
-        (Some(load_config), Some(load_exec)) if !cancelled => {
+        // A day that was stopped while it was made ready starts no load: its
+        // program may not be there.
+        (Some(load_config), Some(load_exec)) if !stopped_in_between => {
             Some(start_shared_load(load_config, load_exec.as_ref())?)
         }
         _ => None,

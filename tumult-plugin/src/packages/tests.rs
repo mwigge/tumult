@@ -686,20 +686,13 @@ fn the_lock_is_a_file_that_only_its_owner_may_open() {
     assert!(!dir.path().join("run/tumult-install.lock").exists());
 }
 
-/// A script of a package writes files as root, from the root folder, and
-/// reads nothing.
 #[test]
-fn a_package_manager_starts_with_a_plain_umask_and_in_the_root_folder() {
+fn a_package_manager_runs_in_the_root_folder_and_reads_nothing() {
     let (dir, _made, system) = a_system("debian");
-    // SAFETY: umask sets a number of this process and can not fail. Other
-    // tests make their files with modes of their own.
-    let before = unsafe { libc::umask(0o007) };
-    let done = system.install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], GO_ON);
-    // SAFETY: as above.
-    unsafe { libc::umask(before) };
-    done.unwrap();
+    system
+        .install(Manager::Apt, &["stress-ng"], || vec!["stress-ng"], GO_ON)
+        .unwrap();
     let read = |file: &str| std::fs::read_to_string(dir.path().join(file)).unwrap();
-    assert_eq!(read("umask").trim(), "0022");
     assert_eq!(read("folder").trim(), "/");
     assert_eq!(read("input"), "");
 }

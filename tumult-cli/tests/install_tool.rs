@@ -296,3 +296,30 @@ fn a_person_who_waits_for_another_install_is_told_so() {
         "{text}"
     );
 }
+
+/// A script of a package writes files as root: others may not write them,
+/// whatever the umask of the person is.
+#[test]
+fn the_umask_of_the_person_does_not_reach_the_package_manager() {
+    for umask in ["000", "077"] {
+        let host = host();
+        let direct = host.command(&["tools", "install", "tumult-stress/cpu-stress", "--yes"]);
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .args(["-c", &format!("umask {umask}; exec \"$@\""), "sh"])
+            .arg(direct.get_program())
+            .args(direct.get_args())
+            .current_dir(direct.get_current_dir().unwrap())
+            .stdin(Stdio::null());
+        for (name, value) in direct.get_envs() {
+            match value {
+                Some(value) => shell.env(name, value),
+                None => shell.env_remove(name),
+            };
+        }
+        let (passed, text) = said(&shell.output().unwrap());
+        assert!(passed, "{text}");
+        let got = std::fs::read_to_string(host.system.root().join("umask")).unwrap();
+        assert_eq!(got.trim(), "0022", "{umask}");
+    }
+}
