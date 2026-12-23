@@ -19,6 +19,7 @@
 //! by one deadline, [`CALL_TIME`] after the call came.
 
 pub(crate) mod answer;
+mod backlog;
 mod catalog;
 mod clean;
 mod drafts;
@@ -31,8 +32,10 @@ mod risks;
 mod runs;
 mod source;
 mod starmap;
+mod texts;
 
 pub(crate) use answer::{from_the_definition, Answer};
+pub(crate) use backlog::{backlog, Tested};
 pub(crate) use catalog::{fault_catalog, faults_of, tool_policy};
 pub(crate) use clean::clean_text;
 pub(crate) use drafts::{draft, run_of, stored_draft, suggestions, DraftedRun};
@@ -44,6 +47,7 @@ pub(crate) use risks::{risk, risks};
 pub(crate) use runs::{compare, latest_runs, run_findings, LatestRuns};
 pub(crate) use source::{Facts, Refused, Source, CALL_TIME};
 pub(crate) use starmap::star_node;
+pub(crate) use texts::{dr_test, evidence_text, gameday};
 
 use serde_json::{json, Value};
 

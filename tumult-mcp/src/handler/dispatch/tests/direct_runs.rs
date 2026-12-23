@@ -41,6 +41,8 @@ const TOOLS: &[(&str, Steps)] = &[
     ),
     ("tumult_dry_run", Never("checks")),
     ("tumult_suggest_experiments", Never("reads")),
+    ("tumult_backlog", Never("reads")),
+    ("tumult_draft_text", Never("gives a text")),
     (
         "tumult_draft_experiment",
         Never("the daemon checks and keeps a text"),

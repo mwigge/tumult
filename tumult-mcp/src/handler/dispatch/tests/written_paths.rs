@@ -220,6 +220,16 @@ const ARGUMENTS: &[(&str, &str, Use)] = &[
         Use::NoPath("a filter on the target system of a run"),
     ),
     (
+        "tumult_backlog",
+        "target",
+        Use::NoPath("a filter on the system a draft is for"),
+    ),
+    (
+        "tumult_draft_text",
+        "target",
+        Use::NoPath("the system of the register whose DR test is planned"),
+    ),
+    (
         "tumult_dry_run",
         "target",
         Use::NoPath("the target a run names, for the daemon to judge"),

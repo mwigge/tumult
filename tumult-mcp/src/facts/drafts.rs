@@ -12,8 +12,9 @@ use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
 /// What an answer gives of a candidate. Its draft is a call of its own.
-const OF_A_CANDIDATE: [&str; 13] = [
+const OF_A_CANDIDATE: [&str; 15] = [
     "id",
+    "kind",
     "function",
     "target",
     "fits",
@@ -26,6 +27,7 @@ const OF_A_CANDIDATE: [&str; 13] = [
     "may_set",
     "tier",
     "on_a_service",
+    "drafts",
 ];
 
 /// What an answer gives of the reasons of a draft.
@@ -182,7 +184,8 @@ fn with_its_lines(draft: Value) -> Value {
     draft
 }
 
-fn link_to(draft: &Value) -> Option<Place> {
+/// A link to `draft`, an object with its `id`.
+pub(super) fn link_to(draft: &Value) -> Option<Place> {
     text(draft, "id").map(|id| Place::Draft(id.to_string()))
 }
 
@@ -205,6 +208,7 @@ fn told_of(facts: &Facts<'_>, draft: &Value) -> Value {
             "bound",
             "next",
             "versions",
+            "came_of_it",
         ],
     );
     told["draft"] = field(draft, "id");

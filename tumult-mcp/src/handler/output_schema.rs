@@ -103,6 +103,8 @@ pub(crate) const STRUCTURED_TOOLS: &[&str] = &[
     "tumult_run_status",
     "tumult_suggest_experiments",
     "tumult_draft_experiment",
+    "tumult_backlog",
+    "tumult_draft_text",
 ];
 
 /// Returns the output schema for `tool_name`, or `None` for tools that only
@@ -119,6 +121,8 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
         | "tumult_submit_run"
         | "tumult_suggest_experiments"
         | "tumult_draft_experiment"
+        | "tumult_backlog"
+        | "tumult_draft_text"
         | "tumult_run_status" => Some(facts_schema()),
         "tumult_run_experiment" => Some(schema_object(
             &["journal", "journal_path", "ingestion"],

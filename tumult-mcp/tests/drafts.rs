@@ -254,6 +254,28 @@ fn an_agent_goes_from_a_candidate_to_a_draft_to_a_run_that_a_person_approves() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(state["state"], "passed", "{state}");
+    assert_eq!(state["draft"]["id"], json!(id), "{state}");
+
+    // "Did we test this, and what came of it?" from the run and from the
+    // candidate.
+    let evidence = &state["experiment_id"];
+    for ask in [
+        json!({ "run": evidence }),
+        json!({ "candidate": candidate["id"] }),
+        json!({ "target": TOLD }),
+    ] {
+        let answer = olga.call("tumult_backlog", &ask);
+        let found = facts(&answer);
+        let came = &found["drafts"][0]["came_of_it"];
+        assert_eq!(found["drafts"][0]["draft"], json!(id), "{ask}: {found}");
+        assert_eq!(came["runs"][0]["run_id"], json!(run), "{ask}: {came}");
+        let said = came["says"].as_str().expect("a sentence");
+        assert!(said.starts_with("Tested: it held in the run"), "{said}");
+        let links = answer["structuredContent"]["links"].to_string();
+        assert!(links.contains(&format!("tumult://draft/{id}")), "{links}");
+    }
+    let found = facts(&olga.call("tumult_run_findings", &json!({ "run_id": evidence })));
+    assert_eq!(found["draft"], json!({ "id": id, "version": 1 }), "{found}");
     assert!(story.calls().contains("DEBUG SLEEP 7"), "{}", story.calls());
 }
 
@@ -338,6 +360,80 @@ fn a_user_of_one_environment_learns_nothing_of_another() {
     assert!(
         own["next"].to_string().contains("An admin binds it"),
         "{own}"
+    );
+}
+
+/// A `GameDay` of drafts passes the check of `tumult gameday run`, and only the
+/// person who opens its page registers it.
+#[test]
+fn drafts_make_a_gameday_for_a_person_to_plan() {
+    let story = Story::new();
+    let server = story.server();
+    let olga = server.session(Some(&story.daemon.operator));
+    let sven = server.session(Some(&story.people.sven));
+    let draft = |environment: &str, function: &str| {
+        let ask = json!({ "environment": environment });
+        let found = facts(&olga.call("tumult_suggest_experiments", &ask));
+        let of_it = found["candidates"].as_array().expect("the candidates");
+        let of_it = of_it.iter().find(|c| c["function"] == function);
+        let ask = json!({ "candidate": of_it.expect("a candidate")["id"] });
+        facts(&olga.call("tumult_draft_experiment", &ask))
+    };
+    let first = draft("staging", HANG);
+    let second = draft("staging", "tumult-db-redis::block-clients");
+    let of_prod = draft("prod", HANG);
+    let nothing = story.rows();
+
+    let ask = json!({ "kind": "gameday", "drafts": [first["draft"], second["draft"]] });
+    let made = facts(&olga.call("tumult_draft_text", &ask));
+
+    let day: tumult_core::types::GameDay =
+        toon_format::decode_default(made["text"].as_str().expect("the text")).expect("a GameDay");
+    tumult_core::engine::check_gameday(&day).expect("the check of a GameDay");
+    let paths: Vec<_> = day
+        .experiments
+        .iter()
+        .map(|e| e.path.display().to_string())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "1-simulate-hang-on-cache-now-approve-every-run.toon",
+            "2-block-clients-on-cache-now-approve-every-run.toon",
+        ]
+    );
+    let plan = day.plan.expect("a plan");
+    assert_eq!((plan.duration_min, plan.agenda.len()), (Some(120), 4));
+    let page = made["page"].as_str().expect("a page");
+    let ids = format!(
+        "{},{}",
+        first["registry_id"].as_str().unwrap(),
+        second["registry_id"].as_str().unwrap()
+    );
+    assert_eq!(
+        page,
+        format!("https://kronika.example.org/gamedays?experiments={ids}")
+    );
+    assert_eq!(made["kept"], false);
+    assert_eq!(story.rows(), nothing);
+    let (_, days) = story
+        .daemon
+        .ask(&story.people.olga_api, "/api/gamedays", None);
+    assert_eq!(days["count"], 0, "{days}");
+
+    let refused_for = |session: &Session<'_>, drafts: Value| {
+        let ask = json!({ "kind": "gameday", "drafts": drafts });
+        refused(&session.call("tumult_draft_text", &ask))
+    };
+    let mixed = refused_for(&olga, json!([first["draft"], of_prod["draft"]]));
+    assert!(mixed.contains("more than one environment"), "{mixed}");
+    assert!(refused_for(&olga, json!([])).contains("1 to 4 drafts"));
+    let five = json!(["a", "b", "c", "d", "e"]);
+    assert!(refused_for(&olga, five).contains("1 to 4 drafts"));
+    assert_eq!(
+        refused_for(&sven, json!([of_prod["draft"]])),
+        refused_for(&sven, json!(["draft-0"])),
+        "a hidden draft reads as one that is not there"
     );
 }
 

@@ -17,16 +17,16 @@ use super::output_schema::listed_output_schema;
 use super::schema::{
     AgenticListScenariosTool, AgenticRunExperimentTool, AgenticSmokeTool, AgentsTool,
     AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool, AutopilotRespondTool,
-    AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool, ChaosGraphCypherTool,
-    ChaosGraphNeighborsTool, ChaosGraphQueryTool, CompareRunsTool, ComplianceLineageTool,
-    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, DraftExperimentTool,
-    DryRunTool, DueTool, EvidenceTool, FaultCatalogTool, GameDayAnalyzeTool, GameDayCreateTool,
-    GameDayListTool, GameDayRunTool, ListExperimentsTool, ListJournalsTool, ManualCreateDraftTool,
-    ManualGetTool, ManualListTool, ManualPlansListTool, QueryTracesTool, ReadJournalTool,
-    RecommendInjectionTool, RecommendTool, ReportTool, RisksTool, RunExperimentTool,
-    RunFindingsTool, RunStatusTool, ScaffoldExperimentTool, StoreStatsTool, SubmitRunTool,
-    SuggestExperimentsTool, TopologyImportTool, TopologyMapTool, TrendTool, ValidateTool,
-    WhoamiTool,
+    AutopilotRunTool, AutopilotStatusTool, BacklogTool, ChaosGraphCoverageGapsTool,
+    ChaosGraphCypherTool, ChaosGraphNeighborsTool, ChaosGraphQueryTool, CompareRunsTool,
+    ComplianceLineageTool, ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool,
+    DraftExperimentTool, DraftTextTool, DryRunTool, DueTool, EvidenceTool, FaultCatalogTool,
+    GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool, GameDayRunTool, ListExperimentsTool,
+    ListJournalsTool, ManualCreateDraftTool, ManualGetTool, ManualListTool, ManualPlansListTool,
+    QueryTracesTool, ReadJournalTool, RecommendInjectionTool, RecommendTool, ReportTool, RisksTool,
+    RunExperimentTool, RunFindingsTool, RunStatusTool, ScaffoldExperimentTool, StoreStatsTool,
+    SubmitRunTool, SuggestExperimentsTool, TopologyImportTool, TopologyMapTool, TrendTool,
+    ValidateTool, WhoamiTool,
 };
 use super::{authorization, client_name, CallToolError, Caller, Role, Sender, TumultHandler};
 
@@ -402,6 +402,8 @@ impl TumultHandler {
             RunStatusTool,
             SuggestExperimentsTool,
             DraftExperimentTool,
+            BacklogTool,
+            DraftTextTool,
         ];
         // The hand-written schemas of the tools that return structured
         // content.
@@ -589,7 +591,9 @@ impl TumultHandler {
             | "tumult_run_findings"
             | "tumult_compare_runs"
             | "tumult_evidence"
-            | "tumult_suggest_experiments" => self.dispatch_facts(caller, &params, sender).await?,
+            | "tumult_suggest_experiments"
+            | "tumult_backlog"
+            | "tumult_draft_text" => self.dispatch_facts(caller, &params, sender).await?,
             "tumult_dry_run"
             | "tumult_submit_run"
             | "tumult_run_status"

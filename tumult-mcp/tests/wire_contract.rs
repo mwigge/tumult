@@ -184,7 +184,7 @@ fn each_tool_takes_the_roles_it_took_before() {
         ]
     );
     assert_eq!(needs["approver"], ["tumult_autopilot_respond"]);
-    assert_eq!(needs["viewer"].len(), 39);
+    assert_eq!(needs["viewer"].len(), 41);
 }
 
 #[test]
@@ -381,16 +381,16 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
 
     assert_eq!(
         tools_of(&session.request("tools/list", &json!({}))).len(),
-        54
+        56
     );
     let in_meta = json!({ "_meta": { "authorization": format!("Bearer {known}") } });
     assert_eq!(
         tools_of(&stdio.request("tools/list", in_meta.clone())).len(),
-        54
+        56
     );
     // Over HTTP the header names the caller, and a token in `_meta` does not.
     let other = json!({ "_meta": { "authorization": "Bearer a-token-no-one-has" } });
-    assert_eq!(tools_of(&session.request("tools/list", &other)).len(), 54);
+    assert_eq!(tools_of(&session.request("tools/list", &other)).len(), 56);
 }
 
 #[test]
@@ -491,7 +491,7 @@ fn the_handshake_names_the_server_and_takes_each_revision_with_sessions() {
             "{revision}"
         );
         assert_eq!(stdio.request("ping", json!({}))["result"], json!({}));
-        assert_eq!(stdio.tools().len(), 54, "{revision}");
+        assert_eq!(stdio.tools().len(), 56, "{revision}");
     }
 }
 

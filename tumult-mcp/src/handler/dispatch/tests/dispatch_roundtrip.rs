@@ -487,6 +487,11 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
         ("tumult_risks", serde_json::json!({})),
         ("tumult_due", serde_json::json!({})),
         ("tumult_suggest_experiments", serde_json::json!({})),
+        ("tumult_backlog", serde_json::json!({})),
+        (
+            "tumult_draft_text",
+            serde_json::json!({ "kind": "evidence", "article": "25" }),
+        ),
         ("tumult_run_findings", serde_json::json!({})),
         (
             "tumult_compare_runs",

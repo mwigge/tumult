@@ -24,6 +24,8 @@ const TABLE: &[(&str, Role, bool)] = &[
     ("tumult_risks", Role::Viewer, false),
     ("tumult_due", Role::Viewer, false),
     ("tumult_suggest_experiments", Role::Viewer, false),
+    ("tumult_backlog", Role::Viewer, false),
+    ("tumult_draft_text", Role::Viewer, false),
     ("tumult_run_findings", Role::Viewer, false),
     ("tumult_compare_runs", Role::Viewer, false),
     ("tumult_evidence", Role::Viewer, false),

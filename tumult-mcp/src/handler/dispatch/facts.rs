@@ -4,9 +4,10 @@
 use rmcp::model::CallToolRequestParams;
 
 use crate::error::ToolError;
-use crate::facts::{self, Answer, Asked, Facts, LatestRuns, Refused};
+use crate::facts::{self, Answer, Asked, Facts, LatestRuns, Refused, Tested};
 use crate::handler::schema::{
-    CompareRunsTool, DueTool, EvidenceTool, RisksTool, RunFindingsTool, SuggestExperimentsTool,
+    BacklogTool, CompareRunsTool, DraftTextTool, DueTool, EvidenceTool, RisksTool, RunFindingsTool,
+    SuggestExperimentsTool, TextKind,
 };
 use crate::handler::CallToolError;
 
@@ -31,6 +32,8 @@ pub(super) fn is_one(tool: &str) -> bool {
             | "tumult_compare_runs"
             | "tumult_evidence"
             | "tumult_suggest_experiments"
+            | "tumult_backlog"
+            | "tumult_draft_text"
     )
 }
 
@@ -47,6 +50,8 @@ pub(super) enum Question {
     Evidence(EvidenceTool),
     /// The first of the candidates of an environment.
     Suggest(Option<String>, usize),
+    Backlog(BacklogTool),
+    Text(DraftTextTool),
 }
 
 impl Question {
@@ -71,6 +76,8 @@ impl Question {
                 let limit = limit_of(args.limit, CANDIDATES, MOST_CANDIDATES)?;
                 Ok(Self::Suggest(args.environment, limit))
             }
+            "tumult_backlog" => parse_args(params).map(Self::Backlog),
+            "tumult_draft_text" => text_asked(parse_args(params)?).map(Self::Text),
             other => Err(CallToolError::unknown_tool(other)),
         }
     }
@@ -84,6 +91,18 @@ impl Question {
             Self::Suggest(environment, limit) => {
                 facts::suggestions(facts, environment.as_deref(), *limit).await
             }
+            Self::Backlog(args) => {
+                let asked = Tested {
+                    environment: args.environment.as_deref(),
+                    target: args.target.as_deref(),
+                    draft: args.draft.as_deref(),
+                    candidate: args.candidate.as_deref(),
+                    run: args.run.as_deref(),
+                    risk: args.risk.as_deref(),
+                };
+                facts::backlog(facts, &asked).await
+            }
+            Self::Text(args) => text_of(facts, args).await,
             Self::Due(args) => facts::due(facts, args.environment.as_deref()).await,
             Self::Run(id) => facts::run_findings(facts, id).await,
             Self::Runs(args) => {
@@ -123,6 +142,59 @@ fn limit_of(limit: Option<u64>, default: u64, most: u64) -> Result<usize, CallTo
         .map_err(|e| CallToolError::invalid_arguments("limit", Some(e.to_string())))
 }
 
+/// `args`, when it names what its kind needs and nothing of another kind.
+fn text_asked(args: DraftTextTool) -> Result<DraftTextTool, CallToolError> {
+    let given = [
+        ("target", args.target.is_some()),
+        ("environment", args.environment.is_some()),
+        ("drafts", args.drafts.is_some()),
+        ("article", args.article.is_some()),
+        ("function", args.function.is_some()),
+    ];
+    let (needs, takes): (&'static str, &[&str]) = match args.kind {
+        TextKind::DrTest => ("target", &["target", "environment"]),
+        TextKind::Gameday => ("drafts", &["drafts"]),
+        TextKind::Evidence => ("article", &["article", "environment", "function"]),
+    };
+    for (name, is_there) in given {
+        if name == needs && !is_there {
+            let said = format!("{name} is needed for this kind");
+            return Err(CallToolError::invalid_arguments(name, Some(said)));
+        }
+        if is_there && !takes.contains(&name) {
+            let said = format!(
+                "{name} is not for this kind, which takes {}",
+                takes.join(", ")
+            );
+            return Err(CallToolError::invalid_arguments(name, Some(said)));
+        }
+    }
+    Ok(args)
+}
+
+/// The draft text that `args` asks for.
+async fn text_of(facts: &Facts<'_>, args: &DraftTextTool) -> Result<Answer, Refused> {
+    let environment = args.environment.as_deref();
+    match args.kind {
+        TextKind::DrTest => {
+            let target = args.target.as_deref().unwrap_or_default();
+            facts::dr_test(facts, target, environment).await
+        }
+        TextKind::Gameday => {
+            facts::gameday(facts, args.drafts.as_deref().unwrap_or_default()).await
+        }
+        TextKind::Evidence => {
+            let asked = Asked {
+                article: args.article.as_deref().unwrap_or_default(),
+                function: args.function.as_deref(),
+                environment,
+                ..Asked::default()
+            };
+            facts::evidence_text(facts, &asked).await
+        }
+    }
+}
+
 /// One run when `args` names one, else the latest.
 fn runs_asked(args: RunFindingsTool) -> Result<Question, CallToolError> {
     let filters = [&args.outcome, &args.target, &args.environment];
@@ -148,6 +220,37 @@ pub(super) fn output(answer: Result<Answer, Refused>) -> Result<ToolOutput, Tool
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_text_takes_what_its_kind_needs_and_nothing_of_another_kind() {
+        let asked = |arguments: serde_json::Value| {
+            let args = serde_json::from_value(arguments).expect("the arguments of the tool");
+            text_asked(args).map_err(|refused| refused.to_string())
+        };
+        for good in [
+            serde_json::json!({"kind": "dr_test", "target": "db", "environment": "prod"}),
+            serde_json::json!({"kind": "gameday", "drafts": ["draft-1"]}),
+            serde_json::json!({"kind": "evidence", "article": "25", "function": "f"}),
+        ] {
+            assert!(asked(good.clone()).is_ok(), "{good}");
+        }
+        for (wrong, said) in [
+            (serde_json::json!({"kind": "dr_test"}), "target is needed"),
+            (serde_json::json!({"kind": "gameday"}), "drafts is needed"),
+            (serde_json::json!({"kind": "evidence"}), "article is needed"),
+            (
+                serde_json::json!({"kind": "gameday", "drafts": [], "environment": "x"}),
+                "environment is not for this kind, which takes drafts",
+            ),
+            (
+                serde_json::json!({"kind": "evidence", "article": "25", "target": "db"}),
+                "target is not for this kind",
+            ),
+        ] {
+            let refused = asked(wrong.clone()).expect_err("refused");
+            assert!(refused.contains(said), "{wrong}: {refused}");
+        }
+    }
+
     /// A tool that is taken for one of the facts would run without a place
     /// of the other tools, and nothing would bound how many run at once.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -170,7 +273,9 @@ mod tests {
         assert_eq!(
             of_the_facts,
             [
+                "tumult_backlog",
                 "tumult_compare_runs",
+                "tumult_draft_text",
                 "tumult_due",
                 "tumult_evidence",
                 "tumult_risks",

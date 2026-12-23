@@ -148,6 +148,8 @@ pub(crate) fn rule_for_tool(name: &str) -> Option<ToolRule> {
         | "tumult_manual_plans_list" => Some(rule(Viewer, Every)),
         "tumult_risks"
         | "tumult_suggest_experiments"
+        | "tumult_backlog"
+        | "tumult_draft_text"
         | "tumult_due"
         | "tumult_run_findings"
         | "tumult_compare_runs"
