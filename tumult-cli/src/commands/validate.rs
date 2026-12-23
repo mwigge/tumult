@@ -92,7 +92,7 @@ pub fn cmd_validate<S: BuildHasher>(
     }
 
     // Report config/secret resolution
-    if config_result.is_err() || secrets_result.is_err() || admin.is_err() {
+    if config_result.is_err() || secrets_result.is_err() {
         crate::outln!("Filled values: WARNING, not checked here: the run checks them");
     }
     match config_result {

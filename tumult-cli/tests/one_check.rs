@@ -361,4 +361,10 @@ fn a_check_with_a_value_missing_says_that_it_did_not_check_the_values() {
     assert!(mcp.contains("filled in with are not checked"), "{mcp}");
     assert!(takes_it, "{cli}");
     assert!(cli.contains("Filled values: WARNING"), "{cli}");
+
+    // With every value there it has nothing to say.
+    std::fs::write(place.path("x.toon"), FINE).unwrap();
+    let (takes_it, cli) = place.said(&["validate", "x.toon"]);
+    assert!(takes_it, "{cli}");
+    assert!(!cli.contains("Filled values"), "{cli}");
 }
