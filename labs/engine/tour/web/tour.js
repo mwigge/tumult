@@ -376,6 +376,10 @@ function renderFollowed(lesson) {
   $("follow-actions").hidden = false;
   $("look-again").hidden = !looks.stopped;
   renderApproval(request, answer ? answer.waits : request.waits);
+  // An admin settles a failed rollback on the page of the run.
+  $("rollback-link").hidden =
+    answer?.state !== "rollback_pending" || !request.url;
+  if (request.url) $("rollback-link").href = request.url;
   $("run-verdict").hidden = !run;
   if (run)
     $("run-verdict").textContent = run.as_planned

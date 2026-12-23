@@ -672,8 +672,8 @@ def test_a_run_whose_rollback_failed_never_went_as_planned(shell, mcp, status):
     assert answer["done"] is True
     assert answer["said"] == (
         "The rollback of the run failed, so the fault may still be active. The daemon "
-        "says: unpause failed. An admin must retry the rollback: tumult rollback "
-        f"retry {RUN_ID}"
+        "says: unpause failed. An admin opens the run in Krönika and selects Retry the "
+        "rollback."
     )
     assert answer["run"]["status"] == answer["run"]["expected"] == status
     assert answer["run"]["as_planned"] is False
@@ -731,7 +731,7 @@ def test_a_run_goes_as_planned_only_when_it_settled_with_its_rollback(
             "rollback_pending",
             {},
             "The rollback of the run failed, so the fault may still be active. An "
-            f"admin must retry the rollback: tumult rollback retry {RUN_ID}",
+            "admin opens the run in Krönika and selects Retry the rollback.",
         ),
     ],
 )
@@ -777,6 +777,11 @@ def test_any_other_refusal_is_no_end_of_the_run(shell, mcp, tool):
     answer = followed(client)
     assert answer.status_code == 502
     assert answer.json() == {"detail": f"{tool} did not run: no answer within 30 s"}
+
+
+def test_the_button_the_tour_names_is_on_the_page_of_the_run():
+    panel = REPO / "web/src/lib/components/RollbackActions.svelte"
+    assert f"'{follow.RETRY_BUTTON}'" in panel.read_text()
 
 
 def test_the_words_the_tour_looks_for_are_those_of_the_server():

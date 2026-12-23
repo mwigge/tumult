@@ -60,6 +60,7 @@ import type {
     ReportMetaV2,
     ReportTemplate,
     RunDetail,
+    RetriedRollback,
     RunEvent,
     ShownRequest,
     RunImpact,
@@ -613,6 +614,17 @@ export const api = {
             `/api/runs/${encodeURIComponent(id)}/stop`,
             {},
         ),
+
+    /** Run the failed rollback of a run once more (admin only). */
+    retryRollback: (id: string) =>
+        send<RetriedRollback>('POST', `/api/runs/${encodeURIComponent(id)}/retry-rollback`, {}),
+
+    /** Try the failed rollback once more, and end the run also when it fails
+        again (admin only). */
+    closeRollback: (id: string) =>
+        send<RetriedRollback>('POST', `/api/runs/${encodeURIComponent(id)}/retry-rollback`, {
+            close: true,
+        }),
 
     // --- T10: approval workflow -------------------------------------------------
 

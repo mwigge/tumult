@@ -6,6 +6,7 @@
     import type { DryRunScope, ExperimentDetail, MeResponse, RunDetail, Span } from '#lib/types.js';
     import Waterfall from '#lib/components/Waterfall.svelte';
     import SpanDrawer from '#lib/components/SpanDrawer.svelte';
+    import RollbackActions from '#lib/components/RollbackActions.svelte';
     import RunHeader from '#lib/components/RunHeader.svelte';
     import ApprovalActions from '#lib/components/ApprovalActions.svelte';
     import AuditTimeline from '#lib/components/AuditTimeline.svelte';
@@ -55,6 +56,9 @@
     let noEvidence = $state(false);
     const active = $derived(detail !== null && ACTIVE_RUN_STATES.has(detail.run.state));
 
+    /** A run that can still change. */
+    const follows = (state: string) => ACTIVE_RUN_STATES.has(state) || state === 'rollback_pending';
+
     // The actor of the triggering (enqueued) audit event, else the first
     // audit entry that carries an actor.
     const triggerActor = $derived.by(() => {
@@ -77,10 +81,13 @@
     // exporter's final flush lands after the state flips — so a terminal run
     // whose spans have not arrived yet keeps polling for a short grace window
     // before the loop stops. The cleanup clears the pending tick, so no
-    // intervals leak.
+    // intervals leak. `readAgain` polls at once, after a request changed a run
+    // that no longer polls: a newer poll takes the place of an older one.
+    let readAgain = () => {};
     $effect(() => {
         const runId = id;
         let cancelled = false;
+        let latest = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
         let lateTicks = 0;
         detail = null;
@@ -91,30 +98,33 @@
         scopeFailed = false;
 
         async function poll() {
+            const mine = ++latest;
+            const stale = () => cancelled || mine !== latest;
+            if (timer) clearTimeout(timer);
             try {
                 const d = await api.run(runId);
-                if (cancelled) return;
+                if (stale()) return;
                 detail = d;
                 error = null;
                 if (!scope && !scopeFailed) {
                     try {
                         const r = await api.dryRun(d.run.registry_id, planVars(d.run.params_json));
-                        if (cancelled) return;
+                        if (stale()) return;
                         if (r.valid) scope = r.plan.scope;
                         else scopeFailed = true;
                     } catch {
-                        if (!cancelled) scopeFailed = true;
+                        if (!stale()) scopeFailed = true;
                     }
                 }
                 if (d.run.experiment_id) {
                     try {
                         const t = await api.experiment(d.run.experiment_id);
-                        if (!cancelled) telemetry = t;
+                        if (!stale()) telemetry = t;
                     } catch {
                         // Telemetry lags the run record; keep the previous snapshot.
                     }
                 }
-                if (cancelled) return;
+                if (stale()) return;
                 if (ACTIVE_RUN_STATES.has(d.run.state)) {
                     timer = setTimeout(poll, 2000);
                 } else if (
@@ -129,16 +139,18 @@
                     noEvidence = true;
                 }
             } catch (e) {
-                if (cancelled) return;
+                if (stale()) return;
                 if (!detail) {
                     error = String(e);
-                } else if (ACTIVE_RUN_STATES.has(detail.run.state)) {
-                    // Transient failure mid-run: keep the last snapshot, retry.
+                } else if (follows(detail.run.state)) {
+                    // Transient failure mid-run, or after an administrator
+                    // settled a rollback: keep the last snapshot, retry.
                     timer = setTimeout(poll, 2000);
                 }
             }
         }
 
+        readAgain = () => void poll();
         void poll();
         return () => {
             cancelled = true;
@@ -166,6 +178,10 @@
         {triggerActor}
         blockedHint={detail.approval.cannot_approve?.hint ?? null}
     />
+
+    {#key id}
+        <RollbackActions runId={id} runState={run.state} {isAdmin} onsettled={() => readAgain()} />
+    {/key}
 
     {#if scope}
         <Panel

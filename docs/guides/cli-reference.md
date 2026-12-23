@@ -1247,7 +1247,8 @@ shows what it said.
 of a run in `rollback_pending` once more, after you fixed what kept it from
 running. It is a request to `POST /api/runs/{id}/retry-rollback` with
 `--daemon-url <DAEMON_URL>` (default `TUMULT_DAEMON_URL`) and
-`TUMULT_DAEMON_TOKEN`. Only an admin token may ask.
+`TUMULT_DAEMON_TOKEN`. Only an admin token may ask. In Krönika, the page of
+the run has [a button for it](../architecture/runs-and-approvals.md#settle-a-failed-rollback-in-krönika).
 
 ```bash
 tumult rollback retry 7f3c2a

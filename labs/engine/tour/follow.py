@@ -35,6 +35,8 @@ CHANGED = frozenset({"approval_voided", "request_changed"})
 # The state a run settles in when its evidence has the status a lesson expects.
 SETTLED = {"completed": "passed", "halted": "aborted"}
 ROLLBACK_PENDING = "rollback_pending"
+# The button of the page of such a run (web/.../RollbackActions.svelte).
+RETRY_BUTTON = "Retry the rollback"
 
 
 class NotOurs(LookupError):
@@ -87,9 +89,9 @@ def _rollback_failed(told: dict) -> str:
     """The warning for a run whose rollback did not end."""
     error = f" The daemon says: {told['error']}." if told.get("error") else ""
     return (
-        "The rollback of the run failed, so the fault may still be active.{} An admin "
-        "must retry the rollback: tumult rollback retry {}"
-    ).format(error, told.get("run_id"))
+        f"The rollback of the run failed, so the fault may still be active.{error} "
+        f"An admin opens the run in Krönika and selects {RETRY_BUTTON}."
+    )
 
 
 def _without_evidence(told: dict) -> str:

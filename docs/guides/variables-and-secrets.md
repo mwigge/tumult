@@ -101,8 +101,9 @@ A file written as `/var/run/secrets/app/token` is in the listed folder
 | Compose bind mount | The folder and files of the user who made them on the host | Refused unless root or the user of the service owns them: change the owner on the host |
 
 When a listing is fixed after a run could not roll back, an admin runs the
-pending rollback again with `tumult rollback retry <run-id>`; see
-[Runs and approvals](../architecture/runs-and-approvals.md).
+pending rollback again with **Retry the rollback** on the page of the run, or
+with `tumult rollback retry <run-id>`; see
+[Runs and approvals](../architecture/runs-and-approvals.md#settle-a-failed-rollback-in-krönika).
 
 Such a value may fill only the value of a step argument or of a step env
 entry, never a title, a name or an id. A step gets it only there: the

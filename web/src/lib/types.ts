@@ -1447,6 +1447,15 @@ export type RunExecState =
     | 'rejected'
     | 'expired';
 
+/** `POST /api/runs/{id}/retry-rollback`: how the rollback went. `note` says
+    what nobody could check, or who closed the run and what may be left. */
+export interface RetriedRollback {
+    run_id: string;
+    rollback: 'completed' | 'closed' | 'still pending';
+    note?: string;
+    reason?: string;
+}
+
 /** `GET /api/registry` row. */
 export interface RegistryEntry {
     id: string;

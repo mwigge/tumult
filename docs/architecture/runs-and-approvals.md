@@ -110,6 +110,19 @@ The retry is an action of the daemon, not a new part of it, so it adds no
 row to platform health: a pending rollback already shows there as a run in
 `rollback_pending`.
 
+### Settle a failed rollback in Krönika
+
+Open the page of a run in `rollback_pending`. The panel **Failed rollback**
+has two buttons for an admin. Each asks first and says what it does.
+
+| Button | What it does |
+|---|---|
+| **Retry the rollback** | Runs the rollback steps once more. When they complete, the run ends `aborted`. When they fail, the run waits as before |
+| **Close the run** | Tries the rollback one last time. When it fails again, the run ends `aborted` without it. The fault may still be active, so undo it by hand first |
+
+The page then shows the new state and what the daemon answered. Any other
+user sees the state and that an admin can act.
+
 The worker takes the tool policy for each run it starts. When the file can
 not be taken, every run fails before its first step, and the log of the
 service says why.

@@ -444,11 +444,19 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
     );
     assert.equal(await leave.isVisible(), true);
     assert.equal(await again.isVisible(), false);
+    const settle = page.getByRole("link", {
+      name: "Open the failed rollback in Krönika",
+    });
+    assert.equal(
+      await settle.getAttribute("href"),
+      "http://localhost:14318/runs/request-1",
+    );
     // The daemon forgot the run: the page stops, and Run is free.
     stands = WAITS;
     await page.getByLabel(/I understand this breaks a part/).check();
     await run.click();
     await request.waitFor();
+    assert.equal(await settle.isVisible(), false);
     lookFails = 404;
     await page
       .locator("#result-panel")
