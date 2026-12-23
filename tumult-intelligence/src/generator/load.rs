@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use tumult_core::types::{
     ActivityType, Experiment, Hypothesis, LoadConfig, LoadProfile, LoadTool, NfrCriticality,
-    NfrKind, NfrObjective, NfrOperator, Provider, TestKind,
+    NfrKind, NfrObjective, NfrOperator, Provider, TestKind, MAX_LOAD_RPS,
 };
 use tumult_plugin::discovery::DiscoveryReport;
 
@@ -41,12 +41,20 @@ fn a_second(peak: &Peak) -> f64 {
     requests / 60.0
 }
 
-/// How many users, each asking again as soon as it has its answer, give
-/// about the requests of `peak`: the requests a second times the seconds of
-/// one answer, by its 95th percentile. At least one, at most
+/// The most requests a second of the load: the rate of `peak`, whatever the
+/// address answers. A user asks again as soon as it has its answer, so
+/// without it a fast address would get many times the traffic of the minute.
+fn rate(peak: &Peak) -> u32 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
+    let rate = a_second(peak).ceil().clamp(1.0, f64::from(MAX_LOAD_RPS)) as u32;
+    rate
+}
+
+/// How many users give about the requests of `peak`: the requests a second
+/// times the seconds of one answer, on average. At least one, at most
 /// [`MAX_USERS`].
 fn users(peak: &Peak) -> i64 {
-    let users = (a_second(peak) * peak.p95_ms / 1_000.0).ceil();
+    let users = (a_second(peak) * peak.mean_ms / 1_000.0).ceil();
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     let users = users.clamp(1.0, MAX_USERS as f64) as i64;
     users
@@ -122,6 +130,7 @@ pub(crate) fn draft(
     let (check, probe) = probe_step(entry, target)?;
     let (seconds, set_by) = duration(values)?;
     let users = users(peak);
+    let rate = rate(peak);
     let measured = format!(
         "the busiest minute of the telemetry, {} requests",
         peak.requests
@@ -138,6 +147,7 @@ pub(crate) fn draft(
             RAMP_UP_S.to_string(),
             "a rule of the generator",
         ),
+        set("max_rps", rate.to_string(), &measured),
         set("url", url.value.clone(), &url.source),
         set("vus", users.to_string(), &measured),
     ];
@@ -160,9 +170,10 @@ pub(crate) fn draft(
         }),
         guards: vec![guard(target, check)],
         blast_radius: Some(format!(
-            "One service, {}, in {environment}: at most {users} users for {seconds} s, each \
-             waiting for its answer. The load ends by itself.",
-            target.label
+            "One service, {}, in {environment}: at most {users} users for {seconds} s and at most \
+             {rate} requests a second, all to {}. In the minute it repeats they went to every \
+             address of the service. The load ends by itself.",
+            target.label, url.value
         )),
         method: vec![activity("hold-for-the-load", ActivityType::Probe, hold)],
         load: Some(LoadConfig {
@@ -175,6 +186,7 @@ pub(crate) fn draft(
                 start_vus: 1,
                 ramp_up_s: seconds_as_float(RAMP_UP_S),
             }),
+            max_rps: Some(rate),
         }),
         ..Default::default()
     };
@@ -226,12 +238,14 @@ fn objectives(peak: &Peak) -> Vec<NfrObjective> {
 mod tests {
     use super::*;
 
-    fn peak(requests: i64, p95_ms: f64) -> Peak {
+    /// A minute of `requests` that took `ms`, on average and in the end.
+    fn peak(requests: i64, ms: f64) -> Peak {
         Peak {
             service: "cart".into(),
             requests,
             at_ns: 0,
-            p95_ms,
+            mean_ms: ms,
+            p95_ms: ms,
             environment: Some("staging".into()),
         }
     }
@@ -253,6 +267,14 @@ mod tests {
                 "{requests} {p95_ms}"
             );
         }
+    }
+
+    #[test]
+    fn a_load_keeps_to_the_requests_a_second_of_the_minute() {
+        for (requests, expected) in [(60, 1), (61, 2), (1_200, 20), (59, 1), (0, 1)] {
+            assert_eq!(rate(&peak(requests, 1.0)), expected, "{requests}");
+        }
+        assert_eq!(rate(&peak(i64::MAX, 1.0)), MAX_LOAD_RPS);
     }
 
     #[test]

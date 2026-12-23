@@ -10,8 +10,8 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Provider,
 };
 use tumult_intelligence::generator::{
-    Candidate, FaultRun, FitTable, Knowledge, Lake, Loaded, NotDrafted, Peak, SloOn,
-    FINDING_WITHOUT_RETEST, NEVER_TESTED, SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,
+    Candidate, FitTable, Knowledge, Lake, NotDrafted, Peak, FINDING_WITHOUT_RETEST, NEVER_TESTED,
+    SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,
 };
 use tumult_lake::{AnalyticsStore, NewDraft, RegisteredDefinition, SloStatus, Store};
 
@@ -183,55 +183,15 @@ fn a_caller_learns_nothing_of_another_environment() {
     assert_eq!(beside.seen_by(&["lab"]).targets(), 0);
 }
 
-/// What a lake knows of `environment`: one fact of each kind.
-fn facts_of(environment: Option<&str>) -> Knowledge {
-    let environment = environment.map(str::to_string);
-    Knowledge {
-        runs: vec![FaultRun {
-            target: "cache".into(),
-            function: HANG.into(),
-            status: "completed".into(),
-            started_at_ns: 1,
-            environment: environment.clone(),
-        }],
-        slos: vec![SloOn {
-            slo_id: "cache-up".into(),
-            service: "cache".into(),
-            measured: false,
-            environment: environment.clone(),
-        }],
-        peaks: vec![peak("cache", environment.as_deref(), 60)],
-        loaded: vec![Loaded {
-            target: "cache".into(),
-            environment,
-        }],
-        ..Knowledge::default()
-    }
-}
-
 fn peak(service: &str, environment: Option<&str>, requests: i64) -> Peak {
     Peak {
         service: service.into(),
         requests,
         at_ns: 1,
+        mean_ms: 1.0,
         p95_ms: 1.0,
         environment: environment.map(str::to_string),
     }
-}
-
-/// Each kind of fact: a run, an SLO, a busy minute and a load.
-#[test]
-fn only_the_facts_of_an_environment_are_left_for_those_who_see_it() {
-    let mut all = Knowledge::default();
-    for environment in [Some("prod"), None, Some("staging")] {
-        let of_it = facts_of(environment);
-        all.runs.extend(of_it.runs);
-        all.slos.extend(of_it.slos);
-        all.peaks.extend(of_it.peaks);
-        all.loaded.extend(of_it.loaded);
-    }
-    assert_eq!(all.clone().only("staging"), facts_of(Some("staging")));
-    assert_eq!(all.only("lab"), Knowledge::default());
 }
 
 #[test]

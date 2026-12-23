@@ -72,7 +72,9 @@ ORDER BY environment, i.slo_id";
 /// The busiest minute of each service in the 30 days before its newest
 /// request, of those with 60 requests or more: how many requests
 /// it served and how long they took. A minute in which a run of Tumult put a
-/// load on something is left out: that was no traffic of its own.
+/// load on something is left out: that was no traffic of its own. Only a run
+/// in one of the environments `$1`, a JSON list, counts, and any run when the
+/// list is empty.
 const PEAKS: &str = "\
 WITH served AS (
     SELECT
@@ -94,12 +96,20 @@ minutes AS (
         service,
         started_minute,
         count(*) AS requests,
+        avg(duration_ns) / 1000000.0 AS mean_ms,
         quantile_cont(duration_ns, 0.95) / 1000000.0 AS p95_ms
     FROM served
     WHERE NOT EXISTS (
         SELECT 1 FROM load_results AS l
+        LEFT JOIN graph_nodes AS run ON run.id = concat('run:', l.experiment_id)
         WHERE
-            l.started_at_ns < (served.started_minute + 1) * 60000000000
+            (
+                $1 = '[]'
+                OR list_contains(
+                    from_json($1, '[\"VARCHAR\"]'), run.attrs ->> 'target_environment'
+                )
+            )
+            AND l.started_at_ns < (served.started_minute + 1) * 60000000000
             AND l.ended_at_ns >= served.started_minute * 60000000000
     )
     GROUP BY environment, service, started_minute
@@ -111,6 +121,7 @@ SELECT
     service,
     requests,
     started_minute * 60000000000 AS at_ns,
+    mean_ms,
     p95_ms
 FROM minutes
 QUALIFY
@@ -132,7 +143,7 @@ ORDER BY environment, target";
 
 /// Each declared dependency, by the names of its two services. The declared
 /// topology is of the whole organisation and names no environment: the Star
-/// Map shows it to every user.
+/// Map hides it from a user with environments, and so does the generator.
 const DEPENDENCIES: &str = "\
 SELECT DISTINCT
     src.label AS dependent,
@@ -180,6 +191,8 @@ pub struct Peak {
     pub requests: i64,
     /// The start of that minute.
     pub at_ns: i64,
+    /// How long one of them took on average.
+    pub mean_ms: f64,
     /// The 95th percentile of how long they took.
     pub p95_ms: f64,
     /// The environment of the service, when its telemetry names one.
@@ -261,18 +274,6 @@ impl Knowledge {
         self
     }
 
-    /// Only the runs, the SLOs and the traffic that name the environment `env`: what
-    /// everyone who sees that environment may read.
-    #[must_use]
-    pub fn only(mut self, env: &str) -> Self {
-        self.runs.retain(|r| r.environment.as_deref() == Some(env));
-        self.slos.retain(|s| s.environment.as_deref() == Some(env));
-        self.peaks.retain(|p| p.environment.as_deref() == Some(env));
-        self.loaded
-            .retain(|l| l.environment.as_deref() == Some(env));
-        self
-    }
-
     /// What `store` knows.
     ///
     /// # Errors
@@ -284,8 +285,9 @@ impl Knowledge {
     }
 
     /// What `store` knows of the environments `envs`, and of every one when
-    /// there are none in the list. A run, an SLO or a time of another
-    /// environment, or of one that is not known, changes nothing in it.
+    /// there are none in the list. A run, an SLO, a load or a time of another
+    /// environment, or of one that is not known, changes nothing in it. Nor
+    /// does the declared topology, which names no environment.
     ///
     /// # Errors
     ///
@@ -308,15 +310,20 @@ impl Knowledge {
                 service,
             })
             .collect();
-        let depends_on = store
-            .query(DEPENDENCIES)?
+        let declared = if envs.is_empty() {
+            store.query(DEPENDENCIES)?
+        } else {
+            Vec::new()
+        };
+        let depends_on = declared
             .into_iter()
             .map(|row| {
                 let [dependent, dependency] = columns(row);
                 (dependent, dependency)
             })
             .collect();
-        let peaks = rows_in(store, PEAKS, envs)?
+        let of_envs = serde_json::Value::from(envs).to_string();
+        let peaks = in_one_of(store.query_with_param(PEAKS, &of_envs)?, envs)
             .into_iter()
             .map(peak)
             .collect::<Result<_, _>>()?;
@@ -362,11 +369,17 @@ fn rows_in<const N: usize>(
     sql: &str,
     envs: &[String],
 ) -> Result<Vec<[String; N]>, AnalyticsError> {
-    let rows = store.query(sql)?.into_iter().map(columns);
+    Ok(in_one_of(store.query(sql)?, envs))
+}
+
+/// The rows of `rows`, whose first column is an environment, that are of one
+/// of `envs`; every row when there are none in the list.
+fn in_one_of<const N: usize>(rows: Vec<QueryRow>, envs: &[String]) -> Vec<[String; N]> {
     let is_in = |env: &String| env != NO_VALUE && envs.contains(env);
-    Ok(rows
+    rows.into_iter()
+        .map(columns)
         .filter(|row: &[String; N]| envs.is_empty() || is_in(&row[0]))
-        .collect())
+        .collect()
 }
 
 fn number(value: &str) -> Result<i64, AnalyticsError> {
@@ -375,15 +388,18 @@ fn number(value: &str) -> Result<i64, AnalyticsError> {
         .map_err(|e| AnalyticsError::Internal(format!("a run time {value} is not a number: {e}")))
 }
 
-fn peak(row: [String; 5]) -> Result<Peak, AnalyticsError> {
-    let [environment, service, requests, at_ns, p95_ms] = row;
+fn peak(row: [String; 6]) -> Result<Peak, AnalyticsError> {
+    let [environment, service, requests, at_ns, mean_ms, p95_ms] = row;
+    let duration = |ms: &str| {
+        ms.parse()
+            .map_err(|e| AnalyticsError::Internal(format!("a duration {ms} is not a number: {e}")))
+    };
     Ok(Peak {
         service,
         requests: number(&requests)?,
         at_ns: number(&at_ns)?,
-        p95_ms: p95_ms.parse().map_err(|e| {
-            AnalyticsError::Internal(format!("a duration {p95_ms} is not a number: {e}"))
-        })?,
+        mean_ms: duration(&mean_ms)?,
+        p95_ms: duration(&p95_ms)?,
         environment: named(environment),
     })
 }

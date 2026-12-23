@@ -398,6 +398,7 @@ fn a_busy_minute_gives_the_load_that_the_shipped_examples_put_on_a_service() {
                 service: target.label.clone(),
                 requests: i64::from(users) * 60,
                 at_ns: 1,
+                mean_ms: 1_000.0,
                 p95_ms: 1_000.0,
                 environment: target.environment.clone(),
             }],
@@ -418,6 +419,7 @@ fn a_busy_minute_gives_the_load_that_the_shipped_examples_put_on_a_service() {
         );
         // A draft stops at 200 users; one shipped load has 400.
         assert_eq!(made.vus, Some(users.min(200)), "{file}");
+        assert_eq!(made.max_rps, Some(users), "{file}: the rate of the minute");
         assert_eq!(candidate.probe.function, "tumult-http::check", "{file}");
         assert_eq!(
             drafted.target.expect("a target").system,

@@ -4,7 +4,7 @@
 //! step can aim at: the container, the host, the URL.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tumult_core::types::{Experiment, LoadTool, Provider};
@@ -228,6 +228,7 @@ pub fn suggest(path: &Path, limit: usize) -> Result<(Generated, Vec<String>), St
 /// What the generator reads of a lake, for the environments of one caller.
 #[derive(Debug)]
 pub struct Lake {
+    path: PathBuf,
     registered: Registered,
     knowledge: Knowledge,
     table: FitTable,
@@ -256,6 +257,7 @@ impl Lake {
             FitTable::bundled().map_err(|e| format!("the fit table can not be read: {e}"))?;
         let plugins = tumult_plugin::discovery::bundled();
         Ok(Self {
+            path: path.to_path_buf(),
             registered: targets_in(&store, &table, &plugins, envs).map_err(read)?,
             knowledge: Knowledge::read_in(&store, envs).map_err(read)?,
             table,
@@ -289,8 +291,9 @@ impl Lake {
     }
 
     /// The candidate `id` with `values` set in its fault step, for a draft.
-    /// Everyone who sees the environment of a draft may read it, so its
-    /// reasons rest only on what names that environment.
+    /// Everyone who sees the environment of a draft may read it, so the draft
+    /// is the one that a caller with that environment alone would get. It says
+    /// that a run is long ago by the time that this caller sees.
     ///
     /// # Errors
     ///
@@ -300,18 +303,21 @@ impl Lake {
         id: &str,
         values: &BTreeMap<String, String>,
     ) -> Result<Candidate, NotDrafted> {
-        let of = |knowledge: &Knowledge| {
+        let of = |lake: &Self| {
             draft_of(
                 id,
                 values,
-                &self.registered.targets,
-                &self.table,
-                knowledge,
-                &self.plugins,
+                &lake.registered.targets,
+                &lake.table,
+                &lake.knowledge,
+                &lake.plugins,
             )
         };
-        let environment = of(&self.knowledge)?.environment.value;
-        let mut candidate = match of(&self.knowledge.clone().only(&environment)) {
+        let environment = of(self)?.environment.value;
+        let mut there = Self::read(&self.path, std::slice::from_ref(&environment))
+            .map_err(NotDrafted::Refused)?;
+        there.knowledge.as_of_ns = self.knowledge.as_of_ns;
+        let mut candidate = match of(&there) {
             Err(NotDrafted::NoSuchCandidate) => {
                 return Err(NotDrafted::Refused(format!(
                     "the reason for it names no environment, and a draft for {environment} says \

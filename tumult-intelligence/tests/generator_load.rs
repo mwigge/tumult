@@ -177,6 +177,7 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
         named,
         [
             ("duration_s", "120"),
+            ("max_rps", "20"),
             ("ramp_up_s", "30"),
             ("url", URL),
             ("vus", "6")
@@ -190,7 +191,7 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
         (set.default.as_deref(), set.min, set.max),
         (Some("120"), Some(60), Some(600))
     );
-    let source = &candidate.arguments()[3].source;
+    let source = &candidate.arguments()[4].source;
     assert!(source.contains("1200 requests"), "{source}");
 
     let longer = BTreeMap::from([("duration_s".to_string(), "300".to_string())]);
@@ -213,8 +214,8 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
     assert_eq!(read.blast_radius.as_ref(), Some(&drafted.blast_radius));
     let load = read.load.expect("a load");
     assert_eq!(
-        (load.tool, load.vus, load.duration_s),
-        (LoadTool::Oha, Some(6), Some(300.0))
+        (load.tool, load.vus, load.max_rps, load.duration_s),
+        (LoadTool::Oha, Some(6), Some(20), Some(300.0))
     );
     assert_eq!(load.script.to_str(), Some(URL));
     assert_eq!(
@@ -291,6 +292,7 @@ fn traffic_and_a_load_of_no_named_environment_count_for_the_service() {
         service: "cart".into(),
         requests: 600,
         at_ns: NOON_NS,
+        mean_ms: 100.0,
         p95_ms: 100.0,
         environment: None,
     }];
@@ -346,4 +348,41 @@ fn a_service_with_little_traffic_no_address_or_this_machine_gets_no_load() {
         assert_eq!(refused.function, "load::oha");
         assert!(refused.reason.contains(said), "{refused:?}");
     }
+}
+
+/// Who sees staging alone gets the same answer with a load on prod and
+/// without one.
+#[test]
+fn a_load_of_a_hidden_environment_changes_nothing() {
+    let lab = || Made::new(&[cart("staging", Some(URL))]).served("staging", 0, 600, 100);
+    let told =
+        |made: &Made| serde_json::to_string(&made.seen_by(&["staging"]).suggest(50)).unwrap();
+    let beside = lab().loaded("prod", 0);
+    assert_eq!(loads(&beside.seen_by(&["staging"]).suggest(10)).len(), 1);
+    assert_eq!(told(&beside), told(&lab()));
+}
+
+/// Most requests are fast and some are slow: the load asks for the rate of
+/// the minute, whatever the one address answers.
+#[test]
+fn a_load_asks_for_the_rate_of_the_minute_and_says_that_one_address_gets_it() {
+    let made = Made::new(&[cart("staging", Some(URL))])
+        .served("staging", 0, 1_100, 5)
+        .served("staging", 0, 100, 2_000);
+    let generated = made.seen_by(&["staging"]).suggest(10);
+    let candidate = loads(&generated)[0];
+    let value = |name: &str| {
+        let found = candidate.arguments().iter().find(|a| a.name == name);
+        found.map(|a| a.value.clone()).unwrap_or_default()
+    };
+    // 20 requests a second of 0.171 s on average, not of the 2 s of the slow.
+    assert_eq!((value("max_rps"), value("vus")), ("20".into(), "4".into()));
+    assert!(
+        candidate.draft.contains("max_rps: 20"),
+        "{}",
+        candidate.draft
+    );
+    let radius = &candidate.blast_radius;
+    assert!(radius.contains("at most 20 requests a second"), "{radius}");
+    assert!(radius.contains(&format!("all to {URL}")), "{radius}");
 }
