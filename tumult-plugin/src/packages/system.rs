@@ -185,7 +185,7 @@ pub(super) const MOST_OUTPUT: usize = 2000;
 /// The end of `output`, at most [`MOST_OUTPUT`] characters, with no control
 /// character but the ends of its lines and none that turns the text around.
 #[must_use]
-pub fn cleaned(output: &str) -> String {
+pub(super) fn cleaned(output: &str) -> String {
     let kept: Vec<char> = output
         .trim()
         .chars()

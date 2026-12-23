@@ -16,9 +16,9 @@ mod install;
 mod system;
 
 pub use install::{InstallError, Installed, Stop};
+pub use system::System;
 #[cfg(feature = "test-programs")]
 pub use system::TEST_SYSTEM_ROOT;
-pub use system::{cleaned, System};
 
 const TABLE: &str = include_str!("../../packages.csv");
 

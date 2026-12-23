@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tumult_test_utils::{until, PackageSystem};
 
 use super::install::home_of_this_user;
-use super::system::{is_a_safe_program, is_read_only, MOST_OUTPUT};
+use super::system::{cleaned, is_a_safe_program, is_read_only, MOST_OUTPUT};
 use super::*;
 
 const GO_ON: Stop<'static> = &|| false;
