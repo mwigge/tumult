@@ -273,6 +273,22 @@ mod tests {
             "{told}"
         );
         assert!(!told.contains("secret"), "{told}");
+        // A name that reads as an option, and one that would end the line.
+        let odd = Path::new("-r\u{202E}\nf.toon");
+        let told = lake.how_to_store(&failed, odd).unwrap();
+        assert!(told.contains("its journal is at -r f.toon. "), "{told}");
+        let dashed = lake.how_to_store(&failed, Path::new("-rf.toon")).unwrap();
+        assert!(
+            dashed.contains(
+                "tumult export ./-rf.toon --format json && \
+                 TUMULT_LAKE_PATH=/data/lake.duckdb tumultd import ./-rf.json"
+            ),
+            "{dashed}"
+        );
+        // What a stored journal leaves out is told.
+        for told in [&dashed, &told] {
+            assert!(told.contains("coverage does not count its fault"), "{told}");
+        }
         for stored in [
             IngestionStatus::Ingested,
             IngestionStatus::Duplicate,

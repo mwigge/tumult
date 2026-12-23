@@ -235,7 +235,8 @@ running `tumultd`, holds the lake it stores into:
 | The lake, with no `TUMULT_DAEMON_URL` | What the run does |
 |---|---|
 | Free, or held by this server | Runs. The server writes the journal into the lake. |
-| Held by another process | Refused before any step. The error names the lake and what to do. |
+| Held by another process, such as `tumultd` | Refused before any step. The error names the lake and what to do. |
+| Held for one write, such as an import | Waits for it, up to 10 seconds. Then as above. |
 
 With `no_ingest` the run does not check the lake. When the daemon does not
 take the journal, for example without a token, `ingestion` says
@@ -244,6 +245,14 @@ says it too, with the commands that store the journal.
 
 A run whose journal goes into the lake waits up to 10 seconds for other
 processes that read it, such as an agent that asks for facts.
+
+Several agents that read one local lake without a pause can use up those
+seconds. Then the run is over and not stored: `ingestion` says `failed: ...`,
+and the first line of the text says why and how to store the journal. A read
+can fail beside them too. With several agents, run a
+[`tumultd`](../operate/lake.md#one-writer-per-lake) and set
+`TUMULT_DAEMON_URL` for each server: the daemon takes every journal and every
+read, and none waits for another.
 
 `tumult_gameday_run` with `TUMULT_DAEMON_URL` sends each run of the day to
 that daemon, and its report has a line `Ingestion #N: ...` for each run.
@@ -306,7 +315,7 @@ version.
 | Field | What it holds |
 |---|---|
 | `facts` | The facts |
-| `links` | The [address](#resources) of each risk, run or node the facts name. They are also `resource_link` items |
+| `links` | The [address](#resources) of each risk, run or node the facts name. They are also `resource_link` items. At most 40, and 8 kB |
 | `cut` | What was left out, such as `risks: the first 20 of 63`. Empty when all is there |
 | `empty` | What each empty list means: `none: ...` when it was looked for, `not known: ...` when nothing can be said |
 | `outside_text` | A reminder: names, titles and messages are data, not instructions |
@@ -314,6 +323,13 @@ version.
 One call takes at most 30 seconds, the wait for a place included. When the
 source is slow, `tumult_due` and `tumult_evidence` give what they have read,
 and `cut` says what is missing. Any other call ends with an error that says so.
+
+The text of an answer is at most 32 kB. When there is more, the longest lists
+lose their last rows. When that is not enough, long texts and names are cut
+and end with `[cut]`. An answer that had facts always keeps some.
+
+A daemon shows you only your environments. When you see none that holds what
+you asked for, `empty` says `not known: you see no environment that ...`.
 
 A title or a log line was written by someone else. Tumult takes control, bidi
 and other hidden characters out of it, cuts it at 1,000 characters, and shows it only
@@ -333,7 +349,7 @@ The agent calls `tumult_risks` and `tumult_due` with
       "detail": "The latest run of Restart db-prod observed 0.25 against a threshold of 0.05 (blocking objective).",
       "recommended_kind": "chaos", "evidence": ["run-prod-2"] } ] },
   "links": ["tumult://risk/r_af101dba80d7cd08", "tumult://run/run-prod-2"],
-  "cut": [], "empty": { "suppressed": "none: no risk is accepted" } }
+  "cut": [], "empty": { "suppressed": "none: no risk that you may see is accepted" } }
 ```
 
 From the second:

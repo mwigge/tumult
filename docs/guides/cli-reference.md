@@ -1335,8 +1335,12 @@ a file next to it: the lake path with `.lock` added, such as
 it runs. The system drops the lock when the process ends, also after a
 crash or a kill, so a lock file that is left behind blocks nothing.
 
-These commands write the lake. While another process holds it, each one
-stops at once, before it changes the lake. Only the `agentic` commands
+A command that opens the lake for one write, such as `import`, says so in
+that file. Another command that writes waits for it, and for processes that
+read the lake, up to 10 seconds.
+
+These commands write the lake. While a process holds it for longer, such as
+`tumultd`, each one stops at once, before it changes the lake. Only the `agentic` commands
 have written their journal file by then:
 
 | Command | Through the daemon |

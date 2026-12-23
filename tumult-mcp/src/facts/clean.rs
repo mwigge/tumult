@@ -83,6 +83,18 @@ mod tests {
         );
     }
 
+    /// The rule of the topology import: what Unicode says to show as
+    /// nothing, and the blank of braille.
+    #[test]
+    fn a_text_loses_every_character_that_shows_nothing_and_keeps_its_word_breaks() {
+        let hidden = "a\u{180B}\u{180C}\u{180D}\u{180F}\u{034F}\u{115F}\u{1160}\u{3164}\u{FFA0}\
+                      \u{17B4}\u{2065}\u{FFF0}\u{E0080}b";
+        assert_eq!(clean_text(hidden), "ab");
+        // A space of another kind is a space, and a word stays a word.
+        assert_eq!(clean_text("99\u{A0}%\u{2800}of\u{3000}it"), "99 % of it");
+        assert_eq!(clean_text("\u{180E}\u{4e00}\u{E9}"), "\u{4e00}\u{E9}");
+    }
+
     #[test]
     fn a_text_is_cut_to_its_length_and_says_so() {
         let longest = "é".repeat(MAX_TEXT_CHARS);

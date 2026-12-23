@@ -361,6 +361,110 @@ mod tests {
         assert!(text.contains("rows: the first "), "{text}");
     }
 
+    /// Numbers that look random and are the same in every run.
+    struct Numbers(u64);
+
+    impl Numbers {
+        /// The next one, below `end`.
+        fn below(&mut self, end: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(self.0 >> 33).unwrap() % end
+        }
+
+        /// A text of up to `most` characters, also of those that take more
+        /// bytes than one.
+        fn text(&mut self, most: usize) -> String {
+            let one = ["x", "<", "\u{4e00}", "\""][self.below(4)];
+            one.repeat(self.below(most + 1))
+        }
+    }
+
+    /// Whether `value` holds a row, a text or a number at all.
+    fn says_something(value: &Value) -> bool {
+        match value {
+            Value::Null => false,
+            Value::Array(rows) => rows.iter().any(says_something),
+            Value::Object(fields) => fields.values().any(says_something),
+            _ => true,
+        }
+    }
+
+    /// The answer with `facts` and links to runs of `names`, checked: it is
+    /// not too long, it says something, and what went is told.
+    fn checked(facts: &Value, names: Vec<String>, what: &str) -> Value {
+        let answer = Answer::new(facts.clone()).with_links(names.into_iter().map(Place::Run));
+        let text = answer.into_text();
+        assert!(text.len() <= MAX_ANSWER_BYTES, "{what}: {}", text.len());
+        let read: Value = serde_json::from_str(&text).unwrap();
+        assert!(says_something(&read["facts"]), "{what}: {}", read["cut"]);
+        assert_eq!(
+            read["facts"] == *facts,
+            !read["cut"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|cut| !cut.as_str().unwrap().starts_with("links: ")),
+            "{what}: {}",
+            read["cut"]
+        );
+        read
+    }
+
+    #[test]
+    fn an_answer_with_rows_keeps_as_many_as_fit_whatever_their_number_and_size() {
+        let mut numbers = Numbers(1);
+        for count in (1..600).chain([3_000]) {
+            let most = 1 + numbers.below(1_000);
+            let rows: Vec<Value> = (0..count)
+                .map(|n| json!({ "id": n, "name": numbers.text(most) }))
+                .collect();
+            let names = (0..numbers.below(60)).map(|n| format!("run-{n}"));
+            let facts = json!({ "as_of_ns": 1, "rows": rows, "missing": null });
+            let read = checked(&facts, names.collect(), &format!("{count} rows of {most}"));
+
+            let kept = read["facts"]["rows"].as_array().unwrap();
+            assert!(!kept.is_empty(), "{count} rows of {most}");
+            assert_eq!(kept[..], rows[..kept.len()], "the first rows stay whole");
+            if let Some(next) = rows.get(kept.len()) {
+                let spare = MAX_ANSWER_BYTES - Value::to_string(&read).len();
+                assert!(
+                    spare < size(next) + 7_000,
+                    "{count} rows of {most}: {spare} bytes are free"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_of_any_shape_fits_and_says_something() {
+        let mut numbers = Numbers(7);
+        for round in 0..300 {
+            let mut facts = Map::new();
+            for n in 0..=numbers.below(12) {
+                let name = format!("{n}{}", numbers.text(400));
+                let value = match numbers.below(5) {
+                    0 => json!(numbers.text(1_000)),
+                    1 => json!(vec![numbers.text(1_000); numbers.below(80)]),
+                    2 => (0..numbers.below(900))
+                        .map(|key| (format!("{key}{}", numbers.text(60)), json!(key)))
+                        .collect::<Map<_, _>>()
+                        .into(),
+                    3 => json!([{ "one": { "rows": vec![n; numbers.below(20_000)] } }]),
+                    _ => json!(n),
+                };
+                facts.insert(name, value);
+            }
+            facts.insert("always".to_string(), json!(1));
+            let links = (0..numbers.below(50))
+                .map(|n| format!("{n}{}", numbers.text(300)))
+                .collect();
+            checked(&facts.into(), links, &format!("round {round}"));
+        }
+    }
+
     #[test]
     fn only_a_list_that_is_empty_says_what_that_means() {
         let answer = Answer::new(json!({ "a": [], "b": [], "c": [1], "d": null }))

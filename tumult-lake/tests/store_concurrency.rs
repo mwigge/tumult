@@ -234,3 +234,31 @@ fn a_writer_does_not_wait_for_a_file_that_is_no_lake() {
     );
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
+
+/// A command that waits for a reader takes the writer lock for the moment of
+/// each try. The check before a run is not refused for that.
+#[test]
+fn a_check_passes_beside_a_writer_that_waits() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("analytics.duckdb");
+    drop(AnalyticsStore::open(&db_path).unwrap());
+    let reader = AnalyticsStore::open_read_only(&db_path).unwrap();
+
+    let refused = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| run_child("write", &db_path));
+        // sleep: the child has met the reader
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let refused = (0..300)
+            .filter(|_| {
+                // sleep: the checks meet the tries of the child at other times
+                std::thread::sleep(std::time::Duration::from_millis(7));
+                tumult_lake::LakeLock::check(&db_path).is_err()
+            })
+            .count();
+        drop(reader);
+        assert_eq!(writer.join().expect("the child ends"), "WRITE_OK");
+        refused
+    });
+
+    assert_eq!(refused, 0, "of 300 checks");
+}

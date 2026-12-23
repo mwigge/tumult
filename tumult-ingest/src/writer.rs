@@ -350,6 +350,26 @@ mod tests {
         assert!(writer.schema_version().unwrap() > 0);
     }
 
+    /// The open may wait seconds for a reader of another process. The
+    /// daemon goes on meanwhile, with one worker thread too.
+    #[tokio::test]
+    async fn a_reconnect_that_waits_holds_up_no_other_task() {
+        let half_a_second = std::time::Duration::from_millis(500);
+        let waits = tokio::spawn(reconnect_with(
+            move || {
+                std::thread::sleep(half_a_second);
+                Err("held".into())
+            },
+            1,
+        ));
+        let started = std::time::Instant::now();
+        // sleep: the reconnect starts, and this task goes on after it
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let other = started.elapsed();
+        assert!(waits.await.unwrap().is_err());
+        assert!(other < half_a_second, "the other task waited {other:?}");
+    }
+
     #[tokio::test]
     async fn reconnect_gives_up_after_bounded_attempts() {
         // Writer is not Debug, so no unwrap_err.

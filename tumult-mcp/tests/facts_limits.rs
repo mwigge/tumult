@@ -924,3 +924,186 @@ fn what_is_due_does_not_depend_on_the_time_zone_of_the_server() {
     assert_eq!(utc, due("Pacific/Kiritimati"));
     assert_eq!(utc, due("America/Los_Angeles"));
 }
+
+/// `count` runs of `db-prod`, the first with the number `from`.
+fn many_runs(writer: &Writer, from: i64, count: i64) {
+    for n in from..from + count {
+        let at = now() - (n % 20) * DAY - n * SECOND;
+        let title = format!("Exp {n}");
+        let run = journal(
+            &format!("m{n}"),
+            &title,
+            at,
+            ExperimentStatus::Completed,
+            &one_step(),
+        );
+        store(writer, &run, "prod");
+    }
+}
+
+#[test]
+fn an_article_keeps_its_facts_however_many_runs_count_for_it() {
+    let setup = Setup::new();
+    facts_lake::make(&setup.lake);
+    let mut held = 0;
+    for total in [200, 300, 3000] {
+        write(&setup, |writer| many_runs(writer, held, total - held));
+        held = total;
+        let mut server = setup.server_with(&[NO_RATE_LIMIT]);
+        for article in [ARTICLE, "11"] {
+            let result = server.call("tumult_evidence", json!({ "article": article }));
+            let answer = answer_of(&result);
+            let size = text(&result).len();
+            assert!(size <= 32_768, "Art. {article}, {total} runs: {size}");
+            let runs = answer["facts"]["runs"].as_array().map_or(0, Vec::len);
+            assert!(runs > 0, "Art. {article}, {total} runs: {}", answer["cut"]);
+            assert!(cut_says(&answer, "runs: the first "), "{}", answer["cut"]);
+        }
+    }
+}
+
+#[test]
+fn long_names_neither_empty_an_answer_nor_make_it_too_long() {
+    let setup = Setup::new();
+    facts_lake::make(&setup.lake);
+    let at = now() - 3600 * SECOND;
+    write(&setup, |writer| {
+        let span = |service: String, id: String, parent: Option<String>, kind: &str| SpanRow {
+            ts_ns: at,
+            trace_id: "calls".into(),
+            span_id: id,
+            parent_span_id: parent,
+            span_name: "q".into(),
+            span_kind: kind.into(),
+            service_name: service,
+            target_environment: Some("prod".into()),
+            resource_attrs: vec![("deployment.environment.name".into(), "prod".into())],
+            events: "[]".into(),
+            ..SpanRow::default()
+        };
+        let mut spans = Vec::new();
+        for n in 0..60 {
+            let caller = format!("{n}{}", "\u{4e00}".repeat(300));
+            spans.push(span(caller, format!("a{n}"), None, "Client"));
+            let hub = span(
+                "hub".into(),
+                format!("b{n}"),
+                Some(format!("a{n}")),
+                "Server",
+            );
+            spans.push(hub);
+        }
+        writer.insert_spans(&spans).unwrap();
+        for n in 0..25 {
+            let id = format!("{n}{}", "\u{4e00}".repeat(195));
+            let run = journal(
+                &id,
+                &format!("Long {n}"),
+                now() - DAY + n * SECOND,
+                ExperimentStatus::Failed,
+                &one_step(),
+            );
+            store(writer, &run, "prod");
+        }
+    });
+    let mut server = setup.server_with(&[NO_RATE_LIMIT]);
+    let hub = json!({ "uri": "tumult://starmap/svc%3Ahub" });
+    let read_hub = server.request("resources/read", hub);
+    let said = read_hub["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("the node");
+    let answer: Value = serde_json::from_str(said).unwrap();
+    assert!(said.len() <= 32_768, "{}", said.len());
+    assert_eq!(
+        answer["facts"]["node"]["id"], "svc:hub",
+        "{}",
+        answer["cut"]
+    );
+    assert!(!answer["facts"]["near"].as_array().unwrap().is_empty());
+    assert_eq!(answer["links"], json!([]), "no name of these can be read");
+    assert!(
+        cut_says(&answer, "links: 60 left out, their names are too long"),
+        "{}",
+        answer["cut"]
+    );
+
+    for (tool, arguments, list) in [
+        ("tumult_run_findings", json!({}), "runs"),
+        ("tumult_evidence", json!({ "article": ARTICLE }), "runs"),
+        ("tumult_risks", json!({}), "risks"),
+    ] {
+        let result = server.call(tool, arguments);
+        let answer = answer_of(&result);
+        assert!(text(&result).len() <= 32_768, "{tool}");
+        let rows = answer["facts"][list].as_array().map_or(0, Vec::len);
+        assert!(rows > 0, "{tool}: {}", answer["cut"]);
+        assert!(cut_says(&answer, "links: the first "), "{tool}");
+        for link in answer["links"].as_array().unwrap() {
+            let seen = server.request("resources/read", json!({ "uri": link }));
+            assert!(seen.get("error").is_none(), "{tool}: {seen}");
+        }
+    }
+}
+
+/// A user of an environment with nothing in it learns nothing of the lake,
+/// which is full.
+#[test]
+fn a_user_who_sees_no_environment_reads_that_it_is_not_known() {
+    let setup = Setup::new();
+    let lake = setup.outside.join("daemon.duckdb");
+    let days = facts_lake::make(&lake);
+    let daemon = Daemon::start(&setup.outside);
+    write_scopes(&lake);
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_DAEMON_URL", &daemon.url)]);
+    let user = http.session(Some(&daemon.of_staging));
+    let not_known = |answer: &Value, list: &str, what: &str| {
+        let said = answer["empty"][list].as_str().unwrap_or_default();
+        assert!(
+            said.starts_with("not known: you see no environment"),
+            "{what} {list}: {said}"
+        );
+        assert!(
+            !answer["empty"].to_string().contains("the lake"),
+            "{answer}"
+        );
+    };
+    for (tool, lists) in [
+        ("tumult_risks", &["risks", "suppressed"][..]),
+        ("tumult_due", &["dr_tests", "slo_tests", "evidence"][..]),
+        ("tumult_run_findings", &["runs"][..]),
+    ] {
+        let answer = answer_of(&user.call(tool, &json!({})));
+        for list in lists {
+            not_known(&answer, list, tool);
+        }
+    }
+    let read_as = |uri: &str| read(&user.request("resources/read", &json!({ "uri": uri })));
+    not_known(&read_as("tumult://dr-due").unwrap(), "dr_tests", "dr-due");
+    let day = format!("tumult://gameday-scoreboard/{}", days[0]);
+    not_known(&read_as(&day).unwrap(), "campaigns", "scoreboard");
+    not_known(
+        &read_as("tumult://gameday-board").unwrap(),
+        "teams",
+        "gameday-board",
+    );
+    let evidence = answer_of(&user.call("tumult_evidence", &json!({ "article": ARTICLE })));
+    assert_eq!(evidence["facts"]["judged"]["state"], "not_judged");
+    assert!(!evidence["facts"]["judged"]
+        .to_string()
+        .contains("the lake holds"));
+    for uri in [
+        "tumult://risk/x",
+        "tumult://run/x",
+        "tumult://starmap/svc%3Adb-prod",
+    ] {
+        let refused = read_as(uri).unwrap_err();
+        assert!(refused.contains("that you may see"), "{uri}: {refused}");
+    }
+}
+
+/// Give the user of staging an environment with nothing in it.
+fn write_scopes(lake: &std::path::Path) {
+    let writer = Store::at(lake).writer().unwrap();
+    let island = ["island".to_string()];
+    writer.set_user_env_scopes("u-sam", &island).unwrap();
+}
