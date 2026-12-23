@@ -574,15 +574,17 @@ class ComposeHardeningTests(unittest.TestCase):
                 )
 
     def test_each_service_of_the_stack_gains_no_right_it_does_not_need(self):
-        # The two that stay as their images are: signoz is an image of
-        # others that runs several servers, and sshd changes to the user who
-        # signs in.
-        kept = {"signoz", "demo-sshd"}
+        # One stays as its image is: signoz is an image of others that runs
+        # several servers.
+        kept = {"signoz"}
         # Each right a service gets back, and why it needs it.
         rights = {
             # The entry point of the image gives the data folder to the user
             # postgres, and then runs as that user.
             "demo-postgres": "[CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]",
+            # It gives the key to the user of tumult-mcp, locks a sign-in
+            # into an empty root, and changes to the user who signs in.
+            "demo-sshd": "[CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]",
             "tumult-mcp-volumes": "[CHOWN]",
             "report-folder": "[FOWNER]",
             "chaos-setup": "[CHOWN, FOWNER]",

@@ -173,6 +173,12 @@ services:
       - sh
       - -c
       - "cp /test_key /demo/ssh-key/id_ed25519 && chown 10001:10001 /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
+    # The start gives the key to its user, on a new volume and on an old one.
+    # sshd locks each sign-in into an empty root, and changes to the user who
+    # signs in. Each of the six is needed.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:${DEMO_SSH_PORT:-2222}:22"
     volumes:

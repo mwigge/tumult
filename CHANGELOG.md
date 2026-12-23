@@ -414,7 +414,7 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 - The compose files of `docker/` publish every port on 127.0.0.1. `TUMULT_BIND_ADDRESS` gives another address to the test targets, the MCP server, SigNoz, the Grafana stack and the optional collector. To reach them from another machine, set it.
 - Krönika sends a content security policy with each page: no script runs but its own, and no other site can show it in a frame. Every answer of the daemon has `X-Content-Type-Options: nosniff`, and pages and reports have a `Referrer-Policy`.
 - A report the daemon serves runs no script and loads nothing. A saved report holds a policy too, and the report of `tumult report` names its one chart script by its hash.
-- The services of the demo stack drop every capability but the ones they need and can not gain new privileges. The demo app, its traffic and the collector have a read-only root. The debug pages of the collector are for its own container only. Two services stay as their images are: SigNoz and the SSH target.
+- The services of the demo stack drop every capability but the ones they need and can not gain new privileges. The demo app, its traffic and the collector have a read-only root. The debug pages of the collector are for its own container only. One service stays as its image is: SigNoz.
 
 ## [3.1.1] - 2026-12-17
 
