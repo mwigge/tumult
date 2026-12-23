@@ -11,9 +11,11 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 
-use tumult_lake::{AnalyticsError, AnalyticsStore, LakeLock, LockError, Store, StoreError};
+use tumult_lake::{
+    lock_path, AnalyticsError, AnalyticsStore, Hold, LakeLock, LockError, Store, StoreError,
+};
 
-/// Env var carrying the child's mode: `hold`, `write`, `write-analytics`
+/// Env var carrying the child's mode: `hold`, `hold-for-one-write`, `write`, `write-analytics`
 /// or `read`.
 const CHILD_MODE: &str = "TUMULT_WRITER_LOCK_MODE";
 /// Env var carrying the lake path the child opens.
@@ -69,6 +71,13 @@ fn writer_lock_child() {
             drop(held);
             "RELEASED".to_string()
         }
+        "hold-for-one-write" => {
+            let held = Store::open_to_write(lake, Hold::OneWrite).expect("the lake opens");
+            println!("{MARK}HELD");
+            std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).expect("read stdin");
+            drop(held);
+            "RELEASED".to_string()
+        }
         "write" => store_outcome(Store::open(lake)),
         "write-analytics" => analytics_outcome(AnalyticsStore::open(lake)),
         "read" => match Store::at(lake).read_only() {
@@ -119,7 +128,11 @@ struct Holder {
 
 impl Holder {
     fn start(lake: &Path) -> Self {
-        let mut process = child("hold", lake)
+        Self::start_as("hold", lake)
+    }
+
+    fn start_as(mode: &str, lake: &Path) -> Self {
+        let mut process = child(mode, lake)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -270,4 +283,49 @@ fn a_check_passes_a_lake_this_process_holds() {
 
     assert!(checked.is_ok(), "{checked:?}");
     drop(held);
+}
+
+/// The process that opened the lake for one write is waited for, by a writer
+/// and by the check before a run.
+#[test]
+fn a_writer_and_a_check_wait_for_a_process_that_holds_the_lake_for_one_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let holder = Holder::start_as("hold-for-one-write", &lake);
+
+    std::thread::scope(|scope| {
+        let writers =
+            ["write", "write-analytics"].map(|mode| scope.spawn(|| run_child(mode, &lake)));
+        let check = scope.spawn(|| LakeLock::check(&lake));
+        // sleep: longer than a holder that says nothing is waited for
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(!check.is_finished(), "the check waits");
+        holder.release();
+        assert!(check.join().unwrap().is_ok());
+        for writer in writers {
+            assert_eq!(writer.join().unwrap(), "WRITE_OK");
+        }
+    });
+}
+
+/// A writer that was killed leaves its word behind and no lock. The word
+/// hides no daemon that comes after it.
+#[test]
+fn the_word_of_a_killed_writer_blocks_nothing_and_hides_no_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    let mut holder = Holder::start_as("hold-for-one-write", &lake);
+    holder.process.kill().unwrap();
+    holder.process.wait().unwrap();
+    let word = || std::fs::read_to_string(lock_path(&lake)).unwrap();
+    assert_eq!(word(), "short", "the word stays");
+
+    assert_eq!(run_child("write", &lake), "WRITE_OK");
+    std::fs::write(lock_path(&lake), "short").unwrap();
+    let daemon = Holder::start(&lake);
+    assert_eq!(word(), "", "the daemon takes the word out");
+    let started = std::time::Instant::now();
+    assert_refused(&run_child("write", &lake), &lake);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    daemon.release();
 }

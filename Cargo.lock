@@ -8315,6 +8315,7 @@ dependencies = [
 name = "tumult-graph"
 version = "3.1.1"
 dependencies = [
+ "icu_properties",
  "serde",
  "serde_json",
  "tempfile",
@@ -8322,6 +8323,7 @@ dependencies = [
  "tumult-core",
  "tumult-lake",
  "tumult-test-utils",
+ "unicode-general-category",
 ]
 
 [[package]]

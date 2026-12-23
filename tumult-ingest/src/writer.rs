@@ -270,21 +270,35 @@ fn connection_is_dead(writer: &Writer) -> bool {
 }
 
 /// Rebuild the store writer from `path` with bounded retries and linear
-/// backoff. The failed batch that triggered this is not retried — a new
+/// backoff. All of them together wait at most as long as one open for the
+/// readers of other processes. The failed batch that triggered this is not retried — a new
 /// connection re-attaches to the live DuckDB instance (same process) or
 /// reopens the file, so later batches can proceed.
 async fn reconnect(path: &Path, attempts: u32) -> Result<Writer, String> {
+    let store = Store::at(path);
+    let end = tumult_lake::write_deadline();
     reconnect_with(
-        || Store::at(path).writer().map_err(|e| e.to_string()),
+        move || store.writer_by(end).map_err(|e| e.to_string()),
         attempts,
     )
     .await
 }
 
 /// The retry/backoff core of [`reconnect`], generic over the writer factory
-/// so tests can drive the failure paths without a corrupt store.
+/// so tests can drive the failure paths without a corrupt store. It runs on
+/// a thread for blocking work: an open can wait for seconds, and the other
+/// tasks of the daemon go on meanwhile.
 async fn reconnect_with(
-    make_writer: impl Fn() -> Result<Writer, String>,
+    make_writer: impl Fn() -> Result<Writer, String> + Send + 'static,
+    attempts: u32,
+) -> Result<Writer, String> {
+    tokio::task::spawn_blocking(move || try_to_reconnect(&make_writer, attempts))
+        .await
+        .unwrap_or_else(|e| Err(format!("the reconnect ended early: {e}")))
+}
+
+fn try_to_reconnect(
+    make_writer: &dyn Fn() -> Result<Writer, String>,
     attempts: u32,
 ) -> Result<Writer, String> {
     let mut last_err = String::from("no reconnect attempted");
@@ -294,7 +308,7 @@ async fn reconnect_with(
             Err(e) => {
                 last_err = e;
                 tracing::warn!(attempt, error = %last_err, "ingest writer reconnect attempt failed");
-                tokio::time::sleep(std::time::Duration::from_millis(50 * u64::from(attempt))).await;
+                std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
             }
         }
     }
@@ -335,7 +349,7 @@ mod tests {
         let store = Store::open(&d.path().join("k.duckdb")).unwrap();
         let failures = AtomicU32::new(2);
         let writer = reconnect_with(
-            || {
+            move || {
                 if failures.fetch_sub(1, Ordering::SeqCst) > 0 {
                     Err("still down".into())
                 } else {

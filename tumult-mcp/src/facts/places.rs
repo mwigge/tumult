@@ -150,6 +150,12 @@ impl Place {
         )
     }
 
+    /// Whether a client can read this place: the name in its address is one
+    /// that [`Self::at`] takes.
+    pub(super) fn can_be_read(&self) -> bool {
+        self.parts().1.is_none_or(|name| checked_name(name).is_ok())
+    }
+
     /// The place as a resource. Its name says the kind of the thing and
     /// nothing of the thing itself, which may be a text from outside.
     pub(crate) fn resource(&self) -> Resource {

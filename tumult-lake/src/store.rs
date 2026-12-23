@@ -3,12 +3,13 @@
 //! root).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use duckdb::{params, Connection};
 
 use crate::error::StoreError;
 use crate::instance::{self, Access};
+use crate::lake_lock::{write_deadline, Hold};
 use crate::reader::Reader;
 use crate::schema;
 use crate::sql;
@@ -81,6 +82,18 @@ impl Store {
     /// schema step fails or the ledger of steps does not fit this build, or
     /// another error if the file cannot be opened.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
+        Self::open_to_write(path, Hold::Long).map(|(store, _)| store)
+    }
+
+    /// [`Self::open`], and the writer that ran the schema steps. The lake is
+    /// opened once, so the wait for other processes ends within its 10
+    /// seconds, and none can come between. `hold` tells the other writers
+    /// how long this one keeps the lake.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::open`].
+    pub fn open_to_write(path: &Path, hold: Hold) -> Result<(Self, Writer), StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
             #[cfg(unix)]
@@ -93,11 +106,11 @@ impl Store {
             path: path.to_path_buf(),
         };
         // Open once read-write to initialise/migrate the schema.
-        let writer = store.writer()?;
+        let writer = store.writer_for(hold, write_deadline())?;
         writer.migrate(path)?;
         log_opened(&writer)?;
         sweep_stale_uploads(path);
-        Ok(store)
+        Ok((store, writer))
     }
 
     /// Path of the underlying database file.
@@ -115,9 +128,8 @@ impl Store {
     }
 
     /// Open the single-writer read-write connection. While another process
-    /// reads the lake, it waits up to 10 seconds for it to let go. It takes
-    /// a share of
-    /// the writer lock of the lake ([`crate::LakeLock`]) first, and holds
+    /// reads the lake, or opened it for one write, it waits up to 10
+    /// seconds for it to let go. It takes a share of the writer lock of the lake ([`crate::LakeLock`]) first, and holds
     /// it as long as the writer lives. The writers of one process share
     /// the lock; the daemon keeps one `Writer` by construction (one
     /// channel, one task). Every writer and reader that this process has
@@ -131,14 +143,28 @@ impl Store {
     /// the file in a way `DuckDB` refuses, and
     /// [`StoreError::SchemaTooNew`] for a lake that a later build wrote.
     pub fn writer(&self) -> Result<Writer, StoreError> {
-        let (lock, conn, share) =
-            write_open::open_to_write(&self.path).map_err(|refused| match refused {
-                NotOpened::Lock(error) => StoreError::WriterLock(error),
-                NotOpened::Held => StoreError::StoreLocked {
-                    path: self.path.clone(),
-                },
-                NotOpened::DuckDb(error) => StoreError::from(error),
-            })?;
+        self.writer_by(write_deadline())
+    }
+
+    /// [`Self::writer`], which waits for other processes until `end`: the
+    /// tries of one task share one end.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::writer`].
+    pub fn writer_by(&self, end: Instant) -> Result<Writer, StoreError> {
+        self.writer_for(Hold::Long, end)
+    }
+
+    fn writer_for(&self, hold: Hold, end: Instant) -> Result<Writer, StoreError> {
+        let opened = write_open::open_to_write(&self.path, hold, end);
+        let (lock, conn, share) = opened.map_err(|refused| match refused {
+            NotOpened::Lock(error) => StoreError::WriterLock(error),
+            NotOpened::Held => StoreError::StoreLocked {
+                path: self.path.clone(),
+            },
+            NotOpened::DuckDb(error) => StoreError::from(error),
+        })?;
         let writer = Writer {
             conn,
             clock: crate::lake::now_ns,

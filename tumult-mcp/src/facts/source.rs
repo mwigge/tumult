@@ -9,6 +9,7 @@ use tokio::time::Instant;
 use tumult_api::mcp_reads::{self, LakeState, Unread, MAX_ANSWER_BYTES};
 use tumult_otel::logging::{err_sources, sanitize_url};
 
+use super::answer::Empty;
 use super::clean::{clean, clean_text};
 use super::places::{checked_name, escaped};
 use crate::error::ToolError;
@@ -155,6 +156,30 @@ impl<'a> Facts<'a> {
         self.deadline
     }
 
+    /// What it means that the source showed no `thing`, for the call that
+    /// asked for `environment`. In the local lake there is none, as
+    /// `in_the_lake` says. A daemon shows a user only the environments of
+    /// that user, and does not tell what else there is.
+    pub(super) fn shows_no(
+        &self,
+        thing: &str,
+        environment: Option<&str>,
+        in_the_lake: impl FnOnce() -> Empty,
+    ) -> Empty {
+        if let Some(environment) = environment {
+            let environment = clean_text(environment);
+            return Empty::NotKnown(format!(
+                "nothing that you may see in the environment {environment} is {thing}"
+            ));
+        }
+        match self.from {
+            Origin::Lake => in_the_lake(),
+            Origin::Daemon(..) => {
+                Empty::NotKnown(format!("you see no environment that holds {thing}"))
+            }
+        }
+    }
+
     /// The token the daemon is asked with; `None` for the local lake.
     #[cfg(test)]
     pub(crate) fn token(&self) -> Option<&str> {
@@ -166,6 +191,11 @@ impl<'a> Facts<'a> {
 
     /// The answer to `GET` of the path `parts` with `query`, with every
     /// text cleaned.
+    ///
+    /// A read of the local lake cannot be stopped: when the call gives up at
+    /// its deadline, the read goes on to its end on a blocking thread, and
+    /// holds the lake for that long. The place of the call is free by then,
+    /// so for that time more reads than places can run.
     ///
     /// # Errors
     ///

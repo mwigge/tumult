@@ -117,15 +117,21 @@ impl RunStore {
         let reason = crate::facts::clean_text(reason);
         Some(format!(
             "The run was not stored: {reason}. The run itself is over, and its journal is at {}. \
-             To store it, run: tumult export {} --format json && {store}",
-            journal.display(),
+             Stored by hand the run counts, but coverage does not count its fault: the journal \
+             does not hold the definition of the experiment. To store it, run: tumult export {} \
+             --format json && {store}",
+            crate::facts::clean_text(&journal.display().to_string()),
             shell_word(&journal.display().to_string()),
         ))
     }
 }
 
-/// `text` as one word of a POSIX shell.
+/// The path `text` as one word of a POSIX shell. One that starts with `-`
+/// is written with its folder, so no program reads it as an option.
 fn shell_word(text: &str) -> String {
+    if text.starts_with('-') {
+        return shell_word(&format!("./{text}"));
+    }
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+:@%".contains(c);
     if !text.is_empty() && text.chars().all(plain) {
         return text.to_string();
@@ -170,7 +176,7 @@ fn ingest_journal(
     experiment: &Experiment,
     store_path: &Path,
 ) -> Result<bool, ToolError> {
-    let store = tumult_lake::AnalyticsStore::open(store_path)
+    let store = tumult_lake::AnalyticsStore::open_for_one_write(store_path)
         .map_err(|e| ToolError::Store(e.to_string()))?;
     store
         .ingest_journal_with_experiment(journal, Some(experiment))
@@ -255,7 +261,9 @@ mod tests {
         assert_eq!(
             lake.how_to_store(&failed, journal).unwrap(),
             "The run was not stored: the lake is held. The run itself is over, and its journal \
-             is at /work/my runs/it's.toon. To store it, run: tumult export \
+             is at /work/my runs/it's.toon. Stored by hand the run counts, but coverage does \
+             not count its fault: the journal does not hold the definition of the experiment. \
+             To store it, run: tumult export \
              '/work/my runs/it'\\''s.toon' --format json && \
              TUMULT_LAKE_PATH=/data/lake.duckdb tumultd import 'it'\\''s.json'"
         );

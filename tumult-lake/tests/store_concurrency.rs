@@ -161,8 +161,19 @@ fn a_writer_waits_for_a_reader_of_another_process_to_let_go() {
     assert_eq!(outcomes, ["WRITE_OK", "WRITE_OK"]);
 }
 
+/// Take the writer lock beside a child that waits for a reader: the child
+/// holds it for the moment of each of its tries.
+fn between_two_tries(lake: &Path) -> tumult_lake::LakeLock {
+    loop {
+        if let Ok(lock) = tumult_lake::LakeLock::acquire(lake) {
+            return lock;
+        }
+    }
+}
+
 /// A writer that waits for a reader waits for the next writer too, such as
-/// one more run that ends: the lock is let go when that one has written.
+/// one more run that ends: that one says that it holds the lake for one
+/// write.
 #[test]
 fn a_writer_that_waits_for_a_reader_waits_for_a_writer_that_comes_between() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -175,12 +186,8 @@ fn a_writer_that_waits_for_a_reader_waits_for_a_writer_that_comes_between() {
         let writer = scope.spawn(|| run_child("write", &db_path));
         // sleep: the child has met the reader
         std::thread::sleep(3 * second);
-        // The child holds the lock for the moment of each of its tries.
-        let between = loop {
-            if let Ok(lock) = tumult_lake::LakeLock::acquire(&db_path) {
-                break lock;
-            }
-        };
+        let between = between_two_tries(&db_path);
+        std::fs::write(tumult_lake::lock_path(&db_path), "short").unwrap();
         drop(reader);
         // sleep: the child meets the writer lock
         std::thread::sleep(second);
@@ -189,6 +196,29 @@ fn a_writer_that_waits_for_a_reader_waits_for_a_writer_that_comes_between() {
     });
 
     assert_eq!(outcome, "WRITE_OK");
+}
+
+/// A tumultd that takes the lock while a writer waits for a reader stays, so
+/// the wait ends and it is named.
+#[test]
+fn a_writer_that_waits_for_a_reader_names_a_daemon_that_comes_between() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db_path = dir.path().join("analytics.duckdb");
+    drop(AnalyticsStore::open(&db_path).unwrap());
+    let reader = AnalyticsStore::open_read_only(&db_path).unwrap();
+    let second = std::time::Duration::from_secs(1);
+
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(|| run_child("write", &db_path));
+        // sleep: the child has met the reader
+        std::thread::sleep(2 * second);
+        let daemon = between_two_tries(&db_path);
+        let came = std::time::Instant::now();
+        assert_eq!(writer.join().expect("the child ends"), "WRITE_LAKE_IN_USE");
+        assert!(came.elapsed() < second, "{:?}", came.elapsed());
+        drop(daemon);
+    });
+    drop(reader);
 }
 
 /// A process that holds the writer lock, as tumultd does, is named at once:

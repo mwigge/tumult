@@ -68,7 +68,12 @@ pub(crate) async fn latest_runs(
         .with_links(links)
         .with_cut(cut)
         .with_empty("runs", || {
-            Empty::None("the lake holds no run that matches and that you may see".to_string())
+            if asked.outcome.is_some() || asked.target.is_some() || asked.environment.is_some() {
+                return Empty::None("no run that you may see matches".to_string());
+            }
+            facts.shows_no("a run", None, || {
+                Empty::None("the lake holds no run".to_string())
+            })
         }))
 }
 

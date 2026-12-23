@@ -8,36 +8,28 @@
 //! says so (see [`super::answer::OUTSIDE_TEXT`]).
 
 use serde_json::Value;
+use tumult_graph::hidden::{is_blank, is_hidden};
 
 /// The most characters of one text in an answer.
 pub(super) const MAX_TEXT_CHARS: usize = 1000;
 
 /// What follows a text that was cut.
-const CUT_MARK: &str = " [cut]";
+pub(super) const CUT_MARK: &str = " [cut]";
 
-/// `text` on one line, with no format character (such as a bidi override or
-/// a zero-width space) and no variation selector, and at most [`MAX_TEXT_CHARS`] characters.
+/// `text` on one line, with no character that a reader cannot see
+/// ([`is_hidden`]), and at most [`MAX_TEXT_CHARS`] characters. A hidden
+/// character that parts two words becomes a space.
 pub(crate) fn clean_text(text: &str) -> String {
-    let mut kept = text
-        .chars()
-        .filter(|c| !tumult_auth::is_format_char(*c) && !is_variation_selector(*c))
-        .map(|c| if is_break(c) { ' ' } else { c });
+    let mut kept = text.chars().filter_map(|c| match c {
+        c if !is_hidden(c) => Some(c),
+        c if is_blank(c) => Some(' '),
+        _ => None,
+    });
     let mut clean: String = kept.by_ref().take(MAX_TEXT_CHARS).collect();
     if kept.next().is_some() {
         clean.push_str(CUT_MARK);
     }
     clean
-}
-
-/// Whether `c` only picks a form of the character before it. It shows
-/// nothing, and a row of them can spell a text that no person sees.
-fn is_variation_selector(c: char) -> bool {
-    matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
-}
-
-/// Whether `c` controls a terminal or ends a line.
-fn is_break(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
 /// Every text and every name in `value` cleaned by [`clean_text`].
@@ -75,12 +67,7 @@ mod tests {
             clean_text("a\u{FE00}b\u{FE0F}c\u{E0100}d\u{E01EF}e\u{E0001}\u{E0061}f"),
             "abcdef"
         );
-        assert_eq!(
-            clean_text("\u{FDFF}\u{FE10}\u{E00FF}\u{E01F0}")
-                .chars()
-                .count(),
-            4
-        );
+        assert_eq!(clean_text("\u{FDFF}\u{FE10}").chars().count(), 2);
     }
 
     /// The rule of the topology import: what Unicode says to show as

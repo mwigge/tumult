@@ -113,7 +113,7 @@ pub fn cmd_import(parquet_dir: &Path) -> Result<()> {
 
     let db_path =
         AnalyticsStore::default_path().context("failed to determine analytics store path")?;
-    let store = AnalyticsStore::open(&db_path)?;
+    let store = AnalyticsStore::open_for_one_write(&db_path)?;
     store.import_tables(&exp_path, &act_path)?;
     if let Some((loads, samples)) = &load_evidence {
         store.import_load_tables(loads, samples)?;
@@ -234,7 +234,7 @@ pub fn cmd_store_purge(older_than_days: u32) -> Result<()> {
         bail!("no persistent store found at: {}", db_path.display());
     }
 
-    let store = AnalyticsStore::open(&db_path)?;
+    let store = AnalyticsStore::open_for_one_write(&db_path)?;
     let purged = store.purge_older_than_days(older_than_days)?;
 
     let stats = store.stats()?;

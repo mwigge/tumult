@@ -482,8 +482,7 @@ async fn import_the_day(day: &tumult_lake::GameDayImport<'_>) -> Result<(bool, O
 fn import_into_the_lake(day: &tumult_lake::GameDayImport<'_>) -> Result<bool> {
     let db_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to resolve analytics store path")?;
-    let writer = tumult_lake::Store::open(&db_path)
-        .and_then(|store| store.writer())
+    let (_, writer) = tumult_lake::Store::open_to_write(&db_path, tumult_lake::Hold::OneWrite)
         .with_context(|| format!("failed to open analytics store: {}", db_path.display()))?;
     Ok(writer.import_gameday(day)?.imported)
 }

@@ -402,8 +402,8 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         );
         map
     });
-    let store = Store::open(&config.db_path).context("open store")?;
-    let writer = store.writer().context("open store writer")?;
+    let (store, writer) =
+        Store::open_to_write(&config.db_path, tumult_lake::Hold::Long).context("open store")?;
     // One writer per lake: the daemon holds the writer lock of its lake as
     // long as it runs, also while no writer of its own is open, so a write
     // from another process is refused. The writer above has a share of it.

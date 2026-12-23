@@ -47,7 +47,9 @@ pub(crate) async fn star_node(facts: &Facts<'_>, id: &str) -> Result<Answer, Ref
     let whole = left_out.iter().all(Option::is_none);
     let alone = move || {
         if whole {
-            return Empty::None("the map of the last 7 days shows none".to_string());
+            return Empty::None(
+                "the map of the last 7 days shows none that you may see".to_string(),
+            );
         }
         Empty::NotKnown("the map left nodes out, see cut".to_string())
     };
@@ -72,7 +74,7 @@ fn not_there(map: &Value) -> String {
              Open it on the Star Map in Krönika"
         );
     }
-    "no node with this id on the Star Map of the last 7 days".to_string()
+    "no node with this id that you may see on the Star Map of the last 7 days".to_string()
 }
 
 /// What is said when `map` folded nodes into clusters.

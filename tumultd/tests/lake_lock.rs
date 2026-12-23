@@ -260,3 +260,23 @@ fn imports_that_start_at_once_are_all_stored() {
         .unwrap();
     assert_eq!(runs[0]["n"], 12);
 }
+
+/// The word of a short writer that was killed hides no daemon: it is named
+/// at once.
+#[test]
+fn a_daemon_is_named_at_once_although_a_killed_writer_left_its_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    std::fs::write(tumult_lake::lock_path(&lake), "short").unwrap();
+    let daemon = Daemon::start(dir.path());
+
+    let csv = one_span(dir.path());
+    let started = Instant::now();
+    let import = tumultd(dir.path(), &["import", csv.to_str().unwrap()])
+        .output()
+        .expect("run tumultd import");
+
+    assert!(stderr(&import).contains(IN_USE), "{}", stderr(&import));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(daemon);
+}

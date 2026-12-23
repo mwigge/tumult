@@ -4,6 +4,7 @@
 use rmcp::model::Resource;
 use serde_json::{json, Map, Value};
 
+use super::clean::CUT_MARK;
 use super::places::Place;
 use crate::tools::StructuredReport;
 
@@ -12,6 +13,10 @@ pub(crate) const MAX_ANSWER_BYTES: usize = 32_768;
 
 /// The most links of one answer.
 const MAX_LINKS: usize = 40;
+
+/// The most bytes of the links of one answer. A letter from outside can take
+/// nine in an address, and the facts need the room.
+const MAX_LINK_BYTES: usize = 8_192;
 
 /// What every answer says of the text in it.
 pub(crate) const OUTSIDE_TEXT: &str = "Names, titles and messages in the facts come from \
@@ -75,34 +80,53 @@ impl Answer {
         self
     }
 
-    /// The answer as JSON, at most [`MAX_ANSWER_BYTES`] long as its text:
-    /// the longest lists lose their last rows, and `cut` says which and how
-    /// many.
+    /// The answer as JSON, at most [`MAX_ANSWER_BYTES`] long as its text.
+    /// The links have a share of their own. The facts lose what the rest
+    /// leaves no room for ([`Shortened`]), and `cut` says what.
     fn into_object(mut self) -> (Map<String, Value>, Vec<Place>) {
-        self.cut
-            .extend(first_of("links", MAX_LINKS, self.links.len()));
-        self.links.truncate(MAX_LINKS);
-        let mut most = MAX_ANSWER_BYTES;
-        for _ in 0..MOST_FITS {
-            let object = self.object(most);
+        self.bound_links();
+        let facts = std::mem::take(&mut self.facts);
+        let mut facts = Shortened::new(facts);
+        loop {
+            let object = self.object(&facts);
             let over = shown(&object).len().saturating_sub(MAX_ANSWER_BYTES);
-            if over == 0 {
+            // From the size the facts have now, so each round takes
+            // something. It is over too when nothing more can go.
+            if over == 0 || !facts.shorten_by(over) {
                 return (object, self.links);
             }
-            // The links and the words of the answer take their part.
-            most = most.saturating_sub(over);
         }
-        (self.object(0), self.links)
     }
 
-    /// The answer as JSON, with at most `most` bytes of facts.
-    fn object(&self, most: usize) -> Map<String, Value> {
-        let mut facts = self.facts.clone();
+    /// Leave out the links that no client can read, and those past
+    /// [`MAX_LINKS`] and [`MAX_LINK_BYTES`]. `cut` says so.
+    fn bound_links(&mut self) {
+        let all = self.links.len();
+        self.links.retain(Place::can_be_read);
+        let read = self.links.len();
+        if read < all {
+            let gone = all - read;
+            self.cut
+                .push(format!("links: {gone} left out, their names are too long"));
+        }
+        let mut bytes = 0;
+        let fit = self.links.iter().take(MAX_LINKS).take_while(|link| {
+            // Its quotes and its comma.
+            bytes += link.uri().len() + 3;
+            bytes <= MAX_LINK_BYTES
+        });
+        let fit = fit.count();
+        self.cut.extend(first_of("links", fit, read));
+        self.links.truncate(fit);
+    }
+
+    /// The answer as JSON, with `facts`.
+    fn object(&self, facts: &Shortened) -> Map<String, Value> {
         let mut cut = self.cut.clone();
-        cut.extend(fit(&mut facts, most));
+        cut.extend(facts.told());
         let links: Vec<String> = self.links.iter().map(Place::uri).collect();
         [
-            ("facts", facts),
+            ("facts", facts.value.clone()),
             ("links", json!(links)),
             ("cut", json!(cut)),
             ("empty", Value::Object(self.empty.clone())),
@@ -162,84 +186,233 @@ pub(super) fn first_of(list: &str, most: usize, had: usize) -> Option<String> {
     (had > most).then(|| format!("{list}: the first {most} of {had}"))
 }
 
-/// The most times an answer is cut again to leave room for its links and
-/// words.
-const MOST_FITS: usize = 8;
-
-/// The most lists of one answer that lose rows.
+/// The most lists that lose rows before the texts are cut.
 const MOST_LISTS_CUT: usize = 200;
 
-/// Take the last rows off the longest lists of `facts` until it is at most
-/// `most` bytes of JSON. Says what each list lost.
-fn fit(facts: &mut Value, most: usize) -> Vec<String> {
-    // The list, how many rows it had and how many it has.
-    let mut lists: Vec<(String, usize, usize)> = Vec::new();
-    for _ in 0..MOST_LISTS_CUT {
-        let over = size(facts).saturating_sub(most);
-        if over == 0 {
-            return lists.iter().map(told).collect();
-        }
-        let Some((_, place)) = longest_list(facts, "") else {
-            break;
-        };
-        let Some(Value::Array(rows)) = facts.pointer_mut(&place) else {
-            break;
-        };
-        let had = rows.len();
-        shorten(rows, over);
-        let has = rows.len();
-        match lists.iter_mut().find(|(list, ..)| *list == place) {
-            Some(list) => list.2 = has,
-            None => lists.push((place, had, has)),
-        }
-    }
-    // No row is left to take, and the texts are bounded: the facts are one
-    // object with too many fields.
-    *facts = Value::Null;
-    vec!["facts: too large to show; ask for less".to_string()]
+/// The longest text that is left, in characters, for each time the texts are
+/// cut. The last still holds the name of every field.
+const TEXT_CHARS: [usize; 3] = [300, 100, 40];
+
+/// The most entries of `cut` on lists and objects, and the most characters
+/// of a name in one: a name may come from outside.
+const MOST_TOLD: usize = 10;
+const TOLD_CHARS: usize = 100;
+
+/// Facts that lose what does not fit, the least useful first: the last rows
+/// of the longest lists, then the ends of long texts, then the last entries
+/// of whatever is largest. A list keeps one row and an object one field, so
+/// facts never lose everything.
+struct Shortened {
+    value: Value,
+    lost: Vec<Loss>,
+    /// The longest text that is left, once texts were cut.
+    text_chars: Option<usize>,
 }
 
-/// Take the last of `rows` until `over` bytes are gone, or all of them.
-fn shorten(rows: &mut Vec<Value>, over: usize) {
-    let mut dropped = 0;
-    while let Some(row) = rows.pop() {
-        // Its comma goes with it.
-        dropped += size(&row) + 1;
-        if dropped >= over {
+/// What one list or object lost.
+struct Loss {
+    /// Its JSON pointer.
+    place: String,
+    had: usize,
+    has: usize,
+    /// What its entries are called.
+    entries: &'static str,
+}
+
+impl Shortened {
+    fn new(value: Value) -> Self {
+        Self {
+            value,
+            lost: Vec::new(),
+            text_chars: None,
+        }
+    }
+
+    /// Take at least `over` bytes off the facts, or as many as can go.
+    /// Whether they are shorter now.
+    fn shorten_by(&mut self, over: usize) -> bool {
+        let had = size(&self.value);
+        let most = had.saturating_sub(over);
+        self.take_rows(most);
+        for chars in TEXT_CHARS {
+            if size(&self.value) <= most {
+                break;
+            }
+            if self.text_chars.is_none_or(|had| had > chars) {
+                cut_texts(&mut self.value, chars);
+                self.text_chars = Some(chars);
+            }
+        }
+        while size(&self.value) > most {
+            let Some(place) = largest(&self.value) else {
+                break;
+            };
+            self.take_from(&place, most);
+        }
+        size(&self.value) < had
+    }
+
+    /// Take the last rows off the longest lists until the facts are at most
+    /// `most` bytes, or each list has one row.
+    fn take_rows(&mut self, most: usize) {
+        for _ in 0..MOST_LISTS_CUT {
+            if size(&self.value) <= most {
+                return;
+            }
+            let Some((_, place)) = longest_list(&self.value, "") else {
+                return;
+            };
+            self.take_from(&place, most);
+        }
+    }
+
+    /// Take the last entries off the list or object at `place` until the
+    /// facts are at most `most` bytes, or it has one entry.
+    fn take_from(&mut self, place: &str, most: usize) {
+        let over = size(&self.value).saturating_sub(most);
+        let Some(value) = self.value.pointer_mut(place) else {
             return;
+        };
+        let (had, has, entries) = match value {
+            Value::Array(rows) => {
+                let had = rows.len();
+                let mut gone = 0;
+                while gone < over && rows.len() > 1 {
+                    // Its comma goes with it.
+                    gone += rows.pop().map_or(0, |row| size(&row) + 1);
+                }
+                (had, rows.len(), "")
+            }
+            Value::Object(fields) => {
+                let had = fields.len();
+                let mut gone = 0;
+                let names: Vec<String> = fields.keys().skip(1).cloned().collect();
+                for name in names.into_iter().rev() {
+                    if gone >= over {
+                        break;
+                    }
+                    let field = fields.remove(&name).unwrap_or_default();
+                    // Its colon and its comma go with it.
+                    gone += size(&json!(name)) + size(&field) + 2;
+                }
+                (had, fields.len(), " fields")
+            }
+            _ => return,
+        };
+        match self.lost.iter_mut().find(|loss| loss.place == place) {
+            Some(loss) => loss.has = has,
+            None => self.lost.push(Loss {
+                place: place.to_string(),
+                had,
+                has,
+                entries,
+            }),
         }
+    }
+
+    /// What was lost, in words.
+    fn told(&self) -> Vec<String> {
+        let mut told: Vec<String> = self.lost.iter().take(MOST_TOLD).map(Loss::told).collect();
+        let more = self.lost.len().saturating_sub(MOST_TOLD);
+        if more > 0 {
+            told.push(format!(
+                "{more} more lists or objects lost their last entries"
+            ));
+        }
+        let texts = self.text_chars.map(|chars| {
+            format!("texts and names over {chars} characters were cut, and end with{CUT_MARK}")
+        });
+        told.extend(texts);
+        told
     }
 }
 
-/// What the list `(place, had, has)` lost, in words.
-fn told((place, had, has): &(String, usize, usize)) -> String {
-    let name = place.trim_start_matches('/').replace('/', ".");
-    format!("{name}: the first {has} of {had}")
+impl Loss {
+    fn told(&self) -> String {
+        let name = self.place.trim_start_matches('/').replace('/', ".");
+        let name = if name.is_empty() { "facts" } else { &name };
+        let Self {
+            had, has, entries, ..
+        } = self;
+        let name = cut_text(name, TOLD_CHARS);
+        format!("{name}: the first {has} of {had}{entries}")
+    }
+}
+
+/// `text` with at most `chars` characters, and a mark when it had more.
+fn cut_text(text: &str, chars: usize) -> String {
+    match text.char_indices().nth(chars) {
+        Some((end, _)) => format!("{}{CUT_MARK}", text[..end].trim_end_matches(CUT_MARK)),
+        None => text.to_string(),
+    }
+}
+
+/// Cut every text and every name in `value` to `chars` characters.
+fn cut_texts(value: &mut Value, chars: usize) {
+    match value {
+        Value::String(text) => *text = cut_text(text, chars),
+        Value::Array(rows) => rows.iter_mut().for_each(|row| cut_texts(row, chars)),
+        Value::Object(fields) => {
+            let mut cut = Map::new();
+            for (name, mut field) in std::mem::take(fields) {
+                cut_texts(&mut field, chars);
+                let short = cut_text(&name, chars);
+                // Two long names may start the same.
+                let name = (2_usize..)
+                    .map(|n| format!("{short} ({n})"))
+                    .find(|name| !cut.contains_key(name))
+                    .filter(|_| cut.contains_key(&short))
+                    .unwrap_or(short);
+                cut.insert(name, field);
+            }
+            *fields = cut;
+        }
+        _ => {}
+    }
+}
+
+/// The JSON pointer of the list or object in `value` that gives the most when
+/// it loses entries: from the outside in, as long as one entry takes over half
+/// of it. `None` when nothing has two entries.
+fn largest(value: &Value) -> Option<String> {
+    let entries: Vec<(String, &Value)> = match value {
+        Value::Array(rows) => rows
+            .iter()
+            .enumerate()
+            .map(|(at, row)| (at.to_string(), row))
+            .collect(),
+        Value::Object(fields) => fields.iter().map(|(name, f)| (name.clone(), f)).collect(),
+        _ => return None,
+    };
+    let count = entries.len();
+    let (name, most) = entries.into_iter().max_by_key(|(_, entry)| size(entry))?;
+    let inside = (count == 1 || 2 * size(most) > size(value))
+        .then(|| largest(most))
+        .flatten();
+    match inside {
+        Some(place) => Some(format!("/{}{place}", pointer_part(&name))),
+        None => (count > 1).then(String::new),
+    }
+}
+
+/// `name` as one part of a JSON pointer.
+fn pointer_part(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
 }
 
 /// The size and the JSON pointer of the list in `value`, at `place`, that
-/// takes the most bytes. A list of more than one row goes before one with
-/// a single row, so an outer list of one keeps its row while the lists in
-/// it can still give.
-fn longest_list(value: &Value, place: &str) -> Option<((bool, usize), String)> {
-    let below = |name: String, value: &Value| {
-        let name = name.replace('~', "~0").replace('/', "~1");
-        longest_list(value, &format!("{place}/{name}"))
-    };
+/// takes the most bytes, of those with more than one row.
+fn longest_list(value: &Value, place: &str) -> Option<(usize, String)> {
+    let below =
+        |name: &str, value: &Value| longest_list(value, &format!("{place}/{}", pointer_part(name)));
     match value {
         Value::Object(fields) => fields
             .iter()
-            .filter_map(|(name, value)| below(name.clone(), value))
+            .filter_map(|(name, value)| below(name, value))
             .max_by_key(|(size, _)| *size),
-        Value::Array(rows) => {
-            let own =
-                (!rows.is_empty()).then(|| ((rows.len() > 1, size(value)), place.to_string()));
-            rows.iter()
-                .enumerate()
-                .filter_map(|(at, value)| below(at.to_string(), value))
-                .chain(own)
-                .max_by_key(|(size, _)| *size)
-        }
+        // Nothing in a list is as long as the list.
+        Value::Array(rows) if rows.len() > 1 => Some((size(value), place.to_string())),
+        Value::Array(rows) => rows.first().and_then(|row| below("0", row)),
         _ => None,
     }
 }
@@ -248,54 +421,167 @@ fn longest_list(value: &Value, place: &str) -> Option<((bool, usize), String)> {
 mod tests {
     use super::*;
 
+    /// `facts` after `over` bytes had to go, and what is said of it.
+    fn shortened(facts: Value, over: usize) -> (Value, Vec<String>) {
+        let had = size(&facts);
+        let mut facts = Shortened::new(facts);
+        let shorter = facts.shorten_by(over);
+        assert_eq!(shorter, size(&facts.value) < had);
+        (facts.value.clone(), facts.told())
+    }
+
+    fn told(what: &[&str]) -> Vec<String> {
+        what.iter().map(ToString::to_string).collect()
+    }
+
     #[test]
-    fn facts_that_fit_stay_whole_and_nothing_is_said_to_be_cut() {
-        let mut facts = json!({ "rows": [1, 2, 3] });
-        let exact = size(&facts);
-        assert!(fit(&mut facts, exact).is_empty());
-        assert_eq!(facts, json!({ "rows": [1, 2, 3] }));
-        assert_eq!(fit(&mut facts, exact - 1), ["rows: the first 2 of 3"]);
-        assert_eq!(facts, json!({ "rows": [1, 2] }));
+    fn no_more_rows_go_than_it_takes() {
+        let facts = json!({ "rows": [1, 2, 3] });
+        assert_eq!(shortened(facts.clone(), 0), (facts.clone(), told(&[])));
         // The row that goes takes its comma with it.
-        let mut facts = json!({ "rows": [1, 2, 3] });
-        assert_eq!(fit(&mut facts, exact - 2), ["rows: the first 2 of 3"]);
+        for over in [1, 2] {
+            assert_eq!(
+                shortened(facts.clone(), over),
+                (json!({ "rows": [1, 2] }), told(&["rows: the first 2 of 3"]))
+            );
+        }
+        assert_eq!(
+            shortened(facts, 3),
+            (json!({ "rows": [1] }), told(&["rows: the first 1 of 3"]))
+        );
     }
 
     #[test]
     fn the_longest_lists_lose_their_last_rows_until_the_facts_fit() {
         let row = "x".repeat(98);
-        let mut facts = json!({
+        let facts = json!({
             "short": ["a", "b"],
             "long": vec![row.clone(); 50],
             "one": [{ "inner": vec![row; 30] }],
         });
-        let cut = fit(&mut facts, 2_000);
+        let over = size(&facts) - 1_500;
+        let (facts, cut) = shortened(facts, over);
 
-        assert!(size(&facts) <= 2_000, "{}", size(&facts));
-        assert!(size(&facts) > 1_800, "no more is cut than it takes");
+        assert!(size(&facts) <= 1_500, "{}", size(&facts));
+        assert!(size(&facts) > 1_300, "no more is cut than it takes");
         assert_eq!(facts["short"], json!(["a", "b"]));
-        assert_eq!(facts["one"].as_array().unwrap().len(), 1);
         let long = facts["long"].as_array().unwrap().len();
         let inner = facts["one"][0]["inner"].as_array().unwrap().len();
-        assert_eq!(cut.len(), 2, "{cut:?}");
-        assert!(
-            cut.contains(&format!("long: the first {long} of 50")),
-            "{cut:?}"
-        );
-        assert!(
-            cut.contains(&format!("one.0.inner: the first {inner} of 30")),
-            "{cut:?}"
+        assert_eq!(
+            cut,
+            [
+                format!("long: the first {long} of 50"),
+                format!("one.0.inner: the first {inner} of 30"),
+            ]
         );
     }
 
     #[test]
-    fn facts_with_no_list_to_cut_are_left_out_with_a_text_that_says_so() {
-        let mut facts = json!({ "a": "x".repeat(100) });
+    fn long_texts_are_cut_with_a_mark_when_no_row_can_go() {
+        let facts = json!({ "a": "x".repeat(500), "b": ["y".repeat(200)] });
+        let (at_300, cut) = shortened(facts.clone(), 100);
+        assert_eq!(at_300["a"], format!("{} [cut]", "x".repeat(300)));
+        assert_eq!(at_300["b"], facts["b"]);
         assert_eq!(
-            fit(&mut facts, 50),
-            ["facts: too large to show; ask for less"]
+            cut,
+            ["texts and names over 300 characters were cut, and end with [cut]"]
         );
-        assert_eq!(facts, Value::Null);
+        let (at_40, cut) = shortened(facts, 600);
+        assert_eq!(
+            at_40,
+            json!({
+                "a": format!("{} [cut]", "x".repeat(40)),
+                "b": [format!("{} [cut]", "y".repeat(40))],
+            })
+        );
+        assert_eq!(
+            cut,
+            ["texts and names over 40 characters were cut, and end with [cut]"]
+        );
+    }
+
+    #[test]
+    fn names_that_start_the_same_stay_apart_when_they_are_cut() {
+        let long = "n".repeat(60);
+        let mut value = json!({ format!("{long}a"): 1, format!("{long}b"): 2, "c": 3 });
+        cut_texts(&mut value, 40);
+        let short = format!("{} [cut]", "n".repeat(40));
+        assert_eq!(
+            value,
+            json!({ short.clone(): 1, format!("{short} (2)"): 2, "c": 3 })
+        );
+    }
+
+    #[test]
+    fn an_object_with_too_many_fields_loses_the_last_of_them() {
+        let wide: Map<String, Value> = (0..100).map(|n| (format!("k{n:02}"), json!(n))).collect();
+        let facts = json!({ "id": "a", "wide": wide, "last": 1 });
+        let over = size(&facts) - 200;
+        let (facts, cut) = shortened(facts, over);
+        let kept = facts["wide"].as_object().unwrap().len();
+        assert!((10..20).contains(&kept), "{kept}");
+        assert_eq!((&facts["id"], &facts["last"]), (&json!("a"), &json!(1)));
+        assert_eq!(
+            cut.last().unwrap(),
+            &format!("wide: the first {kept} of 100 fields")
+        );
+    }
+
+    #[test]
+    fn what_was_lost_is_told_in_a_few_short_lines() {
+        let lists: Map<String, Value> = (0..30)
+            .map(|n| {
+                (
+                    format!("{n:02}{}", "/~".repeat(200)),
+                    json!(vec!["x".repeat(30); 9]),
+                )
+            })
+            .collect();
+        let facts = Value::Object(lists);
+        let over = size(&facts) - 30 * 460;
+        let (facts, cut) = shortened(facts, over);
+        assert_eq!(facts.as_object().unwrap().len(), 30);
+        assert!(facts
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|v| v.as_array().unwrap().len() == 1));
+        assert_eq!(cut.len(), MOST_TOLD + 1);
+        assert_eq!(
+            cut[MOST_TOLD],
+            "20 more lists or objects lost their last entries"
+        );
+        assert!(cut[0].chars().count() < 140, "{}", cut[0]);
+        assert!(cut[0].ends_with(" [cut]: the first 1 of 9"), "{}", cut[0]);
+    }
+
+    #[test]
+    fn facts_with_nothing_left_to_give_stay_as_they_are() {
+        let (facts, cut) = shortened(json!({ "a": 1 }), 100);
+        assert_eq!((facts, cut), (json!({ "a": 1 }), told(&[])));
+    }
+
+    #[test]
+    fn links_have_a_share_of_their_own_and_a_name_no_client_can_read_is_left_out() {
+        let link =
+            |n: usize, chars: usize| Place::Run(format!("{n:03}{}", "\u{4e00}".repeat(chars)));
+        let (report, links) = Answer::new(json!({ "a": 1 }))
+            .with_links(
+                (0..3)
+                    .map(|n| link(n, 198))
+                    .chain((3..13).map(|n| link(n, 197))),
+            )
+            .into_report();
+        let uris: usize = links.iter().map(|link| link.uri.len() + 3).sum();
+        assert!(uris <= MAX_LINK_BYTES, "{uris}");
+        assert_eq!(links.len(), 4);
+        assert_eq!(
+            report.structured["cut"],
+            json!([
+                "links: 3 left out, their names are too long",
+                "links: the first 4 of 10"
+            ])
+        );
     }
 
     #[test]
@@ -431,7 +717,7 @@ mod tests {
             if let Some(next) = rows.get(kept.len()) {
                 let spare = MAX_ANSWER_BYTES - Value::to_string(&read).len();
                 assert!(
-                    spare < size(next) + 7_000,
+                    spare < size(next) + 10,
                     "{count} rows of {most}: {spare} bytes are free"
                 );
             }
