@@ -778,7 +778,10 @@ mod tests {
 
         assert_eq!(checked.to_string(), looked.to_string());
         let said = checked.to_string();
-        assert!(said.contains("its values filled in, is not valid"), "{said}");
+        assert!(
+            said.contains("its values filled in, is not valid"),
+            "{said}"
+        );
         assert!(!said.contains(&value), "{said}");
     }
 
