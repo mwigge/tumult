@@ -284,9 +284,13 @@ impl Shortened {
             Value::Array(rows) => {
                 let had = rows.len();
                 let mut gone = 0;
-                while gone < over && rows.len() > 1 {
+                while gone < over {
+                    let last = (rows.len() > 1).then(|| rows.pop()).flatten();
+                    let Some(row) = last else {
+                        break;
+                    };
                     // Its comma goes with it.
-                    gone += rows.pop().map_or(0, |row| size(&row) + 1);
+                    gone += size(&row) + 1;
                 }
                 (had, rows.len(), "")
             }
@@ -382,11 +386,11 @@ fn cut_texts(value: &mut Value, chars: usize) -> bool {
                 let short = cut_text(&name, chars);
                 any = short.is_some() || any;
                 let short = short.unwrap_or(name);
-                // Two long names may start the same.
-                let name = (2_usize..)
-                    .map(|n| format!("{short} ({n})"))
+                // Two long names may start the same. One of these is free:
+                // there is one more of them than names so far.
+                let name = std::iter::once(short.clone())
+                    .chain((2..cut.len() + 2).map(|n| format!("{short} ({n})")))
                     .find(|name| !cut.contains_key(name))
-                    .filter(|_| cut.contains_key(&short))
                     .unwrap_or(short);
                 cut.insert(name, field);
             }
@@ -579,6 +583,58 @@ mod tests {
         );
         assert!(cut[0].chars().count() < 140, "{}", cut[0]);
         assert!(cut[0].ends_with(" [cut]: the first 1 of 9"), "{}", cut[0]);
+    }
+
+    #[test]
+    fn no_more_fields_go_than_it_takes() {
+        // Each field takes seven bytes: its name, its value, `:` and `,`.
+        let facts = json!({ "o": { "aa": 1, "bb": 2, "cc": 3 } });
+        for (over, kept) in [(1, 2), (7, 2), (8, 1)] {
+            let (facts, cut) = shortened(facts.clone(), over);
+            assert_eq!(facts["o"].as_object().unwrap().len(), kept, "{over}");
+            assert_eq!(cut, [format!("o: the first {kept} of 3 fields")]);
+        }
+    }
+
+    #[test]
+    fn a_text_is_cut_only_when_that_makes_it_shorter() {
+        assert_eq!(cut_text(&"x".repeat(46), 40), None, "as long with its mark");
+        assert_eq!(
+            cut_text(&"x".repeat(47), 40),
+            Some(format!("{} [cut]", "x".repeat(40)))
+        );
+        // One long text among short ones is told, wherever it is.
+        let long = "x".repeat(60);
+        for (mut value, cut) in [
+            (json!({ "a": long, "b": "s" }), true),
+            (json!({ "a": "s", "b": long }), true),
+            (json!({ (long.clone()): 1, "b": 1 }), true),
+            (json!([long, "s"]), true),
+            (json!(["s", long]), true),
+            (json!({ "a": "s", "b": ["s", 1, null] }), false),
+        ] {
+            let before = value.clone();
+            assert_eq!(cut_texts(&mut value, 40), cut, "{before}");
+            assert_eq!(value != before, cut, "{before}");
+        }
+    }
+
+    #[test]
+    fn the_largest_is_looked_for_inside_an_entry_that_takes_over_half() {
+        let of = |value: Value| largest(&value);
+        let pair = json!({ "k": 1, "l": 2 });
+        assert_eq!(
+            of(json!([pair, "12345678"])).as_deref(),
+            Some(""),
+            "just half"
+        );
+        assert_eq!(of(json!([pair, "1234567"])).as_deref(), Some("/0"));
+        let long = "n".repeat(40);
+        assert_eq!(
+            of(json!({ (long.clone()): pair })),
+            Some(format!("/{long}"))
+        );
+        assert_eq!(of(json!({ "a": [{ "b": 1 }] })), None, "nothing has two");
     }
 
     /// One object is down to one field, and then another has to give.
