@@ -175,3 +175,23 @@ async def test_an_answer_that_is_not_json_rpc_is_named(mcp, mcp_token_file, body
     with pytest.raises(McpError) as refused:
         await TumultMcp(mcp.url, mcp_token_file).call("tumult_discover", {})
     assert str(refused.value) == "tumult-mcp gave an answer that is not JSON-RPC."
+
+
+async def test_each_call_closes_its_session(mcp, mcp_token_file):
+    client = TumultMcp(mcp.url, mcp_token_file)
+    for _ in range(5):
+        await client.call("tumult_run_status", {"run_id": "x"})
+    mcp.results["tumult_run_status"] = tool_result("no", error=True)
+    with pytest.raises(McpError):
+        await client.call("tumult_run_status", {"run_id": "x"})
+    assert mcp.sessions == 6
+    assert mcp.open == set()
+
+
+async def test_a_session_that_does_not_close_leaves_the_answer(
+    mcp, mcp_token_file, caplog
+):
+    mcp.closes = 500
+    result = await TumultMcp(mcp.url, mcp_token_file).call("tumult_whoami", {})
+    assert result["structuredContent"]["role"] == "operator"
+    assert "did not close a session of the Tour: HTTP 500" in caplog.text

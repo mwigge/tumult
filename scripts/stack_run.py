@@ -19,7 +19,9 @@ names. It approves here, in the open, since it is a check: the Tour and make
 demo never approve a run of the daemon.
 
 A run that is refused, rejected, expired or still waiting is a failure with
-its reason. The daemon writes no journal file. `--journal` gets the evidence
+its reason. So is a run that started with no approval, or whose names in
+Krönika are not those two users: every demo run is tier T3. For a run that
+needs none, tier T0, say `--no-approval`. The daemon writes no journal file. `--journal` gets the evidence
 of the run in the layout of a journal, read back from Krönika
 (`GET /api/experiments/<id>`), so the checks of a journal judge what the lake
 holds. `--definition` names the file of the experiment, for the plan
@@ -204,12 +206,16 @@ def run_path(run_id):
 
 def approve(kronika, run_id):
     """Approve the run as the user of the token of admin, who is not the one
-    who asked. What happened, in one line."""
+    who asked. What happened, in one line. NoRun for a run that waits for no
+    approval: it started, or may start, with nobody's yes."""
     told = kronika.get(run_path(run_id))
     run, approval = told["run"], told.get("approval") or {}
     asked_by = run.get("requested_by")
     if run["state"] != WAITING:
-        return f"the run of {asked_by} waits for no approval: it is {run['state']}"
+        raise NoRun(
+            f"the run {run_id} of {asked_by} did not wait for an approval: it is"
+            f" {run['state']}"
+        )
     blocked = approval.get("cannot_approve")
     if blocked:
         raise NoRun(f"no one can approve the run {run_id}: {blocked.get('hint')}")
@@ -234,6 +240,18 @@ def approve(kronika, run_id):
         f"{asked_by} asked for the run and {admin}, another user, approved it"
         f" (tier {request.get('tier')})"
     )
+
+
+def check_people(kronika, run_id, asker):
+    """The run in Krönika says that `asker` asked for it, and the user of the
+    token of admin approved it. NoRun when it names anyone else, or no one."""
+    run = kronika.get(run_path(run_id))["run"]
+    admin = kronika.get("/api/me").get("username")
+    asked_by, approved_by = run.get("requested_by"), run.get("approved_by")
+    if not admin or approved_by != admin:
+        raise NoRun(f"the run {run_id} was approved by {approved_by}, not by {admin}")
+    if asked_by != asker or asked_by == approved_by:
+        raise NoRun(f"the run {run_id} was asked for by {asked_by}, not by {asker}")
 
 
 def why_not(told):
@@ -375,14 +393,22 @@ def write_journal(path, detail, definition=None):
     return journal
 
 
-def run_approved(mcp, kronika, experiment, say, wait_s=WAIT_S):
+def run_approved(mcp, kronika, experiment, say, wait_s=WAIT_S, *, needs_approval=True):
     """Ask for `experiment`, approve it, and follow it to its evidence: the
-    detail of the run in Krönika. `say` gets a line for each step."""
+    detail of the run in Krönika. `say` gets a line for each step. A caller
+    that expects a run of tier T0 says needs_approval=False: such a run must
+    then have no approval."""
+    asker = Kronika(kronika.url, mcp.token).get("/api/mcp/principal")["username"]
     asked = ask_for(mcp, experiment)
     run_id = asked["run_id"]
     say(f"tumult-mcp asked the daemon for the run {run_id}, tier {asked['tier']}")
-    say(approve(kronika, run_id))
+    if needs_approval:
+        say(approve(kronika, run_id))
+    elif asked["tier"] != "T0":
+        raise NoRun(f"the run {run_id} is tier {asked['tier']}, not T0")
     run = ended(kronika, run_id, wait_s)
+    if needs_approval:
+        check_people(kronika, run_id, asker)
     detail = settled_detail(kronika, run["experiment_id"])
     say(f"the run ended {run['state']}, its evidence is {run['experiment_id']}")
     return detail
@@ -398,6 +424,11 @@ def main():
     parser.add_argument(
         "--wait", type=float, default=WAIT_S, help="seconds for the run"
     )
+    parser.add_argument(
+        "--no-approval",
+        action="store_true",
+        help="the run is tier T0 and needs no approval",
+    )
     args = parser.parse_args()
     name = Path(args.experiment).name.removesuffix(".toon")
     mcp = Mcp(args.mcp, os.environ.get("MCP_TOKEN", ""))
@@ -407,7 +438,14 @@ def main():
         print(f"ok   {name}: {line}", flush=True)
 
     try:
-        detail = run_approved(mcp, kronika, args.experiment, say, args.wait)
+        detail = run_approved(
+            mcp,
+            kronika,
+            args.experiment,
+            say,
+            args.wait,
+            needs_approval=not args.no_approval,
+        )
         journal = write_journal(args.journal, detail, args.definition)
     except NoRun as error:
         print(f"FAIL {name}: {error}")

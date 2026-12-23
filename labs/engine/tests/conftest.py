@@ -55,6 +55,8 @@ def dry_run_result(**over: Any) -> dict:
 def state_result(state: str, **over: Any) -> dict:
     """The result of `tumult_submit_run` and of `tumult_run_status` for a run
     of the Tour in the state `state`."""
+    # The daemon keeps the id from before the first step, also when the run
+    # then leaves no evidence.
     ended = state in {"passed", "deviated", "failed", "aborted", "rollback_pending"}
     told = {
         "run_id": RUN_ID,
@@ -83,6 +85,15 @@ def found_result(status: str = "completed", costs: list | None = None) -> dict:
         "duration_ns": 3_200_000_000,
     }
     return fact_result({"run": run, "slo_costs": costs or []})
+
+
+# What tumult-mcp says of evidence that Krönika does not hold, and of a run
+# the daemon does not know.
+NO_EVIDENCE = tool_result(
+    "no run with this id that you may see; tumult_manual_get reads a manual record",
+    error=True,
+)
+UNKNOWN_RUN = tool_result(f'unknown run id "{RUN_ID}"', error=True)
 
 
 def serve(server: ThreadingHTTPServer) -> threading.Thread:
@@ -122,6 +133,9 @@ class StubMcp:
         self.rpc_error: str | None = None
         self.body: str | None = None
         self.sessions = 0
+        # The sessions that are open now, as the server keeps them.
+        self.open: set[str] = set()
+        self.closes = 200
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -139,6 +153,13 @@ class StubMcp:
                     }
                 )
                 stub.answer(self, message)
+
+            def do_DELETE(self) -> None:
+                if stub.closes == 200:
+                    stub.open.discard(self.headers.get("mcp-session-id"))
+                self.send_response(stub.closes)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
             def log_message(self, *args) -> None:
                 return
@@ -175,6 +196,7 @@ class StubMcp:
         if message["method"] == "initialize" and self.session:
             self.sessions += 1
             headers["mcp-session-id"] = f"session-{self.sessions}"
+            self.open.add(headers["mcp-session-id"])
         reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
         self.send(handler, 200, reply, headers)
 

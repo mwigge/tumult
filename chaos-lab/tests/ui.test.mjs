@@ -215,6 +215,8 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
   // The answer to the next request, and where its run stands.
   let answer = asked;
   let stands = WAITS;
+  // Set to make a look at the run fail with this HTTP status.
+  let lookFails = 0;
   const server = createServer(async (req, res) => {
     try {
       const chunks = [];
@@ -236,9 +238,10 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
       else if (
         req.url ===
         "/tour/api/lessons/first-run/runs/request-1?experiment=postgres"
-      )
-        value = stands;
-      else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
+      ) {
+        if (lookFails) res.statusCode = lookFails;
+        value = lookFails ? { detail: "no answer of the daemon" } : stands;
+      } else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
       else if (req.url.startsWith("/tour/")) {
         await send(res, tourAssets[req.url.slice("/tour/".length)]);
         return;
@@ -422,6 +425,68 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
     assert.equal(await page.locator("#result-panel").isVisible(), false);
     await page.getByLabel(/I understand this breaks a part/).check();
     assert.equal(await run.isDisabled(), false);
+    const again = page.getByRole("button", { name: "Look again" });
+    const leave = page.getByRole("button", { name: "Ask for another run" });
+    // The rollback failed: a warning, no success, and a way on.
+    stands = standing(
+      "rollback_pending",
+      "The rollback of the run failed, so the fault may still be active.",
+      {
+        done: true,
+        run: { ...ended.run, as_planned: false, rollback_failed: true },
+      },
+    );
+    await run.click();
+    await said.filter({ hasText: "may still be active" }).waitFor();
+    assert.equal(
+      await page.locator("#run-verdict").textContent(),
+      "The run did not go as planned: its journal says completed, and its rollback failed.",
+    );
+    assert.equal(await leave.isVisible(), true);
+    assert.equal(await again.isVisible(), false);
+    // The daemon forgot the run: the page stops, and Run is free.
+    stands = WAITS;
+    await page.getByLabel(/I understand this breaks a part/).check();
+    await run.click();
+    await request.waitFor();
+    lookFails = 404;
+    await page
+      .locator("#result-panel")
+      .waitFor({ state: "hidden", timeout: 10000 });
+    lookFails = 0;
+    await page.getByLabel(/I understand this breaks a part/).check();
+    assert.equal(await run.isDisabled(), false);
+    // Errors that repeat, and a run that never changes: the page looks less
+    // often, then stops with a message and offers both ways on.
+    const looksAt = () => calls.filter((c) => c.url.includes("runs/request-1"));
+    await page.clock.install();
+    for (const [fails, message] of [
+      [502, /no answer several times and stopped looking/],
+      [0, /Nothing changed for 30 minutes, so the tour stopped looking/],
+    ]) {
+      lookFails = 0;
+      await page.getByLabel(/I understand this breaks a part/).check();
+      await run.click();
+      await request.waitFor();
+      lookFails = fails;
+      const before = looksAt().length;
+      for (let step = 0; step < 80 && !(await again.isVisible()); step += 1) {
+        await page.clock.runFor(30000);
+        await page.waitForTimeout(20);
+      }
+      await page.locator("#notice").filter({ hasText: message }).waitFor();
+      const made = looksAt().length - before;
+      assert.ok(made < 100, `it looked ${made} times`);
+      await page.clock.runFor(3600000);
+      assert.equal(looksAt().length - before, made, "it looks no more");
+      assert.equal(await leave.isVisible(), true);
+      // Look again follows the run once more.
+      lookFails = 0;
+      await again.click();
+      await again.waitFor({ state: "hidden" });
+      await leave.click();
+    }
+    await page.getByLabel(/I understand this breaks a part/).check();
     // The daemon refuses the plan: the call says why, and nothing waits.
     answer = {
       steps: [

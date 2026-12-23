@@ -2624,10 +2624,10 @@ class OneStackTests(unittest.TestCase):
         environment = services["tumult-mcp"].split("    environment:\n", 1)[1]
         self.assertIn("      TUMULT_DAEMON_URL: http://tumultd:4318\n", environment)
         self.assertIn(
-            "      TUMULT_DAEMON_TOKEN: "
-            "${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}\n",
-            environment,
+            "      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-}\n", environment
         )
+        # Agents talk to this container: it never holds the token of admin.
+        self.assertNotIn("${KRONIKA_BOOTSTRAP_TOKEN", services["tumult-mcp"])
         example = (ROOT / ".env.example").read_text()
         self.assertRegex(example, r"(?m)^# TUMULT_MCP_DAEMON_TOKEN=$")
 

@@ -93,6 +93,8 @@ class Stack:
         self.cannot_approve = None
         self.states = ["queued", "running", "passed"]
         self.approved = False
+        # Who Krönika says approved the run once it was approved.
+        self.approver = "admin"
         self.approval_answer = (200, {"state": "queued"})
         self.me = "admin"
         self.detail = evidence()
@@ -152,11 +154,14 @@ class Stack:
     def approve(self):
         if self.approval_answer[0] == 200:
             self.approved = True
+            self.run["approved_by"] = self.approver
         return self.approval_answer
 
     def get(self, path):
         if path == "/api/me":
             return 200, {"username": self.me, "authenticated": True}
+        if path == "/api/mcp/principal":
+            return 200, {"username": "demo-tour"}
         if path == f"/api/runs/{RUN}":
             if self.approved:
                 self.run["state"] = self.states[0]
@@ -375,15 +380,35 @@ class StackRunTests(unittest.TestCase):
             f"the run {RUN} did not end in 0 s: it is pending_approval", wait="0"
         )
 
-    def test_a_run_that_needs_no_approval_is_not_approved(self):
-        self.stack.dry_run["tier"] = "T0"
+    def test_a_run_that_did_not_wait_for_an_approval_fails(self):
+        for tier in ("T0", "T3"):
+            with self.subTest(tier=tier):
+                self.stack.dry_run["tier"] = tier
+                self.stack.run["state"] = "queued"
+                self.refused(
+                    f"the run {RUN} of demo-tour did not wait for an approval: it is"
+                    " queued"
+                )
+
+    def test_a_run_that_ended_with_other_names_fails(self):
+        self.stack.approver = None
+        self.refused(f"the run {RUN} was approved by None, not by admin")
+        self.stack.approved = False
+        self.stack.approver = "admin"
+        self.stack.run.update(state="pending_approval", requested_by="olga")
+        self.refused(f"the run {RUN} was asked for by olga, not by demo-tour")
+
+    def test_a_caller_that_expects_no_approval_says_so_and_gets_tier_t0_only(self):
         self.stack.run["state"] = "queued"
         self.stack.states = ["passed"]
         self.stack.approved = True
-        code, lines = self.ask()
+        code, lines = self.ask("--no-approval")
+        self.assertEqual(code, 1, lines)
+        self.assertIn("is tier T3, not T0", lines[-1])
+        self.stack.dry_run["tier"] = "T0"
+        code, lines = self.ask("--no-approval")
         self.assertEqual(code, 0, lines)
         self.assertEqual(self.stack.posts(f"/api/runs/{RUN}/approve"), [])
-        self.assertIn("waits for no approval", lines[1])
 
     def test_a_stack_that_does_not_answer_is_one_line(self):
         self.stack.close()

@@ -56,6 +56,8 @@ import stack_run  # noqa: E402
 from labkit.table import Lesson, TableLab, load_table  # noqa: E402
 
 ENV_FILE = REPO / ".env"
+# The user the tour asks as (labs/engine/lab_setup.py).
+TOUR_USER = "demo-tour"
 COMPOSE = [
     "docker",
     "compose",
@@ -307,19 +309,21 @@ def run_tour_lesson(check: Check, stack: Stack, lab: TableLab, lesson: Lesson) -
         why = " ".join(filter(None, said)) or answer.get("detail") or status
         check.line(False, f"{name} did not ask for its run ({why})")
         return ""
-    run_id = asked["run_id"]
+    run_id = str(asked["run_id"])
+    kronika = stack_run.Kronika(stack.kronika, stack.admin)
     try:
-        said = stack_run.approve(
-            stack_run.Kronika(stack.kronika, stack.admin), str(run_id)
+        check.line(True, f"{name}: {stack_run.approve(kronika, run_id)}")
+        answer = follow_tour(
+            stack, lab, f"{route}/{run_id}?experiment={lesson.experiment}"
         )
+        stack_run.check_people(kronika, run_id, TOUR_USER)
     except stack_run.NoRun as error:
         check.line(False, f"{name}: {error}")
         return ""
-    check.line(True, f"{name}: {said}")
-    answer = follow_tour(stack, lab, f"{route}/{run_id}?experiment={lesson.experiment}")
     run = answer.get("run") or {}
-    if not run.get("as_planned"):
-        why = run.get("status") or answer.get("said") or answer.get("detail")
+    rolled_back = answer.get("state") != "rollback_pending"
+    if not run.get("as_planned") or not rolled_back:
+        why = answer.get("said") or answer.get("detail") or run.get("status")
         check.line(False, f"{name} did not go as planned ({why})")
         return ""
     evidence = saved_line(check, lab, lesson, answer.get("kronika") or {})

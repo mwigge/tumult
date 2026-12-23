@@ -54,11 +54,13 @@ def in_repo(path: str) -> str:
 @dataclass(frozen=True)
 class Experiment:
     """One experiment of the demo, by its id: `demo-<id>.toon` of
-    `demo/experiments`, unless `name` and `folder` say otherwise."""
+    `demo/experiments`, unless `name` and `folder` say otherwise. `targets`
+    are the systems its file names: two runs that share one spoil each other."""
 
     id: str
     title: str
     summary: str
+    targets: tuple[str, ...]
     expect: str = "completed"
     name: str | None = None
     folder: str = EXPERIMENTS_DIR
@@ -109,48 +111,57 @@ POSTGRES = Experiment(
     "postgres",
     "Kill database connections",
     "Ends every connection to demo-postgres, then checks that it takes new ones.",
+    ("demo-postgres",),
 )
 DOMAINS = (
     Experiment(
         "net",
         "Slow the network",
         "Puts a slow proxy in front of demo-app, then checks that requests still work.",
+        ("demo-app",),
     ),
     POSTGRES,
     Experiment(
         "container",
         "Pause a container",
         "Pauses the database container for a moment, then checks that it comes back.",
+        ("demo-postgres",),
     ),
     Experiment(
         "stress",
         "Load the CPU",
         "Puts CPU pressure on the demo-app container.",
+        ("demo-app",),
     ),
     Experiment(
         "process",
         "Suspend a process",
         "Suspends and resumes the process of demo-app.",
+        ("demo-app",),
     ),
     Experiment(
         "ssh",
         "Run a fault over SSH",
         "Runs a fault on the SSH server demo-sshd.",
+        ("demo-sshd",),
     ),
     Experiment(
         "agentic",
         "Break an AI agent",
         "Runs a bundled fault against an AI agent. It calls no outside model.",
+        ("demo-agent", "demo-app"),
     ),
     Experiment(
         "timewarp-clock",
         "Move the clock",
         "Moves the clock past the end of a short token, then checks the token is refused.",
+        ("demo-app",),
     ),
     Experiment(
         "timewarp-entropy",
         "Starve the random numbers",
         "Puts pressure on the random numbers, then checks that crypto still works.",
+        ("demo-runner",),
     ),
 )
 GUARD_HALT = Experiment(
@@ -158,6 +169,7 @@ GUARD_HALT = Experiment(
     "Halt on an unhealthy app",
     "Stops the database while a guard watches demo-app. The guard halts the run "
     "and the rollback brings the database back.",
+    ("demo-app", "demo-postgres"),
     expect="halted",
 )
 # The SLOs of the Krönika demo on /jobs of api-worker (demo/kronika/slos).
@@ -169,6 +181,7 @@ JOBS_SLO = Experiment(
     "Freezes api-worker while its probe reads the jobs it accepts. The objective "
     "names the SLO Jobs are accepted, so the run says what the freeze cost its "
     "budget.",
+    ("api-worker",),
     name="api-worker-jobs-slo.toon",
     folder=f"{KRONIKA_DIR}/experiments",
 )

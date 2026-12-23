@@ -267,6 +267,9 @@ class Stand:
         status = "failed" if "tour-fails" in self.faults else expect
         return {
             "done": True,
+            "state": (
+                "rollback_pending" if "tour-rollback" in self.faults else "passed"
+            ),
             "said": f"{status} in 3.2 seconds",
             "run": {
                 "id": f"tour-{lesson}",
@@ -289,6 +292,9 @@ class Stand:
                     "id": run_id,
                     "state": "pending_approval" if waits else "queued",
                     "requested_by": "demo-tour",
+                    "approved_by": (
+                        None if waits or "no-approver" in self.faults else "admin"
+                    ),
                 },
                 "approval": {
                     "request": {"pin_hash": "pin-1", "binding": 1, "tier": "T3"},
@@ -793,6 +799,14 @@ class LabCheckTests(unittest.TestCase):
                 "tour-never-ends",
                 f"{name} did not go as planned (The run waits for a person.)",
             ),
+            (
+                "tour-rollback",
+                f"{name} did not go as planned (completed in 3.2 seconds)",
+            ),
+            (
+                "no-approver",
+                f"{name}: the run ask-first-run was approved by None, not by admin",
+            ),
         ):
             with self.subTest(fault=fault):
                 result, _, _ = run_check(faults={fault})
@@ -803,7 +817,7 @@ class LabCheckTests(unittest.TestCase):
         result, _, _ = run_check(faults={"tour-fails"})
         self.assertEqual(result.returncode, 1)
         self.assertIn(
-            "tour: the lesson first-run with postgres did not go as planned (failed)",
+            "tour: the lesson first-run with postgres did not go as planned (failed in 3.2 seconds)",
             lines(result, "FAIL"),
         )
 

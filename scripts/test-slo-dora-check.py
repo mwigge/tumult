@@ -104,6 +104,7 @@ def stack():
         f"/api/slos/{LATENCY}": advice("protect", PROTECT),
         f"/api/experiments/{RUN}": evidence_of(),
         "/api/me": {"username": "admin"},
+        "/api/mcp/principal": {"username": "demo-tour"},
         f"/api/runs/{REQUEST}": {
             "run": {
                 "id": REQUEST,
@@ -291,7 +292,11 @@ class SloDoraCheckTests(unittest.TestCase):
             self.assertEqual(arguments["environment"], "demo")
         approvals = [auth for sent, auth in posts if "pin" in sent]
         self.assertEqual(approvals, [f"Bearer {TOKEN}"])
-        gets = {auth for verb, _, auth in self.stack.seen if verb == "GET"}
+        gets = {
+            auth
+            for verb, path, auth in self.stack.seen
+            if verb == "GET" and path != "/api/mcp/principal"
+        }
         self.assertEqual(gets, {f"Bearer {TOKEN}"})
 
     def test_no_line_is_skipped(self):

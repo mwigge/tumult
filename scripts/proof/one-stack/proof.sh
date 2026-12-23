@@ -12,9 +12,8 @@
 #   - every published port of the project is on 127.0.0.1, and the collector
 #     publishes 18888 only, tumultd 14317 and 14318, SigNoz 3301;
 #   - Krönika answers on 127.0.0.1:14318, and so does its web UI;
-#   - a demo run that needs no Docker, of the CLI in tumult-mcp, lands in
-#     Krönika, with the bootstrap token standing in for an empty
-#     TUMULT_MCP_DAEMON_TOKEN;
+#   - with an empty TUMULT_MCP_DAEMON_TOKEN no token of admin stands in:
+#     tumultd refuses the journal of a run of the CLI in tumult-mcp;
 #   - a span sent to the collector inside the network reaches tumultd, and
 #     SigNoz: the SigNoz UI answers, the collector runs with tumultd.yaml and
 #     signoz-1.yaml and never restarted, its exporters to SigNoz sent spans

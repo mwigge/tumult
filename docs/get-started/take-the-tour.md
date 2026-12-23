@@ -88,6 +88,8 @@ are another person: `admin`. The tour never approves for you.
 | Select **Ask for another run** | The tour stops following. The request waits in Krönika until its time ends |
 | **Reject** the run in Krönika | No step runs. The tour says who said no, and why |
 | Do nothing for 4 hours | The request expires. No step runs. Run the lesson again |
+| Leave the page open and nothing changes for 30 minutes | The tour stops looking. Select **Look again** |
+| Ask for a run on a system where a run of the tour waits or goes on | The tour refuses, with the link to the first run. Two runs there would spoil each other |
 
 When a call fails, the line says why, and nothing is asked for:
 
@@ -114,7 +116,8 @@ When it says **Not saved in Krönika**, the line below says why:
 
 | The page says | What to do |
 |---|---|
-| Krönika has the request and no evidence of its run | Open the page of the run: it says how the run ended |
+| Krönika has the request and no evidence of its run | The line above says how the run ended, such as after a restart of the daemon. Run the lesson again |
+| The rollback of the run failed, so the fault may still be active | As `admin`, run the command that the page shows: `tumult rollback retry <run-id>`. See [a pending rollback](../architecture/runs-and-approvals.md#a-run-step-by-step) |
 | Krönika did not answer at http://tumultd:4318 | Run `make demo`: it starts what is not running |
 
 The user `learner` sees the environment `lab` only, so sign in as `admin`

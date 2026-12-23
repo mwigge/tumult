@@ -335,10 +335,12 @@ services:
       # The daemon that says who a token names, and that takes the runs. The
       # token is for the CLI in this container only: the demo GameDay of make
       # demo-check sends its journals with it, and the server never uses it.
-      # It is TUMULT_MCP_DAEMON_TOKEN of .env, an operator token of the
-      # daemon. Without one, the bootstrap token of admin stands in.
+      # It is TUMULT_MCP_DAEMON_TOKEN of .env, an operator token that make
+      # demo asks the daemon for. Without one it is empty, never the token of
+      # admin: agents talk to this container. The CLI here then says that the
+      # daemon rejected its journal, HTTP 401. All else works without it.
       TUMULT_DAEMON_URL: http://tumultd:4318
-      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}
+      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-}
       # The daemon is on the network of this stack, over plain HTTP. The MCP
       # server asks it who each token for MCP names, and refuses a daemon
       # that is not over HTTPS unless it is on loopback or this is set. It

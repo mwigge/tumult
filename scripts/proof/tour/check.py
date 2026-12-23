@@ -257,6 +257,14 @@ def run_first_lesson(stack, wait=300):
         if result.get("done") or time.monotonic() >= deadline:
             break
         time.sleep(2)
+    try:
+        stack_run.check_people(
+            stack_run.Kronika(stack.kronika, stack.admin),
+            request["run_id"],
+            "demo-tour",
+        )
+    except stack_run.NoRun as error:
+        stack.line(False, str(error))
     run = result.get("run") or {}
     stack.line(
         run.get("status") == "completed" and run.get("as_planned") is True,

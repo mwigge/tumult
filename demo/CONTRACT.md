@@ -127,8 +127,8 @@ uses; round 3.1.1 measures that.
 - Collector → tumultd: `TUMULTD_OTLP_ENDPOINT=http://tumultd:4318`, with
   `KRONIKA_INGEST_TOKEN` as its bearer token
 - tumult-mcp → tumultd: `TUMULT_DAEMON_URL=http://tumultd:4318`, with
-  `TUMULT_MCP_DAEMON_TOKEN` of `.env` (an operator token, no scope) or, when
-  it is empty, `KRONIKA_BOOTSTRAP_TOKEN`. `scripts/demo-up.sh` asks tumultd
+  `TUMULT_MCP_DAEMON_TOKEN` of `.env` (an operator token, no scope). When
+  it is empty, tumultd rejects the journals of the CLI there. `scripts/demo-up.sh` asks tumultd
   for the token of the user `demo-mcp` once tumultd is up, and again when
   tumultd no longer knows it. The CLI in the container sends its journals
   with it; the server over HTTP never uses it

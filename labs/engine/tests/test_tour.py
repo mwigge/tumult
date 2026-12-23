@@ -6,6 +6,7 @@ the lab talks real HTTP to both.
 """
 
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -14,7 +15,9 @@ from conftest import (
     EVIDENCE_ID,
     LAB_TOKEN,
     MCP_TOKEN,
+    NO_EVIDENCE,
     RUN_ID,
+    UNKNOWN_RUN,
     dry_run_result,
     fact_result,
     found_result,
@@ -102,6 +105,13 @@ def test_the_lessons_run_only_the_experiments_of_the_demo_that_tumult_mcp_mounts
             assert experiment.expect == expect["status"], experiment.file
             named = f"  environment: {ENVIRONMENT}\n"
             assert named in source.read_text(), experiment.file
+            systems = re.findall(
+                r"(?:^  system: |container(?:_id)?: |host: |//|upstream: )"
+                r"((?:demo|api)-[a-z-]+)",
+                source.read_text(),
+                re.M,
+            )
+            assert set(experiment.targets) == set(systems), experiment.file
 
 
 def test_a_path_outside_the_folders_tumult_mcp_mounts_is_refused():
@@ -235,7 +245,7 @@ def test_the_first_lesson_asks_for_its_run_and_says_who_approves_it(shell, mcp, 
 def test_each_lesson_start_is_a_request_of_its_own(shell, mcp):
     client, _ = shell
     start(client, "domains", "net")
-    start(client, "domains", "net")
+    start(client, "domains", "ssh")
     keys = [args["request_key"] for name, args in mcp.calls() if "submit" in name]
     assert len(set(keys)) == 2
 
@@ -244,10 +254,9 @@ def test_the_tour_calls_no_tool_that_approves_or_runs(shell, mcp):
     client, _ = shell
     for lesson in LESSONS:
         for experiment in lesson.experiments:
+            mcp.results["tumult_run_status"] = state_result("passed")
             assert start(client, lesson.id, experiment.id).status_code == 200
             assert followed(client, lesson.id, experiment.id).status_code == 200
-    mcp.results["tumult_run_status"] = state_result("passed")
-    followed(client)
     assert {name for name, _ in mcp.calls()} == {
         "tumult_discover",
         "tumult_validate",
@@ -568,9 +577,27 @@ def test_a_run_on_its_way_says_where_it_stands(shell, mcp, state, over, waits, s
         ),
         (
             "aborted",
-            {"experiment_id": None},
-            "A person stopped the run before it started. No step ran. Run the lesson "
-            "again to ask again.",
+            {
+                "experiment_id": None,
+                "trail": [{"event": "stop_requested", "actor": "admin"}],
+            },
+            "admin stopped the run. No step ran. Run the lesson again to ask again.",
+        ),
+        (
+            "aborted",
+            {
+                "experiment_id": None,
+                "error": "orphaned before execution",
+                "trail": [{"event": "orphan_detected"}],
+            },
+            "The daemon restarted, and that ended the run. No person stopped it. No "
+            "step ran. Run the lesson again to ask again.",
+        ),
+        (
+            "aborted",
+            {"experiment_id": None, "error": "the queue closed"},
+            "The run was ended: the queue closed. No step ran. Run the lesson again "
+            "to ask again.",
         ),
         (
             "failed",
@@ -617,6 +644,7 @@ def test_a_run_that_ended_says_how_it_went_and_links_to_its_evidence(
         "seconds": 3.2,
         "expected": "halted" if experiment == "guard-halt" else "completed",
         "as_planned": as_planned,
+        "rollback_failed": False,
         "slos": [],
     }
     assert answer["kronika"] == {
@@ -630,19 +658,180 @@ def test_a_run_that_ended_says_how_it_went_and_links_to_its_evidence(
     assert daemon.seen == [(f"/api/experiments/{EVIDENCE_ID}", f"Bearer {LAB_TOKEN}")]
 
 
-def test_a_run_whose_rollback_waits_says_what_an_admin_does(shell, mcp):
+@pytest.mark.parametrize("status", ["halted", "completed"])
+def test_a_run_whose_rollback_failed_never_went_as_planned(shell, mcp, status):
     client, _ = shell
-    mcp.results["tumult_run_status"] = state_result("rollback_pending")
-    answer = followed(client).json()
+    mcp.results["tumult_run_status"] = state_result(
+        "rollback_pending", error="unpause failed"
+    )
+    mcp.results["tumult_run_findings"] = found_result(status)
+    lesson = (
+        ("guardrail", "guard-halt") if status == "halted" else ("domains", "container")
+    )
+    answer = followed(client, *lesson).json()
     assert answer["done"] is True
     assert answer["said"] == (
-        "The run ended and its rollback did not. An admin retries it on its page."
+        "The rollback of the run failed, so the fault may still be active. The daemon "
+        "says: unpause failed. An admin must retry the rollback: tumult rollback "
+        f"retry {RUN_ID}"
     )
-    assert answer["kronika"] == {
+    assert answer["run"]["status"] == answer["run"]["expected"] == status
+    assert answer["run"]["as_planned"] is False
+    assert answer["run"]["rollback_failed"] is True
+    assert answer["kronika"]["saved"] is False
+
+
+@pytest.mark.parametrize(
+    "state,status,steps",
+    [
+        # The state is not the one that the status settles in.
+        ("failed", "completed", []),
+        # The state is right, and a rollback step failed.
+        ("passed", "completed", [{"phase": "rollback", "status": "failed"}]),
+    ],
+)
+def test_a_run_goes_as_planned_only_when_it_settled_with_its_rollback(
+    shell, mcp, state, status, steps
+):
+    client, _ = shell
+    mcp.results["tumult_run_status"] = state_result(state)
+    found = found_result(status)
+    found["structuredContent"]["facts"]["steps_not_succeeded"] = steps
+    mcp.results["tumult_run_findings"] = found
+    run = followed(client).json()["run"]
+    assert (run["status"], run["expected"]) == ("completed", "completed")
+    assert run["as_planned"] is False
+
+
+@pytest.mark.parametrize(
+    "state,over,said",
+    [
+        (
+            "aborted",
+            {
+                "error": "orphaned; rollback completed after restart",
+                "trail": [{"event": "orphan_detected"}],
+            },
+            "The daemon restarted, and that ended the run. No person stopped it. It "
+            "left no evidence. Run the lesson again to ask again.",
+        ),
+        (
+            "aborted",
+            {"trail": [{"event": "stop_requested", "actor": "admin"}]},
+            "admin stopped the run. It left no evidence. Run the lesson again to ask "
+            "again.",
+        ),
+        (
+            "failed",
+            {"error": "the lake is full"},
+            "The run ended failed and left no evidence: the lake is full. Run the "
+            "lesson again to ask again.",
+        ),
+        (
+            "rollback_pending",
+            {},
+            "The rollback of the run failed, so the fault may still be active. An "
+            f"admin must retry the rollback: tumult rollback retry {RUN_ID}",
+        ),
+    ],
+)
+@pytest.mark.parametrize("found", [NO_EVIDENCE, fact_result({"run": {}})])
+def test_a_run_that_ended_without_evidence_is_done(
+    shell, mcp, daemon, state, over, said, found
+):
+    client, _ = shell
+    told = state_result(state, **over)
+    assert told["structuredContent"]["facts"]["experiment_id"] == EVIDENCE_ID
+    mcp.results["tumult_run_status"] = told
+    mcp.results["tumult_run_findings"] = found
+    answer = followed(client)
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert (body["done"], body["state"], body["said"]) == (True, state, said)
+    assert body["run"] is None
+    assert body["kronika"] == {
         "saved": False,
         "reason": "Krönika has the request and no evidence of its run. Open the "
         "page of the run.",
     }
+    assert daemon.seen == []
+
+
+def test_a_run_the_daemon_does_not_know_is_not_found(shell, mcp):
+    # As after make demo-reset, for a tab that followed a run.
+    client, _ = shell
+    mcp.results["tumult_run_status"] = UNKNOWN_RUN
+    answer = followed(client)
+    assert answer.status_code == 404
+    assert answer.json() == {
+        "detail": "Krönika does not know this run any more. Run the lesson again to "
+        "ask again."
+    }
+
+
+@pytest.mark.parametrize("tool", ["tumult_run_status", "tumult_run_findings"])
+def test_any_other_refusal_is_no_end_of_the_run(shell, mcp, tool):
+    client, _ = shell
+    mcp.results["tumult_run_status"] = state_result("passed")
+    mcp.results[tool] = tool_result("no answer within 30 s", error=True)
+    answer = followed(client)
+    assert answer.status_code == 502
+    assert answer.json() == {"detail": f"{tool} did not run: no answer within 30 s"}
+
+
+def test_the_words_the_tour_looks_for_are_those_of_the_server():
+    for words, source in (
+        (follow.UNKNOWN_RUN, "tumult-api/src/runs/read.rs"),
+        (follow.NO_EVIDENCE, "tumult-mcp/src/facts/runs.rs"),
+    ):
+        assert words in (REPO / source).read_text(), source
+
+
+# ── One run on a target at a time ─────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "state,how",
+    [("pending_approval", "approve or reject it"), ("running", "wait until it ends")],
+)
+def test_a_second_run_on_a_target_is_refused_until_the_first_ended(
+    shell, mcp, state, how
+):
+    client, slot = shell
+    assert start(client, "domains", "container").status_code == 200
+    mcp.results["tumult_run_status"] = state_result(state)
+    before = [name for name, _ in mcp.calls()].count("tumult_submit_run")
+
+    refused = start(client, "first-run", "postgres")
+
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "detail": "The tour already has a run on demo-postgres: Pause a container. "
+        f"Two runs there would spoil each other, so {how} first: "
+        f"{KRONIKA}/runs/{RUN_ID}"
+    }
+    assert [name for name, _ in mcp.calls()].count("tumult_submit_run") == before
+    assert slot.holder is None
+    # Another target is free, and so is this one once the run ended.
+    assert start(client, "domains", "ssh").status_code == 200
+    mcp.results["tumult_run_status"] = state_result("passed")
+    assert start(client, "first-run", "postgres").status_code == 200
+
+
+def test_a_run_the_daemon_forgot_holds_no_target(shell, mcp):
+    client, _ = shell
+    start(client, "domains", "container")
+    mcp.results["tumult_run_status"] = UNKNOWN_RUN
+    assert start(client, "first-run", "postgres").status_code == 200
+
+
+def test_no_second_run_is_asked_for_when_the_first_can_not_be_looked_up(shell, mcp):
+    client, slot = shell
+    start(client, "domains", "container")
+    mcp.results["tumult_run_status"] = tool_result("no answer", error=True)
+    refused = start(client, "first-run", "postgres")
+    assert refused.status_code == 502
+    assert slot.holder is None
 
 
 def test_the_tour_follows_only_the_runs_it_asked_for(shell, mcp):
@@ -668,11 +857,7 @@ def test_the_tour_asks_as_the_user_that_lab_setup_makes():
     "tool,result,said",
     [
         ("tumult_run_status", tool_result("x"), "tumult_run_status gave no facts."),
-        (
-            "tumult_run_findings",
-            fact_result({"run": {}}),
-            "tumult_run_findings gave no status of the run.",
-        ),
+        ("tumult_run_findings", tool_result("x"), "tumult_run_findings gave no facts."),
     ],
 )
 def test_an_answer_of_another_shape_is_said_while_the_run_is_followed(

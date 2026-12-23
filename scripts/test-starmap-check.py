@@ -837,6 +837,7 @@ class Checkout:
         self.env_file = self.root / ".env"
         self.env_file.write_text(
             f"KRONIKA_BOOTSTRAP_TOKEN={ENV_TOKEN}\nKRONIKA_HOST_HTTP_PORT=1\n"
+            "TUMULT_MCP_DAEMON_TOKEN=kro_of_demo_mcp\n"
         )
         # The journal check reads journals with the reader the labs share.
         reader = self.root / JOURNAL_READER.relative_to(JOURNAL_CHECK.parents[1])
@@ -1834,6 +1835,17 @@ class DemoCheckGameDayTests(unittest.TestCase):
             )
         self.assertNotIn("FAIL", output)
         self.assertEqual(left, [])
+
+    def test_without_the_token_of_the_cli_the_gameday_does_not_run_and_says_why(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            env = checkout.env_file.read_text()
+            checkout.env_file.write_text(env.replace("=kro_of_demo_mcp", "="))
+            status, output = checkout.full(daemon)
+            calls = [c["args"] for c in checkout.calls()]
+        self.assertEqual(status, 1, output)
+        self.assertRegex(output, r"FAIL.*gameday: there is no TUMULT_MCP_DAEMON_TOKEN")
+        self.assertFalse([a for a in calls if "gameday run" in a[-1]])
 
     def test_a_gameday_journal_that_is_not_as_expected_fails_and_is_kept(self):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:

@@ -7,7 +7,9 @@ daemon runs it, and the page follows the run with `tour.follow`.
 
 A lesson holds the one run slot of the labs shell while it asks, which takes
 seconds, and never while the request waits for a person. The runs of the
-Tour break the demo app, which no other lab uses.
+Tour break the demo app, which no other lab uses. The daemon runs two runs at
+a time and locks no target, so the Tour asks for no run on a target while
+another run of its own waits or goes on there.
 
 The settings come from the environment: tumult-mcp as tour.mcp reads it, and
 Krönika as labkit.kronika reads it.
@@ -30,7 +32,7 @@ from labkit.runs import LabBusy, RunSlot
 from labkit.sessions import SessionStore
 from labkit.shell import mount_shell
 from tour.advice import read_advice
-from tour.follow import RUN_ID, NotOurs, follow
+from tour.follow import RUN_ID, NotOurs, follow, on_its_way, status_of
 from tour.lessons import (
     DISCOVER,
     DRY_RUN,
@@ -165,6 +167,8 @@ class Tour:
         self.mcp = mcp
         self.kronika = kronika
         self.slot = slot
+        # The runs this process asked for that had not ended at the last look.
+        self.asked: dict[str, Experiment] = {}
 
     def kronika_url(self) -> str | None:
         return self.kronika.public_url if self.kronika else None
@@ -239,9 +243,43 @@ class Tour:
         except LabBusy as busy:
             raise HTTPException(409, str(busy)) from None
         try:
-            return await self._steps(self.mcp, lesson, experiment)
+            await self._refuse_a_second_run(self.mcp, experiment)
+            answer = await self._steps(self.mcp, lesson, experiment)
+            if answer["request"]:
+                self.asked[answer["request"]["run_id"]] = experiment
+            return answer
         finally:
             self.slot.release()
+
+    async def _refuse_a_second_run(
+        self, mcp: TumultMcp, experiment: Experiment
+    ) -> None:
+        """Raise a 409 while a run of the Tour that shares a target with
+        `experiment` has not ended. One that waits counts: a person may
+        approve both."""
+        for run_id, other in list(self.asked.items()):
+            shared = sorted(set(other.targets) & set(experiment.targets))
+            if not shared:
+                continue
+            try:
+                told = await status_of(mcp, run_id)
+            except NotOurs:
+                del self.asked[run_id]
+                continue
+            except McpError as error:
+                raise HTTPException(502, str(error)) from None
+            if not on_its_way(told):
+                del self.asked[run_id]
+                continue
+            base = self.kronika_url()
+            where = f"{base}/runs/{run_id}" if base else "its page in Krönika"
+            waits = told.get("state") == "pending_approval"
+            how = "approve or reject it" if waits else "wait until it ends"
+            raise HTTPException(
+                409,
+                f"The tour already has a run on {shared[0]}: {other.title}. Two runs "
+                f"there would spoil each other, so {how} first: {where}",
+            )
 
     async def _steps(
         self, mcp: TumultMcp, lesson: Lesson, experiment: Experiment

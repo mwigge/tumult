@@ -538,6 +538,12 @@ sweep_examples() {
 run_demo_gameday() {
   local out rc=0 score
   local dir="/tmp/demo-check-gameday"
+  # scripts/demo-up.sh writes the token once tumultd answers. Without it the
+  # daemon rejects the journals of the CLI in tumult-mcp.
+  if [[ -z "$(env_value TUMULT_MCP_DAEMON_TOKEN)" ]]; then
+    fail "gameday: there is no TUMULT_MCP_DAEMON_TOKEN in ${ENV_FILE}, so Krönika would reject the runs of the CLI in tumult-mcp. Run make demo: it makes one"
+    return 1
+  fi
   if ! work_dir || ! mkdir -p "${WORK}/gameday"; then
     fail "gameday: cannot make a directory for the journal"
     return 1

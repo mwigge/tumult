@@ -2,8 +2,9 @@
 
 The Tour lab calls the tools of tumult-mcp the way an AI agent does: over
 Streamable HTTP at `<url>/mcp`, one short session per call (initialize, the
-initialized notice, then the call), so a restart of the server between two
-calls does no harm.
+initialized notice, the call, then DELETE), so a restart of the server between
+two calls does no harm, and the page that follows a run leaves no session
+behind: the server keeps an idle one for a day.
 
 The settings come from the environment of the labs, set by the compose
 file of the stack. They are the lab's own:
@@ -19,6 +20,7 @@ make demo may renew the token while the labs keep running.
 """
 
 import json
+import logging
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -28,6 +30,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+LOGGER = logging.getLogger(__name__)
 PROTOCOL_VERSION = "2025-11-25"
 CLIENT = {"name": "tumult-tour-lab", "version": "1.0.0"}
 # The daemon answers each call in seconds: no call waits for a run. The
@@ -42,6 +45,10 @@ NOT_JSON_RPC = "tumult-mcp gave an answer that is not JSON-RPC."
 
 class McpError(RuntimeError):
     """tumult-mcp did not do the call: the message says why, for the learner."""
+
+
+class ToolRefused(McpError):
+    """The tool answered with a refusal: the message has its words."""
 
 
 def _message(body: str) -> dict:
@@ -160,12 +167,18 @@ class TumultMcp:
             async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
                 client.headers["Authorization"] = f"Bearer {self._token()}"
                 session = await self._open(client)
-                result = await self._request(
-                    client,
-                    session,
-                    "tools/call",
-                    {"name": tool, "arguments": dict(arguments)},
-                )
+                try:
+                    await self._post(
+                        client, session, "notifications/initialized", {}, None
+                    )
+                    result = await self._request(
+                        client,
+                        session,
+                        "tools/call",
+                        {"name": tool, "arguments": dict(arguments)},
+                    )
+                finally:
+                    await self._close(client, session)
         except httpx.HTTPError as error:
             raise McpError(
                 f"tumult-mcp did not answer at {self.url} "
@@ -173,11 +186,11 @@ class TumultMcp:
                 "make demo."
             ) from error
         if result.get("isError") is True:
-            raise McpError(f"{tool} did not run: {_text(result)}")
+            raise ToolRefused(f"{tool} did not run: {_text(result)}")
         return result
 
     async def _open(self, client: httpx.AsyncClient) -> str:
-        """Initialize a session and send the initialized notice; its id."""
+        """Initialize a session; its id."""
         params = {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
@@ -188,8 +201,20 @@ class TumultMcp:
         session = response.headers.get("mcp-session-id")
         if not session:
             raise McpError("tumult-mcp opened no session for the call.")
-        await self._post(client, session, "notifications/initialized", {}, None)
         return session
+
+    async def _close(self, client: httpx.AsyncClient, session: str) -> None:
+        """End the session. The call has its answer already, so a failure is
+        logged and not raised."""
+        try:
+            response = await client.delete(
+                f"{self.url}/mcp", headers={"mcp-session-id": session}
+            )
+            failed = None if response.is_success else f"HTTP {response.status_code}"
+        except httpx.HTTPError as error:
+            failed = type(error).__name__
+        if failed:
+            LOGGER.warning("tumult-mcp did not close a session of the Tour: %s", failed)
 
     async def _request(
         self, client: httpx.AsyncClient, session: str, method: str, params: dict
