@@ -84,6 +84,31 @@ fn the_same_text_is_one_version_and_another_text_is_the_next() {
 }
 
 #[test]
+fn the_drafts_of_an_environment_come_the_newest_first() {
+    let (_dir, store) = lake();
+    let writer = store.writer().unwrap();
+    for (at, (id, environment)) in (0..).zip([
+        ("draft-1", "staging"),
+        ("draft-2", "prod"),
+        ("draft-3", "staging"),
+    ]) {
+        let mut draft = draft(id);
+        draft.environment = environment.into();
+        let text = definition(&format!("title: {id}"), NOW + at);
+        writer.keep_draft(&draft, &text).unwrap();
+    }
+    let reader = store.read_only().unwrap();
+    let ids = |envs: &[&str]| -> Vec<String> {
+        let envs: Vec<String> = envs.iter().map(ToString::to_string).collect();
+        let found = reader.drafts_in(&envs).unwrap();
+        found.into_iter().map(|draft| draft.id).collect()
+    };
+    assert_eq!(ids(&["staging"]), ["draft-3", "draft-1"]);
+    assert_eq!(ids(&[]), ["draft-3", "draft-2", "draft-1"], "every one");
+    assert!(ids(&["lab"]).is_empty());
+}
+
+#[test]
 fn a_draft_is_told_apart_from_a_definition_until_a_person_registers_it() {
     let (_dir, store) = lake();
     let writer = store.writer().unwrap();

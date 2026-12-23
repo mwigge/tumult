@@ -549,12 +549,17 @@ mod tests {
                 .unwrap();
             assert!(made.success());
             // On a thread: an open that waits fails the test and does not
-            // hang it.
+            // hang it, nor the tests that wait for the same lock.
+            let path = lock_path(&lake);
             let (send, answer) = std::sync::mpsc::channel();
             std::thread::spawn(move || send.send(LakeLock::acquire(&lake)));
             let refused = answer
-                .recv_timeout(Duration::from_secs(10))
-                .expect("an answer at once");
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| {
+                    let _reader = OpenOptions::new().read(true).write(true).open(path);
+                    let late = answer.recv_timeout(Duration::from_secs(5));
+                    panic!("the open waited for a reader: {late:?}")
+                });
             assert!(matches!(refused, Err(LockError::Io { .. })), "{refused:?}");
         }
         // With a reader the open of the pipe goes through.
