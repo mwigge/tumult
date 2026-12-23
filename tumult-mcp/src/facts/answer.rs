@@ -85,20 +85,18 @@ impl Answer {
     /// leaves no room for ([`Shortened`]), and `cut` says what.
     fn into_object(mut self) -> (Map<String, Value>, Vec<Place>) {
         self.bound_links();
-        let facts = std::mem::take(&mut self.facts);
-        let mut facts = Shortened::new(facts);
-        loop {
-            let object = self.object(&facts);
+        let mut facts = Shortened::new(std::mem::take(&mut self.facts));
+        let mut object = self.object(&facts);
+        for _ in 0..MOST_ROUNDS {
             let over = shown(&object).len().saturating_sub(MAX_ANSWER_BYTES);
-            if over == 0 {
-                return (object, self.links);
-            }
             // From the size the facts have now, so each round takes
-            // something, until nothing more can go.
-            if !facts.shorten_by(over) {
-                return (object, self.links);
+            // something, until they fit or nothing more can go.
+            if over == 0 || !facts.shorten_by(over) {
+                break;
             }
+            object = self.object(&facts);
         }
+        (object, self.links)
     }
 
     /// Leave out the links that no client can read, and those past
@@ -189,8 +187,10 @@ pub(super) fn first_of(list: &str, most: usize, had: usize) -> Option<String> {
     (had > most).then(|| format!("{list}: the first {most} of {had}"))
 }
 
-/// The most lists that lose rows before the texts are cut.
-const MOST_LISTS_CUT: usize = 200;
+/// The most rounds of each loop that cuts. The facts get shorter in every
+/// round and a few are enough: this only keeps a fault here from holding up
+/// a call for good.
+const MOST_ROUNDS: usize = 200;
 
 /// The longest text that is left, in characters, for each time the texts are
 /// cut. The last still holds the name of every field.
@@ -245,7 +245,10 @@ impl Shortened {
                 self.text_chars = Some(chars);
             }
         }
-        while let Some(place) = largest(&self.value) {
+        for _ in 0..MOST_ROUNDS {
+            let Some(place) = largest(&self.value) else {
+                break;
+            };
             if !self.take_from(&place, self.over(most)) {
                 break;
             }
@@ -261,7 +264,7 @@ impl Shortened {
     /// Take the last rows off the longest lists until the facts are at most
     /// `most` bytes, or each list has one row.
     fn take_rows(&mut self, most: usize) {
-        for _ in 0..MOST_LISTS_CUT {
+        for _ in 0..MOST_ROUNDS {
             let Some((_, place)) = longest_list(&self.value, "") else {
                 return;
             };
@@ -576,6 +579,25 @@ mod tests {
         );
         assert!(cut[0].chars().count() < 140, "{}", cut[0]);
         assert!(cut[0].ends_with(" [cut]: the first 1 of 9"), "{}", cut[0]);
+    }
+
+    /// One object is down to one field, and then another has to give.
+    #[test]
+    fn more_than_one_object_can_lose_fields_in_one_go() {
+        let wide = |count: usize| -> Map<String, Value> {
+            (0..count).map(|n| (format!("k{n:02}"), json!(n))).collect()
+        };
+        let facts = json!([{ "a": { "in": wide(90) }, "b": 1 }]);
+        let inner = size(&facts[0]["a"]);
+        let (facts, cut) = shortened(facts, inner - 10);
+        assert_eq!(facts, json!([{ "a": { "in": { "k00": 0 } } }]));
+        assert_eq!(
+            cut,
+            [
+                "0.a.in: the first 1 of 90 fields",
+                "0: the first 1 of 2 fields"
+            ]
+        );
     }
 
     #[test]
