@@ -29,31 +29,60 @@ def tool_result(text: str = "", structured: dict | None = None, error=False) -> 
     return result
 
 
-def run_result(
-    status: str = "completed",
-    run_id: str = "run-of-the-tour",
-    ingestion: str = "ingested",
-    title: str = "Demo — PostgreSQL connection kill",
-    slo_impacts: list[dict] | None = None,
-) -> dict:
-    """The result of `tumult_run_experiment`: the journal of the run, and
-    where its journal went."""
-    journal: dict[str, Any] = {
-        "experiment_id": run_id,
-        "experiment_title": title,
-        "status": status,
-        "duration_ms": 3200,
+RUN_ID = "5b1c7a52-0000-8000-8000-000000000001"
+EVIDENCE_ID = "run-of-the-tour"
+
+
+def fact_result(facts: dict) -> dict:
+    """The result of a tool that asks the daemon: its facts."""
+    return tool_result(json.dumps(facts), {"facts": facts})
+
+
+def dry_run_result(**over: Any) -> dict:
+    """The result of `tumult_dry_run` for a plan the daemon would take."""
+    told = {
+        "allowed": True,
+        "refusals": [],
+        "tier": "T3",
+        "needs_approval": True,
+        "approver_role": "admin",
+        "execution_hash": "hash-of-the-plan",
+        "cannot_approve": None,
     }
-    if slo_impacts is not None:
-        journal["slo_impacts"] = slo_impacts
-    return tool_result(
-        json.dumps(journal),
-        {
-            "journal": journal,
-            "journal_path": "/journals/journal.toon",
-            "ingestion": ingestion,
+    return fact_result({**told, **over})
+
+
+def state_result(state: str, **over: Any) -> dict:
+    """The result of `tumult_submit_run` and of `tumult_run_status` for a run
+    of the Tour in the state `state`."""
+    ended = state in {"passed", "deviated", "failed", "aborted", "rollback_pending"}
+    told = {
+        "run_id": RUN_ID,
+        "state": state,
+        "requested_by": "demo-tour",
+        "approved_by": None if state == "pending_approval" else "admin",
+        "error": None,
+        "experiment_id": EVIDENCE_ID if ended else None,
+        "approval": {
+            "tier": "T3",
+            "approver_role": "admin",
+            "expires_at_ns": 1800000000000000000,
+            "cannot_approve": None,
         },
-    )
+        "trail": [{"at_ns": 1, "event": "requested", "actor": "demo-tour"}],
+    }
+    return fact_result({**told, **over})
+
+
+def found_result(status: str = "completed", costs: list | None = None) -> dict:
+    """The result of `tumult_run_findings` for the evidence of the run."""
+    run = {
+        "id": EVIDENCE_ID,
+        "name": "Demo — PostgreSQL connection kill",
+        "status": status,
+        "duration_ns": 3_200_000_000,
+    }
+    return fact_result({"run": run, "slo_costs": costs or []})
 
 
 def serve(server: ThreadingHTTPServer) -> threading.Thread:
@@ -80,7 +109,10 @@ class StubMcp:
         self.results: dict[str, dict | Callable[[dict], dict]] = {
             "tumult_discover": DISCOVER,
             "tumult_validate": VALIDATE,
-            "tumult_run_experiment": run_result(),
+            "tumult_dry_run": dry_run_result(),
+            "tumult_submit_run": state_result("pending_approval"),
+            "tumult_run_status": state_result("pending_approval"),
+            "tumult_run_findings": found_result(),
             "tumult_whoami": WHOAMI,
         }
         self.seen: list[dict] = []

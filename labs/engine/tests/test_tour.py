@@ -1,5 +1,5 @@
-"""The Tour lab: lessons that drive Tumult through tumult-mcp, with each run
-saved in Krönika and a link to it.
+"""The Tour lab: lessons that ask the daemon for a run through tumult-mcp, a
+person who approves it in Krönika, and the run followed to its evidence.
 
 tumult-mcp and tumultd are stand-ins on loopback ports (conftest.py), so
 the lab talks real HTTP to both.
@@ -10,14 +10,27 @@ import threading
 from pathlib import Path
 
 import pytest
-from conftest import LAB_TOKEN, run_result, slo_page, tool_result
+from conftest import (
+    EVIDENCE_ID,
+    LAB_TOKEN,
+    MCP_TOKEN,
+    RUN_ID,
+    dry_run_result,
+    fact_result,
+    found_result,
+    slo_page,
+    state_result,
+    tool_result,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import lab_setup
 from labkit.runs import RunSlot
 from labkit.shell import Lab, create_shell
+from tour import follow
 from tour.app import create_app
-from tour.lessons import EXPERIMENTS_DIR, LESSONS, in_repo
+from tour.lessons import ENVIRONMENT, EXPERIMENTS_DIR, LESSONS, in_repo
 
 REPO = Path(__file__).resolve().parents[3]
 WEB = REPO / "labs/engine/tour/web"
@@ -26,7 +39,6 @@ POSTGRES = f"{EXPERIMENTS_DIR}/demo-postgres.toon"
 JOBS = "api-worker-jobs-availability"
 LATENCY = "api-worker-jobs-latency"
 JOBS_SLO = "/demo/kronika/experiments/api-worker-jobs-slo.toon"
-JOBS_SLO_FILE = "/demo/kronika/slos/jobs-availability.json"
 CARE = "24 % of the error budget is left, under 50 %: test with care."
 PROTECT = "6 % of the error budget is left, under 20 %: run only safe tests."
 
@@ -88,8 +100,8 @@ def test_the_lessons_run_only_the_experiments_of_the_demo_that_tumult_mcp_mounts
             expected = json.loads((source.parent / "expectations.json").read_text())
             expect = expected["experiments"][experiment.file]["expect"]
             assert experiment.expect == expect["status"], experiment.file
-            for slo in experiment.slos:
-                assert (REPO / in_repo(slo)).is_file(), slo
+            named = f"  environment: {ENVIRONMENT}\n"
+            assert named in source.read_text(), experiment.file
 
 
 def test_a_path_outside_the_folders_tumult_mcp_mounts_is_refused():
@@ -116,7 +128,8 @@ def test_the_tour_has_the_cards_of_the_control_panel_as_lessons(shell):
     assert lessons["first-run"]["steps"] == [
         "tumult_discover",
         "tumult_validate",
-        "tumult_run_experiment",
+        "tumult_dry_run",
+        "tumult_submit_run",
     ]
     assert [item["id"] for item in lessons["domains"]["experiments"]] == [
         "net",
@@ -155,8 +168,8 @@ def test_the_status_says_the_tour_is_ready_with_an_operator_token(shell, mcp):
     viewer = client.get("/tour/api/status").json()["mcp"]
     assert viewer["ready"] is False
     assert viewer["reason"] == (
-        "The labs have a viewer token of tumult-mcp, and a run needs an operator "
-        "token. Run make demo again: it makes the user demo-tour an operator again."
+        "The labs have a viewer token of tumult-mcp, and a request for a run needs "
+        "an operator token. Run make demo again: it makes the user demo-tour an operator again."
     )
     mcp.status = 401
     refused = client.get("/tour/api/status").json()["mcp"]
@@ -168,89 +181,209 @@ def test_the_status_says_the_tour_is_ready_with_an_operator_token(shell, mcp):
     }
 
 
-def test_the_first_lesson_runs_through_mcp_and_is_saved_in_krönika(shell, mcp, daemon):
+def followed(client, lesson="first-run", experiment="postgres", run_id=RUN_ID):
+    return client.get(
+        f"/tour/api/lessons/{lesson}/runs/{run_id}", params={"experiment": experiment}
+    )
+
+
+def test_the_first_lesson_asks_for_its_run_and_says_who_approves_it(shell, mcp, daemon):
     client, slot = shell
-    daemon.runs.add("run-of-the-tour")
 
     answer = start(client)
 
     assert answer.status_code == 200, answer.text
-    assert mcp.calls() == [
+    calls = mcp.calls()
+    key = calls[3][1]["request_key"]
+    asked = {"experiment_path": POSTGRES, "environment": "demo"}
+    assert calls == [
         ("tumult_discover", {}),
         ("tumult_validate", {"experiment_path": POSTGRES}),
-        ("tumult_run_experiment", {"experiment_path": POSTGRES, "force": True}),
+        ("tumult_dry_run", asked),
+        (
+            "tumult_submit_run",
+            {**asked, "execution_hash": "hash-of-the-plan", "request_key": key},
+        ),
     ]
     result = answer.json()
-    assert [(step["tool"], step["ok"]) for step in result["steps"]] == [
-        ("tumult_discover", True),
-        ("tumult_validate", True),
-        ("tumult_run_experiment", True),
+    assert [(step["title"], step["ok"], step["said"]) for step in result["steps"]] == [
+        ("Discover", True, "12 plugins, 34 actions"),
+        (
+            "Validate",
+            True,
+            "Valid: 'Demo — PostgreSQL connection kill' — 1 method steps, 0 rollbacks",
+        ),
+        ("Dry run", True, "Tier T3. One person with the role admin approves it"),
+        ("Ask", True, "The daemon took the request. It waits for a person"),
     ]
-    assert result["steps"][0]["said"] == "12 plugins, 34 actions"
-    assert result["steps"][1]["said"] == (
-        "Valid: 'Demo — PostgreSQL connection kill' — 1 method steps, 0 rollbacks"
+    assert result["request"] == {
+        "run_id": RUN_ID,
+        "state": "pending_approval",
+        "waits": True,
+        "tier": "T3",
+        "approver_role": "admin",
+        "asked_by": "demo-tour",
+        "expires_at_ns": 1800000000000000000,
+        "url": f"{KRONIKA}/runs/{RUN_ID}",
+    }
+    # The one run of the shell is free again: a person may take hours.
+    assert slot.holder is None
+    # Nothing was asked of Krönika with the token of the labs.
+    assert daemon.seen == []
+
+
+def test_each_lesson_start_is_a_request_of_its_own(shell, mcp):
+    client, _ = shell
+    start(client, "domains", "net")
+    start(client, "domains", "net")
+    keys = [args["request_key"] for name, args in mcp.calls() if "submit" in name]
+    assert len(set(keys)) == 2
+
+
+def test_the_tour_calls_no_tool_that_approves_or_runs(shell, mcp):
+    client, _ = shell
+    for lesson in LESSONS:
+        for experiment in lesson.experiments:
+            assert start(client, lesson.id, experiment.id).status_code == 200
+            assert followed(client, lesson.id, experiment.id).status_code == 200
+    mcp.results["tumult_run_status"] = state_result("passed")
+    followed(client)
+    assert {name for name, _ in mcp.calls()} == {
+        "tumult_discover",
+        "tumult_validate",
+        "tumult_dry_run",
+        "tumult_submit_run",
+        "tumult_run_status",
+        "tumult_run_findings",
+    }
+    assert {seen["authorization"] for seen in mcp.seen} == {f"Bearer {MCP_TOKEN}"}
+
+
+def test_a_run_that_needs_no_approval_says_so(shell, mcp):
+    client, _ = shell
+    mcp.results["tumult_dry_run"] = dry_run_result(
+        tier="T0", needs_approval=False, approver_role=None
     )
-    assert result["steps"][2]["said"] == "completed in 3.2 seconds"
-    assert result["run"] == {
-        "id": "run-of-the-tour",
-        "title": "Demo — PostgreSQL connection kill",
-        "status": "completed",
-        "expected": "completed",
-        "as_planned": True,
-        "slos": [],
+    mcp.results["tumult_submit_run"] = state_result(
+        "queued", approved_by=None, approval=None
+    )
+    result = start(client, "domains", "net").json()
+    assert [step["said"] for step in result["steps"]] == [
+        "Tier T0. It needs no approval",
+        "The daemon took the request",
+    ]
+    assert result["request"]["waits"] is False
+    assert result["request"]["tier"] is None
+
+
+@pytest.mark.parametrize(
+    "over,said",
+    [
+        (
+            {
+                "allowed": False,
+                "refusals": [{"reason": "the target x is not listed", "stops": "run"}],
+            },
+            "The daemon refuses this run: the target x is not listed",
+        ),
+        ({"allowed": False}, "The daemon refuses this run: no reason given"),
+        (
+            {"refusals": [{"reason": "an SLO is in freeze", "stops": "approval"}]},
+            "The daemon holds this run now: an SLO is in freeze",
+        ),
+        (
+            {"cannot_approve": {"reason": "approvers", "hint": "Give one more user."}},
+            "No one can approve this run now. Give one more user.",
+        ),
+    ],
+)
+def test_a_run_the_daemon_would_not_take_is_not_asked_for(shell, mcp, over, said):
+    client, slot = shell
+    mcp.results["tumult_dry_run"] = dry_run_result(**over)
+
+    result = start(client, "domains", "net").json()
+
+    assert result == {
+        "steps": [
+            {"tool": "tumult_dry_run", "title": "Dry run", "ok": False, "said": said}
+        ],
+        "request": None,
     }
-    assert result["kronika"] == {
-        "saved": True,
-        "url": f"{KRONIKA}/experiments/run-of-the-tour",
-        "message": "Saved in Krönika.",
-    }
-    # The tour asks Krönika with the token of the labs, never the one of MCP.
-    assert daemon.seen == [("/api/experiments/run-of-the-tour", f"Bearer {LAB_TOKEN}")]
+    assert [name for name, _ in mcp.calls()] == ["tumult_dry_run"]
     assert slot.holder is None
 
 
-def test_a_lesson_run_holds_the_one_run_of_the_shell(shell, mcp):
+def test_a_request_with_no_clear_answer_is_made_again_under_the_same_name(shell, mcp):
+    client, _ = shell
+    keys: list[str] = []
+
+    def submit(arguments: dict) -> dict:
+        keys.append(arguments["request_key"])
+        if len(keys) == 1:
+            return tool_result("The run may be asked for already.", error=True)
+        return state_result("pending_approval")
+
+    mcp.results["tumult_submit_run"] = submit
+    result = start(client, "domains", "net").json()
+    assert result["request"]["run_id"] == RUN_ID
+    assert len(keys) == 2 and len(set(keys)) == 1
+
+
+@pytest.mark.parametrize("run_id", [None, "../../users", ""])
+def test_a_request_that_names_no_run_is_a_failed_step(shell, mcp, run_id):
+    client, _ = shell
+    mcp.results["tumult_submit_run"] = state_result("queued", run_id=run_id)
+    result = start(client, "domains", "net").json()
+    assert result["steps"][-1]["ok"] is False
+    assert result["steps"][-1]["said"] == "tumult_submit_run gave no run."
+    assert result["request"] is None
+
+
+def test_a_lesson_holds_the_one_run_of_the_shell_only_while_it_asks(shell, mcp):
     client, slot = shell
     held: list[str | None] = []
 
-    def run(arguments: dict) -> dict:
+    def submit(arguments: dict) -> dict:
         held.append(slot.holder)
-        return run_result()
+        return state_result("pending_approval")
 
-    mcp.results["tumult_run_experiment"] = run
+    mcp.results["tumult_submit_run"] = submit
     assert start(client, "domains", "net").status_code == 200
     assert held == ["tour"]
     assert slot.holder is None
-
+    # While the request waits, another lab may run.
     slot.take("chaos lab")
+    assert followed(client, "domains", "net").status_code == 200
+    before = len(mcp.calls())
+
     busy = start(client, "domains", "net")
+
     assert busy.status_code == 409
     assert busy.json() == {
         "detail": "The chaos lab is running an experiment. Wait until it ends, or stop it there."
     }
     assert client.get("/api/labs").json()["running"] == "chaos lab"
-    assert len(mcp.calls()) == 1
+    assert len(mcp.calls()) == before
 
 
-def test_the_shell_names_the_tour_while_it_runs(shell, mcp):
+def test_the_shell_names_the_tour_while_it_asks(shell, mcp):
     client, _ = shell
-    running = threading.Event()
+    asking = threading.Event()
     go_on = threading.Event()
     seen: list[dict] = []
 
-    def run(arguments: dict) -> dict:
-        running.set()
+    def submit(arguments: dict) -> dict:
+        asking.set()
         go_on.wait(10)
-        return run_result()
+        return state_result("pending_approval")
 
-    mcp.results["tumult_run_experiment"] = run
+    mcp.results["tumult_submit_run"] = submit
     worker = threading.Thread(target=lambda: seen.append(start(client).json()))
     worker.start()
-    assert running.wait(10)
+    assert asking.wait(10)
     try:
         assert client.get("/api/labs").json()["running"] == "tour"
         assert client.get("/tour/api/status").json()["running"] == "tour"
-        # A second start, from a reloaded page, names the lesson that runs.
         # The tour has no Stop, so the answer does not offer one.
         again = start(client, "domains", "net")
         assert again.status_code == 409
@@ -261,7 +394,7 @@ def test_the_shell_names_the_tour_while_it_runs(shell, mcp):
     finally:
         go_on.set()
         worker.join(10)
-    assert seen[0]["run"]["status"] == "completed"
+    assert seen[0]["request"]["run_id"] == RUN_ID
 
 
 @pytest.mark.parametrize(
@@ -332,8 +465,7 @@ def test_a_step_that_fails_stops_the_lesson_and_says_why(shell, mcp, daemon):
     assert result["steps"][1]["said"] == (
         "tumult_validate did not run: parse error: line 3"
     )
-    assert result["run"] is None
-    assert result["kronika"] is None
+    assert result["request"] is None
     assert [name for name, _ in mcp.calls()] == ["tumult_discover", "tumult_validate"]
     assert daemon.seen == []
     assert slot.holder is None
@@ -350,63 +482,208 @@ def test_tumult_mcp_that_does_not_answer_fails_the_first_step(shell, mcp):
     assert slot.holder is None
 
 
-def test_a_run_tumult_mcp_did_not_store_says_why_it_is_not_in_krönika(
-    shell, mcp, daemon
-):
-    client, _ = shell
-    stored = "failed: store error: the daemon at http://tumultd:4318 did not take it"
-    mcp.results["tumult_run_experiment"] = run_result(ingestion=stored)
-    result = start(client, "domains", "stress").json()
-    assert result["kronika"] == {
-        "saved": False,
-        "reason": f"tumult-mcp did not store the run: {stored}",
-    }
-    assert daemon.seen == []
+# ── Following a run ───────────────────────────────────────────
 
 
-def test_a_run_krönika_has_no_record_of_says_so(shell, daemon):
-    client, _ = shell
-    result = start(client, "domains", "stress").json()
-    assert result["kronika"] == {
-        "saved": False,
-        "reason": "Krönika has no record of this run. tumult-mcp stored it "
-        "elsewhere: run make demo again, which sends the runs of tumult-mcp to "
-        "Krönika.",
+def test_a_run_that_waits_says_that_no_step_ran(shell, mcp):
+    client, slot = shell
+
+    answer = followed(client)
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {
+        "run_id": RUN_ID,
+        "state": "pending_approval",
+        "waits": True,
+        "done": False,
+        "said": "The run waits for a person. No step ran yet.",
+        "asked_by": "demo-tour",
+        "approved_by": None,
+        "run": None,
+        "kronika": None,
     }
-    assert daemon.seen == [("/api/experiments/run-of-the-tour", f"Bearer {LAB_TOKEN}")]
+    assert mcp.calls() == [("tumult_run_status", {"run_id": RUN_ID})]
+    assert slot.holder is None
 
 
 @pytest.mark.parametrize(
-    "lesson,experiment,status,as_planned",
+    "state,over,waits,said",
     [
-        ("guardrail", "guard-halt", "halted", True),
-        ("guardrail", "guard-halt", "completed", False),
-        ("domains", "postgres", "deviated", False),
+        ("queued", {}, False, "admin approved it. The run is about to start."),
+        ("validating", {}, False, "admin approved it. The run is about to start."),
+        ("running", {}, False, "admin approved it. The run goes on now."),
+        ("running", {"approved_by": None}, False, "The run goes on now."),
+        (
+            "stopping",
+            {},
+            False,
+            "A person stopped the run. Its rollbacks go on now.",
+        ),
+        (
+            "orphaned",
+            {},
+            False,
+            "The daemon restarted during the run. Its rollback comes first.",
+        ),
+        (
+            "pending_approval",
+            {"trail": [{"event": "approval_voided"}]},
+            True,
+            "The plan or a tool changed, so the run waits for a new approval.",
+        ),
+        (
+            "pending_approval",
+            {"approval": {"cannot_approve": {"hint": "Start the run again."}}},
+            True,
+            "No one can approve this run now. Start the run again.",
+        ),
     ],
 )
-def test_a_run_says_whether_it_went_as_its_experiment_plans(
-    shell, mcp, daemon, lesson, experiment, status, as_planned
+def test_a_run_on_its_way_says_where_it_stands(shell, mcp, state, over, waits, said):
+    client, _ = shell
+    mcp.results["tumult_run_status"] = state_result(state, **over)
+    answer = followed(client).json()
+    assert (answer["said"], answer["done"], answer["waits"]) == (said, False, waits)
+    assert answer["run"] is None
+
+
+@pytest.mark.parametrize(
+    "state,over,said",
+    [
+        (
+            "rejected",
+            {"trail": [{"event": "rejected", "actor": "admin", "detail": "not today"}]},
+            "admin said no: not today. No step ran. Run the lesson again to ask again.",
+        ),
+        (
+            "rejected",
+            {"trail": []},
+            "A person said no. No step ran. Run the lesson again to ask again.",
+        ),
+        (
+            "expired",
+            {},
+            "No one approved the run in time. No step ran. Run the lesson again to "
+            "ask again.",
+        ),
+        (
+            "aborted",
+            {"experiment_id": None},
+            "A person stopped the run before it started. No step ran. Run the lesson "
+            "again to ask again.",
+        ),
+        (
+            "failed",
+            {"experiment_id": None, "error": "the tool policy changed"},
+            "The run did not start: the tool policy changed",
+        ),
+    ],
+)
+def test_a_run_that_never_started_says_why(shell, mcp, daemon, state, over, said):
+    client, _ = shell
+    mcp.results["tumult_run_status"] = state_result(state, **over)
+    answer = followed(client).json()
+    assert (answer["said"], answer["done"]) == (said, True)
+    assert (answer["run"], answer["kronika"]) == (None, None)
+    assert daemon.seen == []
+
+
+@pytest.mark.parametrize(
+    "lesson,experiment,state,status,as_planned",
+    [
+        ("first-run", "postgres", "passed", "completed", True),
+        ("guardrail", "guard-halt", "aborted", "halted", True),
+        ("guardrail", "guard-halt", "passed", "completed", False),
+        ("domains", "postgres", "deviated", "deviated", False),
+    ],
+)
+def test_a_run_that_ended_says_how_it_went_and_links_to_its_evidence(
+    shell, mcp, daemon, lesson, experiment, state, status, as_planned
 ):
     client, _ = shell
-    daemon.runs.add("run-of-the-tour")
-    mcp.results["tumult_run_experiment"] = run_result(status=status)
-    result = start(client, lesson, experiment).json()
-    assert result["run"]["status"] == status
-    assert result["run"]["as_planned"] is as_planned
-    assert result["kronika"]["saved"] is True
+    daemon.runs.add(EVIDENCE_ID)
+    mcp.results["tumult_run_status"] = state_result(state)
+    mcp.results["tumult_run_findings"] = found_result(status)
 
+    answer = followed(client, lesson, experiment).json()
 
-def test_a_run_whose_result_has_no_journal_is_a_failed_step(shell, mcp):
-    client, _ = shell
-    mcp.results["tumult_run_experiment"] = tool_result("done", {"ingestion": "x"})
-    result = start(client, "domains", "net").json()
-    assert result["steps"][-1] == {
-        "tool": "tumult_run_experiment",
-        "title": "Run",
-        "ok": False,
-        "said": "tumult_run_experiment gave no journal of the run.",
+    assert answer["done"] is True
+    assert answer["said"] == f"{status} in 3.2 seconds"
+    assert answer["approved_by"] == "admin"
+    assert answer["run"] == {
+        "id": EVIDENCE_ID,
+        "title": "Demo — PostgreSQL connection kill",
+        "status": status,
+        "seconds": 3.2,
+        "expected": "halted" if experiment == "guard-halt" else "completed",
+        "as_planned": as_planned,
+        "slos": [],
     }
-    assert result["run"] is None
+    assert answer["kronika"] == {
+        "saved": True,
+        "url": f"{KRONIKA}/experiments/{EVIDENCE_ID}",
+        "message": "Saved in Krönika.",
+    }
+    # The evidence is asked for by its own id, and Krönika with the token
+    # of the labs, never the one for MCP.
+    assert mcp.calls()[-1] == ("tumult_run_findings", {"run_id": EVIDENCE_ID})
+    assert daemon.seen == [(f"/api/experiments/{EVIDENCE_ID}", f"Bearer {LAB_TOKEN}")]
+
+
+def test_a_run_whose_rollback_waits_says_what_an_admin_does(shell, mcp):
+    client, _ = shell
+    mcp.results["tumult_run_status"] = state_result("rollback_pending")
+    answer = followed(client).json()
+    assert answer["done"] is True
+    assert answer["said"] == (
+        "The run ended and its rollback did not. An admin retries it on its page."
+    )
+    assert answer["kronika"] == {
+        "saved": False,
+        "reason": "Krönika has the request and no evidence of its run. Open the "
+        "page of the run.",
+    }
+
+
+def test_the_tour_follows_only_the_runs_it_asked_for(shell, mcp):
+    client, _ = shell
+    mcp.results["tumult_run_status"] = state_result("passed", requested_by="olga")
+    other = followed(client)
+    assert other.status_code == 404
+    assert other.json() == {"detail": "The Tour asked for no such run."}
+    calls = len(mcp.calls())
+    assert followed(client, run_id="a%20b").status_code == 404
+    assert followed(client, "analyze").status_code == 400
+    assert followed(client, "first-run", "guard-halt").status_code == 400
+    assert len(mcp.calls()) == calls
+
+
+def test_the_tour_asks_as_the_user_that_lab_setup_makes():
+    # An operator can ask and not approve, and admin is another user.
+    assert follow.USER == lab_setup.TOUR_USER.name
+    assert lab_setup.TOUR_USER.role == "operator"
+
+
+@pytest.mark.parametrize(
+    "tool,result,said",
+    [
+        ("tumult_run_status", tool_result("x"), "tumult_run_status gave no facts."),
+        (
+            "tumult_run_findings",
+            fact_result({"run": {}}),
+            "tumult_run_findings gave no status of the run.",
+        ),
+    ],
+)
+def test_an_answer_of_another_shape_is_said_while_the_run_is_followed(
+    shell, mcp, tool, result, said
+):
+    client, _ = shell
+    mcp.results["tumult_run_status"] = state_result("passed")
+    mcp.results[tool] = result
+    answer = followed(client)
+    assert answer.status_code == 502
+    assert answer.json() == {"detail": said}
 
 
 def test_without_tumult_mcp_the_tour_says_how_to_start_it(monkeypatch, tmp_path):
@@ -433,6 +710,8 @@ def test_without_tumult_mcp_the_tour_says_how_to_start_it(monkeypatch, tmp_path)
             "detail": "The Tour needs tumult-mcp of the demo stack. Start it with "
             "make demo."
         }
+        path = f"/api/lessons/first-run/runs/{RUN_ID}?experiment=postgres"
+        assert client.get(path).status_code == 503
         lessons = client.get("/api/lessons").json()
         analyze = next(item for item in lessons["lessons"] if item["id"] == "analyze")
         assert [link["url"] for link in analyze["links"]] == [None, None]
@@ -457,7 +736,11 @@ def test_the_slo_lesson_names_both_slos_and_links_the_slo_and_the_dora_view(shel
     client, _ = shell
     lesson = slo_lesson(client)
     assert lesson["title"] == "From SLO to DORA"
-    assert lesson["steps"] == ["tumult_validate", "tumult_run_experiment"]
+    assert lesson["steps"] == [
+        "tumult_validate",
+        "tumult_dry_run",
+        "tumult_submit_run",
+    ]
     assert [item["id"] for item in lesson["experiments"]] == ["jobs-slo"]
     assert lesson["advice"] == [JOBS, LATENCY]
     assert "availability" in lesson["why"] and "latency" in lesson["why"]
@@ -631,61 +914,47 @@ def test_without_krönika_the_slo_lesson_says_how_to_start_it(monkeypatch):
     }
 
 
-def test_the_slo_lesson_runs_its_experiment_with_the_file_of_its_slo(
-    shell, mcp, daemon
-):
-    client, slot = shell
-    daemon.runs.add("run-of-the-tour")
-    impact = {
+def test_the_slo_lesson_asks_for_its_experiment_and_says_what_the_run_cost(shell, mcp):
+    client, _ = shell
+
+    assert start(client, "slo-to-dora", "jobs-slo").status_code == 200
+
+    # The daemon has the SLOs of the stack, so no file of an SLO is sent.
+    assert mcp.calls()[:2] == [
+        ("tumult_validate", {"experiment_path": JOBS_SLO}),
+        ("tumult_dry_run", {"experiment_path": JOBS_SLO, "environment": "demo"}),
+    ]
+    cost = {
         "slo_id": JOBS,
-        "valid_events": 5,
         "bad_events": 2,
         "budget_burned": 0.0002,
-        "advice_at_start": {"band": "care", "reason": CARE},
+        "band_at_start": "care",
     }
-    mcp.results["tumult_run_experiment"] = run_result(slo_impacts=[impact])
-
-    answer = start(client, "slo-to-dora", "jobs-slo")
-
-    assert answer.status_code == 200, answer.text
-    assert mcp.calls() == [
-        ("tumult_validate", {"experiment_path": JOBS_SLO}),
-        (
-            "tumult_run_experiment",
-            {
-                "experiment_path": JOBS_SLO,
-                "force": True,
-                "slo_paths": [JOBS_SLO_FILE],
-            },
-        ),
-    ]
-    result = answer.json()
-    assert result["run"]["slos"] == [
+    mcp.results["tumult_run_status"] = state_result("passed")
+    mcp.results["tumult_run_findings"] = found_result(costs=[cost, "not a cost"])
+    answer = followed(client, "slo-to-dora", "jobs-slo").json()
+    assert answer["run"]["slos"] == [
         {
             "id": JOBS,
             "band_at_start": "care",
             "budget_burned": 0.0002,
             "bad_events": 2,
-            "valid_events": 5,
         }
     ]
-    assert result["kronika"]["saved"] is True
-    assert slot.holder is None
 
 
 def test_a_run_that_kept_no_band_says_so_for_its_slo(shell, mcp):
     client, _ = shell
-    impacts = [{"slo_id": JOBS, "valid_events": 0, "bad_events": 0}, "not an impact"]
-    mcp.results["tumult_run_experiment"] = run_result(slo_impacts=impacts)
+    mcp.results["tumult_run_status"] = state_result("passed")
+    mcp.results["tumult_run_findings"] = found_result(costs=[{"slo_id": JOBS}])
 
-    result = start(client, "slo-to-dora", "jobs-slo").json()
+    answer = followed(client, "slo-to-dora", "jobs-slo").json()
 
-    assert result["run"]["slos"] == [
+    assert answer["run"]["slos"] == [
         {
             "id": JOBS,
             "band_at_start": None,
             "budget_burned": None,
-            "bad_events": 0,
-            "valid_events": 0,
+            "bad_events": None,
         }
     ]

@@ -30,8 +30,9 @@ import httpx
 
 PROTOCOL_VERSION = "2025-11-25"
 CLIENT = {"name": "tumult-tour-lab", "version": "1.0.0"}
-# A run of a demo experiment takes seconds; a slow one gets room to spare.
-CALL_TIMEOUT_S = 300.0
+# The daemon answers each call in seconds: no call waits for a run. The
+# server gives a call 30 seconds.
+CALL_TIMEOUT_S = 45.0
 CONNECT_TIMEOUT_S = 5.0
 # The form of a token of Krönika. A shared token of tumult-mcp only reads.
 TOKEN_PREFIX = "kro_"
@@ -94,6 +95,15 @@ def _text(result: dict) -> str:
         for block in blocks
         if isinstance(block, dict) and isinstance(block.get("text"), str)
     ).strip()
+
+
+def facts(tool: str, result: dict) -> dict:
+    """The facts in the result of `tool`; McpError when it holds none."""
+    structured = result.get("structuredContent")
+    found = structured.get("facts") if isinstance(structured, dict) else None
+    if not isinstance(found, dict):
+        raise McpError(f"{tool} gave no facts.")
+    return found
 
 
 @dataclass(frozen=True)

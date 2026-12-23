@@ -27,8 +27,8 @@
           <h1 id="page-title">Take the tour.</h1>
           <p class="intro-copy">
             Each lesson calls the tools of tumult-mcp, the MCP server of Tumult,
-            as an AI agent does. The runs break the demo app of this stack, and
-            each run is saved in Krönika.
+            as an AI agent does, and asks for a run. You approve it in Krönika.
+            The run then breaks a part of the demo app of this stack.
           </p>
         </div>
         <aside class="system-status" aria-label="Tour readiness">
@@ -42,7 +42,7 @@
             </button>
             <p id="reset-status" role="status" hidden></p>
           </div>
-          <span class="status-caption">One run at a time, in any lab.</span>
+          <span class="status-caption">You approve each run in Krönika.</span>
         </aside>
       </section>
       <div id="notice" class="notice" role="alert" hidden></div>
@@ -97,7 +97,7 @@
                   Run the lesson
                 </button>
                 <p id="run-help" class="small muted">
-                  A run takes up to a minute. One run at a time, in any lab.
+                  You approve the run in Krönika. It then takes up to a minute.
                 </p>
               </div>
             </div>
@@ -125,6 +125,23 @@
               class="check-list"
               aria-labelledby="result-title"
             ></ul>
+            <p id="run-said" role="status" hidden></p>
+            <div id="approval-panel" class="checks" hidden>
+              <h4>A person approves this run</h4>
+              <p id="approval-help"></p>
+              <a
+                id="approval-link"
+                class="button primary"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open the request in Krönika</a
+              >
+              <p id="approval-until" class="small muted"></p>
+              <button id="approval-leave" class="button quiet" type="button">
+                Ask for another run
+              </button>
+            </div>
             <p id="run-verdict" class="small" hidden></p>
             <ul
               id="run-slos"

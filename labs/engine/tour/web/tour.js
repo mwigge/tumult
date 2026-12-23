@@ -1,20 +1,42 @@
 // The Tour lab: lessons that call the tools of tumult-mcp, as an AI agent
-// does, and link each run to Krönika. Every address is relative to the
-// page, so the tour works under the path the labs shell gives it.
+// does. The last call asks the daemon for a run. A person approves it in
+// Krönika, never this page, and the page follows the run until it ends.
+// Every address is relative to the page, so the tour works under the path
+// the labs shell gives it.
 
-import { $, api, node, notice, withLabLink } from "./kit/shell.js";
+import {
+  $,
+  api,
+  formatTime,
+  node,
+  notice,
+  readable,
+  withLabLink,
+} from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
 
 const STEP_TITLES = {
   tumult_discover: "Discover",
   tumult_validate: "Validate",
-  tumult_run_experiment: "Run",
+  tumult_dry_run: "Dry run",
+  tumult_submit_run: "Ask",
 };
-const state = { lessons: [], selected: null, status: null, running: false };
+// `followed` is the run the page asked for last: its lesson and experiment,
+// the steps and the request, and the last answer about it.
+const state = {
+  lessons: [],
+  selected: null,
+  status: null,
+  running: false,
+  followed: null,
+};
+// Where the page keeps the run it follows, so a reload finds it again.
+const FOLLOWED = "tour-followed";
 // How long the page waits before it asks again whether the one run of the
 // shell is over.
 const RECHECK_MS = 2000;
 let recheck = null;
+let nextLook = null;
 
 function renderStatus(status) {
   state.status = status;
@@ -23,7 +45,7 @@ function renderStatus(status) {
     ? "✓ tumult-mcp ready, with the operator token of the labs"
     : `⚠ ${mcp.reason || "tumult-mcp is not ready."}`;
   $("kronika-status-line").textContent = status.kronika
-    ? "✓ Each run is saved in Krönika"
+    ? "✓ You approve each run in Krönika, and it is saved there"
     : "⚠ This stack has no Krönika, so the runs are not saved there.";
   updateRunControls();
   // While a run holds the shell, ask again until it is over.
@@ -36,16 +58,22 @@ function renderStatus(status) {
 function busyHelp() {
   const holder = state.status?.running;
   if (!holder || state.running) return null;
-  // A lesson of the tour from another page, or from before a reload: its
-  // result shows there, and the run is in Krönika once it ends.
+  // A lesson of the tour from another page: it asks, which takes seconds.
   if (holder === "tour")
-    return "The tour is running a lesson. Wait until it ends. Its run is then at the top of Experiments in Krönika.";
+    return "The tour asks for a run on another page. Wait a moment.";
   return `The ${holder} is running an experiment. Wait until it ends, or stop it there.`;
+}
+
+// Whether the run the page asked for last has not ended yet.
+function isFollowing() {
+  return Boolean(state.followed) && !state.followed.answer?.done;
 }
 
 function updateRunControls() {
   const lesson = state.selected;
-  const busy = busyHelp();
+  const busy = isFollowing()
+    ? "The run you asked for is not over yet. Select its lesson to follow it."
+    : busyHelp();
   $("run-start").disabled =
     !lesson?.steps.length ||
     !$("armed").checked ||
@@ -53,10 +81,10 @@ function updateRunControls() {
     !state.status?.mcp?.ready ||
     Boolean(busy);
   $("run-start").textContent = state.running
-    ? "Running the lesson…"
+    ? "Asking for the run…"
     : "Run the lesson";
   $("run-help").textContent =
-    busy || "A run takes up to a minute. One run at a time, in any lab.";
+    busy || "You approve the run in Krönika. It then takes up to a minute.";
 }
 
 function nextLesson(lesson) {
@@ -212,7 +240,7 @@ function renderRunSlos(run) {
       const cost =
         slo.budget_burned === null || slo.budget_burned === undefined
           ? "The run read no event of it, so it burned no budget it could count."
-          : `${slo.bad_events} of ${slo.valid_events} events bad, budget burned ${share(slo.budget_burned)}.`;
+          : `Bad events: ${slo.bad_events}. Budget burned: ${share(slo.budget_burned)}.`;
       line.append(
         node("span", slo.band_at_start || "no band", "tag"),
         node("strong", slo.id),
@@ -253,6 +281,7 @@ function selectLesson(lesson) {
   } else {
     renderLinks(lesson);
   }
+  if (state.followed?.lesson === lesson.id) renderFollowed(lesson);
   updateRunControls();
   $("lesson-title").scrollIntoView({ block: "nearest" });
 }
@@ -273,10 +302,9 @@ function renderKronika(kronika) {
   else $("kronika-link").removeAttribute("href");
 }
 
-function renderResult(lesson, result) {
-  $("result-panel").hidden = false;
+function renderSteps(steps) {
   $("result-steps").replaceChildren(
-    ...result.steps.map((step) => {
+    ...steps.map((step) => {
       const item = node("li", undefined, step.ok ? "pass" : "fail");
       item.append(
         node("span", step.ok ? "Pass" : "Fail", "tag"),
@@ -286,20 +314,107 @@ function renderResult(lesson, result) {
       return item;
     }),
   );
-  const run = result.run;
-  $("run-status").textContent = run ? run.status : "stopped";
+}
+
+// Who approves the run and where, while it waits for a person.
+function renderApproval(request, waits) {
+  $("approval-panel").hidden = !waits;
+  if (!waits) return;
+  const role = request.approver_role || "admin";
+  $("approval-help").textContent = request.url
+    ? `Sign in to Krönika as ${role}, open this link, and approve the run.`
+    : `Sign in to Krönika as ${role}, open the page Approvals, and approve the run.`;
+  $("approval-link").hidden = !request.url;
+  if (request.url) $("approval-link").href = request.url;
+  const until = request.expires_at_ns
+    ? ` until ${formatTime(request.expires_at_ns / 1e6)}`
+    : "";
+  $("approval-until").textContent =
+    `${request.asked_by || "The tour"} asked, so another person approves. The request waits in Krönika${until}. You may leave this page and come back.`;
+}
+
+// The run the page asked for: the calls, then where the run stands, and
+// how it went once it ended.
+function renderFollowed(lesson) {
+  const { steps, request, answer } = state.followed;
+  const run = answer?.run || null;
+  $("result-panel").hidden = false;
+  renderSteps(steps);
+  $("run-status").textContent = readable(
+    run?.status || answer?.state || request.state,
+  );
+  $("run-said").hidden = false;
+  $("run-said").textContent = answer?.said || "Looking for the run…";
+  renderApproval(request, answer ? answer.waits : request.waits);
   $("run-verdict").hidden = !run;
   if (run)
     $("run-verdict").textContent = run.as_planned
       ? `The run went as planned: its journal says ${run.status}.`
       : `The run did not go as planned: its journal says ${run.status}, and the lesson expects ${run.expected}.`;
   renderRunSlos(run);
-  renderKronika(result.kronika);
+  renderKronika(answer?.kronika);
   $("result-links-panel").hidden = !run || !lesson.links.length;
   $("result-links").replaceChildren(...(run ? linkItems(lesson) : []));
   if (run) showNext($("next-lesson"), lesson);
   else $("next-lesson").hidden = true;
-  $("result-title").scrollIntoView({ block: "nearest" });
+}
+
+// The calls of a lesson that ended without a request, with the reason.
+function renderRefused(steps) {
+  $("result-panel").hidden = false;
+  renderSteps(steps);
+  $("run-status").textContent = "not asked for";
+  for (const id of [
+    "run-said",
+    "approval-panel",
+    "run-verdict",
+    "run-slos",
+    "kronika-panel",
+    "result-links-panel",
+    "next-lesson",
+  ])
+    $(id).hidden = true;
+}
+
+function keepFollowed() {
+  if (!state.followed) {
+    window.sessionStorage.removeItem(FOLLOWED);
+    return;
+  }
+  window.sessionStorage.setItem(FOLLOWED, JSON.stringify(state.followed));
+}
+
+function stopFollowing() {
+  window.clearTimeout(nextLook);
+  state.followed = null;
+  keepFollowed();
+}
+
+// Ask where the run stands, show it, and look again until it ended.
+async function look() {
+  window.clearTimeout(nextLook);
+  const followed = state.followed;
+  if (!followed) return;
+  const path = `/lessons/${followed.lesson}/runs/${followed.request.run_id}?experiment=${followed.experiment}`;
+  try {
+    followed.answer = await api(path);
+    notice();
+  } catch (error) {
+    if (state.followed !== followed) return;
+    notice(error.message);
+    // The daemon has no such run any more, as after make demo-reset.
+    if (error.status === 404) {
+      stopFollowing();
+      $("result-panel").hidden = true;
+      updateRunControls();
+      return;
+    }
+  }
+  if (state.followed !== followed) return;
+  keepFollowed();
+  if (state.selected?.id === followed.lesson) renderFollowed(state.selected);
+  updateRunControls();
+  if (isFollowing()) nextLook = window.setTimeout(look, RECHECK_MS);
 }
 
 async function runLesson() {
@@ -307,20 +422,50 @@ async function runLesson() {
   const chosen = document.querySelector('input[name="experiment"]:checked');
   if (!lesson || !chosen) return;
   state.running = true;
+  stopFollowing();
   notice();
   updateRunControls();
   try {
-    const result = await api(`/lessons/${lesson.id}/runs`, {
+    const { steps, request } = await api(`/lessons/${lesson.id}/runs`, {
       method: "POST",
       body: { experiment: chosen.value, armed: true },
     });
-    renderResult(lesson, result);
+    if (request) {
+      state.followed = {
+        lesson: lesson.id,
+        experiment: chosen.value,
+        steps,
+        request,
+        answer: null,
+      };
+      await look();
+    } else {
+      renderRefused(steps);
+    }
+    $("result-title").scrollIntoView({ block: "nearest" });
   } catch (error) {
     notice(error.message);
   } finally {
     state.running = false;
     $("armed").checked = false;
     await refreshStatus();
+  }
+}
+
+// Leave the run to Krönika, so the learner can ask for another one.
+function leaveRequest() {
+  stopFollowing();
+  $("result-panel").hidden = true;
+  updateRunControls();
+}
+
+// The run this page followed before a reload, or null.
+function keptRun() {
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(FOLLOWED));
+    return kept?.request?.run_id && kept.lesson ? kept : null;
+  } catch {
+    return null;
   }
 }
 
@@ -342,7 +487,13 @@ async function load() {
     state.lessons = lessons.lessons;
     renderLessons();
     renderStatus(status);
-    if (state.lessons.length) selectLesson(state.lessons[0]);
+    state.followed = keptRun();
+    const last = state.lessons.find(
+      (lesson) => lesson.id === state.followed?.lesson,
+    );
+    if (!last) stopFollowing();
+    if (state.lessons.length) selectLesson(last || state.lessons[0]);
+    await look();
   } catch (error) {
     $("lessons").replaceChildren(
       node(
@@ -357,5 +508,6 @@ async function load() {
 
 $("armed").addEventListener("change", updateRunControls);
 $("run-start").addEventListener("click", runLesson);
+$("approval-leave").addEventListener("click", leaveRequest);
 load();
 setUpReset();
