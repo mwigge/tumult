@@ -4137,7 +4137,7 @@ async fn a_refused_plan_shows_no_tools() {
     );
     let plan = tumult_core::engine::parse_experiment(TEST_TOON).unwrap();
 
-    let (refusals, tools) = queue.judge_plan(TEST_TOON, &HashMap::new(), &plan, &plan);
+    let (refusals, tools) = queue.judge_plan(TEST_TOON, &HashMap::new(), &plan, &plan, None);
 
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     assert!(tools.is_empty(), "{tools:?}");
