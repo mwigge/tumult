@@ -2,23 +2,26 @@
 """From SLO to DORA on the live demo stack: the worked example of the Tour.
 
 The Tour step From SLO to DORA reads the test advice of two SLOs of
-api-worker, runs demo/kronika/experiments/api-worker-jobs-slo.toon through
-tumult-mcp with the file of the SLO it names, and follows the run to the
-page of the SLO and to the DORA evidence of Demo Firm.
+api-worker, asks the daemon for demo/kronika/experiments/api-worker-jobs-slo.toon
+through tumult-mcp, and follows the run to the page of the SLO and to the
+DORA evidence of Demo Firm. In the Tour a person approves the run. This
+check approves it as admin, another user than the one who asks, and says so
+(scripts/stack_run.py).
 `scripts/demo-check.sh` calls this to walk the same path:
 
     scripts/slo-dora-check.py KRONIKA_URL --mcp http://127.0.0.1:3100 \\
         --journal DIR/api-worker-jobs-slo.journal.toon [--wait 60]
 
-The token of Krönika is read from TUMULT_DAEMON_TOKEN, and the token for
-MCP that tumult-mcp gets from MCP_TOKEN. The check holds when:
+The token of admin of Krönika is read from TUMULT_DAEMON_TOKEN, and the
+token for MCP that tumult-mcp gets from MCP_TOKEN. The check holds when:
 
 - `GET /api/slos/<id>` gives the availability SLO a band the Tour tests
   (room or care), and the latency SLO one it leaves alone (protect or
   freeze);
-- tumult-mcp runs the experiment, and its journal keeps the band of the SLO
-  at the start of the run. The journal goes to `--journal`, so the caller
-  can compare it with the expectations of its set;
+- the daemon takes the request, runs it once admin approved it, and its
+  evidence keeps the band of the SLO at the start of the run. The evidence
+  goes to `--journal`, so the caller can compare it with the expectations of
+  its set;
 - Krönika holds the run in the environment demo (`GET /api/experiments/<id>`),
   and its evidence has the row of `run_slo_impacts` of the SLO with the
   budget the run burned;
@@ -30,8 +33,7 @@ MCP that tumult-mcp gets from MCP_TOKEN. The check holds when:
   and the budget burned.
 
 The lines after the run are read again until they hold or `--wait` seconds
-have passed: the journal reaches the lake through the single writer of the
-daemon, and the DORA view is served from a cache for a few seconds.
+have passed: the DORA view is served from a cache for a few seconds.
 
 Each line starts with `ok  ` or `FAIL`. Exit 0 when no line fails, 1
 otherwise.
@@ -47,15 +49,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stack_run  # noqa: E402
+
 TIMEOUT_S = 60
-# A run of the experiment takes seconds; a slow host gets room to spare.
-RUN_TIMEOUT_S = 300
 POLL_S = 1.0
 SLO = "api-worker-jobs-availability"
 LATENCY_SLO = "api-worker-jobs-latency"
 EXPERIMENT = "/demo/kronika/experiments/api-worker-jobs-slo.toon"
-SLO_FILE = "/demo/kronika/slos/jobs-availability.json"
-JOURNAL = "/demo/journals/api-worker-jobs-slo.journal.toon"
 ENVIRONMENT = "demo"
 # Demo Firm, the function of api-worker and the DORA row the run cites
 # (demo/kronika/org.yaml and the regulatory block of the experiment).
@@ -67,7 +68,6 @@ ROW = "dora.art25.1"
 RUNS_ROUTE = f"/api/slos/{SLO}/runs"
 TESTED = ("room", "care")
 SPARED = ("protect", "freeze")
-PROTOCOL_VERSION = "2025-11-25"
 # What a daemon or a server that is absent, or one that answers something
 # other than the documented answer, raises somewhere in a check.
 UNEXPECTED = (
@@ -79,10 +79,6 @@ UNEXPECTED = (
     AttributeError,
 )
 MARK = {True: "ok  ", False: "FAIL"}
-
-
-class NoRun(RuntimeError):
-    """tumult-mcp did not run the experiment: the message says why."""
 
 
 def read(base, path, token):
@@ -126,101 +122,39 @@ def advice_lines(base, token):
     ]
 
 
-def message(body):
-    """The JSON-RPC answer in `body`: plain JSON, or the data of an event."""
-    text = body.lstrip()
-    if text.startswith("{"):
-        return json.loads(text)
-    data = [
-        line.removeprefix("data:").strip()
-        for line in body.splitlines()
-        if line.startswith("data:")
-    ]
-    if not data:
-        raise ValueError("tumult-mcp gave an answer that is not JSON-RPC")
-    return json.loads(data[-1])
-
-
-def post(mcp, token, session, payload):
-    """One message to tumult-mcp; its answer and the id of its session."""
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json, text/event-stream",
-        "Authorization": f"Bearer {token}",
-    }
-    if session:
-        headers["mcp-session-id"] = session
-    request = urllib.request.Request(
-        f"{mcp}/mcp", data=json.dumps(payload).encode(), headers=headers
-    )
-    with urllib.request.urlopen(request, timeout=RUN_TIMEOUT_S) as response:
-        return response.read().decode(), response.headers.get("mcp-session-id")
-
-
-def run_through_mcp(mcp, token):
-    """Run the experiment as the Tour does; the result of the tool call."""
-    hello = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
-            "clientInfo": {"name": "slo-dora-check", "version": "1.0.0"},
-        },
-    }
-    _, session = post(mcp, token, None, hello)
-    if not session:
-        raise NoRun("tumult-mcp opened no session")
-    post(mcp, token, session, {"jsonrpc": "2.0", "method": "notifications/initialized"})
-    arguments = {
-        "experiment_path": EXPERIMENT,
-        "slo_paths": [SLO_FILE],
-        "journal_path": JOURNAL,
-        "force": True,
-        "format": "toon",
-    }
-    call = {
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {"name": "tumult_run_experiment", "arguments": arguments},
-    }
-    body, _ = post(mcp, token, session, call)
-    answer = message(body)
-    if "error" in answer:
-        raise NoRun(f"tumult-mcp refused the call: {answer['error']}")
-    result = answer["result"]
-    if result.get("isError"):
-        said = " ".join(block.get("text", "") for block in result.get("content", []))
-        raise NoRun(f"tumult_run_experiment did not run: {said}")
-    return result
-
-
 def impact_of(slos, slo):
     return next((row for row in slos if row.get("slo_id") == slo), None)
 
 
-def journal_lines(result, band, path):
-    """Keep the journal at `path`; the lines of the run and its band at the
-    start, and the id of the run."""
-    text = "\n".join(
-        block["text"] for block in result["content"] if block.get("type") == "text"
-    )
-    Path(path).write_text(text + "\n")
-    journal = result["structuredContent"]["journal"]
+def run_lines(base, token, args, band):
+    """Ask for the run, approve it and keep its evidence. The id of the run,
+    and the lines of each step and of the band at its start."""
+    lines = []
+    mcp = stack_run.Mcp(args.mcp, os.environ.get("MCP_TOKEN", ""))
+    kronika = stack_run.Kronika(base, token)
+    try:
+        detail = stack_run.run_approved(
+            mcp,
+            kronika,
+            EXPERIMENT,
+            lambda said: lines.append((True, f"slo: {said}")),
+            args.run_wait,
+        )
+        journal = stack_run.write_journal(args.journal, detail)
+    except stack_run.NoRun as error:
+        return None, [*lines, (False, f"slo: {error}")]
     run_id = journal["experiment_id"]
-    impact = impact_of(journal.get("slo_impacts") or [], SLO) or {}
-    kept = (impact.get("advice_at_start") or {}).get("band")
+    kept = (impact_of(journal["slo_impacts"], SLO) or {}).get("band_at_start")
     return run_id, [
+        *lines,
         (
             True,
-            f"slo: tumult-mcp ran {Path(EXPERIMENT).name}: {journal['status']},"
+            f"slo: the daemon ran {Path(EXPERIMENT).name}: {journal['status']},"
             f" run {run_id}",
         ),
         (
             kept == band,
-            f"slo: the journal keeps the band at the start of the run: {kept}"
+            f"slo: the run keeps the band of the SLO at its start: {kept}"
             f" (the SLO read {band})",
         ),
     ]
@@ -314,15 +248,12 @@ def checked(base, token, args):
         band, lines = advice_lines(base, token)
     except UNEXPECTED as error:
         return [(False, f"slo: {base} did not give the test advice: {error!r}")]
-    mcp_token = os.environ.get("MCP_TOKEN", "")
     try:
-        run_id, ran = journal_lines(
-            run_through_mcp(args.mcp, mcp_token), band, args.journal
-        )
-    except NoRun as error:
-        return [*lines, (False, f"slo: {error}")]
+        run_id, ran = run_lines(base, token, args, band)
     except UNEXPECTED as error:
-        return [*lines, (False, f"slo: tumult-mcp did not run the example: {error!r}")]
+        return [*lines, (False, f"slo: the daemon did not run the example: {error!r}")]
+    if run_id is None:
+        return [*lines, *ran]
     try:
         after = settled(lambda: chain_lines(base, token, run_id, band), args.wait)
     except UNEXPECTED as error:
@@ -343,6 +274,12 @@ def main():
     )
     parser.add_argument(
         "--wait", type=float, default=60.0, help="seconds to wait for a read to hold"
+    )
+    parser.add_argument(
+        "--run-wait",
+        type=float,
+        default=float(stack_run.WAIT_S),
+        help="seconds to wait for the run to end",
     )
     args = parser.parse_args()
     args.mcp = args.mcp.rstrip("/")

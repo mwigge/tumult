@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The checks of scripts/proof/tour/proof.sh against the running compose
-project tumult-demo: the first lesson of the Tour runs through tumult-mcp
-and lands in its Krönika, and the control panel of the demo is gone.
+project tumult-demo: the first lesson of the Tour asks the daemon for a run
+through tumult-mcp, admin approves it as another user, the run lands in its
+Krönika, and the control panel of the demo is gone.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. It reads the stack of the copy at --clone, with the .env that make
@@ -24,7 +25,9 @@ from pathlib import Path
 PROJECT = "tumult-demo"
 # The host ports of the stack follow .env: scripts/proof/ports.py reads them.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import ports  # noqa: E402
+import stack_run  # noqa: E402
 
 SHELL = ports.url("LABS_PORT", "")
 FILES = ("demo", "kronika", "labs")
@@ -35,7 +38,8 @@ WANTED = {
     "labs": "healthy",
 }
 GONE = "demo-control-panel"
-TOOLS = ["tumult_discover", "tumult_validate", "tumult_run_experiment"]
+TOOLS = ["tumult_discover", "tumult_validate", "tumult_dry_run", "tumult_submit_run"]
+FIRST = "/tour/api/lessons/first-run/runs"
 
 
 class Stack:
@@ -208,21 +212,55 @@ def check_status(stack):
     )
 
 
-def run_first_lesson(stack):
-    """Run the first lesson of the tour; its result, or an empty one."""
-    status, result = stack.shell(
-        "/tour/api/lessons/first-run/runs", {"experiment": "postgres", "armed": True}
-    )
+def check_the_socket(stack):
+    """The daemon holds the Docker socket, and tumult-mcp does not."""
+    for service, want in (("tumultd", "yes"), ("tumult-mcp", "no"), ("labs", "no")):
+        seen = stack.in_service(
+            service, "test -S /var/run/docker.sock && echo yes || echo no"
+        )
+        stack.line(seen == want, f"{service} has the Docker socket: {seen}")
+
+
+def run_first_lesson(stack, wait=300):
+    """Run the first lesson of the tour: it asks, admin approves, and the
+    tour follows the run. Its last answer, or an empty one."""
+    status, result = stack.shell(FIRST, {"experiment": "postgres", "armed": True})
     steps = [(step.get("tool"), step.get("ok")) for step in result.get("steps", [])]
     stack.line(
         status == 200 and steps == [(tool, True) for tool in TOOLS],
-        f"the first lesson calls discover, validate and run through tumult-mcp "
+        f"the first lesson asks for its run through tumult-mcp "
         f"({status}, {result.get('steps') or result})",
     )
+    request = result.get("request") or {}
+    if not stack.line(
+        request.get("waits") is True and request.get("tier") == "T3",
+        f"the run waits for a person ({request})",
+    ):
+        return {}
+    follow = f"{FIRST}/{request['run_id']}?experiment=postgres"
+    _, waiting = stack.shell(follow)
+    stack.line(
+        waiting.get("state") == "pending_approval" and waiting.get("run") is None,
+        f"no step runs before the approval ({waiting.get('said')})",
+    )
+    try:
+        said = stack_run.approve(
+            stack_run.Kronika(stack.kronika, stack.admin), request["run_id"]
+        )
+    except stack_run.NoRun as error:
+        stack.line(False, str(error))
+        return {}
+    stack.line(True, said)
+    deadline = time.monotonic() + wait
+    while True:
+        _, result = stack.shell(follow)
+        if result.get("done") or time.monotonic() >= deadline:
+            break
+        time.sleep(2)
     run = result.get("run") or {}
     stack.line(
         run.get("status") == "completed" and run.get("as_planned") is True,
-        f"the run completed as planned ({run})",
+        f"the run completed as planned ({run or result.get('said')})",
     )
     return result
 
@@ -261,6 +299,7 @@ def main():
         check_tokens(stack)
         check_home(stack)
         check_status(stack)
+        check_the_socket(stack)
         result = run_first_lesson(stack)
         check_saved(stack, result)
     print(f"{stack.failed} check(s) failed" if stack.failed else "PASS", flush=True)

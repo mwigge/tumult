@@ -28,6 +28,7 @@ JOURNAL_READER = Path(__file__).parent.parent / "labs/kit/labkit/journal_reader.
 DR_CHECK = Path(__file__).with_name("dr-check.py")
 INCIDENT_CHECK = Path(__file__).with_name("incident-check.py")
 SLO_DORA_CHECK = Path(__file__).with_name("slo-dora-check.py")
+STACK_RUN = Path(__file__).with_name("stack_run.py")
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "docker-compose.kronika.yml"
 # The compose file that made the collector of the demo send to a second
 # Krönika while the check ran. The one stack has no use for it.
@@ -47,16 +48,15 @@ SEED_ID = "c0ffee5eed"
 # and `cp` of its journals copies the journals of FAKE_JOURNALS/seed to the
 # directory it names. `exec cat` of a journal prints the one of that name
 # in the directory of FAKE_JOURNALS that stands for its directory in the
-# container: sweep for /journals, where the sweep and the examples write,
-# and gameday for the directory the demo GameDay runs in. From its second
-# time on it prints the one with `.again` after its name, if there is one.
+# container: sweep for the one where the warm-up writes, and gameday for the
+# directory the demo GameDay runs in.
 # A run in the demo takes FAKE_RUN_SECONDS and exits FAKE_RUN_EXIT. Every
 # container it is asked about is healthy.
 FAKE_DOCKER = r"""
 import json, os, shutil, sys, time
 from pathlib import Path
 args = sys.argv[1:]
-in_container = {"/journals": "sweep", "/tmp/demo-check-gameday": "gameday"}
+in_container = {"/tmp/demo-warm-up": "sweep", "/tmp/demo-check-gameday": "gameday"}
 kept = ("KRONIKA_", "TUMULT_DAEMON_")
 env = {k: v for k, v in os.environ.items() if k.startswith(kept)}
 with open(os.environ["FAKE_DOCKER_RECORD"], "a") as out:
@@ -85,11 +85,6 @@ if "exec" in args and "cat" in args:
     if str(path.parent) not in in_container:
         sys.exit(1)
     wanted = journals / in_container[str(path.parent)] / path.name
-    again = wanted.with_name(wanted.name + ".again")
-    with open(os.environ["FAKE_DOCKER_RECORD"]) as record:
-        cats = [line for line in record if json.loads(line)["args"][-2:] == args[-2:]]
-    if len(cats) > 1 and again.is_file():
-        wanted = again
     if not wanted.is_file():
         sys.exit(1)
     sys.stdout.write(wanted.read_text())
@@ -102,6 +97,37 @@ if "exec" in args and "tumult gameday run" in args[-1]:
     sys.exit(int(os.environ.get("FAKE_RUN_EXIT", "0")))
 if "logs" in args:
     print("ResourceSpans")
+"""
+
+# Stands in for scripts/stack_run.py, which asks for a run, approves it and
+# keeps its evidence. It adds its arguments and both tokens to the record of
+# the fake docker, so its place among the calls shows. It takes
+# FAKE_RUN_SECONDS, and gives the journal of FAKE_JOURNALS/sweep with the
+# name of the experiment; from its second time on the one with `.again` after
+# its name, if there is one. With no journal the run failed.
+FAKE_STACK_RUN = r"""
+import json, os, shutil, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+given = dict(zip(args[1::2], args[2::2]))
+kept = {k: os.environ.get(k) for k in ("TUMULT_DAEMON_TOKEN", "MCP_TOKEN")}
+record = os.environ["FAKE_DOCKER_RECORD"]
+with open(record, "a") as out:
+    out.write(json.dumps({"args": ["stack_run.py", *args], "env": kept}) + "\n")
+time.sleep(float(os.environ.get("FAKE_RUN_SECONDS", "0")))
+name = Path(given["--journal"]).name
+wanted = Path(os.environ["FAKE_JOURNALS"]) / "sweep" / name
+again = wanted.with_name(name + ".again")
+with open(record) as lines:
+    asked = [line for line in lines if json.loads(line)["args"][1:] == args]
+if len(asked) > 1 and again.is_file():
+    wanted = again
+if not wanted.is_file():
+    print(f"FAIL {name}: the daemon refuses the run: no reason of the stand-in")
+    sys.exit(1)
+print("ok   demo-tour asked for the run and admin, another user, approved it")
+shutil.copy(wanted, given["--journal"])
+print("Status: completed")
 """
 
 # Stands in for scripts/dr-check.py: keeps its arguments and the token it
@@ -130,8 +156,7 @@ sys.exit(0 if line.startswith("ok") else 1)
 
 # Stands in for scripts/slo-dora-check.py: keeps its arguments and both
 # tokens it was given in FAKE_SLO_DORA_RECORD, writes the journal of the
-# SLO example where --journal says (from FAKE_JOURNALS, as tumult-mcp gives
-# it), and prints FAKE_SLO_DORA_LINES, one line per line.
+# SLO example where --journal says (from FAKE_JOURNALS), and prints FAKE_SLO_DORA_LINES, one line per line.
 FAKE_SLO_DORA_CHECK = r"""
 import json, os, shutil, sys
 args = sys.argv[1:]
@@ -175,7 +200,7 @@ HALTED = {**COMPLETED, "status": "halted", "hypothesis_after": None, "rollbacks"
 SEED_EXPECTATIONS = {
     "one.toon": {"proof": "kronika-seed", "expect": COMPLETED},
     "two.toon": {"proof": "kronika-seed", "expect": DEVIATED},
-    # The SLO example of the Tour, which demo-check runs through tumult-mcp.
+    # The SLO example of the Tour, which demo-check asks for.
     "api-worker-jobs-slo.toon": {"proof": "demo-check", "expect": COMPLETED},
 }
 SWEEP_EXPECTATIONS = {
@@ -748,6 +773,8 @@ class KronikaComposeTests(unittest.TestCase):
 
     def test_every_container_name_and_image_follows_the_variables(self):
         services = compose_services(COMPOSE_FILE.read_text())
+        # The job that opens the folder of the reports has no name of its own.
+        self.assertEqual(services.pop("report-folder")["container_name"], [])
         self.assertEqual(sorted(services), ["forecastd", "report", "seed", "tumultd"])
         # The opt-in forecast sidecar is built from its own pinned image.
         images = {"forecastd": "tumult-forecastd:0.1.0"}
@@ -815,6 +842,8 @@ class Checkout:
         reader = self.root / JOURNAL_READER.relative_to(JOURNAL_CHECK.parents[1])
         reader.parent.mkdir(parents=True)
         shutil.copy(JOURNAL_READER, reader)
+        # scripts/test-stack-run.py checks the script itself.
+        (self.root / "scripts" / STACK_RUN.name).write_text(FAKE_STACK_RUN)
         # scripts/test-dr-check.py checks the DR check itself.
         (self.root / "scripts" / DR_CHECK.name).write_text(FAKE_DR_CHECK)
         self.dr_record = Path(directory) / "dr-calls"
@@ -831,7 +860,7 @@ class Checkout:
         self.journals = Path(directory) / "journals"
         self.expect("demo/kronika/experiments", "seed", SEED_EXPECTATIONS)
         self.expect("demo/experiments", "sweep", SWEEP_EXPECTATIONS)
-        # The examples write their journals to /journals, as the sweep does.
+        # The stand-in of stack_run.py gives both from one directory.
         self.expect("examples", "sweep", EXAMPLE_EXPECTATIONS)
         self.expect_gameday(GAMEDAY_STEPS, GAMEDAY_SCORE)
         self.bin = Path(directory) / "bin"
@@ -931,7 +960,14 @@ class Checkout:
 
     def docker_calls(self):
         """The calls of docker alone."""
-        return [c for c in self.calls() if c["args"][:1] != ["demo-up.sh"]]
+        others = (["demo-up.sh"], ["stack_run.py"])
+        return [c for c in self.calls() if c["args"][:1] not in others]
+
+    def asked(self):
+        """The options of each run that the check asked for, in order, with
+        the tokens it gave."""
+        calls = [c for c in self.calls() if c["args"][:1] == ["stack_run.py"]]
+        return [{**flags(c["args"][1:]), **c["env"]} for c in calls]
 
     def dr_calls(self):
         """Each call of the DR check: its arguments and its token."""
@@ -953,11 +989,13 @@ class Checkout:
         return list(self.tmp.iterdir())
 
     def runs(self, directory="/demo/experiments"):
-        """The experiment of each `tumult run` of `directory` in the demo, in
-        order."""
-        ran = [c["args"] for c in self.calls() if "tumult" in c["args"]]
-        paths = [args[args.index("run") + 1] for args in ran]
+        """Each experiment of `directory` that the check asked for, in order."""
+        paths = [asked["--experiment"] for asked in self.asked()]
         return [path for path in paths if path.startswith(f"{directory}/")]
+
+    def cli_runs(self):
+        """The arguments of each `tumult run` in a container, in order."""
+        return [c["args"] for c in self.docker_calls() if "tumult" in c["args"]]
 
 
 # How demo-check.sh starts the stack: scripts/demo-up.sh deletes all its
@@ -1316,12 +1354,41 @@ class DemoCheckSweepTests(unittest.TestCase):
         self.assertRegex(output, r"FAIL.*demo-net\.toon")
         self.assertIn("status: expected completed, journal has failed", output)
 
-    def test_a_run_is_judged_by_its_journal_not_by_its_exit_status(self):
+    def test_each_run_is_asked_for_as_the_tour_and_approved_as_admin_in_the_open(self):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
-            status, output = checkout.full(daemon, FAKE_RUN_EXIT="1")
+            status, output = checkout.full(daemon)
+            asked = checkout.asked()
+            in_containers = checkout.cli_runs()
         self.assertEqual(status, 0, output)
-        self.assertNotIn("FAIL", output)
+        for run in asked:
+            with self.subTest(run=run["--experiment"]):
+                # Two users: the one who asks, and admin who approves.
+                self.assertEqual(run["MCP_TOKEN"], TOUR_TOKEN)
+                self.assertEqual(run["TUMULT_DAEMON_TOKEN"], ENV_TOKEN)
+                self.assertEqual(run["--mcp"], "http://127.0.0.1:3100")
+                self.assertTrue(run["--definition"].startswith(str(checkout.root)))
+        self.assertIn("approved by this check as admin, another user", output)
+        self.assertIn("demo-tour asked for the run and admin, another user", output)
+        # No run goes past the daemon.
+        self.assertEqual(in_containers, [])
+
+    def test_a_run_that_is_refused_says_why(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            checkout.journal("sweep", "demo-net.toon").unlink()
+            status, output = checkout.full(daemon)
+        self.assertEqual(status, 1, output)
+        self.assertIn("the daemon refuses the run: no reason of the stand-in", output)
+
+    def test_a_stack_with_no_token_of_the_tour_asks_for_no_run(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, FAKE_TOUR_TOKEN="")
+            asked = checkout.asked()
+        self.assertEqual(status, 1, output)
+        self.assertEqual(asked, [])
+        self.assertRegex(output, r"FAIL.*labs has no /lab-daemon/demo-tour\.token")
 
     def test_a_journal_that_is_not_as_expected_fails_and_is_kept(self):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
@@ -1341,20 +1408,20 @@ class DemoCheckSweepTests(unittest.TestCase):
         self.assertIn("demo-net.journal.toon", kept)
         self.assertIn("demo-net.log", kept)
 
-    def test_a_journal_of_an_earlier_run_is_not_judged(self):
+    def test_the_evidence_of_an_earlier_run_is_not_judged(self):
+        # The second run of the first experiment leaves none.
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
+            script = checkout.root / "scripts" / STACK_RUN.name
+            script.write_text(
+                FAKE_STACK_RUN.replace(
+                    "    wanted = again\n",
+                    "    wanted = again\nif len(asked) > 1:\n    sys.exit(1)\n",
+                )
+            )
             status, output = checkout.full(daemon)
-            calls = [c["args"] for c in checkout.calls() if "exec" in c["args"]]
-        self.assertEqual(status, 0, output)
-        journal_path = "/journals/demo-net.journal.toon"
-        removed = next(
-            i for i, a in enumerate(calls) if a[-3:] == ["rm", "-f", journal_path]
-        )
-        ran = next(
-            i for i, a in enumerate(calls) if "tumult" in a and journal_path in a
-        )
-        self.assertLess(removed, ran)
+        self.assertEqual(status, 1, output)
+        self.assertIn("no journal demo-net.journal.toon", output)
 
     def test_a_run_that_leaves_no_journal_fails_the_check(self):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
@@ -1385,7 +1452,8 @@ def example_steps(calls):
     PostgreSQL pair, and each run of an example."""
     steps = []
     for args in (call["args"] for call in calls):
-        ran = args[args.index("run") + 1] if "tumult" in args else ""
+        asks = args[:1] == ["stack_run.py"]
+        ran = args[args.index("--experiment") + 1] if asks else ""
         if args[3:] in (STANDBY_OUT, PAIR_UP):
             steps.append(" ".join(args[3:]))
         elif ran.startswith("/demo/examples/"):
@@ -1470,17 +1538,6 @@ class DemoCheckExamplesTests(unittest.TestCase):
         self.assertIn("1 check(s) failed", output)
 
 
-def example_runs(calls):
-    """The calls that ran an example in the demo."""
-    return [c for c in calls if "/demo/examples/pg-failover.toon" in c["args"]]
-
-
-def exec_options(call):
-    """What a call gives `exec` before the service it runs in."""
-    args = call["args"]
-    return args[args.index("-T") + 1 : args.index("tumult-mcp")]
-
-
 def flags(arguments):
     """The `--name value` pairs of a command line, by name."""
     return dict(zip(arguments[1::2], arguments[2::2]))
@@ -1493,14 +1550,10 @@ class DemoCheckDrTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
-            calls = checkout.calls()
+            runs = checkout.runs("/demo/examples")
             asked = checkout.dr_calls()
         self.assertEqual(status, 0, output)
-        runs = example_runs(calls)
-        self.assertEqual(len(runs), 1, output)
-        # tumult-mcp sends each run to Krönika by itself: the check gives
-        # an example no daemon of its own.
-        self.assertEqual(exec_options(runs[0]), [])
+        self.assertEqual(runs, ["/demo/examples/pg-failover.toon"], output)
         self.assertEqual(len(asked), 1, output)
         self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port_of(daemon)}")
         given = flags(asked[0]["args"])
@@ -1614,7 +1667,7 @@ class DemoCheckSloDoraTests(unittest.TestCase):
         self.assertEqual(asked, [])
         self.assertRegex(
             output,
-            r"FAIL.*slo: labs has no /lab-daemon/demo-tour\.token, the token for "
+            r"FAIL.*labs has no /lab-daemon/demo-tour\.token, the token for "
             r"tumult-mcp\. See: .* logs lab-setup",
         )
 
@@ -1715,13 +1768,23 @@ class DemoCheckStackTests(unittest.TestCase):
                 FAKE_RUN_EXIT="1",
             )
             calls = [c["args"] for c in checkout.calls()]
-            runs = checkout.runs()
+            runs = checkout.cli_runs()
+            asked = checkout.asked()
             left = checkout.left_behind()
         self.assertNotIn(LAUNCH, calls)
         self.assertFalse([a for a in calls if "down" in a], calls)
         self.assertNotIn("deletes", output)
         # It leaves out the halting run and never fails.
-        self.assertEqual(runs, ["/demo/experiments/demo-net.toon"])
+        self.assertEqual(len(runs), 1, runs)
+        self.assertIn("/demo/experiments/demo-net.toon", runs[0])
+        # The CLI there gets the policy of the demo in a home it may write.
+        policy = next(i for i, a in enumerate(calls) if "$TUMULT_TOOL_POLICY" in str(a))
+        self.assertLess(policy, calls.index(runs[0]))
+        self.assertIn("HOME=/tmp/demo-warm-up", runs[0])
+        # The person who typed make demo runs it, in the one container that
+        # has the socket. No script approves a run for them.
+        self.assertIn("tumultd", runs[0])
+        self.assertEqual(asked, [])
         self.assertNotIn("FAIL", output)
         self.assertEqual(left, [])
 
@@ -1760,11 +1823,9 @@ class DemoCheckGameDayTests(unittest.TestCase):
             shells = [c["args"][-1] for c in checkout.calls() if "sh" in c["args"]]
             left = checkout.left_behind()
         self.assertEqual(status, 0, output)
-        # The CLI of the container gets the policy of the demo, then runs.
-        self.assertEqual(len(shells), 2, shells)
-        self.assertIn('cp "$TUMULT_TOOL_POLICY" "$HOME/.tumult/tools.toon"', shells[0])
+        self.assertEqual(len(shells), 1, shells)
         self.assertIn(
-            f"tumult gameday run /tmp/demo-check-gameday/{GAMEDAY}", shells[1]
+            f"tumult gameday run /tmp/demo-check-gameday/{GAMEDAY}", shells[0]
         )
         self.assertIn("GameDay score 0.81, 0.75 recovery", output)
         for line in ("", ": freeze.toon", ": partition.toon"):

@@ -8,7 +8,9 @@ Then, for each lab of the lab table (labs/labs.json), it runs the lessons of
 the `check` list of the lab through the labs shell, in the order of the
 list, as the `kind` of the lab says. A lesson of the performance lab (kind
 `predict`) starts its run with its `choice`, the right answer to its
-question. It waits for each run to end, asks Krönika for each run in the
+question. A lesson of the tour asks the daemon for its run, and a person
+approves it. This check approves it as admin, another user than the one who
+asks, and says so (scripts/stack_run.py). It waits for each run to end, asks Krönika for each run in the
 environment of the lab, and resets the lab as its Reset button
 does. A lesson passes when its run ends completed: Tumult ran, and every
 check of the lesson holds on the journal. A lesson that misses a target on
@@ -48,7 +50,9 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "labs/kit"))
+sys.path.insert(0, str(REPO / "scripts"))
 
+import stack_run  # noqa: E402
 from labkit.table import Lesson, TableLab, load_table  # noqa: E402
 
 ENV_FILE = REPO / ".env"
@@ -291,30 +295,50 @@ def saved_line(check: Check, lab: TableLab, lesson: Lesson, saved: Any) -> str:
 
 
 def run_tour_lesson(check: Check, stack: Stack, lab: TableLab, lesson: Lesson) -> str:
-    """Run a lesson of the tour; the id of its run in Krönika, or ''."""
-    status, answer = stack.lab(
-        lab,
-        f"/api/lessons/{lesson.lesson}/runs",
-        {"experiment": lesson.experiment, "armed": True},
-        timeout=WAIT_S or 360,
-    )
-    run = answer.get("run") or {}
+    """Run a lesson of the tour: the tour asks, admin approves, and the tour
+    follows the run. The id of its run in Krönika, or ''."""
     name = f"{lab.id}: the lesson {lesson.lesson} with {lesson.experiment}"
-    steps = answer.get("steps") or []
-    if (
-        status != 200
-        or not run.get("as_planned")
-        or not all(s.get("ok") for s in steps)
-    ):
-        why = run.get("status") or answer.get("detail") or status
+    route = f"/api/lessons/{lesson.lesson}/runs"
+    body = {"experiment": lesson.experiment, "armed": True}
+    status, answer = stack.lab(lab, route, body, timeout=WAIT_S or 360)
+    asked = answer.get("request") or {}
+    if status != 200 or not asked:
+        said = [s.get("said") for s in answer.get("steps") or [] if not s.get("ok")]
+        why = " ".join(filter(None, said)) or answer.get("detail") or status
+        check.line(False, f"{name} did not ask for its run ({why})")
+        return ""
+    run_id = asked["run_id"]
+    try:
+        said = stack_run.approve(
+            stack_run.Kronika(stack.kronika, stack.admin), str(run_id)
+        )
+    except stack_run.NoRun as error:
+        check.line(False, f"{name}: {error}")
+        return ""
+    check.line(True, f"{name}: {said}")
+    answer = follow_tour(stack, lab, f"{route}/{run_id}?experiment={lesson.experiment}")
+    run = answer.get("run") or {}
+    if not run.get("as_planned"):
+        why = run.get("status") or answer.get("said") or answer.get("detail")
         check.line(False, f"{name} did not go as planned ({why})")
         return ""
-    run_id = saved_line(check, lab, lesson, answer.get("kronika") or {})
-    if run_id:
+    evidence = saved_line(check, lab, lesson, answer.get("kronika") or {})
+    if evidence:
         check.line(
             True, f"{name} went as planned ({run['status']}) and is saved in Krönika"
         )
-    return run_id
+    return evidence
+
+
+def follow_tour(stack: Stack, lab: TableLab, path: str) -> dict[str, Any]:
+    """What the tour says of a run it asked for, once it ended or WAIT_S have
+    passed."""
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        _, answer = stack.lab(lab, path)
+        if answer.get("done") or time.monotonic() >= deadline:
+            return answer
+        time.sleep(POLL_S)
 
 
 def run_kit_lesson(check: Check, stack: Stack, lab: TableLab, lesson: Lesson) -> str:

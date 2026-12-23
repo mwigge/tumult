@@ -45,7 +45,7 @@ function renderStatus(status) {
     ? "✓ tumult-mcp ready, with the operator token of the labs"
     : `⚠ ${mcp.reason || "tumult-mcp is not ready."}`;
   $("kronika-status-line").textContent = status.kronika
-    ? "✓ You approve each run in Krönika, and it is saved there"
+    ? "✓ Each run is saved in Krönika, where you approve it"
     : "⚠ This stack has no Krönika, so the runs are not saved there.";
   updateRunControls();
   // While a run holds the shell, ask again until it is over.

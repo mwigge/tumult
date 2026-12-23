@@ -8,7 +8,9 @@ Krönika on `GET /api/slos/<id>`, `GET /api/experiments/<id>`,
 the evidence rows of Art. 25 have the shapes the daemon gives:
 `{"runs": [...]}` with the columns of tumult-api/src/handlers/slo_runs.rs,
 and the evidence row of tumult-compliance/src/dora/report.rs with its
-`slos`. Each test changes one part and reads the lines of the check.
+`slos`. The check asks for the run and approves it with scripts/stack_run.py,
+which scripts/test-stack-run.py checks. Each test changes one part and reads
+the lines of the check.
 """
 
 import json
@@ -22,13 +24,13 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("slo-dora-check.py")
 TOKEN = "kro_0123456789abcdef0123456789abcdef"
-MCP_TOKEN = "kro_0123456789abcdef0123456789abcdef"
+MCP_TOKEN = "kro_mcp_6789abcdef0123456789abcdef"
 SLO = "api-worker-jobs-availability"
 LATENCY = "api-worker-jobs-latency"
 RUN = "run-of-the-slo-example"
 CARE = "24 % of the error budget is left, under 50 %: test with care."
 PROTECT = "6 % of the error budget is left, under 20 %: run only safe tests."
-TOON = "experiment_id: run-of-the-slo-example\nstatus: completed"
+REQUEST = "request-of-the-slo-example"
 STARTED_NS = 1796896800000000000
 
 
@@ -36,13 +38,25 @@ def advice(band, reason):
     return {"slo": {"test_advice": {"band": band, "reason": reason}}}
 
 
-def impact(band="care"):
+def evidence_of(band="care"):
+    """`GET /api/experiments/<id>` of the run."""
     return {
-        "slo_id": SLO,
-        "bad_events": 2,
-        "valid_events": 5,
-        "budget_burned": 0.0002,
-        "advice_at_start": {"band": band, "reason": CARE} if band else None,
+        "experiment": {
+            "id": RUN,
+            "name": "api-worker jobs within the SLO",
+            "status": "completed",
+            "target_system": "api-worker",
+            "target_environment": "demo",
+        },
+        "evidence": {
+            "kind": "chaos",
+            "hypothesis": {"before_met": True, "after_met": True},
+            "recovery": {},
+            "steps": [],
+            "objectives": [{"nfr_id": "jobs-accepted", "state": "breached"}],
+            "load": None,
+            "slos": [{"slo_id": SLO, "budget_burned": 0.0002, "band_at_start": band}],
+        },
     }
 
 
@@ -88,9 +102,18 @@ def stack():
     return {
         f"/api/slos/{SLO}": advice("care", CARE),
         f"/api/slos/{LATENCY}": advice("protect", PROTECT),
-        f"/api/experiments/{RUN}": {
-            "experiment": {"id": RUN, "target_environment": "demo"},
-            "evidence": {"slos": [{"slo_id": SLO, "budget_burned": 0.0002}]},
+        f"/api/experiments/{RUN}": evidence_of(),
+        "/api/me": {"username": "admin"},
+        f"/api/runs/{REQUEST}": {
+            "run": {
+                "id": REQUEST,
+                "state": "pending_approval",
+                "requested_by": "demo-tour",
+            },
+            "approval": {
+                "request": {"pin_hash": "pin-1", "binding": 1, "tier": "T3"},
+                "cannot_approve": None,
+            },
         },
         f"/api/slos/{SLO}/runs": {"runs": [run_row]},
         "/api/dora/25?lei=529900T8BM49AURSDO55&entity=cif-0001": {
@@ -109,22 +132,19 @@ def stack():
 
 
 class Stack:
-    """The fake stack: `pages` by path, the result of the run, and every
-    request seen."""
+    """The fake stack: `pages` by path, what the daemon says to the run, and
+    every request seen."""
 
     def __init__(self):
         self.pages = stack()
-        self.result = {
-            "content": [{"type": "text", "text": TOON}],
-            "structuredContent": {
-                "journal": {
-                    "experiment_id": RUN,
-                    "status": "completed",
-                    "slo_impacts": [impact()],
-                },
-                "ingestion": "ingested",
-            },
+        self.dry_run = {
+            "allowed": True,
+            "refusals": [],
+            "tier": "T3",
+            "execution_hash": "plan-1",
         }
+        # The state of the run once it is approved.
+        self.ends = "passed"
         self.rpc_error = None
         self.seen = []
         fake = self
@@ -139,6 +159,12 @@ class Stack:
                 size = int(self.headers.get("Content-Length", "0"))
                 sent = json.loads(self.rfile.read(size))
                 fake.seen.append(("POST", sent, self.headers.get("Authorization")))
+                if self.path == f"/api/runs/{REQUEST}/approve":
+                    run = fake.pages[f"/api/runs/{REQUEST}"]["run"]
+                    run.update(state=fake.ends, approved_by="admin")
+                    run["experiment_id"] = RUN if fake.ends == "passed" else None
+                    self.answer(200, {"state": "queued"}, plain=True)
+                    return
                 if sent["method"] == "notifications/initialized":
                     self.answer(202, None)
                     return
@@ -149,12 +175,16 @@ class Stack:
                 if fake.rpc_error:
                     reply["error"] = {"code": -32602, "message": fake.rpc_error}
                 else:
-                    reply["result"] = fake.result
+                    facts = {
+                        "tumult_dry_run": fake.dry_run,
+                        "tumult_submit_run": {"run_id": REQUEST},
+                    }[sent["params"]["name"]]
+                    reply["result"] = {"structuredContent": {"facts": facts}}
                 self.answer(200, reply)
 
-            def answer(self, status, body, session=False):
+            def answer(self, status, body, session=False, plain=False):
                 data = b""
-                if body is not None and self.command == "POST":
+                if body is not None and self.command == "POST" and not plain:
                     data = f"event: message\ndata: {json.dumps(body)}\n\n".encode()
                 elif body is not None:
                     data = json.dumps(body).encode()
@@ -218,9 +248,14 @@ class SloDoraCheckTests(unittest.TestCase):
                 f" {CARE}",
                 f"ok   slo: {LATENCY} reads protect, so the Tour leaves it alone:"
                 f" {PROTECT}",
-                f"ok   slo: tumult-mcp ran api-worker-jobs-slo.toon: completed, run"
+                f"ok   slo: tumult-mcp asked the daemon for the run {REQUEST},"
+                " tier T3",
+                "ok   slo: demo-tour asked for the run and admin, another user,"
+                " approved it (tier T3)",
+                f"ok   slo: the run ended passed, its evidence is {RUN}",
+                "ok   slo: the daemon ran api-worker-jobs-slo.toon: completed, run"
                 f" {RUN}",
-                "ok   slo: the journal keeps the band at the start of the run: care"
+                "ok   slo: the run keeps the band of the SLO at its start: care"
                 " (the SLO read care)",
                 "ok   slo: Krönika holds the run in the environment demo",
                 f"ok   slo: run_slo_impacts of the run for {SLO}: budget burned"
@@ -233,29 +268,29 @@ class SloDoraCheckTests(unittest.TestCase):
             ],
         )
         self.assertEqual(code, 0)
-        self.assertEqual(self.journal.read_text(), TOON + "\n")
+        self.assertIn(f'experiment_id: "{RUN}"\n', self.journal.read_text())
 
-    def test_the_run_goes_through_tumult_mcp_with_the_file_of_its_slo(self):
+    def test_the_agent_asks_with_its_token_and_admin_approves_with_another(self):
         self.check()
 
         posts = [(sent, auth) for verb, sent, auth in self.stack.seen if verb == "POST"]
+        calls = [
+            (sent["params"]["name"], sent["params"]["arguments"], auth)
+            for sent, auth in posts
+            if sent.get("method") == "tools/call"
+        ]
         self.assertEqual(
-            [sent["method"] for sent, _ in posts],
-            ["initialize", "notifications/initialized", "tools/call"],
+            [name for name, _, _ in calls], ["tumult_dry_run", "tumult_submit_run"]
         )
-        self.assertEqual({auth for _, auth in posts}, {f"Bearer {MCP_TOKEN}"})
-        call = posts[2][0]["params"]
-        self.assertEqual(call["name"], "tumult_run_experiment")
-        self.assertEqual(
-            call["arguments"],
-            {
-                "experiment_path": "/demo/kronika/experiments/api-worker-jobs-slo.toon",
-                "slo_paths": ["/demo/kronika/slos/jobs-availability.json"],
-                "journal_path": "/demo/journals/api-worker-jobs-slo.journal.toon",
-                "force": True,
-                "format": "toon",
-            },
-        )
+        for _, arguments, auth in calls:
+            self.assertEqual(auth, f"Bearer {MCP_TOKEN}")
+            self.assertEqual(
+                arguments["experiment_path"],
+                "/demo/kronika/experiments/api-worker-jobs-slo.toon",
+            )
+            self.assertEqual(arguments["environment"], "demo")
+        approvals = [auth for sent, auth in posts if "pin" in sent]
+        self.assertEqual(approvals, [f"Bearer {TOKEN}"])
         gets = {auth for verb, _, auth in self.stack.seen if verb == "GET"}
         self.assertEqual(gets, {f"Bearer {TOKEN}"})
 
@@ -302,16 +337,14 @@ class SloDoraCheckTests(unittest.TestCase):
             lines,
         )
 
-    def test_a_journal_without_the_band_at_the_start_fails(self):
-        self.stack.result["structuredContent"]["journal"]["slo_impacts"] = [
-            impact(None)
-        ]
+    def test_a_run_without_the_band_at_its_start_fails(self):
+        self.stack.pages[f"/api/experiments/{RUN}"] = evidence_of(None)
 
         code, lines = self.check()
 
         self.assertEqual(code, 1)
         self.assertIn(
-            "FAIL slo: the journal keeps the band at the start of the run: None"
+            "FAIL slo: the run keeps the band of the SLO at its start: None"
             " (the SLO read care)",
             lines,
         )
@@ -373,18 +406,20 @@ class SloDoraCheckTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"FAIL slo: the page of {SLO} does not list the run {RUN}", lines)
 
-    def test_a_run_krönika_does_not_hold_fails(self):
-        del self.stack.pages[f"/api/experiments/{RUN}"]
+    def test_a_run_that_was_rejected_fails_with_its_reason_and_reads_no_more(self):
+        self.stack.ends = "rejected"
 
         code, lines = self.check()
 
         self.assertEqual(code, 1)
-        self.assertIn(f"FAIL slo: Krönika holds no run {RUN} (HTTP 404)", lines)
+        self.assertEqual(
+            lines[-1], f"FAIL slo: the run {REQUEST} ran no step: it is rejected"
+        )
 
     def test_a_run_of_another_environment_and_with_no_budget_burned_fails(self):
         detail = self.stack.pages[f"/api/experiments/{RUN}"]
         detail["experiment"]["target_environment"] = "lab"
-        detail["evidence"]["slos"] = []
+        detail["evidence"]["slos"][0]["budget_burned"] = None
 
         code, lines = self.check()
 
@@ -410,22 +445,17 @@ class SloDoraCheckTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(len(lines), 3, lines)
         self.assertTrue(
-            lines[2].startswith("FAIL slo: tumult-mcp refused the call: "), lines
+            lines[2].startswith("FAIL slo: tumult-mcp refused tumult_dry_run: "),
+            lines,
         )
 
-    def test_a_run_that_did_not_run_says_what_tumult_mcp_said(self):
-        self.stack.result = {
-            "isError": True,
-            "content": [{"type": "text", "text": "validation error: no SLO"}],
-        }
+    def test_a_run_the_daemon_refuses_says_why(self):
+        self.stack.dry_run = {"allowed": False, "refusals": [{"reason": "no SLO"}]}
 
         code, lines = self.check()
 
         self.assertEqual(code, 1)
-        self.assertEqual(
-            lines[2],
-            "FAIL slo: tumult_run_experiment did not run: validation error: no SLO",
-        )
+        self.assertEqual(lines[2], "FAIL slo: the daemon refuses the run: no SLO")
 
     def test_an_slo_krönika_does_not_keep_fails_before_the_run(self):
         del self.stack.pages[f"/api/slos/{SLO}"]
@@ -441,15 +471,13 @@ class SloDoraCheckTests(unittest.TestCase):
         self.assertFalse([s for s in self.stack.seen if s[0] == "POST"])
 
     def test_a_krönika_that_answers_another_shape_fails_its_lines(self):
-        self.stack.pages[f"/api/experiments/{RUN}"] = {"experiment": {}}
+        self.stack.pages[f"/api/runs/{REQUEST}"] = {"run": {}}
 
         code, lines = self.check()
 
         self.assertEqual(code, 1)
         self.assertTrue(
-            lines[-1].startswith(
-                f"FAIL slo: {self.stack.url} did not answer as documented: "
-            ),
+            lines[-1].startswith("FAIL slo: the daemon did not run the example: "),
             lines,
         )
 

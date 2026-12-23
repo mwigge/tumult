@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Live proof of the Tour lab of the one demo stack (round 3.1.1, O5): the
-# first lesson runs through tumult-mcp and lands in Krönika, and the Rust
-# control panel of the demo is gone.
+# Live proof of the Tour lab of the one demo stack: the first lesson asks
+# the daemon for a run through tumult-mcp, admin approves it as another
+# user, the run lands in Krönika, and the Rust control panel is gone.
 #
 # It copies the committed tree of this checkout (git archive HEAD) to a new
 # folder, as a clean clone has it: no .env. In that copy:
@@ -10,10 +10,12 @@
 #      the host no container named demo-control-panel; labs has the token
 #      tumult-mcp takes and no bootstrap token; the home page of the labs
 #      shell starts with the tour and links to Krönika; the tour reaches
-#      tumult-mcp with an operator token; the first lesson calls discover,
-#      validate and run through tumult-mcp, the run completes as planned,
-#      the lesson says "Saved in Krönika" with a link, and Krönika holds the
-#      run in the environment demo.
+#      tumult-mcp with an operator token; tumultd has the Docker socket, and
+#      tumult-mcp and labs have none; the first lesson calls discover,
+#      validate, dry run and submit through tumult-mcp, the run waits, admin
+#      approves it through the API, it completes as planned, the lesson says
+#      "Saved in Krönika" with a link, and Krönika holds the run in the
+#      environment demo.
 #   2. make demo-check in the same copy: it deletes the data of the stack,
 #      starts it again and checks Demo Firm and the environment demo.
 #      check.py after: the services are up again, and still no

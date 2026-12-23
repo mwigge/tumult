@@ -16,15 +16,14 @@
 #                         `demo-check` (the PostgreSQL failover and the restore
 #                         with its RPO) and the demo GameDay, and compares their
 #                         journals too. Every run goes to the Krönika of the
-#                         stack, as each `tumult run` in tumult-mcp does, and
-#                         the check then asks that Krönika: scripts/dr-check.py
+#                         stack, and the check then asks it: scripts/dr-check.py
 #                         for the DR view, the DR page, the DR reports and the
 #                         plan scenarios the DR examples count for,
 #                         scripts/incident-check.py for the demo incident the
 #                         seed imported and for the incident feed of the DORA
 #                         score, and scripts/starmap-check.py for the Star Map.
 #                         Last, scripts/slo-dora-check.py walks the Tour step
-#                         From SLO to DORA: it runs the SLO example of the
+#                         From SLO to DORA: it asks for the SLO example of the
 #                         Krönika demo through tumult-mcp and follows its run
 #                         from the SLO to the DORA row it cites.
 #                         Exits non-zero on any failure.
@@ -66,8 +65,22 @@
 # not need Docker. The suppressed-risk line is skipped unless a risk is
 # suppressed already.
 #
-# Runs each experiment inside the tumult-mcp container via `tumult run`, the
-# same container the Tour of the learn labs calls through the MCP run tool.
+# The full check runs each experiment as the Tour of the learn labs does: it
+# asks tumult-mcp for the run as the user demo-tour, and the daemon runs it.
+# A person approves such a run. This is a check, so it approves each one
+# itself, as admin, another user than the one who asks, and prints both names
+# (scripts/stack_run.py). A run that is refused, rejected or left waiting is
+# a failure with its reason. The daemon writes no journal file: the check
+# reads the evidence of each run back from Krönika, in the layout of a
+# journal, and judges that.
+#
+# The warm-up of make demo approves nothing. The person who typed make demo
+# runs its experiments, with `tumult run` in the container of tumultd, the
+# one container that has the Docker socket. The CLI sends each journal to
+# Krönika and its spans to the collector, so the dashboards have data.
+#
+# The demo GameDay runs with the CLI in the container of tumult-mcp: its
+# steps stay in a folder of their own and need no Docker.
 #
 # Journals and run logs go to a directory of this run. It is removed at the
 # end, unless a journal was not as expected: then it is kept and its path is
@@ -99,6 +112,9 @@ DO_WAIT=1
 # other: by its journal, not by the exit status of `tumult run`.
 EXPECTATIONS="${REPO_ROOT}/demo/experiments/expectations.json"
 JOURNAL_CHECK="${REPO_ROOT}/scripts/check-proof-journals.py"
+# Asks for a run as an agent, approves it as admin and keeps its evidence.
+STACK_RUN="${REPO_ROOT}/scripts/stack_run.py"
+RUN_WAIT="${RUN_WAIT:-300}"
 # Not in the warm-up of `make demo`, which runs the ten domains only.
 FULL_ONLY=" demo-guard-halt demo-topo-recommended demo-topo-blind "
 SWEEP=()
@@ -123,9 +139,10 @@ INCIDENT_FILE="${REPO_ROOT}/demo/kronika/incidents/demo-incident.json"
 INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
 # What the journal of each experiment of the Krönika seed must hold.
 SEED_EXPECTATIONS="${REPO_ROOT}/demo/kronika/experiments/expectations.json"
-# The Tour step From SLO to DORA: its example runs through tumult-mcp, with
-# the token for MCP of demo-tour, as the Tour runs it. Its journal is
-# judged by the same expectations file, under the proof demo-check.
+# The Tour step From SLO to DORA: the check asks for its example through
+# tumult-mcp, with the token for MCP of demo-tour, as the Tour does. Its
+# evidence is judged by the same expectations file, under the proof
+# demo-check.
 SLO_DORA_CHECK="${REPO_ROOT}/scripts/slo-dora-check.py"
 SLO_DORA_WAIT="${SLO_DORA_WAIT:-60}"
 TOUR_TOKEN_FILE=/lab-daemon/demo-tour.token
@@ -348,31 +365,68 @@ check_seed() {
 }
 
 # ── Sweep ─────────────────────────────────────────────────────────
-# `tumult run` in the container is the CLI: it reads no TUMULT_TOOL_POLICY,
-# only the file in its home. Give it the policy of the demo, for the SSH
-# commands of demo-ssh, which need an exact entry on the CLI too.
-give_the_cli_the_demo_policy() {
-  # shellcheck disable=SC2016 # the shell of the container fills these in
-  $COMPOSE exec -T tumult-mcp sh -c \
-    'umask 077 && mkdir -p "$HOME/.tumult" && cp "$TUMULT_TOOL_POLICY" "$HOME/.tumult/tools.toon"' \
-    </dev/null >"${WORK}/cli-policy.log" 2>&1
+# The token for MCP of the user demo-tour, which lab-setup wrote to a volume
+# that only labs reads. The Tour asks for its runs with it.
+MCP_TOKEN=""
+tour_token() {
+  [[ -n "$MCP_TOKEN" ]] && return 0
+  MCP_TOKEN="$($COMPOSE exec -T labs cat "$TOUR_TOKEN_FILE" </dev/null 2>/dev/null)" || MCP_TOKEN=""
+  [[ -n "$MCP_TOKEN" ]] && return 0
+  fail "labs has no ${TOUR_TOKEN_FILE}, the token for tumult-mcp. See: $COMPOSE logs lab-setup"
+  return 1
 }
 
-# Run one experiment in the demo and bring its journal out. The journal of
-# an earlier run is removed first, so a run that writes none leaves none.
-# $2 is the directory of the experiment in the container, and $3 the
-# directory of this check that takes its journal. tumult-mcp sends the
-# journal to the Krönika of the stack by itself.
-# -T: no TTY (safe under make / CI); stdin is not the caller's.
-run_experiment() {
-  local name="$1" from="${2:-/demo/experiments}" into="${3:-sweep}" rc=0 status
-  local journal="/journals/${name}.journal.toon"
-  local out="${WORK}/${into}/${name}"
-  $COMPOSE exec -T tumult-mcp rm -f "$journal" </dev/null >/dev/null 2>&1 || true
-  $COMPOSE exec -T tumult-mcp \
-    tumult run "${from}/${name}.toon" --journal-path "$journal" --force \
+# Ask for one experiment as the Tour does, approve it as admin, and keep its
+# evidence. $2 is the directory of the experiment in tumult-mcp, $3 the one
+# in this repository, and $4 the directory of this check that takes the
+# evidence. A run that gives none leaves no file, so the journal check fails
+# it; the reason is printed here.
+ask_for_run() {
+  local name="$1" from="${2:-/demo/experiments}" here="${3:-demo/experiments}" into="${4:-sweep}"
+  local out="${WORK}/${into}/${name}" rc=0 line status
+  rm -f "${out}.journal.toon"
+  TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" MCP_TOKEN="$MCP_TOKEN" \
+    python3 "$STACK_RUN" "$KRONIKA_URL" --mcp "$MCP_URL" \
+    --experiment "${from}/${name}.toon" --definition "${REPO_ROOT}/${here}/${name}.toon" \
+    --journal "${out}.journal.toon" --wait "$RUN_WAIT" \
     </dev/null >"${out}.log" 2>&1 || rc=$?
-  if ! $COMPOSE exec -T tumult-mcp cat "$journal" </dev/null >"${out}.journal.toon" 2>/dev/null; then
+  while IFS= read -r line; do info "${line#ok   }"; done \
+    < <(grep -E '^(ok   |FAIL )' "${out}.log")
+  status="$(sed -n 's/^Status: //p' "${out}.log" | head -1)"
+  info "${name}  (${status:-no status}, exit ${rc})"
+}
+
+# `tumult run` in the container of tumultd is the CLI: it reads no
+# TUMULT_TOOL_POLICY, only the file in its home. Give it the policy of the
+# demo, for the SSH commands of demo-ssh, which need an exact entry on the
+# CLI too. The home of the user is read-only there, so it gets one in /tmp.
+CLI_HOME=/tmp/demo-warm-up
+give_the_cli_the_demo_policy() {
+  # shellcheck disable=SC2016 # the shell of the container fills these in
+  $COMPOSE exec -T tumultd sh -c \
+    'umask 077 && mkdir -p "$1/.tumult" && cp "$TUMULT_TOOL_POLICY" "$1/.tumult/tools.toon"' \
+    sh "$CLI_HOME" </dev/null >"${WORK}/cli-policy.log" 2>&1
+}
+
+# Run one experiment of the warm-up with the CLI in the container of
+# tumultd, and bring its journal out. The journal of an earlier run is
+# removed first, so a run that writes none leaves none. The CLI sends the
+# journal to the daemon with the bootstrap token that its container has.
+# -T: no TTY (safe under make / CI); stdin is not the caller's.
+warm_up_run() {
+  local name="$1" rc=0 status
+  local journal="${CLI_HOME}/${name}.journal.toon"
+  local out="${WORK}/sweep/${name}"
+  $COMPOSE exec -T tumultd rm -f "$journal" </dev/null >/dev/null 2>&1 || true
+  # shellcheck disable=SC2016 # the shell of the container fills these in
+  $COMPOSE exec -T \
+    -e "HOME=${CLI_HOME}" -e TUMULT_DAEMON_URL=http://localhost:4318 \
+    -e OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4317 \
+    -e OTEL_SERVICE_NAME=tumult -e TUMULT_OTEL_ENABLED=true \
+    tumultd sh -c 'TUMULT_DAEMON_TOKEN="$KRONIKA_BOOTSTRAP_TOKEN" exec "$@"' sh \
+    tumult run "/demo/experiments/${name}.toon" --journal-path "$journal" --force \
+    </dev/null >"${out}.log" 2>&1 || rc=$?
+  if ! $COMPOSE exec -T tumultd cat "$journal" </dev/null >"${out}.journal.toon" 2>/dev/null; then
     rm -f "${out}.journal.toon"
   fi
   status="$(sed -n 's/^Status: //p' "${out}.log" | head -1)"
@@ -402,16 +456,25 @@ sweep() {
   fi
   echo "Running the fault sweep (${#SWEEP[@]} experiments)..."
   local name
-  if ! give_the_cli_the_demo_policy; then
-    complain "sweep: the CLI of tumult-mcp could not get the demo policy: $(tail -1 "${WORK}/cli-policy.log")"
+  if [[ "$MODE" == "populate" ]]; then
+    if ! give_the_cli_the_demo_policy; then
+      warn "sweep: the CLI in tumultd could not get the demo policy: $(tail -1 "${WORK}/cli-policy.log")"
+    fi
+    for name in "${SWEEP[@]}"; do
+      warm_up_run "$name"
+    done
+    $COMPOSE exec -T tumultd rm -rf "$CLI_HOME" </dev/null >/dev/null 2>&1 || true
+    return 0
   fi
+  tour_token || return 1
+  echo "Each run is asked for as demo-tour and approved by this check as admin, another user."
   for name in "${SWEEP[@]}"; do
-    run_experiment "$name"
+    ask_for_run "$name"
   done
   # The first runs once more in the same stack, and the journal check judges
   # that run: a run that completes leaves no fault behind to refuse it.
-  if [[ "$MODE" == "full" && ${#SWEEP[@]} -gt 0 ]]; then
-    run_experiment "${SWEEP[0]}"
+  if [[ ${#SWEEP[@]} -gt 0 ]]; then
+    ask_for_run "${SWEEP[0]}"
   fi
 }
 
@@ -445,8 +508,8 @@ recovery_line() {
 }
 
 # Run the examples of the full check, each on a fresh PostgreSQL pair, and
-# make the pair again after the last one. Each goes to the Krönika of the
-# stack, as every run in tumult-mcp does.
+# make the pair again after the last one. The check asks for each as for an
+# experiment of the sweep.
 sweep_examples() {
   local listed name
   if ! listed="$(python3 "$JOURNAL_CHECK" --proof demo-check --list "$EXAMPLES" 2>&1)"; then
@@ -459,10 +522,11 @@ sweep_examples() {
     fail "examples: cannot make a directory for the journals"
     return 1
   fi
+  tour_token || return 1
   echo "Running the examples in the demo (${#EXAMPLE_SWEEP[@]})..."
   for name in "${EXAMPLE_SWEEP[@]}"; do
     reset_postgres_pair || return 1
-    run_experiment "$name" /demo/examples examples
+    ask_for_run "$name" /demo/examples examples examples
     recovery_line "${WORK}/examples/${name}.journal.toon"
   done
   reset_postgres_pair
@@ -567,21 +631,17 @@ assert_incidents() {
 }
 
 # Walk the Tour step From SLO to DORA: the advice of the SLOs, the run of
-# the SLO example through tumult-mcp, then the run on the page of its SLO
-# and in the DORA evidence of Demo Firm. Then judge its journal.
+# the SLO example, asked for through tumult-mcp and approved as admin, then
+# the run on the page of its SLO and in the DORA evidence of Demo Firm. Then
+# judge its evidence.
 assert_slo_to_dora() {
-  local rc=0 out token
+  local rc=0 out
   if ! work_dir || ! mkdir -p "${WORK}/slo"; then
     fail "slo: cannot make a directory for the journal"
     return 1
   fi
-  # lab-setup wrote it to a volume that only labs reads.
-  token="$($COMPOSE exec -T labs cat "$TOUR_TOKEN_FILE" </dev/null 2>/dev/null)" || token=""
-  if [[ -z "$token" ]]; then
-    fail "slo: labs has no ${TOUR_TOKEN_FILE}, the token for tumult-mcp. See: $COMPOSE logs lab-setup"
-    return 1
-  fi
-  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" MCP_TOKEN="$token" \
+  tour_token || return 1
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" MCP_TOKEN="$MCP_TOKEN" \
     python3 "$SLO_DORA_CHECK" "$KRONIKA_URL" --mcp "$MCP_URL" \
     --journal "${WORK}/slo/api-worker-jobs-slo.journal.toon" --wait "$SLO_DORA_WAIT" 2>&1)" || rc=1
   if [[ -z "$out" ]]; then
