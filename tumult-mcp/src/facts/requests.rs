@@ -115,11 +115,15 @@ pub(crate) async fn dry_run(facts: &Facts<'_>, wanted: &Wanted) -> Result<Answer
 
 /// The answer for a definition the daemon does not take.
 fn not_taken(said: &Value) -> Answer {
-    let refusals = match said["refusals"].as_array() {
+    with_refusals(json!({ "allowed": false, "refusals": refusals_in(said) }))
+}
+
+/// Why the daemon does not take a definition, each with its rule.
+pub(super) fn refusals_in(said: &Value) -> Vec<Value> {
+    match said["refusals"].as_array() {
         Some(refusals) => refusals.clone(),
         None => vec![json!({ "rule": "definition", "reason": field(said, "error") })],
-    };
-    with_refusals(json!({ "allowed": false, "refusals": refusals }))
+    }
 }
 
 /// `told` as an answer that says what no refusal means.

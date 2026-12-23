@@ -99,6 +99,7 @@ pub(crate) const fn rule_for_fact(place: &Place) -> ToolRule {
         | Place::GameDayScoreboard(_)
         | Place::Risk(_)
         | Place::Run(_)
+        | Place::Draft(_)
         | Place::StarNode(_) => rule(Role::Viewer, Reach::OwnEnvironments),
     }
 }
@@ -146,13 +147,16 @@ pub(crate) fn rule_for_tool(name: &str) -> Option<ToolRule> {
         | "tumult_manual_get"
         | "tumult_manual_plans_list" => Some(rule(Viewer, Every)),
         "tumult_risks"
+        | "tumult_suggest_experiments"
         | "tumult_due"
         | "tumult_run_findings"
         | "tumult_compare_runs"
         | "tumult_evidence"
         | "tumult_run_status" => Some(rule(Viewer, Own)),
-        // As POST /api/runs and /api/runs/dry-run.
-        "tumult_dry_run" | "tumult_submit_run" => Some(rule(Operator, Own)),
+        // As POST /api/runs, /api/runs/dry-run and /api/drafts.
+        "tumult_dry_run" | "tumult_submit_run" | "tumult_draft_experiment" => {
+            Some(rule(Operator, Own))
+        }
         "tumult_create_experiment" => Some(rule(Operator, NoEnv)),
         "tumult_run_experiment"
         | "tumult_report"

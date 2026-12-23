@@ -5,7 +5,9 @@ use rmcp::model::CallToolRequestParams;
 
 use crate::error::ToolError;
 use crate::facts::{self, Answer, Asked, Facts, LatestRuns, Refused};
-use crate::handler::schema::{CompareRunsTool, DueTool, EvidenceTool, RisksTool, RunFindingsTool};
+use crate::handler::schema::{
+    CompareRunsTool, DueTool, EvidenceTool, RisksTool, RunFindingsTool, SuggestExperimentsTool,
+};
 use crate::handler::CallToolError;
 
 use super::{parse_args, ToolOutput};
@@ -14,6 +16,10 @@ use super::{parse_args, ToolOutput};
 /// most.
 const RISKS: u64 = 20;
 const MOST_RISKS: u64 = 100;
+
+/// The same for the candidates of `tumult_suggest_experiments`.
+const CANDIDATES: u64 = 10;
+const MOST_CANDIDATES: u64 = 50;
 
 /// Whether `tool` answers from the facts.
 pub(super) fn is_one(tool: &str) -> bool {
@@ -24,6 +30,7 @@ pub(super) fn is_one(tool: &str) -> bool {
             | "tumult_run_findings"
             | "tumult_compare_runs"
             | "tumult_evidence"
+            | "tumult_suggest_experiments"
     )
 }
 
@@ -38,6 +45,8 @@ pub(super) enum Question {
     Runs(RunFindingsTool),
     Compare(CompareRunsTool),
     Evidence(EvidenceTool),
+    /// The first of the candidates of an environment.
+    Suggest(Option<String>, usize),
 }
 
 impl Question {
@@ -50,12 +59,18 @@ impl Question {
         match params.name.as_ref() {
             "tumult_risks" => {
                 let args: RisksTool = parse_args(params)?;
-                Ok(Self::Risks(args.environment, risks_limit(args.limit)?))
+                let limit = limit_of(args.limit, RISKS, MOST_RISKS)?;
+                Ok(Self::Risks(args.environment, limit))
             }
             "tumult_due" => parse_args(params).map(Self::Due),
             "tumult_run_findings" => runs_asked(parse_args(params)?),
             "tumult_compare_runs" => parse_args(params).map(Self::Compare),
             "tumult_evidence" => parse_args(params).map(Self::Evidence),
+            "tumult_suggest_experiments" => {
+                let args: SuggestExperimentsTool = parse_args(params)?;
+                let limit = limit_of(args.limit, CANDIDATES, MOST_CANDIDATES)?;
+                Ok(Self::Suggest(args.environment, limit))
+            }
             other => Err(CallToolError::unknown_tool(other)),
         }
     }
@@ -65,6 +80,9 @@ impl Question {
         match self {
             Self::Risks(environment, limit) => {
                 facts::risks(facts, environment.as_deref(), *limit).await
+            }
+            Self::Suggest(environment, limit) => {
+                facts::suggestions(facts, environment.as_deref(), *limit).await
             }
             Self::Due(args) => facts::due(facts, args.environment.as_deref()).await,
             Self::Run(id) => facts::run_findings(facts, id).await,
@@ -91,13 +109,14 @@ impl Question {
     }
 }
 
-/// The number of risks a call asks for with `limit`.
-fn risks_limit(limit: Option<u64>) -> Result<usize, CallToolError> {
-    let limit = limit.unwrap_or(RISKS);
-    if !(1..=MOST_RISKS).contains(&limit) {
+/// The number of rows a call asks for with `limit`: 1 to `most`, and
+/// `default` when it names none.
+fn limit_of(limit: Option<u64>, default: u64, most: u64) -> Result<usize, CallToolError> {
+    let limit = limit.unwrap_or(default);
+    if !(1..=most).contains(&limit) {
         return Err(CallToolError::invalid_arguments(
             "limit",
-            Some(format!("limit is 1 to {MOST_RISKS}")),
+            Some(format!("limit is 1 to {most}")),
         ));
     }
     usize::try_from(limit)
@@ -155,7 +174,8 @@ mod tests {
                 "tumult_due",
                 "tumult_evidence",
                 "tumult_risks",
-                "tumult_run_findings"
+                "tumult_run_findings",
+                "tumult_suggest_experiments"
             ]
         );
     }

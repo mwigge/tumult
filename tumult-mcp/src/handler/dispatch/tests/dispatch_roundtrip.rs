@@ -486,6 +486,7 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
         ),
         ("tumult_risks", serde_json::json!({})),
         ("tumult_due", serde_json::json!({})),
+        ("tumult_suggest_experiments", serde_json::json!({})),
         ("tumult_run_findings", serde_json::json!({})),
         (
             "tumult_compare_runs",
@@ -497,8 +498,13 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
             serde_json::json!({ "experiment_path": "test.toon" }),
         ),
     ];
-    // These two need a daemon: `tests/requests.rs` calls them beside one.
-    let of_a_daemon = ["tumult_submit_run", "tumult_run_status"];
+    // These need a daemon: `tests/requests.rs` and `tests/drafts.rs` call them
+    // beside one.
+    let of_a_daemon = [
+        "tumult_submit_run",
+        "tumult_run_status",
+        "tumult_draft_experiment",
+    ];
 
     // This test must exercise every tool that advertises an output schema.
     let mut covered: Vec<&str> = calls.iter().map(|(name, _)| *name).collect();

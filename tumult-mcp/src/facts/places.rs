@@ -49,6 +49,8 @@ pub(crate) enum Place {
     Risk(String),
     /// What one run found.
     Run(String),
+    /// One draft of an experiment with its reasons.
+    Draft(String),
     /// One node of the Star Map with its details and its neighbours.
     StarNode(String),
 }
@@ -108,6 +110,12 @@ const KINDS: &[Kind] = &[
         description: "What one run found. Ids come from tumult_run_findings.",
     },
     Kind {
+        host: "draft",
+        variable: Some("id"),
+        name: "Draft",
+        description: "A draft experiment with its reasons. Ids come from tumult_draft_experiment.",
+    },
+    Kind {
         host: "gameday-scoreboard",
         variable: Some("id"),
         name: "GameDay scoreboard",
@@ -133,6 +141,7 @@ impl Place {
             Self::GameDayScoreboard(id) => ("gameday-scoreboard", Some(id)),
             Self::Risk(id) => ("risk", Some(id)),
             Self::Run(id) => ("run", Some(id)),
+            Self::Draft(id) => ("draft", Some(id)),
             Self::StarNode(id) => ("starmap", Some(id)),
         }
     }
@@ -157,7 +166,7 @@ impl Place {
     /// that [`Self::at`] and the source of the facts take.
     pub(super) fn can_be_read(&self) -> bool {
         let most = match self {
-            Self::Run(_) | Self::GameDayScoreboard(_) => MAX_ID_CHARS,
+            Self::Run(_) | Self::Draft(_) | Self::GameDayScoreboard(_) => MAX_ID_CHARS,
             _ => MAX_NAME_CHARS,
         };
         self.parts()
@@ -208,6 +217,7 @@ impl Place {
             "gameday-scoreboard" => Self::GameDayScoreboard,
             "risk" => Self::Risk,
             "run" => Self::Run,
+            "draft" => Self::Draft,
             "starmap" => Self::StarNode,
             _ => return Ok(None),
         };
@@ -273,6 +283,7 @@ mod tests {
             (Place::Run(name(100)), true),
             (Place::Run(name(101)), false),
             (Place::GameDayScoreboard(name(101)), false),
+            (Place::Draft(name(101)), false),
             (Place::StarNode(name(200)), true),
             (Place::StarNode(name(201)), false),
             (Place::Risk(String::new()), false),
@@ -292,6 +303,7 @@ mod tests {
             Place::Faults(name()),
             Place::Risk(name()),
             Place::Run(name()),
+            Place::Draft(name()),
             Place::GameDayScoreboard(name()),
             Place::StarNode(name()),
         ]
@@ -373,6 +385,7 @@ mod tests {
                 "tumult://fault-catalog/{plugin}",
                 "tumult://risk/{id}",
                 "tumult://run/{id}",
+                "tumult://draft/{id}",
                 "tumult://gameday-scoreboard/{id}",
                 "tumult://starmap/{node}"
             ]

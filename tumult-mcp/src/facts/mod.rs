@@ -9,8 +9,9 @@
 //! - Without it, the local lake answers, through the same handlers in this
 //!   process.
 //!
-//! A caller also asks the daemon for a run ([`requests`]): that is the one
-//! thing written, with the token of the caller, and never without a daemon.
+//! A caller also asks the daemon for a run ([`requests`]) or for a draft of
+//! an experiment ([`drafts`]): no other thing is written, each with the token
+//! of the caller, and never without a daemon.
 //!
 //! What comes back is text from journals and telemetry. It is cleaned here,
 //! in one place, before anything reads it (see [`clean`]), and no answer
@@ -20,6 +21,7 @@
 pub(crate) mod answer;
 mod catalog;
 mod clean;
+mod drafts;
 mod due;
 mod evidence;
 mod gamedays;
@@ -33,6 +35,7 @@ mod starmap;
 pub(crate) use answer::{from_the_definition, Answer};
 pub(crate) use catalog::{fault_catalog, faults_of, tool_policy};
 pub(crate) use clean::clean_text;
+pub(crate) use drafts::{draft, run_of, stored_draft, suggestions, DraftedRun};
 pub(crate) use due::{dr_due, due};
 pub(crate) use evidence::{evidence, Asked};
 pub(crate) use gamedays::{gameday_board, gameday_scoreboard};

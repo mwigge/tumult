@@ -1,13 +1,13 @@
-//! Dispatch bodies for the tools that ask the daemon for a run: the dry
-//! run, the request, and where the run stands. A file of the workspace is
+//! Dispatch bodies for the tools that ask the daemon for a run or a draft:
+//! the draft, the dry run, the request, and where the run stands. A file of the workspace is
 //! read here and goes to the daemon as text, with the token of the caller.
 //! Without a daemon the dry run is the check of `tumult run --dry-run` on
 //! this machine, and there is nothing to ask for a run.
 
 use rmcp::model::CallToolRequestParams;
 
-use crate::facts::{self, Answer, Definition, Facts, Refused, Seen, Wanted};
-use crate::handler::schema::{DryRunTool, RunStatusTool, SubmitRunTool};
+use crate::facts::{self, Answer, Definition, DraftedRun, Facts, Refused, Seen, Wanted};
+use crate::handler::schema::{DraftExperimentTool, DryRunTool, RunStatusTool, SubmitRunTool};
 use crate::handler::{CallToolError, TumultHandler};
 use crate::tools;
 
@@ -16,11 +16,11 @@ use super::parse_args;
 /// The longest name of a request, in characters.
 const MAX_KEY_CHARS: usize = 128;
 
-/// Whether `tool` asks the daemon for a run, or about one.
+/// Whether `tool` asks the daemon for a run or a draft, or about one.
 pub(super) fn is_one(tool: &str) -> bool {
     matches!(
         tool,
-        "tumult_dry_run" | "tumult_submit_run" | "tumult_run_status"
+        "tumult_dry_run" | "tumult_submit_run" | "tumult_run_status" | "tumult_draft_experiment"
     )
 }
 
@@ -29,6 +29,7 @@ pub(super) enum Request {
     DryRun(DryRunTool),
     Submit(SubmitRunTool),
     Status(String),
+    Draft(DraftExperimentTool),
 }
 
 impl Request {
@@ -49,6 +50,7 @@ impl Request {
                 let args: RunStatusTool = parse_args(params)?;
                 Ok(Self::Status(args.run_id))
             }
+            "tumult_draft_experiment" => parse_args(params).map(Self::Draft),
             other => Err(CallToolError::unknown_tool(other)),
         }
     }
@@ -62,20 +64,23 @@ impl Request {
     ) -> Result<Answer, Refused> {
         match self {
             Self::DryRun(args) if facts.of_a_daemon() => {
-                facts::dry_run(facts, &wanted(handler, args)?).await
+                facts::dry_run(facts, &wanted(handler, facts, args).await?).await
             }
             Self::DryRun(args) => {
                 tokio::task::block_in_place(|| check_here(handler, args)).map(facts::checked_here)
             }
             Self::Submit(args) => {
+                let named = Named {
+                    path: args.experiment_path.as_deref(),
+                    registry_id: args.registry_id.as_deref(),
+                    draft: args.draft.as_deref(),
+                };
+                let (definition, drafted) = named.definition(handler, facts).await?;
+                let target = args.target.clone();
                 let run = Wanted {
-                    definition: definition(
-                        handler,
-                        args.experiment_path.as_deref(),
-                        args.registry_id.as_deref(),
-                    )?,
+                    definition,
                     environment: args.environment.clone(),
-                    target: args.target.clone(),
+                    target: target.or(drafted.and_then(|drafted| drafted.target)),
                     vars: args.vars.clone(),
                 };
                 let seen = Seen {
@@ -85,6 +90,7 @@ impl Request {
                 facts::submit(facts, &run, &seen).await
             }
             Self::Status(id) => facts::run_status(facts, id).await,
+            Self::Draft(args) => facts::draft(facts, &args.candidate, &args.values).await,
         }
     }
 }
@@ -105,26 +111,38 @@ fn refused(reason: &str) -> Refused {
 }
 
 /// The run the dry run `args` asks about, for a daemon.
-fn wanted(handler: &TumultHandler, args: &DryRunTool) -> Result<Wanted, Refused> {
+async fn wanted(
+    handler: &TumultHandler,
+    facts: &Facts<'_>,
+    args: &DryRunTool,
+) -> Result<Wanted, Refused> {
     if args.slo_paths.is_some() {
         return Err(refused(
             "slo_paths is for a check without a daemon: this daemon has its own SLOs",
         ));
     }
-    let Some(environment) = args.environment.clone() else {
+    let named = Named {
+        path: args.experiment_path.as_deref(),
+        registry_id: args.registry_id.as_deref(),
+        draft: args.draft.as_deref(),
+    };
+    if named.draft.is_none() && args.environment.is_none() {
         return Err(refused(
             "environment is needed: the daemon says the risk tier and the approver for it",
         ));
-    };
-    let definition = definition(
-        handler,
-        args.experiment_path.as_deref(),
-        args.registry_id.as_deref(),
-    )?;
+    }
+    let (definition, drafted) = named.definition(handler, facts).await?;
+    // A draft is for one environment and one target.
+    let (its_environment, its_target) =
+        drafted.map_or((None, None), |run| (Some(run.environment), run.target));
     Ok(Wanted {
         definition,
-        environment,
-        target: args.target.clone(),
+        environment: args
+            .environment
+            .clone()
+            .or(its_environment)
+            .unwrap_or_default(),
+        target: args.target.clone().or(its_target),
         vars: args.vars.clone(),
     })
 }
@@ -143,22 +161,38 @@ fn in_workspace(handler: &TumultHandler, path: &str) -> Result<String, Refused> 
     })
 }
 
-/// The definition a call names: a file of the workspace, or one the daemon
-/// has.
-fn definition(
-    handler: &TumultHandler,
-    path: Option<&str>,
-    registry_id: Option<&str>,
-) -> Result<Definition, Refused> {
-    match (path, registry_id) {
-        (Some(path), None) => {
-            let resolved = in_workspace(handler, path)?;
-            tools::read_definition(&resolved, path)
-                .map(Definition::File)
-                .map_err(|e| Refused::Request(e.to_string()))
+/// What a call names of an experiment.
+struct Named<'a> {
+    path: Option<&'a str>,
+    registry_id: Option<&'a str>,
+    draft: Option<&'a str>,
+}
+
+impl Named<'_> {
+    /// The definition: a file of the workspace, one the daemon has, or the
+    /// newest version of a draft, with what that runs as.
+    async fn definition(
+        &self,
+        handler: &TumultHandler,
+        facts: &Facts<'_>,
+    ) -> Result<(Definition, Option<DraftedRun>), Refused> {
+        match (self.path, self.registry_id, self.draft) {
+            (Some(path), None, None) => {
+                let resolved = in_workspace(handler, path)?;
+                tools::read_definition(&resolved, path)
+                    .map(|toon| (Definition::File(toon), None))
+                    .map_err(|e| Refused::Request(e.to_string()))
+            }
+            (None, Some(id), None) => Ok((Definition::Registered(id.to_string()), None)),
+            (None, None, Some(id)) => {
+                let run = facts::run_of(facts, id).await?;
+                let definition = Definition::Registered(run.registry_id.clone());
+                Ok((definition, Some(run)))
+            }
+            _ => Err(refused(
+                "name one of experiment_path, registry_id and draft",
+            )),
         }
-        (None, Some(id)) => Ok(Definition::Registered(id.to_string())),
-        _ => Err(refused("name one of experiment_path and registry_id")),
     }
 }
 
@@ -170,12 +204,14 @@ fn check_here(
 ) -> Result<Result<String, String>, Refused> {
     let Some(path) = args.experiment_path.as_deref() else {
         return Err(refused(
-            "experiment_path is needed: this server has no daemon that has a registry_id",
+            "experiment_path is needed: this server has no daemon that has a registry_id or a \
+             draft",
         ));
     };
     // Nothing here judges these, so an answer would seem to hold for them.
     for (name, given) in [
         ("registry_id", args.registry_id.is_some()),
+        ("draft", args.draft.is_some()),
         ("environment", args.environment.is_some()),
         ("target", args.target.is_some()),
     ] {

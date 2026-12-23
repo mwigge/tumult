@@ -55,8 +55,10 @@ fn all_tools_listed() {
         DryRunTool::tool(),
         SubmitRunTool::tool(),
         RunStatusTool::tool(),
+        SuggestExperimentsTool::tool(),
+        DraftExperimentTool::tool(),
     ];
-    assert_eq!(tools.len(), 52);
+    assert_eq!(tools.len(), 54);
 }
 
 #[test]
@@ -126,6 +128,8 @@ fn tool_names_follow_convention() {
         DryRunTool::tool(),
         SubmitRunTool::tool(),
         RunStatusTool::tool(),
+        SuggestExperimentsTool::tool(),
+        DraftExperimentTool::tool(),
     ];
     for tool in &tools {
         assert!(
@@ -252,6 +256,8 @@ async fn list_tools_round_trip_returns_all_registered_tools() {
         "tumult_dry_run",
         "tumult_submit_run",
         "tumult_run_status",
+        "tumult_suggest_experiments",
+        "tumult_draft_experiment",
     ];
     let names: Vec<&str> = result.tools.iter().map(|t| t.name.as_ref()).collect();
     assert_eq!(
@@ -384,6 +390,8 @@ fn tool_annotations_reflect_tool_behavior() {
         CompareRunsTool::tool(),
         EvidenceTool::tool(),
         RunStatusTool::tool(),
+        SuggestExperimentsTool::tool(),
+        DraftExperimentTool::tool(),
     ];
     for tool in &read_only {
         let a = tool

@@ -344,6 +344,7 @@ fn an_empty_list_says_whether_there_is_none_or_it_is_not_known() {
         ("tumult_due", json!({}), "dr_tests"),
         ("tumult_due", json!({}), "slo_tests"),
         ("tumult_due", json!({}), "evidence"),
+        ("tumult_suggest_experiments", json!({}), "candidates"),
     ] {
         let answer = answer_of(&server.call(tool, arguments));
         assert!(

@@ -19,13 +19,14 @@ use super::schema::{
     AnalyzeStoreTool, AnalyzeTool, AutopilotExportTool, AutopilotNotifyTool, AutopilotRespondTool,
     AutopilotRunTool, AutopilotStatusTool, ChaosGraphCoverageGapsTool, ChaosGraphCypherTool,
     ChaosGraphNeighborsTool, ChaosGraphQueryTool, CompareRunsTool, ComplianceLineageTool,
-    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, DryRunTool, DueTool,
-    EvidenceTool, FaultCatalogTool, GameDayAnalyzeTool, GameDayCreateTool, GameDayListTool,
-    GameDayRunTool, ListExperimentsTool, ListJournalsTool, ManualCreateDraftTool, ManualGetTool,
-    ManualListTool, ManualPlansListTool, QueryTracesTool, ReadJournalTool, RecommendInjectionTool,
-    RecommendTool, ReportTool, RisksTool, RunExperimentTool, RunFindingsTool, RunStatusTool,
-    ScaffoldExperimentTool, StoreStatsTool, SubmitRunTool, TopologyImportTool, TopologyMapTool,
-    TrendTool, ValidateTool, WhoamiTool,
+    ComplianceTool, CoverageTool, CreateExperimentTool, DiscoverTool, DraftExperimentTool,
+    DryRunTool, DueTool, EvidenceTool, FaultCatalogTool, GameDayAnalyzeTool, GameDayCreateTool,
+    GameDayListTool, GameDayRunTool, ListExperimentsTool, ListJournalsTool, ManualCreateDraftTool,
+    ManualGetTool, ManualListTool, ManualPlansListTool, QueryTracesTool, ReadJournalTool,
+    RecommendInjectionTool, RecommendTool, ReportTool, RisksTool, RunExperimentTool,
+    RunFindingsTool, RunStatusTool, ScaffoldExperimentTool, StoreStatsTool, SubmitRunTool,
+    SuggestExperimentsTool, TopologyImportTool, TopologyMapTool, TrendTool, ValidateTool,
+    WhoamiTool,
 };
 use super::{authorization, client_name, CallToolError, Caller, Role, Sender, TumultHandler};
 
@@ -399,6 +400,8 @@ impl TumultHandler {
             DryRunTool,
             SubmitRunTool,
             RunStatusTool,
+            SuggestExperimentsTool,
+            DraftExperimentTool,
         ];
         // The hand-written schemas of the tools that return structured
         // content.
@@ -585,10 +588,12 @@ impl TumultHandler {
             | "tumult_due"
             | "tumult_run_findings"
             | "tumult_compare_runs"
-            | "tumult_evidence" => self.dispatch_facts(caller, &params, sender).await?,
-            "tumult_dry_run" | "tumult_submit_run" | "tumult_run_status" => {
-                self.dispatch_request(caller, &params, sender).await?
-            }
+            | "tumult_evidence"
+            | "tumult_suggest_experiments" => self.dispatch_facts(caller, &params, sender).await?,
+            "tumult_dry_run"
+            | "tumult_submit_run"
+            | "tumult_run_status"
+            | "tumult_draft_experiment" => self.dispatch_request(caller, &params, sender).await?,
             _ => return Err(CallToolError::unknown_tool(&params.name)),
         };
 
@@ -612,8 +617,8 @@ impl TumultHandler {
         Ok(facts::output(answer.await))
     }
 
-    /// Run a tool that asks the daemon for a run, with the token of the
-    /// caller.
+    /// Run a tool that asks the daemon for a run or a draft, with the token
+    /// of the caller.
     async fn dispatch_request(
         &self,
         caller: &Caller,
