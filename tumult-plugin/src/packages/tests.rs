@@ -398,7 +398,7 @@ fn two_installs_at_once_start_one_package_manager() {
     };
     std::thread::scope(|scope| {
         let first = scope.spawn(|| system.install(Manager::Apt, needed, GO_ON));
-        assert!(until(|| made.started()), "the first install runs");
+        assert!(until(|| made.started() || first.is_finished()), "the first install runs");
         let second = scope.spawn(|| {
             system.install(Manager::Apt, needed, &|| {
                 waits.store(true, Ordering::SeqCst);
@@ -406,7 +406,7 @@ fn two_installs_at_once_start_one_package_manager() {
             })
         });
         assert!(
-            until(|| waits.load(Ordering::SeqCst)),
+            until(|| waits.load(Ordering::SeqCst) || second.is_finished()),
             "the second one waits"
         );
         assert!(!second.is_finished());

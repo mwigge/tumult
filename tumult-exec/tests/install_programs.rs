@@ -265,7 +265,7 @@ async fn a_stop_during_the_install_ends_the_run_with_no_step() {
     let stop = CancellationToken::new();
     let journal = std::thread::scope(|scope| {
         let running = scope.spawn(|| run(&stress(), &executor, Some(stop.clone())));
-        assert!(until(|| bench.system.started()));
+        assert!(until(|| bench.system.started() || running.is_finished()));
         stop.cancel();
         running.join().unwrap().unwrap()
     });

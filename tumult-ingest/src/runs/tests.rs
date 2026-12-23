@@ -4144,7 +4144,7 @@ async fn a_refused_plan_shows_no_tools() {
 }
 
 /// Says that it installed a package in the environment it was given, or
-/// fails to when that is `broken`.
+/// fails to in `staging`.
 struct InstallingExecutor {
     inner: RecordingExecutor,
     environment: Option<String>,
@@ -4181,7 +4181,7 @@ impl ActivityExecutor for InstallingExecutor {
     {
         use tumult_core::tool_policy::{AskedBy, PackageRecord, PlanRefusal};
         let environment = self.environment.clone().unwrap_or_default();
-        if environment == "broken" {
+        if environment == "staging" {
             return Err(PlanRefusal::NotTaken("apt failed".into()));
         }
         Ok(vec![PackageRecord {
@@ -4199,7 +4199,7 @@ impl ActivityExecutor for InstallingExecutor {
 async fn a_run_installs_for_its_own_environment_and_its_trail_says_what() {
     for (env, ends, status) in [
         ("dev", run_state::PASSED, rollback_status::NOT_NEEDED),
-        ("broken", run_state::FAILED, rollback_status::NOT_NEEDED),
+        ("staging", run_state::FAILED, rollback_status::NOT_NEEDED),
     ] {
         let fx = fixture().await;
         let executed = Arc::clone(&fx.executed);
@@ -4246,7 +4246,7 @@ async fn a_run_installs_for_its_own_environment_and_its_trail_says_what() {
             .filter(|row| row["event"] == "packages_installed")
             .filter_map(|row| row["detail"].as_str())
             .collect();
-        if env == "broken" {
+        if env == "staging" {
             assert!(installed.is_empty(), "{installed:?}");
             assert!(fx.executed.lock().unwrap().is_empty(), "a step ran");
             continue;

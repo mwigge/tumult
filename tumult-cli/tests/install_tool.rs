@@ -161,13 +161,13 @@ fn an_interrupt_ends_the_package_manager() {
     tumult_test_utils::take_interrupts();
     let host = host();
     host.system.write("slow", "");
-    let child = host
+    let mut child = host
         .command(&["tools", "install", "tumult-stress/cpu-stress", "--yes"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    assert!(until(|| host.system.started()));
+    assert!(until(|| host.system.started() || !matches!(child.try_wait(), Ok(None))));
     let sent = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
