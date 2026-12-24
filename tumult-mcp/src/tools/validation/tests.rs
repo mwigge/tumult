@@ -427,6 +427,7 @@ fn a_link_that_points_out_of_the_workspace_gives_one_answer() {
         let found = safe_resolve_path(&ws, way).unwrap();
         assert_eq!(found, ws.canonicalize().unwrap().join("a.toon"), "{way}");
     }
+}
 
 // ── the words of a refused path ──────────────────────────
 
