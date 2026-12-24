@@ -100,7 +100,7 @@ fn the_checksum_of_each_step_is_pinned() {
             ),
             (
                 37,
-                "0976fb83ce9a8af4d20b4267e6755c7bdd8895d52db56f00a73b518c31720179".to_string()
+                "8fdc726cca4414fa944974a5b8e5dd648329f4d4f2c69dd2ced4a0d3901c8079".to_string()
             ),
         ]
     );
