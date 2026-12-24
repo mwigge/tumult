@@ -250,6 +250,7 @@ async fn one_of_two_approvals(p: &People, run_id: &str, approver: &'static str) 
                 decision: "approved".into(),
                 note: None,
                 decided_at_ns: 1,
+                outside_production: false,
             })
             .map_err(|e| e.to_string())
     })

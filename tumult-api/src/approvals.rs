@@ -4,8 +4,9 @@
 //!
 //! Gated runs (tiers T1–T3, classified at request time by `POST /api/runs`)
 //! wait in `pending_approval` with a canonical pin and a TTL. One approval
-//! releases a run. Who may give it is the rule of `crate::release`: never
-//! the one who asked (the writer refuses that too), and an admin for T3.
+//! releases a run. Who may give it is the rule of `crate::release`: the one
+//! who asked only outside production (the writer checks that too), and an
+//! admin for T3.
 //!
 //! An approval binds the exact plan of the request, its environment, its
 //! target and the tools it uses, each with its digest. They are read again
@@ -37,7 +38,9 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_autopilot::gate;
+use tumult_core::types::RunPeople;
 use tumult_ingest::approvals::{evaluate_t3_gate, introspect, GateOutcome};
+use tumult_ingest::own_run::Place;
 use tumult_ingest::runs::{held_by, DispatchError, Held, Refusal as PlanRefusal, Reread};
 use tumult_ingest::{Batch, RunQueue};
 use tumult_lake::approvals::decision;
@@ -151,6 +154,10 @@ enum ApprovalCheck {
     Clear {
         policy_hash: Option<String>,
         binds: Option<String>,
+        /// The person who asked for the run may approve it.
+        outside_production: bool,
+        /// The approver is that person.
+        own_run: bool,
     },
     /// The approver read another state of the request, or does not say
     /// which.
@@ -227,10 +234,7 @@ fn log_refusal(run_id: &str, error_type: &'static str, reason: &str) {
 fn forbidden_reason(lack: Lack, approver: &Approver, request: &Request<'_>) -> String {
     let (tier, env) = (request.tier, request.env);
     match lack {
-        Lack::Distance => Refusal::SelfApproval {
-            approver: approver.username.clone(),
-        }
-        .to_string(),
+        Lack::Distance => request.place.needs_another_person().unwrap_or_default(),
         Lack::Role => format!(
             "a run of tier {tier} is approved by a user with the admin role, and yours is {}",
             approver.role
@@ -257,15 +261,15 @@ async fn check_approval(
     let lookup = id.to_string();
     let run = run.clone();
     let policy = state.autopilot_policy();
-    let broken_policy = state.autopilot_policy_broken();
-    let db_path = state.db_path.clone();
-    let sources = state.server_sources();
+    let daemon = state.daemon();
     with_reader(&state.db_path, move |reader| {
         let approval = reader
             .approval_request(&lookup)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("no approval request for run {lookup}"))?;
-        let request = crate::release::stored(reader, &db_path, &sources, &approval);
+        let request = crate::release::stored(reader, &daemon, &approval);
+        let outside_production = request.place == Place::NotProduction;
+        let own_run = request.asked_by(&approver.username);
         let now_ns = now_ns();
         if request.expired(now_ns) {
             return Ok(ApprovalCheck::Expired);
@@ -283,12 +287,14 @@ async fn check_approval(
             return Ok(ApprovalCheck::Clear {
                 policy_hash: None,
                 binds: None,
+                outside_production,
+                own_run,
             });
         }
-        if broken_policy {
+        if daemon.broken_policy {
             return Ok(ApprovalCheck::BrokenPolicy);
         }
-        let (experiment, _) = match crate::release::plan(reader, &run, &sources) {
+        let (experiment, _) = match crate::release::plan(reader, &run, &daemon.sources) {
             Ok(plan) => plan,
             Err(reason) => return Ok(ApprovalCheck::Unreadable(reason)),
         };
@@ -311,7 +317,12 @@ async fn check_approval(
                 target.map_or_else(|| "none".into(), |target| format!("{target:?}")),
             )
         });
-        Ok(ApprovalCheck::Clear { policy_hash, binds })
+        Ok(ApprovalCheck::Clear {
+            policy_hash,
+            binds,
+            outside_production,
+            own_run,
+        })
     })
     .await
 }
@@ -561,25 +572,32 @@ async fn dispatch_response(
 // ---------------------------------------------------------------------------
 // GET /api/approvals
 
-/// `GET /api/approvals` — the pending approval queue (oldest first), each
-/// entry carrying its request, definition name and approvals collected,
-/// `approver_role`: who approves it, and `cannot_approve`: why no approval
-/// can release the run, or `null` (the rule of `crate::release`).
+/// `GET /api/approvals` — `daemon_environment`: where the operator says that
+/// the daemon runs, or `null`, and the pending approval queue (oldest
+/// first), each entry carrying its request, definition name and approvals collected,
+/// `approver_role`: who approves it, `asked_by_you`, `needs_another_person`:
+/// why the one who asked for it may not approve it, or `null`, and
+/// `cannot_approve`: why no approval can release the run, or `null` (the
+/// rule of `crate::release`).
 pub async fn queue(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
 ) -> Result<Json<Value>, ApiError> {
-    let broken_policy = state.autopilot_policy_broken();
-    let db_path = state.db_path.clone();
-    let sources = state.server_sources();
+    let daemon = state.daemon();
+    let environment = daemon.environment.clone();
+    let username = Approver::from(&principal).username;
     let rows = with_reader(&state.db_path, move |reader| {
         let mut rows = reader.approvals_queue().map_err(|e| e.to_string())?;
         rows.retain(|row| principal.env_allowed(row["env"].as_str().unwrap_or_default()));
-        crate::release::annotate_queue(reader, &db_path, &sources, &mut rows, broken_policy)?;
+        crate::release::annotate_queue(reader, &daemon, &mut rows, &username)?;
         Ok(rows)
     })
     .await?;
-    Ok(Json(json!({"count": rows.len(), "queue": rows})))
+    Ok(Json(json!({
+        "count": rows.len(),
+        "queue": rows,
+        "daemon_environment": environment,
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -615,7 +633,7 @@ fn as_read(pin: Option<&String>, binding: Option<i64>) -> Option<BoundTo> {
 /// `POST /api/runs/{id}/approve`: record an approval and dispatch the run.
 /// 404 unknown run, 409 not awaiting approval (or TTL lapsed: the run is
 /// then flipped to terminal `expired`), 403 for someone who may not approve
-/// it: the one who asked for it, a user who is no admin for T3, or a user
+/// it: the one who asked for it in production, a user who is no admin for T3, or a user
 /// with environment scopes for a run without a binding. T3 re-runs the
 /// autopilot gate first: a rule that holds the run can never be approved
 /// past (422, break-glass only), nor can a policy that did not load. 409
@@ -638,9 +656,15 @@ pub async fn approve(
     let run = pending_run(&state, &id).await?;
     let shown = as_read(req.pin.as_ref(), req.binding);
     let approver = Approver::from(&principal);
+    let approved_by = approver.username.clone();
     let checked = check_approval(&state, &id, &run, approver, shown.clone()).await?;
-    let (policy_hash, binds) = match checked {
-        ApprovalCheck::Clear { policy_hash, binds } => (policy_hash, binds),
+    let (policy_hash, binds, outside_production, own_run) = match checked {
+        ApprovalCheck::Clear {
+            policy_hash,
+            binds,
+            outside_production,
+            own_run,
+        } => (policy_hash, binds, outside_production, own_run),
         ApprovalCheck::Expired => {
             let id2 = id.clone();
             let result = exec_write(&state, move |writer| {
@@ -707,12 +731,16 @@ pub async fn approve(
     if let Some(binds) = binds {
         detail.push(format!("binds plan {} {binds} for this run", bound.pin));
     }
+    if own_run {
+        detail.push(RunPeople::APPROVED_BY_REQUESTER.into());
+    }
     let decision_row = ApprovalDecision {
         run_id: id.clone(),
-        approver: principal.username.clone(),
+        approver: approved_by,
         decision: decision::APPROVED.into(),
         note: req.note.clone(),
         decided_at_ns: now_ns(),
+        outside_production,
     };
     // A note alone is the detail as it is; next to what T3 keeps, it is
     // named.
@@ -738,6 +766,27 @@ pub async fn approve(
 // ---------------------------------------------------------------------------
 // POST /api/runs/{id}/reject
 
+/// Whether the waiting run `id` is outside production, and why `username`
+/// may not decide on it when they asked for it.
+async fn place_of_run(
+    state: &ApiState,
+    id: &str,
+    username: &str,
+) -> Result<(bool, Option<String>), ApiError> {
+    let (lookup, username, daemon) = (id.to_string(), username.to_string(), state.daemon());
+    with_reader(&state.db_path, move |reader| {
+        let stored = reader
+            .approval_request(&lookup)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("no approval request for run {lookup}"))?;
+        let request = crate::release::stored(reader, &daemon, &stored);
+        let own = request.asked_by(&username);
+        let refused = request.place.needs_another_person().filter(|_| own);
+        Ok((request.place == Place::NotProduction, refused))
+    })
+    .await
+}
+
 /// `POST /api/runs/{id}/reject` — record a rejection and flip the run
 /// terminal `rejected` (no autopilot gate — refusal needs no policy). Same
 /// 404/409/403 state and segregation-of-duties checks as approve. The
@@ -751,12 +800,20 @@ pub async fn reject(
 ) -> Result<Response, ApiError> {
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     pending_run(&state, &id).await?;
+    let approver = Approver::from(&principal);
+    let request = place_of_run(&state, &id, &approver.username).await?;
+    let (outside_production, refused) = request;
+    if let Some(reason) = refused {
+        log_refusal(&id, "approver_not_allowed", &reason);
+        return Err(forbidden(reason));
+    }
     let decision_row = ApprovalDecision {
         run_id: id.clone(),
-        approver: principal.username.clone(),
+        approver: approver.username,
         decision: decision::REJECTED.into(),
         note: req.note.clone(),
         decided_at_ns: now_ns(),
+        outside_production,
     };
     let id2 = id.clone();
     let actor = principal.actor();
@@ -948,8 +1005,7 @@ async fn no_glass_for(
     id: &str,
     admin: Approver,
 ) -> Result<Option<String>, ApiError> {
-    let (lookup, db_path) = (id.to_string(), state.db_path.clone());
-    let sources = state.server_sources();
+    let (lookup, daemon) = (id.to_string(), state.daemon());
     with_reader(&state.db_path, move |reader| {
         let stored = reader
             .approval_request(&lookup)
@@ -957,7 +1013,7 @@ async fn no_glass_for(
             .ok_or_else(|| format!("no approval request for run {lookup}"))?;
         let request = Request {
             requested_by: "",
-            ..crate::release::stored(reader, &db_path, &sources, &stored)
+            ..crate::release::stored(reader, &daemon, &stored)
         };
         Ok(
             crate::release::lack(&admin, &request).map(|lack| match lack {

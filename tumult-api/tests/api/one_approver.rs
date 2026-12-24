@@ -1,5 +1,6 @@
 //! One person approves a run, and the run starts. A tier T3 run needs an
-//! admin who did not ask for it: the approval binds that exact plan to its
+//! admin, who did not ask for it where nothing says that it is no
+//! production: the approval binds that exact plan to its
 //! environment and target, so no bindings file is edited, and it covers
 //! that one run. Each test runs on a real lake in a temp dir.
 
@@ -218,6 +219,7 @@ async fn as_an_older_version_stored_it(srv: &TestServer, run_id: &str, approvers
                     decision: "approved".into(),
                     note: None,
                     decided_at_ns: now_ns(),
+                    outside_production: false,
                 })
                 .map_err(|e| e.to_string())?;
         }
@@ -356,7 +358,7 @@ async fn the_admin_who_asked_for_a_t3_run_cannot_approve_it() {
 
     assert_eq!(status, 403, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("self-approval"),
+        body["error"].as_str().unwrap().contains("another person has to approve it"),
         "{body}"
     );
     assert_untouched(base, &p.olga, &run_id).await;
@@ -685,7 +687,7 @@ async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
 
     assert_eq!(status, 403, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("self-approval"),
+        body["error"].as_str().unwrap().contains("another person has to approve it"),
         "{body}"
     );
     assert_untouched(base, &p.olga, &run_id).await;

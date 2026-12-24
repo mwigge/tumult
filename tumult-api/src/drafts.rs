@@ -360,8 +360,8 @@ fn next_of(draft: &StoredDraft, bound: Option<bool>, scoped: bool) -> Vec<String
              so the daemon takes no run of yours that is not bound."
         ),
         Some(false) => format!(
-            "Dry-run it for {environment} and ask for the run. It waits until an admin who did \
-             not ask for it approves it."
+            "Dry-run it for {environment} and ask for the run. It waits until an admin approves \
+             it: the dry run says whether that may be you."
         ),
     };
     vec![read, decide]

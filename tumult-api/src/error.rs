@@ -245,6 +245,7 @@ mod tests {
                 decision: decision::APPROVED.into(),
                 note: None,
                 decided_at_ns: 2,
+                outside_production: false,
             })
             .unwrap_err()
     }
@@ -299,7 +300,7 @@ mod tests {
         let (status, body) = answer(decide(&writer, "ada", "run-1")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert!(
-            body["error"].as_str().unwrap().contains("self-approval"),
+            body["error"].as_str().unwrap().contains("another person has to approve it"),
             "{body}"
         );
 
@@ -310,6 +311,7 @@ mod tests {
                 decision: decision::APPROVED.into(),
                 note: None,
                 decided_at_ns: 2,
+                outside_production: false,
             })
             .unwrap();
         let (status, body) = answer(decide(&writer, "bo", "run-1")).await;
