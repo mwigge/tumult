@@ -445,6 +445,26 @@ mod tests {
     }
 
     #[test]
+    fn a_run_is_approved_by_its_requester_when_both_names_are_one_person() {
+        let approved = |requested_by: Option<&str>, approved_by: Option<&str>| {
+            RunPeople {
+                requested_by: requested_by.map(str::to_string),
+                approved_by: approved_by.map(str::to_string),
+                break_glass_by: None,
+            }
+            .approved_by_requester()
+        };
+        assert!(approved(Some("olga"), Some("olga")));
+        assert!(!approved(Some("olga"), Some("root")));
+        assert!(!approved(Some("olga"), None));
+        assert!(!approved(None, None));
+        // The one identity of a daemon without sign-in, as stored before.
+        assert!(approved(Some("synthetic"), Some("anonymous")));
+        assert!(!approved(Some("synthetic"), Some("root")));
+        assert!(!approved(Some("olga"), Some("anonymous")));
+    }
+
+    #[test]
     fn a_load_s_version_needs_a_share_of_the_requests_it_sent() {
         let seen = |requests| vec![share("1.4.0", requests), share(" ", 500)];
         // One request in 4000 says nothing of what served the other 3999.
