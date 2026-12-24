@@ -414,6 +414,9 @@
    "height": 610,
    "shows": [
     "[data-testid=evidence-steps]"
+   ],
+   "may": [
+    "empty"
    ]
   },
   {
@@ -442,7 +445,7 @@
    "old": "the catalog has the new bundled plugins",
    "route": "/author",
    "shows": [
-    "td.mono:has-text(\"pause-container\")"
+    "td.mono:has-text(\"add-latency\")"
    ]
   },
   {
@@ -478,14 +481,14 @@
     },
     {
      "fill": [
-      "input[placeholder^=\"pg_isready\"]",
-      "pg_isready -h orders-db"
+      "input[placeholder=\"http://demo-app:8080/health\"]",
+      "http://orders-app:8080/health"
      ]
     },
     {
      "fill": [
-      "input[placeholder=\"accepting connections\"]",
-      "accepting connections"
+      "input[placeholder=\"ok\"]",
+      "ok"
      ]
     },
     {
@@ -541,10 +544,13 @@
    "group": "docs",
    "old": "the run page has one approver, the tools of the run and what may feel it",
    "route": "/runs/{run.pending}",
-   "height": 1100,
+   "height": 1500,
    "shows": [
     "h2:has-text(\"Approval chain\")",
     "button:text-is(\"Approve\")"
+   ],
+   "may": [
+    "empty"
    ],
    "depends": [
     "self-approval"
@@ -626,10 +632,9 @@
   {
    "name": "gameday-detail",
    "group": "docs",
-   "old": "its text on a step with no binding changed",
    "route": "/gamedays/{gameday}",
    "shows": [
-    ".panel:has(h2:has-text(\"Campaign steps\"))"
+    "[data-testid=gameday-score]"
    ],
    "depends": [
     "self-approval",
@@ -639,7 +644,6 @@
   {
    "name": "schedules",
    "group": "docs",
-   "old": "taken on 3.0.10; a schedule says what refuses its plan now",
    "route": "/schedules",
    "height": 1000,
    "shows": [
@@ -811,6 +815,9 @@
    ],
    "shows": [
     "button:has-text(\"Confirm stop\")"
+   ],
+   "may": [
+    "empty"
    ]
   },
   {
@@ -842,6 +849,9 @@
    "shows": [
     "text=aborted",
     "text=open the full experiment view"
+   ],
+   "may": [
+    "empty"
    ]
   },
   {
@@ -859,7 +869,10 @@
    "file_in_docs": "docs/images/3.1.2/screenshots/run-pending-approval-prod.png",
    "route": "/runs/{run.pending.prod}",
    "user": "second-admin",
-   "height": 1100,
+   "height": 1500,
+   "may": [
+    "empty"
+   ],
    "shows": [
     "h2:has-text(\"Approval chain\")",
     "button:text-is(\"Approve\")"
@@ -1006,7 +1019,7 @@
      "waitFor": "text=shown once, never stored"
     },
     {
-     "mask": ".panel:has(h2:has-text(\"API tokens\")) code, .panel:has(h2:has-text(\"API tokens\")) .one-time"
+     "mask": ".onetime .pw"
     }
    ],
    "shows": [
@@ -1026,7 +1039,7 @@
     }
    ],
    "shows": [
-    "tr:has(button.row-button:has-text(\"testing-year\"))"
+    "tr:has-text(\"R6\") button.row-button"
    ]
   },
   {
@@ -1034,15 +1047,19 @@
    "group": "docs",
    "file_in_docs": "docs/images/3.1.2/screenshots/report-evidence-pack-dora.png",
    "file": "report-evidence-pack.html",
-   "height": 1000,
+   "height": 900,
    "steps": [
     {
-     "scrollTo": "text=Art. 11",
+     "scrollTo": "td:has-text(\"Art. 16(1)(f)\")",
      "offset": 120
     }
    ],
    "shows": [
-    "text=Art. 12"
+    "td:has-text(\"RTS 2024/1774 Art. 40\")"
+   ],
+   "made": [
+    "Art. 16(1)(f)",
+    "RTS 2024/1774 Art. 40"
    ]
   },
   {
@@ -1053,7 +1070,7 @@
    "height": 1000,
    "steps": [
     {
-     "click": ".wf button.row:has-text(\"resilience.experiment\")"
+     "click": ".wf button.row"
     }
    ],
    "shows": [
@@ -1096,7 +1113,10 @@
    "group": "docs",
    "file_in_docs": "docs/images/3.1.2/screenshots/slo-jobs-availability.png",
    "route": "/slos/api-worker-jobs-availability",
-   "height": 2300,
+   "height": 2700,
+   "may": [
+    "empty"
+   ],
    "shows": [
     "h2:has-text(\"Days of the window\")",
     ".panel:has(h2:has-text(\"Versions\"))"
@@ -1140,6 +1160,9 @@
    "user": "bob",
    "route": "/slos/api-worker-job-status-availability",
    "height": 900,
+   "may": [
+    "empty"
+   ],
    "shows": [
     "button:has-text(\"Activate\")"
    ]
@@ -1255,7 +1278,7 @@
     "tumult dora export results --lei 529900T8BM49AURSDO55 --out results.json"
    ],
    "run": [
-    "jq '[.. | .observations? // empty | .[] | select(any(.props[]; .value == \"band-at-start\" or .name == \"band-at-start\"))][0]' results.json"
+    "jq '.\"assessment-results\".results[0].observations[] | select(.title == \"Art. 25(1) for Order processing\") | {title, \"relevant-evidence\": .\"relevant-evidence\"[:2]} | del(.. | .ns?)' results.json"
    ],
    "shows": [
     "band-at-start"
@@ -1267,13 +1290,14 @@
    "file_in_docs": "docs/images/3.1.2/screenshots/roi-import.png",
    "by": "terminal",
    "prepare": [
-    "cp -r tumult-compliance/tests/fixtures/roi/package roi-package"
+    "rm -rf roi-package; cp -r tumult-compliance/tests/fixtures/roi/package roi-package"
    ],
    "run": [
     "tumult roi import roi-package"
    ],
    "shows": [
-    "B_05.01"
+    "register in force",
+    "b_05.01"
    ]
   },
   {
@@ -1294,9 +1318,15 @@
    "group": "late",
    "file_in_docs": "docs/images/3.1.2/screenshots/retest-finding.png",
    "route": "/resilience",
-   "height": 1000,
+   "height": 700,
+   "steps": [
+    {
+     "scrollTo": "ol.risks li:has-text(\"lab-0001\")",
+     "offset": 160
+    }
+   ],
    "shows": [
-    "text=retest"
+    "ol.risks li:has-text(\"lab-0001\")"
    ]
   },
   {

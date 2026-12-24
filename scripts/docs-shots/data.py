@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -331,7 +332,7 @@ def user_id(stack: Stack, name: str) -> str:
 def as_user(stack: Stack, name: str) -> Api:
     """The API as another user, with a token of that user."""
     minted = stack.admin.post(
-        "/api/tokens", {"name": f"{name}-pictures", "user_id": user_id(stack, name)}
+        "/api/tokens", {"name": f"{name} approvals", "user_id": user_id(stack, name)}
     )
     return Api(stack.url, minted["token"])
 
@@ -826,7 +827,8 @@ OTLP = ROOT / "scripts/proof/dora-score/otlp.py"
 # The peers that api-worker calls: two of a provider, one of our own and one
 # that the register of information does not cover. See PROVIDERS of stack.py.
 PEERS = ("card-gateway", "api.stripe.com", "payments-db", "ledger-api")
-# A run whose rollback fails: it moves a file that is not there.
+# A run whose fault fails, and whose rollback fails too: it moves a file that
+# is not there.
 STUCK = """title: message-queue broker loss, the rollback finds nothing to restore
 kind: chaos
 target:
@@ -835,16 +837,27 @@ target:
   environment: demo
 blast_radius: "The broker of the queue, until its rollback puts it back"
 
-method[1]:
-  - name: lose-the-broker
+method[2]:
+  - name: start-the-broker
     activity_type: action
     provider:
       type: script
       plugin: tumult-rehearsal
-      function: make-folder
+      function: write-file
       arguments:
         area: queue
-        name: broker-lost
+        name: broker
+        text: up
+  - name: restart-the-broker
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: queue
+        name: broker
+        fail_after: "true"
 
 rollbacks[1]:
   - name: restore-the-broker
@@ -861,7 +874,7 @@ rollbacks[1]:
 
 
 # Two plans that the operator allowed when they were asked for, and allows no
-# more when the daemon starts them. Neither host exists.
+# more when the daemon starts them. The host does not exist.
 CHECK_SHOP = """title: The shop answers while its cache is cold
 kind: chaos
 target:
@@ -878,27 +891,37 @@ method[1]:
       arguments:
         url: "http://shop.internal:8080/health"
 """
-DROP_ORDERS = """title: The orders database is lost and restored
-kind: dr
+FILL_DISK = """title: The disk of the shop fills up
+kind: chaos
 target:
-  system: orders-db
+  system: shop
   environment: staging
-rto_target_s: 60
 
 method[1]:
-  - name: drop-orders
+  - name: fill-the-disk
     activity_type: action
     provider:
       type: script
-      plugin: tumult-db-postgres
-      function: drop-database
+      plugin: tumult-rehearsal
+      function: fill
       arguments:
-        confirm: "true"
-        pg_host: orders-db.internal
-        pg_database: orders
+        area: disk
+        name: ballast
+        mebibytes: 1
 
-rollbacks[0]:
+rollbacks[1]:
+  - name: free-the-disk
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: disk
+        name: ballast
 """
+# The entry of docker/policies/kronika.toon that lets a service run it.
+FILL = "tumult-rehearsal/fill"
 
 
 def tools(stack: Stack, *args: str) -> None:
@@ -948,9 +971,13 @@ def admin_plugin(stack: Stack) -> None:
 
 
 def slo_run(stack: Stack) -> None:
-    """The run of the lesson From SLO to DORA, which names an SLO."""
-    name = "api-worker-jobs-slo"
-    stack.run(DEMO_EXPERIMENTS / f"{name}.toon", stack.work / f"{name}.journal.toon")
+    """The run of the lesson From SLO to DORA, which names an SLO that the
+    daemon keeps, so the daemon runs it."""
+    toon = (DEMO_EXPERIMENTS / "api-worker-jobs-slo.toon").read_text(encoding="utf-8")
+    run = request_run(stack.admin, register(stack, toon), "demo", {})
+    approve(second_admin(stack), run, "a small fault, with budget left")
+    wait_state(stack, run, "passed")
+    log("a run named the SLO api-worker-jobs-availability")
 
 
 def peer_calls(stack: Stack) -> None:
@@ -977,15 +1004,17 @@ def peer_calls(stack: Stack) -> None:
 
 
 def new_version(stack: Stack) -> None:
-    """A change of a critical function that its tests did not see yet."""
+    """A new version of the shop, which serves a critical function of a firm
+    under the full framework, so it asks for a re-test."""
     subprocess.run(
-        [stack.tumult, "change", "record", "--service", "api-worker"]
-        + ["--service-version", "2.0.0", "--env", "demo", "--source", "manual"],
+        [stack.tumult, "change", "record", "--service", "shop", "--env", "lab"]
+        + ["--service-version", "1.5.0", "--previous-version", "1.0.0"]
+        + ["--source", "deploy"],
         env=stack.cli_env(),
         check=True,
         capture_output=True,
     )
-    log("recorded api-worker 2.0.0")
+    log("recorded the shop 1.5.0")
 
 
 def container_run(stack: Stack) -> str:
@@ -1004,6 +1033,14 @@ def failed_rollback(stack: Stack) -> str:
     return run_id
 
 
+def set_policy(stack: Stack, text: str) -> None:
+    """Another tool policy, as one change that the daemon sees whole."""
+    fresh = stack.policy.with_suffix(".new")
+    fresh.write_text(text, encoding="utf-8")
+    fresh.chmod(0o644)
+    fresh.replace(stack.policy)
+
+
 def refused_runs(stack: Stack, registry_id: str) -> tuple[str, str]:
     """A run that the daemon refuses for its host, and one for its function,
     before the first step. Both are approved while the tool policy allows
@@ -1015,21 +1052,18 @@ def refused_runs(stack: Stack, registry_id: str) -> tuple[str, str]:
         busy = request_run(stack.admin, registry_id, "dev", {"hold_s": "30"})
         approve(second, busy, "keeps a worker busy")
     tools(stack, "allow-host", "shop.internal:8080")
-    tools(stack, "allow-target", "orders-db.internal")
-    tools(
-        stack, "allow-function", "tumult-db-postgres/drop-database", "--for", "orders"
-    )
     runs = []
-    for toon in (CHECK_SHOP, DROP_ORDERS):
+    for toon in (CHECK_SHOP, FILL_DISK):
         run = request_run(stack.admin, register(stack, toon), "staging", {})
         approve(second, run, "reviewed the plan with its team")
         runs.append(run)
-    fresh = stack.policy.with_suffix(".new")
-    fresh.write_text(before, encoding="utf-8")
-    fresh.chmod(0o644)
-    fresh.replace(stack.policy)
+    listed = re.search(r"^service_functions\[(\d+)\]: (.*)$", before, re.M)
+    left = [name for name in re.split(r",\s*", listed[2]) if name != FILL]
+    line = f"service_functions[{len(left)}]: {', '.join(left)}"
+    set_policy(stack, before.replace(listed[0], line))
     for run in runs:
         wait_state(stack, run, "failed")
+    set_policy(stack, before)
     log("two runs were refused before their first step")
     return runs[0], runs[1]
 

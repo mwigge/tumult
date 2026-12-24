@@ -211,7 +211,7 @@ view. A cell is one row for one function.
 | `risks` | One per failed test: open until a later run of the same test passes |
 | `back-matter.resources` | Each run, record, incident, SLO and import the file cites, with its link |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/oscal-results-observation.png, one observation of the OSCAL results of Demo Firm, read with jq: a run and the SLO it named. -->
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/oscal-results-observation.png, one observation of the OSCAL results of Demo Firm, read with jq: Art. 25(1) for one function, with the run that sets its value and the SLO that run named. -->
 
 ### Worked example: one observation
 
