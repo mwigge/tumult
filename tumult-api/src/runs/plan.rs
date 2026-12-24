@@ -256,12 +256,10 @@ fn hide_secrets(plan: &mut Value) {
     }
 }
 
-/// Put `***` in the place of each text in `value`.
+/// Put `***` in the place of each value in `value`. The names stay.
 fn hide_values(value: &mut Value) {
     match value {
-        Value::Array(items) => items.iter_mut().for_each(hide_values),
         Value::Object(fields) => fields.values_mut().for_each(hide_values),
-        Value::Null => {}
         _ => *value = "***".into(),
     }
 }
