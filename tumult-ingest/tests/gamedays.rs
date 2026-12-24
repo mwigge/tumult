@@ -268,6 +268,7 @@ async fn campaign_advances_sequentially_and_parks_at_approvals() {
                 decision: "approved".into(),
                 note: None,
                 decided_at_ns: 1,
+                outside_production: false,
             })
             .map_err(|e| e.to_string())
     })

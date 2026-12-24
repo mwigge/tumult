@@ -357,7 +357,9 @@ pub(super) fn stored_request(reader: &Reader, run_id: &str) -> Result<(RunReques
         registry_id: definition.id,
         definition_toon: definition.definition_toon,
         vars,
-        env: stored["env"].as_str().unwrap_or("dev").to_string(),
+        // A request without one is refused when its plan is classed.
+        env: stored["env"].as_str().unwrap_or_default().to_string(),
+        env_stated: true,
         target: stored["target"].as_str().map(str::to_string),
     };
     Ok((request, stored))
@@ -374,6 +376,7 @@ mod tests {
             definition_toon: "title: x".into(),
             vars: HashMap::new(),
             env: "dev".into(),
+            env_stated: true,
             target: None,
         }
     }

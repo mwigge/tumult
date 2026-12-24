@@ -96,6 +96,8 @@ async fn advance_one(
         .as_str()
         .unwrap_or("dev")
         .to_string();
+    let env_stated =
+        parent["params_json"]["env"].is_string() && parent["params_json"]["env_stated"] != false;
     let envelope: Value =
         serde_json::from_str(parent["gameday_definition"].as_str().unwrap_or("{}"))
             .map_err(|e| e.to_string())?;
@@ -160,6 +162,7 @@ async fn advance_one(
         definition_toon: def.definition_toon,
         vars: HashMap::new(),
         env,
+        env_stated,
         target: None,
     };
     let expected_hash = crate::execution_policy::execution_hash(&experiment, &injected)?;

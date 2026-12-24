@@ -10,14 +10,17 @@
 //! - **T0**: definitions that only measure, or whose content hash is in the
 //!   daemon's pre-approved catalog. No approval; dispatch immediately.
 //! - **T1**: standard experiments (single fault kind, rollback present,
-//!   non-production/staging environment). One approver ≠ requester.
-//! - **T2**: staging environments or destructive-named faults. One approver
-//!   ≠ requester, shorter TTL.
+//!   non-production/staging environment). One approver.
+//! - **T2**: staging environments or destructive-named faults. One approver,
+//!   shorter TTL.
 //! - **T3**: production environments, definitions without rollback,
-//!   multiple distinct fault kinds, or no execution binding. One admin
-//!   ≠ requester, shortest TTL, and no rule of [`evaluate_t3_gate`] may hold
+//!   multiple distinct fault kinds, or no execution binding. One admin,
+//!   shortest TTL, and no rule of [`evaluate_t3_gate`] may hold
 //!   the run. An approval NEVER overrides such a rule; only break-glass does
 //!   (and it leaves a compliance-debt trail).
+//!
+//! Whether the approver may be the requester is the rule of
+//! [`crate::own_run`].
 
 use tumult_autopilot::gate::{
     RULE_AUTONOMY, RULE_CONFIDENCE, RULE_COOLDOWN, RULE_ENACTABLE, RULE_GUARD_PRESENT,

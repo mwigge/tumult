@@ -103,6 +103,24 @@ pub fn is_bound(
     Ok(binding_matches(&bindings, &hash, env, target))
 }
 
+/// The environment and the target of each binding of this execution,
+/// whatever environment a run of it asks for.
+///
+/// # Errors
+/// Returns an error when the bindings can not be read.
+pub(crate) fn bindings_of(
+    db_path: &std::path::Path,
+    experiment: &Experiment,
+    injected: &std::collections::HashMap<String, String>,
+) -> Result<Vec<(String, Option<String>)>, String> {
+    let hash = execution_hash(experiment, injected)?;
+    let bindings = load_bindings(db_path)?.into_iter();
+    let of_this = bindings.filter(|binding| binding.sha256 == hash);
+    Ok(of_this
+        .map(|binding| (binding.env, binding.target))
+        .collect())
+}
+
 /// The configured bindings: `TUMULTD_EXECUTION_BINDINGS` when set (missing
 /// or invalid fails closed), else the file next to the database (missing
 /// means no bindings).
