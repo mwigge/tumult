@@ -79,8 +79,8 @@ No step ran yet. The page says **A person approves this run**:
 2. Read what the run does. Then select **Approve**.
 3. Go back to the tour. It follows the run, which takes up to a minute.
 
-The tour asked as the user `demo-tour`, so `demo-tour` can not approve. You
-are another person: `admin`. The tour never approves for you.
+The tour asked as the user `demo-tour`, who may ask and not approve. You
+approve as `admin`. The tour never approves for you.
 
 | You | What happens |
 |---|---|

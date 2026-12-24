@@ -158,8 +158,8 @@ make demo
 
 It prints the addresses, the web UI at <http://localhost:14318/>, the
 password of `admin` and what to try first: start a run from
-**Runs > New run**, approve it as `bob`, launch the GameDay again. One
-approval starts a run. The
+**Runs > New run**, approve it on its page, launch the GameDay again. One
+approval starts a run, and in the demo you may give it yourself. The
 [README](https://github.com/mwigge/tumult#what-the-install-starts) lists
 every service of the stack and its memory.
 

@@ -110,7 +110,7 @@ One row per decision of an approver on a request.
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `run_id` | `VARCHAR` | no | The run the decision is on, runs.id. | `run-seed-1` |
-| `approver` | `VARCHAR` | no | The user who decided. Never the one who asked for the run. | `bob` |
+| `approver` | `VARCHAR` | no | The user who decided. In production never the one who asked for the run. | `bob` |
 | `decision` | `VARCHAR` | no | approved, rejected, or voided: an approval that no longer counts, since the plan or a tool changed after it. | `approved` |
 | `note` | `VARCHAR` | yes | What the approver wrote with the decision. | `NULL` |
 | `decided_at_ns` | `BIGINT` | no | When the decision was made, in ns since 1970 UTC. | `1767225650000000000` |
@@ -126,7 +126,7 @@ One row per schedule that starts a run of an experiment again and again.
 | `registry_id` | `VARCHAR` | no | The experiment it starts, run_registry.id. | `reg-1` |
 | `interval_s` | `BIGINT` | no | Seconds between two runs. Runs missed while the daemon was down start once, not once each. | `3600` |
 | `vars_json` | `VARCHAR` | yes | The template variables of each run, as a JSON object. | `NULL` |
-| `env` | `VARCHAR` | no | The environment each run is for. It sets the tier when the run starts. | `dev` |
+| `env` | `VARCHAR` | no | The environment each run is for. It sets the tier when the run starts. Empty when the one who made the schedule named none: its runs go to dev. | `dev` |
 | `target` | `VARCHAR` | yes | The target each run is for, when it names one. | `NULL` |
 | `enabled` | `BOOLEAN` | no | False when the schedule is paused. | `true` |
 | `next_run_at_ns` | `BIGINT` | no | When it starts the next run, in ns since 1970 UTC. | `1767229200000000000` |

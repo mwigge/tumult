@@ -54,8 +54,11 @@ embeds `web/build/`:
 cd web && npm ci && npm run build && cd ..
 cargo build --release -p tumultd
 ./target/release/tumultd create-admin            # one-time password, printed once
-./target/release/tumultd                         # serve on :4317/:4318
+TUMULT_ENVIRONMENT=dev ./target/release/tumultd  # serve on :4317/:4318
 ```
+
+`TUMULT_ENVIRONMENT=dev` says that this is no production server, so you may
+approve the runs you asked for. On a production server, write its real name.
 
 `tumultd create-admin` opens the store directly, so run it before the
 daemon holds the write lock. Unlike the compose bootstrap, this path forces
@@ -81,10 +84,10 @@ The core flow is registry → approval → run → audit:
 ```mermaid
 flowchart LR
     accTitle: Tumult web UI governance loop
-    accDescr: A definition is validated into the content-hash-deduped registry, classified into a risk tier, parked until one other person approves it when gated, executed on the daemon's bounded run queue, and recorded in a hash-chained audit trail.
+    accDescr: A definition is validated into the content-hash-deduped registry, classified into a risk tier, parked until one person approves it when gated, in production another person than the one who asked, executed on the daemon's bounded run queue, and recorded in a hash-chained audit trail.
     author[author or import TOON] --> reg[registry<br>content-hash deduped]
     reg --> tier[risk tier T0-T3]
-    tier -->|gated| appr[approval: one person, hash pin,<br>time limit, segregation of duties]
+    tier -->|gated| appr[approval: one person, hash pin,<br>time limit, another person in production]
     tier -->|ungated| run[run queue: validate,<br>execute, e-stop]
     appr --> run
     run --> audit[hash-chained audit trail<br>+ evidence]

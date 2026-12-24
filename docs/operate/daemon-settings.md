@@ -36,6 +36,8 @@ a whole number above 0 falls back to its default.
 | `TUMULTD_GAMEDAY_TICK_S` | `15` | Seconds between GameDay supervisor ticks. |
 | `TUMULTD_RUN_RETENTION_DAYS` | `0` | Must stay `0`: automatic deletion is off. Any other value stops the start. |
 | `TUMULTD_RUN_RETENTION_TICK_S` | `3600` | Seconds between retention sweeps. |
+| `TUMULT_ENVIRONMENT` | unset | Where this daemon runs, such as `demo`, `dev` or `production`. In production another person than the one who asked approves a run; so it is when this is unset, unless a binding names the environment of the plan. It is also the environment of the daemon's own [logs](../guides/logging.md) and telemetry. The daemon logs it at the start, in `daemon.starting`. See [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). |
+| `TUMULT_PRODUCTION_ENVIRONMENTS` | unset | Names of environments that count as production although nothing in them says so, with commas between them: `customer-a,customer-b`. In any case, and exact otherwise. It counts for the risk tier, for who may approve and for package installs. A list that can not be read stops the start. |
 | `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file; see [Execution bindings](../guides/execution-bindings.md). |
 | `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
 | `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |

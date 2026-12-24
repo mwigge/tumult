@@ -228,7 +228,7 @@ Act on the kind of a `StoreError`, never on its text.
 
 `error.is_fatal()` is true for `Fatal`: open the lake again. The ingest
 writer of the daemon does that. The API answers by kind in `store_error`
-(`tumult-api/src/error.rs`), after a 403 for a self-approval:
+(`tumult-api/src/error.rs`), after a 403 for a decision that needs another person:
 
 ```rust
 match error.kind() {

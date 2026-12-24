@@ -76,7 +76,9 @@ The worker and the states of a run are in
 - The first fire is one interval after creation.
 - A scheduled run goes through the same tier check and approval as any run,
   so a production run still waits for approval. Its actor is the person who
-  made the schedule, and it shows in the audit trail.
+  made the schedule, and it shows in the audit trail. In production that
+  person can not approve it: see
+  [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).
 - After the daemon was down, a schedule fires once on the first tick back.
   Missed fires do not pile up.
 - A full run queue tries again on the next tick. A definition that no longer

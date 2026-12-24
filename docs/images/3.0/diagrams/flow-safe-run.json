@@ -50,7 +50,7 @@
       "col": 2,
       "type": "frontend",
       "label": "Approval",
-      "sublabel": "another person",
+      "sublabel": "a person",
       "sources": [{ "path": "tumult-api/src/runs/control.rs", "line": 1, "end_line": 20 }]
     },
     {

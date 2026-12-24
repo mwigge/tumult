@@ -97,7 +97,7 @@ the firm of the demo, stays as it is.
 | User | Role | Sees |
 |---|---|---|
 | `admin` | admin | Every run, of the demo and of the labs |
-| `second-admin` | admin | Every run too. Approves a run of tier T3 that `admin` asked for |
+| `second-admin` | admin | Every run too. The other person of the example for production: approves a run in `prod` that `admin` asked for |
 | `learner` | operator | The environment `lab` only |
 | `reviewer` | approver | The environment `lab` only; verifies a record that `learner` submits |
 

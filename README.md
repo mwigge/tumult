@@ -101,7 +101,8 @@ you start in Krönika, or that your agent asks for over HTTP:
 - **Only listed tools run.** An experiment runs the tools Tumult provides. An
   admin lists anything else in one file. No switch turns this off.
 - **One person approves.** Each run gets a risk tier, T0 to T3. All but T0,
-  which only measures, wait for one other person. For T3 that person is an admin.
+  which only measures, wait until a person approves them. In production that is
+  another person than the one who asked. For T3 it is an admin.
 - **An agent acts as you.** Over HTTP it uses a token you made for it, with
   your role and no more. Each call is in the audit log under your name.
 - **A service reaches only what you list.** On the daemon and the MCP server

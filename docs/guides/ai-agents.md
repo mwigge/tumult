@@ -35,14 +35,16 @@ Over HTTP an agent asks for a run as its user, and the daemon judges it.
 - **A run that only measures** starts at once, with no approval, when an admin
   has [bound](execution-bindings.md) its plan to that environment and target:
   tier T0. [Nothing in such a plan can act](../architecture/runs-and-approvals.md#risk-tiers).
-- **Every other run** waits until a person who did not ask approves it in
-  Krönika.
+- **Every other run** waits until a person approves it in Krönika. In
+  production that is another person than the user of the agent. Elsewhere it
+  may be the same one: see
+  [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).
 
 | Step | Who | Tool |
 |---|---|---|
 | Look at the run | The agent | `tumult_dry_run` |
 | Ask for it | The agent, as its user | `tumult_submit_run` |
-| Approve it, unless it is T0 | Another person | The page of the run in Krönika |
+| Approve it, unless it is T0 | A person, in production another one | The page of the run in Krönika |
 | Follow it | The agent | `tumult_run_status` |
 
 [Ask for a run](mcp-guide.md#ask-for-a-run) has the picture and an example.
@@ -80,7 +82,7 @@ sequenceDiagram
 | Suggest | No one: fixed rules read your runs, SLOs and definitions | Nothing |
 | Draft | Olga picks a candidate, and how long the fault lasts | The text, its hash, and why |
 | Ask for the run | Olga says yes to the dry run | The request, with Olga as the requester |
-| Approve | An admin who did not ask | The approval of that exact text |
+| Approve | An admin, in production one who did not ask | The approval of that exact text |
 | Learn | The team | The run and its evidence |
 
 The answers below are real, and shortened.
@@ -104,7 +106,7 @@ The answers below are real, and shortened.
 { "draft": "draft-c25991835af75172", "version": 1, "content_hash": "022dc6f4...",
   "drafted_by": "olga", "client": "claude-code", "tier": "T3", "bound": false,
   "next": ["A person reads the draft and its reasons.",
-           "Dry-run it for staging and ask for the run. It waits until an admin who did not ask for it approves it."] }
+           "Dry-run it for staging and ask for the run. It waits until an admin approves it: the dry run says whether that may be you."] }
 ```
 
 Its page in Krönika says "Drafted by an agent for olga" and shows the
