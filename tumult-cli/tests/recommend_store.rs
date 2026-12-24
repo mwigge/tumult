@@ -241,8 +241,8 @@ fn the_drafts_of_recommend_pass_tumult_validate() {
     assert_eq!(script_gap["kind"], "coverage_gap", "{gap:#}");
     assert_validates(dir.path(), "gap.toon", &script_gap["draft_toon"]);
     let draft = script_gap["draft_toon"].as_str().unwrap();
-    assert!(draft.contains("plugin: \"ztest-plugin\""), "{draft}");
-    assert!(draft.contains("function: \"uncovered-action\""), "{draft}");
+    assert!(draft.contains("plugin: ztest-plugin\n"), "{draft}");
+    assert!(draft.contains("function: uncovered-action\n"), "{draft}");
 }
 
 #[test]

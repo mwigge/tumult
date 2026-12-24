@@ -70,8 +70,8 @@ fn cart() -> RegisteredDefinition {
         .replace("technology: redis", "technology: http")
         .replace("activity_type: action", "activity_type: probe")
         .replace("type: script", "type: native")
-        .replace("\"tumult-db-redis\"", "\"tumult-http\"")
-        .replace("\"simulate-hang\"", "check")
+        .replace("tumult-db-redis", "tumult-http")
+        .replace("simulate-hang", "check")
         .replace(
             "redis_host: cache.shop",
             "url: \"http://cart.shop:8080/health\"",
