@@ -472,7 +472,7 @@ pub fn write_whole_experiment(dir: &Path, name: &str, path: &str, arguments: &[&
 }
 
 fn write_experiment(dir: &Path, name: &str, experiment: &tumult_core::types::Experiment) {
-    let toon = toon_format::encode_default(experiment).expect("encode the experiment");
+    let toon = tumult_core::toon::write(experiment).expect("encode the experiment");
     std::fs::write(dir.join(name), toon).expect("write the experiment");
 }
 

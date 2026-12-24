@@ -532,7 +532,7 @@ fn every_shipped_experiment_is_read_back_from_the_encoder() {
         .iter()
         .filter_map(|p| {
             let experiment = load(p).ok()?;
-            let encoded = toon_format::encode_default(&experiment).expect("encode");
+            let encoded = tumult_core::toon::write(&experiment).expect("encode");
             let error = parse_experiment(&encoded).err()?;
             Some(format!("{}: {error}", shown(p)))
         })

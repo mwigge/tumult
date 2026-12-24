@@ -25,7 +25,6 @@ tracing = { workspace = true }
 opentelemetry = { workspace = true }
 
 [dev-dependencies]
-toon-format = { workspace = true }
 axum = { workspace = true }
 opentelemetry = { workspace = true }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }

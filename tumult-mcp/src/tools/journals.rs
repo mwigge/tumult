@@ -532,7 +532,7 @@ mod tests {
             people: None,
         };
         let path = dir.path().join("traced.toon");
-        std::fs::write(&path, toon_format::encode_default(&journal).unwrap()).unwrap();
+        std::fs::write(&path, tumult_core::toon::write(&journal).unwrap()).unwrap();
 
         let output = query_traces(path.to_str().unwrap()).unwrap();
         assert!(

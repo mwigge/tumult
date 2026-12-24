@@ -645,7 +645,7 @@ mod tests {
 
     /// The text of a draft, which names the default kind.
     fn drafted() -> String {
-        let toon = toon_format::encode_default(&Experiment {
+        let toon = tumult_core::toon::write(&Experiment {
             title: "t".into(),
             ..Default::default()
         })

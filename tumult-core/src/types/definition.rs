@@ -939,7 +939,7 @@ mod tests {
                     description: d\n    evidence: e\n";
         let plain: RegulatoryMapping = toon_format::decode_default(text).unwrap();
         assert!(plain.scenarios.is_empty());
-        let written = toon_format::encode_default(&plain).unwrap();
+        let written = crate::toon::write(&plain).unwrap();
         assert!(!written.contains("scenarios"), "{written}");
 
         let tagged = format!("{text}scenarios[2]: power_outage,premises_loss\n");
@@ -1096,7 +1096,7 @@ mod tests {
         // block.
         let old: Experiment = toon_format::decode_default("title: t\n").expect("parse");
         assert_eq!(old.recovery, None);
-        let written = toon_format::encode_default(&old).expect("encode");
+        let written = crate::toon::write(&old).expect("encode");
         assert!(!written.contains("recovery"), "{written}");
 
         // A key the block does not know is an error.
@@ -1189,7 +1189,7 @@ mod tests {
 
         let without = spike.replace("    sample_interval_s: 2\n", "");
         let exp: Experiment = toon_format::decode_default(&without).expect("parse spike");
-        let written = toon_format::encode_default(&exp).expect("encode");
+        let written = crate::toon::write(&exp).expect("encode");
         assert!(!written.contains("sample_interval_s"), "{written}");
     }
 
@@ -1198,7 +1198,7 @@ mod tests {
         let toon = "title: t\nload:\n  tool: k6\n  script: load.js\n";
         let exp: Experiment = toon_format::decode_default(toon).expect("parse");
         assert_eq!(exp.load.as_ref().and_then(|l| l.profile.clone()), None);
-        let encoded = toon_format::encode_default(&exp).expect("encode");
+        let encoded = crate::toon::write(&exp).expect("encode");
         assert!(!encoded.contains("profile"), "{encoded}");
     }
 

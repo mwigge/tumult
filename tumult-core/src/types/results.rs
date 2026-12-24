@@ -825,7 +825,7 @@ mod tests {
             trend: None,
             resilience_score: Some(1.0),
         };
-        let written = toon_format::encode_default(&older).expect("encode");
+        let written = crate::toon::write(&older).expect("encode");
         assert!(!written.contains("estimate_data_loss_correct"), "{written}");
         let read: AnalysisResult = toon_format::decode_default(&written).expect("decode");
         assert_eq!(read, older);
@@ -834,7 +834,7 @@ mod tests {
             estimate_data_loss_correct: Some(false),
             ..older
         };
-        let written = toon_format::encode_default(&judged).expect("encode");
+        let written = crate::toon::write(&judged).expect("encode");
         assert!(
             written.contains("estimate_data_loss_correct: false"),
             "{written}"
@@ -857,7 +857,7 @@ mod tests {
             recovered: None,
             reason: None,
         };
-        let written = toon_format::encode_default(&older).expect("encode");
+        let written = crate::toon::write(&older).expect("encode");
         assert!(!written.contains("recovered"), "{written}");
         let read: NfrVerdict = toon_format::decode_default(&written).expect("decode");
         assert_eq!(read, older);
@@ -887,7 +887,7 @@ mod tests {
             outage_started_at_ns: None,
             recovered_at_ns: None,
         };
-        let written = toon_format::encode_default(&older).expect("encode");
+        let written = crate::toon::write(&older).expect("encode");
         for key in ["impact_observed", "outage_started_at_ns", "recovered_at_ns"] {
             assert!(!written.contains(key), "{written}");
         }
@@ -908,7 +908,7 @@ mod tests {
             impact_observed: Some(false),
             ..older
         };
-        let written = toon_format::encode_default(&unaffected).expect("encode");
+        let written = crate::toon::write(&unaffected).expect("encode");
         assert!(written.contains("impact_observed: false"), "{written}");
         assert_eq!(toon_round_trip(&unaffected), unaffected);
     }
@@ -923,7 +923,7 @@ mod tests {
             ok: true,
             reading: None,
         };
-        let written = toon_format::encode_default(&older).expect("encode");
+        let written = crate::toon::write(&older).expect("encode");
         assert!(!written.contains("reading"), "{written}");
         let read: ProbeSample = toon_format::decode_default(&written).expect("decode");
         assert_eq!(read, older);
@@ -932,7 +932,7 @@ mod tests {
             reading: Some(2.0),
             ..older
         };
-        let written = toon_format::encode_default(&read_back).expect("encode");
+        let written = crate::toon::write(&read_back).expect("encode");
         assert!(written.contains("reading: 2"), "{written}");
         assert_eq!(toon_round_trip(&read_back), read_back);
     }
@@ -952,7 +952,7 @@ mod tests {
             recovered: None,
             reason: None,
         };
-        let written = toon_format::encode_default(&older).expect("encode");
+        let written = crate::toon::write(&older).expect("encode");
         assert!(!written.contains("reason"), "{written}");
         let read: NfrVerdict = toon_format::decode_default(&written).expect("decode");
         assert_eq!(read, older);

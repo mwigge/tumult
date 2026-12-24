@@ -231,7 +231,7 @@ fn a_gameday(writer: &Writer, place: &str, now_ns: i64) -> String {
     let toon =
         format!("title: drill\ndescription: at {place}\nexperiments[1]:\n  - path: a.toon\n");
     let gameday = toon_format::decode_default(&toon).unwrap();
-    let step = toon_format::encode_default(&definition("a step", place)).unwrap();
+    let step = tumult_core::toon::write(&definition("a step", place)).unwrap();
     writer
         .import_gameday(&GameDayImport {
             gameday: &gameday,

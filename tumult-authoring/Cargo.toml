@@ -20,7 +20,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-toon-format = { workspace = true }
 tempfile = { workspace = true }
 # A native plugin of the tests of the catalog.
 async-trait = { workspace = true }

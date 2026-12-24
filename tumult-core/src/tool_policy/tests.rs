@@ -1585,7 +1585,7 @@ fn a_record_keeps_the_plugins_of_its_run_and_an_older_record_still_reads() {
         ..ToolPolicyRecord::default()
     };
 
-    let text = toon_format::encode_default(&plugins_only).unwrap();
+    let text = crate::toon::write(&plugins_only).unwrap();
     let again: ToolPolicyRecord = toon_format::decode_default(&text).unwrap();
 
     assert_eq!(older.digest, "ab".repeat(32));

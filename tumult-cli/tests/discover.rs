@@ -80,7 +80,7 @@ fn plugin(folder: &Path, name: &str) {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("plugin.toon"),
-        toon_format::encode_default(&manifest).unwrap(),
+        tumult_core::toon::write(&manifest).unwrap(),
     )
     .unwrap();
 }

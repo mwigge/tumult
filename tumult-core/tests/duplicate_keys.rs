@@ -302,7 +302,7 @@ method[2]:
       path: echo
 "#,
     );
-    let encoded = toon_format::encode_default(&original).expect("encode");
+    let encoded = tumult_core::toon::write(&original).expect("encode");
 
     let read_back = accepted(&encoded);
 

@@ -115,7 +115,7 @@ mod tests {
                 docker_socket: false,
             }],
         };
-        let encoded = toon_format::encode_default(&manifest).unwrap();
+        let encoded = tumult_core::toon::write(&manifest).unwrap();
         let decoded: ScriptPluginManifest = toon_format::decode_default(&encoded).unwrap();
         assert_eq!(decoded, manifest);
     }

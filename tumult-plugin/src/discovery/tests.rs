@@ -24,7 +24,7 @@ fn write_plugin(folder: &Path, name: &str) {
     fs::create_dir_all(folder.join("actions")).unwrap();
     fs::write(
         folder.join("plugin.toon"),
-        toon_format::encode_default(&manifest).unwrap(),
+        tumult_core::toon::write(&manifest).unwrap(),
     )
     .unwrap();
     fs::write(folder.join("actions/act.sh"), "echo acted\n").unwrap();

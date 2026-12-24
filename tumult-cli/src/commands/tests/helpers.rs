@@ -90,7 +90,7 @@ pub(crate) fn write_valid_experiment(dir: &Path) -> std::path::PathBuf {
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     path
 }
@@ -147,7 +147,7 @@ pub(crate) fn write_empty_method_experiment(dir: &Path) -> std::path::PathBuf {
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     path
 }
@@ -267,7 +267,7 @@ pub(crate) fn write_config_secrets_experiment(dir: &Path) -> std::path::PathBuf 
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     path
 }
@@ -332,7 +332,7 @@ pub(crate) fn write_control_experiment(dir: &Path) -> (std::path::PathBuf, std::
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     (path, events_file)
 }

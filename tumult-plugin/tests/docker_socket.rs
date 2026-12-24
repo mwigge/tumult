@@ -55,7 +55,7 @@ fn a_manifest_that_does_not_name_the_socket_reads_as_before() {
     assert!(!manifest.function("a").unwrap().docker_socket);
     assert!(manifest.function("b").unwrap().docker_socket);
     assert!(manifest.function("p").unwrap().docker_socket);
-    let written = toon_format::encode_default(&manifest).unwrap();
+    let written = tumult_core::toon::write(&manifest).unwrap();
     assert_eq!(written.matches("docker_socket").count(), 2, "{written}");
 }
 

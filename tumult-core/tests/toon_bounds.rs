@@ -251,7 +251,7 @@ fn a_large_plan_is_read_in_seconds_and_not_in_minutes() {
         12_000,
         |i| format!("        a{i}[2]: 1,2\n"),
         "title: t\nmethod[1]:\n  - name: s\n    activity_type: action\n    provider:\n      type: \
-         native\n      plugin: p\n      function: f\n      arguments:\n",
+         native\n      plugin: p\n      function: f\n      arguments:\n        note: \"a\u{a0}b\"\n",
     );
     assert!(text.len() > 250_000, "{}", text.len());
 

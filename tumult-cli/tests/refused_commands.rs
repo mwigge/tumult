@@ -208,7 +208,7 @@ fn experiment(command: &[String], put: Put) -> String {
         ..Default::default()
     };
     put(&mut plan, runs);
-    toon_format::encode_default(&plan).expect("the experiment as TOON")
+    tumult_core::toon::write(&plan).expect("the experiment as TOON")
 }
 
 /// A folder with a home, the programs of a step, a policy of the CLI and
@@ -667,7 +667,7 @@ fn the_autopilot_refuses_such_a_command_in_its_playbook() {
             name: "undo".into(),
             ..step(ActivityType::Action, rest())
         });
-        let text = toon_format::encode_default(&plan).expect("the playbook as TOON");
+        let text = tumult_core::toon::write(&plan).expect("the playbook as TOON");
         std::fs::write(place.path(FILE), text).expect("the playbook");
     };
 

@@ -131,7 +131,7 @@ fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::Plu
         }],
         probes: vec![],
     };
-    let toon = toon_format::encode_default(&manifest).unwrap();
+    let toon = tumult_core::toon::write(&manifest).unwrap();
     std::fs::write(plugin_dir.join("plugin.toon"), toon).unwrap();
     crate::tools::test_support::plugin_path_guard(&dir.join("catalog"))
 }
@@ -839,7 +839,7 @@ fn write_guarded_playbook(dir: &std::path::Path) -> String {
 /// Write `exp` as `name` in `dir`; returns the path.
 fn write_playbook(dir: &std::path::Path, name: &str, exp: &Experiment) -> String {
     let path = dir.join(name);
-    std::fs::write(&path, toon_format::encode_default(exp).unwrap()).unwrap();
+    std::fs::write(&path, tumult_core::toon::write(exp).unwrap()).unwrap();
     path.to_str().unwrap().to_string()
 }
 
@@ -1589,7 +1589,7 @@ fn write_playbook_with_guard(dir: &std::path::Path, probe: Activity) -> String {
         }],
         ..Default::default()
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     let path = dir.join("guard-preflight.toon");
     std::fs::write(&path, toon).unwrap();
     path.to_str().unwrap().to_string()
@@ -1734,7 +1734,7 @@ fn playbook_article_resolves_the_first_regulatory_citation() {
         ..Default::default()
     };
     let path = dir.path().join("regulated.toon");
-    std::fs::write(&path, toon_format::encode_default(&exp).unwrap()).unwrap();
+    std::fs::write(&path, tumult_core::toon::write(&exp).unwrap()).unwrap();
     let article = engine::playbook_article(None, path.to_str().unwrap())
         .unwrap()
         .expect("a DORA requirement must resolve to an article");
@@ -1967,7 +1967,7 @@ fn regulated_db_policy(dir: &std::path::Path) -> LoadedPolicy {
         ..Default::default()
     };
     let playbook = dir.join("regulated.toon");
-    std::fs::write(&playbook, toon_format::encode_default(&exp).unwrap()).unwrap();
+    std::fs::write(&playbook, tumult_core::toon::write(&exp).unwrap()).unwrap();
 
     let policy_text = format!(
         "[autopilot]\nenabled = true\n\n\
