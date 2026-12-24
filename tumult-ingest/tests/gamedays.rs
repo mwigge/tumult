@@ -612,3 +612,45 @@ async fn a_campaign_checks_each_experiment_for_its_own_environment() {
 
     assert_eq!(enqueued, 1);
 }
+
+/// A campaign whose request named no environment goes to `dev`, and the
+/// trail of each of its runs says that no one named it.
+#[tokio::test]
+async fn a_campaign_with_no_environment_says_so_in_the_trail_of_its_runs() {
+    for (params, said) in [
+        (json!({"env": "dev"}), Value::Null),
+        (json!({"env": "dev", "env_stated": false}), json!(false)),
+        (json!({}), json!(false)),
+    ] {
+        let fx = fixture().await;
+        seed_campaign(&fx, &[("fault", FAULT_TOON)]).await;
+        let kept = params.to_string();
+        write(&fx, move |writer| {
+            writer
+                .execute(
+                    "UPDATE runs SET params_json = ? WHERE id = 'parent-1'",
+                    [&kept],
+                )
+                .map(drop)
+                .map_err(|e| e.to_string())
+        })
+        .await;
+
+        tumult_ingest::gamedays::advance_campaigns(&fx.db_path, &fx.ingest, &fx.runs)
+            .await
+            .unwrap();
+
+        let child = children_of(&fx, "parent-1").remove(0);
+        let reader = Store::at(&fx.db_path).read_only().unwrap();
+        let trail = reader
+            .run_audit_trail(child["id"].as_str().unwrap())
+            .unwrap();
+        let context = trail
+            .iter()
+            .find(|event| event["event"] == "requested_context")
+            .unwrap();
+        let context: Value = serde_json::from_str(context["detail"].as_str().unwrap()).unwrap();
+        assert_eq!(context["env"], "dev", "{params}");
+        assert_eq!(context["env_stated"], said, "{params}");
+    }
+}
