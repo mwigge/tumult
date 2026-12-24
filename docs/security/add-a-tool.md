@@ -194,6 +194,7 @@ the folder and the digest of its files:
 ```console
 $ tumult tools allow-plugin /srv/tumult/plugins/acme-spool --reason "acme mailer spool checks"
 The tool policy ~/.tumult/tools.toon now allows the plugin 'acme-spool' in /srv/tumult/plugins/acme-spool with the tree 5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f.
+It is for the runs you start with tumult. A server (tumultd, tumult-mcp) does not read this file: for its runs, run this command again with --policy <the file of the server>.
 ```
 
 The command warns about each function that declares no program, and about

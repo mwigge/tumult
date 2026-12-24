@@ -132,6 +132,7 @@ A check of `tumult-http` passes on a 2xx answer. `curl -f` also passed a
 ```console
 $ tumult tools allow-step check-shop.toon shop-health --reason "shop health check until it moves to tumult-http"
 The tool policy ~/.tumult/tools.toon now allows step 'shop-health' of check-shop.toon.
+It is for the runs you start with tumult. A server (tumultd, tumult-mcp) does not read this file: for its runs, run this command again with --policy <the file of the server>.
 ```
 
 The entry holds the whole command, so any change to the step needs a new

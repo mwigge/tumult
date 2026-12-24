@@ -244,6 +244,22 @@ fn allow_step_refuses_a_step_that_sets_a_control_variable() {
     assert_eq!(policy_text(&lab), "");
 }
 
+/// A person who allows a step for a server has to hear that the server does
+/// not read the file of their home folder.
+#[test]
+fn allow_step_in_the_home_folder_says_that_a_server_reads_another_file() {
+    let lab = Lab::without_admin("ok");
+    let output = allow(&lab, "a.toon", &one_step("f", "true", &[], ""), "f", &[]);
+
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        said.contains("A server (tumultd, tumult-mcp) does not read this file"),
+        "{said}"
+    );
+    assert!(said.contains("--policy <the file of the server>"), "{said}");
+}
+
 /// An entry for a step that sets a folder of the run in its env is written
 /// for the CLI, and allow-step says that a daemon or an MCP server does not
 /// run the step under it.

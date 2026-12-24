@@ -89,7 +89,7 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
         }
         Ok(file.allow_steps.len() + file.allow_remote.len() != before)
     })?;
-    let made = match written {
+    let note = match written {
         Written::Unchanged => {
             crate::outln!(
                 "The tool policy {} allows step '{activity}' already.",
@@ -97,15 +97,15 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
             );
             return Ok(());
         }
-        Written::Changed { new_system_file } => new_system_file,
+        Written::Changed { note } => note,
     };
     crate::outln!(
         "The tool policy {} now allows step '{activity}' of {}.",
         path.display(),
         experiment_path.display()
     );
-    if let Some(made) = made {
-        crate::outln!("{made}");
+    if let Some(note) = note {
+        crate::outln!("{note}");
     }
     if steps
         .iter()
@@ -154,7 +154,7 @@ pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
         file.http_hosts.push(host.to_string());
         Ok(true)
     })?;
-    let made = match written {
+    let note = match written {
         Written::Unchanged => {
             crate::outln!(
                 "The tool policy {} allows HTTP steps to {host} already.",
@@ -162,14 +162,14 @@ pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
             );
             return Ok(());
         }
-        Written::Changed { new_system_file } => new_system_file,
+        Written::Changed { note } => note,
     };
     crate::outln!(
         "The tool policy {} now allows HTTP steps to {host}.",
         path.display()
     );
-    if let Some(made) = made {
-        crate::outln!("{made}");
+    if let Some(note) = note {
+        crate::outln!("{note}");
     }
     Ok(())
 }
@@ -308,7 +308,7 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
         });
         Ok(true)
     })?;
-    let made = match written {
+    let note = match written {
         Written::Unchanged => {
             crate::outln!(
                 "The tool policy {} allows the plugin '{name}' in {} with the tree {digest} \
@@ -318,17 +318,17 @@ pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -
             );
             None
         }
-        Written::Changed { new_system_file } => {
+        Written::Changed { note } => {
             crate::outln!(
                 "The tool policy {} now allows the plugin '{name}' in {} with the tree {digest}.",
                 path.display(),
                 folder.display()
             );
-            new_system_file
+            note
         }
     };
-    if let Some(made) = made {
-        crate::outln!("{made}");
+    if let Some(note) = note {
+        crate::outln!("{note}");
     }
     for gap in &gaps {
         crate::errln!("warning: {gap}");
@@ -460,10 +460,10 @@ fn say_written(path: &Path, written: Written, what: &str) {
         Written::Unchanged => {
             crate::outln!("The tool policy {} {what} already.", path.display());
         }
-        Written::Changed { new_system_file } => {
+        Written::Changed { note } => {
             crate::outln!("The tool policy {} now {what}.", path.display());
-            if let Some(made) = new_system_file {
-                crate::outln!("{made}");
+            if let Some(note) = note {
+                crate::outln!("{note}");
             }
         }
     }
@@ -531,14 +531,14 @@ pub fn cmd_tools_allow_load_folder(
             path.display(),
             folder.display()
         ),
-        Written::Changed { new_system_file } => {
+        Written::Changed { note } => {
             crate::outln!(
                 "The tool policy {} now lists the load script folder {}.",
                 path.display(),
                 folder.display()
             );
-            if let Some(made) = new_system_file {
-                crate::outln!("{made}");
+            if let Some(note) = note {
+                crate::outln!("{note}");
             }
         }
     }
@@ -577,7 +577,7 @@ pub fn cmd_tools_allow_target(target: &str, policy: Option<&Path>) -> Result<()>
         file.targets.push(target.to_string());
         Ok(true)
     })?;
-    let made = match written {
+    let note = match written {
         Written::Unchanged => {
             crate::outln!(
                 "The tool policy {} lets a step of a service name the target {target} already.",
@@ -585,14 +585,14 @@ pub fn cmd_tools_allow_target(target: &str, policy: Option<&Path>) -> Result<()>
             );
             return Ok(());
         }
-        Written::Changed { new_system_file } => new_system_file,
+        Written::Changed { note } => note,
     };
     crate::outln!(
         "The tool policy {} now lets a step of a service name the target {target}.",
         path.display()
     );
-    if let Some(made) = made {
-        crate::outln!("{made}");
+    if let Some(note) = note {
+        crate::outln!("{note}");
     }
     Ok(())
 }
@@ -619,7 +619,7 @@ pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()
         file.cloud.push(function.to_string());
         Ok(true)
     })?;
-    let made = match written {
+    let note = match written {
         Written::Unchanged => {
             crate::outln!(
                 "The tool policy {} lets a service call {function} already.",
@@ -627,14 +627,14 @@ pub fn cmd_tools_allow_cloud(function: &str, policy: Option<&Path>) -> Result<()
             );
             return Ok(());
         }
-        Written::Changed { new_system_file } => new_system_file,
+        Written::Changed { note } => note,
     };
     crate::outln!(
         "The tool policy {} now lets a service call {function}.",
         path.display()
     );
-    if let Some(made) = made {
-        crate::outln!("{made}");
+    if let Some(note) = note {
+        crate::outln!("{note}");
     }
     Ok(())
 }
@@ -704,13 +704,13 @@ pub fn cmd_tools_allow_function(
             "The entry {entry} is already listed in the tool policy {}.",
             path.display()
         ),
-        Written::Changed { new_system_file } => {
+        Written::Changed { note } => {
             crate::outln!(
                 "The tool policy {} now lets a run on a service start {entry}.",
                 path.display()
             );
-            if let Some(made) = new_system_file {
-                crate::outln!("{made}");
+            if let Some(note) = note {
+                crate::outln!("{note}");
             }
         }
     }
@@ -1307,9 +1307,9 @@ fn policy_to_write() -> Result<PathBuf> {
 enum Written {
     /// The change changed nothing; the file is as it was.
     Unchanged,
-    /// The file was written; the line that says a new system file was
-    /// made, if it was.
-    Changed { new_system_file: Option<String> },
+    /// The file was written; what the person has to know of it, if there is
+    /// something.
+    Changed { note: Option<String> },
 }
 
 /// Change the policy file at `path` with `change`, under the lock beside
@@ -1367,14 +1367,29 @@ fn update_policy_file(
     replace_file(&target, &text, mode, was.as_ref())?;
     drop(lock);
     Ok(Written::Changed {
-        new_system_file: (was.is_none() && system).then(|| {
+        note: note_on(&target, system, was.is_none()),
+    })
+}
+
+/// What the person has to know of the policy file `target` they just wrote:
+/// that a `system` file is `new`, or that no server reads the one of their
+/// home folder.
+fn note_on(target: &Path, system: bool, new: bool) -> Option<String> {
+    if system {
+        return new.then(|| {
             format!(
                 "{} is a new system file, readable by all (mode 0644), owned by the user that \
                  ran this command (uid {}).",
                 target.display(),
                 reader_uid()
             )
-        }),
+        });
+    }
+    let of_the_cli = Reader::Cli.candidates().ok()?;
+    of_the_cli.iter().any(|read| read == target).then(|| {
+        "It is for the runs you start with tumult. A server (tumultd, tumult-mcp) does not read \
+         this file: for its runs, run this command again with --policy <the file of the server>."
+            .to_string()
     })
 }
 
