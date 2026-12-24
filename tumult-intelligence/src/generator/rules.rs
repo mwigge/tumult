@@ -143,6 +143,11 @@ fn inputs<const N: usize>(pairs: [(&str, String); N]) -> BTreeMap<String, String
         .collect()
 }
 
+/// The status of a run whose own steps did not work: an action failed, a load
+/// left no evidence, or no look saw a planned outage. It says nothing of the
+/// target.
+const FAILED: &str = "failed";
+
 /// The last judged run of the fault failed, and no run passed after it.
 pub(crate) fn finding_without_retest(facts: &Facts<'_>) -> Option<Fired> {
     let last = facts.runs.iter().rev().find(|run| {
@@ -157,10 +162,18 @@ pub(crate) fn finding_without_retest(facts: &Facts<'_>) -> Option<Fired> {
             ("last_status", last.status.clone()),
             ("last_started_at_ns", last.started_at_ns.to_string()),
         ]),
-        says: format!(
-            "The last run of {} on {} ended {}, and no run since shows a fix.",
-            facts.function, facts.target, last.status
-        ),
+        says: if last.status.eq_ignore_ascii_case(FAILED) {
+            format!(
+                "The last run of {} on {} failed: a step of it did not do what the plan says, so \
+                 the run shows nothing yet.",
+                facts.function, facts.target
+            )
+        } else {
+            format!(
+                "The last run of {} on {} ended {}, and no run since shows a fix.",
+                facts.function, facts.target, last.status
+            )
+        },
     })
 }
 

@@ -19,4 +19,4 @@ KEY="${TUMULT_KEY:?TUMULT_KEY is required}"
 validate_test_key "TUMULT_KEY" "${KEY}"
 
 redis_target
-redis_at DEL "${KEY}"
+redis_must DEL "${KEY}"

@@ -105,7 +105,7 @@ fn load_line(load: &LoadConfig) -> String {
     format!(
         "Load: {} {} ({})",
         load.tool,
-        load.script.display(),
+        tumult_core::types::shown_address(&load.script.to_string_lossy()),
         parts.join(", ")
     )
 }
@@ -173,8 +173,11 @@ pub fn dry_run(experiment: &Experiment, tool_policy: &[String]) -> String {
     if !experiment.guards.is_empty() {
         lines.push(format!("Guards ({}):", experiment.guards.len()));
         for guard in &experiment.guards {
+            let planned = guard.back_within_s.map_or(String::new(), |seconds| {
+                format!(", or when the target is not back within {seconds} s")
+            });
             lines.push(format!(
-                "  - {}: probe {}, halts after {}",
+                "  - {}: probe {}, halts after {}{planned}",
                 guard.name,
                 guard.probe.name,
                 counted(guard.min_breaches, "breach", "breaches")

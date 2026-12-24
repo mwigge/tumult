@@ -7,15 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tumult_core::types::{Experiment, LoadTool, Provider};
+use tumult_core::types::{ActivityType, Experiment, LoadTool, Provider};
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::fit::{script_sources, ArgumentSource, FitTable, Property};
 use super::generate::{draft_of, generate, Candidate, Generated, NotDrafted, MAX_LIMIT};
 use super::knowledge::Knowledge;
+use super::ownership::{leave_out_other_systems, take_its_server, StepRead, OF_A_SERVER};
 use super::rules::Fired;
-use super::target::{server_of, Known, Secret, Target};
+use super::target::{secret_in_address, Check, Known, Secret, Target};
 
 /// Each version of each registered experiment definition, the newest of a
 /// name first. A `GameDay` is a campaign of definitions, not one experiment,
@@ -85,8 +86,10 @@ fn arguments_of(provider: &Provider) -> Option<(&str, &str, BTreeMap<String, Str
     Some((plugin.as_str(), function.as_str(), text))
 }
 
-/// The target `experiment` names, with the address its load goes to and each
-/// value its steps aim at, the first step that names a value first. `None` when it names no target.
+/// The target `experiment` names, with the address its load goes to and the
+/// values its steps aim at: those of the one server that the target is (see
+/// `take_its_server`), the first step that names a value first. `None` when
+/// it names no target.
 #[must_use]
 pub fn target_of_definition(
     id: &str,
@@ -109,31 +112,87 @@ pub fn target_of_definition(
         .steady_state_hypothesis
         .iter()
         .flat_map(|h| h.probes.iter());
-    let mut steps = Vec::new();
-    for step in experiment.method.iter().chain(probes) {
-        let Some((plugin, function, arguments)) = arguments_of(&step.provider) else {
-            continue;
-        };
-        let declared = arguments_declared(table, plugins, plugin, function);
-        for (name, value) in &arguments {
-            let Some(property) = declared.get(name).and_then(|a| a.from) else {
+    target.check = probes
+        .clone()
+        .chain(&experiment.method)
+        .find_map(|step| check_of(&step.provider, source));
+    let steps: Vec<StepRead> = experiment
+        .method
+        .iter()
+        .chain(probes)
+        .filter_map(|step| {
+            let (plugin, function, arguments) = arguments_of(&step.provider)?;
+            Some(StepRead {
+                plugin: plugin.to_string(),
+                acts: step.activity_type == ActivityType::Action,
+                declared: arguments_declared(table, plugins, plugin, function),
+                arguments,
+            })
+        })
+        .collect();
+    for step in take_its_server(&mut target, &steps, table, source) {
+        for (name, value) in &step.arguments {
+            let from = step.declared.get(name).and_then(|argument| argument.from);
+            let Some(property) = from.filter(|from| !OF_A_SERVER.contains(from)) else {
                 continue;
             };
             if !target.properties.contains_key(&property) {
-                target = target.with(property, value, source);
+                target.set(property, value, source);
             }
         }
-        steps.push((declared, arguments));
+        if !target.names().is_empty() {
+            learn_how_it_is_reached(&mut target, &step.declared, &step.arguments, source);
+        }
     }
-    for (declared, arguments) in &steps {
-        learn_how_it_is_reached(&mut target, declared, arguments, source);
-    }
+    target.leave_out_secret_addresses();
     Some(target)
 }
 
+/// The arguments of `tumult-http::check` that say what a healthy answer is.
+/// The others can hold a secret, as a header does.
+const OF_A_CHECK: [&str; 8] = [
+    "url",
+    "method",
+    "expect_status",
+    "body_contains",
+    "body_regex",
+    "json_pointer",
+    "json_equals",
+    "timeout_s",
+];
+
+/// The health check that `provider` is, when a draft can hold it: with no
+/// header or body, no value of the configuration, and an address without a
+/// secret.
+fn check_of(provider: &Provider, source: &str) -> Option<Check> {
+    let Provider::Native {
+        plugin,
+        function,
+        arguments,
+    } = provider
+    else {
+        return None;
+    };
+    let url = arguments.get("url")?.as_str()?;
+    let held: BTreeMap<_, _> = arguments.iter().collect();
+    let text = serde_json::to_string(&held).ok()?;
+    let is_a_check = plugin == "tumult-http"
+        && function == "check"
+        && arguments
+            .keys()
+            .all(|name| OF_A_CHECK.contains(&name.as_str()))
+        && !text.contains("${")
+        && secret_in_address(url, "").is_none();
+    is_a_check.then(|| Check {
+        url: url.to_string(),
+        arguments: text,
+        source: source.to_string(),
+    })
+}
+
 /// What a step says of how `target` is reached: the values of its arguments
-/// that reach a target, and whether it gives a secret to get in. A step that
-/// names another server says nothing of it.
+/// that reach a target, and whether it gives a secret to get in. Every step
+/// that comes here is on the server of the target.
 fn learn_how_it_is_reached(
     target: &mut Target,
     declared: &BTreeMap<String, ArgumentSource>,
@@ -146,14 +205,6 @@ fn learn_how_it_is_reached(
             .filter(move |argument| argument.from == Some(property))
             .filter_map(|argument| arguments.get(&argument.name))
     };
-    let servers: BTreeSet<&str> = [Property::Container, Property::Host, Property::HostPort]
-        .into_iter()
-        .flat_map(takes)
-        .map(|value| server_of(value))
-        .collect();
-    if !servers.is_empty() && servers.is_disjoint(&target.names()) {
-        return;
-    }
     let in_the_container = takes(Property::Container).next().is_some();
     for argument in declared.values() {
         let given = arguments.get(&argument.name);
@@ -189,31 +240,6 @@ fn learn_how_it_is_reached(
 
 /// The word that says that a value is one of two.
 const ANOTHER: &str = "and another";
-
-/// Take from each of `targets` the container or the host that is another system
-/// of `targets` in the same environment. The definition of an application can
-/// take its database down: a fault on the application must not act there.
-fn leave_out_other_systems(targets: &mut [Target]) {
-    let systems: BTreeSet<(String, Option<String>)> = targets
-        .iter()
-        .map(|target| (target.label.clone(), target.environment.clone()))
-        .collect();
-    for target in targets {
-        for property in [Property::Container, Property::Host, Property::HostPort] {
-            let is_another = target.properties.get(&property).is_some_and(|known| {
-                let server = server_of(&known.value).to_string();
-                server != target.label && systems.contains(&(server, target.environment.clone()))
-            });
-            if is_another {
-                target.properties.remove(&property);
-                // What the steps said is of that system.
-                target.reached_with.clear();
-                target.withheld.clear();
-                target.secrets.clear();
-            }
-        }
-    }
-}
 
 /// Tell each of `targets` what the other definitions of the same server in the
 /// same environment know of how it is reached. A value of its own stays, and

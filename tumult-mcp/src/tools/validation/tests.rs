@@ -333,6 +333,116 @@ fn the_files_of_the_lake_are_known_by_its_name_and_by_the_name_it_links_to() {
     }
 }
 
+/// The answer is the same whatever is outside: no one learns by asking which
+/// folders and files the server has.
+#[test]
+fn a_way_out_of_the_workspace_is_refused_by_its_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(ws.join("days")).unwrap();
+    std::fs::write(ws.join("a.toon"), "x").unwrap();
+    std::fs::create_dir(dir.path().join("there")).unwrap();
+    std::fs::write(dir.path().join("file"), "x").unwrap();
+    let outside = |way: &str| {
+        let read = safe_resolve_path(&ws, way);
+        let written = safe_resolve_output_path(&ws, way);
+        for refused in [read, written] {
+            assert!(
+                matches!(refused, Err(ToolError::Outside(_))),
+                "{way}: {refused:?}"
+            );
+        }
+    };
+    for way in [
+        "../there/../ws/a.toon",
+        "../gone/../ws/a.toon",
+        "../file/../ws/a.toon",
+        "../ws/a.toon",
+        "../wx/a.toon",
+        "days/../../ws/a.toon",
+        "gone/../../ws/a.toon",
+    ] {
+        outside(way);
+    }
+    let full = |rest: &str| dir.path().join(rest).display().to_string();
+    outside(&full("there/../ws/a.toon"));
+    outside(&full("gone/../ws/a.toon"));
+    outside(&full("ws-2/a.toon"));
+
+    for way in ["a.toon", "./a.toon", "days/../a.toon", &full("ws/a.toon")] {
+        let found = safe_resolve_path(&ws, way).unwrap();
+        assert_eq!(found, ws.canonicalize().unwrap().join("a.toon"), "{way}");
+    }
+    let gone = safe_resolve_path(&ws, "gone.toon").unwrap_err();
+    assert!(matches!(gone, ToolError::Path(_)), "{gone:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_points_out_of_the_workspace_gives_one_answer() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(ws.join("days")).unwrap();
+    std::fs::write(ws.join("a.toon"), "x").unwrap();
+    std::fs::create_dir(dir.path().join("there")).unwrap();
+    std::fs::write(dir.path().join("there/b.toon"), "x").unwrap();
+    for (name, to) in [
+        ("there", "there"),
+        ("gone", "gone"),
+        ("file", "there/b.toon"),
+        ("no-file", "there/c.toon"),
+    ] {
+        symlink(dir.path().join(to), ws.join(name)).unwrap();
+    }
+    symlink("../there/b.toon", ws.join("by-dots")).unwrap();
+    symlink("loop", ws.join("loop")).unwrap();
+    for way in [
+        "there",
+        "gone",
+        "file",
+        "no-file",
+        "by-dots",
+        "there/b.toon",
+        "there/c.toon",
+        "gone/b.toon",
+        "there/../ws/a.toon",
+        "gone/../ws/a.toon",
+    ] {
+        for refused in [
+            safe_resolve_path(&ws, way),
+            safe_resolve_output_path(&ws, way),
+        ] {
+            assert!(
+                matches!(refused, Err(ToolError::Outside(_))),
+                "{way}: {refused:?}"
+            );
+        }
+    }
+    assert!(safe_resolve_path(&ws, "loop").is_err());
+    // A link that stays inside is followed, by a full path too.
+    symlink(ws.join("a.toon"), ws.join("days/full")).unwrap();
+    symlink("../a.toon", ws.join("days/short")).unwrap();
+    for way in ["days/full", "days/short"] {
+        let found = safe_resolve_path(&ws, way).unwrap();
+        assert_eq!(found, ws.canonicalize().unwrap().join("a.toon"), "{way}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_path_follows_forty_links_and_no_more() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("link-0"), "x").unwrap();
+    for n in 1..=41 {
+        let link = dir.path().join(format!("link-{n}"));
+        std::os::unix::fs::symlink(format!("link-{}", n - 1), link).unwrap();
+    }
+    assert!(safe_resolve_path(dir.path(), "link-40").is_ok());
+    let said = safe_resolve_path(dir.path(), "link-41").unwrap_err();
+    assert!(said.to_string().contains("lead in a circle"), "{said}");
+}
+
 // ── the words of a refused path ──────────────────────────
 
 #[test]

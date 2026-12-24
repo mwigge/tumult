@@ -104,7 +104,6 @@ pub(crate) fn draft(
     peak: &Peak,
     table: &FitTable,
     plugins: &DiscoveryReport,
-    proves: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<Draft, String> {
     if let Some(reason) = target.uncarried() {
@@ -115,11 +114,14 @@ pub(crate) fn draft(
         .clone()
         .ok_or_else(|| super::draft::names_no_environment(target))?;
     let url = target.properties.get(&Property::Url).ok_or_else(|| {
-        format!(
-            "Tumult knows no address of {} to send a load to. Name its url in a step of its \
+        let left_out = target.left_out.get(&Property::Url).cloned();
+        left_out.unwrap_or_else(|| {
+            format!(
+                "Tumult knows no address of {} to send a load to. Name its url in a step of its \
                  experiment",
-            target.label
-        )
+                target.label
+            )
+        })
     })?;
     if names_this_machine(&url.value) {
         return Err(format!(
@@ -163,7 +165,10 @@ pub(crate) fn draft(
     };
     let experiment = Experiment {
         title: format!("the busiest minute of {}", target.label),
-        description: Some(proves.to_string()),
+        description: Some(format!(
+            "{} answers its busiest minute again, in time and with few errors.",
+            target.label
+        )),
         tags: vec!["load".to_string(), "generated".to_string()],
         kind: TestKind::Performance,
         target: Some(declared(target, &environment)),

@@ -70,6 +70,13 @@ pub enum EngineError {
     /// A guard's `min_breaches` is 0; it must be at least 1.
     #[error("guard '{guard}' has min_breaches = 0; it must be at least 1")]
     GuardInvalidMinBreaches { guard: String },
+    /// A guard's `back_within_s` is no time, or nothing takes the target down.
+    #[error(
+        "guard '{guard}' has a back_within_s that can not hold: {reason}. It is the longest \
+         outage that the first step of the method plans, in seconds. Leave it out when no \
+         outage is planned"
+    )]
+    GuardInvalidBackWithin { guard: String, reason: &'static str },
     /// `max_concurrent_faults` was set to 0, which would block every
     /// background activity forever.
     #[error(

@@ -40,12 +40,14 @@ pub(crate) use runnable::require_runnable;
 
 /// Fetch one registered definition by id, or a 404 response. A draft of an
 /// environment `principal` does not see is not there, and a draft runs only
-/// in its own environment: `env` is where a run of it would go.
+/// in its own environment and on its own target: `env` is where a run of it
+/// would go, and `target` what it would act on.
 pub(crate) async fn registry_or_404(
     state: &ApiState,
     principal: &Principal,
     registry_id: &str,
     env: Option<&str>,
+    target: Option<&str>,
 ) -> Result<RegisteredDefinition, ApiError> {
     if registry_id.chars().count() > 100 {
         return Err(bad_request("registry id too long"));
@@ -58,6 +60,7 @@ pub(crate) async fn registry_or_404(
     let def = def.ok_or_else(|| unknown_definition(registry_id))?;
     let draft = crate::drafts::draft_for(state, principal, registry_id).await?;
     crate::drafts::require_its_environment(draft.as_ref(), env)?;
+    crate::drafts::require_its_target(draft.as_ref(), &def, target)?;
     Ok(def)
 }
 

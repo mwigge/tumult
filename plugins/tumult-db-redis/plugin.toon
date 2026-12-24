@@ -8,7 +8,7 @@ actions[7]:
     script: actions/flush-all.sh
     description: Flush all data from Redis (FLUSHALL)
     on_a_service: listed
-    programs[1]: redis-cli
+    programs[2]: dirname,redis-cli
     arguments[3]:
       - name: redis_auth
         type: text
@@ -58,7 +58,7 @@ actions[7]:
     script: actions/simulate-hang.sh
     description: Make Redis hang with DEBUG SLEEP
     fits[1]: redis
-    programs[2]: dirname,redis-cli
+    programs[6]: cat,dirname,mktemp,redis-cli,rm,sleep
     arguments[4]:
       - name: duration
         type: integer
@@ -85,7 +85,7 @@ actions[7]:
   - name: simulate-failover
     script: actions/simulate-failover.sh
     description: Deprecated name of simulate-hang (it makes Redis hang, it fails nothing over)
-    programs[3]: dirname,redis-cli,sh
+    programs[7]: cat,dirname,mktemp,redis-cli,rm,sh,sleep
     arguments[4]:
       - name: duration
         type: integer

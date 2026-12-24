@@ -1597,7 +1597,12 @@ export interface DryRunScope {
         action: string;
         targets: Record<string, unknown>;
     }[];
-    guards: { name: string; probe: string; min_breaches: number }[];
+    guards: {
+        name: string;
+        probe: string;
+        min_breaches: number;
+        back_within_s?: number | null;
+    }[];
     max_concurrent_faults: number | null;
     /** Nothing in the plan can act. A plan with no fault action can still have
      * a rollback, a control or a load. */

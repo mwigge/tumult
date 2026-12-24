@@ -458,6 +458,7 @@ pub fn write_whole_experiment(dir: &Path, name: &str, path: &str, arguments: &[&
             ..Default::default()
         },
         min_breaches: 1,
+        back_within_s: None,
     }];
     experiment.target = Some(ExperimentTarget {
         system: "shop".into(),

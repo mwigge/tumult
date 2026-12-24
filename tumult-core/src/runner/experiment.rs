@@ -18,7 +18,7 @@ use opentelemetry::trace::{TraceContextExt, Tracer};
 use opentelemetry::KeyValue;
 
 use super::activity::{evaluate_hypothesis, execute_activities, run_rollbacks};
-use super::guard::{finish_guard_monitor, spawn_guard_monitor};
+use super::guard::{finish_guard_monitor, spawn_guard_monitor, Watched};
 use super::load::{self, LoadEnd};
 use super::nfr;
 use super::phases::{
@@ -63,6 +63,23 @@ pub fn injected_nothing(
         && method_results
             .iter()
             .all(|result| result.status == ActivityStatus::Skipped)
+}
+
+/// Fail the first step of the method, whose outage `guard` waited for and no
+/// look saw.
+fn outage_not_seen(method_results: &mut [crate::types::ActivityResult], guard: &str) {
+    let Some(fault) = method_results
+        .first_mut()
+        .filter(|step| step.status == ActivityStatus::Succeeded)
+    else {
+        return;
+    };
+    fault.status = ActivityStatus::Failed;
+    fault.error = Some(format!(
+        "the outage was not seen: the step says that it ran, and each look of the guard '{guard}' \
+         found the target healthy. So this run shows nothing. The step did nothing, or the target \
+         was back before the next look. Check what the step does there, then run it again"
+    ));
 }
 
 /// Run an experiment through the five-phase lifecycle with the
@@ -322,7 +339,7 @@ fn run_cleared(
 
     let effective_max_faults = experiment.max_concurrent_faults;
 
-    let (method_results, peak_concurrent_faults) = execute_activities(
+    let (mut method_results, peak_concurrent_faults) = execute_activities(
         &experiment.method,
         executor.as_ref(),
         controls.as_ref(),
@@ -331,17 +348,23 @@ fn run_cleared(
     );
     controls.emit(&LifecycleEvent::AfterMethod);
 
-    // An action that failed means the fault was not applied as written. A
-    // probe that did not hold is a finding about the target under the fault.
-    let actions_succeeded = method_actions_succeeded(&method_results);
-    let method_probes_held = probes_held(&method_results);
-
     let (during_result, mut probe_samples) = during_sampler
         .map(|sampler| finish_during_sampler(sampler, sampling.interval.as_secs_f64()))
         .unwrap_or_default();
 
     // Stop the guard monitor and learn whether a guard pulled the plug.
-    let halt = guard_monitor.and_then(finish_guard_monitor);
+    let Watched { halt, not_seen_by } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
+
+    // A planned outage that no look saw is no evidence of anything: the step
+    // that was to make it did not do what it says.
+    if let Some(guard) = not_seen_by.filter(|_| probe_samples.iter().all(|look| look.ok)) {
+        outage_not_seen(&mut method_results, &guard);
+    }
+
+    // An action that failed means the fault was not applied as written. A
+    // probe that did not hold is a finding about the target under the fault.
+    let actions_succeeded = method_actions_succeeded(&method_results);
+    let method_probes_held = probes_held(&method_results);
 
     let blast_radius = build_blast_radius(
         experiment.blast_radius.clone(),

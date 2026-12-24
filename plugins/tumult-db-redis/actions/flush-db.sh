@@ -28,4 +28,4 @@ if [ "${DB}" -lt 1 ]; then
     echo "error: flush-db never flushes database 0; name a test database, 1 or more" >&2
     exit 1
 fi
-redis_at FLUSHDB
+redis_must FLUSHDB

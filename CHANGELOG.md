@@ -137,6 +137,10 @@ Suggestions without a model:
 - A suggestion is a fault that ends by itself or that the draft can undo, and never one on the machine that runs Tumult. See [How Tumult suggests an experiment](docs/concepts/suggested-experiments.md).
 - The busiest minute of a service becomes a load candidate with the rate of that minute.
 - A draft whose fault takes its target down undoes it in the method, and says within how many seconds the target is back. Its guard stops the run when that takes longer.
+- A guard can wait for a planned outage with `back_within_s`. A target that is not healthy again by then halts the run, and a run in which no look saw the outage fails: it shows nothing.
+- A draft acts on a container or a host only when the registered experiments show that it is the target. Otherwise there is no draft, and the reason names whose it is.
+- A draft for an application uses the health check of its experiment. Without one it says that only the state of the container was looked at.
+- An address with a user, a query or a fragment gets no draft, and no reason, log or trace repeats these parts.
 - A draft reaches its target as the registered steps do: the same user, database and container. Where they need a password there is no draft, and the reason says so.
 
 The demo and the labs:
@@ -215,7 +219,9 @@ Runs and rollbacks:
 Tools:
 
 - A refused argument of an MCP call names the tool that was called.
-- Over HTTP an error of an MCP tool names no folder of the server. A path that leaves the workspace gets the same answer whether the file is there or not.
+- Over HTTP the MCP tools give each path as it is in the workspace, and no folder of the server. A path that leaves the workspace gets the same answer whether the file is there or not.
+- A run of a draft on another target than its own is refused, as one in another environment is.
+- `tumult-db-redis` fails when Redis refuses a command, such as `DEBUG` on Redis 7. The step passed, and nothing hung. `exhaust-connections` fails when PostgreSQL takes no connection.
 - k6 sends its metrics over OTLP. Tumult set a variable that k6 does not read.
 - `k6-start` ends once k6 runs, and fails with the last lines of k6 when it does not. It lasted as long as the load, so the next step came too late.
 - `k6-stop` stops only the k6 of its own run.
