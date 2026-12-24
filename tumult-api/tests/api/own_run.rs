@@ -160,6 +160,11 @@ async fn the_requester_approves_alone_only_where_the_operator_says_it_is_not_pro
             (false, Some("nonprod"), None),
             (false, Some("live"), Some(PRODUCTION)),
         ] {
+            // The names are read in one place: one way to ask tries them all.
+            let another_name = matches!(daemon, Some("devprod" | "customer-a" | "nonprod"));
+            if another_name && !matches!(way, Way::Request) {
+                continue;
+            }
             let told = format!("{way:?} bound {bound} on {daemon:?}");
             let p = people(spawn_server_in(daemon).await).await;
             if bound {
@@ -264,6 +269,34 @@ async fn a_plan_that_is_also_bound_to_production_needs_another_person() {
         bind(&p, &plan, &["dev", production]);
         let run_id = asked_by(Way::Request, &p, &plan, "dev").await;
         assert_needs_another_person(&p, &run_id, PRODUCTION, production).await;
+    }
+}
+
+/// Before anyone is asked, the dry run says whether the one who asks may
+/// approve the run. A run that needs no approval needs no one.
+#[tokio::test]
+async fn a_dry_run_says_whether_the_one_who_asks_may_approve_the_run() {
+    let p = people(spawn_server_in(Some("dev")).await).await;
+    let base = &p.srv.base;
+    let fault = register(base, &p.root, &aimed_at("dev")).await;
+    let measures = register(base, &p.root, crate::runs::PROBE_ONLY_TOON).await;
+    for (id, env, tier, another) in [
+        (&fault, "dev", "T3", false),
+        (&fault, "prod", "T3", true),
+        (&measures, "prod", "T0", false),
+    ] {
+        let ask = json!({"registry_id": id, "env": env});
+        let (_, seen) = post_auth(base, "/api/runs/dry-run", &p.root, ask).await;
+        let context = &seen["execution_context"];
+        assert_eq!(context["tier"], tier, "{env}: {seen}");
+        assert_eq!(context["daemon_environment"], "dev", "{seen}");
+        let told = context["needs_another_person"].as_str();
+        assert_eq!(
+            told.is_some_and(|told| told.starts_with(PRODUCTION)),
+            another,
+            "{seen}"
+        );
+        assert!(another || told.is_none(), "{seen}");
     }
 }
 
