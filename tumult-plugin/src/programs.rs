@@ -129,6 +129,20 @@ pub fn missing_on(programs: &[String], path: &OsStr) -> Vec<String> {
         .collect()
 }
 
+/// Whether a script with this list of `programs` starts `name` when it looks
+/// for its programs on `path`: an entry names it, and no other alternative
+/// of that entry is there.
+#[must_use]
+pub fn starts_on(name: &str, programs: &[String], path: &OsStr) -> bool {
+    programs.iter().map(|text| entry(text)).any(|entry| {
+        entry.names.contains(&name)
+            && !entry
+                .names
+                .iter()
+                .any(|other| *other != name && found_on(other, path).is_some())
+    })
+}
+
 /// Make `folder`, for its owner only, with an entry for each of `programs`
 /// that is on the system path. It is the `PATH` of a step.
 ///

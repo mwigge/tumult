@@ -234,6 +234,14 @@ pub enum Rule {
     /// A Kubernetes network policy whose own namespace is not the one its
     /// step names.
     NetworkPolicyNamespace,
+    /// A step whose function gives the Docker socket to a container, where
+    /// the steps reach Docker another way.
+    DockerSocketNeeded {
+        /// The function, as `<plugin>/<function>`.
+        function: String,
+        /// How the steps reach Docker, such as `tcp`.
+        over: String,
+    },
     /// A step that names one argument twice, in two cases.
     ArgumentNameTwice {
         /// One of the two names.
@@ -292,6 +300,7 @@ impl Rule {
             Self::ClusterWide => "tool.cluster_wide",
             Self::NoopServerValue => "tool.noop_server_value",
             Self::NetworkPolicyNamespace => "tool.network_policy_namespace",
+            Self::DockerSocketNeeded { .. } => "tool.docker_socket_needed",
             Self::ArgumentNameTwice { .. } => "tool.argument_name_twice",
             Self::ArgumentNameCase { .. } => "tool.argument_name_case",
             Self::ArgumentForm { .. } => "tool.argument_form",
@@ -453,6 +462,12 @@ impl std::fmt::Display for Rule {
             Self::NetworkPolicyNamespace => f.write_str(
                 "the network policy of the step names a namespace of its own that is not the \
                  namespace of the step; leave it out or name the same one",
+            ),
+            Self::DockerSocketNeeded { function, over } => write!(
+                f,
+                "the function {function} needs the Docker socket; this server reaches Docker \
+                 over {over}. Run it on a machine where DOCKER_HOST is not set or names a unix:// \
+                 socket"
             ),
             Self::ArgumentNameTwice { argument } => write!(
                 f,

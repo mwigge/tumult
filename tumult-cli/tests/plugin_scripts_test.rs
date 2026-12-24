@@ -2608,6 +2608,54 @@ fn every_pumba_action_runs_the_pinned_pumba_image() {
 }
 
 #[test]
+fn over_tcp_every_pumba_action_ends_with_one_clear_line_before_it_asks_docker() {
+    for action in pumba_actions() {
+        let stubs = docker_stubs();
+        let script = format!("tumult-pumba/actions/{action}.sh");
+        let env = [
+            ("TUMULT_CONTAINER", "app"),
+            // The stress action asks for this image first.
+            ("TUMULT_STRESS_IMAGE", "lab:stress"),
+            ("DOCKER_HOST", "tcp://docker-proxy:2375"),
+        ];
+
+        let (code, stdout, stderr) = stubs.run_alone(&script, &env);
+
+        assert_eq!(code, 1, "{action}: {stderr}");
+        assert_eq!(stdout, "", "{action}");
+        assert_eq!(
+            stderr,
+            "error: Pumba needs the Docker socket, and DOCKER_HOST reaches Docker over tcp\n",
+            "{action}"
+        );
+        assert!(!stubs.path("argv").exists(), "{action} asked docker");
+    }
+}
+
+#[test]
+fn over_tcp_a_pumba_program_of_the_machine_runs() {
+    let stubs = docker_stubs();
+    let argv = stubs.path("pumba-argv");
+    stubs.tool(
+        "bin/pumba",
+        &format!(r#"printf '%s\n' "$@" > '{}'"#, argv.display()),
+    );
+
+    let (code, _, stderr) = stubs.run_alone(
+        "tumult-pumba/actions/pause-container.sh",
+        &[
+            ("TUMULT_CONTAINER", "app"),
+            ("DOCKER_HOST", "tcp://docker-proxy:2375"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert!(std::fs::read_to_string(argv)
+        .unwrap()
+        .starts_with("pause\n"));
+}
+
+#[test]
 fn the_stress_action_asks_pumba_for_the_pinned_stress_ng_image() {
     let stubs = docker_stubs();
 

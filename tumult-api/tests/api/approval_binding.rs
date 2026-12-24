@@ -96,6 +96,24 @@ impl Tools {
         self.list();
     }
 
+    /// Mark the action as one that gives the Docker socket to a container,
+    /// and let the steps have `DOCKER_HOST`.
+    pub(crate) fn need_the_docker_socket(&self) {
+        let manifest = self.plugin().join("plugin.toon");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest");
+        let needs = text.replace(
+            "    description: Write a word\n",
+            "    description: Write a word\n    programs[1]: docker\n    docker_socket: true\n",
+        );
+        assert_ne!(needs, text);
+        write(&manifest, &needs);
+        self.list();
+        let bytes = std::fs::read(self.policy_file()).expect("the policy file");
+        let mut file = tumult_core::tool_policy::PolicyFile::from_bytes(&bytes).expect("a policy");
+        file.step_env = vec!["DOCKER_HOST".into()];
+        std::fs::write(self.policy_file(), file.to_toon().expect("TOON")).expect("the policy file");
+    }
+
     /// Withdraw the entry of the plugin.
     pub(crate) fn unlist(&self) {
         let policy = self.dir.path().join("policy");

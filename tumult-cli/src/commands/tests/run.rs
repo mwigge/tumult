@@ -453,6 +453,7 @@ fn discover_labels_script_and_native_kinds() {
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),
             entry_names: None,
+            docker_socket: false,
         }],
         probes: vec![],
     });
@@ -487,6 +488,7 @@ fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),
             entry_names: None,
+            docker_socket: false,
         }],
         probes: vec![tumult_plugin::manifest::ScriptProbe {
             name: "thing-is-up".into(),
@@ -496,6 +498,7 @@ fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),
             entry_names: None,
+            docker_socket: false,
         }],
     }
 }

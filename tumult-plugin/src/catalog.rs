@@ -204,6 +204,7 @@ mod tests {
                                 programs: Vec::new(),
                                 on_a_service: crate::manifest::OnAService::default(),
                                 entry_names: None,
+                                docker_socket: false,
                             })
                             .collect(),
                         probes: vec![ScriptProbe {
@@ -214,6 +215,7 @@ mod tests {
                             programs: Vec::new(),
                             on_a_service: crate::manifest::OnAService::default(),
                             entry_names: None,
+                            docker_socket: false,
                         }],
                     },
                 })

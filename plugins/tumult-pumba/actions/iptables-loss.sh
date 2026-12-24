@@ -14,6 +14,7 @@ set -eu
 . "$(dirname "$0")/../../lib/validate.sh"
 . "$(dirname "$0")/../../lib/json.sh"
 . "$(dirname "$0")/../lib/pumba.sh"
+pumba_needs_the_socket
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 LOSS_PCT="${TUMULT_LOSS_PCT:-10}"
