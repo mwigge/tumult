@@ -216,7 +216,7 @@ A run that is not refused runs for real, so use a test environment.
 |---|---|
 | `starts a program of its own` | Move the step to a tool, or `tumult tools allow-step <experiment> <activity>` |
 | `may not run any more: its permission ended on <date>` | A new date in `expires`, or a new entry |
-| `uses a plugin that is not a part of Tumult` | `tumult tools allow-plugin <folder>` |
+| `uses a script plugin that is not a part of Tumult` | `tumult tools allow-plugin <folder>` |
 | `the plugin '<name>' in the admin folder <folder> changed` | `tumult tools allow-plugin <folder>` again, once you trust the new files |
 | `runs a command on another machine` | `tumult tools allow-step <experiment> <activity>` |
 | `signs in to another machine that this server may not sign in to` | `tumult tools allow-step <experiment> <activity>` |

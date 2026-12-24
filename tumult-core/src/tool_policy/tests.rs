@@ -1297,6 +1297,25 @@ fn a_rule_says_what_runs_and_names_no_value_of_the_step() {
         .to_string(),
         "an allow_steps entry of the tool policy, added by anna"
     );
+    let service = AdminEntry {
+        list: "service_functions",
+        added_by: None,
+    };
+    assert_eq!(
+        service.to_string(),
+        "a service_functions entry of the tool policy"
+    );
+}
+
+/// A plugin of Tumult that a step names with the wrong type is refused by
+/// this rule too, so the words may not say that Tumult does not have it.
+#[test]
+fn a_plugin_that_is_no_script_plugin_is_told_as_one() {
+    let text = Rule::PluginNotProvided.to_string();
+    assert!(
+        text.starts_with("the step uses a script plugin that is not a part of Tumult"),
+        "{text}"
+    );
 }
 
 #[test]

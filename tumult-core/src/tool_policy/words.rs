@@ -62,7 +62,7 @@ impl Rule {
                 ask("allow it again", HOW_TO_ALLOW_STEP),
             ),
             Self::PluginNotProvided => RuleWords::new(
-                "uses a plugin that is not a part of Tumult",
+                "uses a script plugin that is not a part of Tumult",
                 "Tumult runs only its own plugins and those an admin allowed, unchanged.",
                 or_ask(
                     &format!("Use a plugin of Tumult: {TOOLS_PAGE}."),

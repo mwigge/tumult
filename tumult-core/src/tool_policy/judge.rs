@@ -374,7 +374,12 @@ pub struct AdminEntry {
 
 impl std::fmt::Display for AdminEntry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "an {} entry of the tool policy", self.list)?;
+        let article = if self.list.starts_with('a') {
+            "an"
+        } else {
+            "a"
+        };
+        write!(f, "{article} {} entry of the tool policy", self.list)?;
         match &self.added_by {
             Some(who) => write!(f, ", added by {who}"),
             None => Ok(()),
