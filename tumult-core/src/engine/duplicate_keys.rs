@@ -26,8 +26,8 @@ pub(crate) enum Keys {
     Twice(DuplicateKey),
     /// So many keys, each cell of a table with its field counted as one.
     Each(usize),
-    /// A line that could hold a key in another way than it is read here.
-    Unsure,
+    /// This line could hold a key in another way than it is read here.
+    Unsure(usize),
 }
 
 /// The keys of one object, with the line each was first written on.
@@ -62,19 +62,17 @@ pub(crate) fn keys_of(toon: &str) -> Keys {
         count: 0,
         twice: None,
     };
-    let mut sure = true;
+    let mut unsure = None;
     while scan.at < toon.len() {
+        let line = scan.line;
         let known = scan.entry().is_some();
         if let Some(twice) = scan.twice {
             return Keys::Twice(twice);
         }
-        sure &= known;
+        unsure = unsure.or((!known).then_some(line));
         scan.next_line();
     }
-    if sure {
-        return Keys::Each(scan.count);
-    }
-    Keys::Unsure
+    unsure.map_or(Keys::Each(scan.count), Keys::Unsure)
 }
 
 struct Scan<'a> {
@@ -240,7 +238,7 @@ impl Scan<'_> {
         self.skip_spaces();
         self.at += self.rest().bytes().take_while(u8::is_ascii_digit).count();
         self.skip_spaces();
-        let delimiter = [b'|', b'\t']
+        let delimiter = [b',', b'|', b'\t']
             .into_iter()
             .find(|delimiter| self.takes(*delimiter))
             .unwrap_or(b',');
@@ -373,18 +371,19 @@ mod tests {
 
     #[test]
     fn a_line_that_no_reader_takes_is_not_sure() {
-        for text in [
-            "x: \"a\" b\n",
-            "x: \"a\n",
-            "x[2]: \"a\" b,c\n",
-            "x[2]: b,\"a\n",
-            "r[1]{a}: 1\n",
-            "r[1]{a}:\n  \"a\" b\n",
-            "just text\n",
-            "x[1: 1\n",
-            "x[1]{a: 1\n",
+        for (text, line) in [
+            ("x: \"a\" b\n", 1),
+            ("y: 1\nx: \"a\n", 2),
+            ("x[2]: \"a\" b,c\n", 1),
+            ("x[2]: b,\"a\n", 1),
+            ("r[1]{a}: 1\n", 1),
+            ("r[1]{a}:\n  \"a\" b\nz z\n", 2),
+            ("y: \"a\nb\"\njust text\n", 3),
+            ("x[1: 1\n", 1),
+            ("x[1]{a: 1\n", 1),
+            ("y: 1\n#x: 1\n", 2),
         ] {
-            assert_eq!(keys_of(text), Keys::Unsure, "{text}");
+            assert_eq!(keys_of(text), Keys::Unsure(line), "{text}");
         }
     }
 

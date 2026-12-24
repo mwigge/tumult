@@ -163,10 +163,11 @@ pub(crate) fn read_filled<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
 /// holds a key twice: which of the two counts would be a guess.
 pub fn read<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     bounds::check(text).map_err(Error::Refused)?;
-    let refused = match toon_format::decode_default(text) {
+    let said = match toon_format::decode_default(text) {
         Ok(value) => return Ok(value),
-        Err(refused) => Error::of(&refused),
+        Err(said) => said,
     };
+    let refused = Error::of(&said);
     match keys_of(text) {
         Keys::Twice(twice) => Err(Error::Refused(format!(
             "the field '{}' is written twice in one part of the file, on lines {} and {}. Only \
@@ -179,8 +180,25 @@ pub fn read<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
         Keys::Each(count) if read_old(text).is_some_and(|found| members(&found) == count) => {
             read_old(text).ok_or(refused)
         }
-        Keys::Each(_) | Keys::Unsure => Err(refused),
+        Keys::Unsure(line) => Err(key_that_is_a_comment(text, line, &said).unwrap_or(refused)),
+        Keys::Each(_) => Err(refused),
     }
+}
+
+/// The refusal of a file in an old form that also has a key with a `#` in
+/// front, on `line`: 3.1.1 read such a key, and it is a comment now. `said` is
+/// what 0.7 says of the old form.
+fn key_that_is_a_comment(text: &str, line: usize, said: &ToonError) -> Option<Error> {
+    let written = text.split('\n').nth(line.checked_sub(1)?)?.trim();
+    if !written.starts_with('#') {
+        return None;
+    }
+    read_old::<Value>(text)?;
+    Some(Error::Refused(format!(
+        "line {line} starts with #. Tumult 3.1.1 read it as a key, and now it is a comment. \
+         Remove that line, or first mend the older form in this file: {}",
+        advice_on(said, text)
+    )))
 }
 
 /// How many keys the objects in `value` hold.
@@ -325,7 +343,7 @@ pub fn old_form<T: DeserializeOwned>(text: &str) -> Option<String> {
 
 /// `text` to the reader of the versions up to 3.1.1.
 fn read_old<T: DeserializeOwned>(text: &str) -> Option<T> {
-    if bounds::fields_go_on(text) {
+    if bounds::names_go_on(text) {
         return None;
     }
     toon_format_05::decode_default(text).ok()
@@ -341,6 +359,15 @@ const NOW: &[(&str, &str)] = &[
     (
         "Unterminated",
         "write a quoted text on one line, with \\n for each new line in it",
+    ),
+    (
+        "Invalid array length",
+        "write only the number of items in the brackets, as in `rows[2]:`",
+    ),
+    (
+        "Unexpected whitespace",
+        "write the key, the brackets and the fields with no space between them, as in \
+         `rows[2]{name,value}:`",
     ),
     ("Indentation", "indent each level by two spaces"),
     ("Over-indented", "indent each level by two spaces"),
