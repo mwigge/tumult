@@ -284,7 +284,8 @@ showed, the pin and the binding of the request:
 - A rejection writes one `rejected` event to the audit trail of the run. It
   names the approver and holds the note.
 
-- **API:** `GET /api/approvals`, `POST /api/runs/{id}/approve`,
+- **API:** `GET /api/approvals`, `GET /api/runs/{id}`, `POST /api/runs/dry-run`,
+  `POST /api/runs/{id}/approve`,
   `POST /api/runs/{id}/reject`.
 
 ### Schedules
