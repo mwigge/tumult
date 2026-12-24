@@ -157,8 +157,9 @@ enum ApprovalCheck {
         binds: Option<String>,
         /// The person who asked for the run may approve it.
         outside_production: bool,
-        /// The approver is that person.
-        own_run: bool,
+        /// What the trail says of the approver, when no other person is
+        /// known to approve it.
+        who: Option<&'static str>,
     },
     /// The approver read another state of the request, or does not say
     /// which.
@@ -236,6 +237,7 @@ fn forbidden_reason(lack: Lack, approver: &Approver, request: &Request<'_>) -> S
     let (tier, env) = (request.tier, request.env);
     match lack {
         Lack::Distance => request.place.needs_another_person().unwrap_or_default(),
+        Lack::Requester => request.place.needs_a_known_requester().unwrap_or_default(),
         Lack::Role => format!(
             "A run of tier {tier} needs an admin to approve it, and your role is {}. Ask an admin to \
              open the page of this run.",
@@ -274,7 +276,8 @@ async fn check_approval(
             .ok_or_else(|| format!("no approval request for run {lookup}"))?;
         let request = crate::release::stored(reader, &daemon, &approval);
         let outside_production = request.place == Place::NotProduction;
-        let own_run = request.asked_by(&approver.username);
+        let who = RunPeople::who_approved(Some(request.requested_by), Some(&approver.username));
+        let who = who.in_words();
         let now_ns = now_ns();
         if request.expired(now_ns) {
             return Ok(ApprovalCheck::Expired);
@@ -293,7 +296,7 @@ async fn check_approval(
                 policy_hash: None,
                 binds: None,
                 outside_production,
-                own_run,
+                who,
             });
         }
         if daemon.broken_policy {
@@ -326,7 +329,7 @@ async fn check_approval(
             policy_hash,
             binds,
             outside_production,
-            own_run,
+            who,
         })
     })
     .await
@@ -580,7 +583,22 @@ async fn dispatch_response(
 // ---------------------------------------------------------------------------
 // GET /api/approvals
 
-/// `GET /api/approvals` — `daemon_environment`: where the operator says that
+/// A sentence for each name of an environment that does not say whether it
+/// is production, for an admin who may act in every environment. No one
+/// else: it can name an environment they do not see.
+fn environment_notes(daemon: &crate::release::Daemon, principal: &Principal) -> Vec<String> {
+    if principal.role != tumult_auth::Role::Admin || !principal.env_scopes.is_empty() {
+        return Vec::new();
+    }
+    let own = daemon.environment.as_deref();
+    let names = tumult_ingest::own_run::names_not_clear(&daemon.db_path, own);
+    let told = names.iter();
+    told.map(|name| tumult_core::environment::not_clear_in_words(name))
+        .collect()
+}
+
+/// `GET /api/approvals` — `environment_notes`: for an admin, what is not
+/// clear of the names of the environments, `daemon_environment`: where the operator says that
 /// the daemon runs, or `null`, and the pending approval queue (oldest
 /// first), each entry carrying its request, definition name and approvals collected,
 /// `approver_role`: who approves it, `asked_by_you`, `needs_another_person`:
@@ -594,6 +612,7 @@ pub async fn queue(
     let daemon = state.daemon();
     let environment = daemon.environment.clone();
     let username = Approver::from(&principal).username;
+    let notes = environment_notes(&daemon, &principal);
     let rows = with_reader(&state.db_path, move |reader| {
         let mut rows = reader.approvals_queue().map_err(|e| e.to_string())?;
         rows.retain(|row| principal.env_allowed(row["env"].as_str().unwrap_or_default()));
@@ -605,6 +624,7 @@ pub async fn queue(
         "count": rows.len(),
         "queue": rows,
         "daemon_environment": environment,
+        "environment_notes": notes,
     })))
 }
 
@@ -662,17 +682,18 @@ pub async fn approve(
     };
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     let run = pending_run(&state, &id).await?;
+    refuse_an_agent(&state, &principal, &id, "approve").await?;
     let shown = as_read(req.pin.as_ref(), req.binding);
     let approver = Approver::from(&principal);
     let approved_by = approver.username.clone();
     let checked = check_approval(&state, &id, &run, approver, shown.clone()).await?;
-    let (policy_hash, binds, outside_production, own_run) = match checked {
+    let (policy_hash, binds, outside_production, who) = match checked {
         ApprovalCheck::Clear {
             policy_hash,
             binds,
             outside_production,
-            own_run,
-        } => (policy_hash, binds, outside_production, own_run),
+            who,
+        } => (policy_hash, binds, outside_production, who),
         ApprovalCheck::Expired => {
             let id2 = id.clone();
             let result = exec_write(&state, move |writer| {
@@ -714,7 +735,8 @@ pub async fn approve(
             }
             return Err(unprocessable(json!({
                 "error": format!(
-                    "this run is held: {reason}. An approval cannot override it (break-glass only)"
+                    "This run is held: {reason}. An approval can not start it. In an emergency, an \
+                     admin can start it without one: Break glass on the page of the run."
                 ),
                 "rule": rule,
                 "reason": reason,
@@ -739,9 +761,7 @@ pub async fn approve(
     if let Some(binds) = binds {
         detail.push(format!("binds plan {} {binds} for this run", bound.pin));
     }
-    if own_run {
-        detail.push(RunPeople::APPROVED_BY_REQUESTER.into());
-    }
+    detail.extend(who.map(str::to_string));
     let decision_row = ApprovalDecision {
         run_id: id.clone(),
         approver: approved_by,
@@ -773,6 +793,32 @@ pub async fn approve(
 
 // ---------------------------------------------------------------------------
 // POST /api/runs/{id}/reject
+
+/// Refuse the decision `how` on the run `id` to a client that says it is an
+/// agent, whatever token it holds, and keep on the trail that it tried. It
+/// stops no agent that hides what it is.
+async fn refuse_an_agent(
+    state: &ApiState,
+    principal: &Principal,
+    id: &str,
+    how: &'static str,
+) -> Result<(), ApiError> {
+    if !principal.is_an_agent() {
+        return Ok(());
+    }
+    let (run_id, actor) = (id.to_string(), principal.actor());
+    let noted = exec_write(state, move |writer| {
+        writer.insert_run_audit(&run_id, "agent_refused", Some(how), actor.as_deref())
+    })
+    .await?;
+    if let Err(error) = noted {
+        return Err(internal(error.to_string()));
+    }
+    let reason = "An agent can not decide on a run, also not for its user. Open the page of this \
+                  run in Krönika and decide there.";
+    log_refusal(id, "agent_not_allowed", reason);
+    Err(forbidden(reason))
+}
 
 /// Whether the waiting run `id` is outside production, and why `username`
 /// may not decide on it when they asked for it.
@@ -811,6 +857,7 @@ pub async fn reject(
 ) -> Result<Response, ApiError> {
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     pending_run(&state, &id).await?;
+    refuse_an_agent(&state, &principal, &id, "reject").await?;
     let approver = Approver::from(&principal);
     let (outside_production, refused) = place_of_run(&state, &id, &approver.username).await?;
     if let Some(reason) = refused {
@@ -888,6 +935,7 @@ pub async fn break_glass(
     }
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     pending_run(&state, &id).await?;
+    refuse_an_agent(&state, &principal, &id, "break-glass").await?;
 
     if let Some(reason) = no_glass_for(&state, &id, Approver::from(&principal)).await? {
         log_refusal(&id, "break_glass_not_allowed", &reason);
@@ -1028,9 +1076,9 @@ async fn no_glass_for(
         Ok(
             crate::release::lack(&admin, &request).map(|lack| match lack {
                 Lack::EveryEnvironment => format!(
-                    "this run has no execution binding, so its environment {:?} is only what the \
-                 request says. Only an admin who may act in every environment can start it \
-                 without an approval",
+                    "No admin bound the plan of this run to an environment, so {:?} is only what \
+                     the request says. Ask an admin who may act in every environment: only they \
+                     can start it without an approval.",
                     request.env
                 ),
                 other => forbidden_reason(other, &admin, &request),

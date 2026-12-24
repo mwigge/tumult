@@ -192,7 +192,10 @@ fn run_cleared(
             KeyValue::new("resilience.experiment.id", run.experiment_id.clone()),
             KeyValue::new("resilience.test.kind", experiment.kind.to_string()),
         ];
-        root_attrs.extend(super::telemetry::experiment_target_attributes(experiment));
+        root_attrs.extend(super::telemetry::experiment_target_attributes(
+            experiment,
+            config.environment_of(experiment),
+        ));
         let builder = tracer
             .span_builder("resilience.experiment")
             .with_attributes(root_attrs);
@@ -752,10 +755,7 @@ fn seal(
     }
     record_outcome_on_root_span(&journal);
     log_completed(&journal);
-    let environment = experiment
-        .target
-        .as_ref()
-        .and_then(|target| target.environment.as_deref());
+    let environment = config.environment_of(experiment);
     record_experiment_outcome(
         started,
         journal.status == ExperimentStatus::Completed,

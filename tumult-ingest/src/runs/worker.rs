@@ -259,6 +259,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         ))),
         slos,
         experiment_id: Some(experiment_id),
+        asked_environment: Some(request.env.clone()),
         // The load block is judged by the policy the executor judges each
         // step with.
         ..RunConfig::new(executor.tool_policy())

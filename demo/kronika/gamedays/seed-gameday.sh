@@ -134,4 +134,9 @@ while :; do
   done
   sleep 2
 done
+# A campaign can end with steps that ran nothing: each such run has an error.
+# A step that fails by its verdict, as queue-dependency-loss does, has none.
+call GET "/runs?gameday_id=$CID" "$AUTH" > "$WORK/steps.json"
+error=$(field error < "$WORK/steps.json")
+[ -z "$error" ] || fail "a step of campaign $CID did not run: $error"
 echo "=== seed: gameday campaign $CID -> $state ($approved steps approved)"

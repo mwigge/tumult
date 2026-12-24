@@ -39,6 +39,9 @@ The daemon and the MCP server:
 - There is one tool policy file. A file you name beside `/etc/tumult/tools.toon` is an error, and nothing starts.
 - One person approves a run, whatever its tier. For T3 that person is an admin.
 - The person who asked for a run may approve it outside production. 3.1.1 refused that everywhere. In production another person approves, and also where the operator says nothing. Set `TUMULT_ENVIRONMENT` on the daemon: see [Who may approve a run](docs/architecture/runs-and-approvals.md#who-may-approve-a-run).
+- You already set `TUMULT_ENVIRONMENT`, or have bindings, with a name such as `eu-west-1`? Tumult can not know that it is production, so people may approve their own runs there. List it in `TUMULT_PRODUCTION_ENVIRONMENTS` before you start 3.1.2. The daemon warns of such names.
+- A run of the daemon is filed under the environment of its plan, else under the one it was asked for in. `TUMULT_ENVIRONMENT` and `OTEL_RESOURCE_ATTRIBUTES` of the daemon no longer give its runs, metrics and logs in the lake an environment.
+- A client that says it is an agent approves, rejects and breaks the glass for no run, whatever token it holds.
 - Only a plan that measures and nothing more is tier T0. A bound plan of probes with an acting rollback, a control or a load needs one approval now.
 - More environment names count as production or staging, such as `eu-prod`, `prd` and `eu-staging`. Runs there get a higher tier.
 - An approval holds for one exact plan: its steps, environment, target and tools. When one changes, the approval is void and the run waits for a new one.

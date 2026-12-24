@@ -397,6 +397,11 @@ production. When it is production, the operator lists it:
 TUMULT_PRODUCTION_ENVIRONMENTS=customer-a,customer-b
 ```
 
+The daemon warns at its start of each name, its own or one in a binding, that
+has no production word and no test word such as `dev`, `test`, `demo`, `lab`,
+`staging` or `qa`. An admin reads the same on the page **Approvals**. List the
+name when it is production, or give the place a name that says what it is.
+
 | You want to | Set on `tumultd`, then start it again |
 |---|---|
 | Approve your own runs on a test server | `TUMULT_ENVIRONMENT=dev` |
@@ -407,9 +412,21 @@ The demo sets `TUMULT_ENVIRONMENT=demo`: change it in `.env`.
 
 Approving is always a second step. It shows the plan, and a person does it in
 Krönika or with a token for the API. No token for MCP approves, also not for
-its own user. The page of the run, its audit trail and the evidence pack then
-say `approved by the person who asked for it`. While sign-in is off there is
-one user, who counts as the one who asked.
+its own user. A client that says it is an agent decides on no run either,
+whatever token it holds: the answer is a 403, and the trail gets
+`agent_refused`.
+
+| The records say of the approver | When |
+|---|---|
+| Nothing more than the two names | Another person approved it |
+| `approved by the person who asked for it` | Nobody else approved it. While sign-in is off there is one user, who counts as the one who asked |
+| `not known whether another person approved it` | A name is missing, or the run was asked for while sign-in was off and approved later by a user |
+
+The page of the run, its audit trail, the evidence pack, the DORA view and the
+OSCAL results use the same words.
+
+**A run that waits while you turn sign-in on.** Nobody knows who asked for it.
+For production it can not be approved any more: ask for it again, signed in.
 
 The sign-off of a [manual record](../reference/kronika-manual.md) and the
 activation of an SLO still need another person everywhere: they review
@@ -518,7 +535,7 @@ evidence, in [`experiments`](../reference/lake/runs.md#experiments):
 |---|---|
 | `requested_by` | The user who asked for the run. An agent asks as its user. |
 | `approved_by` | The user who approved it. Empty for a T0 run, a rejected run and after break-glass. |
-| `approved_by_requester` | `true` when both are the same person, so no other person looked at the run. Only in the answer of the API; in the lake, compare the two names. |
+| `approved_by_requester` | `true` when both are the same person, so no other person looked at the run. `approval.note` says it in words. Only in the answer of the API; in the lake, compare the two names. |
 | `break_glass_by` | The admin who started it without an approval. |
 
 An imported journal keeps none of these names: a name in a file proves
@@ -741,11 +758,14 @@ A user with no scopes sees the data of every environment.
   `tumult.hypothesis.deviations.total` and `tumult.experiment.duration`)
   carry the `resilience.target.environment` of the run on each point.
   So a run from a CI host in `dev` against a target in `prod` is in
-  `prod`. A run whose definition names no environment is in the
-  environment of the process that ran it.
+  `prod`. A run of the daemon whose definition names no environment is in
+  the one it was asked for in. A run of the CLI is then in the environment
+  of its process.
 - Set `deployment.environment.name` or `resilience.target.environment`
   on the resource of each service, so a user with scopes sees its
-  metrics and logs. Tumult reads its own from `TUMULT_ENVIRONMENT` (see
+  metrics and logs. The CLI takes its own from `TUMULT_ENVIRONMENT`. The
+  daemon runs in many environments, so its metrics and logs in the lake name
+  none and only a user with no scopes sees them (see
   [logging](../guides/logging.md)).
 
 More for a real install: [production deployment](../guides/production-deployment.md).

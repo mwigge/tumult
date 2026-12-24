@@ -6,8 +6,9 @@
 
 mod daemon;
 
-use daemon::{add_user, Daemon};
+use daemon::{add_user, scope_user, Daemon};
 use serde_json::{json, Value};
+use tumult_lake::Store;
 
 /// A plan that nothing binds, so its runs are tier T3.
 const PLAN: &str = "
@@ -81,4 +82,104 @@ fn a_list_of_production_names_that_can_not_be_read_stops_the_start() {
         log.contains("TUMULT_PRODUCTION_ENVIRONMENTS can not be read"),
         "{log}"
     );
+}
+
+/// A run whose plan names no environment is filed under the one it was
+/// asked for in, whatever the daemon is called, and only a reader of that
+/// environment sees it: in the lists of the evidence, in the traces, in the
+/// logs and in the metrics.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_is_filed_under_the_environment_it_was_asked_for_in() {
+    for settings in [
+        &[][..],
+        &[("TUMULT_ENVIRONMENT", "demo")],
+        &[(
+            "OTEL_RESOURCE_ATTRIBUTES",
+            "deployment.environment.name=demo",
+        )],
+    ] {
+        let dir = tempfile::tempdir().expect("a folder");
+        let olga = add_user(dir.path(), "olga", "operator");
+        let root = add_user(dir.path(), "root", "admin");
+        let dora = add_user(dir.path(), "dora", "viewer");
+        let dana = add_user(dir.path(), "dana", "viewer");
+        scope_user(dir.path(), "dora", "dev");
+        scope_user(dir.path(), "dana", "demo");
+        let mut daemon = Daemon::spawn_with(dir.path(), settings);
+        daemon.serves(dir.path()).await;
+        let id = daemon.launch(&olga, &root, PLAN).await;
+        let done = daemon.settled(&root, &id).await;
+        assert_eq!(done["run"]["state"], "passed", "{settings:?}: {done}");
+        // The last events and points come with the end of the daemon.
+        daemon.terminate();
+        let mut daemon = Daemon::spawn_with(dir.path(), settings);
+        daemon.serves(dir.path()).await;
+
+        let evidence = done["run"]["experiment_id"].as_str().expect("evidence");
+        let list = |token: String| {
+            let daemon = &daemon;
+            async move {
+                daemon
+                    .get("/api/experiments?range=1h", &token)
+                    .await
+                    .to_string()
+            }
+        };
+        assert!(list(dora.clone()).await.contains(evidence), "{settings:?}");
+        assert!(!list(dana.clone()).await.contains(evidence), "{settings:?}");
+        for path in [
+            "/api/traces?range=1h",
+            "/api/logs?range=1h&limit=1000",
+            "/api/metrics/catalog",
+            "/api/runs",
+        ] {
+            let seen = daemon.get(path, &dana).await.to_string();
+            for of_the_run in [evidence, id.as_str(), "a run of one person", "tumult."] {
+                assert!(!seen.contains(of_the_run), "{settings:?} {path}: {seen}");
+            }
+        }
+        daemon.terminate();
+
+        let store = Store::open(&dir.path().join("lake.duckdb")).expect("the lake");
+        let reader = store.read_only().expect("a reader");
+        let filed = reader
+            .query_json_rows("SELECT target_environment AS env FROM run_roots")
+            .expect("the run");
+        assert_eq!(filed, [json!({"env": "dev"})], "{settings:?}");
+    }
+}
+
+/// A name that does not say whether it is production is told at the start,
+/// of the daemon and of each binding. A test word or a production word is
+/// clear, and so is a name in the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daemon_warns_at_the_start_of_a_name_that_is_not_clear() {
+    let listed = ("TUMULT_PRODUCTION_ENVIRONMENTS", "eu-west-1,customer-a");
+    for (settings, bound, expected) in [
+        (&[("TUMULT_ENVIRONMENT", "eu-west-1")][..], "customer-a", 2),
+        (&[("TUMULT_ENVIRONMENT", "lab-2")], "eu-prod", 0),
+        (
+            &[("TUMULT_ENVIRONMENT", "eu-west-1"), listed],
+            "customer-a",
+            0,
+        ),
+        (&[], "qa", 0),
+    ] {
+        let dir = tempfile::tempdir().expect("a folder");
+        let bindings = json!([{"sha256": "0".repeat(64), "env": bound, "target": null}]);
+        std::fs::write(
+            dir.path().join("lake.execution-bindings.json"),
+            bindings.to_string(),
+        )
+        .expect("the bindings");
+        let mut daemon = Daemon::spawn_with(dir.path(), settings);
+        daemon.serves(dir.path()).await;
+        daemon.terminate();
+        let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
+        let warned = log
+            .lines()
+            .filter(|line| line.contains("environment.not_clear"))
+            .count();
+        assert_eq!(warned, expected, "{settings:?} {bound}: {log}");
+    }
 }

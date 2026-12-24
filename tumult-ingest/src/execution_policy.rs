@@ -121,6 +121,17 @@ pub(crate) fn bindings_of(
         .collect())
 }
 
+/// The environments the bindings name, each once.
+///
+/// # Errors
+/// Returns an error when the bindings can not be read.
+pub(crate) fn bound_environments(
+    db_path: &std::path::Path,
+) -> Result<std::collections::BTreeSet<String>, String> {
+    let bindings = load_bindings(db_path)?.into_iter();
+    Ok(bindings.map(|binding| binding.env).collect())
+}
+
 /// The configured bindings: `TUMULTD_EXECUTION_BINDINGS` when set (missing
 /// or invalid fails closed), else the file next to the database (missing
 /// means no bindings).

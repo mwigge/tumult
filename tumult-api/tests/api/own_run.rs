@@ -397,6 +397,10 @@ async fn without_sign_in_the_open_identity_follows_the_same_rule() {
         let path = format!("{}/api/runs/{run_id}/approve", srv.base);
         let (status, body) = post(path, shown).await;
         assert_eq!(status, expected, "{env}: {body}");
+        if expected == 403 {
+            let said = body["error"].as_str().unwrap();
+            assert!(said.starts_with("You asked for this run"), "{said}");
+        }
     }
 }
 
@@ -418,5 +422,180 @@ async fn a_request_whose_place_is_not_known_counts_as_production() {
         })
         .await;
         assert_needs_another_person(&p, &run_id, "counts as production", change).await;
+    }
+}
+
+/// A request to `path` as the MCP server over stdio sends it: with the
+/// token for the API of the person who started it, or with none, and with
+/// the name of the client of the agent.
+async fn as_an_agent(base: &str, token: Option<&str>, path: &str, body: Value) -> (u16, Value) {
+    let mut request = reqwest::Client::new()
+        .post(format!("{base}{path}"))
+        .header("tumult-agent-client", "claude-code")
+        .json(&body);
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let answer = request.send().await.unwrap();
+    (answer.status().as_u16(), answer.json().await.unwrap())
+}
+
+/// An agent may hold the token of its user, or stand on a daemon without
+/// sign-in. As long as it says that it is one, it decides on no run, and
+/// the trail keeps that it tried.
+#[tokio::test]
+async fn a_client_that_says_it_is_an_agent_decides_on_no_run() {
+    let p = people(spawn_server_in(Some("dev")).await).await;
+    let open = spawn_server_in(Some("dev")).await;
+    let id = register(&p.srv.base, &p.root, &aimed_at("dev")).await;
+    let toon = json!({"toon": aimed_at("dev")});
+    let (_, made) = as_an_agent(&open.base, None, "/api/runs/validate", toon).await;
+    let open_id = made["registry_id"].as_str().unwrap().to_string();
+
+    for (base, token, id) in [
+        (&p.srv.base, Some(p.root.as_str()), id),
+        (&open.base, None, open_id),
+    ] {
+        let ask = json!({"registry_id": id, "env": "dev"});
+        let (_, asked) = as_an_agent(base, token, "/api/runs", ask).await;
+        let run_id = asked["run_id"].as_str().unwrap();
+        let read = |token: Option<&str>| {
+            let mut request = reqwest::Client::new().get(format!("{base}/api/runs/{run_id}"));
+            if let Some(token) = token {
+                request = request.bearer_auth(token);
+            }
+            async move { request.send().await.unwrap().json::<Value>().await.unwrap() }
+        };
+        let request = read(token).await["approval"]["request"].clone();
+        let shown = json!({"pin": request["pin_hash"], "binding": request["binding"]});
+        let mut glass = shown.clone();
+        glass["justification"] = json!("orders are down, restore now");
+
+        for (how, body) in [
+            ("approve", &shown),
+            ("reject", &json!({})),
+            ("break-glass", &glass),
+        ] {
+            let path = format!("/api/runs/{run_id}/{how}");
+            let (status, said) = as_an_agent(base, token, &path, body.clone()).await;
+            assert_eq!(status, 403, "{how}: {said}");
+            let said = said["error"].as_str().unwrap();
+            assert!(said.contains("An agent can not"), "{how}: {said}");
+        }
+
+        let seen = read(token).await;
+        assert_eq!(seen["run"]["state"], "pending_approval", "{seen}");
+        assert_eq!(seen["approval"]["decisions"], json!([]), "{seen}");
+        let tried: Vec<&str> = seen["audit"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["event"] == "agent_refused")
+            .map(|event| event["detail"].as_str().unwrap())
+            .collect();
+        assert_eq!(tried, ["approve", "reject", "break-glass"], "{seen}");
+    }
+}
+
+/// A run was asked for while sign-in was off, and then the first user was
+/// made. Nobody knows who asked, so for production no one is another
+/// person, and elsewhere the records do not claim one.
+#[tokio::test]
+async fn a_run_nobody_knows_who_asked_for_is_never_approved_by_another_person() {
+    for (env, expected) in [("prod", 403), ("dev", 200)] {
+        let srv = spawn_server_in(Some("dev")).await;
+        let base = srv.base.clone();
+        let client = reqwest::Client::new();
+        let post = |path: &str, body: Value| {
+            let request = client.post(format!("{base}{path}")).json(&body);
+            async move { request.send().await.unwrap().json::<Value>().await.unwrap() }
+        };
+        let made = post("/api/runs/validate", json!({"toon": aimed_at(env)})).await;
+        let ask = json!({"registry_id": made["registry_id"], "env": env});
+        let run_id = post("/api/runs", ask).await["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let root = add_scoped_token(&srv, "root", "admin", &[]).await;
+        add_scoped_token(&srv, "ruth", "admin", &[]).await;
+        let waits = detail(&base, &root, &run_id).await;
+
+        let (status, body) = approve(&base, &root, &run_id).await;
+
+        assert_eq!(status, expected, "{env}: {body}");
+        if expected == 403 {
+            let said = body["error"].as_str().unwrap();
+            assert!(said.contains("while sign-in was off"), "{said}");
+            let blocked = &waits["approval"]["cannot_approve"];
+            assert_eq!(blocked["reason"], "requester_unknown", "{waits}");
+            continue;
+        }
+        assert_eq!(waits["approval"]["cannot_approve"], Value::Null, "{waits}");
+        let done = ended(&base, &root, &run_id).await;
+        assert_eq!(done["run"]["approved_by_requester"], false, "{done}");
+        assert_eq!(done["approval"]["note"], NOT_KNOWN, "{done}");
+    }
+}
+
+/// What the records say when a name is missing or tells nothing.
+const NOT_KNOWN: &str = "not known whether another person approved it";
+
+/// 3.1.1 stored two names for the one identity of a daemon without sign-in.
+/// The run page says of such a run what the evidence pack says.
+#[tokio::test]
+async fn the_page_of_a_run_says_who_approved_it_and_claims_no_other_person() {
+    let p = people(spawn_server_in(Some("dev")).await).await;
+    let base = &p.srv.base;
+    let run_id = asked_by(Way::Request, &p, &aimed_at("dev"), "dev").await;
+    assert_eq!(approve(base, &p.anna, &run_id).await.0, 403, "tier T3");
+    let ruth = add_scoped_token(&p.srv, "ruth", "admin", &[]).await;
+    assert_eq!(approve(base, &ruth, &run_id).await.0, 200);
+    ended(base, &p.root, &run_id).await;
+
+    for (asked, approved, note) in [
+        ("root", "ruth", Value::Null),
+        ("root", "root", json!(ALONE)),
+        ("synthetic", "anonymous", json!(ALONE)),
+        ("synthetic", "ruth", json!(NOT_KNOWN)),
+        ("", "ruth", json!(NOT_KNOWN)),
+    ] {
+        exec_write(&p.srv, move |writer| {
+            writer
+                .execute("UPDATE approval_requests SET requested_by = ?", [asked])
+                .and_then(|_| {
+                    writer.execute("UPDATE approval_decisions SET approver = ?", [approved])
+                })
+                .map(drop)
+                .map_err(|e| e.to_string())
+        })
+        .await;
+        let seen = detail(base, &p.root, &run_id).await;
+        assert_eq!(seen["approval"]["note"], note, "{asked} {approved}");
+    }
+}
+
+/// An admin of every environment is told of a name that does not say
+/// whether it is production. No one else is: it names what they may not see.
+#[tokio::test]
+async fn an_admin_reads_on_the_approvals_page_that_a_name_is_not_clear() {
+    for (daemon, bound, expected) in [
+        ("eu-west-1", "dev", vec!["eu-west-1"]),
+        ("dev", "customer-a", vec!["customer-a"]),
+        ("lab", "dev", vec![]),
+        ("prod-eu", "production", vec![]),
+    ] {
+        let p = people(spawn_server_in(Some(daemon)).await).await;
+        bind(&p, &aimed_at("dev"), &[bound]);
+        let sam = add_scoped_token(&p.srv, "sam", "admin", &["dev"]).await;
+        for (token, expected) in [(&p.root, &expected), (&p.anna, &vec![]), (&sam, &vec![])] {
+            let (_, queue) = get_auth(&p.srv.base, "/api/approvals", token).await;
+            let notes = queue["environment_notes"].as_array().unwrap();
+            assert_eq!(notes.len(), expected.len(), "{daemon} {bound}: {queue}");
+            for (note, name) in notes.iter().zip(expected) {
+                let note = note.as_str().unwrap();
+                assert!(note.contains(name), "{note}");
+                assert!(note.contains("TUMULT_PRODUCTION_ENVIRONMENTS"), "{note}");
+            }
+        }
     }
 }

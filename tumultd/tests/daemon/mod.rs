@@ -67,6 +67,15 @@ pub fn add_user(dir: &Path, name: &str, role: &str) -> String {
     token
 }
 
+/// Let the user `name` of the lake of `dir` act in `environment` only.
+pub fn scope_user(dir: &Path, name: &str, environment: &str) {
+    let store = Store::open(&dir.join("lake.duckdb")).expect("a lake");
+    let writer = store.writer().expect("a writer");
+    writer
+        .set_user_env_scopes(&format!("u-{name}"), &[environment.to_string()])
+        .expect("a scope");
+}
+
 /// Write `file` as the tool policy of the operator, `tools.toon` in `dir`,
 /// for its owner only.
 pub fn write_policy(dir: &Path, file: &PolicyFile) -> PathBuf {
@@ -138,6 +147,7 @@ impl Daemon {
             "KRONIKA_BOOTSTRAP_TOKEN",
             "TUMULTD_EXECUTION_BINDINGS",
             "TUMULT_ENVIRONMENT",
+            "OTEL_RESOURCE_ATTRIBUTES",
             "TUMULT_PRODUCTION_ENVIRONMENTS",
             "TUMULT_TOOL_POLICY",
             "TUMULT_OTEL_ENDPOINT",

@@ -182,19 +182,34 @@ describe('the approval chain of a run that waits for approval', () => {
         expect(shown(null, true)).toContain('This daemon does not say where it runs.');
     });
 
-    it('says when the approver is the one who asked, and nothing of it for another person', () => {
-        const by = (approver: string) =>
-            shown(null, true, {}, [
-                {
-                    run_id: 'run-1',
-                    approver,
-                    note: null,
-                    decided_at_ns: NOW_NS,
-                    decision: 'approved',
+    it('tells who asked that they may approve only when their role may approve the tier', () => {
+        const own = { asked_by_you: true, needs_another_person: null };
+        const html = shown(null, false, own);
+        expect(html).not.toContain('you may approve it yourself');
+        expect(html).toContain('needs an administrator to approve it');
+        expect(html).not.toContain('>Approve<');
+        const t2 = { ...own, tier: 'T2' as const, approver_role: 'approver' as const };
+        expect(shown(null, false, t2)).toContain('you may approve it yourself');
+    });
+
+    it('says of the approver what the daemon says, and nothing it does not', () => {
+        const by = (note: string | null) =>
+            render(ApprovalActions, {
+                props: {
+                    runId: 'run-1',
+                    runState: 'passed',
+                    approval: { request, decisions: [], cannot_approve: null, note },
+                    canDecide: true,
+                    isAdmin: true,
                 },
-            ]);
-        expect(by('dave')).toContain('✓ approved by the person who asked for it');
-        expect(by('root')).not.toContain('by the person who asked');
+            }).body;
+        for (const note of [
+            'approved by the person who asked for it',
+            'not known whether another person approved it',
+        ]) {
+            expect(by(note)).toContain(note);
+        }
+        expect(by(null)).not.toContain('person');
     });
 
     it('marks an environment that the request did not name', () => {

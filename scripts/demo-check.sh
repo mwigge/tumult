@@ -22,7 +22,8 @@
 #                         scripts/incident-check.py for the demo incident the
 #                         seed imported and for the incident feed of the DORA
 #                         score, scripts/seed-check.py for the GameDay
-#                         campaign of the seed, which must have ended, and
+#                         campaign of the seed, whose steps must have ended as
+#                         demo/kronika/gamedays/expectations.json says, and
 #                         scripts/starmap-check.py for the Star Map.
 #                         Last, scripts/slo-dora-check.py walks the Tour step
 #                         From SLO to DORA: it asks for the SLO example of the
@@ -380,7 +381,7 @@ seed_said() {
 assert_seed_gameday() {
   local rc=0 out
   out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" python3 "$SEED_CHECK" "$KRONIKA_URL" \
-    --wait "$SEED_WAIT" 2>&1)" || rc=1
+    --expectations "$GAMEDAY_EXPECTATIONS" --wait "$SEED_WAIT" 2>&1)" || rc=1
   if [[ -z "$out" ]]; then
     fail "gameday: the check printed nothing"
     rc=1

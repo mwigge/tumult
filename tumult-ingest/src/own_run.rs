@@ -20,10 +20,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use tumult_core::environment::says_production;
+use tumult_core::environment::{is_not_clear, says_production};
 use tumult_core::types::Experiment;
 
-use crate::execution_policy::bindings_of;
+use crate::execution_policy::{bindings_of, bound_environments};
 
 /// Where a run goes, for the one who asked for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +91,22 @@ pub fn place_of(db_path: &Path, asked: &Asked<'_>) -> Place {
     Place::Unsaid
 }
 
+/// The names the operator gave, of the daemon and in the bindings next to
+/// the lake `db_path`, that do not say whether they are production: the rule
+/// takes them for test places, so an admin is told.
+#[must_use]
+pub fn names_not_clear(db_path: &Path, daemon: Option<&str>) -> Vec<String> {
+    let mut names = bound_environments(db_path).unwrap_or_else(|error| {
+        tracing::warn!("error.message" = %error, "cannot tell which environments are bound");
+        std::collections::BTreeSet::new()
+    });
+    names.extend(daemon.map(str::to_string));
+    names
+        .into_iter()
+        .filter(|name| is_not_clear(name))
+        .collect()
+}
+
 impl Place {
     /// How the admin of a test server says that it is one.
     pub const HOW_TO_SAY_IT: &'static str =
@@ -99,6 +115,23 @@ impl Place {
 
     /// Whom the one who asked turns to.
     const ASK: &'static str = "Ask a person who may approve it to open the page of this run.";
+
+    /// Why no one is known to be another person than the one who asked, for
+    /// a run that was asked for while sign-in was off, and what to do;
+    /// `None` when it needs no other person.
+    #[must_use]
+    pub fn needs_a_known_requester(&self) -> Option<String> {
+        let why = match self {
+            Self::Production(why) => format!("It is for production. {why}"),
+            Self::Unsaid => "Tumult does not know what kind of server this is.".to_string(),
+            Self::NotProduction => return None,
+        };
+        Some(format!(
+            "This run was asked for while sign-in was off, so Tumult does not know who asked for \
+             it. {why} So another person than that one has to approve it, and no one can prove to \
+             be. Ask for the run again while you are signed in. Then another person can approve it."
+        ))
+    }
 
     /// Why the person who asked for the run may not approve it, and what to
     /// do, in plain words; `None` when they may.
@@ -244,6 +277,37 @@ mod tests {
         assert!(!told.contains("TUMULT_ENVIRONMENT"), "{told}");
         let unsaid = Place::Unsaid.needs_another_person().unwrap();
         assert!(unsaid.contains(ask), "{unsaid}");
+    }
+
+    #[test]
+    fn an_admin_is_told_of_each_name_that_is_not_clear_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let bound: Vec<_> = ["customer-a", "dev", "customer-a", "eu-prod"]
+            .iter()
+            .map(|env| serde_json::json!({"sha256": "0".repeat(64), "env": env, "target": null}))
+            .collect();
+        std::fs::write(
+            lake.with_extension("execution-bindings.json"),
+            serde_json::to_vec(&bound).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            names_not_clear(&lake, Some("eu-west-1")),
+            ["customer-a", "eu-west-1"]
+        );
+        assert_eq!(names_not_clear(&lake, Some("demo")), ["customer-a"]);
+    }
+
+    #[test]
+    fn a_run_nobody_known_asked_for_is_asked_for_again() {
+        for place in [Place::Unsaid, Place::Production("Its plan says so.".into())] {
+            let told = place.needs_a_known_requester().unwrap();
+            assert!(told.contains("while sign-in was off"), "{told}");
+            assert!(told.contains("Ask for the run again"), "{told}");
+        }
+        assert_eq!(Place::NotProduction.needs_a_known_requester(), None);
     }
 
     #[test]

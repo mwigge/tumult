@@ -114,6 +114,12 @@ impl Request<'_> {
         RunPeople::is_one_person(Some(self.requested_by), Some(username))
     }
 
+    /// Whether another person has to approve it, and nobody knows who asked:
+    /// it was asked for while sign-in was off.
+    pub(crate) fn nobody_known_asked(&self) -> bool {
+        self.requested_by == OPEN_REQUESTER && self.place != Place::NotProduction
+    }
+
     /// Whether the gate of tier T3 checks it: each run an admin approves.
     pub(crate) fn gated(&self) -> bool {
         approver_role(self.tier) == Role::Admin
@@ -126,6 +132,9 @@ pub(crate) enum Lack {
     /// They asked for the run themselves, and it is in production or may
     /// be.
     Distance,
+    /// A requester that is known: the run was asked for while sign-in was
+    /// off, so no one is known to be another person.
+    Requester,
     /// The role that approves its tier.
     Role,
     /// Access to its environment.
@@ -138,6 +147,9 @@ pub(crate) enum Lack {
 pub(crate) fn lack(approver: &Approver, request: &Request<'_>) -> Option<Lack> {
     if request.asked_by(&approver.username) && request.place != Place::NotProduction {
         return Some(Lack::Distance);
+    }
+    if request.nobody_known_asked() {
+        return Some(Lack::Requester);
     }
     if approver.role < approver_role(request.tier) {
         return Some(Lack::Role);
@@ -158,6 +170,8 @@ pub(crate) enum Blocker {
     Expired,
     /// Tier T3, and the autopilot policy of the daemon did not load.
     BrokenPolicy,
+    /// Nobody knows who asked, and another person has to approve it.
+    Requester,
     /// No one may approve the run.
     Approvers,
 }
@@ -179,6 +193,10 @@ pub(crate) fn blocker(
     }
     if request.gated() && broken_policy {
         return Some(Blocker::BrokenPolicy);
+    }
+    let signed_in = approvers.iter().any(|one| one.username != OPEN_REQUESTER);
+    if signed_in && request.nobody_known_asked() {
+        return Some(Blocker::Requester);
     }
     let someone = approvers.iter().any(|one| lack(one, request).is_none());
     (!someone).then_some(Blocker::Approvers)
@@ -205,6 +223,10 @@ pub(crate) fn hint(blocker: Blocker, request: &Request<'_>) -> Value {
                 "No one can approve this run: {BROKEN_POLICY}. An administrator can mend the \
                  file and restart the daemon, or use break-glass."
             ),
+        ),
+        Blocker::Requester => (
+            "requester_unknown",
+            request.place.needs_a_known_requester().unwrap_or_default(),
         ),
         Blocker::Approvers => (
             "approvers",
@@ -243,7 +265,7 @@ fn wanted(request: &Request<'_>) -> String {
     let access = if request.bound {
         format!("environment {env:?}")
     } else {
-        format!("every environment: the run has no execution binding for environment {env:?}")
+        format!("every environment, because no admin bound its plan to environment {env:?}")
     };
     format!(
         "It is tier {}, so it needs one approval from a user with the admin role {another} may \
@@ -730,7 +752,7 @@ mod tests {
 
         let (_, text) = told(Blocker::Approvers, &unbound());
         assert!(text.contains("may act in every environment"), "{text}");
-        assert!(text.contains("no execution binding"), "{text}");
+        assert!(text.contains("no admin bound its plan"), "{text}");
     }
 
     #[test]
@@ -870,7 +892,7 @@ mod tests {
             &people,
         );
         let text = found["hint"].as_str().unwrap_or_default();
-        assert!(text.contains("no execution binding"), "{found}");
+        assert!(text.contains("no admin bound its plan"), "{found}");
     }
 
     #[test]

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
 DEMO_CHECK = ROOT / "scripts/demo-check.sh"
 SEED_CHECK = ROOT / "scripts/seed-check.py"
+GAMEDAY_EXPECTATIONS = ROOT / "demo/kronika/gamedays/expectations.json"
 SEED_GAMEDAY = ROOT / "demo/kronika/gamedays/seed-gameday.sh"
 ADMIN = "Authorization: Bearer admin-token"
 BOB = "Authorization: Bearer bob-token"
@@ -31,11 +32,13 @@ WAITING = "pending_approval"
 class FakeDaemon:
     """The routes of tumultd that the seed of the GameDay and its check use:
     a campaign of the steps `tiers`, each waiting for the role of its tier.
-    `alone` is whether the one who asked may approve."""
+    `alone` is whether the one who asked may approve. `errors` holds the
+    error of a step by its number: such a step ran nothing."""
 
-    def __init__(self, tiers=("T1", "T3"), alone=True, ends="passed"):
+    def __init__(self, tiers=("T1", "T3"), alone=True, ends="passed", errors=None):
         self.tiers = list(tiers)
         self.alone = alone
+        self.errors = errors or {}
         self.ends = ends
         self.states = []
         self.approved = []
@@ -93,6 +96,9 @@ class FakeDaemon:
             "gameday_id": "c-1",
             "definition_name": f"step {n}",
             "state": state,
+            "registry_id": f"r-{n}",
+            "error": self.errors.get(n),
+            "experiment_id": None if n in self.errors else f"e-{n}",
             "ended_at_ns": None if state == WAITING else 1,
         }
 
@@ -105,7 +111,11 @@ class FakeDaemon:
         if url.path == "/api/gamedays":
             return 200, {"gamedays": [{"id": "g-1", "name": "a day"}]}
         if url.path == "/api/gamedays/g-1":
-            return 200, {"experiments": [{} for _ in self.tiers]}
+            steps = [
+                {"path": f"step-{n}.toon", "registry_id": f"r-{n}"}
+                for n in range(len(self.tiers))
+            ]
+            return 200, {"experiments": steps}
         if url.path == "/api/runs" and "registry_id" in query:
             return 200, {"runs": [self.campaign()] if self.launched else []}
         if url.path == "/api/runs":
@@ -162,15 +172,29 @@ def seed_gameday(daemon):
         )
 
 
-def seed_check(daemon):
-    return subprocess.run(
-        [sys.executable, str(SEED_CHECK), daemon.url, "--wait", "0"],
-        env={"PATH": "/usr/bin:/bin", "TUMULT_DAEMON_TOKEN": "admin-token"},
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+def expectations(folder, *statuses):
+    """The file that says how each step has to end."""
+    path = Path(folder) / "expectations.json"
+    steps = {
+        f"step-{n}.toon": {"expect": {"status": status}}
+        for n, status in enumerate(statuses)
+    }
+    path.write_text(json.dumps({"experiments": steps}))
+    return path
+
+
+def seed_check(daemon, *statuses):
+    with tempfile.TemporaryDirectory() as folder:
+        given = expectations(folder, *statuses)
+        return subprocess.run(
+            [sys.executable, str(SEED_CHECK), daemon.url]
+            + ["--expectations", str(given), "--wait", "0"],
+            env={"PATH": "/usr/bin:/bin", "TUMULT_DAEMON_TOKEN": "admin-token"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
 
 
 class SeedGameDayTests(unittest.TestCase):
@@ -191,45 +215,78 @@ class SeedGameDayTests(unittest.TestCase):
         self.assertIn("gameday FAILED", done.stderr)
         self.assertIn("another person has to approve it", done.stderr)
 
+    def test_a_step_that_ran_nothing_fails_the_seed(self):
+        errors = {0: "the daemon could not run its plan: a program is missing"}
+        with FakeDaemon(("T1",), ends="failed", errors=errors) as daemon:
+            done = seed_gameday(daemon)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("a program is missing", done.stderr)
+
 
 class SeedCheckTests(unittest.TestCase):
-    def check(self, daemon, launch=True):
-        if launch:
-            daemon.launch()
-        done = seed_check(daemon)
+    """What the check says of a campaign whose steps are in `states`, when
+    the file expects each to end as `expected` says."""
+
+    def check(self, states, expected, launched=True, errors=None):
+        with FakeDaemon(("T1",) * len(expected), errors=errors) as daemon:
+            daemon.launched = launched
+            daemon.states = list(states)
+            daemon.ends = states[-1] if states else "passed"
+            daemon.campaign = lambda: {
+                "id": "c-1",
+                "definition_name": "a day",
+                "state": "running" if WAITING in states else "failed",
+                "ended_at_ns": None if WAITING in states else 1,
+            }
+            done = seed_check(daemon, *expected)
         return done.returncode, done.stdout
 
-    def test_a_campaign_that_ended_with_a_verdict_for_each_step_passes(self):
-        for ends in ("passed", "failed"):
-            with FakeDaemon(("T1",), ends=ends) as daemon:
-                daemon.launch()
-                daemon.states = [ends]
-                status, said = self.check(daemon, launch=False)
-            self.assertEqual(status, 0, said)
-            self.assertIn(f"ok   gameday: a day: campaign c-1 ended {ends}", said)
+    def test_a_campaign_whose_steps_ended_as_expected_passes(self):
+        status, said = self.check(["passed", "failed"], ["completed", "failed"])
+        self.assertEqual(status, 0, said)
+        self.assertIn("ok   gameday: a day: campaign c-1 ended", said)
 
     def test_a_campaign_that_is_open_fails_and_names_the_step_that_waits(self):
-        with FakeDaemon() as daemon:
-            status, said = self.check(daemon)
+        status, said = self.check([WAITING], ["completed"])
         self.assertEqual(status, 1, said)
         self.assertIn("is still open (running): step 0 is pending_approval", said)
 
-    def test_a_step_without_a_verdict_fails(self):
-        with FakeDaemon(("T1",), ends="rejected") as daemon:
-            daemon.launch()
-            daemon.states = ["rejected"]
-            status, said = self.check(daemon, launch=False)
+    def test_a_step_that_ended_another_way_than_expected_fails(self):
+        for state in ("failed", "deviated", "rejected", "aborted"):
+            status, said = self.check([state], ["completed"])
+            self.assertEqual(status, 1, said)
+            self.assertIn(f"step 0 is {state}, and it has to be passed", said)
+
+    def test_a_step_that_failed_by_an_error_of_its_run_fails(self):
+        # The file expects the verdict "failed". This run came to none.
+        errors = {0: "the daemon could not run its plan: a program is missing"}
+        status, said = self.check(["failed"], ["failed"], errors=errors)
         self.assertEqual(status, 1, said)
-        self.assertIn("no verdict: step 0 is rejected", said)
+        self.assertIn("step 0 came to no verdict: the daemon could not", said)
+
+    def test_a_campaign_that_lacks_a_step_fails(self):
+        status, said = self.check(["passed"], ["completed", "completed"])
+        self.assertEqual(status, 1, said)
+        self.assertIn("ran 1 of its 2 steps", said)
 
     def test_a_gameday_with_no_campaign_fails_and_so_does_no_daemon(self):
-        with FakeDaemon() as daemon:
-            status, said = self.check(daemon, launch=False)
+        status, said = self.check([], ["completed"], launched=False)
         self.assertEqual(status, 1, said)
         self.assertIn("has no campaign", said)
-        done = seed_check(daemon)
+        with FakeDaemon() as daemon:
+            pass
+        done = seed_check(daemon, "completed")
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("did not answer as documented", done.stdout)
+
+    def test_only_the_loss_of_the_queue_is_expected_to_fail(self):
+        kept = json.loads(GAMEDAY_EXPECTATIONS.read_text())["experiments"]
+        failing = [
+            name
+            for name, step in kept.items()
+            if step["expect"]["status"] != "completed"
+        ]
+        self.assertEqual(failing, ["queue-dependency-loss.toon"])
 
 
 def seed_command():
@@ -347,7 +404,7 @@ class DemoCheckTests(unittest.TestCase):
 
     def test_an_open_campaign_fails_the_check(self):
         for state, code in ((WAITING, 1), ("passed", 0)):
-            with FakeDaemon(("T1",)) as daemon:
+            with FakeDaemon(("T1",)) as daemon, tempfile.TemporaryDirectory() as kept:
                 daemon.launch()
                 daemon.states = [state]
                 done = self.bash(
@@ -356,6 +413,7 @@ class DemoCheckTests(unittest.TestCase):
                     KRONIKA_URL=daemon.url,
                     KRONIKA_TOKEN="admin-token",
                     SEED_CHECK=str(SEED_CHECK),
+                    GAMEDAY_EXPECTATIONS=str(expectations(kept, "completed")),
                     SEED_WAIT="0",
                 )
             self.assertEqual(done.returncode, code, done.stdout + done.stderr)

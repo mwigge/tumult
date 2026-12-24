@@ -202,7 +202,7 @@ async fn the_approver_who_saved_a_draft_may_not_activate_it() {
     assert_eq!(own_status, 403, "{own}");
     assert_eq!(
         own["error"],
-        json!("ada saved this draft of the SLO orders-availability; another approver activates it"),
+        json!("ada saved this draft of the SLO orders-availability, so another person has to activate it. Ask a user with the approver or the admin role."),
         "the words of the SLO flow, not of a run approval"
     );
     assert_eq!(status, 200, "{active}");

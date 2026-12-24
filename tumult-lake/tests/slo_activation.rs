@@ -177,7 +177,7 @@ fn the_person_who_saved_a_draft_may_not_activate_it() {
     );
     assert_eq!(
         own.to_string(),
-        "alice saved this draft of the SLO orders-availability; another approver activates it"
+        "alice saved this draft of the SLO orders-availability, so another person has to activate it. Ask a user with the approver or the admin role."
     );
     assert_eq!(
         history(&store).len(),

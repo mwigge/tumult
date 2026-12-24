@@ -1111,3 +1111,52 @@ fn the_list_of_requests_names_who_approved_each() {
     assert_eq!(approved_by("run-1"), "bob");
     assert_eq!(approved_by("run-2"), serde_json::Value::Null);
 }
+
+/// `synthetic` asked while sign-in was off: nobody knows who that was, so in
+/// production no approval is one of another person. A rejection is.
+#[test]
+fn an_approval_of_a_run_nobody_known_asked_for_is_refused_in_production() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    for (run_id, outside, choice, taken) in [
+        ("run-1", false, decision::APPROVED, false),
+        ("run-2", true, decision::APPROVED, true),
+        ("run-3", false, decision::REJECTED, true),
+    ] {
+        writer
+            .insert_approval_request(&ApprovalRequest {
+                requested_by: "synthetic".into(),
+                ..request(run_id)
+            })
+            .unwrap();
+        let by_root = ApprovalDecision {
+            outside_production: outside,
+            ..decision(run_id, "root", choice)
+        };
+        let decided = writer.insert_approval_decision(&by_root);
+        assert_eq!(decided.is_ok(), taken, "{run_id}: {decided:?}");
+    }
+}
+
+/// The requester approved once more after another person: that person is the
+/// one the evidence names.
+#[test]
+fn another_person_who_approved_is_named_before_the_requester() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.insert_approval_request(&request("run-1")).unwrap();
+    for (at, approver) in [(15, "bob"), (16, "alice")] {
+        let own = ApprovalDecision {
+            outside_production: true,
+            decided_at_ns: at,
+            ..decision("run-1", approver, decision::APPROVED)
+        };
+        writer.insert_approval_decision(&own).unwrap();
+    }
+
+    let reader = store.read_only().unwrap();
+
+    let people = reader.run_people("run-1").unwrap();
+    assert_eq!(people.approved_by.as_deref(), Some("bob"));
+    assert_eq!(reader.approvals_list(1).unwrap()[0]["approved_by"], "bob");
+}

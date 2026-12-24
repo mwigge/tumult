@@ -280,13 +280,13 @@ breaks the glass.
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. `plan.scope` is its [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan). |
 | `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
-| `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval, `cannot_approve` and the `draft` it is a run of. `run.approved_by_requester` is `true` when one person asked for it and approved it. |
+| `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval, `cannot_approve` and the `draft` it is a run of. `run.approved_by_requester` is `true` when one person asked for it and approved it. `approval.note` says so in words, or that it is not known; it is `null` when another person approved it. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
 | `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
 | `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. A run that ended, or waits for its rollback, is a 409 with its `state`. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
 | `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |
-| `GET /api/approvals` | viewer | The runs that wait for approval, and `daemon_environment`. In each row, `asked_by_you` says that you asked, and `needs_another_person` why the one who asked can not approve it, or `null`. |
+| `GET /api/approvals` | viewer | The runs that wait for approval, and `daemon_environment`. `environment_notes` tells an admin of names that do not say whether they are production. In each row, `asked_by_you` says that you asked, and `needs_another_person` why the one who asked can not approve it, or `null`. |
 | `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. In production you cannot approve your own run: see [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). A plan or a tool that changed since the request, or since you read it, is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
 | `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. The answer lists in `changed` the files that changed since the request, which the run takes as they are. A run that an approval on record can start already is a 409. |

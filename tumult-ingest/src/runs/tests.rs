@@ -5410,7 +5410,10 @@ async fn a_run_installs_for_its_own_environment_and_its_trail_says_what() {
             ..request()
         };
         let tier = crate::approvals::Tier::T3;
-        let run_id = queue.request_gated(request, tier, None).await.unwrap();
+        let run_id = queue
+            .request_gated(request, tier, Some("alice".into()))
+            .await
+            .unwrap();
         assert_eq!(
             approval_row(&fx, &run_id)["tools"],
             serde_json::json!({"package acme": env})

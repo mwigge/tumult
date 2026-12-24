@@ -385,6 +385,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     warn_if_plaintext_on_network(&config, tls.is_some());
     let environment = tumult_core::environment::of_this_process();
     crate::events::starting(&config, tls.is_some(), environment.as_deref());
+    crate::events::warn_of_unclear_names(&config.db_path, environment.as_deref());
 
     // With gRPC TLS enabled, the daemon's own exporter does not dial its
     // public TLS listener: the certificate need not name a loopback address,
@@ -453,6 +454,8 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         service_name: crate::events::service_name(),
         otlp_endpoint: Some(loopback),
         otlp_headers: loopback_headers,
+        // It runs in many environments, and each run names its own.
+        names_environment: false,
         ..tumult_otel::config::TelemetryConfig::from_env()
     };
     let telemetry = Arc::new(TelemetryShutdown::new(

@@ -2199,7 +2199,7 @@ SELECT * FROM approval_requests WHERE run_id = ?;
 SELECT * FROM approval_decisions WHERE run_id = ? ORDER BY decided_at_ns;
 
 -- tumult-lake/src/sql/approvals.rs:requests(50)
-SELECT q.*, g.name AS definition_name, r.state AS run_state, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_count, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'rejected') AS rejected_count, (SELECT arg_max(d.approver, d.decided_at_ns) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_by FROM approval_requests q LEFT JOIN runs r ON r.id = q.run_id LEFT JOIN run_registry g ON g.id = r.registry_id ORDER BY q.requested_at_ns DESC LIMIT 50;
+SELECT q.*, g.name AS definition_name, r.state AS run_state, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_count, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'rejected') AS rejected_count, (SELECT list(d.approver ORDER BY d.decided_at_ns) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approvers FROM approval_requests q LEFT JOIN runs r ON r.id = q.run_id LEFT JOIN run_registry g ON g.id = r.registry_id ORDER BY q.requested_at_ns DESC LIMIT 50;
 
 -- tumult-lake/src/sql/approvals.rs:expired_pending(1_774_980_000_000_000_000)
 SELECT r.id AS run_id FROM runs r JOIN approval_requests q ON q.run_id = r.id WHERE r.state = 'pending_approval' AND q.expires_at_ns < 1774980000000000000;

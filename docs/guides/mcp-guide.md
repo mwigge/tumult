@@ -388,7 +388,12 @@ sequenceDiagram
 - **Your agent can not approve it.** You may, in Krönika, when you have the
   role and the run is
   [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run).
-  `approval.who` says so.
+  `approval.who` says so. The daemon refuses the decision of every client that
+  says it is an agent, as this server does for its clients.
+- **Give an agent a token for MCP, not one for the API.** With a token for the
+  API, or the one a server over stdio holds, an agent has the rights of its
+  user. The daemon refuses an agent that says what it is. It can not tell one
+  that does not, for example a script that calls the API itself.
 - **Approved is not for good.** A run can go from `queued` back to
   `pending_approval`, when the plan, a tool or a file changed after the
   approval. `trail` says what changed.

@@ -83,7 +83,10 @@ pub enum Refusal {
     )]
     SelfApproval { approver: String },
     /// The approver saved the draft of the SLO: segregation of duties.
-    #[error("{approver} saved this draft of the SLO {slo_id}; another approver activates it")]
+    #[error(
+        "{approver} saved this draft of the SLO {slo_id}, so another person has to activate it. Ask \
+         a user with the approver or the admin role."
+    )]
     SloSavedBy { approver: String, slo_id: String },
     /// The approver already decided on the run.
     #[error("approver {approver} already decided on run {run_id}")]

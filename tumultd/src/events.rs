@@ -104,6 +104,19 @@ pub(crate) fn starting(config: &Config, tls_enabled: bool, environment: Option<&
     );
 }
 
+/// Warns of each name the operator gave, of the daemon or in a binding,
+/// that does not say whether it is production.
+pub(crate) fn warn_of_unclear_names(db_path: &std::path::Path, environment: Option<&str>) {
+    for name in tumult_ingest::own_run::names_not_clear(db_path, environment) {
+        tracing::warn!(
+            name: "environment.not_clear",
+            { tumult.environment = %name },
+            "{}",
+            tumult_core::environment::not_clear_in_words(&name)
+        );
+    }
+}
+
 /// Announces the ports of the daemon once both are bound. A port set to 0
 /// is the one the system picked.
 pub(crate) fn listening(config: &Config) {

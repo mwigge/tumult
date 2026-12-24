@@ -14,7 +14,7 @@
         ownRunBlocked,
         requestChanges,
     } from '#lib/approval.js';
-    import type { ApprovalDecision, RunAuditEntry, RunDetail, RunExecState } from '#lib/types.js';
+    import type { RunAuditEntry, RunDetail, RunExecState } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import BoundTools from './BoundTools.svelte';
     import Panel from './Panel.svelte';
@@ -42,14 +42,6 @@
         rejected: '✗ rejected',
         voided: 'approval void',
     };
-
-    /** A decision in words, and that the approver is the one who asked. */
-    function decisionText(d: ApprovalDecision, requestedBy: string): string {
-        const text = DECISION_TEXT[d.decision];
-        return d.decision === 'approved' && d.approver === requestedBy
-            ? `${text} by the person who asked for it`
-            : text;
-    }
 
     // The binding the reader saw first. The page polls, so the request can
     // change under the reader: a release waits until they say they read it.
@@ -88,7 +80,7 @@
         if (breakGlassBusy || !shown) return;
         breakGlassError = null;
         if (breakGlassJustification.trim().length < 10) {
-            breakGlassError = 'justification must be at least 10 characters';
+            breakGlassError = 'Say why in at least 10 characters.';
             return;
         }
         breakGlassBusy = true;
@@ -118,6 +110,9 @@
     {@const req = approval.request}
     {@const ttl = expiry(req.expires_at_ns)}
     {@const ownBlocked = ownRunBlocked(req)}
+    {@const mayApprove =
+        !ownBlocked &&
+        offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
     <Panel style="margin-bottom: var(--space-4)">
         <h2>
             Approval chain
@@ -131,6 +126,9 @@
             {/if}
             {#if req.consumed_at_ns !== null}
                 <Badge tone="neutral" title={fmtTs(req.consumed_at_ns)} label="consumed" />
+            {/if}
+            {#if approval.note}
+                <Badge tone="neutral" label={approval.note} />
             {/if}
         </h2>
 
@@ -175,7 +173,7 @@
                     <div class="entry">
                         <span class="mono ts">{fmtTs(d.decided_at_ns)}</span>
                         <span class="event {d.decision === 'approved' ? 'ok-text' : 'fail-text'}">
-                            {decisionText(d, req.requested_by)}
+                            {DECISION_TEXT[d.decision]}
                         </span>
                         <span class="actor">{d.approver}</span>
                         <span class="detail">{d.note ?? ''}</span>
@@ -191,7 +189,7 @@
         {:else if runState === 'pending_approval' && canDecide && ownBlocked}
             <div class="blocked-line" role="status">{ownBlocked}</div>
         {:else if runState === 'pending_approval' && canDecide}
-            {#if req.asked_by_you}
+            {#if req.asked_by_you && mayApprove}
                 <p class="binds">{OWN_RUN}</p>
             {/if}
             <p class="binds">
@@ -213,7 +211,7 @@
                         bind:value={approvalNote}
                     />
                 {/if}
-                {#if !ownBlocked && offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
+                {#if mayApprove}
                     <button
                         class="btn"
                         onclick={() => decide(true)}
@@ -253,13 +251,14 @@
         {#if runState === 'pending_approval' && isAdmin && breakGlassOpen}
             <div class="glass-form">
                 <p class="warn-copy">
-                    Break glass starts the run without an approval. The override is audited and
-                    creates compliance debt. Use it only when no one can approve the run.
+                    Break glass starts the run now, without an approval. Use it only in an
+                    emergency, when no one can approve the run. The audit trail keeps your name and
+                    your reason, and Tumult makes a draft record for you to review later.
                 </p>
                 <textarea
                     rows="3"
                     aria-label="Justification"
-                    placeholder="justification (min 10 characters)…"
+                    placeholder="Why can this not wait for an approval? At least 10 characters"
                     bind:value={breakGlassJustification}></textarea>
                 <div class="ap-actions">
                     <button

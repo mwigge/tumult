@@ -565,12 +565,20 @@ fn scope_line(framework: &str, from_ns: Option<i64>, as_of_ns: i64, tests: usize
     )
 }
 
-/// Whether the person who asked for the run of the approval request `row`
-/// is the one whose approval let it start.
-fn own_approval(row: &Value) -> bool {
-    let started_by_glass = row["break_glass"] == true;
-    !started_by_glass
-        && RunPeople::is_one_person(cell(row, "requested_by"), cell(row, "approved_by"))
+/// The decisions on the approval request `row`: how many, and in words what
+/// is known of the approver when no other person is known to have approved
+/// it. A request that someone rejected, or whose glass was broken, was not
+/// released by its approval, so it says nothing of the approver.
+fn decisions_text(row: &Value) -> String {
+    let count = |key: &str| row[key].as_i64().unwrap_or(0);
+    let (approved, rejected) = (count("approved_count"), count("rejected_count"));
+    let counted = format!("approved×{approved}, rejected×{rejected}");
+    let released = approved > 0 && rejected == 0 && row["break_glass"] != true;
+    let who = RunPeople::who_approved(cell(row, "requested_by"), cell(row, "approved_by"));
+    match who.in_words().filter(|_| released) {
+        Some(words) => format!("{counted}; {words}"),
+        None => counted,
+    }
 }
 
 /// Build the R2 evidence pack for `framework` ("dora" | "nis2" |
@@ -815,7 +823,6 @@ pub fn build_evidence_pack(
                 .iter()
                 .map(|a| {
                     let approved = ns_of(a, "approved_count").unwrap_or(0);
-                    let rejected = ns_of(a, "rejected_count").unwrap_or(0);
                     let break_glass = a
                         .get("break_glass")
                         .and_then(serde_json::Value::as_bool)
@@ -838,11 +845,7 @@ pub fn build_evidence_pack(
                             ns_of(a, "requested_at_ns").map_or("—".into(), fmt_date)
                         )),
                         Cell::text(format!("{approved}/{}", required(a))),
-                        Cell::text(if own_approval(a) {
-                            RunPeople::APPROVED_BY_REQUESTER.into()
-                        } else {
-                            format!("approved×{approved}, rejected×{rejected}")
-                        }),
+                        Cell::text(decisions_text(a)),
                         Cell::text(if break_glass {
                             format!("yes — {}", cell(a, "break_glass_by").unwrap_or("?"))
                         } else {

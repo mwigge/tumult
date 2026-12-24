@@ -3,7 +3,7 @@
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
     import { daemonPlace, offersApprove, OWN_RUN, ownRunBlocked } from '#lib/approval.js';
     import { paramsText, planVars } from '#lib/run-params.js';
-    import type { ApprovalQueueRow, MeResponse } from '#lib/types.js';
+    import type { ApprovalQueue, ApprovalQueueRow, MeResponse } from '#lib/types.js';
     import BoundTools from '#lib/components/BoundTools.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
@@ -15,6 +15,8 @@
     let rows = $state<ApprovalQueueRow[] | null>(null);
     let error = $state<string | null>(null);
     let daemonEnvironment = $state<string | null>(null);
+    // For an admin: names that do not say whether they are production.
+    let environmentNotes = $state<string[]>([]);
     let me = $state<MeResponse | null>(null);
 
     let openId = $state<string | null>(null);
@@ -26,9 +28,10 @@
     // request can change under the reader.
     let readBindings: Record<string, number> = $state({});
 
-    function keep(queue: ApprovalQueueRow[], daemon: string | null | undefined) {
+    function keep({ queue, daemon_environment, environment_notes }: ApprovalQueue) {
         rows = queue;
-        daemonEnvironment = daemon ?? null;
+        daemonEnvironment = daemon_environment ?? null;
+        environmentNotes = environment_notes ?? [];
         for (const row of queue) readBindings[row.run_id] ??= row.binding;
     }
 
@@ -61,7 +64,7 @@
             try {
                 const r = await api.approvals();
                 if (cancelled) return;
-                keep(r.queue, r.daemon_environment);
+                keep(r);
                 error = null;
             } catch (e) {
                 if (cancelled) return;
@@ -81,7 +84,7 @@
     async function refresh() {
         try {
             const r = await api.approvals();
-            keep(r.queue, r.daemon_environment);
+            keep(r);
             error = null;
         } catch (e) {
             if (!rows) error = String(e);
@@ -143,6 +146,10 @@
         : 'runs that wait until a person approves them'}
 />
 
+{#each environmentNotes as note (note)}
+    <p class="env-note" role="status">{note}</p>
+{/each}
+
 <Panel scroll>
     {#if error}
         <State kind="error">The list of runs that wait did not load: {error}</State>
@@ -175,6 +182,13 @@
                 {#each rows as row (row.run_id)}
                     {@const ttl = remaining(row.expires_at_ns)}
                     {@const ownBlocked = canDecide ? ownRunBlocked(row) : null}
+                    {@const mayApprove =
+                        !ownBlocked &&
+                        offersApprove(
+                            { canDecide, isAdmin },
+                            row.approver_role,
+                            row.cannot_approve,
+                        )}
                     <tr class="clickable" onclick={onRow(() => toggle(row))}>
                         <td style="color: var(--text-faint)">
                             {openId === row.run_id ? '▾' : '▸'}
@@ -229,7 +243,7 @@
                             </td>
                             <td onclick={(e) => e.stopPropagation()}>
                                 <div class="actions">
-                                    {#if !ownBlocked && offersApprove({ canDecide, isAdmin }, row.approver_role, row.cannot_approve)}
+                                    {#if mayApprove}
                                         <button
                                             class="btn"
                                             onclick={() => decide(row, true)}
@@ -287,7 +301,7 @@
                         <tr class="detail-row">
                             <td colspan={canDecide ? 10 : 8}>
                                 <div class="in-view">
-                                    {#if canDecide && row.asked_by_you && !ownBlocked}
+                                    {#if row.asked_by_you && mayApprove}
                                         <p class="dim">{OWN_RUN}</p>
                                     {/if}
                                     <PlanNotes
@@ -333,6 +347,11 @@
     .msg {
         display: flex;
         gap: var(--space-3);
+    }
+    .env-note {
+        color: var(--warn);
+        font-size: var(--font-size-xs);
+        margin: 0 0 var(--space-3);
     }
     .err-text {
         color: var(--fail);

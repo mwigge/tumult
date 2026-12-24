@@ -73,9 +73,10 @@ services:
       - "127.0.0.1:${KRONIKA_HOST_HTTP_PORT:-14318}:4318"
     environment:
       # Where this daemon runs. It is a demo, not production, so a person may
-      # approve the runs they asked for. With a name that says production, or
-      # with none, another person approves them. Change it in .env. It is
-      # also the environment of the daemon's own logs and telemetry.
+      # approve the runs they asked for. With a name that says production,
+      # another person approves them, and no run installs a package. Change it
+      # in .env. A run is filed under the environment it was asked for in,
+      # not under this one.
       TUMULT_ENVIRONMENT: ${TUMULT_ENVIRONMENT:-demo}
       # Names that count as production although nothing in them says so, with
       # commas between them.

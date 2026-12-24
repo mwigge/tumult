@@ -930,14 +930,10 @@ fn best_evidence<'a>(best: &Scored<'a>, cited: &mut Cited<'a>) -> RelevantEviden
             evidence.experiment,
             day(evidence.at_ns),
             evidence.outcome.as_str(),
-            if evidence.approved_by_requester {
-                format!(
-                    " It was {}.",
-                    tumult_core::types::RunPeople::APPROVED_BY_REQUESTER
-                )
-            } else {
-                String::new()
-            }
+            evidence
+                .approval
+                .map(|words| format!(" Its approval: {words}."))
+                .unwrap_or_default()
         ),
         props: vec![
             Property::tumult("value", share(best.v)),

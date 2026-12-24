@@ -84,8 +84,8 @@ pub(crate) const REQUEST: &str = "SELECT * FROM approval_requests WHERE run_id =
 pub(crate) const DECISIONS: &str =
     "SELECT * FROM approval_decisions WHERE run_id = ? ORDER BY decided_at_ns";
 
-/// The approval requests with their counts of decisions and the one who
-/// approved each last, newest first.
+/// The approval requests with their counts of decisions and the people who
+/// approved each, in the order they did, newest first.
 pub(crate) fn requests(limit: u32) -> String {
     format!(
         "SELECT q.*, g.name AS definition_name, r.state AS run_state, \
@@ -93,8 +93,8 @@ pub(crate) fn requests(limit: u32) -> String {
            WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_count, \
          (SELECT COUNT(*) FROM approval_decisions d \
            WHERE d.run_id = q.run_id AND d.decision = 'rejected') AS rejected_count, \
-         (SELECT arg_max(d.approver, d.decided_at_ns) FROM approval_decisions d \
-           WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_by \
+         (SELECT list(d.approver ORDER BY d.decided_at_ns) FROM approval_decisions d \
+           WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approvers \
          FROM approval_requests q \
          LEFT JOIN runs r ON r.id = q.run_id \
          LEFT JOIN run_registry g ON g.id = r.registry_id \

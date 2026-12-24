@@ -31,6 +31,16 @@ flowchart LR
 | Run the MCP server | [Experiments](#experiments), [The daemon](#the-daemon) for the tool policy, [The MCP server](#the-mcp-server) |
 | Use the Docker images or a clone | [Images and compose files](#images-and-compose-files) too |
 
+## Before you start the new daemon
+
+| You have | What happens | What to do first |
+|---|---|---|
+| `TUMULT_ENVIRONMENT` set already, or [bindings](../guides/execution-bindings.md), with a name such as `eu-west-1` or `customer-a` | The name does not say whether it is production, so 3.1.2 takes it for a test place. People may then approve the runs they asked for. 3.1.1 refused that | Is it production? List the name before you start 3.1.2: `TUMULT_PRODUCTION_ENVIRONMENTS=eu-west-1,customer-a` |
+
+The daemon warns of each such name at its start, with the event
+`environment.not_clear`, and an admin reads it on the page **Approvals**. See
+[who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).
+
 ## Do it
 
 1. Install the new `tumult` CLI, and check each experiment with it. It

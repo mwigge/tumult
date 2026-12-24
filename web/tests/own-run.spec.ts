@@ -50,6 +50,37 @@ for (const { name, needs, daemon, offers } of [
     });
 }
 
+test('an approver is not told that they may approve a run of tier T3', async ({ page }) => {
+    const target = targetOf('approvals');
+    const api = structuredClone(target.api);
+    api['/api/me'] = {
+        auth_required: true,
+        authenticated: true,
+        username: 'anna',
+        role: 'approver',
+    };
+    const body = api['/api/approvals'] as { queue: object[] };
+    body.queue = body.queue.slice(0, 1);
+    Object.assign(body.queue[0]!, asked(null, 'demo'), { tier: 'T3', approver_role: 'admin' });
+    await show(page, { ...target, api });
+
+    await page.locator('tr.clickable .row-button').first().click();
+
+    await expect(page.getByRole('heading', { name: 'Pin hash' })).toBeVisible();
+    await expect(page.getByText('you may approve it yourself')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+});
+
+test('an admin reads that the name of an environment is not clear', async ({ page }) => {
+    const note = 'The name eu-west-1 does not say whether it is production.';
+    const target = targetOf('approvals');
+    const api = structuredClone(target.api);
+    Object.assign(api['/api/approvals'] as object, { environment_notes: [note] });
+    await show(page, { ...target, api });
+
+    await expect(page.getByText(note)).toBeVisible();
+});
+
 test('the line under a row of the approval queue is one line in every column', async ({ page }) => {
     await show(page, targetOf('approvals'));
     const cells = page.locator('table.data tbody tr.clickable').first().locator('td');

@@ -286,6 +286,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         load_executor: None,
         slos,
         tool_policy: policy,
+        asked_environment: None,
     };
 
     // The band of each SLO the run names, read before its first step from

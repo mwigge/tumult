@@ -348,8 +348,13 @@ impl Writer {
         };
         let env = request["env"].as_str().unwrap_or_default();
         let asked_by = request["requested_by"].as_str();
-        if RunPeople::is_one_person(asked_by, Some(&dec.approver)) && !dec.requester_may_decide(env)
-        {
+        // Whoever asked while sign-in was off may be anyone, so no approval is
+        // known to be one of another person.
+        let nobody_known =
+            dec.decision == decision::APPROVED && asked_by == Some(RunPeople::OPEN_REQUESTER);
+        let may_have_asked =
+            nobody_known || RunPeople::is_one_person(asked_by, Some(&dec.approver));
+        if may_have_asked && !dec.requester_may_decide(env) {
             return Err(StoreError::Refused {
                 reason: Refusal::SelfApproval {
                     approver: dec.approver.clone(),
@@ -697,6 +702,19 @@ impl Writer {
     }
 }
 
+/// The approver the record of a request names, from its `requested_by` and
+/// the `approvers` in the order they approved it.
+#[must_use]
+pub fn approver_that_counts(row: &serde_json::Value) -> Option<String> {
+    let approvers: Vec<&str> = row["approvers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    RunPeople::approver_that_counts(row["requested_by"].as_str(), &approvers).map(str::to_string)
+}
+
 impl Reader {
     /// The approval request for a run, or `None` (T0 runs have none).
     ///
@@ -746,16 +764,20 @@ impl Reader {
         };
         let break_glass_by = text(&request["break_glass_by"]);
         let decisions = self.approval_decisions(run_id)?;
-        let last = |what: &str| decisions.iter().rfind(|one| one["decision"] == what);
+        let rejected = |one: &serde_json::Value| one["decision"] == decision::REJECTED;
         // Break-glass starts a run without the approval, and a rejected run
         // never started.
-        let released = break_glass_by.is_none() && last(decision::REJECTED).is_none();
-        let approved_by = last(decision::APPROVED)
-            .filter(|_| released)
-            .and_then(|decision| text(&decision["approver"]));
+        let released = break_glass_by.is_none() && !decisions.iter().any(rejected);
+        let approvers: Vec<&str> = decisions
+            .iter()
+            .filter(|one| released && one["decision"] == decision::APPROVED)
+            .filter_map(|one| one["approver"].as_str())
+            .collect();
+        let requested_by = text(&request["requested_by"]);
+        let approved_by = RunPeople::approver_that_counts(requested_by.as_deref(), &approvers);
         Ok(RunPeople {
-            requested_by: text(&request["requested_by"]),
-            approved_by,
+            approved_by: approved_by.map(str::to_string),
+            requested_by,
             break_glass_by,
         })
     }
@@ -775,7 +797,12 @@ impl Reader {
     /// # Errors
     /// Returns an error if the query fails.
     pub fn approvals_list(&self, limit: u32) -> Result<Vec<serde_json::Value>, StoreError> {
-        self.query_json_rows(&sql::approvals::requests(limit))
+        let mut rows = self.query_json_rows(&sql::approvals::requests(limit))?;
+        for row in &mut rows {
+            let approved_by = approver_that_counts(row);
+            row["approved_by"] = serde_json::json!(approved_by);
+        }
+        Ok(rows)
     }
 
     /// Gated runs whose approval TTL has lapsed (`now_ns` > `expires_at_ns`)

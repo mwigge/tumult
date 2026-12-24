@@ -260,6 +260,7 @@ pub async fn cmd_gameday_run(
         load_executor: None,
         slos,
         tool_policy: policy,
+        asked_environment: None,
     };
 
     // One writer per lake, as for `tumult run`: a day whose runs would go

@@ -106,7 +106,8 @@ fn with_approved_count(request: Option<Value>, decisions: &[Value]) -> Option<Va
 /// its audit trail (oldest first) and
 /// its approval chain: `approval.request` (the pinned request with its
 /// `approved_count` and `approver_role`, `null` for T0 runs that never gate),
-/// `approval.decisions` (oldest first), and `approval.cannot_approve`: why
+/// `approval.decisions` (oldest first), `approval.note`: what is known of
+/// the approver when no other person is known to have approved it, and `approval.cannot_approve`: why
 /// no approval can release the waiting run, or `null` (the rule of
 /// `crate::release`).
 /// `operator_steps` has a line for each step of the run that is under an
@@ -164,6 +165,7 @@ pub async fn detail(
                 "request": request,
                 "decisions": decisions,
                 "cannot_approve": cannot_approve,
+                "note": people.approval_in_words(),
             },
         })))
     })

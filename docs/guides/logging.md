@@ -48,7 +48,7 @@ stderr and in OTLP. A closed stderr never stops the process.
 | `TUMULT_LOG_FORMAT` | `json` or `text`. Unset: text on a terminal, JSON otherwise. An unknown value gives JSON and `logging.format.invalid`. |
 | `NO_COLOR` | No colour in the text format. |
 | `OTEL_RESOURCE_ATTRIBUTES` | `deployment.environment.name=...` goes on every line. |
-| `TUMULT_ENVIRONMENT` | The environment when `OTEL_RESOURCE_ATTRIBUTES` sets none. On the daemon it also says [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). |
+| `TUMULT_ENVIRONMENT` | The environment when `OTEL_RESOURCE_ATTRIBUTES` sets none. On the daemon it is on the log lines on stderr only: what its lake keeps of a run is in the environment of that run. It also says [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). |
 | `OTEL_SERVICE_NAME` | Replaces `service.name` (`tumultd`, or `tumult` for `tumult` and `tumult-mcp`). |
 
 Without `RUST_LOG`, each binary logs at its own level:

@@ -1782,6 +1782,16 @@ export interface ShownRequest {
 /** `GET /api/approvals` queue row: the embedded request, and whether an approval can release it. */
 export type ApprovalQueueRow = ApprovalRequest & { cannot_approve?: CannotApprove | null };
 
+/** `GET /api/approvals`: the runs that wait. */
+export interface ApprovalQueue {
+    count: number;
+    queue: ApprovalQueueRow[];
+    /** Where the operator says that the daemon runs; null when they say nothing. */
+    daemon_environment?: string | null;
+    /** For an admin of every environment: a sentence for each name that does not say whether it is production. */
+    environment_notes?: string[];
+}
+
 /** One approver decision, oldest first in `approval.decisions`. */
 export interface ApprovalDecision {
     run_id: string;
@@ -1804,6 +1814,8 @@ export interface RunDetail {
         decisions: ApprovalDecision[];
         /** Why no approval can release the waiting run; null when one can. */
         cannot_approve?: CannotApprove | null;
+        /** What is known of the approver when no other person is known to have approved the run; else null. */
+        note?: string | null;
     };
 }
 
