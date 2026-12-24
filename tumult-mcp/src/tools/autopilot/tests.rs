@@ -2354,7 +2354,10 @@ fn a_pass_over_mcp_neither_probes_nor_runs_a_playbook_outside_the_workspace() {
 
         fenced.assert_untouched(&answer);
         assert!(answer.contains("[veto] svc:db"), "{name}: {answer}");
-        assert!(answer.contains("is outside base"), "{name}: {answer}");
+        assert!(
+            answer.contains("a path inside the workspace"),
+            "{name}: {answer}"
+        );
     }
 }
 

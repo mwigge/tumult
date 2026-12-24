@@ -827,3 +827,141 @@ fn the_stdio_server_ends_when_its_client_goes_away() {
     let ended = stdio.ended_within(END).expect("the server ends");
     assert!(ended.success(), "{ended}");
 }
+
+/// The arguments that name a path: by their schemas, so a tool that comes
+/// later is in the table too.
+fn names_a_path(argument: &str) -> bool {
+    argument.ends_with("path")
+        || argument.ends_with("paths")
+        || argument.ends_with("dir")
+        || argument == "load_script"
+}
+
+/// A value of the type `declared`, for an argument a call has to give.
+fn any_value(argument: &str, declared: &Value) -> Value {
+    let kind = declared["type"].to_string();
+    if names_a_path(argument) {
+        return json!("fine.toon");
+    }
+    if kind.contains("integer") || kind.contains("number") {
+        return json!(1);
+    }
+    if kind.contains("boolean") {
+        return json!(false);
+    }
+    if kind.contains("array") {
+        return json!(["fine.toon"]);
+    }
+    json!("x")
+}
+
+/// Over HTTP the server is another machine to its caller. What it says of a
+/// path names the path as the caller sent it, and no folder of its own, also
+/// for a link out of the workspace and a file that does not read.
+#[test]
+fn no_refusal_over_http_names_a_folder_of_the_server() {
+    let setup = Setup::new();
+    let outside = setup.workspace.parent().expect("a folder").to_path_buf();
+    std::fs::write(outside.join("outside.toon"), "title: outside\n").expect("a file");
+    std::fs::write(setup.workspace.join("broken.toon"), "title: [\n").expect("a file");
+    std::fs::write(setup.workspace.join("fine.toon"), "title: fine\n").expect("a file");
+    std::fs::create_dir(setup.workspace.join("a-folder")).expect("a folder");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        outside.join("outside.toon"),
+        setup.workspace.join("link.toon"),
+    )
+    .expect("a link");
+    let hidden = [
+        outside.display().to_string(),
+        outside
+            .canonicalize()
+            .expect("a path")
+            .display()
+            .to_string(),
+    ];
+    let http = setup.http_server(&[NO_RATE_LIMIT]);
+    let session = http.session(None);
+    let sent = [
+        "../outside.toon",
+        "link.toon",
+        "missing.toon",
+        "no-folder/x.toon",
+        "a-folder",
+        "broken.toon",
+    ];
+    let mut asked = 0;
+    let mut told = Vec::new();
+    for tool in setup.server().tools() {
+        let name = tool["name"].as_str().expect("a name").to_string();
+        let schema = &tool["inputSchema"];
+        let properties = schema["properties"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        for (argument, declared) in properties.iter().filter(|(a, _)| names_a_path(a)) {
+            for path in sent {
+                let mut arguments = serde_json::Map::new();
+                for need in &required {
+                    arguments.insert((*need).to_string(), any_value(need, &properties[*need]));
+                }
+                let list = declared["type"].to_string().contains("array");
+                let value = if list { json!([path]) } else { json!(path) };
+                arguments.insert(argument.clone(), value);
+                let result = session.call(&name, &Value::Object(arguments));
+                asked += 1;
+                let said = result.to_string();
+                if is_error(&result) && hidden.iter().any(|folder| said.contains(folder)) {
+                    told.push(format!("{name} {argument}={path}: {}", text(&result)));
+                }
+                let out = matches!(path, "../outside.toon" | "link.toon" | "no-folder/x.toon");
+                if out && said.contains("inside the workspace") {
+                    assert!(text(&result).contains(path), "{name}: {said}");
+                }
+            }
+        }
+    }
+    assert!(asked > 200, "{asked} calls");
+    for uri in [
+        "../outside.toon",
+        "link.toon",
+        "missing.toon",
+        "broken.toon",
+        "a-folder",
+    ] {
+        for scheme in ["tumult://journal/", "tumult://experiment/", "file://"] {
+            let uri = format!("{scheme}{uri}");
+            let answer = session.request("resources/read", &json!({ "uri": uri }));
+            let said = answer["error"].to_string();
+            if hidden.iter().any(|folder| said.contains(folder)) {
+                told.push(format!("{uri}: {said}"));
+            }
+        }
+    }
+    assert!(
+        told.is_empty(),
+        "{} answers:\n{}",
+        told.len(),
+        told.join("\n")
+    );
+
+    // One answer for what is there and for what is not, so no one can ask
+    // which files the server has.
+    let validate = |path: &str| {
+        let result = session.call("tumult_validate", &json!({ "experiment_path": path }));
+        text(&result).replace(path, "PATH")
+    };
+    assert_eq!(validate("../outside.toon"), validate("../nothing.toon"));
+    assert_eq!(validate("link.toon"), validate("../nothing.toon"));
+
+    // On the user's own machine the folder helps.
+    let mut stdio = setup.server();
+    let own = stdio.call("tumult_validate", json!({ "experiment_path": "link.toon" }));
+    assert!(text(&own).contains(&hidden[1]), "{own}");
+}

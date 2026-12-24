@@ -7,6 +7,7 @@ mod dispatch;
 mod enact;
 mod executor;
 mod facts;
+mod host_paths;
 mod output_schema;
 mod prompts;
 mod rate_limit;
@@ -150,7 +151,7 @@ impl TumultHandler {
     /// the resolved path contains non-UTF-8 characters.
     fn resolve_path(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_path(&self.workspace_root, user_path)
-            .map_err(|e| CallToolError::invalid_argument("path", e.to_string()))?;
+            .map_err(|e| CallToolError::invalid_argument("path", self.said_of(&e)))?;
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
@@ -160,6 +161,40 @@ impl TumultHandler {
                     format!("path contains non-UTF-8 characters: {}", resolved.display()),
                 )
             })
+    }
+
+    /// What a caller reads of `error`, an error of a path it gave. Over stdio
+    /// a path outside the workspace gets the folder of the workspace too: it
+    /// is a folder of the user's own machine.
+    fn said_of(&self, error: &crate::error::ToolError) -> String {
+        match error {
+            crate::error::ToolError::Outside(_) if !self.is_remote() => {
+                let folder = self.workspace_root.canonicalize();
+                let folder = folder.as_deref().unwrap_or(&self.workspace_root);
+                format!("{error}, which is {}", folder.display())
+            }
+            _ => error.to_string(),
+        }
+    }
+
+    /// Whether the callers are on another machine: over HTTP.
+    fn is_remote(&self) -> bool {
+        !self.direct_runs
+    }
+
+    /// The paths of this server that an error keeps from a caller over HTTP;
+    /// `None` over stdio.
+    fn host_paths(&self) -> Option<host_paths::HostPaths> {
+        if !self.is_remote() {
+            return None;
+        }
+        let lake = schema::default_store_path();
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        Some(host_paths::HostPaths::of(
+            &self.workspace_root,
+            std::path::Path::new(&lake),
+            home.as_deref(),
+        ))
     }
 
     /// Each of `user_paths` resolved as [`Self::resolve_path`] resolves one.

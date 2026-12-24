@@ -162,7 +162,7 @@ impl TumultHandler {
         written: Written,
     ) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_output_path(&self.workspace_root, user_path)
-            .map_err(|e| CallToolError::invalid_argument("path", e.to_string()))?;
+            .map_err(|e| CallToolError::invalid_argument("path", self.said_of(&e)))?;
         let lake = super::schema::default_store_path();
         if tools::is_file_of_lake(&resolved, std::path::Path::new(&lake)) {
             return Err(CallToolError::invalid_argument(
@@ -297,7 +297,8 @@ impl TumultHandler {
         let resolved =
             tools::safe_resolve_output_path(&self.workspace_root, requested).map_err(|e| {
                 refused(format!(
-                    "{e}; a store_path is the configured lake or a store in the workspace"
+                    "{}; a store_path is the configured lake or a store in the workspace",
+                    self.said_of(&e)
                 ))
             })?;
         self.refuse_a_kept_place("store_path", requested, &resolved, Written::File)?;
@@ -458,9 +459,22 @@ impl TumultHandler {
             return (Outcome::Refused, Err(CallToolError::from_message(refusal)));
         }
         match self.dispatch(caller, params, &sender).await {
-            Ok(result) if result.is_error == Some(true) => (Outcome::Failed, Ok(result)),
+            Ok(result) if result.is_error == Some(true) => {
+                let result = match self.host_paths() {
+                    Some(paths) => paths.hidden_in_result(result),
+                    None => result,
+                };
+                (Outcome::Failed, Ok(result))
+            }
             Ok(result) => (Outcome::Done, Ok(result)),
-            Err(error) => (Outcome::Invalid, Err(error.of_the_tool(&params.name))),
+            Err(error) => {
+                let error = error.of_the_tool(&params.name);
+                let error = match self.host_paths() {
+                    Some(paths) => CallToolError::from_message(paths.hidden_in(&error.to_string())),
+                    None => error,
+                };
+                (Outcome::Invalid, Err(error))
+            }
         }
     }
 
@@ -761,7 +775,12 @@ impl TumultHandler {
             ),
             (Ok(()), None) => match answer.await {
                 Ok(answer) => (Outcome::Done, Ok(answer)),
-                Err(error) => (Outcome::Invalid, Err(error)),
+                Err(mut error) => {
+                    if let Some(paths) = self.host_paths() {
+                        error.message = paths.hidden_in(&error.message).into();
+                    }
+                    (Outcome::Invalid, Err(error))
+                }
             },
         };
         crate::telemetry::audit_tool_call(&crate::telemetry::Audit {
@@ -875,6 +894,7 @@ fn tells_of_a_file(error: &crate::error::ToolError) -> bool {
         | ToolError::Store(_)
         | ToolError::NotFound(_)
         | ToolError::Path(_)
+        | ToolError::Outside(_)
         | ToolError::InvalidInput(_)
         | ToolError::AlreadyExists(_) => false,
     }

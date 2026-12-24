@@ -546,7 +546,7 @@ fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
         facts(&olga.call("tumult_draft_experiment", &ask))
     };
     draft("1");
-    let long = draft("60");
+    let long = draft("20");
     let last = draft("1");
     assert_eq!((&last["version"], &long["version"]), (&json!(1), &json!(2)));
 
@@ -570,7 +570,7 @@ fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
     let asked = facts(&ask(&json!(1), "k-1"));
     assert_eq!(asked["draft"]["version"], 1, "{asked}");
     assert_eq!(asked["registry_id"], last["registry_id"]);
-    draft("60");
+    draft("20");
     let again = facts(&olga.call(
         "tumult_draft_experiment",
         &json!({
