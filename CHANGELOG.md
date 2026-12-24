@@ -148,6 +148,7 @@ Docs:
 
 ### Changed
 
+- The CLI, Krönika, the API, the MCP server, the installer and the demo say in simple words what happened, why, and what to do next. A run that does not complete names the step that failed and its reason. Rule names, exit codes and JSON fields stay. See the [message standard](docs/reference/message-standard.md).
 - The lake moves from schema v34 to v37, for tokens for MCP, the tools an approval binds, who asked and approved, and drafts. The first open copies the lake, then upgrades it.
 - A run judges its whole plan before the first step, with its values filled in: method, rollbacks, steady state, guards, controls and load. It judges each step again when it starts.
 - `tumult validate`, the dry runs, GameDays, the daemon and the MCP tools use one check and give the same answer.

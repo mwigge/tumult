@@ -137,11 +137,22 @@ on stderr says so, with the longest it waits:
 come back, the summary says so after the hypothesis line:
 `Recovery: the steady state did not come back in the 30.0 s the run watched`.
 
+A run that did not complete ends with why, and with one thing to do next.
+It names at most three steps, with the reasons that the journal keeps:
+
+```text
+Why: 1 step did not go as the experiment expects.
+  step 'shop-health': the request could not connect
+Next: see each step of the run: tumult analyze journal.toon
+```
+
 A run never replaces a journal that is there without `--force`. It stops
 before its first step, and the error gives both ways on:
 
 ```text
-error: journal already exists: journal.toon — to replace it: tumult run mine.toon --force; to keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon
+error: 'journal.toon' holds the result of an earlier run, and Tumult does not write over it.
+To replace it: tumult run mine.toon --force
+To keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon
 ```
 
 It exits `0` when the run completed and was stored, and `1` when it
@@ -159,7 +170,7 @@ A run that was meant to be stored and was not still writes its journal.
 One line on stderr says why, and where the journal is:
 
 ```text
-the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insufficient role. Its journal is at journal.toon
+the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: your role is viewer, and this needs the role operator. Ask an admin of Tumult to do it, or to change your role. Its journal is at journal.toon
 ```
 
 A deviation and a run that was not stored both exit `1`, and that line

@@ -54,9 +54,9 @@ for file in experiments/*.toon; do tumult validate "$file" || echo "refused: $fi
 Each refusal names the step and the rule:
 
 ```text
-error: 1 step is refused by the tool policy:
-  activity 'shop-health': a process step runs only under an exact allow_steps entry of the tool policy
-An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>
+error: Tumult starts nothing, because 1 step may not run:
+  step 'shop-health' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step experiments/check-shop.toon shop-health
+On a machine of your own, you are the admin.
 ```
 
 The rules of a service (targets, hosts, namespaces, cloud functions,
@@ -81,8 +81,8 @@ The MCP tool `tumult_fault_catalog` marks each function that needs an
 entry on a service, in its field `on_a_service`:
 
 ```text
-tumult-db-postgres connection-count -> needs an operator entry: on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
-tumult-db-postgres drop-database -> needs an operator entry: on a service, tumult-db-postgres/drop-database runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the step>
+tumult-db-postgres connection-count -> needs an operator entry: the step names a target in pg_host that is not listed. This server reaches only the targets that an admin listed. Ask an admin, who can list it with: tumult tools allow-target <target>
+tumult-db-postgres drop-database -> needs an operator entry: the step uses tumult-db-postgres/drop-database, which this server runs only when it is listed. An admin lists each function that can do much harm. Ask an admin, who can list it with: tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the step>
 ```
 
 For a marked function the note names the exact form of its entry.
@@ -181,20 +181,19 @@ and its error names every refused step at once. The MCP run tool answered
 this for a step whose host and target were not listed yet:
 
 ```text
-2 steps are refused by the tool policy:
-  activity 'shop-health': an HTTP step on a server goes only to a host in http_hosts of the tool policy
-  activity 'count-connections': on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
-An admin allows HTTP steps to one host with: tumult tools allow-host <host>
+Tumult starts nothing, because 2 steps may not run:
+  step 'shop-health' calls a host that is not listed. This server calls only the hosts that an admin listed. Ask an admin, who can list it with: tumult tools allow-host <host>
+  step 'count-connections' names a target in pg_host that is not listed. This server reaches only the targets that an admin listed. Ask an admin, who can list it with: tumult tools allow-target <target>
 ```
 
 A run with marked functions meets their entries first. With no entry,
 the MCP run tool answered:
 
 ```text
-3 steps are refused by the tool policy:
-  activity 'flush-the-cache': on a service, tumult-db-redis/flush-all runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-db-redis/flush-all
-  activity 'drop-orders': on a service, tumult-db-postgres/drop-database runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the step>
-  activity 'fill-the-disk': on a service, tumult-rehearsal/fill runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function tumult-rehearsal/fill
+Tumult starts nothing, because 3 steps may not run:
+  step 'flush-the-cache' uses tumult-db-redis/flush-all, which this server runs only when it is listed. An admin lists each function that can do much harm. Ask an admin, who can list it with: tumult tools allow-function tumult-db-redis/flush-all
+  step 'drop-orders' uses tumult-db-postgres/drop-database, which this server runs only when it is listed. An admin lists each function that can do much harm. Ask an admin, who can list it with: tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the step>
+  step 'fill-the-disk' uses tumult-rehearsal/fill, which this server runs only when it is listed. An admin lists each function that can do much harm. Ask an admin, who can list it with: tumult tools allow-function tumult-rehearsal/fill
 ```
 
 <!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-service-function.png, the run page of Krönika for a run the daemon refused because a marked function has no service_functions entry, with the allow-function command in the error. -->
@@ -202,9 +201,9 @@ the MCP run tool answered:
 With the three entries, the same run met the next list:
 
 ```text
-2 steps are refused by the tool policy:
-  activity 'flush-the-cache': on a service, the argument redis_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
-  activity 'drop-orders': on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
+Tumult starts nothing, because 2 steps may not run:
+  step 'flush-the-cache' names a target in redis_host that is not listed. This server reaches only the targets that an admin listed. Ask an admin, who can list it with: tumult tools allow-target <target>
+  step 'drop-orders' names a target in pg_host that is not listed. This server reaches only the targets that an admin listed. Ask an admin, who can list it with: tumult tools allow-target <target>
 ```
 
 A run that is not refused runs for real, so use a test environment.
@@ -215,33 +214,33 @@ A run that is not refused runs for real, so use a test environment.
 
 | The refusal says | Add |
 |---|---|
-| `a process step runs only under an exact allow_steps entry` | Move the step to a tool, or `tumult tools allow-step <experiment> <activity>` |
-| `its allow_steps entry of the tool policy expired on <date>` | A new date in `expires`, or a new entry |
-| `a script plugin runs only if it is bundled in the binary or in an allow_plugins folder` | `tumult tools allow-plugin <folder>` |
+| `starts a program of its own` | Move the step to a tool, or `tumult tools allow-step <experiment> <activity>` |
+| `may not run any more: its permission ended on <date>` | A new date in `expires`, or a new entry |
+| `uses a plugin that is not a part of Tumult` | `tumult tools allow-plugin <folder>` |
 | `the plugin '<name>' in the admin folder <folder> changed` | `tumult tools allow-plugin <folder>` again, once you trust the new files |
-| `an SSH command runs only under an exact allow_remote entry` | `tumult tools allow-step <experiment> <activity>` |
-| `on a service, an SSH step runs only under an allow_remote entry` | `tumult tools allow-step <experiment> <activity>` |
-| `an image runs only if it is a default of Tumult or under images` | The image under `images`, by hand |
-| `an HTTP step on a server goes only to a host in http_hosts` | `tumult tools allow-host <host>:<port>` |
-| `an HTTP step that carries a secret or a configuration value of type env goes only to a host in http_hosts` | `tumult tools allow-host <host>:<port>` |
-| `an HTTP step on a server, or to a host under a wildcard entry, may not reach a loopback, unspecified or site-local address` | An exact entry for the host, not a wildcard |
-| `on a service, the argument <name> names a target only if the targets list` | `tumult tools allow-target <target>` |
-| `on a service, <plugin>/<function> runs only when the operator lists it in service_functions` | The command the refusal names, such as `tumult tools allow-function tumult-db-redis/flush-all` |
-| `on a service, a step of <plugin>/<function> without the argument <name> reaches every address` | `tumult tools allow-function <plugin>/<function> --for every-address`, or give the target |
-| `on a service, a step of tumult-kubernetes names a namespace of the targets list` | `tumult tools allow-target namespace:<name>` |
+| `runs a command on another machine` | `tumult tools allow-step <experiment> <activity>` |
+| `signs in to another machine that this server may not sign in to` | `tumult tools allow-step <experiment> <activity>` |
+| `starts a container image that is not allowed` | The image under `images`, by hand |
+| `calls a host that is not listed` | `tumult tools allow-host <host>:<port>` |
+| `sends a secret, or a value of the environment, to a host that is not listed` | `tumult tools allow-host <host>:<port>` |
+| `calls an address of this machine or of its private network` | An exact entry for the host, not a wildcard |
+| `names a target in <name> that is not listed` | `tumult tools allow-target <target>` |
+| `uses <plugin>/<function>, which this server runs only when it is listed` | The command the refusal names, such as `tumult tools allow-function tumult-db-redis/flush-all` |
+| `uses <plugin>/<function> and names no <name>` | `tumult tools allow-function <plugin>/<function> --for every-address`, or give the target |
+| `reaches the whole Kubernetes cluster` | `tumult tools allow-target namespace:<name>` |
 | `the service_functions entry "<entry>" names no pg_database` | `tumult tools allow-function <plugin>/<function> --for <database>` |
 | `the service_functions entry "<entry>" can never match` | The form the refusal names after `List it as` |
 | `the service_functions entry "<entry>" is listed twice` | Remove one line |
 | ``the targets entry `any-address:<plugin>/<function>` is no target`` | Remove it; `tumult tools allow-function <plugin>/<function> --for every-address` |
-| `on a service, the tumult-cloud function <function> runs only under an entry of the cloud list` | `tumult tools allow-cloud <provider>/<function>` |
-| `on a service, the tumult-cloud function <function> destroys what it reaches` | `tumult tools allow-cloud '<provider>/<function>!'` |
+| `calls the cloud function <function>, which is not listed` | `tumult tools allow-cloud <provider>/<function>` |
+| `calls the cloud function <function>, which destroys what it reaches` | `tumult tools allow-cloud '<provider>/<function>!'` |
 | `this server reads a variable only if its tool policy lists it under env_names` | `tumult tools allow-env <NAME>` |
 | `this server reads a secret file only from a folder its tool policy lists under secret_sources` | `tumult tools allow-secret-folder <folder>` |
 | `the load script is refused` | `tumult tools allow-load-folder <folder>` |
 | `the folder of the load script may not be used` | The change the rest of the text names. The log line `load.folder.refused` names the place |
-| `the request of this run is not the one you read` | The `pin` and the `binding` of `GET /api/runs/{id}` in your script |
+| `this request changed after you read it` | The `pin` and the `binding` of `GET /api/runs/{id}` in your script |
 | `the function <plugin>/<function> needs the program <program>, and Tumult did not find it` | `tumult tools install <plugin>/<function>` on the host of the daemon, or list its folder under `step_path`. The log line `plugin.programs.missing` names the folders. See [Install the programs of a tool](install-programs.md) |
-| `a step may not set PATH, a variable the loader or a shell reads first` | Remove it from the `env` of the step; `tumult tools allow-step-env <NAME>` passes it from the service |
+| `sets an environment variable that a step may not set` | Remove it from the `env` of the step; `tumult tools allow-step-env <NAME>` passes it from the service |
 | `the tool policy of this server could not be taken` | The rest of the text names the rule and the line. The log line `tool_policy.not_taken` names the file |
 
 ## Next

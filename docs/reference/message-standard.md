@@ -53,7 +53,7 @@ flowchart LR
 
 The CLI, the API, the MCP server and Krönika show the same text for the same
 refusal. It is written once, next to the rule, and the others show it. The
-rules of the tool policy are in `tumult-core/src/tool_policy/judge.rs`, and a
+words of the tool policy are in `tumult-core/src/tool_policy/words.rs`, and a
 test holds that each of them has a what, a why and a next step.
 
 You may change the words. Do not change what a program reads: the name of a
@@ -64,11 +64,11 @@ the name of a JSON field.
 
 | When | Before | After |
 |---|---|---|
-| The file is not there | failed to read experiment file: experiment.toon: No such file or directory (os error 2) | There is no file 'experiment.toon'. Write a first one with: tumult init |
-| A field has a typing error | Deserialization error: unknown field `methods`, expected one of ... | shop.toon has a field that Tumult does not know: 'methods' (line 3). Did you mean 'method'? |
+| The file is not there | failed to read experiment file: experiment.toon: No such file or directory (os error 2) | there is no file 'experiment.toon'. ... For a first experiment of your own: tumult init |
+| A field has a typing error | Deserialization error: unknown field `methods`, expected one of ... | the experiment has a field that Tumult does not know: 'methods' (line 3). Did you mean 'method'? |
 | A step starts a program of its own | a process step runs only under an exact allow_steps entry of the tool policy | step 'shop-health' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. |
-| A run fails | Status: Failed | Why: step 'shop-health' failed: ... |
-| Krönika is off | Failed to load runs: TypeError: Failed to fetch | Krönika does not answer. Check that it runs, then load the page again. |
+| A run fails | Status: Failed | Why: 1 step did not go as the experiment expects, then the step and its reason |
+| Krönika is off | Failed to load runs: TypeError: Failed to fetch | Krönika does not answer. Check that it runs and that you are online, then load the page again. |
 
 ## Next
 

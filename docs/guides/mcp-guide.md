@@ -441,7 +441,7 @@ answer has no `execution_hash`. For a `registry_id` it has one, and
 ```json
 { "facts": { "allowed": false, "refusals": [{
     "rule": "tool.process_not_listed",
-    "reason": "activity 'wait': a process step runs only under an exact allow_steps entry of the tool policy" }] } }
+    "reason": "step 'wait' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step <experiment file> wait" }] } }
 ```
 
 ## Ask what broke, what is due and what to test next
