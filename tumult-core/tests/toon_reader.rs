@@ -287,6 +287,7 @@ fn no_spelling_of_a_second_key_gets_past_an_older_form() {
         ("l[1]:\n  -   x: 1\n    x: 2", "y: 1"),
         ("l[1]:\n  - x:1\n    x:2", "y: 1"),
         ("m:\n  - y: 1", "m: 2"),
+        ("a:\n    b: 1\n  b: 2", "y: 1"),
     ] {
         let text = format!("{older}{first}\n{second}\n");
         assert!(toon::read::<Value>(&text).is_err(), "{text}");
@@ -371,11 +372,19 @@ fn the_rest_of_a_run_of_3_1_1_reads_the_values_that_run_used() {
 #[test]
 fn a_policy_file_is_read_in_its_form_of_now_only() {
     use tumult_core::tool_policy::PolicyFile;
-    let old = "http_hosts[1]:\n  - \"127.0.0.1:8080\"\n\n\n# x\nplugin_dirs[ 0]:\n";
-    assert!(toon::read::<Value>("plugin_dirs[ 0]:\n").is_ok());
-
-    assert!(PolicyFile::from_bytes(old.as_bytes()).is_err());
-    assert!(PolicyFile::from_bytes(b"plugin_dirs[ 0]:\n").is_err());
+    // The old reader takes a space in the brackets.
+    for (text, read) in [
+        ("env_names[1]: SHOP_ZONE\n", true),
+        ("env_names[ 1]: SHOP_ZONE\n", false),
+        ("env_names[1] : SHOP_ZONE\n", false),
+    ] {
+        assert!(toon::read::<Value>(text).is_ok(), "{text}");
+        assert_eq!(
+            PolicyFile::from_bytes(text.as_bytes()).is_ok(),
+            read,
+            "{text}"
+        );
+    }
 }
 
 #[test]
