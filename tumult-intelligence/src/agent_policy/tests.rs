@@ -236,6 +236,21 @@ fn two_faults_that_stay_are_both_named() {
     );
 }
 
+#[test]
+fn a_person_reads_a_head_line_and_one_line_for_each_lack() {
+    let mut one = whole(stop());
+    one.guards.clear();
+    one.blast_radius = None;
+
+    let lines = warning_lines(&one);
+
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines[0].starts_with("Agent policy: WARNING"), "{lines:?}");
+    assert!(lines[1].starts_with("  a fault needs a guard"), "{lines:?}");
+    assert!(lines[2].contains("blast_radius"), "{lines:?}");
+    assert_eq!(warning_lines(&whole(stop())), Vec::<String>::new());
+}
+
 /// A name that no plugin has would give a fault a pass, or none.
 #[test]
 fn each_function_the_lists_name_is_an_action_of_a_bundled_plugin() {
