@@ -281,6 +281,7 @@ async fn a_schedule_of_a_plan_that_is_refused_now_makes_a_run_that_has_failed() 
     assert_eq!(run["error"], "the entry expired", "{run}");
     assert_eq!(run["started_at_ns"], serde_json::Value::Null, "{run}");
     assert_eq!(run["rollback_status"], "not_needed", "{run}");
+    assert_eq!(run["params_json"], serde_json::Value::Null, "{run}");
     assert_eq!(reader.approval_request(&run_id).unwrap(), None);
     let trail = reader.run_audit_trail(&run_id).unwrap();
     let context = trail
