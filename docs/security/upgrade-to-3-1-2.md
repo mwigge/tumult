@@ -92,13 +92,19 @@ files are refused.
 | In your file | What 3.1.2 does | What to write |
 |---|---|---|
 | A blank line inside a list, a quoted text over two lines, or a level that is not two spaces deep | Reads it, with a warning | What the warning says |
+| Something other than the number in the brackets, or a space beside them: `rows[2,]: 1,2` or `rows[1] {x}:` | Reads it, with a warning | `rows[2]: 1,2` or `rows[1]{x}:` |
 | A table row whose first value starts with `#` or has a colon | Reads it, with a warning. A line that starts with `#` is a comment now | Put that value in quotes: `"#alerts",5` or `"http://shop",5` |
 | A value that 3.1.1 read otherwise: `1.` as a number, a tab at the end of a value, a number of 20 digits or more, or a key that starts with `#` | Refuses the experiment or GameDay, so an approved run never gets another value | The value the error shows |
 | A key written twice in a GameDay, a journal or a plugin manifest | Refuses the file. 3.1.1 used the last one | Keep one of the two |
-| A table of many short rows below very long field names | Refuses the file, as it would take much memory | Shorter names, or each row as `- name: value` lines |
+| Very long field names of a table in a file of many lines | Refuses the file, as it could take much memory. The longest line with such names counts for every line | Shorter names, or each row as `- name: value` lines |
 
 A journal that Tumult wrote gives no warning. A run of 3.1.1 that the
 upgrade cut off is rolled back with the values it ran with.
+
+A quoted key with a dot, such as `"app.kubernetes.io/name"`, now gets to its
+step as you wrote it. 3.1.1 put a hidden character in front of it when it was
+not the first key. The rollback of a run that was cut off uses the right name
+too, when that run stored no plan of its own.
 
 ### A plugin of your own
 

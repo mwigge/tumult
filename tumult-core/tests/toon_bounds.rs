@@ -6,6 +6,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -134,7 +135,7 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
         ),
         (
             "a name just short enough over short rows",
-            rows(&format!("a[{n}]{{{}}}:", "n".repeat(60)), "  1", n),
+            rows(&format!("a[{n}]{{{}}}:", "n".repeat(120)), "  1", n),
         ),
         (
             "a long name over short rows of an object",
@@ -171,6 +172,10 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
                 "    1",
                 n,
             ),
+        ),
+        (
+            "many fields and rows of one cell",
+            rows(&format!("a[{n}]{{{}}}:", names.join(",")), "  1", n),
         ),
         (
             "many fields and one row",
@@ -261,6 +266,224 @@ fn the_cost_of_a_text_grows_with_its_length_and_not_faster() {
 }
 
 /// The reviewer of the reader measured 12 seconds for a plan of this size.
+/// `text` read each way, and the most bytes that were held.
+fn held_by(text: &str) -> usize {
+    cost_of(|| read_each_way(text)).held
+}
+
+/// The rows of a table are counted whatever stands between them: the two
+/// readers do not see the same lines as rows.
+#[test]
+fn no_line_between_a_header_and_its_rows_hides_them() {
+    let n = 4_000;
+    let name = "n".repeat(3 * n);
+    let old = "q:\n    b: 1\n";
+    let keyed = |first: &str| rows_of(n, |i| format!("  k{i}: 1\n"), first);
+    let too_much: Vec<String> = [
+        (
+            "a comment",
+            rows(&format!("a[{n}]{{{name}}}:\n#"), "  1", n),
+        ),
+        (
+            "a comment, old",
+            rows(&format!("{old}a[{n}]{{{name}}}:\n#"), "  1", n),
+        ),
+        (
+            "a row like a header",
+            rows(&format!("a[{n}]{{x,{name}}}:\n  1,{{:"), "  1,1", n - 1),
+        ),
+        (
+            "a row like a header, old",
+            rows(&format!("{old}a[{n}]{{x,{name}}}:"), "  1,{:", n),
+        ),
+        (
+            "a keyed row like a header",
+            keyed(&format!("a[{}:]{{{name}}}:\n  k: {{:\n", n + 1)),
+        ),
+        (
+            "rows of an odd space",
+            rows(&format!("a[{n}]{{{name}}}:"), "  \u{a0}", n),
+        ),
+        (
+            "rows of an odd space, old",
+            rows(&format!("{old}a[{n}]{{x,{name}}}:"), "  1,\u{a0}", n),
+        ),
+        (
+            "a group of fields",
+            rows(
+                &format!("a[{n}]{{{}x{}}}:", "a{".repeat(60), "}".repeat(60)),
+                "  1",
+                n,
+            ),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(what, text)| {
+        let held = held_by(&text);
+        let most = 4 * FIXED + HELD_PER_BYTE * text.len();
+        (held > most).then(|| format!("{what}: held {held} for {}", text.len()))
+    })
+    .collect();
+    assert!(too_much.is_empty(), "{}", too_much.join("\n"));
+}
+
+/// A generator of numbers that gives the same ones in each run.
+struct Numbers(u64);
+
+impl Numbers {
+    fn below(&mut self, most: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 >> 11).unwrap() % most
+    }
+
+    fn one_of<'a>(&mut self, of: &[&'a str]) -> &'a str {
+        of[self.below(of.len())]
+    }
+}
+
+/// Lines that one of the readers may take for a row, a header, or nothing.
+fn mixed(numbers: &mut Numbers) -> String {
+    let long = "n".repeat(1_500 + numbers.below(3_000));
+    let count = 500 + numbers.below(1_500);
+    let name = match numbers.below(8) {
+        0 => format!("\"{long}\""),
+        1 => format!("x,{long}"),
+        2 => format!("x,\"{long}\\\"}}:\""),
+        3 => format!("\"n\n{long}\""),
+        4 => format!("x\"y,\"n\nq[1]{{w{long}\",z"),
+        5 => format!("b{{{long}}}"),
+        6 => format!("x,\"b{{\",{long}"),
+        _ => long,
+    };
+    let row = numbers.one_of(&[
+        "  1",
+        "  1,1",
+        "  1,{:",
+        "  \u{a0}",
+        "  1,\u{a0}",
+        "    1",
+        "      1",
+        "  1,1,1",
+        "  #1",
+        "  \"\"",
+        "  - 1",
+    ]);
+    let odd = [
+        "#",
+        "# a[1]{b}:",
+        "  #",
+        "  1,{:",
+        "  {:",
+        "  a[1]{b}:",
+        "\u{a0}",
+        "  \u{a0}",
+        "  \u{2028}{:",
+        "\r",
+        "  ",
+        "",
+        "\t{:",
+        "b: 1",
+        "  k: {:",
+        "  1,\"{:\"",
+        "\u{feff}",
+        "a[0]{b}:",
+    ];
+    let mut text = numbers
+        .one_of(&[
+            "",
+            "",
+            "q:\n    b: 1\n",
+            "q: \"a\nb\"\n",
+            "#\n",
+            "l[1]:\n  - ",
+        ])
+        .to_string();
+    let end = numbers.one_of(&[":", ":", ":", ": ", " :", ":\r", ":\u{a0}"]);
+    let gap = numbers.one_of(&["", "", "", " ", "\u{a0}"]);
+    let form = numbers.one_of(&["", "", "|", ":"]);
+    writeln!(text, "a[{count}{form}]{gap}{{{name}}}{end}").unwrap();
+    let often = [0, 0, 1, 3, 40][numbers.below(5)];
+    for at in 0..count {
+        let first = at == 0 && numbers.below(2) == 0;
+        if first || (often > 0 && numbers.below(100) < often) {
+            text.push_str(numbers.one_of(&odd));
+            text.push('\n');
+        }
+        if form == ":" {
+            writeln!(text, "  k{at}: 1").unwrap();
+        } else {
+            text.push_str(row);
+            text.push('\n');
+        }
+    }
+    text
+}
+
+#[test]
+fn no_mix_of_headers_rows_and_odd_lines_costs_more_than_its_length() {
+    let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
+    let (mut old, mut new, mut read) = (0, 0, 0);
+    for case in 0..2_500 {
+        let text = mixed(&mut numbers);
+        let held = held_by(&text);
+        let start: String = text.chars().take(80).collect();
+        assert!(
+            held <= 4 * FIXED + HELD_PER_BYTE * text.len(),
+            "case {case}, {start:?}: held {held} for {}",
+            text.len()
+        );
+        // The mixes are only of use when the readers take some of them.
+        let small = text.replace(&"n".repeat(1_000), "");
+        old += usize::from(toon_format_05::decode_default::<Value>(&small).is_ok());
+        new += usize::from(toon_format::decode_default::<Value>(&small).is_ok());
+        read += usize::from(toon::read::<Value>(&small).is_ok());
+    }
+    assert!(
+        old > 20 && new > 20 && read > 20,
+        "taken by 0.5 {old}, by 0.7 {new}, read {read}"
+    );
+}
+
+/// What Tumult writes, and what a person writes by hand, near the limit of
+/// each way in: wide tables, and many short lines.
+#[test]
+fn an_honest_file_of_any_size_is_read() {
+    let header = "probe_samples[N]{probe,phase,ts_ns,duration_ms,ok,status_code,response_bytes,retries,target}:";
+    for bytes in [64_000, 250_000, 1_000_000] {
+        let rows = bytes / 60;
+        let row = "  \"orders-answer\",during,1794852772197197422,49,true,200,512,0,shop";
+        let journal = rows_of(
+            rows,
+            |_| format!("{row}\n"),
+            &format!("{}\n", header.replace('N', &rows.to_string())),
+        );
+        assert!(
+            toon::read::<Value>(&journal).is_ok(),
+            "a journal of {}",
+            journal.len()
+        );
+
+        // A load file: one table, and a list with one number on each line.
+        let items = bytes / 8;
+        let load = rows_of(
+            items,
+            |i| format!("  - {}\n", i % 100),
+            &format!("steps[{items}]:\n"),
+        );
+        let load = format!(
+            "t[1]{{{}}}:\n  1,2,3,4\n{load}",
+            "a_long_name_of_a_field,and_another_long_name,a_third_name_of_it,x"
+        );
+        assert!(
+            toon::read_plan::<Value>(&load).is_ok(),
+            "a load file of {}",
+            load.len()
+        );
+    }
+}
+
 #[test]
 fn a_large_plan_is_read_in_seconds_and_not_in_minutes() {
     let text = rows_of(
@@ -280,39 +503,81 @@ fn a_large_plan_is_read_in_seconds_and_not_in_minutes() {
 }
 
 #[test]
-fn a_group_of_fields_and_too_long_names_are_refused_with_what_to_write() {
+fn names_that_are_too_long_for_the_rows_are_refused_with_what_to_write() {
     let long = rows(
         &format!("k: 1\na[20000]{{{}}}:", "n".repeat(20_000)),
         "  1",
         20_000,
     );
-    for (text, says) in [
-        ("k: 1\na[1]{b{c}}:\n  1\n", "line 2 has a group of fields"),
-        (
-            "k: 1\na[1:]{b{c}}:\n  x: 1\n",
-            "line 2 has a group of fields",
-        ),
-        (
-            "k: 1\n\"a\"[1]{b,\"c}\"{d}}:\n  1,2\n",
-            "line 2 has a group of fields",
-        ),
-        ("k: 1\na\\[1]{b{c}}:\n  1\n", "line 2 has a group of fields"),
-        (long.as_str(), "the table on line 2 has too many rows"),
-    ] {
+    let groups = format!(
+        "k: 1\na[20000]{{{}x{}}}:",
+        "a{".repeat(200),
+        "}".repeat(200)
+    );
+    for text in [long, rows(&groups, "  1", 20_000)] {
         for error in [
-            toon::read::<Value>(text).unwrap_err().to_string(),
-            toon::read_plan::<Value>(text).unwrap_err().to_string(),
+            toon::read::<Value>(&text).unwrap_err().to_string(),
+            toon::read_plan::<Value>(&text).unwrap_err().to_string(),
             PolicyFile::from_bytes(text.as_bytes()).unwrap_err(),
         ] {
-            assert!(error.contains(says), "{error}");
+            assert!(
+                error.starts_with("line 2 has the field names of a table"),
+                "{error}"
+            );
+            assert!(error.contains("20002 lines"), "{error}");
             assert!(error.contains("`- name: value`"), "{error}");
         }
-        assert_eq!(toon::old_form::<Value>(text), None);
+        assert_eq!(toon::old_form::<Value>(&text), None);
+    }
+}
+
+/// A row has to fill each field, so names cost no more rows than are written.
+#[test]
+fn a_row_with_less_cells_than_fields_is_refused_by_both_readers() {
+    for text in ["a[1]{b,c}:\n  1\n", "a[1:]{b,c}:\n  k: 1\n"] {
+        assert!(
+            toon_format::decode_default::<Value>(text).is_err(),
+            "{text}"
+        );
+        assert!(
+            toon_format_05::decode_default::<Value>(text).is_err(),
+            "{text}"
+        );
+    }
+}
+
+/// The bound counts names on one line. 0.5 takes them over more lines, and is
+/// then not asked, whatever stands around them.
+#[test]
+fn a_name_over_two_lines_is_never_given_to_the_old_reader() {
+    for names in [
+        "\"n\nm\"",
+        "b,\"n\nm\"",
+        "b|\"n\nm\"",
+        "b\"c, \"n\nm\"",
+        "\"b\", \"n\nm\"",
+        "\"]{\",\"n\nq[1]{m\"",
+        "b|\"c,\"n\nm\"",
+        "\"b\\\"\",\"n\nm\"",
+    ] {
+        let by = if names.starts_with("b|\"n") { "|" } else { "" };
+        let count = if names.contains(',') || by == "|" {
+            "1,1"
+        } else {
+            "1"
+        };
+        let count = if by == "|" { "1|1" } else { count };
+        let text = format!("q:\n    z: 1\na[1{by}]{{{names}}}:\n  {count}\n");
+        assert!(
+            toon_format_05::decode_default::<Value>(&text).is_ok(),
+            "3.1.1 took it: {text}"
+        );
+        assert!(toon::read::<Value>(&text).is_err(), "{text}");
     }
 }
 
 #[test]
-fn braces_that_are_no_group_of_fields_are_read() {
+fn braces_in_a_file_of_a_normal_size_are_read() {
     // A long first line of an item with many lines below it is no table.
     let long = format!(
         "a[1]:\n  - b: \"{{{}}}\"\n{}",
@@ -330,6 +595,8 @@ fn braces_that_are_no_group_of_fields_are_read() {
     for text in [
         "a: \"[1]{b{c}}:\"\n",
         "a: x[1]{b{c}}\n",
+        "a[1]{b{c}}:\n  1\n",
+        "# note a[1]{b{c}}:\na: 1\n",
         "\"a\\\"[1]{b{\":\n  c: 1\n",
         "a[2]: \"{{\",\"{a{b}}\"\n",
         "a[1]{\"b{\",\"{c\"}:\n  1,2\n",

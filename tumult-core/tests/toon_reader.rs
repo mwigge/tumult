@@ -108,7 +108,22 @@ const OLD_FORMS: &[(&str, &str, &str)] = &[
     (
         "a[ 1]: x",
         r#"{"a":["x"]}"#,
-        "line 10: Invalid array length",
+        "line 10: write only the number of items in the brackets",
+    ),
+    (
+        "b: 1\na[2,]: 1,2",
+        r#"{"b":1,"a":[1,2]}"#,
+        "line 11: write only the number of items in the brackets",
+    ),
+    (
+        "a[1] {x}:\n  1",
+        r#"{"a":[{"x":1}]}"#,
+        "line 10: write the key, the brackets and the fields with no space between them",
+    ),
+    (
+        "a [1]: 1",
+        r#"{"a":[1]}"#,
+        "line 10: write the key, the brackets and the fields with no space between them",
     ),
 ];
 
@@ -336,6 +351,27 @@ fn each_way_to_write_a_key_once_is_read_after_an_older_form() {
         assert!(toon::read_current::<Value>(&text).is_err(), "{text}");
         assert_eq!(toon::read::<Value>(&text).expect(&text), before, "{text}");
     }
+}
+
+#[test]
+fn a_key_that_is_a_comment_now_is_named_also_beside_an_older_form() {
+    let text = with_arguments("a: \"one\ntwo\"\n#b: 1\nc: 2");
+
+    let error = refusal_of(&text);
+
+    assert!(
+        error.contains(
+            "line 12 starts with #. Tumult 3.1.1 read it as a key, and now it is a comment"
+        ),
+        "{error}"
+    );
+    assert!(
+        error.contains("line 10: write a quoted text on one line"),
+        "{error}"
+    );
+    // Such a line in a file that no version takes is not the trouble.
+    let broken = refusal_of(&with_arguments("#b: 1\nc: \"x"));
+    assert!(!broken.contains("starts with #"), "{broken}");
 }
 
 #[test]
