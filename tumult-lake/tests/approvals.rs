@@ -1084,3 +1084,30 @@ fn an_approval_stands_from_the_decision_to_the_end_of_its_request() {
     assert!(stands(20));
     assert!(!stands(21));
 }
+
+/// The list for the reports names the one whose approval counts, and no one
+/// for a request that nobody approved.
+#[test]
+fn the_list_of_requests_names_who_approved_each() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    for run_id in ["run-1", "run-2"] {
+        writer.insert_approval_request(&request(run_id)).unwrap();
+    }
+    writer
+        .insert_approval_decision(&decision("run-1", "bob", decision::APPROVED))
+        .unwrap();
+    writer
+        .insert_approval_decision(&decision("run-2", "carol", decision::REJECTED))
+        .unwrap();
+
+    let listed = store.read_only().unwrap().approvals_list(10).unwrap();
+
+    let approved_by = |run_id: &str| {
+        let row = listed.iter().find(|row| row["run_id"] == run_id).unwrap();
+        row["approved_by"].clone()
+    };
+    assert_eq!(listed.len(), 2);
+    assert_eq!(approved_by("run-1"), "bob");
+    assert_eq!(approved_by("run-2"), serde_json::Value::Null);
+}
