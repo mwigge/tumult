@@ -142,6 +142,7 @@ Suggestions without a model:
 - A draft acts on a container or a host only when the registered experiments show that it is the target. Otherwise there is no draft, and the reason names whose it is.
 - A draft for an application uses the health check of its experiment. Without one it says that only the state of the container was looked at.
 - An address with a user, a query or a fragment gets no draft, and no reason, log or trace repeats these parts.
+- A dry run shows each address without its user, query, fragment and any part that looks like a key, and no value of a header.
 - A draft reaches its target as the registered steps do: the same user, database and container. Where they need a password there is no draft, and the reason says so.
 
 The demo and the labs:
