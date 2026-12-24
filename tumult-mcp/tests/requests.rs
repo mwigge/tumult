@@ -34,6 +34,20 @@ impl Story {
 
     /// The daemon takes the policy file that `policy` gives.
     fn under(policy: impl Fn(&Setup) -> PathBuf) -> Self {
+        Self::with(policy, Daemon::that_runs)
+    }
+
+    /// The operator says that the daemon runs in `environment`.
+    fn in_environment(environment: &str) -> Self {
+        Self::with(Setup::policy_of_the_steps, |dir, policy| {
+            Daemon::that_runs_in(environment, dir, policy)
+        })
+    }
+
+    fn with(
+        policy: impl Fn(&Setup) -> PathBuf,
+        start: impl FnOnce(&std::path::Path, &std::path::Path) -> (Daemon, People),
+    ) -> Self {
         let setup = Setup::new();
         let mark = setup.outside.join("ran");
         support::write_whole_experiment(
@@ -43,7 +57,7 @@ impl Story {
             &[mark.to_str().expect("a UTF-8 path")],
         );
         let policy = policy(&setup);
-        let (daemon, people) = Daemon::that_runs(&setup.outside, &policy);
+        let (daemon, people) = start(&setup.outside, &policy);
         Self {
             setup,
             daemon,
@@ -270,8 +284,37 @@ fn a_dry_run_without_a_daemon_warns_of_what_a_fault_lacks() {
     assert_eq!(whole["warnings"], json!([]), "{whole}");
 }
 
+/// Outside production root may approve what the agent of root asked for, in
+/// Krönika. The agent may not, and is told who may.
+#[test]
+fn outside_production_the_user_approves_the_run_of_their_agent_and_the_agent_does_not() {
+    for (environment, own) in [("dev", true), ("production", false)] {
+        let story = Story::in_environment(environment);
+        let server = story.server();
+        let root = server.session(Some(&story.people.root_mcp));
+        let seen = facts(&root.call("tumult_dry_run", &the_run()));
+        let asked = facts(&root.call("tumult_submit_run", &asking(&seen, "k-1")));
+        let id = asked["run_id"].as_str().expect("a run id");
+        assert_eq!(asked["state"], "pending_approval", "{asked}");
+        let who = asked["approval"]["who"].as_str().expect("who approves");
+        assert_eq!(who.contains("did not ask"), !own, "{who}");
+        assert!(who.contains("An agent can not approve"), "{who}");
+
+        let (by_the_agent, _) = story.release(&story.people.root_mcp, id, "approve");
+        assert_eq!(by_the_agent, 401);
+        let (status, body) = story.release(&story.people.root_api, id, "approve");
+
+        assert_eq!(status, if own { 200 } else { 403 }, "{body}");
+        if own {
+            let done = once(&root, id, "passed");
+            assert_eq!(done["approved_by"], done["requested_by"], "{done}");
+        }
+        assert_eq!(story.ran(), own, "{environment}");
+    }
+}
+
 /// The rule of who asked holds for an admin too: the agent of root asks, so
-/// root can not approve.
+/// root can not approve where no operator says that it is no production.
 #[test]
 fn the_one_whose_agent_asked_can_not_approve() {
     let story = Story::new();
@@ -284,7 +327,7 @@ fn the_one_whose_agent_asked_can_not_approve() {
     let (status, body) = story.release(&story.people.root_api, id, "approve");
 
     assert_eq!(status, 403, "{body}");
-    assert!(body.to_string().contains("self-approval"), "{body}");
+    assert!(body.to_string().contains("another person has to approve it"), "{body}");
     assert!(!story.ran());
 }
 

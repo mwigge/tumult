@@ -60,16 +60,27 @@ impl Daemon {
     /// Serve the API over the lake `daemon.duckdb` in `dir`, a new one when
     /// it is not there.
     pub fn start(dir: &Path) -> Self {
-        Self::serve(dir, None).0
+        Self::serve(dir, None, None).0
     }
 
     /// [`Daemon::start`], with the run queue of the daemon under the tool
     /// policy file `policy`, and more people.
     pub fn that_runs(dir: &Path, policy: &Path) -> (Self, People) {
-        Self::serve(dir, Some(policy))
+        Self::serve(dir, Some(policy), None)
     }
 
-    fn serve(dir: &Path, policy: Option<&Path>) -> (Self, People) {
+    /// [`Daemon::that_runs`], where the operator says that the daemon runs
+    /// in `environment`.
+    #[allow(dead_code)] // each test binary uses its own part
+    pub fn that_runs_in(environment: &str, dir: &Path, policy: &Path) -> (Self, People) {
+        Self::serve(dir, Some(policy), Some(environment.to_string()))
+    }
+
+    fn serve(
+        dir: &Path,
+        policy: Option<&Path>,
+        environment: Option<String>,
+    ) -> (Self, People) {
         std::fs::create_dir_all(dir).unwrap();
         let lake = dir.join("daemon.duckdb");
         let store = tumult_lake::Store::open(&lake).unwrap();
@@ -119,7 +130,8 @@ impl Daemon {
                 queue,
                 None,
                 false,
-            );
+            )
+            .with_own_environment(environment);
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             tokio::spawn(async move {
