@@ -316,6 +316,13 @@ pub struct Evidence {
     /// kept them. Empty for a run that named none, and for a manual
     /// record.
     pub slos: Vec<SloCost>,
+    /// What is known of the approver when no other person is known to have
+    /// approved the run ([`RunPeople::approval_in_words`]). `None` when
+    /// another person did, for a run that needed no approval, and for a
+    /// manual record.
+    ///
+    /// [`RunPeople::approval_in_words`]: tumult_core::types::RunPeople::approval_in_words
+    pub approval: Option<&'static str>,
 }
 
 /// What a run cost an active SLO it named, as the run kept it: the band of
@@ -385,6 +392,7 @@ impl Evidence {
             load: None,
             version: None,
             slos: Vec::new(),
+            approval: None,
         }
     }
 

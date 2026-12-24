@@ -925,11 +925,15 @@ fn best_evidence<'a>(best: &Scored<'a>, cited: &mut Cited<'a>) -> RelevantEviden
     RelevantEvidence {
         href: Some(format!("#{uuid}")),
         description: format!(
-            "The {} that sets the value of this cell: {} on {}, {}.",
+            "The {} that sets the value of this cell: {} on {}, {}.{}",
             noun(evidence.source),
             evidence.experiment,
             day(evidence.at_ns),
-            evidence.outcome.as_str()
+            evidence.outcome.as_str(),
+            evidence
+                .approval
+                .map(|words| format!(" Its approval: {words}."))
+                .unwrap_or_default()
         ),
         props: vec![
             Property::tumult("value", share(best.v)),

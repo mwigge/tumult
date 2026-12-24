@@ -101,11 +101,23 @@ async fn refused(handler: &TumultHandler, caller: Caller, tool: &str) -> bool {
         panic!("{tool}: the call stops at its arguments or at the rule");
     };
     let text = error.to_string();
-    if text.contains("Unauthorized") {
+    if is_a_refusal_of_the_caller(&text) {
         return true;
     }
     assert!(text.contains("no_tool_takes_this"), "{tool}: {text}");
     false
+}
+
+/// Whether `text` refuses the caller by the rule of the tool: for its role,
+/// for its environments, or as the shared token.
+fn is_a_refusal_of_the_caller(text: &str) -> bool {
+    [
+        " needs the role ",
+        " reaches every environment, and ",
+        " is refused to the shared token of the server",
+    ]
+    .iter()
+    .any(|words| text.contains(words))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -180,14 +192,8 @@ async fn a_refusal_says_how_far_the_user_may_act_and_the_rule_the_tool_has() {
     let shared = ask(Caller::Shared(Role::Admin), "tumult_create_experiment").await;
 
     assert!(scoped.contains("may act only in staging, qa"), "{scoped}");
-    assert!(
-        viewer.contains("requires the 'operator' role; token has 'viewer'"),
-        "{viewer}"
-    );
-    assert!(
-        operator.contains("requires the 'approver' role"),
-        "{operator}"
-    );
+    assert!(viewer.contains("your role is viewer, and "), "{viewer}");
+    assert!(operator.contains("needs the role approver"), "{operator}");
     assert!(shared.contains("\"kind\": \"mcp\""), "{shared}");
 }
 
@@ -590,7 +596,7 @@ async fn each_fact_has_a_viewer_rule_and_a_lake_of_every_environment_is_not_read
         // not there.
         let open = read(user(Role::Viewer, &[])).await;
         let told = open.map_or_else(|error| error.message.to_string(), |_| String::new());
-        assert!(!told.contains("Unauthorized"), "{place:?}: {told}");
+        assert!(!is_a_refusal_of_the_caller(&told), "{place:?}: {told}");
         assert_eq!(
             told.contains("there is no lake yet"),
             !of_no_environment,

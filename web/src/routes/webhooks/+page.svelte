@@ -158,21 +158,23 @@
                                 <Badge kind="switch" value={w.enabled ? 'enabled' : 'disabled'} />
                             </td>
                             <td title={fmtTs(w.created_at_ns)}>{fmtAgo(w.created_at_ns)}</td>
-                            <td class="actions">
-                                <button
-                                    class="btn"
-                                    onclick={() => toggleEnabled(w)}
-                                    disabled={busy}
-                                >
-                                    {w.enabled ? 'Disable' : 'Enable'}
-                                </button>
-                                <button
-                                    class="btn danger"
-                                    onclick={() => confirmDelete(w)}
-                                    disabled={busy}
-                                >
-                                    {deleteArmedId === w.id ? 'Confirm?' : 'Delete'}
-                                </button>
+                            <td>
+                                <div class="actions">
+                                    <button
+                                        class="btn"
+                                        onclick={() => toggleEnabled(w)}
+                                        disabled={busy}
+                                    >
+                                        {w.enabled ? 'Disable' : 'Enable'}
+                                    </button>
+                                    <button
+                                        class="btn danger"
+                                        onclick={() => confirmDelete(w)}
+                                        disabled={busy}
+                                    >
+                                        {deleteArmedId === w.id ? 'Confirm?' : 'Delete'}
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     {/each}

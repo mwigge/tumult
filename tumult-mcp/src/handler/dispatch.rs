@@ -111,7 +111,7 @@ impl From<tools::StructuredReport> for ToolOutput {
 fn validate_page(limit: u64, offset: u64) -> std::result::Result<(usize, usize), CallToolError> {
     if limit > LIST_LIMIT_MAX {
         return Err(CallToolError::invalid_arguments(format!(
-            "limit {limit} exceeds the maximum of {LIST_LIMIT_MAX}"
+            "limit is {limit}, and {LIST_LIMIT_MAX} is the most. Ask for fewer"
         )));
     }
     let limit =
@@ -162,23 +162,21 @@ impl TumultHandler {
         written: Written,
     ) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_output_path(&self.workspace_root, user_path)
-            .map_err(|e| CallToolError::invalid_argument("path", self.said_of(&e)))?;
+            .map_err(|e| CallToolError::invalid_arguments(self.said_of(&e)))?;
         let lake = super::schema::default_store_path();
         if tools::is_file_of_lake(&resolved, std::path::Path::new(&lake)) {
-            return Err(CallToolError::invalid_argument(
-                "path",
-                format!("{user_path} is a file of the lake of the server; choose another path"),
-            ));
+            return Err(CallToolError::invalid_arguments(format!(
+                "{user_path} is a file of the lake of the server; choose another path"
+            )));
         }
         self.refuse_a_kept_place("path", user_path, &resolved, written)?;
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
             .ok_or_else(|| {
-                CallToolError::invalid_argument(
-                    "path",
-                    format!("{user_path} contains non-UTF-8 characters"),
-                )
+                CallToolError::invalid_arguments(format!(
+                    "{user_path} contains non-UTF-8 characters"
+                ))
             })
     }
 
@@ -906,7 +904,7 @@ fn parse_args<T: serde::de::DeserializeOwned>(
 ) -> std::result::Result<T, CallToolError> {
     let arguments = params.arguments.clone().unwrap_or_default();
     serde_json::from_value(serde_json::Value::Object(arguments))
-        .map_err(|e| CallToolError::invalid_arguments(e.to_string()))
+        .map_err(|e| CallToolError::unread_arguments(&e.to_string()))
 }
 
 #[cfg(test)]

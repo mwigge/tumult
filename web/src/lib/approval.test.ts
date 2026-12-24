@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 
-import { dryRunBlocked, offersApprove, refusalWords } from './approval';
+import { dryRunBlocked, offersApprove, refusalWords, whoApproves } from './approval';
 import PlanRefusals from './components/PlanRefusals.svelte';
 import ScopeSummary from './components/ScopeSummary.svelte';
 import type { CannotApprove, DryRunResponse, DryRunScope } from './types';
@@ -96,6 +96,28 @@ describe('the dry run of a new run', () => {
 
     it('says nothing for a dry run without an environment', () => {
         expect(dryRunBlocked({ ...dryRun(blocked), execution_context: null })).toBeNull();
+    });
+});
+
+describe('who approves the run a dry run would ask for', () => {
+    const asked = (tier: string, needs?: string | null): ValidDryRun => ({
+        ...dryRun(null),
+        execution_context: { env: 'dev', tier, needs_another_person: needs },
+    });
+
+    it('is another person in production and may be the one who asks elsewhere', () => {
+        expect(whoApproves(asked('T3', 'it is for production'))).toBe(
+            'Another person has to approve this run, with the role admin. It is for production, or Tumult does not know what kind of server this is.',
+        );
+        expect(whoApproves(asked('T1', null))).toContain('You may approve this run yourself');
+        expect(whoApproves(asked('T1', null))).toContain('approver or admin');
+    });
+
+    it('is said only for a run that needs an approval', () => {
+        expect(whoApproves(asked('T0', null))).toBeNull();
+        expect(whoApproves(asked('T1'))).toBeNull();
+        expect(whoApproves({ valid: false, error: 'parse: no title' })).toBeNull();
+        expect(whoApproves(null)).toBeNull();
     });
 });
 

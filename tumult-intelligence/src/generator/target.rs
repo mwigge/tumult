@@ -171,7 +171,7 @@ impl Target {
     pub fn uncarried(&self) -> Option<String> {
         let names = ["id", "label", "kind", "technology", "environment", "source"];
         if names.iter().any(|n| self.unclean.contains(*n)) {
-            return Some("the name holds characters a draft does not carry".to_string());
+            return Some("its name holds characters that a draft does not carry. Rename it in its experiment".to_string());
         }
         let texts = [&self.label, &self.source];
         let mut texts = texts
@@ -179,9 +179,10 @@ impl Target {
             .chain(&self.technology)
             .chain(&self.environment)
             .chain(self.properties.values().map(|known| &known.value));
-        texts
-            .any(|text| text.contains("${"))
-            .then(|| "a name holds ${, which a run would fill in".to_string())
+        texts.any(|text| text.contains("${")).then(|| {
+            "a name in its experiment holds ${, which a run would fill in. Write the whole name"
+                .to_string()
+        })
     }
 
     /// Whether a step gets in only with the secret `argument`, inside the

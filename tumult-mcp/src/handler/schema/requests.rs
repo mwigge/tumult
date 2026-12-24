@@ -41,7 +41,7 @@ pub struct DryRunTool {
 tool!(
     SubmitRunTool,
     name = "tumult_submit_run",
-    description = "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that only measures may start at once with no approval; any other waits for another person, and this tool can not approve. Follow it with tumult_run_status.",
+    description = "Ask the daemon for a run, as your user. Call tumult_dry_run first and show its answer to a person. A run that only measures may start at once with no approval; any other waits for a person, and this tool can not approve. Follow it with tumult_run_status.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = true,

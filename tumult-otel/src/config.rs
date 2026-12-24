@@ -17,6 +17,11 @@ pub struct TelemetryConfig {
     /// authenticate its telemetry loopback against its own token-guarded
     /// ingest without mutating the process environment.
     pub otlp_headers: Option<tonic::metadata::MetadataMap>,
+    /// Whether the resource of what is exported names the environment of
+    /// this process. `false` for a service that acts in many: its spans,
+    /// points and log records would else pass as ones of its own
+    /// environment. What a run exports names its own.
+    pub names_environment: bool,
 }
 
 impl Default for TelemetryConfig {
@@ -27,6 +32,7 @@ impl Default for TelemetryConfig {
             console_export: false,
             otlp_endpoint: None,
             otlp_headers: None,
+            names_environment: true,
         }
     }
 }
@@ -55,6 +61,7 @@ impl TelemetryConfig {
                 .is_ok_and(|v| v == "true" || v == "1"),
             otlp_endpoint: std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok(),
             otlp_headers: None,
+            names_environment: true,
         }
     }
 }

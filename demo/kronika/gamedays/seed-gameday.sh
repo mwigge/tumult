@@ -1,14 +1,19 @@
 #!/bin/sh
 # Krönika demo: register the platform GameDay, bind its four experiments to
-# the `dev` environment, and run one campaign that a second person approves.
+# the `dev` environment, and run one campaign to its end.
 #
 # Why the binding: the daemon treats every unbound execution as tier T3, and
-# an admin other than the one who asked for the run must approve each of
-# those. The demo has one admin, who launches the campaign. So the seed binds
-# the four experiments first: they are the shipped files in
-# demo/kronika/experiments, reviewed with this repository. The binding only
-# restores normal tiering (T1/T2 here): one other person (bob, an approver)
-# approves each step, and self-approval is still refused.
+# an admin must approve each of those. So the seed binds the four experiments
+# first: they are the shipped files in demo/kronika/experiments, reviewed with
+# this repository. The binding only restores normal tiering: a step with one
+# kind of fault is then T1 or T2, and one with two kinds stays T3.
+#
+# Who approves: admin launches the campaign, so admin asked for each step.
+# bob, an approver and another person, approves the steps of tier T1 and T2,
+# as it goes in production. A step of tier T3 needs an admin, and the demo is
+# not production, so admin approves it alone: the run then says "approved by
+# the person who asked for it". With TUMULT_ENVIRONMENT set to a production
+# name in .env that is refused, and this script fails and says why.
 #
 # Usage: seed-gameday.sh <api-base> <admin-auth-header> <approver-auth-header>
 # Env:   TUMULT_LAKE_PATH  daemon store path; the bindings file is written next
@@ -117,10 +122,21 @@ while :; do
     binding=$(grep -o '"binding":[0-9]*' "$WORK/waiting.json" | head -n 1 | cut -d: -f2)
     printf '{"note":"demo seed: reviewed campaign step","pin":"%s","binding":%s}' \
       "$pin" "$binding" > "$WORK/note.json"
-    call POST "/runs/$rid/approve" "$APPROVER_AUTH" "$WORK/note.json" > /dev/null
+    if grep -q '"approver_role":"admin"' "$WORK/waiting.json"; then
+      call POST "/runs/$rid/approve" "$AUTH" "$WORK/note.json" > /dev/null
+      who="admin, who asked for it"
+    else
+      call POST "/runs/$rid/approve" "$APPROVER_AUTH" "$WORK/note.json" > /dev/null
+      who="another person"
+    fi
     approved=$((approved + 1))
-    echo "=== seed: approved campaign step $rid (second person)"
+    echo "=== seed: campaign step $rid approved by $who"
   done
   sleep 2
 done
+# A campaign can end with steps that ran nothing: each such run has an error.
+# A step that fails by its verdict, as queue-dependency-loss does, has none.
+call GET "/runs?gameday_id=$CID" "$AUTH" > "$WORK/steps.json"
+error=$(field error < "$WORK/steps.json")
+[ -z "$error" ] || fail "a step of campaign $CID did not run: $error"
 echo "=== seed: gameday campaign $CID -> $state ($approved steps approved)"

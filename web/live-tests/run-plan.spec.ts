@@ -63,7 +63,8 @@ async function post(path: string, body: unknown): Promise<Record<string, unknown
 }
 
 test.beforeAll(async () => {
-    daemon = await startDaemon();
+    // A test server: the one who asks for a run may approve it there.
+    daemon = await startDaemon(undefined, { TUMULT_ENVIRONMENT: 'dev' });
     writeFileSync(join(daemon.home, 'state'), 'ok\n');
     writeFileSync(join(daemon.home, 'experiment.toon'), EXPERIMENT);
     allowSteps(daemon, 'experiment.toon', ['state', 'break', 'heal']);
@@ -108,7 +109,7 @@ test('a run that waits for approval says that one admin approves it', async ({ p
     await expect(page.getByTestId('approval-count')).toHaveText('0/1');
     await expect(
         page.getByText(
-            'One approval binds this plan and its tools to its environment and target, for this run.',
+            'Your approval is for this run only: this plan and its tools, in this environment and on this target.',
         ),
     ).toBeVisible();
 
@@ -120,14 +121,31 @@ test('a run that waits for approval says that one admin approves it', async ({ p
     await expect(row.getByRole('button', { name: 'Reject' })).toBeVisible();
 });
 
+test('a run for production is not offered to the one who asked for it', async ({ page }) => {
+    const definition = await post('/api/runs/validate', { toon: EXPERIMENT });
+    const asked = await post('/api/runs', {
+        registry_id: definition.registry_id,
+        vars: {},
+        env: 'prod',
+    });
+    await page.goto(`${daemon.base}/runs/${String(asked.run_id)}`);
+
+    // The one identity asked, so the page says that no one can approve it.
+    await expect(page.getByText('who did not ask for it')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    await post(`/api/runs/${String(asked.run_id)}/stop`, {});
+});
+
 test('one approval starts the run, and it runs to its end', async ({ page }) => {
     // Once the step broke the file, the run watches 30 s for a recovery.
     test.setTimeout(120_000);
     await page.goto(`${daemon.base}/runs/${runId}`);
+    await expect(page.getByText('This daemon runs in dev.')).toBeVisible();
     await page.getByRole('button', { name: 'Approve' }).click();
 
     // The step breaks the file, so the run deviates, and its rollback heals it.
     await expect(page.locator('.badge').first()).toHaveText('deviated', { timeout: 90_000 });
     await expect(page.getByTestId('approval-count')).toHaveText('1/1');
+    await expect(page.getByText('approved by the person who asked for it').first()).toBeVisible();
     expect(readFileSync(join(daemon.home, 'state'), 'utf8')).toBe('ok\n');
 });

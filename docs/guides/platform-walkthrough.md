@@ -14,13 +14,16 @@ run an experiment safely, and daily work. The pictures show the demo data.
 Start [the whole platform](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
 and sign in as `admin`. The demo runs eight experiments for real, adds three
 manual records, runs one GameDay and defines three SLOs. It also makes a second user, `bob`, who
-may approve runs. You cannot approve your own run, so sign in as `bob`
-(password `demo-bob-permanent-pw`, local demo only) to approve one that
-`admin` started. `bob` has the approver role, which is enough for the four
-experiments of the GameDay in `dev`: the demo binds them. Any other run that
-injects a fault is tier T3 and needs an administrator who did not ask for it.
-For that, sign in as `second-admin`. `make demo` shows its password on a
-terminal, and `.env` has it as `DEMO_SECOND_ADMIN_PASSWORD`.
+may approve runs (password `demo-bob-permanent-pw`, local demo only).
+
+You need no second user here. The demo is not production, so `admin` may ask
+for a run and approve it. In
+[production](../architecture/runs-and-approvals.md#who-may-approve-a-run)
+another person approves. To see that, take the
+[first lesson of the tour](../get-started/take-the-tour.md). Then ask as
+`admin` for a run of its experiment in `prod`, and approve it as
+`second-admin`. `make demo` shows its password on a terminal,
+and `.env` has it as `DEMO_SECOND_ADMIN_PASSWORD`.
 
 ![Login page](../images/3.0/screenshots/login.png)
 
@@ -84,7 +87,7 @@ flowchart TD
     accDescr: Pick a fault, do a dry run, wait for approval if the risk tier needs it, run, and read the result. A run can be stopped at any time.
     pick[Pick a fault] --> dry[Dry run]
     dry --> approve{Approval needed?}
-    approve -->|yes| wait[Another person approves]
+    approve -->|yes| wait["One person approves,<br/>in production another one"]
     approve -->|no| run[Run]
     wait --> run
     run --> result[Read the result]
@@ -102,8 +105,8 @@ The dry run shows the exact steps and rollbacks.
 ![New run with a dry-run preview](../images/3.0/screenshots/runs-new.png)
 
 **3. Approval.** Every run gets a risk tier, T0 to T3. A run that injects a
-fault waits for one other person. For tier T3 that person is an administrator,
-and the approval binds the plan to its environment and target for that run.
+fault waits for one person to approve it, in production another person than the
+one who asked. For tier T3 that person is an administrator, and the approval binds the plan to its environment and target for that run.
 An [execution binding](execution-bindings.md) does the same for every run of
 a plan. More in
 [runs, approvals and roles](../architecture/runs-and-approvals.md).

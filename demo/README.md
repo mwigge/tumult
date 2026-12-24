@@ -75,7 +75,7 @@ flowchart TD
 - **tumult-mcp** is the MCP server. The tour of the labs shell is its MCP
   client. It starts no step, so it has no Docker socket: it asks tumultd
   for a run, as the user of the token.
-- **tumultd** judges each run, waits for a person who did not ask to approve
+- **tumultd** judges each run, waits for a person to approve
   it, and runs it. Its tool policy, `docker/policies/demo.toon`, names the
   demo targets only, so a step on another container of your machine is
   refused.

@@ -2,7 +2,7 @@
 
 A lesson calls the tools of tumult-mcp in turn, as an AI agent does. The
 last call asks the daemon of Krönika for a run. The daemon judges it, and a
-person who did not ask approves it in Krönika: the Tour never does. Then the
+person approves it in Krönika: the Tour never does. Then the
 daemon runs it, and the page follows the run with `tour.follow`.
 
 A lesson holds the one run slot of the labs shell while it asks, which takes

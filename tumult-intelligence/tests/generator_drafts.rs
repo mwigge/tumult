@@ -322,7 +322,10 @@ fn a_node_with_no_environment_gets_no_draft_and_the_reason_says_so() {
     assert!(generated.candidates.is_empty());
     assert!(!generated.not_offered.is_empty());
     for not_offered in &generated.not_offered {
-        assert_eq!(not_offered.reason, "cache names no environment");
+        assert_eq!(
+            not_offered.reason,
+            "cache names no environment. Add environment under target in its experiment"
+        );
     }
 }
 

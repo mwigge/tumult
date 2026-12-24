@@ -100,12 +100,14 @@ fn with_approved_count(request: Option<Value>, decisions: &[Value]) -> Option<Va
 }
 
 /// `GET /api/runs/{id}` — one run with who asked for it (`requested_by`),
-/// who approved it (`approved_by`) and the admin who started it without an
+/// who approved it (`approved_by`), whether that is the same person
+/// (`approved_by_requester`: no other person looked at it), the admin who started it without an
 /// approval (`break_glass_by`), the `draft` it is a run of or `null`, plus
 /// its audit trail (oldest first) and
 /// its approval chain: `approval.request` (the pinned request with its
 /// `approved_count` and `approver_role`, `null` for T0 runs that never gate),
-/// `approval.decisions` (oldest first), and `approval.cannot_approve`: why
+/// `approval.decisions` (oldest first), `approval.note`: what is known of
+/// the approver when no other person is known to have approved it, and `approval.cannot_approve`: why
 /// no approval can release the waiting run, or `null` (the rule of
 /// `crate::release`).
 /// `operator_steps` has a line for each step of the run that is under an
@@ -123,9 +125,8 @@ pub async fn detail(
     }
     let scopes = principal.env_scopes.clone();
     let lookup = id.clone();
-    let broken_policy = state.autopilot_policy_broken();
-    let db_path = state.db_path.clone();
-    let sources = state.server_sources();
+    let daemon = state.daemon();
+    let username = crate::release::Approver::from(&principal).username;
     let body = with_reader(&state.db_path, move |reader| {
         let run = if scopes.is_empty() {
             reader.run_get(&lookup).map_err(|e| e.to_string())?
@@ -149,18 +150,13 @@ pub async fn detail(
         let people = reader.run_people(&lookup).map_err(|e| e.to_string())?;
         run["requested_by"] = json!(people.requested_by);
         run["approved_by"] = json!(people.approved_by);
+        run["approved_by_requester"] = json!(people.approved_by_requester());
         run["break_glass_by"] = json!(people.break_glass_by);
         let registry_id = run["registry_id"].as_str().unwrap_or_default().to_string();
         let requester = people.requested_by.as_deref();
         run["draft"] = crate::backlog::draft_of_a_run(reader, &principal, &registry_id, requester)?;
-        let cannot_approve = crate::release::for_run(
-            reader,
-            &db_path,
-            &sources,
-            &run,
-            request.as_mut(),
-            broken_policy,
-        )?;
+        let cannot_approve =
+            crate::release::for_run(reader, &daemon, (&run, &audit), request.as_mut(), &username)?;
         Ok(Some(json!({
             "run": run,
             "operator_steps": operator_steps,
@@ -169,6 +165,7 @@ pub async fn detail(
                 "request": request,
                 "decisions": decisions,
                 "cannot_approve": cannot_approve,
+                "note": people.approval_in_words(),
             },
         })))
     })

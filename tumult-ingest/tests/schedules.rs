@@ -336,3 +336,36 @@ async fn a_schedule_that_could_not_start_stays_due_for_the_next_tick() {
     assert_eq!(reader.list_schedules().unwrap()[0].next_run_at_ns, 1);
     assert!(reader.runs(None, 10).unwrap().is_empty());
 }
+
+/// A schedule that names no environment fires into `dev`, and the trail of
+/// its run says that no one named it. One that names `dev` says nothing.
+#[tokio::test]
+async fn a_schedule_with_no_environment_says_so_in_the_trail_of_its_run() {
+    for (env, said) in [
+        ("", serde_json::json!(false)),
+        ("dev", serde_json::Value::Null),
+    ] {
+        let fx = fixture().await;
+        let row = ScheduleRow {
+            env: env.into(),
+            ..schedule("s-fault", "reg-fault", true, 1)
+        };
+        create_schedule(&fx, row).await;
+
+        tumult_ingest::schedules::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs)
+            .await
+            .unwrap();
+
+        let reader = Store::at(&fx.db_path).read_only().unwrap();
+        let run_id = reader.list_schedules().unwrap()[0].last_run_id.clone();
+        let trail = reader.run_audit_trail(&run_id.unwrap()).unwrap();
+        let context = trail
+            .iter()
+            .find(|event| event["event"] == "requested_context")
+            .unwrap();
+        let context: serde_json::Value =
+            serde_json::from_str(context["detail"].as_str().unwrap()).unwrap();
+        assert_eq!(context["env"], "dev", "{env:?}");
+        assert_eq!(context["env_stated"], said, "{env:?}");
+    }
+}

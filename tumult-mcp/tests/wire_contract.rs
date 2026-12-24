@@ -98,8 +98,7 @@ fn every_tool_refuses_an_unknown_argument_by_name_over_both_transports() {
     let arguments = json!({ "no_such_argument": true });
     for tool in stdio.tools() {
         let name = tool["name"].as_str().expect("a name");
-        let unknown =
-            format!("Invalid arguments for tool '{name}': unknown field `no_such_argument`");
+        let unknown = format!("Tumult did not run {name}: it has no argument `no_such_argument`. ");
         let unknown = unknown.as_str();
         // Over HTTP a tool that runs steps is off, whatever its arguments.
         let off = format!("{name} runs steps on the machine of the server");
@@ -149,14 +148,14 @@ fn each_tool_takes_the_roles_it_took_before() {
             let result = stdio.request("tools/call", params)["result"].clone();
             let said = text(&result);
             assert!(is_error(&result), "{name} as {role}: {result}");
-            if said.contains("unknown field") {
+            if said.contains("has no argument `no_such_argument`") {
                 least = least.or(Some(role));
                 continue;
             }
             assert_eq!(least, None, "{name} takes a lower role than {role}");
             assert!(
-                said.starts_with(&format!("Unauthorized: tool {name} requires the '"))
-                    && said.ends_with(&format!("' role; token has '{role}'")),
+                said.starts_with(&format!("your role is {role}, and {name} needs the role "))
+                    && said.contains(". Ask an admin of Tumult"),
                 "{name} as {role}: {said}"
             );
         }
@@ -281,19 +280,27 @@ fn every_refusal_of_an_argument_names_the_tool_that_was_called() {
     ] {
         calls.push((name.to_string(), arguments));
     }
+    let mut told = 0;
     for (name, arguments) in calls {
         let result = server.call(&name, arguments.clone());
         let said = text(&result);
         assert!(is_error(&result), "{name} {arguments}: {result}");
-        if said.starts_with("Invalid arguments") {
-            let start = format!("Invalid arguments for tool '{name}': ");
+        if said.contains("Tumult did not run ") {
+            let start = format!("Tumult did not run {name}: ");
             assert!(said.starts_with(&start), "{name} {arguments}: {said}");
-            assert!(!said.contains("parse_args"), "{said}");
-        } else {
-            // Another refusal than that of an argument names no wrong tool.
-            assert!(!said.contains("for tool '"), "{name} {arguments}: {said}");
+            told += 1;
+        }
+        // No name of the code, and no other tool than the one that was called.
+        for word in [
+            "parse_args",
+            "Invalid arguments",
+            "missing field",
+            "unknown field",
+        ] {
+            assert!(!said.contains(word), "{name} {arguments}: {said}");
         }
     }
+    assert!(told > 60, "{told} refusals of an argument");
 }
 
 #[test]
@@ -312,12 +319,14 @@ fn what_goes_wrong_in_a_tool_is_a_result_and_not_a_protocol_error() {
         (
             "tumult_validate",
             json!({}),
-            "Invalid arguments for tool 'tumult_validate': missing field `experiment_path`",
+            "Tumult did not run tumult_validate: it needs the argument `experiment_path`. Give it \
+             and call the tool again",
         ),
         (
             "tumult_list_journals",
             json!({ "path": ".", "limit": 1001 }),
-            "Invalid arguments for tool 'tumult_list_journals': limit 1001 exceeds the maximum of 1000",
+            "Tumult did not run tumult_list_journals: limit is 1001, and 1000 is the most. Ask \
+             for fewer",
         ),
     ] {
         let refused = json!({ "content": [{ "type": "text", "text": said }], "isError": true });
@@ -966,6 +975,7 @@ fn no_refusal_over_http_names_a_folder_of_the_server() {
     let result = session.call("tumult_validate", &json!({ "experiment_path": full }));
     let said = text(&result);
     assert!(said.contains(" gone/x.toon: "), "{said}");
+    assert!(said.contains("there is no file at"), "{said}");
     assert!(!hidden.iter().any(|folder| said.contains(folder)), "{said}");
 
     // One answer for what is there and for what is not, so no one can ask
@@ -1002,7 +1012,7 @@ fn a_page_of_a_list_holds_at_most_1000_items() {
     assert!(!is_error(&most), "{most}");
     let more = page(1001);
     assert!(
-        text(&more).contains("exceeds the maximum of 1000"),
+        text(&more).contains("limit is 1001, and 1000 is the most"),
         "{more}"
     );
 }

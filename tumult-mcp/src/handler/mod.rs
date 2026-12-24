@@ -151,15 +151,14 @@ impl TumultHandler {
     /// the resolved path contains non-UTF-8 characters.
     fn resolve_path(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_path(&self.workspace_root, user_path)
-            .map_err(|e| CallToolError::invalid_argument("path", self.said_of(&e)))?;
+            .map_err(|e| CallToolError::invalid_arguments(self.said_of(&e)))?;
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
             .ok_or_else(|| {
-                CallToolError::invalid_argument(
-                    "path",
-                    format!("{user_path} contains non-UTF-8 characters"),
-                )
+                CallToolError::invalid_arguments(format!(
+                    "{user_path} contains non-UTF-8 characters"
+                ))
             })
     }
 
@@ -316,7 +315,11 @@ mod tests {
         let err = handler
             .resolve_path("no-such-file.toon")
             .expect_err("a non-existent file cannot be canonicalized");
-        assert!(err.to_string().contains("path"), "got: {err}");
+        assert!(
+            err.to_string()
+                .contains("there is no file at no-such-file.toon: "),
+            "got: {err}"
+        );
     }
 
     #[test]

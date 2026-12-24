@@ -34,6 +34,7 @@ On loopback binds the token is optional — that is the local dev mode.
 Point the CLI at it and run:
 
 ```bash
+TUMULT_ENVIRONMENT=dev \
 KRONIKA_OTLP_GRPC_ADDR=127.0.0.1:4317 KRONIKA_OTLP_HTTP_ADDR=127.0.0.1:4318 tumultd &
 
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 \

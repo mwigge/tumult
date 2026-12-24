@@ -173,8 +173,8 @@ services:
   # Runs once tumultd is healthy, and again at each start: a user that is
   # there keeps its password, and a token tumultd knows is kept. The
   # passwords of learner, reviewer and second-admin come from .env, where
-  # make demo writes them. second-admin approves a T3 run that admin asked
-  # for: no one approves their own run. lab-runner is an operator of every environment, since
+  # make demo writes them. second-admin is the other person of the example for
+  # production, where admin may not approve a run that admin asked for. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
   # demo-tour is an operator of every environment, the least role that may
   # start a run over MCP. Its token lives 89 days. A start with fewer than

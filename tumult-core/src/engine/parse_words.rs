@@ -2,7 +2,7 @@
 //! it. The decoder speaks of its own types and names no line for a wrong
 //! field, so the line is looked up in the text of the file.
 
-use crate::near::did_you_mean;
+use crate::near::{did_you_mean, unknown_name};
 
 /// What `reason`, the text of the decoder for the file `toon`, means to the
 /// person who wrote the file. The words of the decoder come last when no
@@ -19,7 +19,7 @@ pub(super) fn plain_words(toon: &str, reason: &str) -> String {
 }
 
 fn unknown_field(toon: &str, said: &str) -> Option<String> {
-    let (field, known) = split_unknown(said, "unknown field `")?;
+    let (field, known) = unknown_name(said, "unknown field `")?;
     let place = place_of(toon, |line| {
         key_of(line).is_some_and(|key| key.trim_matches('"') == field)
     });
@@ -32,7 +32,7 @@ fn unknown_field(toon: &str, said: &str) -> Option<String> {
 }
 
 fn unknown_value(toon: &str, said: &str) -> Option<String> {
-    let (value, known) = split_unknown(said, "unknown variant `")?;
+    let (value, known) = unknown_name(said, "unknown variant `")?;
     let place = place_of(toon, |line| {
         line.split_once(": ")
             .is_some_and(|(_, written)| written.trim().trim_matches('"') == value)
@@ -43,14 +43,6 @@ fn unknown_value(toon: &str, said: &str) -> Option<String> {
         did_you_mean(value, known.iter().copied()),
         known.join(", ")
     ))
-}
-
-/// The unknown name after `head`, and the names the decoder expected.
-fn split_unknown<'a>(said: &'a str, head: &str) -> Option<(&'a str, Vec<&'a str>)> {
-    let (name, rest) = said.strip_prefix(head)?.split_once("`, expected ")?;
-    // Every second part between back quotes is a name.
-    let known: Vec<&str> = rest.split('`').skip(1).step_by(2).collect();
-    (!known.is_empty()).then_some((name, known))
 }
 
 fn missing_field(said: &str) -> Option<String> {

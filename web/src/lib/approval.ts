@@ -2,7 +2,14 @@
 // release a run (`cannot_approve`, the rule of tumult-api/src/release.rs);
 // a page reads it and shows its hint, and does not decide it again.
 
-import type { CannotApprove, DryRunRefusal, DryRunResponse, Role, RunAuditEntry } from './types';
+import type {
+    ApprovalRequest,
+    CannotApprove,
+    DryRunRefusal,
+    DryRunResponse,
+    Role,
+    RunAuditEntry,
+} from './types';
 
 /** What the person who reads a page may do with a gated run. */
 export interface Decider {
@@ -27,10 +34,52 @@ export function offersApprove(
     return person.canDecide && !needsAdmin(person, approverRole) && !blocked;
 }
 
+/** What a page reads of a request to know whether its reader asked for the run. */
+type OwnRun = Pick<ApprovalRequest, 'asked_by_you' | 'needs_another_person'>;
+
+/**
+ * Why the reader, who asked for the run, may not decide on it, as the API
+ * says it. Null for anyone else, and for a run outside production.
+ */
+export function ownRunBlocked(request: OwnRun): string | null {
+    return (request.asked_by_you && request.needs_another_person) || null;
+}
+
+/** What the reader is told who may approve the run they asked for. */
+export const OWN_RUN =
+    'You asked for this run. It is not for production, so you may approve it yourself: read the plan first. The records will say that no other person looked at it.';
+
+/** What one approval is for. */
+export const WHAT_IT_BINDS =
+    'Your approval is for this run only: this plan and its tools, in this environment and on this target.';
+
+/** What a person who is no administrator is told of a run of the tier `tier`. */
+export function adminApproves(tier: string): string {
+    return `A run of tier ${tier} needs an administrator to approve it. Ask one to open this page.`;
+}
+
+/** Where the daemon runs, in one sentence for the one who approves. */
+export function daemonPlace(environment: string | null | undefined): string {
+    return environment
+        ? `This daemon runs in ${environment}.`
+        : 'This daemon does not say where it runs.';
+}
+
 /** Why no one could approve the run a dry run would ask for, or null. */
 export function dryRunBlocked(dry: DryRunResponse | null): CannotApprove | null {
     if (!dry?.valid) return null;
     return dry.execution_context?.cannot_approve ?? null;
+}
+
+/** Whether the one who asks for the run may approve it too; null when it needs no approval. */
+export function whoApproves(dry: DryRunResponse | null): string | null {
+    const context = dry?.valid ? dry.execution_context : null;
+    if (!context?.tier || context.tier === 'T0' || context.needs_another_person === undefined)
+        return null;
+    const role = context.tier === 'T3' ? 'admin' : 'approver or admin';
+    return context.needs_another_person
+        ? `Another person has to approve this run, with the role ${role}. It is for production, or Tumult does not know what kind of server this is.`
+        : `You may approve this run yourself when your role is ${role}: it is not for production.`;
 }
 
 /** A digest in its short form, such as `sha256 9c1f02ab34cd…`. */

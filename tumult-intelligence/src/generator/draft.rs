@@ -132,6 +132,17 @@ pub(crate) fn planned(entry: &FitEntry, values: &BTreeMap<String, String>) -> Op
     })
 }
 
+/// What to do about a fault that no draft can hold.
+const BY_HAND: &str = "Write this experiment yourself";
+
+/// The reason of a target whose experiment names no environment.
+pub(super) fn names_no_environment(target: &Target) -> String {
+    format!(
+        "{} names no environment. Add environment under target in its experiment",
+        target.label
+    )
+}
+
 /// The arguments of a step of `entry` aimed at `target`, or why it can not
 /// be aimed there.
 ///
@@ -173,7 +184,8 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
         .collect::<Vec<_>>();
     if aims.is_empty() {
         return Err(format!(
-            "{} names no target, so it acts on the machine that runs Tumult",
+            "{} names no target, so it would act on the machine that runs Tumult. Write this test \
+             yourself if you want that",
             entry.id()
         ));
     }
@@ -184,7 +196,8 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
             .filter_map(|a| a.from.map(Property::as_str))
             .collect();
         return Err(format!(
-            "{} can not be aimed at {}: the node records no {}",
+            "{} cannot be aimed at {}: Tumult knows no {} of it. Name one in a step of its \
+             experiment",
             entry.id(),
             target.label,
             wanted.into_iter().collect::<Vec<_>>().join(" or ")
@@ -203,13 +216,12 @@ fn value_of(
     let missing = |what: &str| Err(format!("it needs {}, {what}", argument.name));
     if argument.secret {
         if argument.required {
-            return missing("a secret, and a draft never holds one");
+            return missing(&format!("a secret, and a draft never holds one. {BY_HAND}"));
         }
         if target.asks_for(&argument.name, in_container) {
-            return missing(
-                "a secret that the registered steps give, and a draft never holds one: a person \
-                 writes this experiment",
-            );
+            return missing(&format!(
+                "a secret that the registered steps give, and a draft never holds one. {BY_HAND}"
+            ));
         }
         return Ok(None);
     }
@@ -226,7 +238,8 @@ fn value_of(
         }
         if target.unclean.contains(property.as_str()) && target.properties.contains_key(&property) {
             return Err(format!(
-                "{}: the name holds characters a draft does not carry",
+                "{}: the name holds characters that a draft does not carry. Rename it, or write \
+                 this experiment yourself",
                 argument.name
             ));
         }
@@ -235,7 +248,7 @@ fn value_of(
         }
         if argument.required {
             return missing(&format!(
-                "a {} that the node does not record",
+                "a {} that Tumult does not know. Name it in a step of its experiment",
                 property.as_str()
             ));
         }
@@ -243,12 +256,12 @@ fn value_of(
     }
     if argument.reaches {
         if let Some(reason) = target.withheld.get(&argument.name) {
-            return missing(&format!("and {reason}: a person writes this experiment"));
+            return missing(&format!("and {reason}. {BY_HAND}"));
         }
         if let Some(known) = target.reached_with.get(&argument.name) {
             if target.unclean.contains(&argument.name) {
                 return Err(format!(
-                    "{}: the value holds characters a draft does not carry",
+                    "{}: the value holds characters that a draft does not carry. {BY_HAND}",
                     argument.name
                 ));
             }
@@ -260,7 +273,7 @@ fn value_of(
     }
     match &argument.default {
         Some(default) => Ok(Some(set(argument, default, "the default of the manifest"))),
-        None => missing("which no node property and no rule gives"),
+        None => missing(&format!("and nothing says what it is. {BY_HAND}")),
     }
 }
 
@@ -292,7 +305,7 @@ fn check(entry: &FitEntry, argument: &ArgumentSource, value: &str) -> Result<(),
     };
     tumult_plugin::declared::check_value(declared, value).map_err(|why| {
         format!(
-            "{} refuses the value of {} that the node gives: {why}",
+            "{} does not take the value that is known for {}: {why}",
             entry.id(),
             argument.name
         )
@@ -447,10 +460,14 @@ fn probe_for<'t>(
         }
     }
     if why.is_empty() {
-        return Err(format!("no probe fits {}", target.label));
+        return Err(format!(
+            "no check fits {}, so nothing would show whether it stays healthy. {BY_HAND}",
+            target.label
+        ));
     }
     Err(format!(
-        "no probe that fits {} aims at what the fault aims at ({})",
+        "no check of {} looks at what the fault acts on, so nothing would show whether it stays \
+         healthy ({})",
         target.label,
         why.join("; ")
     ))
@@ -648,15 +665,19 @@ pub(crate) fn draft(
     let environment = target
         .environment
         .clone()
-        .ok_or_else(|| format!("{} names no environment", target.label))?;
+        .ok_or_else(|| names_no_environment(target))?;
     if entry.ending.is_none() {
-        return Err(format!("{} says not how it ends", entry.id()));
+        return Err(format!(
+            "nothing says how {} ends, so Tumult does not suggest it",
+            entry.id()
+        ));
     }
     let mut fault_arguments = aim(entry, target)?;
     set_by_the_caller(entry, &mut fault_arguments, values)?;
     if let Some(value) = this_machine_in(entry, &fault_arguments) {
         return Err(format!(
-            "{} records {value}, the machine that runs Tumult: a fault there acts on that machine",
+            "{} is at {value}, the machine that runs Tumult, so the fault would act on that machine. \
+             Name the host of the target in its experiment",
             target.label
         ));
     }
@@ -956,7 +977,7 @@ mod tests {
         let refused = aim(&fault, &dirty).unwrap_err();
 
         assert!(
-            refused.contains("the name holds characters a draft does not carry"),
+            refused.contains("the name holds characters that a draft does not carry"),
             "{refused}"
         );
     }
@@ -971,7 +992,10 @@ mod tests {
         );
         let refused = aim(&entry(false, TargetClass::Host, vec![host]), &node()).unwrap_err();
 
-        assert!(refused.contains("refuses the value of host"), "{refused}");
+        assert!(
+            refused.contains("does not take the value that is known for host"),
+            "{refused}"
+        );
     }
 
     #[test]
@@ -1017,9 +1041,9 @@ mod tests {
         let refused = aim(block, &cache).unwrap_err();
         let local_refused = aim(&local, &cache).unwrap_err();
 
-        assert!(refused.contains("the node records no"), "{refused}");
+        assert!(refused.contains("Tumult knows no "), "{refused}");
         assert!(
-            local_refused.contains("acts on the machine that runs Tumult"),
+            local_refused.contains("would act on the machine that runs Tumult"),
             "{local_refused}"
         );
     }

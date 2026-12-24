@@ -113,14 +113,18 @@ pub(crate) fn draft(
     let environment = target
         .environment
         .clone()
-        .ok_or_else(|| format!("{} names no environment", target.label))?;
-    let url = target
-        .properties
-        .get(&Property::Url)
-        .ok_or_else(|| format!("{} records no address to send a load to", target.label))?;
+        .ok_or_else(|| super::draft::names_no_environment(target))?;
+    let url = target.properties.get(&Property::Url).ok_or_else(|| {
+        format!(
+            "Tumult knows no address of {} to send a load to. Name its url in a step of its \
+                 experiment",
+            target.label
+        )
+    })?;
     if names_this_machine(&url.value) {
         return Err(format!(
-            "{} records {}, the machine that runs Tumult: a load there loads that machine",
+            "{} is at {}, the machine that runs Tumult, so the load would go to that machine. Name \
+             the url of the target in its experiment",
             target.label, url.value
         ));
     }

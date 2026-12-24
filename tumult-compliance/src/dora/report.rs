@@ -348,7 +348,8 @@ fn cells(matrix: &Matrix<'_>, groups: &[Group]) -> Vec<Value> {
 
 /// One evidence row. With `costs`, a run that named an active SLO
 /// carries `slos`: what it cost each one. A run that named none is cited
-/// as before.
+/// as before. A run that no other person is known to have approved says so
+/// in `approval`.
 fn evidence_json(scored: &Scored<'_>, costs: bool) -> Value {
     let e = scored.evidence;
     let mut out = json!({
@@ -367,6 +368,9 @@ fn evidence_json(scored: &Scored<'_>, costs: bool) -> Value {
     });
     if costs && !e.slos.is_empty() {
         out["slos"] = e.slos.iter().map(slo_cost_json).collect();
+    }
+    if let Some(words) = e.approval {
+        out["approval"] = json!(words);
     }
     out
 }

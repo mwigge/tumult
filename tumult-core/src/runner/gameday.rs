@@ -381,6 +381,7 @@ pub fn run_gameday_with_wiring(
             tool_policy: config.tool_policy.clone(),
             // Each experiment of the day is a run of its own.
             experiment_id: None,
+            asked_environment: config.asked_environment.clone(),
         };
         let wiring = wiring(index, experiment);
         match run_experiment(experiment, &wiring.executor, &wiring.controls, &exp_config) {

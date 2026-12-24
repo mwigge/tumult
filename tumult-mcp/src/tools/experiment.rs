@@ -548,6 +548,8 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
         slos,
         experiment_id: None,
         tool_policy,
+        // No request of a daemon: the plan alone names its environment.
+        asked_environment: None,
     };
 
     // One writer per lake, as for `tumult run`: where the journal goes is

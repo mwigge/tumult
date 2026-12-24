@@ -11,9 +11,9 @@ tumultd is healthy. With the bootstrap token of admin it makes four users:
     reviewer    approver, environment lab: verifies a record the learner
                 submits, since the one who enters a record cannot verify it.
     second-admin
-                admin, every environment: a person signs in as this user to
-                approve a run of tier T3 that admin asked for, since no one
-                approves their own run. No token of it is made.
+                admin, every environment: the other person of the example for
+                production, where admin may not approve a run that admin
+                asked for. No token of it is made.
 
 It mints a token for lab-runner and writes it to the token volume, which
 only the labs read. It mints one for learner too: the drill of the DR lab

@@ -29,7 +29,8 @@ pub struct ScheduleRow {
     /// `runs.params_json`); `None` for none.
     pub vars_json: Option<String>,
     /// Execution environment, tier-classified at fire time like
-    /// `POST /api/runs` (`"dev"` default).
+    /// `POST /api/runs`. Empty when the one who made the schedule named
+    /// none: see [`Self::environment`].
     pub env: String,
     pub target: Option<String>,
     pub enabled: bool,
@@ -38,6 +39,17 @@ pub struct ScheduleRow {
     pub last_run_id: Option<String>,
     pub created_by: Option<String>,
     pub created_at_ns: i64,
+}
+
+impl ScheduleRow {
+    /// The environment its runs go to: `dev` when none was named.
+    #[must_use]
+    pub fn environment(&self) -> &str {
+        if self.env.is_empty() {
+            return "dev";
+        }
+        &self.env
+    }
 }
 
 impl Writer {

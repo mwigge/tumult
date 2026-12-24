@@ -4,7 +4,16 @@
     // the admin-only two-step break-glass override (open the form, then
     // confirm with a justification).
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import { needsAdmin, offersApprove, requestChanges } from '#lib/approval.js';
+    import {
+        OWN_RUN,
+        WHAT_IT_BINDS,
+        adminApproves,
+        daemonPlace,
+        needsAdmin,
+        offersApprove,
+        ownRunBlocked,
+        requestChanges,
+    } from '#lib/approval.js';
     import type { RunAuditEntry, RunDetail, RunExecState } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import BoundTools from './BoundTools.svelte';
@@ -71,7 +80,7 @@
         if (breakGlassBusy || !shown) return;
         breakGlassError = null;
         if (breakGlassJustification.trim().length < 10) {
-            breakGlassError = 'justification must be at least 10 characters';
+            breakGlassError = 'Say why in at least 10 characters.';
             return;
         }
         breakGlassBusy = true;
@@ -100,6 +109,10 @@
 {#if approval.request}
     {@const req = approval.request}
     {@const ttl = expiry(req.expires_at_ns)}
+    {@const ownBlocked = ownRunBlocked(req)}
+    {@const mayApprove =
+        !ownBlocked &&
+        offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
     <Panel style="margin-bottom: var(--space-4)">
         <h2>
             Approval chain
@@ -114,10 +127,17 @@
             {#if req.consumed_at_ns !== null}
                 <Badge tone="neutral" title={fmtTs(req.consumed_at_ns)} label="consumed" />
             {/if}
+            {#if approval.note}
+                <Badge tone="neutral" label={approval.note} />
+            {/if}
         </h2>
 
         <div class="ap-meta">
-            <div><span class="label-caps">Env</span><b>{req.env}</b></div>
+            <div>
+                <span class="label-caps">Env</span><b>
+                    {req.env}{req.env_stated === false ? ' (not stated)' : ''}
+                </b>
+            </div>
             <div><span class="label-caps">Target</span><b>{req.target ?? '—'}</b></div>
             <div>
                 <span class="label-caps">Requested by</span>
@@ -166,24 +186,32 @@
 
         {#if runState === 'pending_approval' && approval.cannot_approve}
             <div class="blocked-line" role="status">{approval.cannot_approve.hint}</div>
+        {:else if runState === 'pending_approval' && canDecide && ownBlocked}
+            <div class="blocked-line" role="status">{ownBlocked}</div>
         {:else if runState === 'pending_approval' && canDecide}
+            {#if req.asked_by_you && mayApprove}
+                <p class="binds">{OWN_RUN}</p>
+            {/if}
             <p class="binds">
+                {daemonPlace(req.daemon_environment)}
                 {#if needsAdmin({ canDecide, isAdmin }, req.approver_role)}
-                    An administrator approves a run of tier {req.tier}.
+                    {adminApproves(req.tier)}
                 {/if}
-                One approval binds this plan and its tools to its environment and target, for this run.
+                {WHAT_IT_BINDS}
             </p>
         {/if}
 
         {#if runState === 'pending_approval' && canDecide}
             <div class="ap-actions">
-                <input
-                    type="text"
-                    aria-label="Decision note"
-                    placeholder="decision note…"
-                    bind:value={approvalNote}
-                />
-                {#if offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
+                {#if !ownBlocked}
+                    <input
+                        type="text"
+                        aria-label="Decision note"
+                        placeholder="decision note…"
+                        bind:value={approvalNote}
+                    />
+                {/if}
+                {#if mayApprove}
                     <button
                         class="btn"
                         onclick={() => decide(true)}
@@ -192,9 +220,15 @@
                         Approve
                     </button>
                 {/if}
-                <button class="btn danger" onclick={() => decide(false)} disabled={approvalBusy}>
-                    Reject
-                </button>
+                {#if !ownBlocked}
+                    <button
+                        class="btn danger"
+                        onclick={() => decide(false)}
+                        disabled={approvalBusy}
+                    >
+                        Reject
+                    </button>
+                {/if}
                 {#if isAdmin && !breakGlassOpen}
                     <button class="btn glass" onclick={() => (breakGlassOpen = true)}>
                         Break glass
@@ -217,13 +251,14 @@
         {#if runState === 'pending_approval' && isAdmin && breakGlassOpen}
             <div class="glass-form">
                 <p class="warn-copy">
-                    Break glass starts the run without an approval. The override is audited and
-                    creates compliance debt. Use it only when no one can approve the run.
+                    Break glass starts the run now, without an approval. Use it only in an
+                    emergency, when no one can approve the run. The audit trail keeps your name and
+                    your reason, and Tumult makes a draft record for you to review later.
                 </p>
                 <textarea
                     rows="3"
                     aria-label="Justification"
-                    placeholder="justification (min 10 characters)…"
+                    placeholder="Why can this not wait for an approval? At least 10 characters"
                     bind:value={breakGlassJustification}></textarea>
                 <div class="ap-actions">
                     <button

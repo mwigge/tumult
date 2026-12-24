@@ -427,6 +427,7 @@ jobs:
       - run: python3 scripts/test-check-process-steps.py
       - run: python3 scripts/check-process-steps.py --check
       - run: python3 scripts/test-demo-slos.py
+      - run: python3 scripts/test-demo-seed.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py
       - run: python3 scripts/test-smoke-daemon-binary.py

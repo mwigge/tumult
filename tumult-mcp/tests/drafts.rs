@@ -666,7 +666,7 @@ fn text_from_outside_and_values_of_a_caller_stay_data() {
     let vera = server.session(Some(&story.daemon.viewer));
     let ask = json!({ "candidate": candidate["id"] });
     let said = refused(&vera.call("tumult_draft_experiment", &ask));
-    assert!(said.contains("requires the 'operator' role"), "{said}");
+    assert!(said.contains("needs the role operator"), "{said}");
 }
 
 /// The policy of the daemon does not list the host of the cache in `qa`.

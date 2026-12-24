@@ -118,3 +118,20 @@ fn a_schedule_that_moved_on_keeps_its_last_run() {
     assert_eq!(row.last_run_id.as_deref(), Some("run-1"));
     assert_eq!((row.last_run_at_ns, row.next_run_at_ns), (Some(100), 300));
 }
+
+/// A schedule whose maker named no environment is stored so, and its runs
+/// go to `dev`.
+#[test]
+fn a_schedule_keeps_that_no_environment_was_named() {
+    let named = schedule("s-1", true, 1);
+    let unnamed = ScheduleRow {
+        env: String::new(),
+        ..named.clone()
+    };
+    let staging = ScheduleRow {
+        env: "staging".into(),
+        ..named
+    };
+    assert_eq!(unnamed.environment(), "dev");
+    assert_eq!(staging.environment(), "staging");
+}

@@ -31,6 +31,16 @@ flowchart LR
 | Run the MCP server | [Experiments](#experiments), [The daemon](#the-daemon) for the tool policy, [The MCP server](#the-mcp-server) |
 | Use the Docker images or a clone | [Images and compose files](#images-and-compose-files) too |
 
+## Before you start the new daemon
+
+| You have | What happens | What to do first |
+|---|---|---|
+| `TUMULT_ENVIRONMENT` set already, or [bindings](../guides/execution-bindings.md), with a name such as `eu-west-1` or `customer-a` | The name does not say whether it is production, so 3.1.2 takes it for a test place. People may then approve the runs they asked for. 3.1.1 refused that | Is it production? List the name before you start 3.1.2: `TUMULT_PRODUCTION_ENVIRONMENTS=eu-west-1,customer-a` |
+
+The daemon warns of each such name at its start, with the event
+`environment.not_clear`, and an admin reads it on the page **Approvals**. See
+[who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).
+
 ## Do it
 
 1. Install the new `tumult` CLI, and check each experiment with it. It
@@ -145,7 +155,7 @@ Every field is in [How to add a tool](add-a-tool.md).
 | A dry run with no `env` answers for `dev`, as the run does | Scripts that read a `null` tier | Send `env` |
 | A run reaches only the hosts, containers, namespaces and cloud functions you list. A function that drops data or loads the host needs an entry too | Every daemon and every MCP server | Follow [Set up a daemon after the upgrade](daemon-after-the-upgrade.md): four steps, with each list and its command |
 | There is one tool policy file. The system file beside a named file is an error, and nothing starts | A host with a system file and a file named by `--policy` or `TUMULT_TOOL_POLICY`. For the CLI, a file in the home folder counts too | Keep one, and move the other away. The error names both. See [The tool policy file](tool-policy-file.md) |
-| One person approves a run. For tier T3 that person is an admin, and never the one who asked | Teams that had two approvers for T3 | Have two people who can take part: one asks, an admin approves. A run that waits from 3.1.1 needs one approval now. When a step of it is refused by the new tool policy, it can not be approved, and the answer names the step. Reject it, change the experiment and ask again |
+| One person approves a run. For tier T3 that person is an admin. The one who asked may approve it outside production, when `TUMULT_ENVIRONMENT` of the daemon or a binding says that it is not production | Teams that had two approvers for T3, and a server where nobody set `TUMULT_ENVIRONMENT` | Set `TUMULT_ENVIRONMENT` on `tumultd`: `production`, or the real name of a test server. With sign-in off there is one user, who counts as the one who asked: such a daemon needs `TUMULT_ENVIRONMENT=dev` to run a fault. List the names of your production that Tumult can not know in `TUMULT_PRODUCTION_ENVIRONMENTS`. See [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production, have two people: one asks, an admin approves. A run that waits from 3.1.1 needs one approval now. When a step of it is refused by the new tool policy, it can not be approved, and the answer names the step. Reject it, change the experiment and ask again |
 | A schedule whose plan the tool policy refuses makes a run that has failed at once, with the step and the rule as its error. No step starts | A schedule of a definition you registered before the upgrade | Do a dry run of the definition of each row of the Schedules page in **New run**, for its environment: it names each refused step. After the upgrade, the last run of such a schedule is `failed`. List the step or change the plan, and make the schedule again |
 | A plan with a rollback that acts, a control or a load is no longer tier T0, also when its method only probes | A plan of probes with one of these that you bound to an environment. It started with no approval, also from a schedule or a GameDay | One person approves each run of it now: an admin in production, else an approver. To start it with no approval, take out what acts. See [risk tiers](../architecture/runs-and-approvals.md#risk-tiers) |
 | An approval holds for one exact plan: its steps, environment, target and tools. A change to any of them voids it | Teams that change a plugin while a run waits. After an upgrade of the daemon, a waiting run may ask again | Approve the run again. The page of the run says what changed |

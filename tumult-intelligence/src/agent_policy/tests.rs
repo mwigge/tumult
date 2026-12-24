@@ -108,10 +108,15 @@ fn a_fault_with_nothing_else_lacks_all_four_in_order() {
     let says = |at: usize, words: &str| {
         assert!(found[at].reason.contains(words), "{}", found[at].reason);
     };
-    says(0, "add one under guards");
+    says(0, "Add one under guards");
     says(1, "step 'stop' does not end by itself");
-    says(2, "add environment under target");
-    says(3, "add blast_radius");
+    says(2, "Add environment under target");
+    says(3, "under blast_radius");
+    // Each says what is wrong, then what to do, in sentences of their own.
+    for lack in &found {
+        let (_, next) = lack.reason.split_once(". ").expect("a next step");
+        assert!(next.starts_with("Add "), "{}", lack.reason);
+    }
 }
 
 #[test]
@@ -412,8 +417,14 @@ fn a_person_reads_a_head_line_and_one_line_for_each_lack() {
     let lines = warning_lines(&one, None);
 
     assert_eq!(lines.len(), 3, "{lines:?}");
-    assert!(lines[0].starts_with("Agent policy: WARNING"), "{lines:?}");
-    assert!(lines[1].starts_with("  a fault needs a guard"), "{lines:?}");
+    assert!(
+        lines[0].starts_with("Only for AI agents: a person can run this. "),
+        "{lines:?}"
+    );
+    assert!(
+        lines[1].starts_with("  the plan has a fault and no guard"),
+        "{lines:?}"
+    );
     assert!(lines[2].contains("blast_radius"), "{lines:?}");
     assert_eq!(warning_lines(&whole(stop()), None), Vec::<String>::new());
 }

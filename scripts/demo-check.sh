@@ -21,7 +21,10 @@
 #                         plan scenarios the DR examples count for,
 #                         scripts/incident-check.py for the demo incident the
 #                         seed imported and for the incident feed of the DORA
-#                         score, and scripts/starmap-check.py for the Star Map.
+#                         score, scripts/seed-check.py for the GameDay
+#                         campaign of the seed, whose steps must have ended as
+#                         demo/kronika/gamedays/expectations.json says, and
+#                         scripts/starmap-check.py for the Star Map.
 #                         Last, scripts/slo-dora-check.py walks the Tour step
 #                         From SLO to DORA: it asks for the SLO example of the
 #                         Krönika demo through tumult-mcp and follows its run
@@ -137,6 +140,9 @@ DR_WAIT="${DR_WAIT:-30}"
 INCIDENT_CHECK="${REPO_ROOT}/scripts/incident-check.py"
 INCIDENT_FILE="${REPO_ROOT}/demo/kronika/incidents/demo-incident.json"
 INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
+# The GameDay campaign the seed ran, which must have ended.
+SEED_CHECK="${REPO_ROOT}/scripts/seed-check.py"
+SEED_WAIT="${SEED_WAIT:-30}"
 # What the journal of each experiment of the Krönika seed must hold.
 SEED_EXPECTATIONS="${REPO_ROOT}/demo/kronika/experiments/expectations.json"
 # The Tour step From SLO to DORA: the check asks for its example through
@@ -354,7 +360,7 @@ check_seed() {
   fi
   code="$(docker wait "$id" </dev/null 2>&1)" || code="unknown (${code})"
   if [[ "$code" != 0 ]]; then
-    fail "seed: it ended with exit ${code}"
+    fail "seed: it ended with exit ${code}: $(seed_said "$id")"
     return 1
   fi
   if ! docker cp "${id}:/tmp/journals/." "${WORK}/seed" </dev/null >/dev/null 2>&1; then
@@ -362,6 +368,27 @@ check_seed() {
     return 1
   fi
   check_journals kronika-seed "$SEED_EXPECTATIONS" "${WORK}/seed" "seed: "
+}
+
+# What the seed container `$1` said of the parts that failed.
+seed_said() {
+  local said
+  said="$(docker logs "$1" </dev/null 2>&1 | grep FAILED | tail -n 5 | tr '\n' ' ')" || said=""
+  echo "${said:-see docker logs of the seed}"
+}
+
+# Ask Krönika whether the GameDay campaign of the seed ended.
+assert_seed_gameday() {
+  local rc=0 out
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" python3 "$SEED_CHECK" "$KRONIKA_URL" \
+    --expectations "$GAMEDAY_EXPECTATIONS" --wait "$SEED_WAIT" 2>&1)" || rc=1
+  if [[ -z "$out" ]]; then
+    fail "gameday: the check printed nothing"
+    rc=1
+  elif ! report_lines <<<"$out"; then
+    rc=1
+  fi
+  return $rc
 }
 
 # ── Sweep ─────────────────────────────────────────────────────────
@@ -776,6 +803,8 @@ fi
 
 echo "Checking the journal of each run of the Krönika seed against demo/kronika/experiments/expectations.json..."
 check_seed || FAILURES=$((FAILURES + JOURNAL_FAILS))
+echo "Asking Krönika whether the GameDay campaign of its seed ended..."
+assert_seed_gameday || record_fail
 
 echo ""
 if sweep; then

@@ -5,8 +5,10 @@
 //! approval can release.
 //!
 //! One approval releases a run, before its request expires. It comes from a
-//! person who did not ask for the run, who has the role its tier needs
-//! ([`approver_role`]) and who may act in its environment. A run without an
+//! person who has the role its tier needs ([`approver_role`]) and who may
+//! act in its environment. The person who asked for the run may give it
+//! only outside production, as [`tumult_ingest::own_run`] decides from what
+//! is stored; else it is another person. A run without an
 //! execution binding is tier T3, and its environment is only what the
 //! request says. Its approval is what binds the plan to that environment,
 //! so it comes from an admin who may act in every environment.
@@ -23,12 +25,15 @@
 //! before.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tumult_auth::Role;
-use tumult_core::types::Experiment;
+use tumult_core::types::{Experiment, RunPeople};
 use tumult_ingest::approvals::Tier;
+use tumult_ingest::own_run::{place_of, Asked, Place};
+use tumult_ingest::runs::ServerSources;
 use tumult_lake::approvals::APPROVALS_REQUIRED;
 use tumult_lake::{run_state, Reader};
 
@@ -36,7 +41,18 @@ use crate::auth::Principal;
 use crate::sql_util::now_ns;
 
 /// Who asks for a run while sign-in is off, as the run queue records it.
-pub(crate) const OPEN_REQUESTER: &str = "synthetic";
+pub(crate) const OPEN_REQUESTER: &str = RunPeople::OPEN_REQUESTER;
+
+/// What the rule reads of the daemon.
+#[derive(Clone)]
+pub(crate) struct Daemon {
+    pub(crate) db_path: Arc<PathBuf>,
+    pub(crate) sources: ServerSources,
+    /// Where the operator says that it runs.
+    pub(crate) environment: Option<String>,
+    /// It is told to use an autopilot policy that did not load.
+    pub(crate) broken_policy: bool,
+}
 
 /// The role that approves a run of the tier `tier`: an approver for T1 and
 /// T2, an admin for T3 and for a tier this version does not know.
@@ -58,8 +74,10 @@ pub(crate) struct Approver {
 
 impl From<&Principal> for Approver {
     fn from(principal: &Principal) -> Self {
+        // While sign-in is off there is one identity, and it asked.
+        let username = principal.actor();
         Self {
-            username: principal.username.clone(),
+            username: username.unwrap_or_else(|| OPEN_REQUESTER.into()),
             role: principal.role,
             scopes: principal.env_scopes.clone(),
         }
@@ -68,7 +86,7 @@ impl From<&Principal> for Approver {
 
 /// The approval request the rule reads: one that waits, or the one a dry
 /// run would make.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Request<'a> {
     pub(crate) tier: &'a str,
     pub(crate) env: &'a str,
@@ -76,6 +94,8 @@ pub(crate) struct Request<'a> {
     /// none.
     pub(crate) bound: bool,
     pub(crate) requested_by: &'a str,
+    /// Where the run goes: whether its requester may approve it.
+    pub(crate) place: Place,
     /// When it expires; `None` before it is made.
     pub(crate) expires_at_ns: Option<i64>,
     /// An admin broke the glass: the queue starts the run without an
@@ -89,6 +109,17 @@ impl Request<'_> {
         self.expires_at_ns.is_some_and(|at| now_ns > at)
     }
 
+    /// Whether the person `username` asked for the run.
+    pub(crate) fn asked_by(&self, username: &str) -> bool {
+        RunPeople::is_one_person(Some(self.requested_by), Some(username))
+    }
+
+    /// Whether another person has to approve it, and nobody knows who asked:
+    /// it was asked for while sign-in was off.
+    pub(crate) fn nobody_known_asked(&self) -> bool {
+        self.requested_by == OPEN_REQUESTER && self.place != Place::NotProduction
+    }
+
     /// Whether the gate of tier T3 checks it: each run an admin approves.
     pub(crate) fn gated(&self) -> bool {
         approver_role(self.tier) == Role::Admin
@@ -98,8 +129,12 @@ impl Request<'_> {
 /// What a person lacks to approve a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Lack {
-    /// They asked for the run themselves.
+    /// They asked for the run themselves, and it is in production or may
+    /// be.
     Distance,
+    /// A requester that is known: the run was asked for while sign-in was
+    /// off, so no one is known to be another person.
+    Requester,
     /// The role that approves its tier.
     Role,
     /// Access to its environment.
@@ -110,8 +145,11 @@ pub(crate) enum Lack {
 
 /// What `approver` lacks to approve `request`, or `None` when they may.
 pub(crate) fn lack(approver: &Approver, request: &Request<'_>) -> Option<Lack> {
-    if approver.username == request.requested_by {
+    if request.asked_by(&approver.username) && request.place != Place::NotProduction {
         return Some(Lack::Distance);
+    }
+    if request.nobody_known_asked() {
+        return Some(Lack::Requester);
     }
     if approver.role < approver_role(request.tier) {
         return Some(Lack::Role);
@@ -132,6 +170,8 @@ pub(crate) enum Blocker {
     Expired,
     /// Tier T3, and the autopilot policy of the daemon did not load.
     BrokenPolicy,
+    /// Nobody knows who asked, and another person has to approve it.
+    Requester,
     /// No one may approve the run.
     Approvers,
 }
@@ -153,6 +193,10 @@ pub(crate) fn blocker(
     }
     if request.gated() && broken_policy {
         return Some(Blocker::BrokenPolicy);
+    }
+    let signed_in = approvers.iter().any(|one| one.username != OPEN_REQUESTER);
+    if signed_in && request.nobody_known_asked() {
+        return Some(Blocker::Requester);
     }
     let someone = approvers.iter().any(|one| lack(one, request).is_none());
     (!someone).then_some(Blocker::Approvers)
@@ -180,35 +224,52 @@ pub(crate) fn hint(blocker: Blocker, request: &Request<'_>) -> Value {
                  file and restart the daemon, or use break-glass."
             ),
         ),
+        Blocker::Requester => (
+            "requester_unknown",
+            request.place.needs_a_known_requester().unwrap_or_default(),
+        ),
         Blocker::Approvers => (
             "approvers",
             format!(
                 "No one can approve this run. {} There is no such user. An administrator can \
-                 give one more user that role and access, or use break-glass.",
-                wanted(request)
+                 give one more user that role and access, or use break-glass.{}",
+                wanted(request),
+                how_to_say_it(request),
             ),
         ),
     };
     json!({"reason": reason, "hint": hint})
 }
 
+/// On a server that no operator said anything of: how to say it.
+fn how_to_say_it(request: &Request<'_>) -> String {
+    if request.place == Place::Unsaid {
+        return format!(" {}", Place::HOW_TO_SAY_IT);
+    }
+    String::new()
+}
+
 /// The approval that releases `request`, in plain words.
 fn wanted(request: &Request<'_>) -> String {
     let env = request.env;
+    let another = if request.place == Place::NotProduction {
+        "who"
+    } else {
+        "who did not ask for it and"
+    };
     if approver_role(request.tier) == Role::Approver {
         return format!(
-            "It needs one approval from an approver who did not ask for it and may act in \
-             environment {env:?}."
+            "It needs one approval from an approver {another} may act in environment {env:?}."
         );
     }
     let access = if request.bound {
         format!("environment {env:?}")
     } else {
-        format!("every environment: the run has no execution binding for environment {env:?}")
+        format!("every environment, because no admin bound its plan to environment {env:?}")
     };
     format!(
-        "It is tier {}, so it needs one approval from a user with the admin role who did not ask \
-         for it and may act in {access}.",
+        "It is tier {}, so it needs one approval from a user with the admin role {another} may \
+         act in {access}.",
         request.tier
     )
 }
@@ -246,13 +307,15 @@ pub(crate) fn approvers(reader: &Reader) -> Result<Vec<Approver>, String> {
 /// The `cannot_approve` of the request a run of the tier `tier` would make
 /// in `env`, asked for by `requested_by`: `null` when an approval could
 /// release it, and always `null` for a tier T0 run, which never waits.
-/// `bound` reads whether the execution has a binding.
+/// `bound` reads whether the execution has a binding, and `place` where the
+/// run goes.
 pub(crate) fn for_request(
     tier: Tier,
     env: &str,
     requested_by: &str,
     broken_policy: bool,
     approvers: &[Approver],
+    place: Place,
     bound: impl FnOnce() -> Result<bool, String>,
 ) -> Value {
     if tier == Tier::T0 {
@@ -263,6 +326,7 @@ pub(crate) fn for_request(
         env,
         bound: is_bound(tier.as_str(), bound),
         requested_by,
+        place,
         expires_at_ns: None,
         break_glass: false,
     };
@@ -271,17 +335,33 @@ pub(crate) fn for_request(
 }
 
 /// The stored approval `request` of a run as the rule reads it.
-pub(crate) fn stored<'a>(
-    reader: &Reader,
-    db_path: &Path,
-    sources: &tumult_ingest::runs::ServerSources,
-    request: &'a Value,
-) -> Request<'a> {
+pub(crate) fn stored<'a>(reader: &Reader, daemon: &Daemon, request: &'a Value) -> Request<'a> {
     let tier = request["tier"].as_str().unwrap_or_default();
+    let env = request["env"].as_str().unwrap_or_default();
+    let target = request["target"].as_str();
+    let plan = plan_of_request(reader, &daemon.sources, request);
+    if let Err(error) = &plan {
+        tracing::warn!("error.message" = %error, "cannot read the plan of a waiting run");
+    }
+    let place = place_of(
+        &daemon.db_path,
+        &Asked {
+            env,
+            target,
+            plan: plan.as_ref().ok().map(|(plan, injected)| (plan, injected)),
+            daemon: daemon.environment.as_deref(),
+        },
+    );
+    let bound = || {
+        let (experiment, injected) = plan?;
+        let db_path = &daemon.db_path;
+        tumult_ingest::execution_policy::is_bound(db_path, &experiment, &injected, env, target)
+    };
     Request {
         tier,
-        env: request["env"].as_str().unwrap_or_default(),
-        bound: is_bound(tier, || execution_bound(reader, db_path, sources, request)),
+        env,
+        bound: is_bound(tier, bound),
+        place,
         requested_by: request["requested_by"].as_str().unwrap_or_default(),
         expires_at_ns: Some(request["expires_at_ns"].as_i64().unwrap_or(0)),
         break_glass: request["break_glass"].as_bool().unwrap_or(false),
@@ -305,19 +385,36 @@ fn is_bound(tier: &str, bound: impl FnOnce() -> Result<bool, String>) -> bool {
     })
 }
 
-/// The `cannot_approve` of the stored approval `request` of a run that
-/// waits for approval: `null` when an approval can still release the run.
+/// Tell `username` what the stored approval `request` of a run that waits
+/// asks for: `asked_by_you`, `needs_another_person`, why its requester may
+/// not approve it or `null`, and `daemon_environment`, where the operator
+/// says that the daemon runs. Answers its `cannot_approve`: `null` when an
+/// approval can still release the run.
 fn for_pending(
     reader: &Reader,
-    db_path: &Path,
-    sources: &tumult_ingest::runs::ServerSources,
-    request: &Value,
-    broken_policy: bool,
+    daemon: &Daemon,
+    request: &mut Value,
+    username: &str,
     approvers: &[Approver],
 ) -> Value {
-    let pending = stored(reader, db_path, sources, request);
-    blocker(&pending, now_ns(), broken_policy, approvers)
-        .map_or(Value::Null, |found| hint(found, &pending))
+    let (told, blocked) = {
+        let pending = stored(reader, daemon, request);
+        let told = [
+            ("asked_by_you", json!(pending.asked_by(username))),
+            (
+                "needs_another_person",
+                json!(pending.place.needs_another_person()),
+            ),
+            ("daemon_environment", json!(daemon.environment)),
+        ];
+        let blocked = blocker(&pending, now_ns(), daemon.broken_policy, approvers)
+            .map_or(Value::Null, |found| hint(found, &pending));
+        (told, blocked)
+    };
+    for (name, value) in told {
+        request[name] = value;
+    }
+    blocked
 }
 
 /// Say in the stored approval `request` of a run which role approves it. A
@@ -331,49 +428,53 @@ fn describe(request: &mut Value, waiting: bool) {
     }
 }
 
-/// Describe the approval `request` of `run` for its reader, and answer its
-/// `cannot_approve`: `null` unless the run waits for approval.
+/// Whether the one who asked for the run named its environment, from its
+/// audit trail `audit`. A run of an older version keeps no word of it.
+fn env_stated(audit: &[Value]) -> bool {
+    let context = audit
+        .iter()
+        .find(|event| event["event"] == "requested_context")
+        .and_then(|event| event["detail"].as_str())
+        .and_then(|detail| serde_json::from_str::<Value>(detail).ok());
+    context.is_none_or(|context| context["env_stated"] != false)
+}
+
+/// Describe the approval `request` of `run`, with the audit trail `audit`,
+/// for its reader `username`, and answer its `cannot_approve`: `null`
+/// unless the run waits for approval.
 ///
 /// # Errors
 /// Returns an error if a read of the lake fails.
 pub(crate) fn for_run(
     reader: &Reader,
-    db_path: &Path,
-    sources: &tumult_ingest::runs::ServerSources,
-    run: &Value,
+    daemon: &Daemon,
+    (run, audit): (&Value, &[Value]),
     request: Option<&mut Value>,
-    broken_policy: bool,
+    username: &str,
 ) -> Result<Value, String> {
     let Some(request) = request else {
         return Ok(Value::Null);
     };
     let waiting = run["state"] == run_state::PENDING_APPROVAL;
     describe(request, waiting);
+    request["env_stated"] = json!(env_stated(audit));
     if !waiting {
         return Ok(Value::Null);
     }
     let approvers = approvers(reader)?;
-    Ok(for_pending(
-        reader,
-        db_path,
-        sources,
-        request,
-        broken_policy,
-        &approvers,
-    ))
+    Ok(for_pending(reader, daemon, request, username, &approvers))
 }
 
-/// Describe each row of the approval queue for its reader, with its
+/// Describe each row of the approval queue for `username`, with its
 /// `cannot_approve`.
 ///
 /// # Errors
 /// Returns an error if a read of the lake fails.
 pub(crate) fn annotate_queue(
     reader: &Reader,
-    db_path: &Path,
-    sources: &tumult_ingest::runs::ServerSources,
+    daemon: &Daemon,
     rows: &mut [Value],
-    broken_policy: bool,
+    username: &str,
 ) -> Result<(), String> {
     if rows.is_empty() {
         return Ok(());
@@ -381,33 +482,26 @@ pub(crate) fn annotate_queue(
     let approvers = approvers(reader)?;
     for row in rows {
         describe(row, true);
-        row["cannot_approve"] =
-            for_pending(reader, db_path, sources, row, broken_policy, &approvers);
+        let run_id = row["run_id"].as_str().unwrap_or_default();
+        let audit = reader.run_audit_trail(run_id).map_err(|e| e.to_string())?;
+        row["env_stated"] = json!(env_stated(&audit));
+        row["cannot_approve"] = for_pending(reader, daemon, row, username, &approvers);
     }
     Ok(())
 }
 
-/// Whether the execution of the run of the stored approval `request` has a
-/// binding for the environment and the target of the request.
-fn execution_bound(
+/// The [`plan`] of the run of the stored approval `request`.
+fn plan_of_request(
     reader: &Reader,
-    db_path: &Path,
-    sources: &tumult_ingest::runs::ServerSources,
+    sources: &ServerSources,
     request: &Value,
-) -> Result<bool, String> {
+) -> Result<(Experiment, HashMap<String, String>), String> {
     let run_id = request["run_id"].as_str().unwrap_or_default();
     let run = reader
         .run_get(run_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("run {run_id} is missing"))?;
-    let (experiment, injected) = plan(reader, &run, sources)?;
-    tumult_ingest::execution_policy::is_bound(
-        db_path,
-        &experiment,
-        &injected,
-        request["env"].as_str().unwrap_or_default(),
-        request["target"].as_str(),
-    )
+    plan(reader, &run, sources)
 }
 
 /// The plan of `run` from its pinned inputs (the registered definition and
@@ -419,7 +513,7 @@ fn execution_bound(
 pub(crate) fn plan(
     reader: &Reader,
     run: &Value,
-    sources: &tumult_ingest::runs::ServerSources,
+    sources: &ServerSources,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
     let registry_id = run["registry_id"].as_str().unwrap_or_default();
     let definition = reader
@@ -465,9 +559,11 @@ mod tests {
         person(name, Role::Admin, scopes)
     }
 
-    /// A bound run that dave asked for in `dev`.
+    /// A bound run in production that dave asked for, in an environment
+    /// that only the operator knows to be production.
     fn request(tier: &str) -> Request<'_> {
         Request {
+            place: Place::Production("The operator says so.".into()),
             tier,
             env: "dev",
             bound: true,
@@ -516,12 +612,45 @@ mod tests {
         }
     }
 
+    /// [`request`] outside production.
+    fn elsewhere(tier: &str) -> Request<'_> {
+        Request {
+            place: Place::NotProduction,
+            ..request(tier)
+        }
+    }
+
     #[test]
-    fn no_one_approves_the_run_they_asked_for() {
-        assert_eq!(
-            lack(&admin("dave", &[]), &request("T1")),
-            Some(Lack::Distance)
-        );
+    fn a_person_approves_the_run_they_asked_for_only_outside_production() {
+        let dave = admin("dave", &[]);
+        let unsaid = Request {
+            place: Place::Unsaid,
+            ..request("T1")
+        };
+        assert_eq!(lack(&dave, &request("T1")), Some(Lack::Distance));
+        assert_eq!(lack(&dave, &unsaid), Some(Lack::Distance));
+        assert_eq!(lack(&dave, &elsewhere("T3")), None);
+        // They need the role and the environment of any approver.
+        let dave = approver("dave", &["staging"]);
+        assert_eq!(lack(&dave, &elsewhere("T3")), Some(Lack::Role));
+        assert_eq!(lack(&dave, &elsewhere("T1")), Some(Lack::Environment));
+    }
+
+    #[test]
+    fn a_hint_asks_for_another_person_only_where_one_is_needed() {
+        let who = "who did not ask for it";
+        for tier in ["T1", "T3"] {
+            assert!(wanted(&request(tier)).contains(who), "{tier}");
+            assert!(!wanted(&elsewhere(tier)).contains(who), "{tier}");
+        }
+        let unsaid = Request {
+            place: Place::Unsaid,
+            ..request("T1")
+        };
+        let (_, text) = told(Blocker::Approvers, &unsaid);
+        assert!(text.contains("TUMULT_ENVIRONMENT=dev"), "{text}");
+        let (_, text) = told(Blocker::Approvers, &request("T1"));
+        assert!(!text.contains("TUMULT_ENVIRONMENT"), "{text}");
     }
 
     #[test]
@@ -623,16 +752,16 @@ mod tests {
 
         let (_, text) = told(Blocker::Approvers, &unbound());
         assert!(text.contains("may act in every environment"), "{text}");
-        assert!(text.contains("no execution binding"), "{text}");
+        assert!(text.contains("no admin bound its plan"), "{text}");
     }
 
     #[test]
     fn a_dry_run_of_a_tier_t0_run_has_no_hint() {
         assert_eq!(
-            for_request(Tier::T0, "dev", "dave", false, &[], unread),
+            for_request(Tier::T0, "dev", "dave", false, &[], Place::Unsaid, unread),
             Value::Null
         );
-        let found = for_request(Tier::T1, "dev", "dave", false, &[], unread);
+        let found = for_request(Tier::T1, "dev", "dave", false, &[], Place::Unsaid, unread);
         assert_eq!(found["reason"], "approvers");
     }
 
@@ -640,7 +769,15 @@ mod tests {
     fn a_dry_run_reads_whether_a_tier_t3_run_is_bound() {
         let people = [admin("root", &["dev"])];
         let ask = |bound: Result<bool, String>| {
-            for_request(Tier::T3, "dev", "dave", false, &people, || bound)
+            for_request(
+                Tier::T3,
+                "dev",
+                "dave",
+                false,
+                &people,
+                Place::Unsaid,
+                || bound,
+            )
         };
         assert_eq!(ask(Ok(true)), Value::Null);
         assert_eq!(ask(Ok(false))["reason"], "approvers");
@@ -687,10 +824,7 @@ mod tests {
     fn with_sign_in_off_the_open_identity_is_the_one_approver() {
         let (_dir, store) = lake();
         let reader = store.read_only().expect("a reader");
-        assert_eq!(
-            approvers(&reader),
-            Ok(vec![admin(&Principal::synthetic().username, &[])])
-        );
+        assert_eq!(approvers(&reader), Ok(vec![admin(OPEN_REQUESTER, &[])]));
     }
 
     #[test]
@@ -725,6 +859,16 @@ mod tests {
         tumult_ingest::runs::no_server_sources()
     }
 
+    /// A daemon on the lake at `db_path` of which the operator says nothing.
+    fn daemon(db_path: &std::path::Path, broken_policy: bool) -> Daemon {
+        Daemon {
+            db_path: Arc::new(db_path.to_path_buf()),
+            sources: no_sources(),
+            environment: None,
+            broken_policy,
+        }
+    }
+
     /// The approval request of run-1 in `dev`, as the lake gives it.
     fn stored_request(tier: &str) -> Value {
         json!({
@@ -739,16 +883,16 @@ mod tests {
         let reader = store.read_only().expect("a reader");
         let path = dir.path().join("lake.duckdb");
         let people = [admin("root", &["dev"])];
+        let mut request = stored_request("T3");
         let found = for_pending(
             &reader,
-            &path,
-            &no_sources(),
-            &stored_request("T3"),
-            false,
+            &daemon(&path, false),
+            &mut request,
+            "root",
             &people,
         );
         let text = found["hint"].as_str().unwrap_or_default();
-        assert!(text.contains("no execution binding"), "{found}");
+        assert!(text.contains("no admin bound its plan"), "{found}");
     }
 
     #[test]
@@ -758,7 +902,14 @@ mod tests {
         let path = dir.path().join("lake.duckdb");
         let people = [approver("bob", &[])];
         let found = |request: &Value, broken| {
-            for_pending(&reader, &path, &no_sources(), request, broken, &people)
+            let mut request = request.clone();
+            for_pending(
+                &reader,
+                &daemon(&path, broken),
+                &mut request,
+                "bob",
+                &people,
+            )
         };
         let mut request = stored_request("T1");
         assert_eq!(found(&request, false), Value::Null);
@@ -809,11 +960,15 @@ method[1]:
             .expect("a run");
         drop(writer);
         let reader = store.read_only().expect("a reader");
-        let request = stored_request("T3");
+        let mut request = stored_request("T3");
         let path = dir.path().join("lake.duckdb");
+        let daemon = daemon(&path, false);
         let people = [admin("root", &["dev"])];
         // No bindings file is next to the lake: the run resolves, unbound.
-        let found = for_pending(&reader, &path, &no_sources(), &request, false, &people);
+        let found = for_pending(&reader, &daemon, &mut request, "dave", &people);
+        assert_eq!(request["asked_by_you"], true, "{request}");
+        assert!(request["needs_another_person"].is_string(), "{request}");
+        assert_eq!(request["daemon_environment"], Value::Null, "{request}");
         assert_eq!(found["reason"], "approvers", "{found}");
 
         // A binding of the run as it was asked for, on db-1, binds it.
@@ -829,7 +984,9 @@ method[1]:
             bindings.to_string(),
         )
         .expect("a bindings file");
-        let found = for_pending(&reader, &path, &no_sources(), &request, false, &people);
+        let found = for_pending(&reader, &daemon, &mut request, "root", &people);
         assert_eq!(found, Value::Null);
+        assert_eq!(request["asked_by_you"], false, "{request}");
+        assert_eq!(request["needs_another_person"], Value::Null, "{request}");
     }
 }
