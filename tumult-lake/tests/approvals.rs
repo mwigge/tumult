@@ -104,6 +104,7 @@ fn decision(run_id: &str, approver: &str, dec: &str) -> ApprovalDecision {
         decision: dec.into(),
         note: None,
         decided_at_ns: 15,
+        outside_production: false,
     }
 }
 
@@ -125,6 +126,47 @@ fn request_decision_roundtrip_and_queue() {
     assert_eq!(decs[0]["approver"], serde_json::json!("bob"));
 }
 
+/// The writer checks the word of the daemon once more with what it knows.
+#[test]
+fn the_requester_decides_only_when_the_daemon_and_the_stored_environment_allow_it() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    for (n, (env, daemon_says, allowed)) in [
+        ("dev", true, true),
+        ("dev", false, false),
+        ("prod", true, false),
+        ("devprod", true, false),
+        ("", true, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let run_id = format!("run-{n}");
+        writer
+            .insert_approval_request(&ApprovalRequest {
+                env: env.into(),
+                requested_by: "alice".into(),
+                ..request(&run_id)
+            })
+            .unwrap();
+        for choice in [decision::APPROVED, decision::REJECTED] {
+            let own = ApprovalDecision {
+                outside_production: daemon_says,
+                ..decision(&run_id, "alice", choice)
+            };
+            let decided = writer.insert_approval_decision(&own);
+            // A second decision of one person is refused as such.
+            let refused = matches!(
+                decided,
+                Err(StoreError::Refused {
+                    reason: Refusal::SelfApproval { .. }
+                })
+            );
+            assert_eq!(!refused, allowed, "{env:?} {daemon_says} {choice}");
+        }
+    }
+}
+
 #[test]
 fn self_approval_and_duplicate_decision_are_rejected() {
     let (_d, store) = fixture();
@@ -134,7 +176,10 @@ fn self_approval_and_duplicate_decision_are_rejected() {
     let err = writer
         .insert_approval_decision(&decision("run-1", "alice", decision::APPROVED))
         .unwrap_err();
-    assert!(err.to_string().contains("self-approval"), "{err}");
+    assert!(
+        err.to_string().contains("another person has to approve it"),
+        "{err}"
+    );
 
     writer
         .insert_approval_decision(&decision("run-1", "bob", decision::APPROVED))
@@ -1038,4 +1083,31 @@ fn an_approval_stands_from_the_decision_to_the_end_of_its_request() {
         .unwrap();
     assert!(stands(20));
     assert!(!stands(21));
+}
+
+/// The list for the reports names the one whose approval counts, and no one
+/// for a request that nobody approved.
+#[test]
+fn the_list_of_requests_names_who_approved_each() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    for run_id in ["run-1", "run-2"] {
+        writer.insert_approval_request(&request(run_id)).unwrap();
+    }
+    writer
+        .insert_approval_decision(&decision("run-1", "bob", decision::APPROVED))
+        .unwrap();
+    writer
+        .insert_approval_decision(&decision("run-2", "carol", decision::REJECTED))
+        .unwrap();
+
+    let listed = store.read_only().unwrap().approvals_list(10).unwrap();
+
+    let approved_by = |run_id: &str| {
+        let row = listed.iter().find(|row| row["run_id"] == run_id).unwrap();
+        row["approved_by"].clone()
+    };
+    assert_eq!(listed.len(), 2);
+    assert_eq!(approved_by("run-1"), "bob");
+    assert_eq!(approved_by("run-2"), serde_json::Value::Null);
 }

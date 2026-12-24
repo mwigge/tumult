@@ -143,7 +143,10 @@ async fn approval_t1_flow_end_to_end() {
     .await;
     assert_eq!(status, 403, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("self-approval"),
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("another person has to approve it"),
         "{body}"
     );
 

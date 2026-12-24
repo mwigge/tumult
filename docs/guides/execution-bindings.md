@@ -29,7 +29,8 @@ flowchart TD
 | | Without a binding | With a binding |
 |---|---|---|
 | Tier | T3, also for a `dev` label or a run that says it only has probes | The normal rules. A plan that only measures is T0, any other plan in production stays T3, and the other risk rules still count |
-| Who approves | One admin who did not ask for the run | Whoever [the tier](../architecture/runs-and-approvals.md) asks for |
+| Who approves | One admin | Whoever [the tier](../architecture/runs-and-approvals.md) asks for |
+| May that be the one who asked? | Only when `TUMULT_ENVIRONMENT` of the daemon says it is not production | Also when the binding names an environment that is not production. See [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run) |
 | A user with environment scopes | Cannot start it | Can start it in their environments |
 | An admin with environment scopes | Cannot approve it | Can approve it in their environments |
 

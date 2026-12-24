@@ -185,7 +185,7 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
     let require_binding = match crate::execution_policy::actor_requires_binding(
         db_path,
         actor.as_deref(),
-        &schedule.env,
+        schedule.environment(),
     ) {
         Ok(required) => required,
         Err(error) => {
@@ -197,7 +197,8 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
         registry_id: definition.id,
         definition_toon: definition.definition_toon,
         vars: parse_vars(schedule),
-        env: schedule.env.clone(),
+        env: schedule.environment().to_string(),
+        env_stated: !schedule.env.is_empty(),
         target: schedule.target.clone(),
     };
     let (experiment, injected) = match prepare_run(
@@ -257,7 +258,7 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
         db_path,
         &experiment,
         &injected,
-        &schedule.env,
+        schedule.environment(),
         schedule.target.as_deref(),
         require_binding,
     ) {

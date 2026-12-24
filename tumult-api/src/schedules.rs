@@ -32,7 +32,8 @@ fn schedule_json(s: &ScheduleRow, definition_name: Option<&str>) -> Value {
         "definition_name": definition_name,
         "interval_s": s.interval_s,
         "vars_json": s.vars_json,
-        "env": s.env,
+        "env": s.environment(),
+        "env_stated": !s.env.is_empty(),
         "target": s.target,
         "enabled": s.enabled,
         "next_run_at_ns": s.next_run_at_ns,
@@ -62,7 +63,7 @@ async fn schedule_or_404(
     })
     .await?;
     found
-        .filter(|s| principal.env_allowed(&s.env))
+        .filter(|s| principal.env_allowed(s.environment()))
         .ok_or_else(|| not_found("unknown schedule"))
 }
 
@@ -75,7 +76,7 @@ pub async fn list(
     let rows = with_reader(&state.db_path, move |reader| {
         let mut out = Vec::new();
         for s in reader.list_schedules().map_err(|e| e.to_string())? {
-            if !principal.env_allowed(&s.env) {
+            if !principal.env_allowed(s.environment()) {
                 continue;
             }
             let definition = reader
@@ -102,14 +103,10 @@ pub struct CreateScheduleRequest {
     interval_s: i64,
     #[serde(default)]
     vars: HashMap<String, String>,
-    #[serde(default = "default_env")]
-    env: String,
+    #[serde(default)]
+    env: crate::asked_env::AskedEnv,
     #[serde(default)]
     target: Option<String>,
-}
-
-fn default_env() -> String {
-    "dev".into()
 }
 
 /// `POST /api/schedules` — create an enabled interval schedule. Validates
@@ -130,7 +127,7 @@ pub async fn create(
     if !principal.env_allowed(&req.env) {
         return Err(forbidden(format!(
             "environment {:?} is outside the principal's scopes",
-            req.env
+            req.env.name
         )));
     }
     let name = req.name.trim().to_string();
@@ -146,7 +143,7 @@ pub async fn create(
         )));
     }
     let def =
-        crate::runs::registry_or_404(&state, &principal, &req.registry_id, Some(&req.env)).await?;
+        crate::runs::registry_or_404(&state, &principal, &req.registry_id, Some(&*req.env)).await?;
     crate::runs::require_runnable(&state, &def).await?;
     let (experiment, injected) =
         crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
@@ -156,7 +153,7 @@ pub async fn create(
         &def.definition_toon,
         &req.vars,
         &experiment,
-        Some(&req.env),
+        Some(&*req.env),
     )
     .await?;
     if !refusals.is_empty() {
@@ -189,7 +186,12 @@ pub async fn create(
         registry_id: def.id,
         interval_s: req.interval_s,
         vars_json,
-        env: req.env,
+        // Empty: the runs go to `dev`, and no one said so.
+        env: if req.env.stated {
+            req.env.name
+        } else {
+            String::new()
+        },
         target: req.target,
         enabled: true,
         next_run_at_ns: now + req.interval_s * 1_000_000_000,

@@ -361,7 +361,7 @@ fn next_of(draft: &StoredDraft, bound: Option<bool>, scoped: bool) -> Vec<String
         ),
         Some(false) => format!(
             "Dry-run it and ask for the run, both by the id of the draft: it runs in {environment} \
-             only. It waits until an admin who did not ask for it approves it."
+             only. It waits until an admin approves it: the dry run says whether that may be you."
         ),
     };
     vec![read, decide]

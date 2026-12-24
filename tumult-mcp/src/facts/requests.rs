@@ -301,9 +301,16 @@ fn approval_of(request: &Value, cannot_approve: &Value, state: &str) -> Value {
     }
     told["cannot_approve"] = cannot_approve.clone();
     let role = text(request, "approver_role").unwrap_or("admin");
+    // A daemon of an older version does not say it: another person.
+    let own_may = request.get("needs_another_person") == Some(&Value::Null);
+    let who = if own_may {
+        "on its page in Krönika. It is not for production, so with that role it may be the \
+         person who asked"
+    } else {
+        "who did not ask for the run, on its page in Krönika"
+    };
     told["who"] = json!(format!(
-        "a person with the role {role} who did not ask for the run, on its page in Krönika. An \
-         agent can not approve"
+        "a person with the role {role} {who}. An agent can not approve"
     ));
     told
 }

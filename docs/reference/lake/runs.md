@@ -49,7 +49,7 @@ One row per run of an experiment, from its journal.
 | `mttr_s` | `DOUBLE` | yes | The time to recovery, in seconds, from the outage seen to the recovery seen. | `NULL` |
 | `dora_scenarios` | `VARCHAR` | yes | The plan scenarios of RTS 2024/1774 the run tests, as a JSON list of ids. NULL when it names none. | `["power_outage"]` |
 | `requested_by` | `VARCHAR` | yes | Who asked the daemon for the run. NULL on a run the daemon did not run, and on rows stored before schema v36. | `olga` |
-| `approved_by` | `VARCHAR` | yes | Who approved the run. NULL when it needed no approval, and when an admin started it by break-glass. | `root` |
+| `approved_by` | `VARCHAR` | yes | Who approved the run. The same name as requested_by when the person who asked approved it, outside production. NULL when it needed no approval, and when an admin started it by break-glass. | `root` |
 | `break_glass_by` | `VARCHAR` | yes | The admin who started the run without an approval. | `NULL` |
 
 ## `activity_results`

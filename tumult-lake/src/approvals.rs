@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use duckdb::params;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tumult_core::environment::{of_this_process, says_production};
 use tumult_core::types::RunPeople;
 
 use crate::error::{Refusal, StoreError};
@@ -25,8 +26,8 @@ use crate::sql;
 use crate::{Reader, Writer};
 
 /// The approvals that release a gated run or verify a manual record: one,
-/// from another person than the one who asked for the run or wrote the
-/// record. A new request stores it as `quorum_required`. Versions before
+/// for a manual record from another person than the one who wrote it. The
+/// one who asked for a run may approve it only outside production. A new request stores it as `quorum_required`. Versions before
 /// 3.1.2 stored 2 for tier T3. Such a request is released by one approval
 /// too, and keeps what it stored, so a report shows how an old run was
 /// approved.
@@ -212,6 +213,22 @@ pub struct ApprovalDecision {
     pub decision: String,
     pub note: Option<String>,
     pub decided_at_ns: i64,
+    /// The daemon read the run and an operator says that it is not in
+    /// production, so the person who asked for it may decide. `false` when
+    /// that is not known.
+    pub outside_production: bool,
+}
+
+impl ApprovalDecision {
+    /// Whether the person who asked for a run in `env` may decide on it. The
+    /// daemon decided it already; what this process knows itself is read
+    /// once more, and a doubt refuses.
+    fn requester_may_decide(&self, env: &str) -> bool {
+        let own = of_this_process();
+        self.outside_production
+            && !says_production(env)
+            && !own.is_some_and(|name| says_production(&name))
+    }
 }
 
 /// Refuse a write that found no request with the binding that was read.
@@ -313,8 +330,8 @@ impl Writer {
     }
 
     /// Record one approver's decision. Enforces the code-level invariants the
-    /// index-free schema cannot: one decision per (run, approver), and
-    /// segregation of duties — the approver never equals the requester.
+    /// index-free schema cannot: one decision per (run, approver), and in
+    /// production, or when it is not known, never one of the requester.
     ///
     /// # Errors
     /// Returns [`StoreError::Refused`] on a duplicate decision or a
@@ -329,7 +346,10 @@ impl Writer {
                 dec.run_id
             )));
         };
-        if request["requested_by"].as_str() == Some(dec.approver.as_str()) {
+        let env = request["env"].as_str().unwrap_or_default();
+        let asked_by = request["requested_by"].as_str();
+        if RunPeople::is_one_person(asked_by, Some(&dec.approver)) && !dec.requester_may_decide(env)
+        {
             return Err(StoreError::Refused {
                 reason: Refusal::SelfApproval {
                     approver: dec.approver.clone(),

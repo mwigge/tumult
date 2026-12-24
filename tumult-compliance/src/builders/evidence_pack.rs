@@ -8,6 +8,7 @@ use serde_json::Value;
 use tumult_core::compliance::{
     requirement_id, Requirement, EVIDENCE_DISCLAIMER, REQUIREMENTS, REQUIREMENTS_VERSION,
 };
+use tumult_core::types::RunPeople;
 use tumult_core::types::TesterKind;
 use tumult_lake::approvals::APPROVALS_REQUIRED;
 use tumult_lake::bind::Binds;
@@ -564,6 +565,14 @@ fn scope_line(framework: &str, from_ns: Option<i64>, as_of_ns: i64, tests: usize
     )
 }
 
+/// Whether the person who asked for the run of the approval request `row`
+/// is the one whose approval let it start.
+fn own_approval(row: &Value) -> bool {
+    let started_by_glass = row["break_glass"] == true;
+    !started_by_glass
+        && RunPeople::is_one_person(cell(row, "requested_by"), cell(row, "approved_by"))
+}
+
 /// Build the R2 evidence pack for `framework` ("dora" | "nis2" |
 /// "iso27001" | "soc2"). `envs` confines the scorecard, test register,
 /// approval chain and attestation appendix to the given environments
@@ -740,9 +749,11 @@ pub fn build_evidence_pack(
     blocks.push(Block::Paragraph(
         "Approval-gated runs (tiers T1–T3) execute only after explicit human \
          approval — the change-management evidence for SOC 2 CC8.1. Each request \
-         pins the exact change content by hash, needs one approval from another \
-         person than the one who asked (an approver, or an admin for tier T3), \
-         and lapses on a TTL; approvals are single-use and \
+         pins the exact change content by hash, needs one approval (from an \
+         approver, or an admin for tier T3), \
+         and lapses on a TTL; in production another person than the one who asked \
+         gives it. A row that says \"approved by the person who asked for it\" \
+         had no review by another person; approvals are single-use and \
          break-glass overrides carry a mandatory justification. Pin hashes are \
          re-verified at dispatch, and the full per-run, hash-chained `run_audit` \
          trail is available via the API. Runs are shown by their id prefix; the \
@@ -827,7 +838,11 @@ pub fn build_evidence_pack(
                             ns_of(a, "requested_at_ns").map_or("—".into(), fmt_date)
                         )),
                         Cell::text(format!("{approved}/{}", required(a))),
-                        Cell::text(format!("approved×{approved}, rejected×{rejected}")),
+                        Cell::text(if own_approval(a) {
+                            RunPeople::APPROVED_BY_REQUESTER.into()
+                        } else {
+                            format!("approved×{approved}, rejected×{rejected}")
+                        }),
                         Cell::text(if break_glass {
                             format!("yes — {}", cell(a, "break_glass_by").unwrap_or("?"))
                         } else {

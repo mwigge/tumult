@@ -8,7 +8,7 @@ summary: "How the daemon runs experiments, who may approve them, and how sign-in
 # Runs, approvals and roles
 
 The daemon runs experiments itself. Each run gets a risk tier, may wait for
-a second person, and leaves an audit trail that shows any change. This page
+one approval, and leaves an audit trail that shows any change. This page
 says how.
 
 ```mermaid
@@ -30,7 +30,7 @@ sequenceDiagram
     else T1 to T3
         A->>L: runs row, pending_approval, and the approval request
         A-->>P: 202 pending_approval
-        Note over P,L: One other person decides. See the states of a run below.
+        Note over P,L: One person decides, in production another one. See the states of a run below.
     end
     W->>W: the approval, unused and in time
     W->>L: validating
@@ -323,11 +323,14 @@ reads each part in any case. A part may end with a number.
 | One of these after the part `non` | Nothing | `non-prod` |
 | `staging`, `stage`, `stg`, `preprod` or `uat` | Staging | `eu-staging`, `uat2` |
 
-A word inside a part does not count: `devprod` and `nonprod` are neither.
-When one part is production, the name is.
+A word inside a part does not count for the tier: `devprod` and `nonprod` are
+neither. When one part is production, the name is. A name in
+`TUMULT_PRODUCTION_ENVIRONMENTS` is production too.
 
-- One approval starts a run. Nobody can approve their own run. An admin can
-  approve every tier, and an approver can reject every tier.
+- One approval starts a run. An admin can approve every tier, and an approver
+  can reject every tier.
+- In production you can not approve a run you asked for. Elsewhere you may:
+  see [who may approve a run](#who-may-approve-a-run).
 - An approval is used once, and it binds what the approver saw. See
   [what an approval binds](#what-an-approval-binds).
 - The approval of a run with no binding binds that plan to the environment
@@ -348,6 +351,69 @@ When one part is production, the name is.
 a run in production that admin asked for, on the page of second-admin, who can approve it. -->
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
+
+### Who may approve a run
+
+One person with the role of the tier. The question is only whether that may be
+the person who asked.
+
+| Where the run goes | May the one who asked approve it? | Examples |
+|---|---|---|
+| Production | No, another person does | `prod`, `eu-prod`, `live`, and also `devprod`, `prodeu` |
+| A place the operator says is not production | Yes, with the role of the tier | `demo`, `lab`, `dev`, `test`, `staging`, `nonprod`, `preprod` |
+| The operator says nothing | No, another person does | A daemon with no `TUMULT_ENVIRONMENT`, and a plan with no binding |
+
+```mermaid
+flowchart TD
+  accTitle: May the person who asked approve the run?
+  accDescr: The daemon looks at five things. When the environment of the request, the environment in the plan, a binding of the plan or the environment of the daemon says production, or the operator lists the name as production, another person approves. Else, when a binding or the environment of the daemon says where the run goes, the person who asked may approve. When neither says it, another person approves.
+  ask["You asked for the run"] --> prod{"Does anything<br/>say production?"}
+  prod -->|yes| other["Another person approves"]
+  prod -->|no| word{"Does a binding or<br/>TUMULT_ENVIRONMENT<br/>say where it runs?"}
+  word -->|no| other
+  word -->|yes| own["You may approve it"]
+```
+
+**What says production.** One of these is enough:
+
+- the environment of the request
+- `environment` under `target` of the plan, for a GameDay of each experiment
+- the environment of a [binding](../guides/execution-bindings.md) of the plan
+- `TUMULT_ENVIRONMENT` of the daemon
+
+What you type proves nothing, so a request for `dev` is not enough. The
+operator has to say that the place is no production: with
+`TUMULT_ENVIRONMENT`, or with a binding of the plan. A request that names no
+environment goes to `dev`, and its page says `not stated`.
+
+This rule is stricter than the one for the tiers. A part that holds `prod`,
+`production`, `prd` or `live` counts as production, as in `devprod` and also in
+`delivery`. After `non` or `pre` it does not: `nonprod`, `pre-prod`.
+
+**Tumult can not know every name.** A name such as `customer-a` counts as not
+production. When it is production, the operator lists it:
+
+```bash
+TUMULT_PRODUCTION_ENVIRONMENTS=customer-a,customer-b
+```
+
+| You want to | Set on `tumultd`, then start it again |
+|---|---|
+| Approve your own runs on a test server | `TUMULT_ENVIRONMENT=dev` |
+| Need another person for each run | `TUMULT_ENVIRONMENT=production` |
+| Name your own production | `TUMULT_PRODUCTION_ENVIRONMENTS=customer-a` |
+
+The demo sets `TUMULT_ENVIRONMENT=demo`: change it in `.env`.
+
+Approving is always a second step. It shows the plan, and a person does it in
+Krönika or with a token for the API. No token for MCP approves, also not for
+its own user. The page of the run, its audit trail and the evidence pack then
+say `approved by the person who asked for it`. While sign-in is off there is
+one user, who counts as the one who asked.
+
+The sign-off of a [manual record](../reference/kronika-manual.md) and the
+activation of an SLO still need another person everywhere: they review
+evidence and start no run.
 
 ### What an approval binds
 
@@ -452,6 +518,7 @@ evidence, in [`experiments`](../reference/lake/runs.md#experiments):
 |---|---|
 | `requested_by` | The user who asked for the run. An agent asks as its user. |
 | `approved_by` | The user who approved it. Empty for a T0 run, a rejected run and after break-glass. |
+| `approved_by_requester` | `true` when both are the same person, so no other person looked at the run. Only in the answer of the API; in the lake, compare the two names. |
 | `break_glass_by` | The admin who started it without an approval. |
 
 An imported journal keeps none of these names: a name in a file proves
@@ -603,11 +670,13 @@ run that a person asked for and an admin approved.
 
 The queue releases a run when one person approves it before the request
 expires. That person has the approver role, or the admin role for tier T3,
-may act in the environment of the run, and did not ask for it. So no approval
+may act in the environment of the run, and in production did not ask for it.
+So no approval
 can release a run when:
 
 - its request expired;
-- no such person exists, for example a T3 run that the only admin asked for;
+- no such person exists, for example a T3 run in production that the only
+  admin asked for;
 - it is tier T3, and the autopilot policy that the daemon is told to use does
   not load.
 

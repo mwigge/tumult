@@ -156,6 +156,50 @@ describe('the approval chain of a run that waits for approval', () => {
         expect(html).not.toContain('tier T3<');
     });
 
+    const production =
+        'You asked for this run, and it is for production, so another person has to approve it.';
+
+    it('offers no decision to the one who asked for a run in production, and says why', () => {
+        const own = { asked_by_you: true, needs_another_person: production };
+        const html = shown(null, true, own);
+        expect(html).toContain(production);
+        expect(html).not.toContain('>Approve<');
+        expect(html).not.toContain('>Reject<');
+        expect(html).toContain('>Break glass<');
+        const other = shown(null, true, { ...own, asked_by_you: false });
+        expect(other).toContain('>Approve<');
+        expect(other).not.toContain('You asked for this run');
+    });
+
+    it('lets the one who asked approve outside production, and says it openly', () => {
+        const own = { asked_by_you: true, needs_another_person: null, daemon_environment: 'demo' };
+        const html = shown(null, true, own);
+        expect(html).toContain('>Approve<');
+        expect(html).toContain('you may approve it yourself');
+        expect(html).toContain('This daemon runs in demo.');
+        expect(shown(null, true)).toContain('This daemon does not say where it runs.');
+    });
+
+    it('says when the approver is the one who asked, and nothing of it for another person', () => {
+        const by = (approver: string) =>
+            shown(null, true, {}, [
+                {
+                    run_id: 'run-1',
+                    approver,
+                    note: null,
+                    decided_at_ns: NOW_NS,
+                    decision: 'approved',
+                },
+            ]);
+        expect(by('dave')).toContain('✓ approved by the person who asked for it');
+        expect(by('root')).not.toContain('by the person who asked');
+    });
+
+    it('marks an environment that the request did not name', () => {
+        expect(shown(null, true, { env_stated: false })).toContain('dev (not stated)');
+        expect(shown(null, true)).not.toContain('not stated');
+    });
+
     it('says why no one can approve the run, and offers reject but not approve', () => {
         const html = shown(blocked, true);
         expect(html).toContain('No one can approve this run.');

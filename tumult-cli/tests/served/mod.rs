@@ -60,7 +60,9 @@ pub async fn daemon(dir: &Path, policy: PathBuf) -> Daemon {
         Some(queue.clone()),
         None,
         false,
-    );
+    )
+    // A test server: the one who asks for a run may approve it.
+    .with_own_environment(Some("dev".into()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a port");

@@ -120,9 +120,15 @@ kubectl create secret generic tumultd-secrets \
 kubectl create secret generic tumultd-probe-token \
   --from-literal=token="$TUMULT_INITIAL_PROBE_TOKEN"
 unset TUMULT_INITIAL_ADMIN_PASSWORD TUMULT_INITIAL_PROBE_TOKEN
-kubectl apply -f deploy/k8s/tumultd.yaml
+kubectl apply -f deploy/k8s/tumultd.yaml   # TUMULT_ENVIRONMENT in it: see below
 kubectl rollout status deployment/tumultd
 ```
+
+`TUMULT_ENVIRONMENT` says where the daemon runs. The file says `production`,
+so another person than the one who asked approves each run. On a cluster for
+tests, write its real name, such as `staging`. Has your production a name of
+its own, such as `customer-a`? Add it to `TUMULT_PRODUCTION_ENVIRONMENTS`. See
+[who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).
 
 The health probes send `TUMULTD_PROBE_TOKEN`, which starts as the token of
 the bootstrap admin. Before you open the ingress:
@@ -153,7 +159,9 @@ sudo install -d -m 0755 /var/lib/tumult/metrics
 sudo install -m 0644 metrics/*.yaml /var/lib/tumult/metrics/
 ```
 
-Put `KRONIKA_INGEST_TOKEN` in `/etc/tumult/tumultd.env`. The bundled
+Put `KRONIKA_INGEST_TOKEN` in `/etc/tumult/tumultd.env`. The unit sets
+`TUMULT_ENVIRONMENT=production`; on a test server, write its real name in the
+same file. The bundled
 plugins are in the binary. See [The tool policy file](../security/tool-policy-file.md)
 and [Set up a daemon after the upgrade](../security/daemon-after-the-upgrade.md).
 In the tool policy of the daemon, list each

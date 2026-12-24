@@ -126,6 +126,7 @@ fn approve(run_id: &str, approver: &str) -> ApprovalDecision {
         decision: decision::APPROVED.into(),
         note: None,
         decided_at_ns: 15,
+        outside_production: false,
     }
 }
 
@@ -140,7 +141,10 @@ fn the_approval_of_a_run_with_odd_ids_is_its_own() {
 
     // The requester of `ODD` may not approve it; the lookalike may.
     let refused = writer.insert_approval_decision(&approve(ODD, ODD));
-    assert!(refused.unwrap_err().to_string().contains("self-approval"));
+    assert!(refused
+        .unwrap_err()
+        .to_string()
+        .contains("another person has to approve it"));
     writer
         .insert_approval_decision(&approve(ODD, LOOKALIKE))
         .unwrap();

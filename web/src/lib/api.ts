@@ -673,7 +673,12 @@ export const api = {
 
     // --- T10: approval workflow -------------------------------------------------
 
-    approvals: () => get<{ count: number; queue: ApprovalQueueRow[] }>('/api/approvals'),
+    approvals: () =>
+        get<{
+            count: number;
+            queue: ApprovalQueueRow[];
+            daemon_environment?: string | null;
+        }>('/api/approvals'),
 
     // An approval and a break-glass send what the page showed, so the
     // daemon refuses them when the request changed in the meantime.

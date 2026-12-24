@@ -269,7 +269,7 @@ Route `/approvals`. Which runs wait for an approval?
 | Part | What it shows | Data from |
 |---|---|---|
 | Pending requests | Each request, pinned to the hash of its plan and its tools, with each tool and its digest in short form. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| Approve, Reject | One approval starts the run (Approver). The person who asked for the run cannot approve it | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
+| Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they can not, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
 | A request that changed | That it changed, and a link to what changed. When it changed while the page was open, **Approve** waits for **I read the change** | `GET /api/approvals` |
 | No approval can release it | Why and what to do, with no **Approve** button. **Reject** stays. The run page says the same | `GET /api/approvals` |
 

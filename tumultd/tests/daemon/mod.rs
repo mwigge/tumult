@@ -8,6 +8,7 @@ use std::fs::OpenOptions;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -17,12 +18,20 @@ use tumult_lake::{run_state, Store, TokenRow, UserRow};
 /// How long the daemon has to serve, and a run to reach a state.
 pub const WITHIN: Duration = Duration::from_secs(60);
 
-/// A loopback port nobody listens on right now.
+/// A loopback port for one daemon of these tests. It lies below the ports
+/// that a system gives out by itself, so no client and no other listener gets
+/// it before the daemon binds it. Each test process has a hundred ports to
+/// itself, and takes each port once.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free loopback port")
-        .port()
+    static TAKEN: AtomicU32 = AtomicU32::new(0);
+    let first = std::process::id() % 120 * 100;
+    loop {
+        let next = first + TAKEN.fetch_add(1, Ordering::Relaxed);
+        let port = u16::try_from(20_000 + next % 12_000).expect("a port");
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 /// Make the user `name` with the role `role` in the lake of `dir`; its
@@ -87,6 +96,11 @@ impl Daemon {
     /// the runs of an earlier one. Its temp folder is `tmp` in `dir`, and
     /// its tool policy `tools.toon` in `dir`, when that is there.
     pub fn spawn(dir: &Path) -> Self {
+        Self::spawn_with(dir, &[])
+    }
+
+    /// As [`Self::spawn`], with the variables `settings` of its operator.
+    pub fn spawn_with(dir: &Path, settings: &[(&str, &str)]) -> Self {
         for folder in ["metrics", "tmp"] {
             std::fs::create_dir_all(dir.join(folder)).expect("a folder");
         }
@@ -123,6 +137,8 @@ impl Daemon {
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
             "KRONIKA_BOOTSTRAP_TOKEN",
             "TUMULTD_EXECUTION_BINDINGS",
+            "TUMULT_ENVIRONMENT",
+            "TUMULT_PRODUCTION_ENVIRONMENTS",
             "TUMULT_TOOL_POLICY",
             "TUMULT_OTEL_ENDPOINT",
             "OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -130,6 +146,7 @@ impl Daemon {
         ] {
             command.env_remove(name);
         }
+        command.envs(settings.iter().copied());
         let tools = dir.join("tools.toon");
         if tools.exists() {
             command.arg("--tool-policy").arg(tools);
@@ -141,16 +158,32 @@ impl Daemon {
         }
     }
 
+    /// Whether the daemon ended with an error before it served.
+    pub fn refuses_to_start(mut self) -> bool {
+        let deadline = Instant::now() + WITHIN;
+        loop {
+            if let Some(status) = self.process.try_wait().expect("the daemon process") {
+                return !status.success();
+            }
+            if Instant::now() > deadline {
+                return false;
+            }
+            // sleep: poll interval of a bounded wait for the end of the daemon.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Wait until the daemon serves.
     pub async fn serves(&mut self, dir: &Path) {
         let deadline = Instant::now() + WITHIN;
         while !self.answers().await {
             let exited = self.process.try_wait().expect("the daemon process");
-            assert!(exited.is_none(), "the daemon exited: {exited:?}");
+            let log = || std::fs::read_to_string(dir.join("tumultd.log")).unwrap_or_default();
+            assert!(exited.is_none(), "the daemon exited: {exited:?}: {}", log());
             assert!(
                 Instant::now() < deadline,
                 "the daemon did not serve: {}",
-                std::fs::read_to_string(dir.join("tumultd.log")).unwrap_or_default()
+                log()
             );
             // sleep: poll interval of a bounded wait for the daemon to serve.
             tokio::time::sleep(Duration::from_millis(100)).await;

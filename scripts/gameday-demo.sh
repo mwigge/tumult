@@ -151,7 +151,7 @@ mkdir -m 700 "$WORK/policy"
 # A service reaches only the targets its operator lists.
 echo 'targets[1]: docker-postgres-1' >"$WORK/policy/tools.toon"
 chmod 600 "$WORK/policy/tools.toon"
-HOME="$WORK" TUMULT_LAKE_PATH="$WORK/lake.duckdb" \
+HOME="$WORK" TUMULT_LAKE_PATH="$WORK/lake.duckdb" TUMULT_ENVIRONMENT=dev \
     TUMULT_TOOL_POLICY="$WORK/policy/tools.toon" \
     KRONIKA_BOOTSTRAP_ADMIN_PASSWORD="$(random)" KRONIKA_BOOTSTRAP_TOKEN="$ADMIN_TOKEN" \
     KRONIKA_OTLP_HTTP_ADDR="$HOST:$DAEMON_PORT" KRONIKA_OTLP_GRPC_ADDR="$HOST:$GRPC_PORT" \

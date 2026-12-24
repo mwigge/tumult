@@ -88,7 +88,7 @@ pub(crate) fn fatal(error: &anyhow::Error) {
 }
 
 /// Announces the daemon's store and listeners before anything binds.
-pub(crate) fn starting(config: &Config, tls_enabled: bool) {
+pub(crate) fn starting(config: &Config, tls_enabled: bool, environment: Option<&str>) {
     tracing::info!(
         name: "daemon.starting",
         {
@@ -98,6 +98,7 @@ pub(crate) fn starting(config: &Config, tls_enabled: bool) {
             server.http.address = %config.otlp_http_addr.ip(),
             server.http.port = config.otlp_http_addr.port(),
             tls.enabled = tls_enabled,
+            tumult.environment = environment.unwrap_or("not set"),
         },
         "starting tumultd"
     );
@@ -276,7 +277,9 @@ mod tests {
             tls_cert: None,
             tls_key: None,
         };
-        let logs = capture_json(Level::INFO, || starting(&config, true));
+        let logs = capture_json(Level::INFO, || starting(&config, true, Some("dev")));
+        let unsaid = capture_json(Level::INFO, || starting(&config, true, None));
+        assert_eq!(unsaid.events[0]["tumult.environment"], "not set");
         assert_eq!(logs.events.len(), 1);
         let event = &logs.events[0];
         assert_eq!(event["event.name"], "daemon.starting");
@@ -287,6 +290,7 @@ mod tests {
         assert_eq!(event["server.http.address"], "0.0.0.0");
         assert_eq!(event["server.http.port"], 4318);
         assert_eq!(event["tls.enabled"], true);
+        assert_eq!(event["tumult.environment"], "dev");
         assert!(!logs.raw.contains("kro_secret-ingest-token"));
     }
 }
