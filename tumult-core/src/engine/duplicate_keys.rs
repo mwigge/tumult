@@ -60,14 +60,15 @@ pub(crate) fn keys_of(toon: &str) -> Keys {
         scopes: Vec::new(),
         table: None,
         count: 0,
+        twice: None,
     };
     let mut sure = true;
     while scan.at < toon.len() {
-        match scan.entry() {
-            Some(Some(twice)) => return Keys::Twice(twice),
-            Some(None) => {}
-            None => sure = false,
+        let known = scan.entry().is_some();
+        if let Some(twice) = scan.twice {
+            return Keys::Twice(twice);
         }
+        sure &= known;
         scan.next_line();
     }
     if sure {
@@ -84,6 +85,7 @@ struct Scan<'a> {
     scopes: Vec<Scope>,
     table: Option<Table>,
     count: usize,
+    twice: Option<DuplicateKey>,
 }
 
 impl Scan<'_> {
@@ -124,15 +126,15 @@ impl Scan<'_> {
 
     /// Read one line, or more when a quoted text goes on. `None` when it is
     /// not sure what the line holds.
-    fn entry(&mut self) -> Option<Option<DuplicateKey>> {
+    fn entry(&mut self) -> Option<()> {
         let indent = self.skip_spaces();
         if self.ends() {
-            return Some(None);
+            return Some(());
         }
         self.table = self.table.filter(|table| indent > table.indent);
         if let Some(table) = self.table {
             self.count += table.fields;
-            return self.cells(table.delimiter).then_some(None);
+            return self.cells(table.delimiter).then_some(());
         }
         if !self.is_item() {
             self.scopes.retain(|scope| scope.indent <= indent);
@@ -141,15 +143,15 @@ impl Scan<'_> {
         self.scopes.retain(|scope| scope.indent < indent);
         self.at += 1;
         if self.ends() {
-            return Some(None);
+            return Some(());
         }
         if self.peek() == Some(b'[') {
-            return self.header_of_no_key(indent).then_some(None);
+            return self.header_of_no_key(indent).then_some(());
         }
         if self.holds_a_colon() {
             return self.key_line(indent + INDENT, indent + INDENT);
         }
-        self.value().then_some(None)
+        self.value().then_some(())
     }
 
     /// Whether a list item starts here: a hyphen and a space, or a hyphen
@@ -174,7 +176,7 @@ impl Scan<'_> {
 
     /// Read `key: value`, `key:`, `key[N]: ...` or `key[N]{a,b}:` as a key of
     /// the object at `indent`. The rows of its table are deeper than `below`.
-    fn key_line(&mut self, indent: usize, below: usize) -> Option<Option<DuplicateKey>> {
+    fn key_line(&mut self, indent: usize, below: usize) -> Option<()> {
         let line = self.line;
         let key = self.key()?;
         self.skip_spaces();
@@ -189,17 +191,18 @@ impl Scan<'_> {
         }
         self.count += 1;
         if let Some(first_line) = self.record(indent, &key, line) {
-            return Some(Some(DuplicateKey {
+            self.twice = Some(DuplicateKey {
                 key,
                 first_line,
                 line,
-            }));
+            });
+            return Some(());
         }
         let read = match header {
             None => self.value(),
             Some(header) => self.below(&header, below),
         };
-        read.then_some(None)
+        read.then_some(())
     }
 
     /// The key that starts here. A quoted key is returned without its
