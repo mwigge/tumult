@@ -1,0 +1,414 @@
+//! Whose a container or a host is. A definition can act on another system: the
+//! database of an application, the client of a database. A draft for one
+//! system never acts on another, and when it is not clear whose a server is,
+//! there is no draft and the reason says so.
+
+use std::collections::{BTreeMap, HashMap};
+use tumult_core::types::*;
+use tumult_intelligence::generator::{
+    generate, Candidate, FitTable, Knowledge, Lake, NotOffered, Peak, Property, Target,
+};
+use tumult_lake::{RegisteredDefinition, Store};
+
+/// A step of `plugin::function` with `args`.
+fn step(plugin: &str, function: &str, args: &[(&str, &str)], kind: ActivityType) -> Activity {
+    Activity {
+        name: function.into(),
+        activity_type: kind,
+        provider: Provider::Script {
+            plugin: plugin.into(),
+            function: function.into(),
+            arguments: args
+                .iter()
+                .map(|(n, v)| ((*n).to_string(), (*v).into()))
+                .collect::<HashMap<_, _>>(),
+            timeout_s: Some(10.0),
+        },
+        ..Default::default()
+    }
+}
+/// The definition `title` of the system `system` in staging.
+fn def(
+    title: &str,
+    system: &str,
+    tech: &str,
+    method: Vec<Activity>,
+    probes: Vec<Activity>,
+) -> Experiment {
+    Experiment {
+        title: title.into(),
+        target: Some(ExperimentTarget {
+            system: system.into(),
+            technology: Some(tech.into()),
+            environment: Some("staging".into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        }),
+        method,
+        steady_state_hypothesis: Some(Hypothesis {
+            title: "h".into(),
+            probes,
+        }),
+        ..Default::default()
+    }
+}
+/// The candidates of a lake with `defs`, each of which gives its draft, and the
+/// faults not offered.
+fn offered(defs: &[Experiment]) -> (Vec<Candidate>, Vec<NotOffered>) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lake.duckdb");
+    let store = Store::open(&path).unwrap();
+    let writer = store.writer().unwrap();
+    for (at, e) in (1..).zip(defs) {
+        let toon = tumult_authoring::encode_experiment(e).unwrap();
+        let hash = tumult_lake::definition_hash(&toon);
+        writer
+            .register_definition(&RegisteredDefinition {
+                id: tumult_lake::definition_id(&hash),
+                name: e.title.clone(),
+                definition_toon: toon,
+                content_hash: hash,
+                registered_at_ns: at,
+                registered_by: None,
+            })
+            .unwrap();
+    }
+    drop((writer, store));
+    let lake = Lake::read(&path, &["staging".to_string()]).unwrap();
+    let found = lake.suggest(50);
+    for c in &found.candidates {
+        assert!(lake.draft(&c.id, &BTreeMap::new()).is_ok());
+    }
+    (found.candidates, found.not_offered)
+}
+
+const A: ActivityType = ActivityType::Action;
+const P: ActivityType = ActivityType::Probe;
+
+fn in_container(plugin: &str, function: &str, container: &str, kind: ActivityType) -> Activity {
+    step(plugin, function, &[("container_id", container)], kind)
+}
+
+/// Each `(target, function)` that sets an argument to `value`.
+fn aimed_at(found: &[Candidate], value: &str) -> Vec<(String, String)> {
+    found
+        .iter()
+        .filter(|c| c.fault.arguments.iter().any(|a| a.value == value))
+        .map(|c| (c.target.clone(), c.function.clone()))
+        .collect()
+}
+
+/// Why `target` gets no pause of a container.
+fn no_pause(not: &[NotOffered], target: &str) -> String {
+    let of_it = not
+        .iter()
+        .find(|n| n.target == target && n.function == PAUSE);
+    of_it.unwrap_or_else(|| panic!("{not:#?}")).reason.clone()
+}
+
+const PAUSE: &str = "tumult-containers::pause-container";
+
+fn app_takes_down(container: &str) -> Experiment {
+    let pause = in_container("tumult-containers", "pause-container", container, A);
+    def(
+        "app without its database",
+        "app",
+        "http",
+        vec![pause],
+        vec![],
+    )
+}
+
+fn database(title: &str, system: &str, container: &str) -> Experiment {
+    let kill = in_container("tumult-db-postgres", "kill-connections", container, A);
+    def(title, system, "postgresql", vec![kill], vec![])
+}
+
+#[test]
+fn the_container_of_a_database_is_no_part_of_the_application_that_takes_it_down() {
+    let both = [
+        app_takes_down("orders-db-1"),
+        database("orders drill", "orders-db", "orders-db-1"),
+    ];
+    let (found, not) = offered(&both);
+
+    let aimed = aimed_at(&found, "orders-db-1");
+    assert!(!aimed.is_empty(), "the database keeps its own");
+    for (target, function) in aimed {
+        assert_eq!(target, "def:orders drill", "{function}");
+    }
+    let why = no_pause(&not, "def:app without its database");
+    assert!(
+        why.contains("orders-db-1") && why.contains("orders-db"),
+        "{why}"
+    );
+}
+
+/// A name that says nothing of the system is not enough: no other definition
+/// has to be there for the application to be spared a wrong fault.
+#[test]
+fn a_container_that_nothing_ties_to_the_system_gets_no_draft() {
+    let (found, not) = offered(&[app_takes_down("orders-db-1")]);
+    assert_eq!(aimed_at(&found, "orders-db-1"), []);
+    let why = no_pause(&not, "def:app without its database");
+    assert!(why.contains("orders-db-1"), "{why}");
+
+    // The name of its container holds the one of the system: it is its own.
+    let (found, _) = offered(&[app_takes_down("shop-app-1")]);
+    assert_eq!(aimed_at(&found, "shop-app-1").len(), 2);
+}
+
+#[test]
+fn a_container_that_two_systems_work_in_gets_no_draft() {
+    let cache = in_container("tumult-db-redis", "redis-ping", "stack-1", P);
+    let defs = [
+        database("orders drill", "orders", "stack-1"),
+        def("cache drill", "cache", "redis", vec![cache], vec![]),
+    ];
+    let (found, not) = offered(&defs);
+    assert_eq!(aimed_at(&found, "stack-1"), []);
+    for (target, other) in [("def:orders drill", "cache"), ("def:cache drill", "orders")] {
+        let why = no_pause(&not, target);
+        assert!(why.contains("stack-1") && why.contains(other), "{why}");
+    }
+    // Two drills of one database are no two systems.
+    let twice = [
+        database("orders drill", "orders", "db-1"),
+        database("restore", "orders-db", "db-1"),
+    ];
+    assert_eq!(aimed_at(&offered(&twice).0, "db-1").len(), 6);
+}
+
+/// The drill of a database looks at its client: the client is not the target.
+#[test]
+fn the_container_of_a_client_that_a_probe_reads_is_not_the_database() {
+    let kill = step(
+        "tumult-db-postgres",
+        "kill-connections",
+        &[("pg_host", "db.shop")],
+        A,
+    );
+    let look = in_container("tumult-containers", "container-status", "shop-web", P);
+    let drill = def(
+        "orders drill",
+        "orders-db",
+        "postgresql",
+        vec![kill],
+        vec![look],
+    );
+    let (found, not) = offered(&[drill]);
+    assert_eq!(aimed_at(&found, "shop-web"), []);
+    assert_eq!(aimed_at(&found, "db.shop").len(), 1, "{found:#?}");
+    assert!(no_pause(&not, "def:orders drill").contains("shop-web"));
+}
+
+#[test]
+fn a_target_is_never_put_together_from_two_servers() {
+    let kill = step(
+        "tumult-db-postgres",
+        "kill-connections",
+        &[("pg_host", "db-a.shop")],
+        A,
+    );
+    let named = [
+        ("pg_host", "db-b.shop"),
+        ("pg_port", "5433"),
+        ("pg_database", "billing"),
+        ("pg_user", "billing"),
+    ];
+    let other = step("tumult-db-postgres", "ready", &named, P);
+    // A step that names no server acts on the machine that runs Tumult.
+    let here = step(
+        "tumult-db-postgres",
+        "ready",
+        &[("pg_database", "local")],
+        P,
+    );
+    let drill = def(
+        "orders drill",
+        "orders-db",
+        "postgresql",
+        vec![kill, other, here],
+        vec![],
+    );
+    let (found, not) = offered(&[drill]);
+    let found = format!("{found:#?}{not:#?}");
+    for of_another in ["5433", "billing", "\"local\"", "db-b.shop"] {
+        assert!(!found.contains(of_another), "{of_another}: {found}");
+    }
+    assert!(found.contains("db-a.shop"), "{found}");
+}
+
+fn check(url: &str, more: &[(&str, serde_json::Value)]) -> Activity {
+    let mut arguments = HashMap::from([("url".to_string(), url.into())]);
+    arguments.extend(more.iter().map(|(n, v)| ((*n).to_string(), v.clone())));
+    let mut check = step("x", "health", &[], P);
+    check.provider = Provider::Native {
+        plugin: "tumult-http".into(),
+        function: "check".into(),
+        arguments,
+    };
+    check
+}
+
+fn web(probes: Vec<Activity>) -> Experiment {
+    let kill = in_container("tumult-containers", "kill-container", "web", A);
+    def("web", "web", "http", vec![kill], probes)
+}
+
+/// An application is healthy when its own check says so, not when its
+/// container runs.
+#[test]
+fn an_application_with_a_check_of_its_own_is_judged_by_it() {
+    let own = check(
+        "http://web.shop/health",
+        &[("body_contains", "ok".into()), ("timeout_s", 5.into())],
+    );
+    let (found, _) = offered(&[web(vec![own])]);
+    let kill = found
+        .iter()
+        .find(|c| c.function.ends_with("kill-container"));
+    let kill = kill.unwrap();
+    assert_eq!(kill.probe.function, "tumult-http::check");
+    assert_eq!(kill.proves.probe, "tumult-http::check");
+    let draft = tumult_core::engine::parse_experiment(&kill.draft).unwrap();
+    let looks = draft.steady_state_hypothesis.unwrap().probes;
+    for look in looks.iter().chain(draft.guards.iter().map(|g| &g.probe)) {
+        let Provider::Native { arguments, .. } = &look.provider else {
+            panic!("{look:?}");
+        };
+        assert_eq!(arguments["url"], "http://web.shop/health");
+        assert_eq!(
+            arguments["body_contains"], "ok",
+            "it is the check of the file"
+        );
+        assert!(look.tolerance.is_some());
+    }
+    assert!(kill.proves.hypothesis.starts_with("web is healthy again"));
+}
+
+/// Without one, a draft says what it looks at, and what it does not.
+#[test]
+fn an_application_without_a_check_of_its_own_is_not_called_healthy() {
+    let with_a_header = check(
+        "http://web.shop/health",
+        &[(
+            "headers",
+            serde_json::json!({ "authorization": "Bearer s3cr3t" }),
+        )],
+    );
+    for probes in [vec![], vec![with_a_header]] {
+        let (found, not) = offered(&[web(probes)]);
+        assert!(!format!("{found:?}{not:?}").contains("s3cr3t"));
+        let kill = found
+            .iter()
+            .find(|c| c.function.ends_with("kill-container"));
+        let kill = kill.unwrap();
+        assert_eq!(kill.probe.function, "tumult-containers::container-status");
+        let draft = tumult_core::engine::parse_experiment(&kill.draft).unwrap();
+        assert!(
+            draft.title.contains("its container runs again"),
+            "{}",
+            draft.title
+        );
+        let said = &kill.proves.hypothesis;
+        assert!(said.contains("the container of web runs again"), "{said}");
+        assert!(
+            said.contains("does not look at the health of web"),
+            "{said}"
+        );
+        for text in [
+            said,
+            &draft.title,
+            &draft.steady_state_hypothesis.unwrap().title,
+        ] {
+            assert!(!text.contains("is healthy"), "{text}");
+        }
+    }
+}
+
+fn busy(url: &str) -> (Vec<Candidate>, Vec<NotOffered>) {
+    let mut shop = Target::new("def:shop", "shop", "ext").with(Property::Url, url, "a test");
+    shop.technology = Some("http".into());
+    shop.environment = Some("staging".into());
+    let peak = Peak {
+        service: "shop".into(),
+        requests: 6000,
+        at_ns: 1,
+        mean_ms: 5.0,
+        p95_ms: 9.0,
+        environment: Some("staging".into()),
+    };
+    let knowledge = Knowledge {
+        peaks: vec![peak],
+        ..Knowledge::default()
+    };
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let made = generate(&[shop], &table, &knowledge, &plugins, 50);
+    (made.candidates, made.not_offered)
+}
+
+/// A query, a fragment and the part before `@` can hold a secret.
+#[test]
+fn an_address_that_can_hold_a_secret_gets_no_draft_and_is_not_repeated() {
+    for url in [
+        "http://shop.lab/health?token=s3cr3t",
+        "http://shop.lab/health#s3cr3t",
+        "http://u:s3cr3t@shop.lab/",
+        "http://u:s3cr3t@localhost:8080/",
+        "http://s3cr3t@shop.lab",
+        "http://shop.lab?s3cr3t",
+    ] {
+        let (found, not) = busy(url);
+        assert_eq!(found, [], "{url}");
+        let said = format!("{not:?}");
+        assert!(!said.contains("s3cr3t"), "{said}");
+        assert!(
+            said.contains("load::oha") && said.contains("address"),
+            "{said}"
+        );
+    }
+    assert_eq!(busy("http://shop.lab/health").0.len(), 1);
+
+    // Nor does it come out of a lake, by a check or by a load.
+    let mut app = web(vec![check("http://web.shop/health?token=s3cr3t", &[])]);
+    app.load = Some(tumult_core::types::LoadConfig {
+        tool: tumult_core::types::LoadTool::Oha,
+        script: "http://u:s3cr3t@web.shop/".into(),
+        vus: Some(1),
+        duration_s: Some(1.0),
+        thresholds: HashMap::new(),
+        profile: None,
+        max_rps: None,
+    });
+    let (found, not) = offered(&[app]);
+    assert!(!format!("{found:?}{not:?}").contains("s3cr3t"));
+}
+
+/// The check of an application can read another service, which has a
+/// definition of its own: a load goes to neither by mistake.
+#[test]
+fn the_address_of_another_system_is_no_address_of_this_one() {
+    let api = def(
+        "api",
+        "orders-api",
+        "http",
+        vec![in_container(
+            "tumult-containers",
+            "pause-container",
+            "orders-api",
+            A,
+        )],
+        vec![check("http://orders-api:8080/health", &[])],
+    );
+    let web = web(vec![check("http://orders-api:8080/health", &[])]);
+    let (found, _) = offered(&[web, api]);
+    let pause = |target: &str| {
+        let of_it = |c: &&Candidate| c.target == target && c.function == PAUSE;
+        found.iter().find(of_it).unwrap().probe.function.clone()
+    };
+    assert_eq!(pause("def:api"), "tumult-http::check");
+    assert_eq!(pause("def:web"), "tumult-containers::container-status");
+}

@@ -627,6 +627,22 @@ fn a_draft_brings_its_environment_to_its_dry_run_and_to_its_request() {
             "{tool}: {said}"
         );
     }
+    // Its target is its own too.
+    let elsewhere = json!({
+        "draft": made["draft"], "request_key": "k-4", "target": "orders",
+        "execution_hash": seen["execution_hash"],
+    });
+    let other = json!({ "draft": made["draft"], "target": "orders" });
+    for (tool, ask) in [("tumult_submit_run", elsewhere), ("tumult_dry_run", other)] {
+        let said = refused(&olga.call(tool, &ask));
+        assert!(
+            said.contains("draft for the target cache"),
+            "{tool}: {said}"
+        );
+    }
+    let its_own = json!({ "draft": made["draft"], "target": "cache" });
+    facts(&olga.call("tumult_dry_run", &its_own));
+
     let no_draft = json!({
         "registry_id": made["registry_id"], "request_key": "k-3", "execution_hash": "h",
     });

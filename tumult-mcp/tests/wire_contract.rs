@@ -988,6 +988,75 @@ fn no_refusal_over_http_names_a_folder_of_the_server() {
     assert!(text(&own).contains(&hidden[1]), "{own}");
 }
 
+/// An answer over HTTP gives a path that the other tools take, and no folder
+/// of the server. Over stdio it stays the full path.
+#[test]
+fn an_answer_over_http_gives_paths_in_the_workspace() {
+    let setup = Setup::new();
+    let ws = setup.workspace.clone();
+    let folder = ws.parent().expect("a folder").display().to_string();
+    std::fs::create_dir(ws.join("days")).expect("a folder");
+    write_process_experiment(&ws.join("days"), "one.toon", "true", &[]);
+    let mut stdio = setup.server_with(&[NO_RATE_LIMIT]);
+    let run = json!({ "experiment_path": "days/one.toon", "journal_path": "days/j.toon" });
+    let ran = stdio.call("tumult_run_experiment", run);
+    assert!(ws.join("days/j.toon").exists(), "{ran}");
+
+    let http = setup.http_server(&[NO_RATE_LIMIT]);
+    let session = http.session(None);
+    let mut told = Vec::new();
+    let mut answers = 0;
+    let mut call = |tool: &str, arguments: Value| {
+        let result = session.call(tool, &arguments);
+        assert!(!is_error(&result), "{tool}: {result}");
+        answers += 1;
+        if result.to_string().contains(&folder) {
+            told.push(format!("{tool}: {result}"));
+        }
+        result
+    };
+    let listed = call("tumult_list_journals", json!({ "path": "days" }));
+    let journal = listed["structuredContent"]["items"][0].clone();
+    assert_eq!(journal, "days/j.toon", "{listed}");
+    call("tumult_read_journal", json!({ "journal_path": journal }));
+    call(
+        "tumult_validate",
+        json!({ "experiment_path": "days/one.toon" }),
+    );
+    call("tumult_list_experiments", json!({ "path": "days" }));
+    let report = call(
+        "tumult_report",
+        json!({ "journal_path": journal, "output_path": "days/report.json", "format": "json" }),
+    );
+    let link = &report["content"]
+        .as_array()
+        .expect("blocks")
+        .last()
+        .expect("one")["uri"];
+    assert_eq!(link, "file:///days/report.json", "{report}");
+    call(
+        "tumult_create_experiment",
+        json!({ "output_path": "days/two.toon" }),
+    );
+    let day = json!({ "name": "spring", "experiments": ["days/one.toon"] });
+    let day = call("tumult_gameday_create", day);
+    assert!(text(&day).contains("spring"), "{day}");
+    call("tumult_gameday_list", json!({}));
+    call(
+        "tumult_analyze",
+        json!({ "journals_path": "days", "query": "SELECT 1" }),
+    );
+    call("tumult_trend", json!({ "journals_path": "days" }));
+    call("tumult_query_traces", json!({ "journal_path": journal }));
+    call("tumult_store_stats", json!({}));
+    call("tumult_discover", json!({}));
+    assert!(answers > 12, "{answers}");
+    assert!(told.is_empty(), "{}", told.join("\n"));
+
+    let own = stdio.call("tumult_list_journals", json!({ "path": "days" }));
+    assert!(own.to_string().contains(&folder), "{own}");
+}
+
 #[test]
 fn a_page_of_a_list_holds_at_most_1000_items() {
     let setup = Setup::new();

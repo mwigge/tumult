@@ -887,6 +887,9 @@ fn redis_info_probe_fails_on_an_error_reply_that_exits_zero() {
 
 const REDIS_SIMULATE_HANG: &str = "tumult-db-redis/actions/simulate-hang.sh";
 const REDIS_SIMULATE_FAILOVER: &str = "tumult-db-redis/actions/simulate-failover.sh";
+const REDIS_BLOCK: &str = "tumult-db-redis/actions/block-clients.sh";
+const REDIS_FLUSH_ALL: &str = "tumult-db-redis/actions/flush-all.sh";
+const PG_EXHAUST: &str = "tumult-db-postgres/actions/exhaust-connections.sh";
 const SLEEP_CALL: &str = "redis-cli -h localhost -p 6379 DEBUG SLEEP 5";
 const HANG_STARTED: &str =
     "simulating Redis hang for 5s via DEBUG SLEEP\nRedis hang initiated for 5s\n";
@@ -905,6 +908,87 @@ fn redis_simulate_hang_makes_redis_sleep_and_returns_at_once() {
     assert_eq!(stubs.calls(), [SLEEP_CALL]);
     assert_eq!(stdout, HANG_STARTED);
     assert_eq!(stderr, "");
+}
+
+/// redis-cli prints an error reply and exits 0. Redis 7 refuses `DEBUG` unless
+/// its configuration allows it.
+#[test]
+fn a_redis_fault_that_the_server_refuses_fails_with_its_words() {
+    const REFUSED: &str = "ERR DEBUG command not allowed";
+    for (script, tool, said) in [
+        (REDIS_SIMULATE_HANG, format!("echo '{REFUSED}'"), REFUSED),
+        (
+            REDIS_SIMULATE_FAILOVER,
+            format!("echo '{REFUSED}'"),
+            REFUSED,
+        ),
+        (
+            REDIS_SIMULATE_HANG,
+            "echo 'Could not connect' >&2; exit 1".into(),
+            "Could not connect",
+        ),
+        (REDIS_BLOCK, "echo 'NOPERM no permission'".into(), "NOPERM"),
+        (
+            REDIS_FLUSH_ALL,
+            "echo 'NOAUTH Authentication required.'".into(),
+            "NOAUTH",
+        ),
+        (
+            REDIS_FLUSH_DB,
+            "echo 'READONLY a replica'".into(),
+            "READONLY",
+        ),
+        (REDIS_SET, "echo 'READONLY a replica'".into(), "READONLY"),
+        (REDIS_DELETE, "echo 'READONLY a replica'".into(), "READONLY"),
+    ] {
+        let stubs = Stubs::new();
+        stubs.tool("bin/redis-cli", &tool);
+        let (code, stdout, stderr) = stubs.run(
+            script,
+            &[
+                ("TUMULT_KEY", "tumult:a"),
+                ("TUMULT_VALUE", "b"),
+                ("TUMULT_CONFIRM", "true"),
+                ("TUMULT_REDIS_DB", "2"),
+            ],
+        );
+        assert_ne!(code, 0, "{script}: {stdout}");
+        assert!(stderr.contains(said), "{script}: {stderr}");
+    }
+}
+
+/// The script does not wait for the end of the hang, and what it started says
+/// nothing on the output of the step any more.
+#[test]
+fn a_redis_hang_returns_long_before_it_ends() {
+    let stubs = Stubs::new();
+    stubs.tool("bin/redis-cli", "sleep 20\necho OK");
+    let started = std::time::Instant::now();
+    let (code, _, stderr) = stubs.run(REDIS_SIMULATE_HANG, &[("TUMULT_DURATION", "20")]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(8));
+}
+
+#[test]
+fn connections_that_postgres_refuses_all_fail_the_step() {
+    let stubs = pg_stubs();
+    stubs.tool("bin/psql", "echo 'FATAL: role does not exist' >&2\nexit 2");
+    let given = [
+        ("TUMULT_PG_DATABASE", "orders"),
+        ("TUMULT_CONNECTION_COUNT", "3"),
+        ("TUMULT_DURATION", "1"),
+    ];
+    let (code, stdout, stderr) = stubs.run(PG_EXHAUST, &given);
+    assert_ne!(code, 0, "{stdout}");
+    assert!(stderr.contains("role does not exist"), "{stderr}");
+    // At the limit some are refused: that is the fault.
+    let stubs = pg_stubs();
+    stubs.tool(
+        "bin/psql",
+        "mkdir \"$(dirname \"$0\")/first\" 2>/dev/null && exit 0\nexit 2",
+    );
+    let (code, _, stderr) = stubs.run(PG_EXHAUST, &given);
+    assert_eq!(code, 0, "{stderr}");
 }
 
 #[test]

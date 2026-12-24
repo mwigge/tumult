@@ -871,3 +871,24 @@ async fn the_backlog_tells_a_user_nothing_of_another_environment() {
     assert_eq!(get_auth(base, "/api/backlog?limit=0", &sam).await.0, 400);
     assert_eq!(get_auth(base, "/api/backlog?limit=101", &sam).await.0, 400);
 }
+
+/// The approver reads the reasons of a draft, and they are of its target.
+#[tokio::test]
+async fn a_draft_runs_on_its_own_target_only() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let ask = |target: Value| {
+        json!({
+            "registry_id": made["registry_id"], "env": "staging", "target": target,
+        })
+    };
+    for path in ["/api/runs", "/api/runs/dry-run"] {
+        let (status, body) = post_auth(base, path, &p.olga, ask(json!("orders"))).await;
+        assert_eq!(status, 422, "{path}: {body}");
+        assert!(body.to_string().contains("target cache"), "{path}: {body}");
+    }
+    let (status, body) = post_auth(base, "/api/runs", &p.olga, ask(json!("cache"))).await;
+    assert_eq!(status, 202, "{body}");
+}

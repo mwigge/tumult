@@ -168,6 +168,10 @@ impl ActivityExecutor for StandIn {
 
 /// Run `draft` against `target`, each second of it in the time of the test.
 fn run(draft: &str, target: StandIn) -> Journal {
+    run_on(draft, Arc::new(target))
+}
+
+fn run_on(draft: &str, executor: Arc<dyn ActivityExecutor>) -> Journal {
     let mut experiment = parse_experiment(draft).expect("a draft parses");
     for step in experiment
         .method
@@ -186,7 +190,6 @@ fn run(draft: &str, target: StandIn) -> Journal {
         rollback_strategy: RollbackStrategy::OnDeviation,
         ..RunConfig::without_policy_file()
     };
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
     let controls = Arc::new(ControlRegistry::new());
     run_experiment_with_sampling(&experiment, &executor, &controls, &config, &sampling)
         .expect("the run starts")
@@ -492,4 +495,98 @@ fn the_check_of_a_database_logs_in_as_the_user_of_the_fault() {
             ExperimentStatus::Completed
         );
     }
+}
+
+/// A target that is back `back_s` seconds after its fault, whatever the undo
+/// does, and whose probe takes `look_s` seconds. `None`: the fault says it is
+/// done and does nothing, as `DEBUG SLEEP` on a server that refuses it.
+struct Slow {
+    down_at: Mutex<Option<Instant>>,
+    back_s: Option<f64>,
+    look_s: f64,
+}
+
+impl ActivityExecutor for Slow {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        let (_, function, _, _) = call_of(activity);
+        if activity.activity_type == tumult_core::types::ActivityType::Action {
+            let faults = TAKES_DOWN
+                .iter()
+                .any(|f| f.ends_with(&format!("::{function}")));
+            if faults && self.back_s.is_some() {
+                *self.down_at.lock().unwrap() = Some(Instant::now());
+            }
+            return answered(true, "done");
+        }
+        let down_at = *self.down_at.lock().unwrap();
+        let down = down_at
+            .zip(self.back_s)
+            .is_some_and(|(at, back_s)| at.elapsed() < seconds(back_s));
+        // sleep: the time that one look takes
+        std::thread::sleep(seconds(self.look_s));
+        if down {
+            answered(false, "starting")
+        } else {
+            answered(true, healthy(&function))
+        }
+    }
+}
+
+fn run_slow(draft: &str, back_s: Option<f64>, look_s: f64) -> Journal {
+    let target = Slow {
+        down_at: Mutex::new(None),
+        back_s,
+        look_s,
+    };
+    run_on(draft, Arc::new(target))
+}
+
+/// A fault that did nothing shows nothing: the run does not pass, and says
+/// that no look saw the target down.
+#[test]
+fn an_outage_that_no_look_saw_does_not_pass() {
+    let each = one_of_each();
+    for function in TAKES_DOWN {
+        let journal = run_slow(&each[function].draft, None, 0.05);
+        assert_eq!(journal.status, ExperimentStatus::Failed, "{function}");
+        let fault = &journal.method_results[0];
+        assert_eq!(fault.status, ActivityStatus::Failed, "{function}");
+        let said = fault.error.clone().unwrap_or_default();
+        assert!(said.contains("not seen"), "{function}: {said}");
+        assert!(said.contains("shows nothing"), "{function}: {said}");
+    }
+}
+
+/// The time in the title is the limit, however long one look takes.
+#[test]
+fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
+    let each = one_of_each();
+    let kill = &each["tumult-containers::kill-container"];
+    assert!(kill.draft.contains("10 s\""), "{}", kill.draft);
+    std::thread::scope(|threads| {
+        for look_s in [0.05, 0.3, 0.7, 1.0, 2.5] {
+            for (back_s, status) in [
+                (4.0, ExperimentStatus::Completed),
+                (11.0, ExperimentStatus::Halted),
+                (14.0, ExperimentStatus::Halted),
+                (30.0, ExperimentStatus::Halted),
+            ] {
+                threads.spawn(move || {
+                    let journal = run_slow(&kill.draft, Some(back_s), look_s);
+                    assert_eq!(
+                        journal.status, status,
+                        "a look of {look_s} s, back after {back_s} s: {:?}",
+                        journal.halt
+                    );
+                    if let Some(halt) = journal.halt {
+                        assert!(halt.safe_condition.contains("back within 10 s"), "{halt:?}");
+                        let limit = 10.0 * SECOND * 1_000.0;
+                        #[allow(clippy::cast_precision_loss)] // some milliseconds
+                        let halted = halt.time_to_halt_ms as f64;
+                        assert!(halted < limit * 1.6 + 60.0, "{look_s}: {halt:?}");
+                    }
+                });
+            }
+        }
+    });
 }
