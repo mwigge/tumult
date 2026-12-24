@@ -260,7 +260,7 @@ The demo and the servers:
 - The daemon and the MCP server take a policy file only when root or their own user owns it, and nobody else may write it.
 - `tumult-mcp` of the demo never gets the token of `admin`.
 - Krönika sends a content security policy with each page: only its own scripts run, and no other site can show it in a frame. A report runs no script and loads nothing.
-- A short TOON text can not take much memory: a table of many rows below very long names, or with fields inside fields, is refused. The MCP server reads at most 1 MB of an experiment.
+- A short TOON text can not take much memory: very long field names of a table in a file of many lines are refused. The MCP server reads at most 1 MB of an experiment.
 - Dependencies past known flaws: pageant 0.2.5, setuptools 84.2.1 in the image of forecastd, hono 4.13.28 in the MCP conformance suite. lru 0.12.5 and 34 other packages leave `Cargo.lock`, since Tumult builds the TOON library without its command line program.
 - The services of the demo stack drop every right they do not need, except SigNoz, which stays as its image is.
 

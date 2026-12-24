@@ -245,6 +245,7 @@ impl Scan<'_> {
         if !self.takes(b']') {
             return None;
         }
+        self.skip_spaces();
         let fields = if self.takes(b'{') {
             Some(self.fields(delimiter)?)
         } else {
