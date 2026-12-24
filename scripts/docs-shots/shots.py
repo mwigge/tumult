@@ -328,9 +328,23 @@ def taken_by_fault(shot: dict) -> str | None:
     # A walk that names its pictures from their parts.
     if shot.get("part") and f'"{shot["part"]}"' in source:
         return None
-    for name in re.findall(r"""f["']([\w{}.-]*\{[^"']*)\.png["']""", source):
-        if re.fullmatch(re.sub(r"\\\{.*?\\\}", ".*", re.escape(name)), shot["name"]):
-            return None
+    # A name put together from literals of the script: f"dr-{name}-after.png",
+    # or the start of a name and its end, with one of them an f-string.
+    literals = re.findall(r"""["']([\w{}.-]+)["']""", source)
+    patterns = {
+        re.sub(r"\\\{.*?\\\}", r"[\\w-]+", re.escape(literal))
+        for literal in literals
+        if re.sub(r"\{.*?\}|\.png", "", literal)
+    }
+    name = shot["name"]
+    whole = {pattern.removesuffix(r"\.png") for pattern in patterns}
+    if any(re.fullmatch(pattern, name) for pattern in whole if pattern):
+        return None
+    for cut in range(1, len(name)):
+        start, end = name[:cut], name[cut:]
+        if end.startswith("-") and f'"{end}"' in source:
+            if any(re.fullmatch(pattern, start) for pattern in whole if pattern):
+                return None
     return f"{shot['script']} takes no {shot['name']}.png"
 
 
