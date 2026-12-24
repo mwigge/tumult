@@ -885,6 +885,56 @@ async fn a_redirect_does_not_carry_a_server_value_to_another_host() {
     assert_eq!(other.requests().len(), 1);
 }
 
+/// The hop goes from one port to another and back. A credential typed into
+/// the step stays with the first server, also when the request comes back
+/// to it by way of the other one.
+#[tokio::test]
+async fn a_redirect_to_another_origin_leaves_typed_credentials_behind() {
+    let back = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+    let to_first = std::sync::Arc::clone(&back);
+    let other = HttpStub::start(move |_| {
+        Reply::text(302, "").with_header("location", to_first.get().unwrap())
+    });
+    let to_other = other.url("/other");
+    let first = HttpStub::start(move |line| {
+        if line.contains("/old") {
+            Reply::text(302, "").with_header("location", "/moved")
+        } else if line.contains("/moved") {
+            Reply::text(302, "").with_header("location", &to_other)
+        } else {
+            Reply::text(200, "back")
+        }
+    });
+    back.set(first.url("/back")).unwrap();
+
+    let output = call(
+        "check",
+        serde_json::json!({
+            "url": first.url("/old"),
+            "headers": {
+                "Authorization": "Bearer typed-token",
+                "Cookie": "session=typed-cookie",
+                "X-Lab": "one",
+            },
+            "follow_redirects": true,
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(output["body"], "back");
+    let at_first = first.requests();
+    let at_other = other.requests();
+    for same_origin in &at_first[..2] {
+        assert!(same_origin.contains("typed-token"), "{same_origin}");
+        assert!(same_origin.contains("typed-cookie"), "{same_origin}");
+    }
+    for after in [&at_other[0], &at_first[2]] {
+        assert!(!after.contains("typed-"), "{after}");
+        assert!(after.contains("x-lab: one"), "{after}");
+    }
+}
+
 #[tokio::test]
 async fn a_request_that_carries_a_server_value_goes_only_to_a_listed_host() {
     let server = HttpStub::start(|_| Reply::text(200, "ok"));
