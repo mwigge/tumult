@@ -757,16 +757,15 @@ fn quick(probe: &mut Provider) {
         Provider::Script { timeout_s, .. } => {
             *timeout_s = Some(timeout_s.unwrap_or(GUARD_TIMEOUT_S).min(GUARD_TIMEOUT_S));
         }
-        Provider::Native {
-            plugin, arguments, ..
-        } if plugin == "tumult-http" => {
+        // The one native check of an outage is `tumult-http::check`.
+        Provider::Native { arguments, .. } => {
             let own = arguments
                 .get("timeout_s")
                 .and_then(serde_json::Value::as_f64);
             let limit = own.unwrap_or(GUARD_TIMEOUT_S).min(GUARD_TIMEOUT_S);
             arguments.insert("timeout_s".to_string(), limit.into());
         }
-        _ => {}
+        Provider::Process { .. } => {}
     }
 }
 

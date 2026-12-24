@@ -141,10 +141,7 @@ fn the_container_of_a_database_is_no_part_of_the_application_that_takes_it_down(
         assert_eq!(target, "def:orders drill", "{function}");
     }
     let why = no_pause(&not, "def:app without its database");
-    assert!(
-        why.contains("orders-db-1") && why.contains("orders-db"),
-        "{why}"
-    );
+    assert!(why.contains("acts on orders-db-1"), "{why}");
 }
 
 /// The name of the container holds the one of the application too. Only the
@@ -220,7 +217,7 @@ fn the_container_of_a_client_that_a_probe_reads_is_not_the_database() {
     let (found, not) = offered(&[drill]);
     assert_eq!(aimed_at(&found, "shop-web"), []);
     assert_eq!(aimed_at(&found, "db.shop").len(), 1, "{found:#?}");
-    assert!(no_pause(&not, "def:orders drill").contains("shop-web"));
+    assert!(no_pause(&not, "def:orders drill").contains("looks at shop-web"));
 }
 
 #[test]
@@ -260,6 +257,27 @@ fn a_target_is_never_put_together_from_two_servers() {
     assert!(found.contains("db-a.shop"), "{found}");
 }
 
+/// Inside a container `localhost` is the container. A step that names no
+/// container acts on the machine that runs Tumult, another server.
+#[test]
+fn this_machine_in_a_container_is_not_the_one_that_runs_tumult() {
+    let inside = [("container_id", "orders-db-1"), ("pg_host", "localhost")];
+    let kill = step("tumult-db-postgres", "kill-connections", &inside, A);
+    let here = [("pg_database", "local"), ("pg_user", "me")];
+    let look = step("tumult-db-postgres", "ready", &here, P);
+    let drill = def(
+        "orders drill",
+        "orders-db",
+        "postgresql",
+        vec![kill],
+        vec![look],
+    );
+    let (found, _) = offered(&[drill]);
+    assert!(!aimed_at(&found, "orders-db-1").is_empty(), "{found:#?}");
+    assert_eq!(aimed_at(&found, "local"), []);
+    assert_eq!(aimed_at(&found, "me"), []);
+}
+
 /// A container and a host that both have the name of the system are one
 /// server. Two containers with its name are not.
 #[test]
@@ -275,9 +293,18 @@ fn a_container_and_a_host_with_the_name_of_the_system_are_one_server() {
     assert_eq!(aimed_at(&found, "cache-1").len(), 2);
     assert_eq!(aimed_at(&found, "cache.shop").len(), 2);
 
-    let (found, _) = offered(&[drill(vec![pause("cache-1"), pause("cache-2")])]);
+    let third = [("container_id", "cache-2"), ("redis_db", "3")];
+    let ping = step("tumult-db-redis", "redis-ping", &third, P);
+    let (found, _) = offered(&[drill(vec![pause("cache-1"), ping])]);
+    assert_eq!(aimed_at(&found, "cache-2").len(), 2, "a tool works in it");
+    assert_eq!(aimed_at(&found, "cache-1"), []);
+    let pings = |container| {
+        let on = [("container_id", container), ("redis_db", container)];
+        step("tumult-db-redis", "redis-ping", &on, P)
+    };
+    let (found, _) = offered(&[drill(vec![pings("cache-1"), pings("cache-2")])]);
+    assert!(!format!("{found:?}").contains("cache-2"), "{found:#?}");
     assert_eq!(aimed_at(&found, "cache-1").len(), 2);
-    assert_eq!(aimed_at(&found, "cache-2"), []);
 
     let apart = drill(vec![hang(&[("redis_host", "10.0.0.7")]), pause("cache-1")]);
     let (found, not) = offered(&[apart]);
@@ -330,6 +357,27 @@ fn an_application_with_a_check_of_its_own_is_judged_by_it() {
             "it is the check of the file"
         );
         assert!(look.tolerance.is_some());
+    }
+    // A look of the guard is short, so the end of the outage is seen in time.
+    let wait = |look: &Activity| match &look.provider {
+        Provider::Native { arguments, .. } => arguments["timeout_s"].as_f64(),
+        Provider::Script { timeout_s, .. } => *timeout_s,
+        Provider::Process { .. } => None,
+    };
+    assert_eq!(wait(&looks[0]), Some(5.0));
+    assert_eq!(wait(&draft.guards[0].probe), Some(2.0));
+    let hang = step(
+        "tumult-db-redis",
+        "simulate-hang",
+        &[("redis_host", "cache.shop")],
+        A,
+    );
+    let (found, _) = offered(&[def("drill", "cache", "redis", vec![hang], vec![])]);
+    for candidate in found {
+        let draft = tumult_core::engine::parse_experiment(&candidate.draft).unwrap();
+        let looks = draft.steady_state_hypothesis.unwrap().probes;
+        assert_eq!(wait(&looks[0]), Some(10.0));
+        assert_eq!(wait(&draft.guards[0].probe), Some(2.0));
     }
     assert!(kill.proves.hypothesis.starts_with("web is healthy again"));
 }
@@ -457,4 +505,42 @@ fn the_address_of_another_system_is_no_address_of_this_one() {
     };
     assert_eq!(pause("def:api"), "tumult-http::check");
     assert_eq!(pause("def:web"), "tumult-containers::container-status");
+}
+
+/// Whose the host of an address is: that of the system that works in it, also
+/// under another name, and its own when both names are in it.
+#[test]
+fn the_host_of_an_address_is_the_one_of_who_works_there() {
+    let probe_of = |defs: &[Experiment]| {
+        let found = offered(defs).0;
+        let kill = |c: &&Candidate| c.target == "def:web" && c.function.ends_with("kill-container");
+        found.iter().find(kill).unwrap().probe.function.clone()
+    };
+    let web_at = |url: &str| web(vec![check(url, &[])]);
+    let ping = step(
+        "tumult-db-redis",
+        "redis-ping",
+        &[("redis_host", "store.lab")],
+        P,
+    );
+    let sessions = def("sessions drill", "sessions", "redis", vec![ping], vec![]);
+    let elsewhere = web_at("http://store.lab:8080/health");
+    assert_eq!(
+        probe_of(std::slice::from_ref(&elsewhere)),
+        "tumult-http::check"
+    );
+    assert_eq!(
+        probe_of(&[elsewhere, sessions]),
+        "tumult-containers::container-status"
+    );
+
+    let shop = def(
+        "shop",
+        "shop",
+        "http",
+        vec![check("http://web.shop/", &[])],
+        vec![],
+    );
+    let own = web_at("http://web.shop/health");
+    assert_eq!(probe_of(&[own, shop]), "tumult-http::check");
 }
