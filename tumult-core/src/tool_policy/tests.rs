@@ -1547,6 +1547,27 @@ fn a_link_put_at_the_looked_up_path_is_not_followed() {
     assert_eq!(again, Some(std::fs::read(&elsewhere).unwrap()));
 }
 
+/// Only a link is looked up again: a file the reader may not open is refused
+/// at once, with that reason.
+#[cfg(unix)]
+#[test]
+fn a_policy_the_reader_may_not_open_is_refused_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    write_policy(&path, TOUCH, 0o000);
+    if std::fs::File::open(&path).is_ok() {
+        return; // root opens every file
+    }
+
+    let refused = file::read_policy_bytes(&path);
+
+    assert!(
+        matches!(&refused, Err(PolicyError::Unreadable { reason, .. })
+            if reason.contains("denied")),
+        "{refused:?}"
+    );
+}
+
 /// A journal of 3.1.2 records each plugin its run used. A record of an
 /// older journal, with no plugin, reads as before, and a run with no
 /// policy file records its plugins with no digest of a file.
