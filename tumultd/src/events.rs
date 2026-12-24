@@ -88,7 +88,7 @@ pub(crate) fn fatal(error: &anyhow::Error) {
 }
 
 /// Announces the daemon's store and listeners before anything binds.
-pub(crate) fn starting(config: &Config, tls_enabled: bool) {
+pub(crate) fn starting(config: &Config, tls_enabled: bool, environment: Option<&str>) {
     tracing::info!(
         name: "daemon.starting",
         {
@@ -98,9 +98,23 @@ pub(crate) fn starting(config: &Config, tls_enabled: bool) {
             server.http.address = %config.otlp_http_addr.ip(),
             server.http.port = config.otlp_http_addr.port(),
             tls.enabled = tls_enabled,
+            tumult.environment = environment.unwrap_or("not set"),
         },
         "starting tumultd"
     );
+}
+
+/// Warns of each name the operator gave, of the daemon or in a binding,
+/// that does not say whether it is production.
+pub(crate) fn warn_of_unclear_names(db_path: &std::path::Path, environment: Option<&str>) {
+    for name in tumult_ingest::own_run::names_not_clear(db_path, environment) {
+        tracing::warn!(
+            name: "environment.not_clear",
+            { tumult.environment = %name },
+            "{}",
+            tumult_core::environment::not_clear_in_words(&name)
+        );
+    }
 }
 
 /// Announces the ports of the daemon once both are bound. A port set to 0
@@ -276,7 +290,9 @@ mod tests {
             tls_cert: None,
             tls_key: None,
         };
-        let logs = capture_json(Level::INFO, || starting(&config, true));
+        let logs = capture_json(Level::INFO, || starting(&config, true, Some("dev")));
+        let unsaid = capture_json(Level::INFO, || starting(&config, true, None));
+        assert_eq!(unsaid.events[0]["tumult.environment"], "not set");
         assert_eq!(logs.events.len(), 1);
         let event = &logs.events[0];
         assert_eq!(event["event.name"], "daemon.starting");
@@ -287,6 +303,7 @@ mod tests {
         assert_eq!(event["server.http.address"], "0.0.0.0");
         assert_eq!(event["server.http.port"], 4318);
         assert_eq!(event["tls.enabled"], true);
+        assert_eq!(event["tumult.environment"], "dev");
         assert!(!logs.raw.contains("kro_secret-ingest-token"));
     }
 }

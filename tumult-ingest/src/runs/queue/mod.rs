@@ -123,9 +123,26 @@ pub struct RunRequest {
     /// Target environment name (tier-classified by
     /// [`crate::approvals::env_class`]); `"dev"` when the caller omits it.
     pub env: String,
+    /// Whether the caller named `env`. The audit trail keeps it when not, so
+    /// that the default never passes as what a person said.
+    pub env_stated: bool,
     /// Optional target selector (service/host/…), pinning what the fault
     /// aims at.
     pub target: Option<String>,
+}
+
+impl RunRequest {
+    /// What the audit trail keeps of where the run goes, with the private
+    /// fingerprint `execution_hash` of its plan.
+    fn context(&self, execution_hash: &str) -> String {
+        let mut context = serde_json::json!({
+            "env": self.env, "target": self.target, "execution_hash": execution_hash,
+        });
+        if !self.env_stated {
+            context["env_stated"] = serde_json::json!(false);
+        }
+        context.to_string()
+    }
 }
 
 /// Why an enqueue was rejected.
@@ -556,7 +573,7 @@ impl RunQueue {
                 "execution inputs changed since preview; request again".into(),
             ));
         }
-        let context = serde_json::json!({"env": request.env, "target": request.target, "execution_hash": execution_hash}).to_string();
+        let context = request.context(&execution_hash);
         exec_write(&self.shared.ingest, move |writer| {
             writer
                 .insert_run_by_agent(&new_run, Some(&context), agent.as_deref())
@@ -592,9 +609,7 @@ impl RunQueue {
         reason: String,
     ) -> Result<String, String> {
         let execution_hash = crate::execution_policy::execution_hash(plan.0, plan.1)?;
-        let context = serde_json::json!({
-            "env": request.env, "target": request.target, "execution_hash": execution_hash,
-        });
+        let context = request.context(&execution_hash);
         let params_json = (!request.vars.is_empty())
             .then(|| serde_json::to_string(&request.vars).unwrap_or_default());
         let run_id = uuid::Uuid::new_v4().to_string();
@@ -608,7 +623,7 @@ impl RunQueue {
         let not_needed = Some(tumult_lake::rollback_status::NOT_NEEDED);
         exec_write(&self.shared.ingest, move |writer| {
             writer
-                .insert_run_with_context(&new_run, Some(&context.to_string()))
+                .insert_run_with_context(&new_run, Some(&context))
                 .and_then(|()| {
                     let failed = tumult_lake::run_state::FAILED;
                     writer.finish_run(&new_run.id, failed, None, not_needed, Some(&reason))
@@ -706,7 +721,9 @@ impl RunQueue {
             env: request.env.clone(),
             target: request.target.clone(),
             quorum_required: APPROVALS_REQUIRED,
-            requested_by: actor.clone().unwrap_or_else(|| "synthetic".into()),
+            requested_by: actor
+                .clone()
+                .unwrap_or_else(|| tumult_core::types::RunPeople::OPEN_REQUESTER.into()),
             requested_at_ns: now,
             expires_at_ns: now + tier.ttl_ns(),
             tools: Some(binding.tools),
@@ -729,7 +746,7 @@ impl RunQueue {
             tier.ttl_ns() / 3_600_000_000_000,
             binding.pin
         );
-        let context = serde_json::json!({"env": request.env, "target": request.target, "execution_hash": execution_hash}).to_string();
+        let context = request.context(&execution_hash);
         exec_write(&self.shared.ingest, move |writer| {
             writer
                 .insert_gated_run_by_agent(

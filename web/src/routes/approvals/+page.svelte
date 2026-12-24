@@ -1,9 +1,9 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
-    import { offersApprove } from '#lib/approval.js';
+    import { daemonPlace, offersApprove, OWN_RUN, ownRunBlocked } from '#lib/approval.js';
     import { paramsText, planVars } from '#lib/run-params.js';
-    import type { ApprovalQueueRow, MeResponse } from '#lib/types.js';
+    import type { ApprovalQueue, ApprovalQueueRow, MeResponse } from '#lib/types.js';
     import BoundTools from '#lib/components/BoundTools.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
@@ -14,6 +14,9 @@
 
     let rows = $state<ApprovalQueueRow[] | null>(null);
     let error = $state<string | null>(null);
+    let daemonEnvironment = $state<string | null>(null);
+    // For an admin: names that do not say whether they are production.
+    let environmentNotes = $state<string[]>([]);
     let me = $state<MeResponse | null>(null);
 
     let openId = $state<string | null>(null);
@@ -25,8 +28,10 @@
     // request can change under the reader.
     let readBindings: Record<string, number> = $state({});
 
-    function keep(queue: ApprovalQueueRow[]) {
+    function keep({ queue, daemon_environment, environment_notes }: ApprovalQueue) {
         rows = queue;
+        daemonEnvironment = daemon_environment ?? null;
+        environmentNotes = environment_notes ?? [];
         for (const row of queue) readBindings[row.run_id] ??= row.binding;
     }
 
@@ -59,7 +64,7 @@
             try {
                 const r = await api.approvals();
                 if (cancelled) return;
-                keep(r.queue);
+                keep(r);
                 error = null;
             } catch (e) {
                 if (cancelled) return;
@@ -79,7 +84,7 @@
     async function refresh() {
         try {
             const r = await api.approvals();
-            keep(r.queue);
+            keep(r);
             error = null;
         } catch (e) {
             if (!rows) error = String(e);
@@ -136,16 +141,25 @@
 
 <PageHeader
     title="Approvals"
-    sub={rows ? `${rows.length} pending` : 'gated runs that wait for one approval'}
+    sub={rows
+        ? `${rows.length} pending. ${daemonPlace(daemonEnvironment)}`
+        : 'runs that wait until a person approves them'}
 />
+
+{#each environmentNotes as note (note)}
+    <p class="env-note" role="status">{note}</p>
+{/each}
 
 <Panel scroll>
     {#if error}
-        <State kind="error">Failed to load the approvals queue: {error}</State>
+        <State kind="error">The list of runs that wait did not load: {error}</State>
     {:else if !rows}
         <State kind="loading" height={200} />
     {:else if rows.length === 0}
-        <State kind="empty">Nothing awaiting approval.</State>
+        <State kind="empty">
+            No run waits for approval. A run that injects a fault waits here until a person approves
+            it. Ask for one in <a href="/runs/new">New run</a>.
+        </State>
     {:else}
         <table class="data">
             <thead>
@@ -167,6 +181,14 @@
             <tbody>
                 {#each rows as row (row.run_id)}
                     {@const ttl = remaining(row.expires_at_ns)}
+                    {@const ownBlocked = canDecide ? ownRunBlocked(row) : null}
+                    {@const mayApprove =
+                        !ownBlocked &&
+                        offersApprove(
+                            { canDecide, isAdmin },
+                            row.approver_role,
+                            row.cannot_approve,
+                        )}
                     <tr class="clickable" onclick={onRow(() => toggle(row))}>
                         <td style="color: var(--text-faint)">
                             {openId === row.run_id ? '▾' : '▸'}
@@ -196,7 +218,7 @@
                             </a>
                         </td>
                         <td><Badge kind="tier" value={row.tier} /></td>
-                        <td>{row.env}</td>
+                        <td>{row.env}{row.env_stated === false ? ' (not stated)' : ''}</td>
                         <td title={fmtTs(row.requested_at_ns)}>
                             {row.requested_by} · {fmtAgo(row.requested_at_ns)}
                         </td>
@@ -210,57 +232,68 @@
                         <td>one {row.approver_role}</td>
                         {#if canDecide}
                             <td onclick={(e) => e.stopPropagation()}>
-                                <input
-                                    type="text"
-                                    aria-label="Decision note"
-                                    placeholder="decision note…"
-                                    bind:value={notes[row.run_id]}
-                                />
-                            </td>
-                            <td class="actions" onclick={(e) => e.stopPropagation()}>
-                                {#if offersApprove({ canDecide, isAdmin }, row.approver_role, row.cannot_approve)}
-                                    <button
-                                        class="btn"
-                                        onclick={() => decide(row, true)}
-                                        disabled={busy || row.binding !== readBindings[row.run_id]}
-                                    >
-                                        Approve
-                                    </button>
+                                {#if !ownBlocked}
+                                    <input
+                                        type="text"
+                                        aria-label="Decision note"
+                                        placeholder="decision note…"
+                                        bind:value={notes[row.run_id]}
+                                    />
                                 {/if}
-                                <button
-                                    class="btn danger"
-                                    onclick={() => decide(row, false)}
-                                    disabled={busy}
-                                >
-                                    Reject
-                                </button>
+                            </td>
+                            <td onclick={(e) => e.stopPropagation()}>
+                                <div class="actions">
+                                    {#if mayApprove}
+                                        <button
+                                            class="btn"
+                                            onclick={() => decide(row, true)}
+                                            disabled={busy ||
+                                                row.binding !== readBindings[row.run_id]}
+                                        >
+                                            Approve
+                                        </button>
+                                    {/if}
+                                    {#if !ownBlocked}
+                                        <button
+                                            class="btn danger"
+                                            onclick={() => decide(row, false)}
+                                            disabled={busy}
+                                        >
+                                            Reject
+                                        </button>
+                                    {/if}
+                                </div>
                             </td>
                         {/if}
                     </tr>
-                    {#if rowErrors[row.run_id] || row.cannot_approve || row.binding > 1}
+                    {#if rowErrors[row.run_id] || row.cannot_approve || ownBlocked || row.binding > 1}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>
-                                {#if row.cannot_approve}
-                                    <span class="blocked-text">{row.cannot_approve.hint}</span>
-                                {/if}
-                                {#if row.binding > 1}
-                                    <span class="blocked-text">
-                                        This request changed after the run was asked for.
-                                        <a href="/runs/{row.run_id}">Read what changed</a>
-                                        {#if row.binding !== readBindings[row.run_id]}
-                                            <button
-                                                class="btn"
-                                                onclick={() =>
-                                                    (readBindings[row.run_id] = row.binding)}
-                                            >
-                                                I read the change
-                                            </button>
-                                        {/if}
-                                    </span>
-                                {/if}
-                                {#if rowErrors[row.run_id]}
-                                    <span class="err-text">{rowErrors[row.run_id]}</span>
-                                {/if}
+                                <div class="msg">
+                                    {#if row.cannot_approve}
+                                        <span class="blocked-text">{row.cannot_approve.hint}</span>
+                                    {:else if ownBlocked}
+                                        <span class="blocked-text">{ownBlocked}</span>
+                                    {/if}
+                                    {#if row.binding > 1}
+                                        <span class="blocked-text">
+                                            This request changed after the run was asked for.
+                                            <a href="/runs/{row.run_id}">Read what changed</a>
+                                            {#if row.binding !== readBindings[row.run_id]}
+                                                <button
+                                                    class="btn"
+                                                    onclick={() =>
+                                                        (readBindings[row.run_id] = row.binding)}
+                                                >
+                                                    I read the change
+                                                </button>
+                                            {/if}
+                                        </span>
+                                    {/if}
+                                    {#if rowErrors[row.run_id]}
+                                        <span class="err-text">{rowErrors[row.run_id]}</span>
+                                    {/if}
+                                </div>
                             </td>
                         </tr>
                     {/if}
@@ -268,6 +301,9 @@
                         <tr class="detail-row">
                             <td colspan={canDecide ? 10 : 8}>
                                 <div class="in-view">
+                                    {#if row.asked_by_you && mayApprove}
+                                        <p class="dim">{OWN_RUN}</p>
+                                    {/if}
                                     <PlanNotes
                                         operatorSteps={operatorSteps[row.run_id] ?? []}
                                         unknown={operatorSteps[row.run_id] === null ? 'plan' : null}
@@ -305,8 +341,17 @@
     .msg-row td {
         background: var(--bg-raised);
         padding: var(--space-1) var(--space-3);
+    }
+    /* Not on the cell: a cell that is a flex box is as high as its content,
+       so its line is not the one of its row. */
+    .msg {
         display: flex;
         gap: var(--space-3);
+    }
+    .env-note {
+        color: var(--warn);
+        font-size: var(--font-size-xs);
+        margin: 0 0 var(--space-3);
     }
     .err-text {
         color: var(--fail);

@@ -320,12 +320,18 @@ pub async fn detail(
 /// JSON body for `POST /api/gamedays/{id}/runs`.
 #[derive(Debug, Deserialize)]
 pub struct CreateCampaignRequest {
-    #[serde(default = "default_env")]
-    env: String,
+    #[serde(default)]
+    env: crate::asked_env::AskedEnv,
 }
 
-fn default_env() -> String {
-    "dev".into()
+impl CreateCampaignRequest {
+    /// What the campaign keeps of the request.
+    fn params(&self) -> String {
+        if self.env.stated {
+            return json!({"env": self.env.name}).to_string();
+        }
+        json!({"env": self.env.name, "env_stated": false}).to_string()
+    }
 }
 
 /// `POST /api/gamedays/{id}/runs {env?}` — start a campaign: a parent run
@@ -345,7 +351,7 @@ pub async fn start_campaign(
     if !principal.env_allowed(&req.env) {
         return Err(forbidden(format!(
             "environment {:?} is outside the principal's scopes",
-            req.env
+            req.env.name
         )));
     }
     let row = gameday_or_404(&state, &id).await?;
@@ -354,7 +360,7 @@ pub async fn start_campaign(
     for step in envelope["experiments"].as_array().into_iter().flatten() {
         let step = step["registry_id"].as_str().unwrap_or_default();
         let definition =
-            crate::runs::registry_or_404(&state, &principal, step, Some(&req.env), None).await?;
+            crate::runs::registry_or_404(&state, &principal, step, Some(&*req.env), None).await?;
         let (experiment, injected) = crate::runs::prepare_for_api(
             &state.server_sources(),
             &definition.definition_toon,
@@ -367,7 +373,7 @@ pub async fn start_campaign(
             &definition.definition_toon,
             &HashMap::new(),
             &experiment,
-            Some(&req.env),
+            Some(&*req.env),
         )
         .await?;
         if !refusals.is_empty() {
@@ -392,7 +398,7 @@ pub async fn start_campaign(
     let new_run = tumult_lake::NewRun {
         id: run_id.clone(),
         registry_id: id,
-        params_json: Some(json!({"env": req.env}).to_string()),
+        params_json: Some(req.params()),
         queued_at_ns: now_ns(),
         actor: principal.actor(),
     };

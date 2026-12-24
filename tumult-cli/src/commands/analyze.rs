@@ -190,7 +190,7 @@ fn print_store_aggregate(store: &tumult_lake::AnalyticsStore) -> Result<()> {
     crate::outln!("Analytics Store Summary");
     crate::outln!("{}", "═".repeat(60));
     crate::outln!("  Experiments: {total}");
-    crate::outln!("  Activities:  {activities}");
+    crate::outln!("  Steps:       {activities}");
 
     // Status breakdown
     let statuses = store.query(
@@ -716,7 +716,7 @@ mod tests {
         assert!(out.contains("Analytics Store Summary\n"), "{out}");
         assert!(out.contains("  Experiments: 1\n"), "{out}");
         // Two hypothesis probes, two method steps and one rollback.
-        assert!(out.contains("  Activities:  5\n"), "{out}");
+        assert!(out.contains("  Steps:       5\n"), "{out}");
         assert!(out.contains("  By status:   deviated=1\n"), "{out}");
         assert!(
             out.contains("  Duration:    avg=60000ms  min=60000ms  max=60000ms\n"),

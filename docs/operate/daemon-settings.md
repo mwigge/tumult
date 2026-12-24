@@ -36,6 +36,8 @@ a whole number above 0 falls back to its default.
 | `TUMULTD_GAMEDAY_TICK_S` | `15` | Seconds between GameDay supervisor ticks. |
 | `TUMULTD_RUN_RETENTION_DAYS` | `0` | Must stay `0`: automatic deletion is off. Any other value stops the start. |
 | `TUMULTD_RUN_RETENTION_TICK_S` | `3600` | Seconds between retention sweeps. |
+| `TUMULT_ENVIRONMENT` | unset | Where this daemon runs, such as `demo`, `dev` or `production`. In production another person than the one who asked approves a run; so it is when this is unset, unless a binding names the environment of the plan. A production name also stops the [install of packages](../security/install-programs.md) by a run. It goes on each [log line](../guides/logging.md) of the daemon. It does not say where a run belongs: a run is filed under the environment of its plan, else under the one it was asked for in. The daemon logs the name at the start, in `daemon.starting`, and warns with `environment.not_clear` when it does not say whether it is production. See [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). |
+| `TUMULT_PRODUCTION_ENVIRONMENTS` | unset | Names of environments that count as production although nothing in them says so, with commas between them: `customer-a,customer-b`. In any case, and exact otherwise. It counts for the risk tier, for who may approve and for package installs. A list that can not be read stops the start. |
 | `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file; see [Execution bindings](../guides/execution-bindings.md). |
 | `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
 | `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |
@@ -128,7 +130,7 @@ A new webhook gets only the events that come after it is made.
   `rejected` or `expired`.
 - These are all the event names: `enqueued`, `requested`,
   `requested_context`, `request_changed`, `approved`, `approval_voided`,
-  `gate_veto`, `overridden`, `dispatch_queued`, `dispatch_refused`,
+  `gate_veto`, `agent_refused`, `overridden`, `dispatch_queued`, `dispatch_refused`,
   `validating`, `consumed`,
   `started`, `campaign_started`, `stop_requested`, `stopping`,
   `execution_failed`, `orphan_detected`, `rollback_started`,

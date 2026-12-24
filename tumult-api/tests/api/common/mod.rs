@@ -430,6 +430,8 @@ pub struct TestServer {
     pub pass_log_ts: i64,
     pub db_path: PathBuf,
     pub ingest: tumult_ingest::IngestWriter,
+    /// The run queue of the server, for a test that is its scheduler.
+    pub runs: tumult_ingest::RunQueue,
     /// Milliseconds the Star Map cache's clock has been moved ahead of
     /// the moment the server started. It stands still otherwise: a test
     /// stores a larger value instead of sleeping.
@@ -591,6 +593,17 @@ pub async fn spawn_server_with_real_executor(definitions: &[&str]) -> TestServer
     let factory: tumult_ingest::runs::ExecutorFactory =
         Arc::new(move |env| Arc::new(tumult_exec::ProviderExecutor::new(policy.clone(), env)));
     spawn(factory, ORG_YAML, definitions, |state| state).await
+}
+
+/// The test server of a daemon whose operator says that it runs in
+/// `environment`, or says nothing.
+pub async fn spawn_server_in(environment: Option<&str>) -> TestServer {
+    let environment = environment.map(str::to_string);
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    spawn(factory, ORG_YAML, &[], |state| {
+        state.with_own_environment(environment)
+    })
+    .await
 }
 
 /// The test server without an autopilot policy. `definitions` are the
@@ -776,7 +789,7 @@ async fn spawn_checking(
         llm,
         tumult_compliance::OrgTree::from_yaml(org_yaml).unwrap(),
         Some(ingest.clone()),
-        Some(run_queue),
+        Some(run_queue.clone()),
         None,
         false,
     );
@@ -790,7 +803,8 @@ async fn spawn_checking(
         let ahead = ahead.load(std::sync::atomic::Ordering::SeqCst);
         started + std::time::Duration::from_millis(ahead)
     }));
-    let state = tune(state);
+    // Nothing says where this daemon runs, unless the test does.
+    let state = tune(state.with_own_environment(None));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -805,6 +819,7 @@ async fn spawn_checking(
         pass_log_ts,
         db_path,
         ingest,
+        runs: run_queue,
         starmap_ahead_ms,
     }
 }

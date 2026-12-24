@@ -213,6 +213,7 @@ fn request() -> RunRequest {
         definition_toon: TEST_TOON.into(),
         vars: HashMap::new(),
         env: "dev".into(),
+        env_stated: true,
         target: None,
     }
 }
@@ -230,6 +231,7 @@ async fn approve(fx: &Fixture, run_id: &str, approver: &str) {
                 decision: tumult_lake::approvals::decision::APPROVED.into(),
                 note: None,
                 decided_at_ns: now_ns(),
+                outside_production: false,
             })
             .map_err(|e| e.to_string())
     })
@@ -1093,6 +1095,7 @@ async fn dispatch_is_refused_after_a_rejection() {
                 decision: tumult_lake::approvals::decision::REJECTED.into(),
                 note: Some("too risky".into()),
                 decided_at_ns: now_ns(),
+                outside_production: false,
             })
             .map_err(|e| e.to_string())
     })
@@ -1203,6 +1206,7 @@ async fn invalid_definition_fails_the_run_before_any_activity() {
             definition_toon: "{{{ not toon".into(),
             vars: HashMap::new(),
             env: "dev".into(),
+            env_stated: true,
             target: None,
         },
         approval: None,
@@ -5406,7 +5410,10 @@ async fn a_run_installs_for_its_own_environment_and_its_trail_says_what() {
             ..request()
         };
         let tier = crate::approvals::Tier::T3;
-        let run_id = queue.request_gated(request, tier, None).await.unwrap();
+        let run_id = queue
+            .request_gated(request, tier, Some("alice".into()))
+            .await
+            .unwrap();
         assert_eq!(
             approval_row(&fx, &run_id)["tools"],
             serde_json::json!({"package acme": env})

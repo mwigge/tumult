@@ -71,13 +71,15 @@ describe('the approval chain of a run that waits for approval', () => {
             expect(html).toContain('>Approve<');
             expect(html).toContain('>Reject<');
             expect(html).not.toContain('No one can approve');
-            expect(html).not.toContain('An administrator approves');
+            expect(html).not.toContain('needs an administrator to approve it');
         }
     });
 
     it('tells an approver that an administrator approves a tier T3 run', () => {
         const html = shown(null, false);
-        expect(html).toContain('An administrator approves a run of tier T3.');
+        expect(html).toContain(
+            'A run of tier T3 needs an administrator to approve it. Ask one to open this page.',
+        );
         expect(html).not.toContain('>Approve<');
         expect(html).toContain('>Reject<');
     });
@@ -85,7 +87,7 @@ describe('the approval chain of a run that waits for approval', () => {
     it('says what one approval binds, and does not speak of a quorum', () => {
         const html = shown(null, true);
         expect(html).toContain(
-            'One approval binds this plan and its tools to its environment and target, for this run.',
+            'Your approval is for this run only: this plan and its tools, in this environment and on this target.',
         );
         expect(html).toMatch(/data-testid="approval-count"[^>]*>0\/1</);
         expect(html.toLowerCase()).not.toContain('quorum');
@@ -154,6 +156,65 @@ describe('the approval chain of a run that waits for approval', () => {
         expect(plan).toBeGreaterThan(tool);
         expect(html).not.toContain('is void');
         expect(html).not.toContain('tier T3<');
+    });
+
+    const production =
+        'You asked for this run, and it is for production, so another person has to approve it.';
+
+    it('offers no decision to the one who asked for a run in production, and says why', () => {
+        const own = { asked_by_you: true, needs_another_person: production };
+        const html = shown(null, true, own);
+        expect(html).toContain(production);
+        expect(html).not.toContain('>Approve<');
+        expect(html).not.toContain('>Reject<');
+        expect(html).toContain('>Break glass<');
+        const other = shown(null, true, { ...own, asked_by_you: false });
+        expect(other).toContain('>Approve<');
+        expect(other).not.toContain('You asked for this run');
+    });
+
+    it('lets the one who asked approve outside production, and says it openly', () => {
+        const own = { asked_by_you: true, needs_another_person: null, daemon_environment: 'demo' };
+        const html = shown(null, true, own);
+        expect(html).toContain('>Approve<');
+        expect(html).toContain('you may approve it yourself');
+        expect(html).toContain('This daemon runs in demo.');
+        expect(shown(null, true)).toContain('This daemon does not say where it runs.');
+    });
+
+    it('tells who asked that they may approve only when their role may approve the tier', () => {
+        const own = { asked_by_you: true, needs_another_person: null };
+        const html = shown(null, false, own);
+        expect(html).not.toContain('you may approve it yourself');
+        expect(html).toContain('needs an administrator to approve it');
+        expect(html).not.toContain('>Approve<');
+        const t2 = { ...own, tier: 'T2' as const, approver_role: 'approver' as const };
+        expect(shown(null, false, t2)).toContain('you may approve it yourself');
+    });
+
+    it('says of the approver what the daemon says, and nothing it does not', () => {
+        const by = (note: string | null) =>
+            render(ApprovalActions, {
+                props: {
+                    runId: 'run-1',
+                    runState: 'passed',
+                    approval: { request, decisions: [], cannot_approve: null, note },
+                    canDecide: true,
+                    isAdmin: true,
+                },
+            }).body;
+        for (const note of [
+            'approved by the person who asked for it',
+            'not known whether another person approved it',
+        ]) {
+            expect(by(note)).toContain(note);
+        }
+        expect(by(null)).not.toContain('person');
+    });
+
+    it('marks an environment that the request did not name', () => {
+        expect(shown(null, true, { env_stated: false })).toContain('dev (not stated)');
+        expect(shown(null, true)).not.toContain('not stated');
     });
 
     it('says why no one can approve the run, and offers reject but not approve', () => {

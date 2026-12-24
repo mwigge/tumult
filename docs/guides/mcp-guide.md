@@ -339,15 +339,15 @@ tool approves, rejects or stops a run, or breaks the glass.
 | The run | Its tier | What happens when an agent asks |
 |---|---|---|
 | It [only measures](../architecture/runs-and-approvals.md#risk-tiers), and an admin has [bound the plan](execution-bindings.md) to that environment and target | T0 | It starts at once. Nobody approves it |
-| Every other run | T1 to T3 | It waits until a person who did not ask approves it |
+| Every other run | T1 to T3 | It waits until a person approves it, in production another one than its user |
 
 The dry run says which it is, in `needs_approval`.
 
 ```mermaid
 sequenceDiagram
     accTitle: An agent asks for a run that needs approval
-    accDescr: This is a run of tier T1 to T3. The agent calls tumult_dry_run. The MCP server sends the file to the daemon with the token of the caller, and gives back the tier, the approver, the refusals and the execution hash. The agent calls tumult_submit_run with that hash and a request key. The daemon compares the plan, judges it again and lets it wait for approval, with the user as the requester. Another person approves it on its page in Krönika. The daemon reads the plan and the tools once more and runs the steps. The agent asks tumult_run_status and sees how it ended.
-    actor person as Another person
+    accDescr: This is a run of tier T1 to T3. The agent calls tumult_dry_run. The MCP server sends the file to the daemon with the token of the caller, and gives back the tier, the approver, the refusals and the execution hash. The agent calls tumult_submit_run with that hash and a request key. The daemon compares the plan, judges it again and lets it wait for approval, with the user as the requester. A person approves it on its page in Krönika, in production another one than olga. The daemon reads the plan and the tools once more and runs the steps. The agent asks tumult_run_status and sees how it ended.
+    actor person as A person
     participant agent as Agent of olga
     participant mcp as tumult-mcp
     participant daemon as tumultd
@@ -387,7 +387,15 @@ sequenceDiagram
 - **A key names one run for good.** With another file, value, environment or
   target it is refused, and the refusal names the first run and its state.
   After a run expired, was rejected or ended, choose a new key to ask again.
-- **You can not approve it, and nor can your agent.** You are the requester.
+- **Your agent can not approve it.** You may, in Krönika, when you have the
+  role and the run is
+  [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run).
+  `approval.who` says so. The daemon refuses the decision of every client that
+  says it is an agent, as this server does for its clients.
+- **Give an agent a token for MCP, not one for the API.** With a token for the
+  API, or the one a server over stdio holds, an agent has the rights of its
+  user. The daemon refuses an agent that says what it is. It can not tell one
+  that does not, for example a script that calls the API itself.
 - **Approved is not for good.** A run can go from `queued` back to
   `pending_approval`, when the plan, a tool or a file changed after the
   approval. `trail` says what changed.
@@ -689,15 +697,15 @@ A disabled user, an expired or revoked token, or a token for the API gets a
 401.
 
 A run goes to the daemon with the token of the caller, within the role and
-environments of its user. That user is the requester and can not approve the
-run. The trail of the run has the event `through_agent` with the client name
+environments of its user. That user is the requester, and in production can not
+approve the run. No token for MCP approves one. The trail of the run has the event `through_agent` with the client name
 the caller stated, marked `(as stated)`, and the daemon writes the log line
 `api.run.through_agent`. Over HTTP the server has no token of its own.
 
 ```mermaid
 flowchart LR
     accTitle: How an agent acts as its user
-    accDescr: A user makes a token for MCP in the daemon and gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool or resource. It writes an audit line for each call. A run goes to the daemon with the same token, and waits there for the approval of another person.
+    accDescr: A user makes a token for MCP in the daemon and gives it to the agent. The agent calls the MCP server with it. The server asks the daemon who the token names, then checks the role and environments of that user for the tool or resource. It writes an audit line for each call. A run goes to the daemon with the same token, and waits there for the approval of a person.
     user["User"] -->|"POST /api/tokens,<br/>kind mcp"| daemon[("tumultd")]
     user -->|"gives the token"| agent["Agent"]
     agent -->|"Bearer kro_..."| mcp["tumult-mcp"]

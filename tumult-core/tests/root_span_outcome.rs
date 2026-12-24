@@ -562,6 +562,50 @@ fn a_run_without_a_hypothesis_or_a_target_has_none_of_the_dr_facts() {
     }
 }
 
+#[test]
+fn a_run_is_filed_under_the_environment_of_its_target_or_else_the_asked_one() {
+    let on = |environment: Option<&str>| ExperimentTarget {
+        system: "shop".into(),
+        technology: None,
+        environment: environment.map(str::to_string),
+        criticality: None,
+        namespace: None,
+        version: None,
+    };
+    for (target, expected) in [
+        (None, "dev"),
+        (Some(on(None)), "dev"),
+        (Some(on(Some("staging"))), "staging"),
+    ] {
+        let experiment = Experiment {
+            target,
+            ..one_action("filed")
+        };
+        let config = RunConfig {
+            asked_environment: Some("dev".into()),
+            ..RunConfig::without_policy_file()
+        };
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(Target::answers("ok", "ok"));
+
+        let (_, spans) = capture_spans(|| {
+            run_experiment_with_sampling(
+                &experiment,
+                &executor,
+                &Arc::new(ControlRegistry::new()),
+                &config,
+                &SamplingConfig::default(),
+            )
+        });
+
+        let root = spans
+            .iter()
+            .find(|span| span.name == "resilience.experiment")
+            .expect("the root span");
+        let filed = text(root, "resilience.target.environment");
+        assert_eq!(filed.as_deref(), Some(expected));
+    }
+}
+
 /// One action under an oha load whose binary is missing.
 fn under_missing_oha(title: &str) -> (Experiment, RunConfig) {
     let experiment = Experiment {

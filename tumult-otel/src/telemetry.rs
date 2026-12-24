@@ -244,11 +244,31 @@ fn resource(service_name: &str, environment: Option<&str>) -> Resource {
 }
 
 fn process_resource(config: &TelemetryConfig) -> Resource {
+    if !config.names_environment {
+        return without_environment(&resource(&config.service_name, None));
+    }
     resource(
         &config.service_name,
         logging::deployment_environment().as_deref(),
     )
 }
+
+/// `resource` with no word of an environment, also none of
+/// `OTEL_RESOURCE_ATTRIBUTES`, which the SDK reads by itself.
+fn without_environment(resource: &Resource) -> Resource {
+    let kept = resource
+        .iter()
+        .filter(|(key, _)| !ENVIRONMENT_KEYS.contains(&key.as_str()))
+        .map(|(key, value)| KeyValue::new(key.clone(), value.clone()));
+    Resource::builder_empty().with_attributes(kept).build()
+}
+
+/// The keys a resource names an environment with.
+const ENVIRONMENT_KEYS: [&str; 3] = [
+    ENVIRONMENT_ATTRIBUTE,
+    "deployment.environment",
+    "resilience.target.environment",
+];
 
 /// Records that the exporter for `signal` is up. The endpoint is logged
 /// without userinfo or query string: both can carry credentials.
@@ -911,6 +931,42 @@ mod tests {
             Some(env!("CARGO_PKG_VERSION"))
         );
         assert_eq!(get("deployment.environment.name").as_deref(), Some("prod"));
+    }
+
+    #[test]
+    fn a_service_that_acts_in_many_environments_names_none() {
+        use opentelemetry::KeyValue;
+        use opentelemetry_sdk::Resource;
+        let named = Resource::builder_empty()
+            .with_attributes([
+                KeyValue::new("service.name", "tumultd"),
+                KeyValue::new("host.name", "one"),
+                KeyValue::new("deployment.environment.name", "demo"),
+                KeyValue::new("deployment.environment", "demo"),
+                KeyValue::new("resilience.target.environment", "demo"),
+            ])
+            .build();
+        let mut kept: Vec<String> = super::without_environment(&named)
+            .iter()
+            .map(|(key, _)| key.to_string())
+            .collect();
+        kept.sort();
+        assert_eq!(kept, ["host.name", "service.name"]);
+    }
+
+    #[test]
+    fn the_resource_of_the_process_names_its_environment_only_when_asked_to() {
+        let mut env = EnvGuard::lock();
+        env.remove("OTEL_RESOURCE_ATTRIBUTES");
+        env.set("TUMULT_ENVIRONMENT", "demo");
+        let key = Key::from_static_str("deployment.environment.name");
+        for (names_environment, expected) in [(true, Some("demo".into())), (false, None)] {
+            let resource = super::process_resource(&TelemetryConfig {
+                names_environment,
+                ..TelemetryConfig::default()
+            });
+            assert_eq!(resource.get(&key), expected);
+        }
     }
 
     #[test]

@@ -27,6 +27,7 @@ pub const RUN_EVENTS: &[&str] = &[
     "approved",
     "approval_voided",
     "gate_veto",
+    "agent_refused",
     "overridden",
     "dispatch_queued",
     "dispatch_refused",

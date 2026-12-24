@@ -278,13 +278,16 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Approve Reject\"": {
-      "display": "flex",
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Approve Reject\"": {
+      "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Approve Reject\" > div.actions": {
+      "display": "flex",
       "gap": "8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Approve Reject\" > button[button].btn \"Approve\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Approve Reject\" > div.actions > button[button].btn \"Approve\"": {
       "font-family": "Arial",
       "line-height": "normal",
       "display": "block",
@@ -296,7 +299,7 @@
       "border-radius": "6px",
       "padding": "8px 16px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Approve Reject\" > button[button].btn.danger \"Reject\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Approve Reject\" > div.actions > button[button].btn.danger \"Reject\"": {
       "color": "rgb(251, 80, 78)",
       "font-family": "Arial",
       "line-height": "normal",

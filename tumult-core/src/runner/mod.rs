@@ -731,9 +731,21 @@ pub struct RunConfig {
     /// The id the run and its journal get. `None` makes a new one. The
     /// daemon gives the id it stored with the run before the first step.
     pub experiment_id: Option<String>,
+    /// The environment the run was asked for in. The run is filed under it
+    /// when its definition names none.
+    pub asked_environment: Option<String>,
 }
 
 impl RunConfig {
+    /// The environment a run of `experiment` is filed under: the one its
+    /// target names, else the one it was asked for in.
+    pub(crate) fn environment_of<'a>(&'a self, experiment: &'a Experiment) -> Option<&'a str> {
+        let target = experiment.target.as_ref();
+        target
+            .and_then(|target| target.environment.as_deref())
+            .or(self.asked_environment.as_deref())
+    }
+
     /// The id of a run of this configuration.
     pub(crate) fn id_of_the_run(&self) -> String {
         self.experiment_id
@@ -756,6 +768,7 @@ impl RunConfig {
             slos: Vec::new(),
             tool_policy,
             experiment_id: None,
+            asked_environment: None,
         }
     }
 

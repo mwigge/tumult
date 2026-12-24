@@ -606,7 +606,7 @@ async fn only_an_admin_imports_a_topology() {
         let refused = answer.err().map(|error| error.to_string());
         assert_eq!(services(), 0, "{role:?} replaced the topology");
         let refused = refused.unwrap_or_else(|| panic!("{role:?} is not refused"));
-        assert!(refused.contains("requires the 'admin' role"), "{refused}");
+        assert!(refused.contains("needs the role admin"), "{refused}");
     }
 }
 

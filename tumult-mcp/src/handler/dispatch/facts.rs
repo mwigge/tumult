@@ -134,7 +134,7 @@ fn limit_of(limit: Option<u64>, default: u64, most: u64) -> Result<usize, CallTo
     let limit = limit.unwrap_or(default);
     if !(1..=most).contains(&limit) {
         return Err(CallToolError::invalid_arguments(format!(
-            "limit is 1 to {most}"
+            "limit is {limit}, and it must be from 1 to {most}"
         )));
     }
     usize::try_from(limit).map_err(|e| CallToolError::invalid_arguments(e.to_string()))
@@ -156,12 +156,14 @@ fn text_asked(args: DraftTextTool) -> Result<DraftTextTool, CallToolError> {
     };
     for (name, is_there) in given {
         if name == needs && !is_there {
-            let said = format!("{name} is needed for this kind");
+            let said = format!(
+                "a text of this kind needs the argument `{name}`. Give it and call the tool again"
+            );
             return Err(CallToolError::invalid_arguments(said));
         }
         if is_there && !takes.contains(&name) {
             let said = format!(
-                "{name} is not for this kind, which takes {}",
+                "a text of this kind does not take `{name}`. It takes: {}",
                 takes.join(", ")
             );
             return Err(CallToolError::invalid_arguments(said));
@@ -198,7 +200,8 @@ fn runs_asked(args: RunFindingsTool) -> Result<Question, CallToolError> {
     let filters = [&args.outcome, &args.target, &args.environment];
     if args.run_id.is_some() && filters.iter().any(|filter| filter.is_some()) {
         return Err(CallToolError::invalid_arguments(
-            "run_id names one run; outcome, target and environment filter the list",
+            "run_id names one run, and outcome, target and environment look for many. Give run_id \
+             alone, or leave it out",
         ));
     }
     Ok(match args.run_id {
@@ -231,16 +234,25 @@ mod tests {
             assert!(asked(good.clone()).is_ok(), "{good}");
         }
         for (wrong, said) in [
-            (serde_json::json!({"kind": "dr_test"}), "target is needed"),
-            (serde_json::json!({"kind": "gameday"}), "drafts is needed"),
-            (serde_json::json!({"kind": "evidence"}), "article is needed"),
+            (
+                serde_json::json!({"kind": "dr_test"}),
+                "needs the argument `target`",
+            ),
+            (
+                serde_json::json!({"kind": "gameday"}),
+                "needs the argument `drafts`",
+            ),
+            (
+                serde_json::json!({"kind": "evidence"}),
+                "needs the argument `article`",
+            ),
             (
                 serde_json::json!({"kind": "gameday", "drafts": [], "environment": "x"}),
-                "environment is not for this kind, which takes drafts",
+                "does not take `environment`. It takes: drafts",
             ),
             (
                 serde_json::json!({"kind": "evidence", "article": "25", "target": "db"}),
-                "target is not for this kind",
+                "does not take `target`. It takes: ",
             ),
         ] {
             let refused = asked(wrong.clone()).expect_err("refused");

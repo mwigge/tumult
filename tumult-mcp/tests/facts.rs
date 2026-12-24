@@ -389,8 +389,16 @@ fn each_answer_tells_what_a_person_asks() {
             json!({ "run_id": "x", "target": "db" }),
             "run_id names one run",
         ),
-        ("tumult_risks", json!({ "limit": 0 }), "limit is 1 to 100"),
-        ("tumult_risks", json!({ "limit": 101 }), "limit is 1 to 100"),
+        (
+            "tumult_risks",
+            json!({ "limit": 0 }),
+            "it must be from 1 to 100",
+        ),
+        (
+            "tumult_risks",
+            json!({ "limit": 101 }),
+            "it must be from 1 to 100",
+        ),
     ] {
         let refused = server.call(tool, arguments);
         assert!(

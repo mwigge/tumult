@@ -245,6 +245,106 @@ pub struct RunPeople {
     pub break_glass_by: Option<String>,
 }
 
+/// Who approved a run, as far as the names of the record prove it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovedBy {
+    /// The person who asked for it: no other person looked at it.
+    Requester,
+    /// Another person: both names are there and differ.
+    Another,
+    /// A name is missing, or is the one that everybody has while sign-in is
+    /// off.
+    NotKnown,
+}
+
+impl ApprovedBy {
+    /// What a page, a record or a report says of the approver. Nothing for
+    /// another person: both names are there to read.
+    #[must_use]
+    pub fn in_words(self) -> Option<&'static str> {
+        match self {
+            Self::Requester => Some(RunPeople::APPROVED_BY_REQUESTER),
+            Self::Another => None,
+            Self::NotKnown => Some("not known whether another person approved it"),
+        }
+    }
+}
+
+impl RunPeople {
+    /// Who asks for a run while sign-in is off.
+    pub const OPEN_REQUESTER: &'static str = "synthetic";
+
+    /// What a page, a record or a report says of a run that
+    /// [`Self::approved_by_requester`].
+    pub const APPROVED_BY_REQUESTER: &'static str = "approved by the person who asked for it";
+
+    /// The one who approved a run while sign-in was off, before 3.1.2.
+    const OPEN_APPROVER: &'static str = "anonymous";
+
+    /// Whether the person who asked for the run approved it too: no other
+    /// person looked at it.
+    #[must_use]
+    pub fn approved_by_requester(&self) -> bool {
+        Self::is_one_person(self.requested_by.as_deref(), self.approved_by.as_deref())
+    }
+
+    /// Who approved a run that `requester` asked for, by the name
+    /// `approver`.
+    #[must_use]
+    pub fn who_approved(requester: Option<&str>, approver: Option<&str>) -> ApprovedBy {
+        let of_a_person = |name: Option<&str>| {
+            name.is_some_and(|name| {
+                !name.trim().is_empty()
+                    && name != Self::OPEN_REQUESTER
+                    && name != Self::OPEN_APPROVER
+            })
+        };
+        if Self::is_one_person(requester, approver) {
+            return ApprovedBy::Requester;
+        }
+        if of_a_person(requester) && of_a_person(approver) {
+            return ApprovedBy::Another;
+        }
+        ApprovedBy::NotKnown
+    }
+
+    /// Of the people who approved a run of `requester`, `approvers` in the
+    /// order they did: the one the record names. Another person comes
+    /// before the requester, who may have approved it once more.
+    #[must_use]
+    pub fn approver_that_counts<'a>(
+        requester: Option<&str>,
+        approvers: &[&'a str],
+    ) -> Option<&'a str> {
+        let another = approvers
+            .iter()
+            .rfind(|approver| !Self::is_one_person(requester, Some(approver)));
+        another.or(approvers.last()).copied()
+    }
+
+    /// What a record says of the approver of this run. `None` for a run
+    /// that no one approved, one an admin started by break-glass, and one
+    /// that another person approved.
+    #[must_use]
+    pub fn approval_in_words(&self) -> Option<&'static str> {
+        let approver = self.approved_by.as_deref()?;
+        if self.break_glass_by.is_some() {
+            return None;
+        }
+        Self::who_approved(self.requested_by.as_deref(), Some(approver)).in_words()
+    }
+
+    /// Whether `requester` and `approver` are the same person.
+    #[must_use]
+    pub fn is_one_person(requester: Option<&str>, approver: Option<&str>) -> bool {
+        let (Some(requester), Some(approver)) = (requester, approver) else {
+            return false;
+        };
+        requester == approver
+            || (requester == Self::OPEN_REQUESTER && approver == Self::OPEN_APPROVER)
+    }
+}
+
 /// Complete record of an experiment run, serialized to TOON as the run's
 /// journal. `Option` result fields are `None` when the corresponding phase
 /// did not run.
@@ -413,6 +513,70 @@ mod tests {
             version: version.into(),
             requests,
         }
+    }
+
+    #[test]
+    fn a_run_is_approved_by_its_requester_when_both_names_are_one_person() {
+        let approved = |requested_by: Option<&str>, approved_by: Option<&str>| {
+            RunPeople {
+                requested_by: requested_by.map(str::to_string),
+                approved_by: approved_by.map(str::to_string),
+                break_glass_by: None,
+            }
+            .approved_by_requester()
+        };
+        assert!(approved(Some("olga"), Some("olga")));
+        assert!(!approved(Some("olga"), Some("root")));
+        assert!(!approved(Some("olga"), None));
+        assert!(!approved(None, None));
+        // The one identity of a daemon without sign-in, as stored before.
+        assert!(approved(Some("synthetic"), Some("anonymous")));
+        assert!(!approved(Some("synthetic"), Some("root")));
+        assert!(!approved(Some("olga"), Some("anonymous")));
+    }
+
+    #[test]
+    fn another_person_is_claimed_only_with_two_names_that_prove_it() {
+        for (requester, approver, expected) in [
+            (Some("olga"), Some("root"), ApprovedBy::Another),
+            (Some("olga"), Some("olga"), ApprovedBy::Requester),
+            (Some("synthetic"), Some("root"), ApprovedBy::NotKnown),
+            (Some("olga"), Some("anonymous"), ApprovedBy::NotKnown),
+            (Some("olga"), Some("synthetic"), ApprovedBy::NotKnown),
+            (Some(" "), Some("root"), ApprovedBy::NotKnown),
+            (None, Some("root"), ApprovedBy::NotKnown),
+            (Some("olga"), None, ApprovedBy::NotKnown),
+        ] {
+            let found = RunPeople::who_approved(requester, approver);
+            assert_eq!(found, expected, "{requester:?} {approver:?}");
+        }
+        let glass = RunPeople {
+            requested_by: Some("olga".into()),
+            approved_by: Some("olga".into()),
+            break_glass_by: Some("root".into()),
+        };
+        assert_eq!(glass.approval_in_words(), None);
+        for (requester, words) in [
+            ("bob", None),
+            ("olga", Some("approved by the person who asked for it")),
+            (
+                "synthetic",
+                Some("not known whether another person approved it"),
+            ),
+        ] {
+            let people = RunPeople {
+                requested_by: Some(requester.into()),
+                break_glass_by: None,
+                ..glass.clone()
+            };
+            assert_eq!(people.approval_in_words(), words, "{requester}");
+        }
+        let people = ["bob", "olga"];
+        for (requester, counts) in [("olga", "bob"), ("carol", "olga")] {
+            let found = RunPeople::approver_that_counts(Some(requester), &people);
+            assert_eq!(found, Some(counts));
+        }
+        assert_eq!(RunPeople::approver_that_counts(None, &[]), None);
     }
 
     #[test]

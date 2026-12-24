@@ -179,21 +179,23 @@
                         <td><Badge kind="switch" value={s.enabled ? 'enabled' : 'disabled'} /></td>
                         <td>{s.created_by ?? '—'}</td>
                         {#if canMutate}
-                            <td class="actions">
-                                <button
-                                    class="btn"
-                                    onclick={() => toggleEnabled(s)}
-                                    disabled={busy}
-                                >
-                                    {s.enabled ? 'Disable' : 'Enable'}
-                                </button>
-                                <button
-                                    class="btn danger"
-                                    onclick={() => confirmDelete(s)}
-                                    disabled={busy}
-                                >
-                                    {deleteArmedId === s.id ? 'Confirm?' : 'Delete'}
-                                </button>
+                            <td>
+                                <div class="actions">
+                                    <button
+                                        class="btn"
+                                        onclick={() => toggleEnabled(s)}
+                                        disabled={busy}
+                                    >
+                                        {s.enabled ? 'Disable' : 'Enable'}
+                                    </button>
+                                    <button
+                                        class="btn danger"
+                                        onclick={() => confirmDelete(s)}
+                                        disabled={busy}
+                                    >
+                                        {deleteArmedId === s.id ? 'Confirm?' : 'Delete'}
+                                    </button>
+                                </div>
                             </td>
                         {/if}
                     </tr>

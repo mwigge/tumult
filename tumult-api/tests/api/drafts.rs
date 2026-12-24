@@ -139,7 +139,7 @@ async fn a_candidate_becomes_a_draft_with_its_reasons_and_starts_nothing() {
     assert_eq!(made["reasons"]["why"][0]["rule"], "never-tested");
     assert_eq!(made["reasons"].get("draft"), None, "the text is given once");
     let next = made["next"].to_string();
-    assert!(next.contains("an admin who did not ask"), "{next}");
+    assert!(next.contains("an admin approves"), "{next}");
     assert_eq!(rows_of_runs(&p), before, "nothing was started or decided");
     let line = &logs.named("api.draft.kept")[0];
     assert_eq!(line["enduser.name"], "olga", "{}", logs.raw);

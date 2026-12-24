@@ -1685,6 +1685,9 @@ export type DryRunResponse =
               error?: string | null;
               /** Why no one could approve the run, or null when an approval could. */
               cannot_approve?: CannotApprove | null;
+              /** Why the one who asks could not approve the run themselves; null when they could. */
+              needs_another_person?: string | null;
+              daemon_environment?: string | null;
           } | null;
       }
     | { valid: false; error: string; refusals?: DryRunRefusal[] };
@@ -1748,6 +1751,14 @@ export interface ApprovalRequest {
     /** Each tool the approval binds, with its digest; null on a request of an older version. */
     tools: Record<string, string> | null;
     requested_by: string;
+    /** The one who reads the page asked for the run. Only while it waits. */
+    asked_by_you?: boolean;
+    /** Why the one who asked may not approve it, and what to do; null when they may. */
+    needs_another_person?: string | null;
+    /** Where the operator says that the daemon runs; null when they say nothing. */
+    daemon_environment?: string | null;
+    /** False when the request named no environment, and `env` is the default. */
+    env_stated?: boolean;
     requested_at_ns: number;
     expires_at_ns: number;
     /** Null while pending; set once the request was consumed (run dispatched). */
@@ -1776,6 +1787,16 @@ export interface ShownRequest {
 /** `GET /api/approvals` queue row: the embedded request, and whether an approval can release it. */
 export type ApprovalQueueRow = ApprovalRequest & { cannot_approve?: CannotApprove | null };
 
+/** `GET /api/approvals`: the runs that wait. */
+export interface ApprovalQueue {
+    count: number;
+    queue: ApprovalQueueRow[];
+    /** Where the operator says that the daemon runs; null when they say nothing. */
+    daemon_environment?: string | null;
+    /** For an admin of every environment: a sentence for each name that does not say whether it is production. */
+    environment_notes?: string[];
+}
+
 /** One approver decision, oldest first in `approval.decisions`. */
 export interface ApprovalDecision {
     run_id: string;
@@ -1798,6 +1819,8 @@ export interface RunDetail {
         decisions: ApprovalDecision[];
         /** Why no approval can release the waiting run; null when one can. */
         cannot_approve?: CannotApprove | null;
+        /** What is known of the approver when no other person is known to have approved the run; else null. */
+        note?: string | null;
     };
 }
 
@@ -2132,6 +2155,8 @@ export interface DoraEvidenceRow {
      * 25. Absent for a run that named none, and from a daemon older than 3.1.1.
      */
     slos?: DoraSloCost[];
+    /** `approved by the person who asked for it`: no other person looked at the run. Else absent. */
+    approval?: string;
 }
 
 /** What a run cost an active SLO it named: why the test ran then, and what it cost. */

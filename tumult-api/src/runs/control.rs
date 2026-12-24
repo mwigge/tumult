@@ -26,8 +26,8 @@ pub struct CreateRunRequest {
     registry_id: String,
     #[serde(default)]
     vars: HashMap<String, String>,
-    #[serde(default = "default_env")]
-    env: String,
+    #[serde(default)]
+    env: crate::asked_env::AskedEnv,
     #[serde(default)]
     target: Option<String>,
     execution_hash: Option<String>,
@@ -86,7 +86,7 @@ async fn already_asked(
     let vars = run["params_json"].as_object().cloned().unwrap_or_default();
     let same = run["registry_id"] == json!(req.registry_id)
         && Value::Object(vars) == json!(req.vars)
-        && context["env"] == json!(req.env)
+        && context["env"] == json!(req.env.name)
         && context["target"] == json!(req.target);
     if !same {
         let may_read = context["env"]
@@ -104,10 +104,6 @@ async fn already_asked(
     }
     let body = json!({"run_id": run_id, "state": run["state"], "already_asked": true});
     Ok(Some((StatusCode::OK, Json(body)).into_response()))
-}
-
-pub(super) fn default_env() -> String {
-    "dev".into()
 }
 
 /// `POST /api/runs` — classify the definition into a risk tier (T0–T3,
@@ -141,7 +137,7 @@ pub async fn create(
     if !principal.env_allowed(&req.env) {
         return Err(forbidden(format!(
             "environment {:?} is outside the principal's scopes",
-            req.env
+            req.env.name
         )));
     }
     let run_id = match req.request_key.as_deref() {
@@ -176,7 +172,7 @@ async fn ask(
         state,
         principal,
         &req.registry_id,
-        Some(&req.env),
+        Some(&*req.env),
         req.target.as_deref(),
     )
     .await?;
@@ -192,7 +188,7 @@ async fn ask(
         &def.definition_toon,
         &req.vars,
         &experiment,
-        Some(&req.env),
+        Some(&*req.env),
     )
     .await?;
     if principal.is_an_agent() {
@@ -208,7 +204,7 @@ async fn ask(
             .map_err(bad_request)?;
         let token = tumult_ingest::execution_policy::preview_token(
             &actual,
-            Some(&req.env),
+            Some(&*req.env),
             req.target.as_deref(),
         );
         if !tumult_auth::constant_time_eq(expected, &token) {
@@ -234,7 +230,8 @@ async fn ask(
         registry_id: def.id,
         definition_toon: def.definition_toon,
         vars: req.vars.clone(),
-        env: req.env.clone(),
+        env: req.env.name.clone(),
+        env_stated: req.env.stated,
         target: req.target.clone(),
     };
     if tier != tumult_ingest::approvals::Tier::T0 {
@@ -304,8 +301,8 @@ async fn ask(
 /// the daemon writes its own audit line: the user, the id of the token and
 /// the client name the caller stated. The trail of the run keeps the same
 /// name, marked as stated, in the transaction of the run. The user is the
-/// requester, as for any request of theirs, so the user may not approve
-/// the run.
+/// requester, as for any request of theirs, so in production the user may
+/// not approve the run.
 fn log_the_agent(principal: &Principal, run_id: &str) {
     let Some(agent) = &principal.through_agent else {
         return;

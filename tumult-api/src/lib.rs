@@ -134,7 +134,7 @@
 //! * `GET /api/approvals` — the pending approval queue;
 //!   `POST /api/runs/{id}/approve` / `POST /api/runs/{id}/reject` record an
 //!   decision (one approval starts the run; Approver role, Admin for T3,
-//!   approver ≠ requester, and no rule of the autopilot gate may hold a T3
+//!   another person than the requester in production, and no rule of the autopilot gate may hold a T3
 //!   run); `POST /api/runs/{id}/break-glass`
 //!   (Admin) overrides with a mandatory justification and opens a
 //!   retrospective manual-evidence draft as compliance debt.
@@ -284,6 +284,7 @@
 
 pub mod approvals;
 mod ask;
+mod asked_env;
 pub mod auth;
 pub mod authoring;
 mod backlog;
@@ -351,6 +352,8 @@ pub struct ApiState {
     /// The daemon is told to use a policy, and it did not load. Its limits
     /// are not known, so T3 approvals are refused (422).
     autopilot_policy_broken: bool,
+    /// Where the operator says that this daemon runs (`TUMULT_ENVIRONMENT`).
+    own_environment: Option<String>,
     /// Whether the API is served over TLS: session cookies get `; Secure`.
     secure_cookies: bool,
     /// Kubernetes manifests the passive risk scanner reads (`KRONIKA_MANIFESTS_DIR`).
@@ -400,6 +403,7 @@ impl ApiState {
             runs,
             autopilot_policy,
             autopilot_policy_broken: false,
+            own_environment: tumult_core::environment::of_this_process(),
             secure_cookies,
             manifests_dir: None,
             // No org file, default parameters, no response cache: the
@@ -588,6 +592,24 @@ impl ApiState {
     pub fn with_broken_autopilot_policy(mut self) -> Self {
         self.autopilot_policy_broken = true;
         self
+    }
+
+    /// The operator says that this daemon runs in `environment`, or says
+    /// nothing. [`Self::new`] reads it from `TUMULT_ENVIRONMENT`.
+    #[must_use]
+    pub fn with_own_environment(mut self, environment: Option<String>) -> Self {
+        self.own_environment = environment;
+        self
+    }
+
+    /// What the rule on approvals reads of this daemon.
+    pub(crate) fn daemon(&self) -> release::Daemon {
+        release::Daemon {
+            db_path: Arc::clone(&self.db_path),
+            sources: self.server_sources(),
+            environment: self.own_environment.clone(),
+            broken_policy: self.autopilot_policy_broken,
+        }
     }
 
     /// Point the passive risk scanner at a directory of Kubernetes manifests.

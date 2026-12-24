@@ -261,16 +261,17 @@ impl Caller {
     pub(crate) fn refusal_by(&self, rule: ToolRule, tool: &str) -> Option<String> {
         let short = |role: Role| {
             format!(
-                "Unauthorized: tool {tool} requires the '{}' role; token has '{}'",
-                rule.least.as_str(),
-                role.as_str()
+                "your role is {}, and {tool} needs the role {}. Ask an admin of Tumult to do it, or \
+                 to change your role",
+                role.as_str(),
+                rule.least.as_str()
             )
         };
         match self {
             Self::Terminal(held) => (*held < rule.least).then(|| short(*held)),
             // The shared token only reads: a tool a viewer may call.
             Self::Shared(_) if rule.least > Role::Viewer => Some(format!(
-                "Unauthorized: tool {tool} is refused to the shared token of the server, which \
+                "{tool} is refused to the shared token of the server, which \
                  only reads in this release. Ask an admin of the daemon for a token for MCP of \
                  your own user (POST /api/tokens with \"kind\": \"mcp\"), and send it as the \
                  bearer token"
@@ -280,8 +281,8 @@ impl Caller {
                 if rule.reach == Reach::EveryEnvironment && !user.environments.is_empty() =>
             {
                 Some(format!(
-                    "Unauthorized: tool {tool} reaches every environment, and {} may act only \
-                     in {}",
+                    "{tool} reaches every environment, and {} may act only in {}. Ask an admin who \
+                     may act in every environment",
                     user.name,
                     user.environments.join(", ")
                 ))

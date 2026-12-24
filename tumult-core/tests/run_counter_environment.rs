@@ -2,7 +2,7 @@
 //! `tumult.hypothesis.deviations.total` and `tumult.experiment.duration`)
 //! name the environment of the target of the run on each point, as
 //! `resilience.target.environment`. A run whose definition names no
-//! environment sends them as before, without it.
+//! environment names the one it was asked for in, or none.
 //!
 //! The runner records on the global meter, so the capture is the meter
 //! provider of this binary. Each test reads only the points of its own run.
@@ -57,6 +57,15 @@ fn activity(name: &str, activity_type: ActivityType) -> Activity {
 /// after the fault wants `ok` and the target is down, so the run deviates
 /// and records all three run counters.
 fn run(title: &str, environment: Option<&str>) -> ExperimentStatus {
+    run_asked_for_in(None, title, environment)
+}
+
+/// [`run`], asked for in the environment `asked`.
+fn run_asked_for_in(
+    asked: Option<&str>,
+    title: &str,
+    environment: Option<&str>,
+) -> ExperimentStatus {
     let experiment = Experiment {
         title: title.into(),
         target: Some(ExperimentTarget {
@@ -89,7 +98,10 @@ fn run(title: &str, environment: Option<&str>) -> ExperimentStatus {
         &experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::without_policy_file(),
+        &RunConfig {
+            asked_environment: asked.map(Into::into),
+            ..RunConfig::without_policy_file()
+        },
         &sampling,
     )
     .expect("run")
@@ -178,4 +190,21 @@ fn a_run_with_no_target_environment_sends_its_run_counters_without_one() {
         .map(|point| (point.count, point.attributes.len()))
         .collect();
     assert_eq!(untagged, [(1, 1)]);
+}
+
+#[test]
+fn a_run_whose_target_names_no_environment_counts_in_the_one_it_was_asked_for_in() {
+    let capture = MetricCapture::global();
+
+    let status = run_asked_for_in(Some("asked-here"), "asked for by a person", None);
+
+    assert_eq!(status, ExperimentStatus::Deviated);
+    assert_eq!(timed(capture, &[(ENVIRONMENT, "asked-here")]), 1);
+    for counter in [
+        "tumult.experiments.total",
+        "tumult.hypothesis.deviations.total",
+    ] {
+        let found = keys_of(capture, counter, ENVIRONMENT, "asked-here");
+        assert_eq!(found.len(), 1, "{counter}: {found:?}");
+    }
 }

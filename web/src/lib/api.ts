@@ -6,7 +6,7 @@ import { signInHref } from './return-path';
 import type {
     AdminUser,
     ApiToken,
-    ApprovalQueueRow,
+    ApprovalQueue,
     ApprovalTier,
     AskResponse,
     CreateTokenResponse,
@@ -673,7 +673,7 @@ export const api = {
 
     // --- T10: approval workflow -------------------------------------------------
 
-    approvals: () => get<{ count: number; queue: ApprovalQueueRow[] }>('/api/approvals'),
+    approvals: () => get<ApprovalQueue>('/api/approvals'),
 
     // An approval and a break-glass send what the page showed, so the
     // daemon refuses them when the request changed in the meantime.

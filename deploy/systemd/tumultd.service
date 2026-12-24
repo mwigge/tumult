@@ -41,6 +41,12 @@ Environment=TUMULT_LAKE_PATH=/var/lib/tumult/lake.duckdb
 Environment=KRONIKA_OTLP_GRPC_ADDR=127.0.0.1:4317
 Environment=KRONIKA_OTLP_HTTP_ADDR=127.0.0.1:4318
 Environment=KRONIKA_METRICS_DIR=/var/lib/tumult/metrics
+# Where this daemon runs. In production another person than the one who
+# asked approves a run. On a test server, write its real name, such as dev,
+# in /etc/tumult/tumultd.env.
+Environment=TUMULT_ENVIRONMENT=production
+# Names that count as production although nothing in them says so:
+#   TUMULT_PRODUCTION_ENVIRONMENTS=customer-a,customer-b
 # Install the bundled metrics definitions at /var/lib/tumult/metrics before
 # starting this host service; see docs/guides/production-deployment.md.
 # REQUIRED in the env file: KRONIKA_INGEST_TOKEN (bearer for /v1/* and gRPC).

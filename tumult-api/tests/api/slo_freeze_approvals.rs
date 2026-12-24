@@ -107,9 +107,11 @@ async fn post(base: &str, path: &str, body: Value) -> (u16, Value) {
     (status, resp.json().await.unwrap())
 }
 
-/// Register `toon` and ask for a run of it in `prod`; the run id. The run
-/// waits for approval as tier T3.
-async fn t3_run(base: &str, toon: &str) -> String {
+/// Register `toon` and ask for a run of it in `prod`, as another person
+/// than the one who approves; the run id. The run waits for approval as
+/// tier T3.
+async fn t3_run(srv: &TestServer, toon: &str) -> String {
+    let base = srv.base.as_str();
     let (status, body) = post(base, "/api/runs/validate", json!({"toon": toon})).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["valid"], true, "{body}");
@@ -122,6 +124,7 @@ async fn t3_run(base: &str, toon: &str) -> String {
     .await;
     assert_eq!(status, 202, "{body}");
     assert_eq!(body["tier"], "T3", "{body}");
+    crate::runs::asked_by_another_person(srv).await;
     body["run_id"].as_str().unwrap().to_string()
 }
 
@@ -157,7 +160,7 @@ async fn assert_started(base: &str, run_id: &str) {
 async fn an_approval_is_held_by_an_active_slo_in_freeze_that_holds_and_names_it() {
     let srv = spawn_server_with_autopilot_policy(POLICY, &[NAMING]).await;
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
-    let run_id = t3_run(&srv.base, NAMING).await;
+    let run_id = t3_run(&srv, NAMING).await;
 
     assert_held(&srv.base, &run_id).await;
 }
@@ -166,7 +169,7 @@ async fn an_approval_is_held_by_an_active_slo_in_freeze_that_holds_and_names_it(
 async fn an_approval_is_held_by_an_slo_in_freeze_on_a_daemon_without_an_autopilot_policy() {
     let srv = spawn_server_with_definitions(&[NAMING]).await;
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
-    let run_id = t3_run(&srv.base, NAMING).await;
+    let run_id = t3_run(&srv, NAMING).await;
 
     assert_held(&srv.base, &run_id).await;
 }
@@ -175,7 +178,7 @@ async fn an_approval_is_held_by_an_slo_in_freeze_on_a_daemon_without_an_autopilo
 async fn an_approval_is_not_held_by_an_slo_in_freeze_without_freeze_holds() {
     let srv = spawn_server_with_autopilot_policy(POLICY, &[NAMING]).await;
     keep_orders_slo(&srv, "", SloStatus::Active, SPENT).await;
-    let run_id = t3_run(&srv.base, NAMING).await;
+    let run_id = t3_run(&srv, NAMING).await;
 
     assert_started(&srv.base, &run_id).await;
 }
@@ -184,7 +187,7 @@ async fn an_approval_is_not_held_by_an_slo_in_freeze_without_freeze_holds() {
 async fn an_approval_is_not_held_by_an_slo_in_care() {
     let srv = spawn_server_with_autopilot_policy(POLICY, &[NAMING]).await;
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, CARE).await;
-    let run_id = t3_run(&srv.base, NAMING).await;
+    let run_id = t3_run(&srv, NAMING).await;
 
     assert_started(&srv.base, &run_id).await;
 }
@@ -193,7 +196,7 @@ async fn an_approval_is_not_held_by_an_slo_in_care() {
 async fn an_approval_is_not_held_by_a_draft_slo_in_freeze() {
     let srv = spawn_server_with_autopilot_policy(POLICY, &[NAMING]).await;
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Draft, SPENT).await;
-    let run_id = t3_run(&srv.base, NAMING).await;
+    let run_id = t3_run(&srv, NAMING).await;
 
     assert_started(&srv.base, &run_id).await;
 }
@@ -202,7 +205,7 @@ async fn an_approval_is_not_held_by_a_draft_slo_in_freeze() {
 async fn an_approval_of_a_run_that_names_no_slo_is_not_held() {
     let srv = spawn_server_with_autopilot_policy(POLICY, &[]).await;
     keep_orders_slo(&srv, FREEZE_HOLDS, SloStatus::Active, SPENT).await;
-    let run_id = t3_run(&srv.base, RUN_TOON).await;
+    let run_id = t3_run(&srv, RUN_TOON).await;
 
     assert_started(&srv.base, &run_id).await;
 }

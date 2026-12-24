@@ -27,20 +27,24 @@ pub(crate) fn make_interrupted_journal(
 }
 
 /// `resilience.target.*` attributes for the experiment root span, from the
-/// definition's `target` block. Empty when the definition declares none.
-pub(crate) fn experiment_target_attributes(experiment: &Experiment) -> Vec<KeyValue> {
+/// definition's `target` block, with the `environment` the run is filed
+/// under. Empty when there is neither.
+pub(crate) fn experiment_target_attributes(
+    experiment: &Experiment,
+    environment: Option<&str>,
+) -> Vec<KeyValue> {
+    let filed =
+        environment.map(|name| KeyValue::new("resilience.target.environment", name.to_string()));
+    let mut attrs: Vec<KeyValue> = filed.into_iter().collect();
     let Some(target) = &experiment.target else {
-        return Vec::new();
+        return attrs;
     };
-    let mut attrs = vec![KeyValue::new(
+    attrs.push(KeyValue::new(
         "resilience.target.system",
         target.system.clone(),
-    )];
+    ));
     if let Some(t) = &target.technology {
         attrs.push(KeyValue::new("resilience.target.technology", t.clone()));
-    }
-    if let Some(e) = &target.environment {
-        attrs.push(KeyValue::new("resilience.target.environment", e.clone()));
     }
     if let Some(c) = &target.criticality {
         attrs.push(KeyValue::new("resilience.target.criticality", c.clone()));

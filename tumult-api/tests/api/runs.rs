@@ -54,12 +54,23 @@ pub(crate) async fn await_terminal_run(base: &str, run_id: &str) -> Value {
     panic!("run {run_id} never reached a terminal state");
 }
 
+/// Make every request that waits one of olga. While sign-in is off there is
+/// one identity, which asked for the run: in production it may not approve.
+pub(crate) async fn asked_by_another_person(srv: &TestServer) {
+    exec_write(srv, |writer| {
+        writer
+            .execute("UPDATE approval_requests SET requested_by = 'olga'", [])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+}
+
 /// Create a run from a registered definition and clear its T1 approval,
-/// returning the run id once queued. Open auth: the synthetic admin's
-/// "anonymous" approver differs from the "synthetic" requester, so the
-/// segregation-of-duties check passes (RUN_TOON — one fault kind with a
+/// returning the run id once queued (RUN_TOON — one fault kind with a
 /// rollback on the default "dev" env — classifies T1 and gates).
-pub(crate) async fn enqueue_approved(base: &str, registry_id: &str) -> String {
+pub(crate) async fn enqueue_approved(srv: &TestServer, registry_id: &str) -> String {
+    let base = srv.base.as_str();
     let client = reqwest::Client::new();
     let resp = client
         .post(format!("{base}/api/runs"))
@@ -72,6 +83,7 @@ pub(crate) async fn enqueue_approved(base: &str, registry_id: &str) -> String {
     assert_eq!(body["state"], "pending_approval", "{body}");
     assert_eq!(body["tier"], "T1", "{body}");
     let run_id = body["run_id"].as_str().unwrap().to_string();
+    asked_by_another_person(srv).await;
     let resp = client
         .post(format!("{base}/api/runs/{run_id}/approve"))
         .json(&crate::one_approver::shown_without_sign_in(base, &run_id).await)
@@ -307,7 +319,7 @@ async fn run_lifecycle_end_to_end() {
 
     // RUN_TOON (one fault kind with rollback, default "dev" env) classifies
     // T1: the create gates, one approval dispatches.
-    let run_id = enqueue_approved(&srv.base, &registry_id).await;
+    let run_id = enqueue_approved(&srv, &registry_id).await;
 
     // The run executes to passed; the audit trail records the transitions.
     let detail = await_terminal_run(&srv.base, &run_id).await;
@@ -359,7 +371,7 @@ async fn run_audit_verify_reports_chain_validity() {
     let registry_id = register_run_def(&srv.base).await;
 
     // A run executed to a terminal state has an intact hash chain.
-    let run_id = enqueue_approved(&srv.base, &registry_id).await;
+    let run_id = enqueue_approved(&srv, &registry_id).await;
     let detail = await_terminal_run(&srv.base, &run_id).await;
     assert_eq!(detail["run"]["state"], "passed", "{detail}");
 
@@ -505,7 +517,7 @@ async fn stop_unknown_terminal_and_running_runs() {
     let registry_id = register_run_def(&srv.base).await;
     let client = reqwest::Client::new();
     // Every enqueue gates (T1) and clears through the approval flow.
-    let enqueue = || enqueue_approved(&srv.base, &registry_id);
+    let enqueue = || enqueue_approved(&srv, &registry_id);
 
     // Unknown run: 404.
     let resp = client
@@ -532,7 +544,7 @@ async fn stop_unknown_terminal_and_running_runs() {
     // unwinds, terminal state is aborted with the audit trail to prove it.
     // Wait for provider entry, then keep it blocked until stop is persisted.
     let stop_registry = register_toon(&srv.base, STOP_TOON).await;
-    let stop_id = enqueue_approved(&srv.base, &stop_registry).await;
+    let stop_id = enqueue_approved(&srv, &stop_registry).await;
     hold.wait_until_entered().await;
     let (_, detail) = get(&srv.base, &format!("/api/runs/{stop_id}")).await;
     assert_eq!(detail["run"]["state"], "running");
@@ -692,7 +704,7 @@ async fn stop_all_halts_every_active_run() {
     let gated = body["run_id"].as_str().unwrap().to_string();
 
     let stop_reg = register_toon(&srv.base, STOP_TOON).await;
-    let run_a = enqueue_approved(&srv.base, &stop_reg).await;
+    let run_a = enqueue_approved(&srv, &stop_reg).await;
     hold.wait_until_entered().await;
 
     let resp = client
