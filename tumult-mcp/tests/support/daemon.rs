@@ -76,11 +76,7 @@ impl Daemon {
         Self::serve(dir, Some(policy), Some(environment.to_string()))
     }
 
-    fn serve(
-        dir: &Path,
-        policy: Option<&Path>,
-        environment: Option<String>,
-    ) -> (Self, People) {
+    fn serve(dir: &Path, policy: Option<&Path>, environment: Option<String>) -> (Self, People) {
         std::fs::create_dir_all(dir).unwrap();
         let lake = dir.join("daemon.duckdb");
         let store = tumult_lake::Store::open(&lake).unwrap();

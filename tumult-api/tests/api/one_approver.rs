@@ -358,7 +358,10 @@ async fn the_admin_who_asked_for_a_t3_run_cannot_approve_it() {
 
     assert_eq!(status, 403, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("another person has to approve it"),
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("another person has to approve it"),
         "{body}"
     );
     assert_untouched(base, &p.olga, &run_id).await;
@@ -687,7 +690,10 @@ async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
 
     assert_eq!(status, 403, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("another person has to approve it"),
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("another person has to approve it"),
         "{body}"
     );
     assert_untouched(base, &p.olga, &run_id).await;

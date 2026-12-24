@@ -300,7 +300,10 @@ mod tests {
         let (status, body) = answer(decide(&writer, "ada", "run-1")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert!(
-            body["error"].as_str().unwrap().contains("another person has to approve it"),
+            body["error"]
+                .as_str()
+                .unwrap()
+                .contains("another person has to approve it"),
             "{body}"
         );
 

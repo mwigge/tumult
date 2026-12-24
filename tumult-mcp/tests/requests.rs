@@ -327,7 +327,11 @@ fn the_one_whose_agent_asked_can_not_approve() {
     let (status, body) = story.release(&story.people.root_api, id, "approve");
 
     assert_eq!(status, 403, "{body}");
-    assert!(body.to_string().contains("another person has to approve it"), "{body}");
+    assert!(
+        body.to_string()
+            .contains("another person has to approve it"),
+        "{body}"
+    );
     assert!(!story.ran());
 }
 
