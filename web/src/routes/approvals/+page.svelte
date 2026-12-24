@@ -224,54 +224,59 @@
                                     />
                                 {/if}
                             </td>
-                            <td class="actions" onclick={(e) => e.stopPropagation()}>
-                                {#if !ownBlocked && offersApprove({ canDecide, isAdmin }, row.approver_role, row.cannot_approve)}
-                                    <button
-                                        class="btn"
-                                        onclick={() => decide(row, true)}
-                                        disabled={busy || row.binding !== readBindings[row.run_id]}
-                                    >
-                                        Approve
-                                    </button>
-                                {/if}
-                                {#if !ownBlocked}
-                                    <button
-                                        class="btn danger"
-                                        onclick={() => decide(row, false)}
-                                        disabled={busy}
-                                    >
-                                        Reject
-                                    </button>
-                                {/if}
+                            <td onclick={(e) => e.stopPropagation()}>
+                                <div class="actions">
+                                    {#if !ownBlocked && offersApprove({ canDecide, isAdmin }, row.approver_role, row.cannot_approve)}
+                                        <button
+                                            class="btn"
+                                            onclick={() => decide(row, true)}
+                                            disabled={busy ||
+                                                row.binding !== readBindings[row.run_id]}
+                                        >
+                                            Approve
+                                        </button>
+                                    {/if}
+                                    {#if !ownBlocked}
+                                        <button
+                                            class="btn danger"
+                                            onclick={() => decide(row, false)}
+                                            disabled={busy}
+                                        >
+                                            Reject
+                                        </button>
+                                    {/if}
+                                </div>
                             </td>
                         {/if}
                     </tr>
                     {#if rowErrors[row.run_id] || row.cannot_approve || ownBlocked || row.binding > 1}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>
-                                {#if row.cannot_approve}
-                                    <span class="blocked-text">{row.cannot_approve.hint}</span>
-                                {:else if ownBlocked}
-                                    <span class="blocked-text">{ownBlocked}</span>
-                                {/if}
-                                {#if row.binding > 1}
-                                    <span class="blocked-text">
-                                        This request changed after the run was asked for.
-                                        <a href="/runs/{row.run_id}">Read what changed</a>
-                                        {#if row.binding !== readBindings[row.run_id]}
-                                            <button
-                                                class="btn"
-                                                onclick={() =>
-                                                    (readBindings[row.run_id] = row.binding)}
-                                            >
-                                                I read the change
-                                            </button>
-                                        {/if}
-                                    </span>
-                                {/if}
-                                {#if rowErrors[row.run_id]}
-                                    <span class="err-text">{rowErrors[row.run_id]}</span>
-                                {/if}
+                                <div class="msg">
+                                    {#if row.cannot_approve}
+                                        <span class="blocked-text">{row.cannot_approve.hint}</span>
+                                    {:else if ownBlocked}
+                                        <span class="blocked-text">{ownBlocked}</span>
+                                    {/if}
+                                    {#if row.binding > 1}
+                                        <span class="blocked-text">
+                                            This request changed after the run was asked for.
+                                            <a href="/runs/{row.run_id}">Read what changed</a>
+                                            {#if row.binding !== readBindings[row.run_id]}
+                                                <button
+                                                    class="btn"
+                                                    onclick={() =>
+                                                        (readBindings[row.run_id] = row.binding)}
+                                                >
+                                                    I read the change
+                                                </button>
+                                            {/if}
+                                        </span>
+                                    {/if}
+                                    {#if rowErrors[row.run_id]}
+                                        <span class="err-text">{rowErrors[row.run_id]}</span>
+                                    {/if}
+                                </div>
                             </td>
                         </tr>
                     {/if}
@@ -319,6 +324,10 @@
     .msg-row td {
         background: var(--bg-raised);
         padding: var(--space-1) var(--space-3);
+    }
+    /* Not on the cell: a cell that is a flex box is as high as its content,
+       so its line is not the one of its row. */
+    .msg {
         display: flex;
         gap: var(--space-3);
     }

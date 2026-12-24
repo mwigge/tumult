@@ -49,3 +49,13 @@ for (const { name, needs, daemon, offers } of [
         await expect(page.getByText(PRODUCTION)).toHaveCount(1 - offers);
     });
 }
+
+test('the line under a row of the approval queue is one line in every column', async ({ page }) => {
+    await show(page, targetOf('approvals'));
+    const cells = page.locator('table.data tbody tr.clickable').first().locator('td');
+    const bottoms = await cells.evaluateAll((all) =>
+        all.map((cell) => Math.round(cell.getBoundingClientRect().bottom)),
+    );
+    expect(bottoms.length).toBeGreaterThan(8);
+    expect(new Set(bottoms).size).toBe(1);
+});
