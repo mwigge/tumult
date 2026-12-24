@@ -4213,9 +4213,54 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertIn("package-manager-cache: false", step)
 
     def test_the_code_scan_leaves_out_test_code(self):
-        # Tests hold made-up passwords and keys on purpose.
+        # Tests hold made-up passwords and keys on purpose. A path that names
+        # no file is out of date, and what it named is scanned again.
         config = (ROOT / ".github/codeql/codeql-config.yml").read_text()
-        self.assertIn("  - '**/tests/**'\n", config)
+        ignored = config.split("\npaths-ignore:\n")[1]
+        paths = [
+            line.strip()[2:].strip("'")
+            for line in ignored.splitlines()
+            if line.strip().startswith("- ")
+        ]
+        files = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        left_out = set()
+        for path in paths:
+            # `**/` is any folders or none, `**` anything, `*` part of a name.
+            parts = re.split(r"(\*\*/|\*\*|\*)", path)
+            signs = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
+            rule = "".join(signs.get(part, re.escape(part)) for part in parts)
+            named = {name for name in files if re.fullmatch(rule, name)}
+            left_out |= named
+            with self.subTest(path=path):
+                self.assertTrue(named, "names no file")
+        for test in (
+            "scripts/test-distribution.py",
+            "tumult-api/tests/api/drafts.rs",
+            "tumult-http/src/tests.rs",
+            "tumult-ingest/src/otap/hostile_ipc.rs",
+            "web/live-tests/daemon.ts",
+            "web/src/lib/components/dr-test-data.ts",
+            "web/src/lib/dr.test.ts",
+            "web/tests/charts.ts",
+        ):
+            with self.subTest(test=test):
+                self.assertIn(test, left_out)
+        # The tools and the proofs run for real, and `dr_test.rs` builds the
+        # evidence of a DR test.
+        for source in (
+            "scripts/check-images.py",
+            "scripts/proof/images/check.py",
+            "tumult-compliance/src/builders/dr_test.rs",
+            "web/src/lib/dr.ts",
+        ):
+            with self.subTest(source=source):
+                self.assertIn(source, files)
+                self.assertNotIn(source, left_out)
 
     def test_each_image_is_scanned_before_the_release_tags_it(self):
         for job in ("docker", "docker-daemon"):
