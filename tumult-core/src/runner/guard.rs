@@ -349,6 +349,8 @@ mod tests {
             // A healthy look that ends later does not show that it was.
             (&[(1, DOWN), (11, UP)], Some(11)),
             (&[(1, DOWN), (11, DOWN)], Some(11)),
+            // Down once more in that time: it has to be over too.
+            (&[(1, DOWN), (3, UP), (9, DOWN), (11, UP)], Some(11)),
             // An outage that starts after its time.
             (&[(1, UP), (9, UP), (12, DOWN)], Some(12)),
             // After it, two failed looks in a row halt the run, not one.
