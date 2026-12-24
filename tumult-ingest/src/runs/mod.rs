@@ -42,7 +42,7 @@ use crate::{Batch, IngestError, IngestWriter};
 
 pub use binding::{Changes, Reread, Tools};
 pub use judge::{Refusal, RULE_DEFINITION};
-pub use operator_steps::UNDER_OPERATOR_ENTRIES;
+pub use operator_steps::{operator_steps_in, UNDER_OPERATOR_ENTRIES};
 pub use queue::{
     definition_check, no_server_sources, prepare_run, DispatchError, EnqueueError, ExecutorFactory,
     RunCheck, RunQueue, RunQueueConfig, RunRequest, ServerSources, StopError,

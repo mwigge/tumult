@@ -1783,8 +1783,9 @@ export interface ApprovalDecision {
 
 export interface RunDetail {
     run: RunRow;
-    /** A line for each step that was under an entry of the operator, once the run ended. */
-    operator_steps?: string[];
+    /** A line for each step under an entry of the operator, kept before the first
+        step ran; null for a run that keeps no record of them. */
+    operator_steps?: string[] | null;
     audit: RunAuditEntry[];
     /** T10: always present; `request` is null when the run never gated. */
     approval: {

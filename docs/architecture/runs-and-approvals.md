@@ -510,17 +510,28 @@ asked.
 
 | Rule | The plan has |
 |---|---|
-| `agent.guard` | A guard: the probe that stops the run when the target gets worse than planned |
-| `agent.rollback` | A rollback, when the fault does not end by itself. A step of `tumult-hold` is no rollback: it only waits |
-| `agent.environment` | `target.environment` |
+| `agent.guard` | A guard whose probe looks at the target and that stops the run after 1 to 10 failed looks in a row (`min_breaches`). A step of `tumult-hold` looks at nothing |
+| `agent.rollback` | An action that undoes the fault under `rollbacks`, when the fault does not end by itself. A probe, a step of `tumult-hold` and another fault undo nothing |
+| `agent.environment` | `target.environment`, and it is the environment the run is asked for |
 | `agent.blast_radius` | A `blast_radius` note |
 
 - A fault that ends by itself, such as `cpu-stress` with its duration, needs
   no rollback.
 - A plan that only measures, waits or undoes something has no fault and
   needs none of the four.
-- Tumult knows its own tools. A program, a request and a plugin of the
-  operator count as a fault that stays when their step is an `action`.
+- A fault counts wherever it stands: in the method, the background, the
+  steady state, a guard, a control or the rollbacks.
+- The manifest of a tool says whether a function acts, not the type of the
+  step. A request with `send` and a command over SSH always act. Only for a
+  program, which has no manifest, the type of the step counts.
+- In the rollbacks a request, a command over SSH and a program count as the
+  undo. A `load:` block is no fault.
+- A guard looks each second. The most patient guard that ships with Tumult
+  waits for 10 failed looks, so a guard that waits longer does not count.
+
+**Tumult can not judge a tolerance.** A guard whose tolerance takes every
+answer passes these rules and stops nothing. Nor can it know that a rollback
+undoes this fault. The person who approves reads both.
 
 A person is warned of the same and may ask for the run: **New run** and
 `tumult validate` show it. A draft of the generator has all four.
@@ -533,7 +544,10 @@ is no tool that Tumult provides. Krönika says which steps are:
 | When | Where | From |
 |---|---|---|
 | Before the run | **New run**, the page of the run, and an open row of **Approvals** | The dry run |
-| After the run | The page of the run | What the journal recorded, kept in the audit trail as `under_operator_entries` |
+| Once it started | The page of the run | The audit trail: the event `under_operator_entries`, written before the first step. Its detail is `none` for a run with no such step |
+
+The page says so when it does not know: when the plan can not be read, and
+for a run of an earlier version, which keeps no such record.
 
 #### The blast radius of a plan
 

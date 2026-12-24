@@ -3012,6 +3012,9 @@ DELETE FROM run_schedules WHERE id = ?;
 -- tumult-lake/src/sql/schedules.rs:FIRED
 UPDATE run_schedules SET last_run_at_ns = ?, last_run_id = ?, next_run_at_ns = ? WHERE id = ?;
 
+-- tumult-lake/src/sql/schedules.rs:MOVED_ON
+UPDATE run_schedules SET next_run_at_ns = ? WHERE id = ?;
+
 -- tumult-lake/src/sql/schedules.rs:LIST
 SELECT * FROM run_schedules ORDER BY name;
 

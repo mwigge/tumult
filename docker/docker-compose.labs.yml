@@ -80,10 +80,10 @@ services:
       # for the seed and its GameDay. On a service a tumult-http step goes
       # only to a host the policy lists. The hosts, and the experiments
       # that call them:
-      # demo-app:8080: demo-agentic, demo-agentic-trajectory, demo-guard-halt,
-      #   demo-net, demo-process, demo-stress, demo-timewarp-clock,
-      #   demo-topo-recommended, and the examples postgres-failover and
-      #   postgres-restore-rpo that demo-check asks for
+      # demo-app:8080: demo-agentic, demo-agentic-trajectory, demo-container,
+      #   demo-guard-halt, demo-net, demo-postgres, demo-process, demo-stress,
+      #   demo-timewarp-clock, demo-topo-recommended, and the examples
+      #   postgres-failover and postgres-restore-rpo that demo-check runs
       # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
       # 127.0.0.1:18080: demo-net, through the proxy it starts
       # The targets list names the containers and the database hosts that a

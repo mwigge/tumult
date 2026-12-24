@@ -268,14 +268,10 @@
                         <tr class="detail-row">
                             <td colspan={canDecide ? 10 : 8}>
                                 <div class="in-view">
-                                    {#if operatorSteps[row.run_id] === null}
-                                        <span class="blocked-text">
-                                            The plan could not be read, so this page does not say
-                                            which steps the operator allowed.
-                                            <a href="/runs/{row.run_id}">Open the run</a>
-                                        </span>
-                                    {/if}
-                                    <PlanNotes operatorSteps={operatorSteps[row.run_id] ?? []} />
+                                    <PlanNotes
+                                        operatorSteps={operatorSteps[row.run_id] ?? []}
+                                        unknown={operatorSteps[row.run_id] === null ? 'plan' : null}
+                                    />
                                 </div>
                                 <div class="detail">
                                     <div>

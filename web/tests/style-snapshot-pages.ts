@@ -133,6 +133,7 @@ const runs = [
 
 const runDetail = (row: RunRow) => ({
     run: row,
+    operator_steps: [],
     audit: [],
     approval: { request: null, decisions: [] },
 });
@@ -1040,6 +1041,7 @@ export const STATES: SnapshotPage[] = [
         api: {
             '/api/runs/run-1': {
                 run: { ...runs[0], state: 'pending_approval', rollback_status: 'failed' },
+                operator_steps: [],
                 audit: [
                     {
                         run_id: 'run-1',
@@ -1084,7 +1086,7 @@ export const STATES: SnapshotPage[] = [
                     started_at_ns: null,
                     ended_at_ns: null,
                 }),
-                operator_steps: [],
+                operator_steps: null,
             },
             '/api/runs/dry-run': allowedByTheOperator,
         },

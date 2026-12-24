@@ -67,29 +67,52 @@ impl Place {
     /// the guards and the controls. The load is not one of them.
     #[must_use]
     pub fn providers_of(experiment: &Experiment) -> Vec<(Self, &crate::types::Provider)> {
-        let method = experiment
-            .method
+        // Each field is named, with no `..`: a new one does not compile until
+        // someone says here whether it holds a step.
+        let Experiment {
+            method,
+            rollbacks,
+            steady_state_hypothesis,
+            guards,
+            controls,
+            load: _,
+            version: _,
+            title: _,
+            description: _,
+            tags: _,
+            kind: _,
+            target: _,
+            nfr: _,
+            rto_target_s: _,
+            rpo_target_s: _,
+            recovery: _,
+            configuration: _,
+            secrets: _,
+            blast_radius: _,
+            max_concurrent_faults: _,
+            rollbacks_only_after_method: _,
+            estimate: _,
+            baseline: _,
+            regulatory: _,
+        } = experiment;
+        let method = method
             .iter()
             .enumerate()
             .map(|(at, a)| (Self::Method(at), &a.provider));
-        let rollbacks = experiment
-            .rollbacks
+        let rollbacks = rollbacks
             .iter()
             .enumerate()
             .map(|(at, a)| (Self::Rollback(at), &a.provider));
-        let probes = experiment
-            .steady_state_hypothesis
+        let probes = steady_state_hypothesis
             .iter()
             .flat_map(|h| &h.probes)
             .enumerate()
             .map(|(at, a)| (Self::SteadyStateProbe(at), &a.provider));
-        let guards = experiment
-            .guards
+        let guards = guards
             .iter()
             .enumerate()
             .map(|(at, g)| (Self::Guard(at), &g.probe.provider));
-        let controls = experiment
-            .controls
+        let controls = controls
             .iter()
             .enumerate()
             .map(|(at, c)| (Self::Control(at), &c.provider));

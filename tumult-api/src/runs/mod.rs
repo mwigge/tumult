@@ -153,13 +153,35 @@ pub(crate) async fn refusals_of(
     Ok(judged.map(|(refusals, _)| refusals).unwrap_or_default())
 }
 
-/// What the plan `preview`, as a page shows it, lacks for a run that an
-/// agent asks for ([`tumult_intelligence::agent_policy`]).
-pub(crate) fn lacks_for_an_agent(preview: &tumult_core::types::Experiment) -> Vec<Refusal> {
-    tumult_intelligence::agent_policy::lacks(preview)
-        .into_iter()
-        .map(|lack| Refusal::new(lack.rule, lack.reason))
-        .collect()
+/// What the plan `preview`, as a page shows it, lacks for a run in `env` that
+/// an agent asks for ([`tumult_intelligence::agent_policy`]). `resolved` is
+/// the plan with its values: its environment is compared, and not told.
+pub(crate) async fn lacks_for_an_agent(
+    state: &ApiState,
+    mut preview: tumult_core::types::Experiment,
+    resolved: &tumult_core::types::Experiment,
+    env: &str,
+) -> Result<Vec<Refusal>, ApiError> {
+    if let (Some(shown), Some(filled)) = (&mut preview.target, &resolved.target) {
+        shown.environment.clone_from(&filled.environment);
+    }
+    let (sources, env) = (state.server_sources(), env.to_string());
+    // It reads the plugin folders of the operator.
+    let judge = move || {
+        // A policy that is not taken refuses the plan by its own rule.
+        let policy = sources().ok();
+        let asked = tumult_intelligence::agent_policy::Asked {
+            environment: Some(&env),
+            policy: policy.as_deref(),
+        };
+        tumult_intelligence::agent_policy::lacks(&preview, asked)
+    };
+    let lacks = tokio::task::spawn_blocking(judge)
+        .await
+        .map_err(|e| crate::sql_util::internal(format!("judge task failed: {e}")))?;
+    let refusal =
+        |lack: tumult_intelligence::agent_policy::Lack| Refusal::new(lack.rule, lack.reason);
+    Ok(lacks.into_iter().map(refusal).collect())
 }
 
 /// Each step of the plan `resolved` that a run in `env` starts under an

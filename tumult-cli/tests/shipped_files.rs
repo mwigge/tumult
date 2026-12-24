@@ -242,7 +242,11 @@ fn an_agent_may_ask_for_every_shipped_experiment_but_the_listed_ones() {
         .filter(|file| {
             let text = std::fs::read_to_string(workspace_root().join(file)).expect("the file");
             let experiment = tumult_core::engine::parse_experiment(&text).expect("an experiment");
-            !tumult_intelligence::agent_policy::lacks(&experiment).is_empty()
+            !tumult_intelligence::agent_policy::lacks(
+                &experiment,
+                tumult_intelligence::agent_policy::Asked::default(),
+            )
+            .is_empty()
         })
         .collect();
 

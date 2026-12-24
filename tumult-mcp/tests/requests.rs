@@ -59,6 +59,18 @@ impl Story {
         ])
     }
 
+    /// The run of the fault, written for prod and asked for there.
+    fn the_run_for_prod(&self) -> Value {
+        let file = self.setup.workspace.join("fault.toon");
+        let toon = std::fs::read_to_string(&file).unwrap();
+        let for_prod = toon.replace("environment: staging", "environment: prod");
+        assert_ne!(for_prod, toon);
+        std::fs::write(&file, for_prod).unwrap();
+        let mut run = the_run();
+        run["environment"] = json!("prod");
+        run
+    }
+
     fn ran(&self) -> bool {
         self.setup.outside.join("ran").exists()
     }
@@ -307,7 +319,7 @@ fn a_request_is_refused_for_another_plan_than_the_one_that_was_seen() {
     let mut prod = asking(&seen, "k-2");
     prod["environment"] = json!("prod");
     let said = refused(&olga.call("tumult_submit_run", &prod));
-    assert!(said.contains("dry-run again"), "{said}");
+    assert!(said.contains("another environment than 'prod'"), "{said}");
     assert_eq!(story.runs(), 1);
 }
 
@@ -480,8 +492,7 @@ fn a_hidden_run_reads_over_mcp_as_one_that_is_not_there() {
     let story = Story::new();
     let server = story.server();
     let olga = server.session(Some(&story.daemon.operator));
-    let mut prod = the_run();
-    prod["environment"] = json!("prod");
+    let mut prod = story.the_run_for_prod();
     let seen = facts(&olga.call("tumult_dry_run", &prod));
     prod["execution_hash"] = seen["execution_hash"].clone();
     prod["request_key"] = json!("k-1");
@@ -727,8 +738,7 @@ fn a_user_asks_for_and_sees_only_the_runs_of_their_environments() {
     let scoped = server.session(Some(&story.people.sven));
     let olga = server.session(Some(&story.daemon.operator));
     let viewer = server.session(Some(&story.daemon.viewer));
-    let mut prod = the_run();
-    prod["environment"] = json!("prod");
+    let prod = story.the_run_for_prod();
 
     let said = refused(&scoped.call("tumult_dry_run", &prod));
     assert!(said.contains("outside the principal's scopes"), "{said}");

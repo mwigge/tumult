@@ -5435,13 +5435,25 @@ async fn a_run_that_installed_nothing_gets_no_event() {
     assert_eq!(super::packages::and_installed("why".into(), &[]), "why");
 }
 
-/// An executor with a step under an entry of the operator, which its record
-/// of the policy names as the filled plan does.
-struct UnderAnEntry(RecordingExecutor);
+/// An executor with a step under an entry of the operator. Each step it runs
+/// notes what the trail of the run says of that by then.
+struct UnderAnEntry {
+    db_path: PathBuf,
+    told: Arc<Mutex<Vec<Option<Vec<String>>>>>,
+}
 
 impl ActivityExecutor for UnderAnEntry {
-    fn execute(&self, activity: &Activity) -> ActivityOutcome {
-        self.0.execute(activity)
+    fn execute(&self, _activity: &Activity) -> ActivityOutcome {
+        let reader = Store::at(&self.db_path).read_only().unwrap();
+        let run = reader.runs(None, 1).unwrap().remove(0);
+        let trail = reader.run_audit_trail(run["id"].as_str().unwrap()).unwrap();
+        self.told.lock().unwrap().push(operator_steps_in(&trail));
+        ActivityOutcome {
+            success: true,
+            output: None,
+            error: None,
+            duration_ms: 0,
+        }
     }
 
     fn admin_steps_of(&self, _experiment: &Experiment) -> Vec<tumult_core::tool_policy::AdminStep> {
@@ -5452,36 +5464,24 @@ impl ActivityExecutor for UnderAnEntry {
         let place = tumult_core::tool_policy::Place::Method(0);
         vec![tumult_core::tool_policy::AdminStep { place, entry }]
     }
-
-    fn clear_plan(
-        &self,
-        _experiment: &Experiment,
-    ) -> Result<
-        Option<tumult_core::tool_policy::ToolPolicyRecord>,
-        tumult_core::tool_policy::PlanRefusal,
-    > {
-        Ok(Some(tumult_core::tool_policy::ToolPolicyRecord {
-            admin_steps: vec!["activity 'filled s3cret' runs under an entry".into()],
-            ..Default::default()
-        }))
-    }
 }
 
-/// The trail names the step as the definition is written, not as it was
-/// filled in, and not who added the entry. The dry run says the same.
+/// The trail names the step as the definition is written, before the first
+/// step runs, and not who added the entry. The dry run says the same.
 #[tokio::test]
-async fn a_run_with_a_step_under_an_entry_of_the_operator_says_so_on_its_trail() {
+async fn a_run_with_a_step_under_an_entry_of_the_operator_says_so_before_its_first_step() {
     let fx = fixture().await;
-    let executed = Arc::clone(&fx.executed);
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let (db_path, seen) = (fx.db_path.clone(), Arc::clone(&told));
     let queue = RunQueue::spawn(
         fx.ingest.clone(),
         fx.db_path.clone(),
         RunQueueConfig::default(),
         Arc::new(move |_| {
-            Arc::new(UnderAnEntry(RecordingExecutor {
-                executed: Arc::clone(&executed),
-                delay: Duration::ZERO,
-            }))
+            Arc::new(UnderAnEntry {
+                db_path: db_path.clone(),
+                told: Arc::clone(&seen),
+            })
         }),
     );
     let written = tumult_core::engine::parse_experiment(TEST_TOON).unwrap();
@@ -5493,5 +5493,5 @@ async fn a_run_with_a_step_under_an_entry_of_the_operator_says_so_on_its_trail()
 
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
     assert_eq!(planned, [line.as_str()]);
-    assert_eq!(detail_of(&fx, &run_id, UNDER_OPERATOR_ENTRIES), line);
+    assert_eq!(told.lock().unwrap()[0], Some(vec![line]));
 }

@@ -110,7 +110,7 @@ pub fn cmd_validate<S: BuildHasher>(
         Err(warning) => crate::outln!("{warning}"),
     }
 
-    for line in tumult_intelligence::agent_policy::warning_lines(&experiment) {
+    for line in tumult_intelligence::agent_policy::warning_lines(&experiment, Some(&policy)) {
         crate::outln!("{line}");
     }
 

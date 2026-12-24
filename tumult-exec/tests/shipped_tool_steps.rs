@@ -633,7 +633,7 @@ fn each_stack_policy_lists_exactly_the_ssh_commands_its_experiments_run() {
     // An SSH command needs its exact entry on both seats: the daemon of the
     // demo runs demo-ssh for the Tour, and a person may run it with the CLI.
     for (policy, files, commands) in [
-        (DEMO_POLICY, demo_files(), 3),
+        (DEMO_POLICY, demo_files(), 4),
         (LAB_POLICY, experiment_files(LAB_DIRS), 0),
         (KRONIKA_POLICY, experiment_files(&[KRONIKA_DIR]), 0),
     ] {

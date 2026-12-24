@@ -7,19 +7,32 @@
         operatorSteps = [],
         warnings = [],
         ended = false,
+        unknown = null,
     }: {
         /** One line for each step, as the daemon says it. */
         operatorSteps?: string[];
         warnings?: PlanWarning[];
         /** The lines are of a run that ended, not of a plan. */
         ended?: boolean;
+        /** Why the steps are not known: `plan` when the daemon could not read
+            the plan, `run` for a run that keeps no record of them. */
+        unknown?: 'plan' | 'run' | null;
     } = $props();
 
     const steps = $derived(operatorSteps.length === 1 ? '1 step' : `${operatorSteps.length} steps`);
     const are = $derived(operatorSteps.length === 1 ? 'is' : 'are');
 </script>
 
-{#if operatorSteps.length > 0}
+{#if unknown}
+    <div class="note" role="status" data-testid="operator-steps-unknown">
+        {#if unknown === 'plan'}
+            The plan could not be read, so this page does not say which steps the operator allowed.
+        {:else}
+            This run keeps no record of the steps the operator allowed. It is of an earlier version,
+            or the record could not be written.
+        {/if}
+    </div>
+{:else if operatorSteps.length > 0}
     <div class="note" role="status" data-testid="operator-steps">
         <b>
             {steps} of this {ended ? 'run' : 'plan'}

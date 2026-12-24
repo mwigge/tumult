@@ -273,7 +273,10 @@ fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_need
         found.extend(aims_apart(candidate, &table));
         // What the daemon asks of a run of an agent, the draft has.
         let experiment = tumult_core::engine::parse_experiment(&candidate.draft).unwrap();
-        let lacks = tumult_intelligence::agent_policy::lacks(&experiment);
+        let lacks = tumult_intelligence::agent_policy::lacks(
+            &experiment,
+            tumult_intelligence::agent_policy::Asked::default(),
+        );
         found.extend(lacks.into_iter().map(|lack| lack.reason));
         for fault in found {
             wrong.push(format!(

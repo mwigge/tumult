@@ -25,7 +25,7 @@ async fn a_step_of_a_plugin_of_the_operator_is_named_before_the_run_and_after_it
     let done = ended(base, &p.olga, &run_id).await;
 
     assert_eq!(seen["operator_steps"], json!([LINE]), "{seen}");
-    assert_eq!(waits["operator_steps"], json!([]), "{waits}");
+    assert!(waits["operator_steps"].is_null(), "not known yet: {waits}");
     assert_eq!(tools.said(), "first\n");
     assert_eq!(done["operator_steps"], json!([LINE]), "{done}");
     assert!(!done.to_string().contains(tools.folder()), "{done}");
@@ -59,9 +59,4 @@ method[1]:
 
     assert_eq!(seen["operator_steps"], json!([]), "{seen}");
     assert_eq!(done["operator_steps"], json!([]), "{done}");
-    let named = |event: &serde_json::Value| event["event"] == "under_operator_entries";
-    assert!(
-        !done["audit"].as_array().unwrap().iter().any(named),
-        "{done}"
-    );
 }
