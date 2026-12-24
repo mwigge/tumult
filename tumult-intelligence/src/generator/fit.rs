@@ -1034,6 +1034,78 @@ healthy[0]:
             .any(|(name, from, _)| name == "name" && *from == Some(Property::Name)));
     }
 
+    /// An outage says how long it lasts in the one way its ending allows.
+    #[test]
+    fn an_outage_is_held_with_an_undo_or_hangs_without_one_and_says_when_it_is_over() {
+        let row = |ending: &str, outage: &str| {
+            let table = scale_table(&format!(
+                "ends[1]:
+  - plugin: tumult-kubernetes
+    function: scale_deployment
+{ending}{outage}"
+            ));
+            table.map(|table| {
+                let entry = table.entry("tumult-kubernetes", "scale_deployment");
+                entry.unwrap().outage.is_some()
+            })
+        };
+        let itself = "    by: itself\n    after: \"at once\"\n    killed: \"one shot\"\n";
+        let undone = "    by: rollback\n    undo: uncordon_node\n";
+        let held = "    down_for_s: 5\n    back_within_s: 5\n";
+        let hangs = "    hangs_for: replicas\n    in_a_second: 1\n    back_within_s: 5\n";
+        assert_eq!(row(itself, ""), Ok(false));
+        assert_eq!(row(itself, hangs), Ok(true));
+        assert_eq!(row(undone, held), Ok(true));
+        for (ending, outage) in [
+            (itself, held),
+            (undone, hangs),
+            (itself, "    back_within_s: 5\n"),
+            (itself, "    hangs_for: replicas\n    in_a_second: 1\n"),
+            (
+                itself,
+                "    hangs_for: replicas\n    in_a_second: 0\n    back_within_s: 5\n",
+            ),
+        ] {
+            let refused = row(ending, outage);
+            assert!(
+                matches!(refused, Err(TableError::Unreadable(_))),
+                "{ending}{outage}: {refused:?}"
+            );
+        }
+    }
+
+    /// What the manifests of Tumult say of how a target is reached. An
+    /// argument that comes here is taken from the registered steps.
+    #[test]
+    fn what_every_function_of_a_target_takes_says_how_it_is_reached() {
+        let table = FitTable::bundled().unwrap();
+        let mut found: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for entry in &table.entries {
+            for argument in entry.arguments.iter().filter(|a| a.reaches) {
+                let of_it = found.entry(entry.plugin.as_str()).or_default();
+                of_it.insert(argument.name.as_str());
+            }
+        }
+        let found: Vec<_> = found
+            .into_iter()
+            .map(|(plugin, names)| (plugin, names.into_iter().collect::<Vec<_>>()))
+            .collect();
+        let expected: [(&str, &[&str]); 5] = [
+            ("tumult-containers", &["runtime"]),
+            (
+                "tumult-db-mysql",
+                &["mysql_password", "mysql_user", "runtime"],
+            ),
+            ("tumult-db-postgres", &["pg_password", "pg_user", "runtime"]),
+            ("tumult-db-redis", &["redis_auth", "redis_db", "runtime"]),
+            ("tumult-kafka", &["runtime"]),
+        ];
+        assert_eq!(
+            found,
+            expected.map(|(plugin, names)| (plugin, names.to_vec()))
+        );
+    }
+
     /// A port is a number, so its kind alone would let a caller set it.
     #[test]
     fn a_caller_sets_no_argument_that_names_the_target_and_no_number_without_a_range() {

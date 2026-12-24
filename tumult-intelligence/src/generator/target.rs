@@ -234,6 +234,19 @@ impl Target {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_server_is_a_name_with_no_port() {
+        for (value, server) in [
+            ("db-1", "db-1"),
+            ("db.shop:5432", "db.shop"),
+            ("db.shop:main", "db.shop:main"),
+            ("db.shop:99999", "db.shop:99999"),
+            ("fe80::1", "fe80::1"),
+        ] {
+            assert_eq!(server_of(value), server);
+        }
+    }
+
     /// A kind, a technology, whether it names a container, and the
     /// classes the node is.
     type Case<'a> = (&'a str, Option<&'a str>, bool, &'a [TargetClass]);

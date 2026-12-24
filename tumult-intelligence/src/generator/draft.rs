@@ -747,7 +747,6 @@ pub(super) fn declared(target: &Target, environment: &str) -> ExperimentTarget {
 fn net(undo: &Activity) -> Activity {
     Activity {
         name: format!("ensure-{}", undo.name),
-        pause_after_s: None,
         ..undo.clone()
     }
 }

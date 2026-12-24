@@ -308,6 +308,30 @@ mod tests {
         }
     }
 
+    /// A run that tested nothing is no run of the fault, and only a pass of
+    /// any fault says that the target held.
+    #[test]
+    fn the_facts_of_a_fault_hold_the_runs_that_tested_the_target() {
+        for (status, runs, passed) in [
+            ("completed", 1, true),
+            ("deviated", 1, false),
+            ("halted", 1, false),
+            ("aborted", 0, false),
+            ("no such status", 0, false),
+        ] {
+            let knowledge = Knowledge {
+                runs: vec![run(status, 1)],
+                ..Knowledge::default()
+            };
+            let facts = Facts::of(&knowledge, "cache", None, F);
+            assert_eq!(
+                (facts.runs.len(), facts.passed_on_target),
+                (runs, passed),
+                "{status}"
+            );
+        }
+    }
+
     fn facts(runs: &[FaultRun], as_of_day: Option<i64>) -> Facts<'_> {
         Facts {
             target: "cache",

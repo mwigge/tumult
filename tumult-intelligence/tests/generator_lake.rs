@@ -256,6 +256,22 @@ fn a_draft_takes_the_user_its_server_is_reached_with_and_guesses_none() {
     let said = user_of(&[bare.clone(), elsewhere], "bare").unwrap();
     assert_eq!(said, Default::default(), "the default of the tool");
 
+    // Nor does a step on another server in the same definition.
+    let both_servers = |second: &Experiment| {
+        let mut experiment = demo.clone();
+        experiment.method.push(second.method[0].clone());
+        experiment
+    };
+    let elsewhere = postgres("elsewhere", "orders-2", &[("pg_user", "root")]);
+    let said = user_of(&[both_servers(&elsewhere)], "demo").unwrap();
+    assert_eq!(said, ("demo".to_string(), of("demo")));
+    // A step on the same server that gives another user is told, once.
+    let mut three = both_servers(&user("x", "root"));
+    three.method.push(user("x", "sa").method[0].clone());
+    let (name, source) = user_of(&[three], "demo").unwrap();
+    assert_eq!(name, "demo");
+    assert_eq!(source.matches("names another").count(), 1, "{source}");
+
     // Two definitions disagree: each has its own and says so, and one that
     // names none gets none.
     let admin = user("admin", "root");
