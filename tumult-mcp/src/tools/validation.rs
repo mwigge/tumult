@@ -136,7 +136,7 @@ pub fn safe_resolve_path(base: &Path, user_path: impl AsRef<Path>) -> Result<Pat
 fn contained(base: &Path, candidate: &Path, named: &Path) -> Result<PathBuf, ToolError> {
     let base = base
         .canonicalize()
-        .map_err(|e| ToolError::Path(format!("base path resolution error: {e}")))?;
+        .map_err(|e| ToolError::Path(format!("the workspace of the server cannot be read: {e}")))?;
     let named = named.display();
     let resolved = candidate.canonicalize();
     // Of what is not there, the nearest folder that is says where it would
@@ -148,7 +148,19 @@ fn contained(base: &Path, candidate: &Path, named: &Path) -> Result<PathBuf, Too
     if !place.is_some_and(|place| place.starts_with(&base)) {
         return Err(ToolError::Outside(named.to_string()));
     }
-    resolved.map_err(|e| ToolError::Path(format!("{named}: {e}")))
+    resolved.map_err(|error| ToolError::Path(not_resolved(&named.to_string(), &error)))
+}
+
+/// Why the path that a caller wrote as `named` names nothing in the
+/// workspace.
+fn not_resolved(named: &str, error: &std::io::Error) -> String {
+    if error.kind() != std::io::ErrorKind::NotFound {
+        return format!("the path {named} cannot be read: {error}");
+    }
+    format!(
+        "there is no file at {named}: check the name. tumult_list_experiments and \
+         tumult_list_journals list the files of the workspace"
+    )
 }
 
 /// Resolve a user-supplied *output* path safely within a base directory.
@@ -168,7 +180,9 @@ fn contained(base: &Path, candidate: &Path, named: &Path) -> Result<PathBuf, Too
 /// its parent cannot be canonicalized.
 pub fn safe_resolve_output_path(base: &Path, user_path: &str) -> Result<PathBuf, ToolError> {
     if user_path.contains('\0') {
-        return Err(ToolError::Path("path contains a null byte".into()));
+        return Err(ToolError::Path(
+            "the path holds a null byte, and no file name can".into(),
+        ));
     }
     let candidate = base.join(user_path);
 
@@ -182,12 +196,22 @@ pub fn safe_resolve_output_path(base: &Path, user_path: &str) -> Result<PathBuf,
     // `file_name()` returns None for paths ending in `..` or a root,
     // rejecting traversal in the leaf component.
     let file_name = candidate.file_name().ok_or_else(|| {
-        ToolError::Path(format!("output path has no valid file name: {user_path}"))
+        ToolError::Path(format!(
+            "{user_path} names no file: give a path that ends in a file name"
+        ))
     })?;
     let parent = candidate.parent().ok_or_else(|| {
-        ToolError::Path(format!("output path has no parent directory: {user_path}"))
+        ToolError::Path(format!(
+            "{user_path} names no file: give a path that ends in a file name"
+        ))
     })?;
-    let parent = contained(base, parent, Path::new(user_path))?;
+    let parent = contained(base, parent, Path::new(user_path)).map_err(|error| match error {
+        ToolError::Path(_) if !parent.exists() => ToolError::Path(format!(
+            "there is no folder for {user_path}: make the folder first, or give a path in one \
+             that is there"
+        )),
+        error => error,
+    })?;
     Ok(parent.join(file_name))
 }
 

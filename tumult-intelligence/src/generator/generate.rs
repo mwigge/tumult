@@ -285,7 +285,8 @@ fn ranked_of<'a>(
     let classes = target.classes();
     if classes.is_empty() {
         let reason = format!(
-            "{} is of no class of target that the fit table knows",
+            "Tumult does not know what kind of system {} is. Add technology under target in its \
+             experiment, such as postgresql",
             target.label
         );
         generated
@@ -446,13 +447,14 @@ fn on_a_service(
                 rule: Rule::ClusterWide,
             } => {
                 return Err(format!(
-                    "a service never runs its step {}: {}",
-                    activity.name,
+                    "the daemon never runs it: {}",
                     Rule::ClusterWide
+                        .words()
+                        .of(&format!("step '{}'", activity.name))
                 ))
             }
             Verdict::Refused { rule } => {
-                needs.insert(format!("{}: {rule}", activity.name));
+                needs.insert(rule.words().of(&format!("step '{}'", activity.name)));
             }
         }
     }
@@ -460,7 +462,7 @@ fn on_a_service(
         return Ok(None);
     }
     Ok(Some(format!(
-        "needs an operator entry for each step: {}",
+        "on the daemon an admin has to allow this first: {}",
         needs.into_iter().collect::<Vec<_>>().join("; ")
     )))
 }

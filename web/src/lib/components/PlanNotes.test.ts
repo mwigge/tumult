@@ -21,7 +21,7 @@ describe('the notes of a plan', () => {
         const said = render(PlanNotes, { props: { warnings } }).body;
         expect(said).toContain('agent.guard');
         expect(said).toContain('a fault needs a guard');
-        expect(said).toContain('You may ask for the run');
+        expect(said).toContain('You may ask for this run. An AI agent may not');
         expect(said).not.toContain('no tool');
     });
 

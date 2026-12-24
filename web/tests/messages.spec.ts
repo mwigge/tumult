@@ -71,3 +71,18 @@ test('the first visit to Runs and to New run leads to a first run', async ({ pag
         '/author',
     );
 });
+
+test('the first visit to Schedules leads to a first experiment', async ({ page }) => {
+    await serve(page, {
+        '/api/schedules': { count: 0, schedules: [] },
+        '/api/registry': { definitions: [] },
+    });
+    await page.goto('/schedules');
+
+    await expect(page.getByText('No schedules yet.')).toBeVisible();
+    await expect(page.getByText('There is no experiment to repeat yet.')).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Author' })).toHaveAttribute(
+        'href',
+        '/author',
+    );
+});

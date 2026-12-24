@@ -334,7 +334,7 @@ fn a_service_with_little_traffic_no_address_or_this_machine_gets_no_load() {
     let quiet = made(Some(URL), 59).seen_by(&[]).suggest(10);
     assert!(quiet.candidates.is_empty() && quiet.not_offered.is_empty());
     for (url, said) in [
-        (None, "records no address"),
+        (None, "Tumult knows no address of "),
         (
             Some("http://127.0.0.1:8080/"),
             "the machine that runs Tumult",

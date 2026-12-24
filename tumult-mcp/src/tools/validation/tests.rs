@@ -427,4 +427,46 @@ fn a_link_that_points_out_of_the_workspace_gives_one_answer() {
         let found = safe_resolve_path(&ws, way).unwrap();
         assert_eq!(found, ws.canonicalize().unwrap().join("a.toon"), "{way}");
     }
+
+// ── the words of a refused path ──────────────────────────
+
+#[test]
+fn a_file_that_is_not_there_is_told_with_its_name_and_what_to_do() {
+    let dir = TempDir::new().unwrap();
+    let said = safe_resolve_path(dir.path(), "nope.toon")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        said,
+        "there is no file at nope.toon: check the name. tumult_list_experiments and \
+         tumult_list_journals list the files of the workspace"
+    );
+}
+
+#[test]
+fn a_file_to_write_in_a_folder_that_is_not_there_asks_for_the_folder() {
+    let dir = TempDir::new().unwrap();
+    let said = safe_resolve_output_path(dir.path(), "no-folder/x.toon")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        said,
+        "there is no folder for no-folder/x.toon: make the folder first, or give a path in one \
+         that is there"
+    );
+}
+
+#[test]
+fn a_path_outside_says_the_rule_and_not_what_is_there() {
+    let dir = TempDir::new().unwrap();
+    let said = |path: &str| {
+        let error = safe_resolve_path(dir.path(), path).unwrap_err();
+        error.to_string().replace(path, "PATH")
+    };
+    assert_eq!(
+        said("/etc/hosts"),
+        "'PATH' is refused: this server reads and writes only in its workspace, so it has to be a \
+         path inside the workspace"
+    );
+    assert_eq!(said("/etc/hosts"), said("/etc/no-such-file"));
 }

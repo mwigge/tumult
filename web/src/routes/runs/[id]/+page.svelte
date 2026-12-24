@@ -3,6 +3,7 @@
     import { onMount } from 'svelte';
     import { ACTIVE_RUN_STATES, api } from '#lib/api.js';
     import { planVars, runContext } from '#lib/run-params.js';
+    import { runWhy } from '#lib/run-why.js';
     import type { DryRunScope, ExperimentDetail, MeResponse, RunDetail, Span } from '#lib/types.js';
     import Waterfall from '#lib/components/Waterfall.svelte';
     import SpanDrawer from '#lib/components/SpanDrawer.svelte';
@@ -12,6 +13,7 @@
     import AuditTimeline from '#lib/components/AuditTimeline.svelte';
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import RunImpactPanel from '#lib/components/RunImpactPanel.svelte';
+    import RunWhy from '#lib/components/RunWhy.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -67,6 +69,13 @@
     // before it stored any has an id and no evidence.
     let noEvidence = $state(false);
     const active = $derived(detail !== null && ACTIVE_RUN_STATES.has(detail.run.state));
+
+    // An error of the run itself says why already.
+    const why = $derived(
+        ended && !detail?.run.error && telemetry
+            ? runWhy(telemetry.experiment.status, telemetry.evidence)
+            : null,
+    );
 
     /** A run that can still change. */
     const follows = (state: string) => ACTIVE_RUN_STATES.has(state) || state === 'rollback_pending';
@@ -196,6 +205,10 @@
         blockedHint={detail.approval.cannot_approve?.hint ?? null}
     />
 
+    {#if why && run.experiment_id}
+        <RunWhy {why} experimentId={run.experiment_id} />
+    {/if}
+
     {#key id}
         <RollbackActions runId={id} runState={run.state} {isAdmin} onsettled={() => readAgain()} />
     {/key}
@@ -218,13 +231,17 @@
 
     <Panel title="Telemetry" style="margin-bottom: var(--space-4)">
         {#if !run.experiment_id || (active && !telemetry)}
-            <State kind="empty">Telemetry appears once the run starts executing.</State>
+            <State kind="empty">
+                Nothing to show yet. The steps show here once the run has started.
+            </State>
         {:else if !telemetry && noEvidence}
-            <State kind="empty">This run stored no evidence.</State>
+            <State kind="empty">This run kept no record of its steps.</State>
         {:else if !telemetry}
             <State kind="loading" height={200} />
         {:else if telemetry.spans.length === 0}
-            <State kind="empty">No spans recorded yet.</State>
+            <State kind="empty">
+                No trace of this run yet. Its steps show here when it arrives.
+            </State>
         {:else}
             <Waterfall spans={telemetry.spans} onselect={(s) => (selected = s)} />
             <div class="exp-link">

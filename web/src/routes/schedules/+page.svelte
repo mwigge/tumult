@@ -78,7 +78,8 @@
         if (creating) return;
         const vars = parseVars();
         if (vars === null) {
-            createError = 'vars must be a JSON object, e.g. {"host": "db-1"}';
+            createError =
+                'The vars cannot be read. Write them as names and values, such as {"host": "db-1"}.';
             return;
         }
         creating = true;
@@ -134,7 +135,7 @@
     title="Schedules"
     sub={schedules
         ? `${schedules.length} recurring run${schedules.length === 1 ? '' : 's'}`
-        : 'interval-based recurring runs'}
+        : 'runs that start again and again by themselves'}
 />
 
 <Panel style="margin-bottom: var(--space-4)" scroll>
@@ -144,7 +145,8 @@
         <State kind="loading" height={160} />
     {:else if schedules.length === 0}
         <State kind="empty">
-            No schedules yet — create one below to run a definition on an interval.
+            No schedules yet. A schedule runs an experiment again and again, such as each day.
+            {canMutate ? 'Make the first one below.' : 'An operator can make one.'}
         </State>
     {:else}
         <table class="data">
@@ -208,7 +210,8 @@
     <Panel title="New schedule">
         {#if registry && registry.length === 0}
             <State kind="empty">
-                No validated definitions yet — validate an experiment TOON first (Runs → New run).
+                There is no experiment to repeat yet. Write your first one in
+                <a href="/author">Author</a>: pick a fault, and Tumult writes the file.
             </State>
         {:else}
             <form
@@ -231,7 +234,7 @@
                 <label>
                     Definition
                     <select bind:value={newRegistryId} required>
-                        <option value="" disabled>pick a registered definition…</option>
+                        <option value="" disabled>pick an experiment…</option>
                         {#each registry ?? [] as d (d.id)}
                             <option value={d.id}>{d.name}</option>
                         {/each}
