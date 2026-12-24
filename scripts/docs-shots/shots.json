@@ -848,7 +848,7 @@
    ],
    "shows": [
     "text=aborted",
-    "text=open the full experiment view"
+    ".wf button.row"
    ],
    "may": [
     "empty"
@@ -1465,13 +1465,14 @@
    "file_in_docs": "docs/images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png",
    "by": "terminal",
    "run": [
-    "tumult chaosgraph neighbors --node \"exp:message-queue dependency loss — restart fails\" --depth 1"
+    "TUMULT_LAKE_PATH=demo-lake.duckdb tumult chaosgraph neighbors --node \"exp:message-queue dependency loss — restart fails\" --depth 1"
    ],
    "prepare": [
     "cp ../lake.duckdb demo-lake.duckdb"
    ],
    "shows": [
-    "svc:"
+    "injects",
+    "yielded"
    ]
   },
   {
