@@ -3625,7 +3625,7 @@ fn the_evidence_pack_counts_the_decisions_and_says_who_approved_in_words() {
     use tumult_lake::approvals::{decision, ApprovalDecision, ApprovalRequest};
     const ALONE: &str = "approved by the person who asked for it";
     const NOT_KNOWN: &str = "not known whether another person approved it";
-    let decided = |asked_by: &str, decisions: &[(&str, &str)]| {
+    let decided = |asked_by: &str, decisions: &[(&str, &str)], glass: bool| {
         let dir = tempfile::tempdir().unwrap();
         let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
         let writer = store.writer().unwrap();
@@ -3653,6 +3653,11 @@ fn the_evidence_pack_counts_the_decisions_and_says_who_approved_in_words() {
                     decided_at_ns: at,
                     outside_production: true,
                 })
+                .unwrap();
+        }
+        if glass {
+            writer
+                .mark_break_glass("run-1", "root", "orders are down")
                 .unwrap();
         }
         let doc = build_evidence_pack(
@@ -3701,9 +3706,19 @@ fn the_evidence_pack_counts_the_decisions_and_says_who_approved_in_words() {
         ("gina", &[], "approved×0, rejected×0".into()),
     ] {
         assert_eq!(
-            decided(asked_by, decisions),
+            decided(asked_by, decisions, false),
             expected,
             "{asked_by} {decisions:?}"
+        );
+    }
+    let glass = "an admin let it start without an approval (break-glass)";
+    for (decisions, counted) in [
+        (&[][..], "approved×0, rejected×0"),
+        (&[("gina", yes)], "approved×1, rejected×0"),
+    ] {
+        assert_eq!(
+            decided("gina", decisions, true),
+            format!("{counted}; {glass}")
         );
     }
 }

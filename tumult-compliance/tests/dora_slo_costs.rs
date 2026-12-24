@@ -14,6 +14,7 @@ use serde_json::Value;
 use tumult_compliance::dora::coverage::Matrix;
 use tumult_compliance::dora::loader::{self, Loaded, Request};
 use tumult_compliance::dora::model::{days_from_civil, Evidence, SloCost};
+use tumult_compliance::dora::oscal_results::assessment_results;
 use tumult_compliance::dora::params::HouseParams;
 use tumult_compliance::dora::report;
 use tumult_core::slo::{test_advice, SloDefinition, SloImpact, TestPolicy};
@@ -413,6 +414,35 @@ fn a_run_approved_by_the_person_who_asked_for_it_says_so_in_every_row() {
     }
 }
 
+/// The words for a run that an admin started by break-glass.
+const BROKEN_GLASS: &str = "an admin let it start without an approval (break-glass)";
+
+/// A run that an admin started by break-glass had no approval. A row that
+/// said nothing would claim that another person approved it.
+#[test]
+fn a_run_started_by_break_glass_says_so_in_the_view_and_in_the_oscal_results() {
+    let mut runs = runs();
+    for (journal, _) in &mut runs {
+        journal.people = Some(tumult_core::types::RunPeople {
+            requested_by: Some("olga".into()),
+            approved_by: None,
+            break_glass_by: Some("root".into()),
+        });
+    }
+    let lake = Lake::with(runs);
+
+    let view = lake.article("24");
+    let loaded = lake.loaded_at(as_of());
+    let matrix = Matrix::build(&loaded.inputs, &lake.params);
+    let results = assessment_results(&loaded, &matrix, None, None).expect("the results");
+
+    let row = evidence_row(&view, "dora.art24.6", "r-plain");
+    assert_eq!(row["approval"], BROKEN_GLASS);
+    let results = serde_json::to_string(&results).expect("JSON");
+    let said = format!("Its approval: {BROKEN_GLASS}.");
+    assert!(results.contains(&said), "{results}");
+}
+
 /// Runs of a version that kept no names with the evidence: the requests and
 /// the decisions of the daemon still tell who it was, or that it is not
 /// known. A run that needed no approval says nothing.
@@ -490,5 +520,5 @@ fn an_older_run_says_what_its_approval_request_says_of_the_approver() {
         .unwrap();
     let view = lake.article("24");
     let glass = &evidence_row(&view, "dora.art24.6", "r-plain")["approval"];
-    assert_eq!(glass, &Value::Null);
+    assert_eq!(glass, BROKEN_GLASS);
 }

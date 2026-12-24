@@ -14,7 +14,10 @@ The API token is read from TUMULT_DAEMON_TOKEN. The check holds when:
 - no campaign is still open, as one is whose step waits for an approval;
 - each step ran and came to a verdict. A run that failed by an error of its
   own, such as a missing program, has none, whatever its state says;
-- each step ended as the file expects. One of them fails by design.
+- each step ended as the file expects, and for the reason it expects. One of
+  them fails by design. The steady state before and after, the number of
+  rollbacks and the fault itself tell why: a step of the method succeeded, or
+  it printed what `fault` of the file says.
 
 Both are read again until they hold or `--wait` seconds have passed.
 
@@ -66,26 +69,59 @@ def step_text(step):
     return f"{step['definition_name']} is {step['state']}"
 
 
-def step_fault(step, expected):
-    """What is wrong with how `step` ended, or None. `expected` is the state
-    the file gives it, or None for a step the file does not name."""
+def other_reason(evidence, expected):
+    """Why the run of a step did not end for the reason that its entry
+    `expected` of the file gives, or None."""
+    facts = {
+        "hypothesis_before": evidence["hypothesis"]["before_met"],
+        "hypothesis_after": evidence["hypothesis"]["after_met"],
+        "rollbacks": sum(s["phase"] == "rollback" for s in evidence["steps"]),
+    }
+    for name, seen in facts.items():
+        wanted = expected["expect"][name]
+        if seen != wanted:
+            seen, wanted = json.dumps(seen), json.dumps(wanted)
+            return f"{name} is {seen}, and it has to be {wanted}"
+    method = [s for s in evidence["steps"] if s["phase"] == "method"]
+    if not method:
+        return "it ran no fault"
+    prints = expected.get("fault", {})
+    for fault in method:
+        name = fault["name"]
+        if name in prints:
+            worked = fault["output"] == prints[name]
+        else:
+            worked = fault["status"] == "succeeded"
+        if not worked:
+            return f"its fault {name} did not do its work"
+    return None
+
+
+def step_fault(step, entry, evidence_of):
+    """What is wrong with how `step` ended, or None. `entry` is what the file
+    says of it, or None for a step the file does not name. `evidence_of`
+    reads what a run left."""
+    expected = STATE_OF[entry["expect"]["status"]] if entry else None
     if step["error"] or not step["experiment_id"]:
         said = step["error"] or f"it is {step['state']} and has no evidence"
         return f"{step['definition_name']} came to no verdict: {said}"
     if step["state"] != expected:
         return f"{step_text(step)}, and it has to be {expected}"
+    reason = other_reason(evidence_of(step["experiment_id"]), entry)
+    if reason:
+        return f"{step['definition_name']} ended for another reason: {reason}"
     return None
 
 
-def campaign_line(name, campaign, steps, planned):
+def campaign_line(name, campaign, steps, planned, evidence_of):
     """The line about one campaign of the GameDay `name`, whose plan has the
-    steps `planned`: the state each has to end in, by its registry id."""
+    steps `planned`: what the file says of each, by its registry id."""
     state = campaign["state"]
     said = f"gameday: {name}: campaign {campaign['id']}"
     if campaign["ended_at_ns"] is None:
         waits = [step_text(s) for s in steps if s["ended_at_ns"] is None]
         return (False, f"{said} is still open ({state}): " + (", ".join(waits) or "-"))
-    faults = [step_fault(s, planned.get(s["registry_id"])) for s in steps]
+    faults = [step_fault(s, planned.get(s["registry_id"]), evidence_of) for s in steps]
     faults = [fault for fault in faults if fault]
     if faults:
         return (False, f"{said}: {'; '.join(faults)}")
@@ -94,13 +130,11 @@ def campaign_line(name, campaign, steps, planned):
     return (True, f"{said} ended {state}, each of its {len(planned)} steps as expected")
 
 
-def expected_states(path):
-    """The state each experiment file of the GameDay has to end in."""
-    steps = json.loads(Path(path).read_text())["experiments"]
-    return {file: STATE_OF[step["expect"]["status"]] for file, step in steps.items()}
-
-
 def lines_of(base, token, expected):
+    def evidence_of(run):
+        path = f"/api/experiments/{urllib.parse.quote(run, safe='')}"
+        return read(base, path, token)["evidence"]
+
     lines = []
     for gameday in read(base, "/api/gamedays", token)["gamedays"]:
         path = f"/api/gamedays/{urllib.parse.quote(gameday['id'], safe='')}"
@@ -111,7 +145,9 @@ def lines_of(base, token, expected):
             lines.append((False, f"gameday: {gameday['name']} has no campaign"))
         for campaign in campaigns:
             steps = runs_of(base, token, "gameday_id", campaign["id"])
-            lines.append(campaign_line(gameday["name"], campaign, steps, planned))
+            lines.append(
+                campaign_line(gameday["name"], campaign, steps, planned, evidence_of)
+            )
     return lines or [(False, "gameday: the seed registered no GameDay")]
 
 
@@ -148,7 +184,7 @@ def main():
     )
     args = parser.parse_args()
     token = os.environ.get("TUMULT_DAEMON_TOKEN", "")
-    expected = expected_states(args.expectations)
+    expected = json.loads(Path(args.expectations).read_text())["experiments"]
     lines = checked(args.url.rstrip("/"), token, expected, args.wait)
     for holds, text in lines:
         print(f"{MARK[holds]} {text}")
