@@ -101,9 +101,7 @@ fn is_not_there(error: std::io::Error) -> bool {
 /// The address of Docker in the context `name`, from the file the Docker
 /// CLI keeps for it: its folder is the SHA-256 of the name.
 fn host_of_context(folder: &Path, name: &str) -> Option<String> {
-    use sha2::Digest as _;
-    let digest = sha2::Sha256::digest(name.as_bytes());
-    let id: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let id = crate::digests::of_text(name);
     let path = folder.join("contexts/meta").join(id).join("meta.json");
     let meta = read_json(&path)?;
     let host = meta.pointer("/Endpoints/docker/Host")?.as_str()?;

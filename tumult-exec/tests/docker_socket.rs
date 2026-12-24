@@ -174,13 +174,17 @@ fn with_a_socket_or_a_variable_no_step_gets_nothing_changes() {
 /// over TCP and the context `near` through a socket.
 fn docker_config(bench: &Bench, config: Option<&str>) -> String {
     use sha2::Digest as _;
+    use std::fmt::Write as _;
     for (name, host) in [
         ("far", "tcp://10.0.0.7:2375"),
         ("near", "unix:///run/user/1000/docker.sock"),
         ("odd", "no address"),
     ] {
         let digest = sha2::Sha256::digest(name.as_bytes());
-        let id: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let id = digest.iter().fold(String::new(), |mut id, byte| {
+            let _ = write!(id, "{byte:02x}");
+            id
+        });
         let meta = format!(r#"{{"Name":"{name}","Endpoints":{{"docker":{{"Host":"{host}"}}}}}}"#);
         bench.write(&format!("docker/contexts/meta/{id}/meta.json"), &meta);
     }
@@ -263,6 +267,15 @@ fn a_config_folder_that_is_no_absolute_path_or_holds_no_plain_file_is_not_judged
     std::fs::create_dir(&file).unwrap();
     assert_eq!(rule(), Some("tool.docker_context_unknown"));
     std::fs::remove_dir(&file).unwrap();
+    // The folder of the steps is another one, so a relative path says nothing.
+    std::fs::write(&file, "{}").unwrap();
+    assert_eq!(rule(), None);
+    bench.env.set("DOCKER_CONFIG", "docker");
+    assert_eq!(rule(), Some("tool.docker_context_unknown"));
+    // A file in place of the folder.
+    bench.env.set("DOCKER_CONFIG", &file);
+    assert_eq!(rule(), Some("tool.docker_context_unknown"));
+    bench.env.set("DOCKER_CONFIG", bench.text("docker"));
     // One byte more than is read of such a file.
     let long = format!("{{}}{}", " ".repeat(1024 * 1024 - 2));
     std::fs::write(&file, &long).unwrap();
