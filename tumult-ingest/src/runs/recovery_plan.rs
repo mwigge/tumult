@@ -71,6 +71,11 @@ impl RecoveryPlan {
         self
     }
 
+    /// Whether the run had values to fill in.
+    pub(super) fn is_filled(&self) -> bool {
+        tumult_core::engine::is_filled(&self.definition, !self.vars.is_empty())
+    }
+
     /// The experiment as written: a text for a caller names what it names,
     /// never a value that was filled in.
     pub(super) fn written(&self) -> &Experiment {

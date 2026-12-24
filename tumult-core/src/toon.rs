@@ -214,47 +214,56 @@ pub fn read_plan<T: DeserializeOwned + Serialize>(text: &str) -> Result<T, Error
 
 /// The plan `text` as 3.1.1 ran it, for what is left to do of a run of that
 /// version: its rollback has to undo what its method did. Any other run
-/// reads its plan with [`read_plan`].
+/// reads its plan with [`read_plan`]. `is_filled` says of the plan whether
+/// that run had values to fill in: only then it wrote the plan and read it
+/// back.
 ///
 /// # Errors
 ///
 /// Returns the reason of [`read_plan`] when 3.1.1 could not read it either.
-pub fn read_as_it_ran<T: DeserializeOwned + Serialize>(text: &str) -> Result<T, Error> {
+pub fn read_as_it_ran<T: DeserializeOwned + Serialize>(
+    text: &str,
+    is_filled: impl FnOnce(&T) -> bool,
+) -> Result<T, Error> {
     let refused = match read_plan(text) {
         Ok(plan) => return Ok(plan),
         Err(refused) => refused,
     };
     bounds::check(text).map_err(Error::Refused)?;
-    let ran = as_3_1_1_ran_it::<T>(text)?.ok_or(refused)?;
-    serde_json::from_value(ran).map_err(|error| Error::Library(error.to_string()))
+    let plan = read_old::<T>(text).ok_or(refused)?;
+    if !is_filled(&plan) {
+        return Ok(plan);
+    }
+    serde_json::from_value(after_the_fill::<T>(json_of(&plan)?))
+        .map_err(|error| Error::Library(error.to_string()))
 }
 
 fn json_of<T: Serialize>(value: &T) -> Result<Value, Error> {
     serde_json::to_value(value).map_err(|error| Error::Library(error.to_string()))
 }
 
-/// The `T` that 3.1.1 made of `text` in its run, or `None` when it could not
-/// read it. A run writes its plan as TOON to fill it in, and reads it back.
-/// A plan that did not come back as a `T` did not run, and stays as it was
-/// read.
+/// The `T` that 3.1.1 made of `text` in a run with values to fill in, or
+/// `None` when it could not read it.
 fn as_3_1_1_ran_it<T: DeserializeOwned + Serialize>(text: &str) -> Result<Option<Value>, Error> {
     let Some(plan) = read_old::<T>(text) else {
         return Ok(None);
     };
-    let plan = json_of(&plan)?;
-    if !holds_a_change(&plan) {
-        return Ok(Some(plan));
-    }
-    let back = came_back(plan.clone());
-    let ran = T::deserialize(&back).is_ok();
-    Ok(Some(if ran { back } else { plan }))
+    Ok(Some(after_the_fill::<T>(json_of(&plan)?)))
 }
 
-/// The stored plan `definition` of a run of 3.1.1, with the values that its
-/// steps got.
+/// The plan of a run of 3.1.1 with values to fill in: it wrote `plan`, a `T`,
+/// as TOON to fill it in, and read it back. A plan that did not come back as
+/// a `T` did not run, and stays as it was read.
 #[must_use]
-pub fn stored_as_it_ran(definition: Value) -> Value {
-    came_back(definition)
+pub fn after_the_fill<T: DeserializeOwned>(plan: Value) -> Value {
+    if !holds_a_change(&plan) {
+        return plan;
+    }
+    let back = came_back(plan.clone());
+    if T::deserialize(&back).is_ok() {
+        return back;
+    }
+    plan
 }
 
 /// `value` after 0.5 wrote it and read it again. Two kinds of values came

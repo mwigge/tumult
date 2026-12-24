@@ -364,26 +364,32 @@ fn a_row_with_a_colon_is_told_to_be_put_in_quotes() {
 /// so it takes the values of 3.1.1 and not a refusal.
 #[test]
 fn the_rest_of_a_run_of_3_1_1_reads_the_values_that_run_used() {
-    for (line, value) in [
-        ("size: 1.", json!({"size": 1})),
-        ("size: 1e20", json!({"size": "100000000000000000000"})),
-        ("size: 5", json!({"size": 5})),
+    let large = json!("100000000000000000000");
+    for (line, filled, value) in [
+        ("size: 1.", false, json!(1)),
+        ("size: 1.", true, json!(1)),
+        ("size: 1e20", false, json!(1e20)),
+        ("size: 1e20", true, large.clone()),
+        ("size: 5", true, json!(5)),
     ] {
         let text = with_arguments(line);
-        let plan: Experiment = toon::read_as_it_ran(&text).unwrap();
+        let plan: Experiment = toon::read_as_it_ran(&text, |_| filled).unwrap();
         let Provider::Native { arguments, .. } = &plan.method[0].provider else {
             panic!("a native step");
         };
-        assert_eq!(json!(arguments), value, "{line}");
+        assert_eq!(json!(arguments), json!({ "size": value }), "{line}");
     }
     assert_eq!(
-        toon::stored_as_it_ran(json!({"a": [1e20, 5, "x"]})),
-        json!({"a": ["100000000000000000000", 5, "x"]})
+        toon::after_the_fill::<Value>(json!({"a": [1e20, 5, "x"]})),
+        json!({"a": [large, 5, "x"]})
     );
+    // A number stays where no text can stand: that plan did not come back.
+    let typed = json!({"title": "t", "rto_target_s": 1e20});
+    assert_eq!(toon::after_the_fill::<Experiment>(typed.clone()), typed);
     let twice = "title: \"a\nb\"\ntitle:c\n";
-    let plan: Experiment = toon::read_as_it_ran(twice).unwrap();
+    let plan: Experiment = toon::read_as_it_ran(twice, |_| false).unwrap();
     assert_eq!(plan.title, "c", "3.1.1 used the last one");
-    assert!(toon::read_as_it_ran::<Experiment>("nothing").is_err());
+    assert!(toon::read_as_it_ran::<Experiment>("nothing", |_| false).is_err());
 }
 
 #[test]

@@ -34,13 +34,23 @@ pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
 /// off. An experiment that [`parse_experiment`] refuses, because Tumult 3.1.1
 /// read it otherwise, is read as that version ran it: the rollback has to undo
 /// what the method did, and a refusal would leave the fault in place.
+/// `has_vars` is whether the run was given values for its placeholders.
 ///
 /// # Errors
 ///
 /// Returns the error of [`parse_experiment`] when 3.1.1 could not read `toon`
 /// either.
-pub fn parse_for_recovery(toon: &str) -> Result<Experiment, EngineError> {
-    parse_experiment(toon).or_else(|refused| crate::toon::read_as_it_ran(toon).map_err(|_| refused))
+pub fn parse_for_recovery(toon: &str, has_vars: bool) -> Result<Experiment, EngineError> {
+    parse_experiment(toon).or_else(|refused| {
+        crate::toon::read_as_it_ran(toon, |plan| is_filled(plan, has_vars)).map_err(|_| refused)
+    })
+}
+
+/// Whether a run of `experiment` fills in values: those it was given
+/// (`has_vars`), or those of its configuration or its secrets.
+#[must_use]
+pub fn is_filled(experiment: &Experiment, has_vars: bool) -> bool {
+    has_vars || !experiment.configuration.is_empty() || !experiment.secrets.is_empty()
 }
 
 /// Why the experiment `toon` is not read, for the person who wrote it.

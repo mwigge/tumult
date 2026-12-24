@@ -283,7 +283,8 @@ fn with_own_traces(
 /// not be read.
 fn may_leave_a_process(orphan: &Value) -> bool {
     let toon = orphan["definition_toon"].as_str().unwrap_or_default();
-    let Ok(definition) = tumult_core::engine::parse_experiment(toon) else {
+    // Which steps there are does not hang on the values.
+    let Ok(definition) = tumult_core::engine::parse_for_recovery(toon, false) else {
         return true;
     };
     // No version starts jmeter: it has no adapter.

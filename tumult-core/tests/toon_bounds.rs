@@ -101,7 +101,7 @@ fn read_each_way(text: &str) {
     let _ = toon::read_plan::<Experiment>(text);
     let _ = toon::read_plan::<GameDay>(text);
     let _ = toon::read_plan::<Value>(text);
-    let _ = toon::read_as_it_ran::<Value>(text);
+    let _ = toon::read_as_it_ran::<Value>(text, |_| true);
     let _ = toon::old_form::<Value>(text);
     let _ = PolicyFile::from_bytes(text.as_bytes());
 }

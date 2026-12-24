@@ -19,8 +19,8 @@ pub use sources::{
     host_read_of, read_sources, RefusedSource, Sources, SourcesError, SourcesRefusal, ValueName,
 };
 pub use template::{
-    apply_template_vars, apply_vars, fill_in, is_a_plain_name, is_a_var_name, parse_experiment,
-    parse_for_recovery, validate_filled, validate_placeholders,
+    apply_template_vars, apply_vars, fill_in, is_a_plain_name, is_a_var_name, is_filled,
+    parse_experiment, parse_for_recovery, validate_filled, validate_placeholders,
 };
 pub(crate) use tolerance::reading;
 pub use tolerance::{conclude, determine_status, evaluate_tolerance, Conclusion, RunFacts};
