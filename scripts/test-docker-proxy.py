@@ -21,10 +21,12 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "docker/docker-proxy/proxy.py"
 POLICY = ROOT / "docker/policies/demo.toon"
+COMPOSE = ROOT / "docker/docker-compose.labs.yml"
 EXEC = "ab" * 32
 OUTPUT = b"\x01\x00\x00\x00\x00\x00\x00\x02t\n"
 READY = ["pg_isready", "-U", "demo"]
@@ -58,7 +60,12 @@ class StandInDocker(BaseHTTPRequestHandler):
             self.server.asked.append(
                 (self.command, self.path, json.loads(body) if body else None)
             )
-        if path in self.server.fails:
+        if path in self.server.slow:
+            # As a stop whose container takes its time, until the proxy leaves.
+            self.connection.recv(1)
+            self.server.left.release()
+            self.close_connection = True
+        elif path in self.server.fails:
             self.say(self.server.fails[path], {"message": "as the test asks"})
         elif path.endswith("/_ping"):
             self.say(200, "OK")
@@ -69,6 +76,14 @@ class StandInDocker(BaseHTTPRequestHandler):
                 b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\n"
                 b"Upgrade: tcp\r\n\r\n" + OUTPUT
             )
+            if self.server.silent:
+                # Quiet for a while, or until the proxy leaves.
+                self.connection.settimeout(self.server.silent)
+                try:
+                    self.connection.recv(1)
+                    self.server.left.release()
+                except TimeoutError:
+                    self.wfile.write(OUTPUT)
             self.close_connection = True
         elif path.endswith("/json"):
             self.say(200, {"State": {"Status": "running"}, "ExitCode": 0})
@@ -104,6 +119,10 @@ class ProxyTests(unittest.TestCase):
         self.docker = UnixServer(self.socket, StandInDocker)
         self.docker.asked = []
         self.docker.fails = {}
+        self.docker.slow = set()
+        self.docker.silent = 0
+        # One for each connection that the proxy closed before its answer.
+        self.docker.left = threading.Semaphore(0)
         self.proxy = proxy.Proxy(("127.0.0.1", 0), self.socket)
         self.port = self.proxy.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
@@ -195,6 +214,137 @@ class ProxyTests(unittest.TestCase):
                 {"AttachStdout": True, "AttachStderr": True, "Cmd": READY},
             ),
         )
+
+    def start_exec(self):
+        """A client that started an exec, and what it got of the head."""
+        client = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+        self.addCleanup(client.close)
+        client.sendall(
+            f"POST /v1.41/exec/{EXEC}/start HTTP/1.1\r\nHost: docker\r\n"
+            "Connection: Upgrade\r\nUpgrade: tcp\r\n"
+            "Content-Length: 2\r\n\r\n{}".encode()
+        )
+        got = b""
+        while not got.endswith(OUTPUT):
+            got += client.recv(4096)
+        return client
+
+    def assert_left(self, count):
+        """Docker sees the proxy close `count` connections, in good time."""
+        for _ in range(count):
+            self.assertTrue(self.docker.left.acquire(timeout=5), "a call is held")
+
+    def test_a_client_that_leaves_a_silent_exec_holds_nothing(self):
+        self.docker.silent = 60
+        self.make_exec()
+        with mock.patch.object(proxy, "PROBE_S", 0.05):
+            clients = [self.start_exec() for _ in range(proxy.MAX_CALLS)]
+            for client in clients:
+                client.close()
+            self.assert_left(len(clients))
+        self.assertEqual(self.call("GET", "/v1.41/containers/demo-app/json")[0], 200)
+
+    def test_a_client_that_leaves_a_slow_stop_holds_nothing(self):
+        path = "/v1.41/containers/demo-postgres/stop"
+        self.docker.slow.add(path)
+        for _ in range(3):
+            client = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            client.sendall(f"POST {path} HTTP/1.1\r\nHost: docker\r\n\r\n".encode())
+            while not self.docker.asked:
+                pass
+            client.close()
+            self.assert_left(1)
+            self.docker.asked.clear()
+        text = self.call("GET", "/metrics")[1].decode()
+        # Docker did not fail these calls.
+        self.assertIn('outcome="failed"} 0', text)
+        self.assertIn('outcome="left"} 3', text)
+
+    def test_a_quiet_query_gives_its_output_to_a_client_with_no_input(self):
+        # The Docker CLI closes its side at once, so the end of what a client
+        # sends does not mean that it left. The proxy asks with empty frames
+        # of output, which hold no byte of it.
+        self.docker.silent = 0.5
+        self.make_exec()
+        with mock.patch.object(proxy, "PROBE_S", 0.05):
+            client = self.start_exec()
+            client.shutdown(socket.SHUT_WR)
+            got = b""
+            while chunk := client.recv(4096):
+                got += chunk
+        self.assertTrue(got.endswith(OUTPUT), got)
+        empty = got[: -len(OUTPUT)]
+        self.assertGreater(len(empty), 0)
+        self.assertEqual(empty, proxy.EMPTY_FRAME * (len(empty) // 8))
+
+    def test_output_that_stops_half_way_through_a_frame_is_given_up(self):
+        self.docker.silent = 60
+        self.make_exec()
+        half = OUTPUT[:9]
+        with (
+            mock.patch.object(proxy, "PROBE_S", 0.05),
+            mock.patch.object(proxy, "HALF_S", 0.2),
+            mock.patch.dict(globals(), OUTPUT=half),
+        ):
+            client = self.start_exec()
+            self.assert_left(1)
+        self.assertNotIn(proxy.EMPTY_FRAME, client.recv(4096))
+
+    def test_no_empty_frame_goes_into_the_middle_of_a_frame(self):
+        frames = proxy.Frames()
+        self.assertTrue(frames.whole)
+        for part, whole in [
+            (OUTPUT[:3], False),
+            (OUTPUT[3:8], False),
+            (OUTPUT[8:9], False),
+            (OUTPUT[9:], True),
+            (OUTPUT + OUTPUT, True),
+            (OUTPUT + OUTPUT[:9], False),
+            (OUTPUT[9:] + proxy.EMPTY_FRAME, True),
+        ]:
+            frames.add(part)
+            self.assertEqual(frames.whole, whole, part)
+
+    def test_one_call_too_many_is_told_so_and_the_health_is_answered(self):
+        self.docker.silent = 60
+        self.make_exec()
+        clients = [self.start_exec() for _ in range(proxy.MAX_CALLS)]
+        status, body = self.call("GET", "/v1.41/containers/demo-app/json")
+        self.assertEqual(status, 503)
+        self.assertIn(b"too many calls at one time", body)
+        self.assertEqual(self.call("GET", "/health"), (200, b'{"message": "ok"}'))
+        self.assertEqual(self.printed(proxy.status)[0], 0)
+        clients[0].close()
+        self.assert_left(1)
+        self.assertEqual(self.call("GET", "/v1.41/containers/demo-app/json")[0], 200)
+
+    def test_connections_that_ask_nothing_do_not_use_up_the_threads(self):
+        before = threading.active_count()
+        idle = [
+            socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            for _ in range(proxy.MAX_CONNECTIONS + 20)
+        ]
+        for client in idle:
+            self.addCleanup(client.close)
+        # The last ones got their answer without a thread.
+        self.assertIn(b"503", idle[-1].recv(4096))
+        self.assertLessEqual(threading.active_count() - before, proxy.MAX_CONNECTIONS)
+        # The container has room for them, its health check and its init.
+        limit = int(
+            re.search(
+                r"pids: (\d+)", COMPOSE.read_text().split("  docker-proxy:\n", 1)[1]
+            )[1]
+        )
+        self.assertLess(proxy.MAX_CALLS, proxy.MAX_CONNECTIONS)
+        self.assertLessEqual(proxy.MAX_CONNECTIONS + 10, limit)
+
+    def test_a_machine_with_no_thread_left_says_that_it_is_busy(self):
+        full = mock.patch.object(
+            threading.Thread, "start", side_effect=RuntimeError("can't start")
+        )
+        with full, socket.create_connection(("127.0.0.1", self.port), 10) as client:
+            self.assertIn(b"503", client.recv(4096))
+        self.assertEqual(self.call("GET", "/health")[0], 200)
 
     def test_an_exec_that_docker_does_not_start_says_why(self):
         self.make_exec()
@@ -330,7 +480,9 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(self.call("POST", broken)[0], 500)
         text = self.call("GET", "/metrics")[1].decode()
         found = dict(re.findall(r'outcome="(\w+)"\} (\d+)', text))
-        self.assertEqual(found, {"answered": "1", "refused": "1", "failed": "1"})
+        self.assertEqual(
+            found, {"answered": "1", "refused": "1", "failed": "1", "left": "0"}
+        )
 
     def test_a_docker_that_does_not_answer_is_a_failed_call_and_no_health(self):
         self.assertEqual(self.call("GET", "/health"), (200, b'{"message": "ok"}'))

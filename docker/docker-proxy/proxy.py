@@ -28,9 +28,11 @@ SLO is SLO_PERCENT of them. GET /metrics gives the counts as Prometheus text.
 import http.client
 import json
 import re
+import select
 import socket
 import sys
 import threading
+import time
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import NamedTuple
@@ -73,6 +75,8 @@ OF_EXEC = re.compile(VERSION + r"/exec/(?P<id>[0-9a-f]{64})/(?P<what>[a-z]+)")
 # Of the calls the proxy let through, the percent that Docker must answer.
 SLO_PERCENT = 99.0
 
+BUSY = "the Docker proxy of the demo has too many calls at one time: try again"
+
 MAX_BODY = 64 * 1024
 MAX_HEAD = 64 * 1024
 MAX_EXECS = 1000
@@ -80,6 +84,22 @@ MAX_EXECS = 1000
 ANSWER_S = 330
 # An exec that is silent for this long is given up.
 SILENT_S = 600
+# Docker writes a frame of output in one piece: one that stops half way for
+# this long does not go on, and no empty frame may ask for its client.
+HALF_S = 5
+# How long a client may take to send its request, and to take its answer.
+REQUEST_S = 10
+TAKE_S = 60
+# How often a silent exec asks whether its client is still there.
+PROBE_S = 2
+# The calls the proxy makes at one time, and the connections it holds. Each
+# connection has a thread, and the container has a limit of them: the rest is
+# for the health check.
+MAX_CALLS = 24
+MAX_CONNECTIONS = 48
+# A frame of the output of an exec with no byte in it: one byte for stdout,
+# three empty ones, and a length of 0.
+EMPTY_FRAME = b"\x01" + bytes(7)
 
 
 class Refused(Exception):
@@ -88,6 +108,10 @@ class Refused(Exception):
     def __init__(self, status: int, reason: str) -> None:
         super().__init__(reason)
         self.status = status
+
+
+class Left(Exception):
+    """The client left before Docker was done."""
 
 
 class Call(NamedTuple):
@@ -120,11 +144,12 @@ class Execs:
 
 
 class Counts:
-    """How many calls Docker answered, the proxy refused, and Docker failed."""
+    """How many calls Docker answered, the proxy refused, Docker failed, and
+    the client left before the answer."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._counts = {"answered": 0, "refused": 0, "failed": 0}
+        self._counts = {"answered": 0, "refused": 0, "failed": 0, "left": 0}
 
     def add(self, outcome: str) -> None:
         with self._lock:
@@ -138,6 +163,34 @@ class Counts:
                 for outcome, count in self._counts.items()
             ]
         return "# TYPE docker_proxy_calls_total counter\n" + "".join(rows)
+
+
+class Frames:
+    """Where the output of an exec is: Docker writes it in frames of 8 bytes,
+    the last 4 of them a length, and then that many bytes."""
+
+    def __init__(self) -> None:
+        self._head = b""
+        self._left = 0
+
+    def add(self, chunk: bytes) -> None:
+        while chunk:
+            if self._left:
+                taken = min(self._left, len(chunk))
+                self._left -= taken
+                chunk = chunk[taken:]
+                continue
+            need = 8 - len(self._head)
+            self._head += chunk[:need]
+            chunk = chunk[need:]
+            if len(self._head) == 8:
+                self._left = int.from_bytes(self._head[4:], "big")
+                self._head = b""
+
+    @property
+    def whole(self) -> bool:
+        """Whether the last frame is complete, so another may follow."""
+        return not self._head and not self._left
 
 
 def checked(method: str, target: str, body: bytes, execs: Execs) -> Call:
@@ -255,6 +308,40 @@ class Proxy(ThreadingHTTPServer):
         self.docker = docker
         self.execs = Execs()
         self.counts = Counts()
+        self.calls = threading.BoundedSemaphore(MAX_CALLS)
+        self.connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request, client_address) -> None:
+        """Give the connection a thread, or say at once that there is none."""
+        if not self.connections.acquire(blocking=False):
+            self._busy(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except RuntimeError:
+            self.connections.release()
+            self._busy(request)
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
+
+    def _busy(self, request: socket.socket) -> None:
+        body = json.dumps({"message": BUSY}).encode()
+        try:
+            request.setblocking(False)
+            request.send(
+                b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json"
+                b"\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(body)
+                + body
+            )
+            # What the client sent is read, or the close would drop the answer.
+            request.recv(MAX_BODY)
+        except OSError:
+            pass
+        self.shutdown_request(request)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -262,7 +349,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "docker-proxy"
     sys_version = ""
-    timeout = 30
+    timeout = REQUEST_S
 
     def _serve(self) -> None:
         # One request for each connection.
@@ -287,7 +374,16 @@ class Handler(BaseHTTPRequestHandler):
                 refused.status, f"the Docker proxy of the demo refuses: {refused}"
             )
             return
-        self._pass(call)
+        if not self.server.calls.acquire(blocking=False):
+            self.server.counts.add("refused")
+            self.log_error("too many calls: %s", call.target)
+            self._say(503, BUSY)
+            return
+        try:
+            self.connection.settimeout(TAKE_S)
+            self._pass(call)
+        finally:
+            self.server.calls.release()
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _serve
 
@@ -309,6 +405,10 @@ class Handler(BaseHTTPRequestHandler):
         """Make `call`, give its answer to the client, and count it."""
         try:
             status = self._stream(call) if call.kind == "stream" else self._ask(call)
+        except Left:
+            self.server.counts.add("left")
+            self.log_error("the client left before the end of %s", call.target)
+            return
         except (OSError, http.client.HTTPException, ValueError) as error:
             self.server.counts.add("failed")
             self.log_error("Docker did not answer %s: %s", call.target, error)
@@ -321,6 +421,7 @@ class Handler(BaseHTTPRequestHandler):
         docker = _Docker(self.server.docker, ANSWER_S)
         try:
             docker.request(call.method, call.target, _written(call), _headers(call))
+            self._wait_for(docker.sock)
             answer = docker.getresponse()
             body = answer.read()
         finally:
@@ -331,6 +432,26 @@ class Handler(BaseHTTPRequestHandler):
         headers = {name: answer.headers[name] for name in kept if answer.headers[name]}
         self._to_client(self._answer, answer.status, headers, body)
         return answer.status
+
+    def _wait_for(self, docker: socket.socket) -> None:
+        """Wait until Docker answers, or the client closes its connection. A
+        client that waits for this answer has no reason to close its side."""
+        end = time.monotonic() + ANSWER_S
+        watched = [docker, self.connection]
+        while (left := end - time.monotonic()) > 0:
+            ready = select.select(watched, [], [], left)[0]
+            if docker in ready:
+                return
+            if ready and self._closed():
+                raise Left
+        raise TimeoutError("it took too long")
+
+    def _closed(self) -> bool:
+        """Whether the client sends no more. What it did send is dropped."""
+        try:
+            return not self.connection.recv(MAX_BODY)
+        except OSError:
+            return True
 
     def _stream(self, call: Call) -> int:
         """Start an exec and give its output to the client until it ends. The
@@ -350,16 +471,39 @@ class Handler(BaseHTTPRequestHandler):
             if status not in (101, 200):
                 self._to_client(self._say, status, _rest(docker.sock, head, rest))
                 return status
-            self._to_client(self._copy, docker.sock, head + rest)
+            self._copy(docker.sock, head, rest)
             return status
         finally:
             docker.close()
 
-    def _copy(self, docker: socket.socket, first: bytes) -> None:
-        chunk = first
-        while chunk:
-            self.wfile.write(chunk)
-            chunk = docker.recv(MAX_BODY)
+    def _copy(self, docker: socket.socket, head: bytes, rest: bytes) -> None:
+        """Give the output of an exec to the client until it ends or the
+        client leaves. The Docker CLI has no input to send and closes its side
+        at once, so that does not say that it left. A write does: while the
+        exec is silent, an empty frame asks for an answer."""
+        frames = Frames()
+        frames.add(rest)
+        watched = [docker, self.connection]
+        silent = time.monotonic()
+        try:
+            self.wfile.write(head + rest)
+            while True:
+                ready = select.select(watched, [], [], PROBE_S)[0]
+                if self.connection in ready and self._closed():
+                    watched.remove(self.connection)
+                if docker in ready:
+                    chunk = docker.recv(MAX_BODY)
+                    if not chunk:
+                        return
+                    frames.add(chunk)
+                    self.wfile.write(chunk)
+                    silent = time.monotonic()
+                elif time.monotonic() - silent > (SILENT_S if frames.whole else HALF_S):
+                    raise TimeoutError("the exec was silent for too long")
+                elif frames.whole:
+                    self.wfile.write(EMPTY_FRAME)
+        except (BrokenPipeError, ConnectionResetError):
+            raise Left from None
 
     def _to_client(self, give, *args) -> None:
         """Give an answer to the client. A step that was stopped is gone by
