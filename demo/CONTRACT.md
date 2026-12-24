@@ -135,7 +135,8 @@ uses; round 3.1.1 measures that.
   tumultd no longer knows it. The CLI in the container sends its journals
   with it; the server over HTTP never uses it
 - tumult-mcp → tumultd for a run: the token of the caller. The daemon judges
-  the run, a user who did not ask approves it, and the daemon runs it
+  the run, a person approves it, and the daemon runs it. `tumultd` has
+  `TUMULT_ENVIRONMENT=demo`, so that may be the one who asked
 - `SIGNOZ=0`: no SigNoz container (`--scale signoz=0`) and `signoz-0.yaml`
   of the collector; the default, `SIGNOZ=1`, keeps both
 - App → collector OTLP: `OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4318`

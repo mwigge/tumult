@@ -580,7 +580,7 @@ about a minute: docker logs -f tumult-kronika-seed
 Try in Krönika:
   Overview, Star Map, Scores, DORA   what the evidence of the demo says
   Runs > New run                     pick 'worker-process kill', env dev: dry run, then start
-  Approvals                          sign in as bob (demo-bob-permanent-pw) to approve that run
+  Approvals                          approve that run yourself: the demo is not production
   GameDays                           launch 'Q4 Platform Resilience Programme' again
   SLOs                               three SLOs of api-worker: one met, one with its budget nearly
                                      spent, one draft that bob can activate
@@ -600,8 +600,9 @@ Sign in as learner to see the runs of the learn labs only:
   The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
   The first sign-in asks for a new one, as for admin.
 
-Sign in as second-admin to approve a run of tier T3 that admin asked for. No
-one approves their own run, and tier T3 needs an admin:
+In production another person approves a run. To try it, take the first lesson
+of the tour. Then ask as admin for a run of its experiment in the environment
+prod. Sign in as second-admin to approve it:
   User:      second-admin
   Password:  $SECOND_PASSWORD
   The password is in $(pwd)/.env, as DEMO_SECOND_ADMIN_PASSWORD.

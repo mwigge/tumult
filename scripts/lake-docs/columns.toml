@@ -40,7 +40,7 @@ recovered_at_ns = { meaning = "When the first passing sample after the last fail
 mttr_s = { meaning = "The time to recovery, in seconds, from the outage seen to the recovery seen.", example = "NULL" }
 dora_scenarios = { meaning = "The plan scenarios of RTS 2024/1774 the run tests, as a JSON list of ids. NULL when it names none.", example = "[\"power_outage\"]" }
 requested_by = { meaning = "Who asked the daemon for the run. NULL on a run the daemon did not run, and on rows stored before schema v36.", example = "olga" }
-approved_by = { meaning = "Who approved the run. NULL when it needed no approval, and when an admin started it by break-glass.", example = "root" }
+approved_by = { meaning = "Who approved the run. The same name as requested_by when the person who asked approved it, outside production. NULL when it needed no approval, and when an admin started it by break-glass.", example = "root" }
 break_glass_by = { meaning = "The admin who started the run without an approval.", example = "NULL" }
 
 [activity_results]
@@ -279,7 +279,7 @@ row = "One row per decision of an approver on a request."
 
 [approval_decisions.columns]
 run_id = { meaning = "The run the decision is on, runs.id.", example = "run-seed-1" }
-approver = { meaning = "The user who decided. Never the one who asked for the run.", example = "bob" }
+approver = { meaning = "The user who decided. In production never the one who asked for the run.", example = "bob" }
 decision = { meaning = "approved, rejected, or voided: an approval that no longer counts, since the plan or a tool changed after it.", example = "approved" }
 note = { meaning = "What the approver wrote with the decision.", example = "NULL" }
 decided_at_ns = { meaning = "When the decision was made, in ns since 1970 UTC.", example = "1767225650000000000" }
@@ -294,7 +294,7 @@ name = { meaning = "The name of the schedule.", example = "schedule s-1" }
 registry_id = { meaning = "The experiment it starts, run_registry.id.", example = "reg-1" }
 interval_s = { meaning = "Seconds between two runs. Runs missed while the daemon was down start once, not once each.", example = "3600" }
 vars_json = { meaning = "The template variables of each run, as a JSON object.", example = "NULL" }
-env = { meaning = "The environment each run is for. It sets the tier when the run starts.", example = "dev" }
+env = { meaning = "The environment each run is for. It sets the tier when the run starts. Empty when the one who made the schedule named none: its runs go to dev.", example = "dev" }
 target = { meaning = "The target each run is for, when it names one.", example = "NULL" }
 enabled = { meaning = "False when the schedule is paused.", example = "true" }
 next_run_at_ns = { meaning = "When it starts the next run, in ns since 1970 UTC.", example = "1767229200000000000" }

@@ -352,7 +352,7 @@ function renderApproval(request, waits) {
     ? ` until ${formatTime(request.expires_at_ns / 1e6)}`
     : "";
   $("approval-until").textContent =
-    `${request.asked_by || "The tour"} asked, so another person approves. The request waits in Krönika${until}. You may leave this page and come back.`;
+    `${request.asked_by || "The tour"} asked, and may not approve. The request waits in Krönika${until}. You may leave this page and come back.`;
 }
 
 function notAsPlanned(run) {

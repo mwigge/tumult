@@ -72,6 +72,14 @@ services:
       - "127.0.0.1:${KRONIKA_HOST_GRPC_PORT:-14317}:4317"
       - "127.0.0.1:${KRONIKA_HOST_HTTP_PORT:-14318}:4318"
     environment:
+      # Where this daemon runs. It is a demo, not production, so a person may
+      # approve the runs they asked for. With a name that says production, or
+      # with none, another person approves them. Change it in .env. It is
+      # also the environment of the daemon's own logs and telemetry.
+      TUMULT_ENVIRONMENT: ${TUMULT_ENVIRONMENT:-demo}
+      # Names that count as production although nothing in them says so, with
+      # commas between them.
+      TUMULT_PRODUCTION_ENVIRONMENTS: ${TUMULT_PRODUCTION_ENVIRONMENTS:-}
       # Render a metric digest into /data/reports/ hourly; the UI's Reports
       # page lists them via /api/reports.
       KRONIKA_REPORT_INTERVAL: 1h
