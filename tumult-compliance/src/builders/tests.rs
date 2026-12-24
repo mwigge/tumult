@@ -78,6 +78,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 decision: decision::APPROVED.into(),
                 note: None,
                 decided_at_ns: BASE_NS + 60_000_000_000,
+                outside_production: false,
             })
             .unwrap();
     }
@@ -105,6 +106,36 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
         .unwrap();
     writer
         .mark_break_glass("run-b", "admin", "prod down")
+        .unwrap();
+
+    // A run in the demo that the person who asked for it approved.
+    writer
+        .insert_gated_run(
+            &gated_run("run-c", "gina", BASE_NS + DAY_NS),
+            &ApprovalRequest {
+                run_id: "run-c".into(),
+                tier: "T2".into(),
+                pin_hash: "f00d".into(),
+                env: "demo".into(),
+                target: None,
+                quorum_required: 1,
+                requested_by: "gina".into(),
+                requested_at_ns: BASE_NS + DAY_NS,
+                expires_at_ns: BASE_NS + DAY_NS + HOUR_NS,
+                tools: None,
+            },
+            None,
+        )
+        .unwrap();
+    writer
+        .insert_approval_decision(&ApprovalDecision {
+            run_id: "run-c".into(),
+            approver: "gina".into(),
+            decision: decision::APPROVED.into(),
+            note: None,
+            decided_at_ns: BASE_NS + DAY_NS,
+            outside_production: true,
+        })
         .unwrap();
     (d, store)
 }
@@ -151,7 +182,7 @@ fn evidence_pack_lists_approval_chain() {
 
     let (headers, rows) = approval_table(&doc);
     assert!(headers.iter().any(|h| h == "Tier"));
-    assert_eq!(rows.len(), 2, "rows: {rows:?}");
+    assert_eq!(rows.len(), 3, "rows: {rows:?}");
     let rows: Vec<String> = rows.iter().map(|r| row_text(r)).collect();
     // A run of an older version is reported as it was approved.
     let t3 = rows.iter().find(|r| r.contains("T3")).expect("T3 row");
@@ -161,6 +192,12 @@ fn evidence_pack_lists_approval_chain() {
     let t1 = rows.iter().find(|r| r.contains("T1")).expect("T1 row");
     assert!(t1.contains("frank"), "{t1}");
     assert!(t1.contains("yes — admin"), "{t1}"); // break-glass
+
+    // No other person looked at the run of gina, and only that row says so.
+    const ALONE: &str = "approved by the person who asked for it";
+    let own = rows.iter().find(|r| r.contains("gina")).expect("own row");
+    assert!(own.contains(ALONE), "{own}");
+    assert!(!t3.contains(ALONE) && !t1.contains(ALONE), "{t3} {t1}");
 
     let pdf = crate::typst_pdf::render_pdf(&doc).expect("pdf render");
     assert!(pdf.starts_with(b"%PDF"), "missing magic bytes");
@@ -207,7 +244,7 @@ fn the_evidence_pack_says_one_person_approves_and_explains_the_older_requests_fo
 
     let both = approval_text(&pack(None));
     assert!(
-        both.contains("needs one approval from another person than the one who asked"),
+        both.contains("in production another person than the one who asked gives it"),
         "{both}"
     );
     assert!(both.contains("an admin for tier T3"), "{both}");
