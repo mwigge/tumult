@@ -555,7 +555,16 @@ mod tests {
             approved_by: Some("olga".into()),
             break_glass_by: Some("root".into()),
         };
-        assert_eq!(glass.approval_in_words(), None);
+        for approved_by in [None, Some("olga".to_string())] {
+            let people = RunPeople {
+                approved_by,
+                ..glass.clone()
+            };
+            assert_eq!(
+                people.approval_in_words(),
+                Some("an admin let it start without an approval (break-glass)")
+            );
+        }
         for (requester, words) in [
             ("bob", None),
             ("olga", Some("approved by the person who asked for it")),

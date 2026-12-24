@@ -329,7 +329,12 @@ async fn an_admin_breaks_the_glass_on_their_own_request_and_it_is_logged() {
     let done = ended(base, &p.olga, &run_id).await;
     assert_eq!(done["run"]["requested_by"], "root", "{done}");
     assert_eq!(done["run"]["break_glass_by"], "root", "{done}");
-    assert_eq!(detail_of(&done, "overridden"), WHY);
+    let words = "an admin let it start without an approval (break-glass)";
+    assert_eq!(done["approval"]["note"], words, "{done}");
+    assert_eq!(
+        detail_of(&done, "overridden"),
+        format!("{words}; note: {WHY}")
+    );
 }
 
 // ── 7. A plan that can not be read any more ──

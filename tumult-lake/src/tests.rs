@@ -1356,3 +1356,74 @@ fn the_statements_a_reader_writes_with_the_schema_functions_run_on_a_lake() {
         "no DR test, no target"
     );
 }
+
+/// A run of the daemon that left only its journal, as one killed before its
+/// trace arrived: its evidence is `exp-` and its id.
+fn journal_of(writer: &Writer, id: &str, plan_environment: Option<&str>) {
+    let (mut journal, mut experiment) = journal_with_target(&format!("exp-{id}"));
+    journal.experiment_title = id.into();
+    experiment.target.as_mut().unwrap().environment = plan_environment.map(Into::into);
+    writer.ingest_journal(&journal, Some(&experiment)).unwrap();
+}
+
+/// A run of the daemon that left only its journal is filed under the
+/// environment of its plan, else under the one it was asked for in, by the
+/// rule of the list of runs. One that can not tell is filed under none.
+#[test]
+fn a_run_with_only_a_journal_is_filed_where_it_was_asked_for() {
+    let d = tempfile::TempDir::new().unwrap();
+    let store = Store::open(&d.path().join("kronika.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    registered(&writer, "experiment", false);
+    registered(&writer, "gameday", true);
+
+    run_of(&writer, "approved", "experiment", None);
+    approval_in(&writer, "approved", "staging");
+    requested_in(&writer, "approved", "prod");
+    journal_of(&writer, "approved", None);
+
+    run_of(&writer, "requested", "experiment", None);
+    requested_in(&writer, "requested", "staging");
+    journal_of(&writer, "requested", None);
+
+    run_of(&writer, "planned", "experiment", None);
+    approval_in(&writer, "planned", "staging");
+    journal_of(&writer, "planned", Some("prod"));
+
+    // Two runs name the same evidence, in two environments.
+    for (id, env) in [("twice", "staging"), ("again", "prod")] {
+        run_of(&writer, id, "experiment", None);
+        requested_in(&writer, id, env);
+        writer
+            .execute(
+                "UPDATE runs SET experiment_id = 'exp-twice' WHERE id = ?",
+                [id],
+            )
+            .unwrap();
+    }
+    journal_of(&writer, "twice", None);
+
+    run_of(&writer, "unknown", "experiment", None);
+    journal_of(&writer, "unknown", None);
+    journal_of(&writer, "of-the-cli", None);
+
+    let filed: Vec<_> = run_roots(&store)
+        .into_iter()
+        .map(|root| {
+            assert_eq!(root["journal_only"], serde_json::json!(true));
+            let id = root["experiment_name"].as_str().unwrap().to_string();
+            (id, root["target_environment"].as_str().map(str::to_string))
+        })
+        .collect();
+    let of = |id: &str| {
+        let found: Vec<_> = filed.iter().filter(|(name, _)| name == id).collect();
+        assert_eq!(found.len(), 1, "{id}: {filed:?}");
+        found[0].1.clone()
+    };
+    assert_eq!(of("approved").as_deref(), Some("staging"));
+    assert_eq!(of("requested").as_deref(), Some("staging"));
+    assert_eq!(of("planned").as_deref(), Some("prod"));
+    assert_eq!(of("twice"), None);
+    assert_eq!(of("unknown"), None);
+    assert_eq!(of("of-the-cli"), None);
+}

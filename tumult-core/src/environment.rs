@@ -316,7 +316,17 @@ mod tests {
 
     #[test]
     fn a_name_is_clear_when_it_says_test_or_production() {
-        for name in ["eu-west-1", "customer-a", "blue", "latest", "contest"] {
+        for name in [
+            "eu-west-1",
+            "customer-a",
+            "blue",
+            "latest",
+            "contest",
+            "non-eu",
+            "non",
+            "eu-pre",
+            "pre-west-1",
+        ] {
             assert!(is_not_clear(name), "{name}");
             assert!(not_clear_in_words(name).contains(name), "{name}");
         }
@@ -331,7 +341,11 @@ mod tests {
             "sandbox",
             "non-prod",
             "pre-live",
+            "non_prod2",
+            "eu.pre.prod",
             "nonprod",
+            "preprod",
+            "nonlive",
             "prod",
             "eu-prod",
             "devprod",
