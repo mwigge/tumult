@@ -303,3 +303,62 @@ fn describe_safe_condition(tolerance: Option<&Tolerance>) -> String {
         None => "probe success".to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::Activity;
+
+    /// What a guard that gives its target 10 s and takes two breaches says of
+    /// `looks`: each the second it ended at and whether it was healthy. The
+    /// first one that halts the run.
+    fn halts_at(looks: &[(u64, bool)]) -> Option<u64> {
+        let probe = Activity {
+            tolerance: Some(Tolerance::Regex {
+                pattern: "ok".into(),
+            }),
+            ..Default::default()
+        };
+        let mut watch = Watch::new(&Guard {
+            name: "back".into(),
+            probe,
+            min_breaches: 2,
+            back_within_s: Some(10.0),
+        });
+        looks.iter().copied().find_map(|(second, healthy)| {
+            let outcome = ActivityOutcome {
+                success: true,
+                output: Some(if healthy { "ok" } else { "down" }.into()),
+                error: None,
+                duration_ms: 1,
+            };
+            let halts = watch.look(outcome, Duration::from_secs(second));
+            // A late target halts at its next look at the latest.
+            assert!(!watch.is_late(Duration::from_secs(second)) || halts);
+            halts.then_some(second)
+        })
+    }
+
+    #[test]
+    fn a_guard_waits_for_a_planned_outage_until_its_time() {
+        const UP: bool = true;
+        const DOWN: bool = false;
+        for (looks, halts) in [
+            // Back in time, also at the last moment.
+            (&[(1, DOWN), (9, DOWN), (10, UP), (15, UP)][..], None),
+            // A healthy look that ends later does not show that it was.
+            (&[(1, DOWN), (11, UP)], Some(11)),
+            (&[(1, DOWN), (11, DOWN)], Some(11)),
+            // An outage that starts after its time.
+            (&[(1, UP), (9, UP), (12, DOWN)], Some(12)),
+            // After it, two failed looks in a row halt the run, not one.
+            (&[(1, DOWN), (5, UP), (11, UP), (12, DOWN), (13, UP)], None),
+            (
+                &[(1, DOWN), (5, UP), (11, UP), (12, DOWN), (13, DOWN)],
+                Some(13),
+            ),
+        ] {
+            assert_eq!(halts_at(looks), halts, "{looks:?}");
+        }
+    }
+}

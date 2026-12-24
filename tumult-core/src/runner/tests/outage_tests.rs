@@ -119,14 +119,6 @@ fn a_short_method_does_not_hide_a_target_that_is_not_back() {
     assert_eq!(journal.status, ExperimentStatus::Completed);
 }
 
-/// A healthy look that ends after the limit does not show that the target was
-/// back in time.
-#[test]
-fn a_look_that_ends_too_late_is_no_proof() {
-    let journal = run(target(Some((0, 100)), 200), 900, 1);
-    assert_eq!(journal.status, ExperimentStatus::Halted, "{journal:?}");
-}
-
 /// After the outage the guard is one as any other, and an outage that only
 /// starts after its time is longer than planned.
 #[test]
