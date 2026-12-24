@@ -323,7 +323,7 @@ fn each_way_to_write_a_key_once_is_read_after_an_older_form() {
         "x[1]{\"}\"}:\n  1\ny: 2\n",
         "x[2]{a,\"b,c\"}:\n  1,\"p\nq\"\n  \"#1\",2\ny: 2\n",
         "x[1]:\n  - [2]{a}:\n    1\n    #2\ny: 2\n",
-        "x[1]:\n  - r[1]{a}:\n      1\n    b: 2\ny: 2\n",
+        "x[1]:\n  - r[1]{a,c}:\n      1,2\n    b: 2\ny: 2\n",
         "w:\n  x[1]:\n    - r[1]{a}:\n        1\n      b: 2\ny: 2\n",
         "x[2]:\n  -   a: 1\n    b: 2\n  -\ny: 2\n",
         "x[3]:\n  - a:1\n    b: 2\n  - \"p: q\"\n  -\ny: 2\n",
