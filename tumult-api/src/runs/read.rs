@@ -147,7 +147,8 @@ pub async fn detail(
         run["approved_by"] = json!(people.approved_by);
         run["break_glass_by"] = json!(people.break_glass_by);
         let registry_id = run["registry_id"].as_str().unwrap_or_default().to_string();
-        run["draft"] = crate::backlog::draft_of_a_run(reader, &principal, &registry_id)?;
+        let requester = people.requested_by.as_deref();
+        run["draft"] = crate::backlog::draft_of_a_run(reader, &principal, &registry_id, requester)?;
         let cannot_approve = crate::release::for_run(
             reader,
             &db_path,

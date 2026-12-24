@@ -578,37 +578,87 @@ async fn drafts_and_gamedays_take_no_place_of_a_file_in_the_registry() {
 }
 
 /// The text of a draft for staging, which someone also gave as a file and ran
-/// in prod: a run for those who see prod.
+/// in prod and in staging. The run in prod says nothing of staging, and one
+/// who does not see prod learns nothing of it.
 #[tokio::test]
-async fn a_run_of_the_same_text_in_a_hidden_environment_is_not_told() {
+async fn only_a_run_in_the_environment_of_a_draft_decides_what_came_of_it() {
     let p = lab().await;
     let base = &p.srv.base;
     let sam = add_scoped_token(&p.srv, "sam", "viewer", &["staging"]).await;
     let (_, made) = draft(&p, &p.olga, &hang(&p, &p.olga, "staging").await, json!({})).await;
     let file = register(base, &p.olga, made["definition_toon"].as_str().unwrap()).await;
-    let ask = json!({ "registry_id": file, "env": "prod", "target": "cache" });
-    let (status, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
-    assert_eq!(status, 202, "{run}");
-    let run = run["run_id"].as_str().unwrap();
-    end_run(&p, run, "deviated", "exp-hidden").await;
-
     let page = format!("/api/drafts/{}", made["id"].as_str().unwrap());
-    for (who, runs) in [(&p.olga, 1), (&sam, 0)] {
-        let (_, backlog) = get_auth(base, "/api/backlog", who).await;
-        let (_, page) = get_auth(base, &page, who).await;
-        for came in [&backlog["drafts"][0]["came_of_it"], &page["came_of_it"]] {
-            assert_eq!(came["runs"].as_array().unwrap().len(), runs, "{came}");
+    let mut ran = Vec::new();
+    for (env, state, evidence, runs, says) in [
+        (
+            "prod",
+            "deviated",
+            "exp-prod",
+            0,
+            "No run was asked for yet",
+        ),
+        ("staging", "passed", "exp-staging", 1, "Tested: it held"),
+        ("prod", "deviated", "exp-prod-2", 1, "Tested: it held"),
+    ] {
+        let ask = json!({ "registry_id": file, "env": env, "target": "cache" });
+        let (status, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
+        assert_eq!(status, 202, "{run}");
+        let run = run["run_id"].as_str().unwrap().to_string();
+        end_run(&p, &run, state, evidence).await;
+        ran.push((env, run));
+        for who in [&p.olga, &sam] {
+            let (_, backlog) = get_auth(base, "/api/backlog", who).await;
+            let (_, page) = get_auth(base, &page, who).await;
+            for came in [&backlog["drafts"][0]["came_of_it"], &page["came_of_it"]] {
+                assert_eq!(came["runs"].as_array().unwrap().len(), runs, "{came}");
+                assert_eq!(came["retest"], Value::Null, "{came}");
+                let said = came["says"].as_str().unwrap();
+                assert!(said.starts_with(says), "{env}: {said}");
+            }
+            let (_, all) = get_auth(base, "/api/candidates?env=staging&limit=50", who).await;
+            let told = format!("{backlog}{page}{all}");
+            for (_, hidden) in ran.iter().filter(|(env, _)| *env == "prod") {
+                assert!(!told.contains(hidden), "{told}");
+            }
         }
-        let (_, all) = get_auth(base, "/api/candidates?env=staging&limit=50", who).await;
-        let told = format!("{backlog}{page}{all}");
-        assert_eq!(told.contains(run), runs == 1, "{told}");
-        assert_eq!(told.contains("it broke in the run"), runs == 1, "{told}");
     }
-    let (_, seen) = get_auth(base, &format!("/api/runs/{run}"), &p.olga).await;
-    assert_eq!(
-        seen["run"]["draft"]["id"], made["id"],
-        "the run names its draft"
-    );
+}
+
+/// Olga and Otto have a draft each with one text: a run is of the draft of
+/// the one who asked for it.
+#[tokio::test]
+async fn a_run_names_the_draft_of_the_one_who_asked() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let otto = add_scoped_token(&p.srv, "otto", "operator", &[]).await;
+    let nora = add_scoped_token(&p.srv, "nora", "operator", &[]).await;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, of_olga) = draft(&p, &p.olga, &candidate, json!({ "duration": "7" })).await;
+    draft(&p, &otto, &candidate, json!({ "duration": "3" })).await;
+    let (_, of_otto) = draft(&p, &otto, &candidate, json!({ "duration": "7" })).await;
+    let ask = json!({
+        "registry_id": of_otto["registry_id"], "env": "staging", "target": "cache",
+    });
+    let run = async |who: &str, evidence: &str| {
+        let (status, run) = post_auth(base, "/api/runs", who, ask.clone()).await;
+        assert_eq!(status, 202, "{run}");
+        let run = run["run_id"].as_str().unwrap().to_string();
+        end_run(&p, &run, "passed", evidence).await;
+        detail(base, &p.root, &run).await["run"]["draft"].clone()
+    };
+    let named = |of_it: &Value| json!({ "id": of_it["id"], "version": of_it["version"] });
+    // The lake of the test server has the evidence of these two.
+    for (who, evidence, of_it) in [
+        (&otto, "exp-pass", &of_otto),
+        (&p.olga, "exp-fail", &of_olga),
+    ] {
+        assert_eq!(run(who, evidence).await, named(of_it), "{evidence}");
+        let path = format!("/api/experiments/{evidence}");
+        let (_, seen) = get_auth(base, &path, &p.root).await;
+        assert_eq!(seen["draft"], named(of_it), "{evidence}");
+    }
+    // One with no draft of that text: the oldest.
+    assert_eq!(run(&nora, "exp-nora").await, named(&of_olga));
 }
 
 /// A draft that never ran is no test that a person planned.

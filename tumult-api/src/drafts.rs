@@ -75,7 +75,7 @@ pub(crate) async fn candidates(
         return Err(bad_request(format!("limit is 1 to {MAX_LIMIT}")));
     }
     let envs = crate::handlers::risks::envs_for(&principal, query.env)?;
-    let drafts = crate::backlog::by_candidate(&state, &principal, envs.clone()).await?;
+    let drafts = crate::backlog::by_candidate(&state, envs.clone()).await?;
     let lake = read_lake(&state, envs).await?;
     let mut found = tokio::task::spawn_blocking(move || {
         let generated = lake.suggest(limit);

@@ -103,7 +103,7 @@ pub(crate) async fn backlog(
         return Err(bad_request("a name is too long"));
     }
     let envs = crate::handlers::risks::envs_for(&principal, query.env.clone())?;
-    let mut found = drafts_with_runs(&state, &principal, envs).await?;
+    let mut found = drafts_with_runs(&state, envs).await?;
     found.retain(|(drafted, runs)| picked(&query, drafted, runs));
     let risks = open_risks(&state, &principal, &found).await?;
     let mut rows: Vec<Value> = found
@@ -145,14 +145,12 @@ fn target_of(draft: &StoredDraft) -> Option<String> {
     Some(experiment.target?.system)
 }
 
-/// The drafts of the environments `envs`, the newest first, each with its
-/// runs that `principal` sees, the oldest first.
+/// The drafts of the environments `envs`, which the caller sees, the newest
+/// first, each with its runs, the oldest first.
 async fn drafts_with_runs(
     state: &ApiState,
-    principal: &Principal,
     envs: Vec<String>,
 ) -> Result<Vec<(Drafted, Vec<RunOfADraft>)>, ApiError> {
-    let scopes = principal.env_scopes.clone();
     with_reader(&state.db_path, move |reader| {
         let mut drafts: Vec<Drafted> = Vec::new();
         for version in reader.drafts_in(&envs).map_err(|e| e.to_string())? {
@@ -161,7 +159,7 @@ async fn drafts_with_runs(
                 None => drafts.push(Drafted(vec![version])),
             }
         }
-        let runs = runs_of(reader, &scopes)?;
+        let runs = runs_of(reader)?;
         Ok(drafts
             .into_iter()
             .map(|drafted| {
@@ -173,15 +171,15 @@ async fn drafts_with_runs(
     .await
 }
 
-/// The runs of `versions` in `runs`, the oldest first.
-fn runs_among(
-    runs: &BTreeMap<String, Vec<RunOfADraft>>,
-    versions: &[StoredDraft],
-) -> Vec<RunOfADraft> {
+/// The runs of `versions` in `runs`, the oldest first: those of their text in
+/// the environment of the draft. A run elsewhere says nothing of it, and who
+/// sees the draft may not see that run.
+fn runs_among(runs: &RunsByText, versions: &[StoredDraft]) -> Vec<RunOfADraft> {
     let mut found: Vec<RunOfADraft> = versions
         .iter()
         .flat_map(|version| {
-            let of_it = runs.get(&version.content_hash).into_iter().flatten();
+            let there = (version.content_hash.clone(), version.environment.clone());
+            let of_it = runs.get(&there).into_iter().flatten();
             of_it.map(|run| RunOfADraft {
                 version: version.version,
                 ..run.clone()
@@ -192,14 +190,17 @@ fn runs_among(
     found
 }
 
-/// Every run of the text of a draft in the environments `scopes`, by the hash
-/// of that text.
-fn runs_of(
-    reader: &Reader,
-    scopes: &[String],
-) -> Result<BTreeMap<String, Vec<RunOfADraft>>, String> {
-    let mut runs: BTreeMap<String, Vec<RunOfADraft>> = BTreeMap::new();
-    for row in bound_rows(reader, &runs_sql(scopes))? {
+/// Runs by the hash of their text and the environment they ran in.
+type RunsByText = BTreeMap<(String, String), Vec<RunOfADraft>>;
+
+/// Every run of the text of a draft in every environment. Nothing leaves this
+/// module but by [`runs_among`].
+fn runs_of(reader: &Reader) -> Result<RunsByText, String> {
+    let mut runs = RunsByText::new();
+    for row in reader
+        .query_json_rows(&runs_sql())
+        .map_err(|e| e.to_string())?
+    {
         let text = |key: &str| row[key].as_str().map(str::to_string);
         let run = RunOfADraft {
             id: text("id").unwrap_or_default(),
@@ -209,27 +210,27 @@ fn runs_of(
             queued_at_ns: row["queued_at_ns"].as_i64().unwrap_or_default(),
             ended_at_ns: row["ended_at_ns"].as_i64(),
         };
-        let hash = text("content_hash").unwrap_or_default();
-        runs.entry(hash).or_default().push(run);
+        // A run that names no environment is in that of no draft.
+        if let (Some(hash), Some(environment)) = (text("content_hash"), text("environment")) {
+            runs.entry((hash, environment)).or_default().push(run);
+        }
     }
     Ok(runs)
 }
 
-/// The runs in the environments `scopes` of the text of a draft: of the draft
+/// The runs of the text of a draft, each with its environment: of the draft
 /// itself, and of a file that someone registered with the same text.
-fn runs_sql(scopes: &[String]) -> Bound {
-    let mut binds = Binds::new();
-    let predicate = crate::auth::scopes::run_scope_sql(scopes, &mut binds);
-    let sql = format!(
-        "SELECT r.id, g.content_hash, r.state, r.experiment_id, r.queued_at_ns, r.ended_at_ns \
+fn runs_sql() -> String {
+    format!(
+        "SELECT r.id, g.content_hash, {} AS environment, r.state, r.experiment_id, \
+             r.queued_at_ns, r.ended_at_ns \
          FROM runs r INNER JOIN run_registry g ON g.id = r.registry_id {} \
          WHERE EXISTS (SELECT 1 FROM experiment_drafts d \
              INNER JOIN run_registry t ON t.id = d.registry_id \
-             WHERE t.content_hash = g.content_hash) \
-           AND ({predicate})",
+             WHERE t.content_hash = g.content_hash)",
+        tumult_lake::run_environment_sql("r", "e"),
         crate::auth::scopes::run_telemetry_join()
-    );
-    Bound { sql, binds }
+    )
 }
 
 /// The open risks `principal` sees, when a run of `found` could be behind
@@ -351,26 +352,30 @@ pub(crate) async fn of_the_draft(
     principal: &Principal,
     versions: &[StoredDraft],
 ) -> Result<Value, ApiError> {
-    let scopes = principal.env_scopes.clone();
-    let runs = with_reader(&state.db_path, move |reader| runs_of(reader, &scopes)).await?;
+    let runs = with_reader(&state.db_path, runs_of).await?;
     let found = [(Drafted(versions.to_vec()), runs_among(&runs, versions))];
     let risks = open_risks(state, principal, &found).await?;
     Ok(came_of(&found[0].1, &risks))
 }
 
 /// The draft, and its version, that a run of the definition `registry_id`
-/// is of; `null` when it is of none that `principal` sees.
+/// is of; `null` when it is of none that `principal` sees. Users can have a
+/// draft each with one text: it is that of `requester`, who asked for the run,
+/// else the oldest.
 pub(crate) fn draft_of_a_run(
     reader: &Reader,
     principal: &Principal,
     registry_id: &str,
+    requester: Option<&str>,
 ) -> Result<Value, String> {
     let drafts = reader
         .drafts_of_definition(registry_id)
         .map_err(|e| e.to_string())?;
+    // The first of the smallest: the drafts come the oldest first.
     let seen = drafts
         .iter()
-        .find(|draft| principal.env_allowed(&draft.environment));
+        .filter(|draft| principal.env_allowed(&draft.environment))
+        .min_by_key(|draft| Some(draft.drafted_by.as_str()) != requester);
     Ok(seen.map_or(
         Value::Null,
         |draft| json!({ "id": draft.id, "version": draft.version }),
@@ -383,32 +388,38 @@ pub(crate) fn draft_of_evidence(
     principal: &Principal,
     experiment_id: &str,
 ) -> Result<Value, String> {
-    let rows = bound_rows(reader, &definition_sql(experiment_id))?;
-    let Some(registry_id) = rows.first().and_then(|row| row["registry_id"].as_str()) else {
+    let rows = bound_rows(reader, &run_sql(experiment_id))?;
+    let named = |key: &str| rows.first().and_then(|row| row[key].as_str());
+    let (Some(run), Some(registry_id)) = (named("id"), named("registry_id")) else {
         return Ok(Value::Null);
     };
-    draft_of_a_run(reader, principal, registry_id)
+    let people = reader.run_people(run).map_err(|e| e.to_string())?;
+    draft_of_a_run(
+        reader,
+        principal,
+        registry_id,
+        people.requested_by.as_deref(),
+    )
 }
 
-/// The definition of the run whose evidence is `experiment_id`.
-fn definition_sql(experiment_id: &str) -> Bound {
+/// The run whose evidence is `experiment_id`, with its definition.
+fn run_sql(experiment_id: &str) -> Bound {
     let mut binds = Binds::new();
     let sql = format!(
-        "SELECT r.registry_id FROM runs r WHERE r.experiment_id = {} LIMIT 1",
+        "SELECT r.id, r.registry_id FROM runs r WHERE r.experiment_id = {} LIMIT 1",
         binds.text(experiment_id)
     );
     Bound { sql, binds }
 }
 
-/// The drafts made of each candidate that `principal` sees in `envs`, by the
+/// The drafts made of each candidate in the environments `envs`, by the
 /// id of the candidate, the newest first, each with what came of it.
 pub(crate) async fn by_candidate(
     state: &ApiState,
-    principal: &Principal,
     envs: Vec<String>,
 ) -> Result<BTreeMap<String, Vec<Value>>, ApiError> {
     let mut drafts: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for (drafted, runs) in drafts_with_runs(state, principal, envs).await? {
+    for (drafted, runs) in drafts_with_runs(state, envs).await? {
         let now = drafted.now();
         drafts
             .entry(now.candidate.clone())
@@ -421,11 +432,7 @@ pub(crate) async fn by_candidate(
 /// The statements of the backlog, for the SQL corpus.
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    tumult_test_utils::sql_statements![
-        runs_sql(&[]),
-        runs_sql(&["prod".to_string()]),
-        definition_sql("run-1"),
-    ]
+    tumult_test_utils::sql_statements![runs_sql(), run_sql("run-1"),]
 }
 
 #[cfg(test)]
