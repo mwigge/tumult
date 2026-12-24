@@ -110,7 +110,7 @@ fn bind(p: &People, toon: &str, environments: &[&str]) {
 
 /// Root asked for the run `run_id` and may not approve it, for `why`:
 /// nothing is recorded, and the pages say so before they try.
-async fn needs_another_person(p: &People, run_id: &str, why: &str, told: &str) {
+async fn assert_needs_another_person(p: &People, run_id: &str, why: &str, told: &str) {
     let base = &p.srv.base;
     let (status, body) = approve(base, &p.root, run_id).await;
     assert_eq!(status, 403, "{told}: {body}");
@@ -133,7 +133,7 @@ async fn a_plan_aimed_at_production_needs_another_person_whatever_the_run_is_cal
             let told = format!("{way:?} {env} {plan}");
             let run_id = asked_by(way, &p, &aimed_at(plan), env).await;
 
-            needs_another_person(&p, &run_id, PRODUCTION, &told).await;
+            assert_needs_another_person(&p, &run_id, PRODUCTION, &told).await;
 
             let ruth = add_scoped_token(&p.srv, "ruth", "admin", &[]).await;
             let (status, body) = approve(&p.srv.base, &ruth, &run_id).await;
@@ -167,7 +167,7 @@ async fn the_requester_approves_alone_only_where_the_operator_says_it_is_not_pro
             }
             let run_id = asked_by(way, &p, &plan, "dev").await;
             if let Some(why) = refused {
-                needs_another_person(&p, &run_id, why, &told).await;
+                assert_needs_another_person(&p, &run_id, why, &told).await;
                 continue;
             }
             let (status, body) = approve(&p.srv.base, &p.root, &run_id).await;
@@ -221,7 +221,7 @@ async fn a_request_that_names_no_environment_leaves_the_word_to_the_operator() {
             assert_eq!(request["env"], "dev", "{told}: {request}");
             assert_eq!(request["env_stated"], false, "{told}: {request}");
             if let Some(why) = refused {
-                needs_another_person(&p, &run_id, why, &told).await;
+                assert_needs_another_person(&p, &run_id, why, &told).await;
                 continue;
             }
             assert_eq!(
@@ -263,7 +263,7 @@ async fn a_plan_that_is_also_bound_to_production_needs_another_person() {
         let p = people(spawn_server_in(Some("dev")).await).await;
         bind(&p, &plan, &["dev", production]);
         let run_id = asked_by(Way::Request, &p, &plan, "dev").await;
-        needs_another_person(&p, &run_id, PRODUCTION, production).await;
+        assert_needs_another_person(&p, &run_id, PRODUCTION, production).await;
     }
 }
 
@@ -288,7 +288,7 @@ async fn an_environment_filled_in_by_a_value_is_read_with_its_value() {
         let (status, asked) = post_auth(base, "/api/runs", &p.root, ask).await;
         assert_eq!(status, 202, "{asked}");
         let run_id = asked["run_id"].as_str().unwrap();
-        needs_another_person(&p, run_id, PRODUCTION, &toon).await;
+        assert_needs_another_person(&p, run_id, PRODUCTION, &toon).await;
     }
 }
 
@@ -311,7 +311,7 @@ async fn a_run_asked_for_through_mcp_follows_the_rule_of_its_user() {
 
     let (_, asked) = post_auth(base, "/api/runs", agent, ask(&production, "prod")).await;
     let run_id = asked["run_id"].as_str().unwrap();
-    needs_another_person(&p, run_id, PRODUCTION, "through MCP").await;
+    assert_needs_another_person(&p, run_id, PRODUCTION, "through MCP").await;
 
     let (_, asked) = post_auth(base, "/api/runs", agent, ask(&dev, "dev")).await;
     let run_id = asked["run_id"].as_str().unwrap();
@@ -382,6 +382,6 @@ async fn a_request_whose_place_is_not_known_counts_as_production() {
                 .map_err(|e| e.to_string())
         })
         .await;
-        needs_another_person(&p, &run_id, "counts as production", change).await;
+        assert_needs_another_person(&p, &run_id, "counts as production", change).await;
     }
 }

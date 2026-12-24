@@ -665,9 +665,7 @@ class DistributionTests(unittest.TestCase):
             "# TUMULT_ENVIRONMENT=demo\n", (ROOT / ".env.example").read_text()
         )
         manifest = (ROOT / "deploy/k8s/tumultd.yaml").read_text()
-        self.assertRegex(
-            manifest, r"- name: TUMULT_ENVIRONMENT\n +value: production\n"
-        )
+        self.assertRegex(manifest, r"- name: TUMULT_ENVIRONMENT\n +value: production\n")
         unit = (ROOT / "deploy/systemd/tumultd.service").read_text()
         self.assertIn("Environment=TUMULT_ENVIRONMENT=production\n", unit)
 
