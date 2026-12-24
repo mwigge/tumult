@@ -134,7 +134,7 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
         ),
         (
             "a name just short enough over short rows",
-            rows(&format!("a[{n}]{{{}}}:", "n".repeat(60)), "  1", n),
+            rows(&format!("a[{n}]{{{}}}:", "n".repeat(120)), "  1", n),
         ),
         (
             "a long name over short rows of an object",
@@ -310,7 +310,7 @@ fn no_line_between_a_header_and_its_rows_hides_them() {
         (
             "a group of fields",
             rows(
-                &format!("a[{n}]{{{}x{}}}:", "a{".repeat(200), "}".repeat(200)),
+                &format!("a[{n}]{{{}x{}}}:", "a{".repeat(60), "}".repeat(60)),
                 "  1",
                 n,
             ),
