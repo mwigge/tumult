@@ -503,7 +503,7 @@ async fn a_draft_is_the_version_that_was_asked_for_last() {
     let base = &p.srv.base;
     let candidate = hang(&p, &p.olga, "staging").await;
     let mut answers = Vec::new();
-    for (duration, version) in [("1", 1), ("60", 2), ("1", 1), ("1", 1), ("60", 2), ("1", 1)] {
+    for (duration, version) in [("1", 1), ("20", 2), ("1", 1), ("1", 1), ("20", 2), ("1", 1)] {
         let (_, made) = draft(&p, &p.olga, &candidate, json!({ "duration": duration })).await;
         assert_eq!(made["version"], version, "{made}");
         let toon = made["definition_toon"].as_str().unwrap();

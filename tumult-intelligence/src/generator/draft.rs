@@ -85,7 +85,8 @@ pub(crate) struct Planned {
 impl Planned {
     /// The breaches in a row that are a longer outage than planned: a guard
     /// looks again one interval after it had its answer, or the time limit
-    /// ended its wait.
+    /// ended its wait. The table keeps this at 10 or less, the most that the
+    /// policy for agents lets a guard wait for.
     fn breaches(self) -> u32 {
         let interval = tumult_core::runner::SamplingConfig::default().interval;
         let look_s = interval.as_secs_f64() + if self.hangs { GUARD_TIMEOUT_S } else { 0.0 };
@@ -1097,8 +1098,8 @@ mod tests {
         assert_eq!(
             said("tumult-containers", "pause-container", &db),
             "One container, db (the container db-1), in lab: tumult-containers::pause-container \
-             takes it down for 5 s, and unpause-container brings it back. The run stops when it \
-             is not back within 15 s, and a run that stops undoes the fault."
+             takes it down for 3 s, and unpause-container brings it back. The run stops when it \
+             is not back within 10 s, and a run that stops undoes the fault."
         );
         assert_eq!(
             said("tumult-db-redis", "block-clients", &db),
@@ -1129,27 +1130,27 @@ mod tests {
             (
                 "tumult-containers::pause-container",
                 None,
-                5.0,
+                3.0,
+                10.0,
+                10,
                 15.0,
-                15,
-                23.0,
             ),
             (
                 "tumult-containers::kill-container",
                 None,
-                5.0,
-                30.0,
-                30,
-                45.0,
+                2.0,
+                10.0,
+                10,
+                15.0,
             ),
             ("tumult-db-redis::simulate-hang", None, 5.0, 15.0, 5, 23.0),
             (
                 "tumult-db-redis::simulate-hang",
-                Some("60"),
-                60.0,
-                70.0,
-                24,
-                105.0,
+                Some("20"),
+                20.0,
+                30.0,
+                10,
+                45.0,
             ),
             ("tumult-db-redis::block-clients", None, 5.0, 15.0, 5, 23.0),
             (

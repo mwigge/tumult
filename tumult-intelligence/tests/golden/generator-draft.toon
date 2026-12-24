@@ -1,6 +1,6 @@
 version: v1
-title: "pause-container on orders-db: back within 15 s"
-description: "orders-db is healthy again, back within 15 seconds of the start of tumult-containers::pause-container, which takes it down for 5 seconds."
+title: "pause-container on orders-db: back within 10 s"
+description: "orders-db is healthy again, back within 10 seconds of the start of tumult-containers::pause-container, which takes it down for 3 seconds."
 tags[2]: container,generated
 kind: chaos
 target:
@@ -49,8 +49,8 @@ guards[1]:
       pause_before_s: null
       pause_after_s: null
       background: false
-    min_breaches: 15
-blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 5 s, and unpause-container brings it back. The run stops when it is not back within 15 s, and a run that stops undoes the fault."
+    min_breaches: 10
+blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 3 s, and unpause-container brings it back. The run stops when it is not back within 10 s, and a run that stops undoes the fault."
 max_concurrent_faults: 1
 method[2]:
   - name: "pause-container"
@@ -64,7 +64,7 @@ method[2]:
       timeout_s: 120
     tolerance: null
     pause_before_s: null
-    pause_after_s: 5
+    pause_after_s: 3
     background: false
   - name: "unpause-container"
     activity_type: action
@@ -78,7 +78,7 @@ method[2]:
       timeout_s: 120
     tolerance: null
     pause_before_s: null
-    pause_after_s: 18
+    pause_after_s: 12
     background: false
 rollbacks[1]:
   - name: "ensure-unpause-container"

@@ -305,6 +305,10 @@ fn a_target_that_does_not_come_back_halts_the_run_and_is_undone_once_more() {
     }
 }
 
+/// The most failed looks in a row that the policy for agents lets a guard
+/// wait for. An agent asks for the run of a draft, so each draft keeps to it.
+const MOST_BREACHES: u32 = 10;
+
 /// The longest hang that a caller may ask for is planned too.
 #[test]
 fn a_fault_that_a_caller_makes_longer_gets_the_guard_and_the_time_for_it() {
@@ -312,8 +316,8 @@ fn a_fault_that_a_caller_makes_longer_gets_the_guard_and_the_time_for_it() {
     let plugins = tumult_plugin::discovery::bundled();
     let each = one_of_each();
     for (function, value) in [
-        ("tumult-db-redis::simulate-hang", "60"),
-        ("tumult-db-redis::block-clients", "60000"),
+        ("tumult-db-redis::simulate-hang", "20"),
+        ("tumult-db-redis::block-clients", "20000"),
     ] {
         let values = BTreeMap::from([("duration".to_string(), value.to_string())]);
         let made = tumult_intelligence::generator::draft_of(
@@ -325,6 +329,8 @@ fn a_fault_that_a_caller_makes_longer_gets_the_guard_and_the_time_for_it() {
             &plugins,
         )
         .expect("a draft");
+        let guard = &parse_experiment(&made.draft).unwrap().guards[0];
+        assert_eq!(guard.min_breaches, MOST_BREACHES, "{function}");
         let journal = run(&made.draft, up(true, &BTreeMap::new()));
         assert_eq!(journal.status, ExperimentStatus::Completed, "{function}");
     }
@@ -344,6 +350,7 @@ fn a_draft_says_that_the_target_comes_back_or_that_it_stays_healthy() {
         assert_eq!(described.contains("stays healthy"), !down, "{described}");
         let guard = &experiment.guards[0];
         assert_eq!(guard.min_breaches == 2, !down, "{function}");
+        assert!(guard.min_breaches <= MOST_BREACHES, "{function}");
         // The guard can halt the run: its looks fit in the method.
         let method: f64 = experiment
             .method

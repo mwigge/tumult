@@ -556,7 +556,7 @@ fn a_draft_sets_only_how_hard_and_how_long_the_fault_acts() {
         assert!(why.contains("duration"), "it says what to set: {why}");
         assert!(value.len() < 3 || !why.contains(value), "{why}");
     }
-    for value in ["1", "60"] {
+    for value in ["1", "20"] {
         let kept = lake.draft(&candidate.id, &values(&[("duration", value)]));
         assert!(kept.is_ok(), "{value}: {kept:?}");
     }
