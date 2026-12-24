@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::draft::names_this_machine;
 use super::fit::{ArgumentSource, FitTable, Property, TargetClass};
+use crate::sanitise::lake_value;
+
 use super::target::{address_host, server_of, Target, Tie};
 
 /// The properties that name a server, and those that only mean something
@@ -196,10 +198,14 @@ pub(super) fn take_its_server<'s>(
         container.filter(|_| !target.properties.contains_key(&Property::Container))
     {
         let reason = match (ties[container], on_it.first()) {
-            (Tie::Named | Tie::Works, Some(server)) => format!(
-                "the experiment of {label} names two servers, {server} and {container}, and a \
+            (Tie::Named | Tie::Works, Some(server)) => {
+                let named = [&label, *server, container].map(lake_value);
+                let [label, server, container] = named;
+                format!(
+                    "the experiment of {label} names two servers, {server} and {container}, and a \
                  draft keeps to {server}. Register an experiment for {container} alone"
-            ),
+                )
+            }
             (tie, _) => not_known_to_be(container, &label, tie),
         };
         target.left_out.entry(Property::Container).or_insert(reason);
@@ -210,6 +216,7 @@ pub(super) fn take_its_server<'s>(
 
 /// Why `server` is no target of a draft for `label`.
 fn not_known_to_be(server: &str, label: &str, tie: Tie) -> String {
+    let (server, label) = (lake_value(server), lake_value(label));
     let does = if tie == Tie::Acts {
         "acts on"
     } else {
@@ -277,30 +284,30 @@ pub(super) fn leave_out_other_systems(targets: &mut [Target]) {
 /// Why `server` is not known to be `target` alone, by the other systems of
 /// its environment. Two definitions of one technology that work in one server
 /// are two names of one system.
-fn whose(target: &Target, server: &str, others: &[&Target]) -> Option<String> {
-    let own = target.works_in.get(server).copied();
+fn whose(target: &Target, at: &str, others: &[&Target]) -> Option<String> {
+    let own = target.works_in.get(at).copied();
     let technology = target.technology_classes();
     let other = others
         .iter()
         .filter(|other| {
-            let tie = other.works_in.get(server).copied();
+            let tie = other.works_in.get(at).copied();
             let same = own == Some(Tie::Works)
                 && tie == own
                 && !other.technology_classes().is_disjoint(&technology);
             tie >= Some(Tie::Named) && tie >= own && !same
         })
-        .max_by_key(|other| other.works_in.get(server).copied())?;
-    let label = &target.label;
-    if other.works_in.get(server).copied() == own {
+        .max_by_key(|other| other.works_in.get(at).copied())?;
+    let [server, label, source] = [at, &target.label, &target.source].map(lake_value);
+    let [their_label, their_source] = [&other.label, &other.source].map(|text| lake_value(text));
+    if other.works_in.get(at).copied() == own {
         return Some(format!(
-            "it is not clear whose {server} is: {} works in it, and {} too. Write this \
-             experiment yourself",
-            target.source, other.source
+            "it is not clear whose {server} is: {source} works in it, and {their_source} too. Write \
+             this experiment yourself"
         ));
     }
     Some(format!(
-        "{server} is not {label}: it is where {} works, by {}. Ask for a draft for {} instead",
-        other.label, other.source, other.label
+        "{server} is not {label}: it is where {their_label} works, by {their_source}. Ask for a \
+         draft for {their_label} instead"
     ))
 }
 
@@ -314,6 +321,8 @@ fn whose_address(target: &Target, url: &str, others: &[&Target]) -> Option<Strin
     })?;
     Some(format!(
         "its address is one of {}, by {}: a draft for {} would act on another system",
-        other.label, other.source, target.label
+        lake_value(&other.label),
+        lake_value(&other.source),
+        lake_value(&target.label)
     ))
 }

@@ -114,7 +114,7 @@ say that the target stays healthy. It says that the target is back in time:
 - **The same undo is in the rollbacks too.** A run that stops early undoes the
   fault there. When the method did it already, it does nothing.
 - **The time in the title is the limit.** The guard has it as
-  [`back_within_s`](../guides/experiment-format.md#guards). A target that no
+  [`back_within_s`](../guides/experiment-format.md#guards-and-controls). A target that no
   look saw healthy again by then halts the run, however long one look takes.
 - **An outage that no look saw is no pass.** The run ends `failed`, and its
   first step says that the outage was not seen. The step did nothing, or the

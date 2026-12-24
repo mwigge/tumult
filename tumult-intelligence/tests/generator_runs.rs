@@ -168,10 +168,11 @@ impl ActivityExecutor for StandIn {
 
 /// Run `draft` against `target`, each second of it in the time of the test.
 fn run(draft: &str, target: StandIn) -> Journal {
-    run_on(draft, Arc::new(target))
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
+    run_on(draft, &executor)
 }
 
-fn run_on(draft: &str, executor: Arc<dyn ActivityExecutor>) -> Journal {
+fn run_on(draft: &str, executor: &Arc<dyn ActivityExecutor>) -> Journal {
     let mut experiment = parse_experiment(draft).expect("a draft parses");
     for step in experiment
         .method
@@ -194,7 +195,7 @@ fn run_on(draft: &str, executor: Arc<dyn ActivityExecutor>) -> Journal {
         ..RunConfig::without_policy_file()
     };
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment_with_sampling(&experiment, &executor, &controls, &config, &sampling)
+    run_experiment_with_sampling(&experiment, executor, &controls, &config, &sampling)
         .expect("the run starts")
 }
 
@@ -545,7 +546,8 @@ fn run_slow(draft: &str, back_s: Option<f64>, look_s: f64) -> Journal {
         back_s,
         look_s,
     };
-    run_on(draft, Arc::new(target))
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
+    run_on(draft, &executor)
 }
 
 /// A fault that did nothing shows nothing: the run does not pass, and says

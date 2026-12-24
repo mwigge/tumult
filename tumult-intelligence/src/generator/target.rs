@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::fit::{Property, TargetClass};
+use crate::sanitise::lake_value;
 
 /// A value the node holds, and where it came from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -52,7 +53,8 @@ pub struct Target {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub withheld: BTreeMap<String, String>,
     /// The properties that the registered definition names and that are not
-    /// known to be of this target, and why: no draft takes them.
+    /// known to be of this target, and why: no draft takes them. Each name in
+    /// a reason is cleaned as lake text is.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_out: BTreeMap<Property, String>,
     /// How the definition is tied to each server that its steps name.
@@ -105,6 +107,7 @@ pub(super) fn secret_in_address(url: &str, label: &str) -> Option<String> {
         .then_some("a query or a fragment")
         .or_else(|| rest.contains('@').then_some("a user"))
         .map(|holds| {
+            let label = lake_value(label);
             format!(
                 "the address of {label} holds {holds}, which can be a secret, and a draft never \
                  holds one. Write this experiment yourself"
@@ -219,7 +222,7 @@ impl Target {
             clean(argument, &mut known.value);
             clean("source", &mut known.source);
         }
-        for reason in self.withheld.values_mut().chain(self.left_out.values_mut()) {
+        for reason in self.withheld.values_mut() {
             *reason = crate::sanitise::lake_value(reason);
         }
         self.unclean = unclean;

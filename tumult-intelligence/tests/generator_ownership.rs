@@ -104,7 +104,9 @@ fn no_pause(not: &[NotOffered], target: &str) -> String {
     let of_it = not
         .iter()
         .find(|n| n.target == target && n.function == PAUSE);
-    of_it.unwrap_or_else(|| panic!("{not:#?}")).reason.clone()
+    let why = of_it.unwrap_or_else(|| panic!("{not:#?}")).reason.clone();
+    assert!(!why.contains("truncated"), "{why}");
+    why
 }
 
 const PAUSE: &str = "tumult-containers::pause-container";

@@ -43,7 +43,8 @@ const fn ms(ms: u64) -> Duration {
 }
 
 fn run(target: Target, method_ms: u32, min_breaches: u32) -> Journal {
-    run_on(&guarded(method_ms, min_breaches), Arc::new(target))
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
+    run_on(&guarded(method_ms, min_breaches), &executor)
 }
 
 /// A method of `method_ms` whose guard gives the target 300 ms.
@@ -66,13 +67,13 @@ fn guarded(method_ms: u32, min_breaches: u32) -> Experiment {
     exp
 }
 
-fn run_on(exp: &Experiment, executor: Arc<dyn ActivityExecutor>) -> Journal {
+fn run_on(exp: &Experiment, executor: &Arc<dyn ActivityExecutor>) -> Journal {
     let sampling = SamplingConfig {
         interval: ms(20),
         ..fast_sampling()
     };
     let controls = Arc::new(ControlRegistry::new());
-    run_experiment_with_sampling(exp, &executor, &controls, &default_config(), &sampling).unwrap()
+    run_experiment_with_sampling(exp, executor, &controls, &default_config(), &sampling).unwrap()
 }
 
 fn target(down: Option<(u64, u64)>, look_ms: u64) -> Target {
@@ -169,6 +170,7 @@ fn an_outage_that_only_a_sample_saw_was_seen() {
         probes: vec![state],
     });
     let seen = MissedByTheGuard(target(Some((0, 100)), 1));
-    let journal = run_on(&exp, Arc::new(seen));
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(seen);
+    let journal = run_on(&exp, &executor);
     assert_eq!(journal.status, ExperimentStatus::Completed);
 }

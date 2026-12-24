@@ -1304,11 +1304,11 @@ mod tests {
     /// The seconds of the outage, of the limit of the guard, and of the method.
     #[test]
     fn a_guard_waits_for_the_planned_outage_and_a_margin_and_the_method_for_the_guard() {
-        let table = FitTable::bundled().unwrap();
         const PAUSE: &str = "tumult-containers::pause-container";
         const KILL: &str = "tumult-containers::kill-container";
         const HANG: &str = "tumult-db-redis::simulate-hang";
         const BLOCK: &str = "tumult-db-redis::block-clients";
+        let table = FitTable::bundled().unwrap();
         for (function, duration, down_s, back_within_s, method_s) in [
             (PAUSE, None, 3.0, 10.0, 15.0),
             (KILL, None, 2.0, 10.0, 15.0),
