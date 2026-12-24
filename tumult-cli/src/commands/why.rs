@@ -113,7 +113,7 @@ fn did_not_succeed(result: &ActivityResult) -> bool {
 /// A line for each of the first `results`, named as a `kind`, and how many
 /// more there are.
 fn reasons(results: &[&ActivityResult], kind: &str) -> String {
-    let mut lines: String = results
+    let mut lines: Vec<String> = results
         .iter()
         .take(MOST_STEPS)
         .map(|result| {
@@ -125,9 +125,9 @@ fn reasons(results: &[&ActivityResult], kind: &str) -> String {
         })
         .collect();
     if results.len() > MOST_STEPS {
-        lines.push_str(&format!("  and {} more\n", results.len() - MOST_STEPS));
+        lines.push(format!("  and {} more\n", results.len() - MOST_STEPS));
     }
-    lines
+    lines.concat()
 }
 
 /// Why `result` failed: its error, else the value that its tolerance does
@@ -190,6 +190,28 @@ mod tests {
         let whole = "x".repeat(MOST_CHARACTERS);
         assert_eq!(one_line(&whole), whole);
         assert_eq!(one_line(&format!("{whole}y")), format!("{whole}…"));
+    }
+
+    #[test]
+    fn at_most_three_steps_are_told_and_the_rest_counted() {
+        let step = |name: &str| ActivityResult {
+            name: name.into(),
+            activity_type: tumult_core::types::ActivityType::Probe,
+            status: ActivityStatus::Failed,
+            started_at_ns: 0,
+            duration_ms: 0,
+            output: None,
+            error: Some("no".into()),
+            trace_id: tumult_core::types::TraceId::default(),
+            span_id: tumult_core::types::SpanId::default(),
+        };
+        let all = ["a", "b", "c", "d", "e"].map(step);
+        let failed: Vec<&ActivityResult> = all.iter().collect();
+        assert_eq!(
+            reasons(&failed, "step"),
+            "  step 'a': no\n  step 'b': no\n  step 'c': no\n  and 2 more\n"
+        );
+        assert!(!reasons(&failed[..3], "step").contains("more"));
     }
 
     #[test]

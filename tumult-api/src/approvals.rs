@@ -121,7 +121,7 @@ async fn pending_run(state: &ApiState, id: &str) -> Result<Value, ApiError> {
     })
     .await?;
     let Some(run) = run else {
-        return Err(not_found(crate::error::unknown_run(&id)));
+        return Err(not_found(crate::error::unknown_run(id)));
     };
     let run_state_str = run["state"].as_str().unwrap_or_default().to_string();
     if run_state_str != run_state::PENDING_APPROVAL {

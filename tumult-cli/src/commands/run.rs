@@ -357,19 +357,24 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         "{}",
         super::why::of_run(&experiment, &journal, journal_path)
     );
+    outcome(journal.status, left, not_stored)
+}
 
-    // Exit with non-zero if experiment did not complete successfully
-    if journal.status != ExperimentStatus::Completed {
-        return Err(NotCompleted(journal.status).into());
+/// The result of the command for a run that ended with `status`, so its
+/// exit code: a run that did not complete fails, and so does one that left
+/// something behind or was not stored.
+fn outcome(
+    status: ExperimentStatus,
+    left: Option<LeftBehind>,
+    not_stored: Option<NotStored>,
+) -> Result<()> {
+    if status != ExperimentStatus::Completed {
+        return Err(NotCompleted(status).into());
     }
     if let Some(left) = left {
         return Err(left.into());
     }
-    if let Some(not_stored) = not_stored {
-        return Err(not_stored.into());
-    }
-
-    Ok(())
+    not_stored.map_or(Ok(()), |not_stored| Err(not_stored.into()))
 }
 
 /// Checks the experiment again with its placeholders filled in. The first
