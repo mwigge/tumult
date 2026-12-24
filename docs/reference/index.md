@@ -26,4 +26,5 @@ For contributors:
 | You want to | Page |
 |---|---|
 | Change the web UI, and pass its checks | [UI standard](ui-standard.md) |
+| Write an error or another message | [Message standard](message-standard.md) |
 | Read or write the lake in code, or add a schema step | [SQL guide](sql-guide.md) |
