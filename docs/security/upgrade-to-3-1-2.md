@@ -82,11 +82,13 @@ files are refused.
 | In your file | What 3.1.2 does | What to write |
 |---|---|---|
 | A blank line inside a list, a quoted text over two lines, or a level that is not two spaces deep | Reads it, with a warning | What the warning says |
-| A table row that starts with `#` | Reads it, with a warning. A line that starts with `#` is a comment now | Put the first value in quotes: `"#alerts",5` |
+| A table row whose first value starts with `#` or has a colon | Reads it, with a warning. A line that starts with `#` is a comment now | Put that value in quotes: `"#alerts",5` or `"http://shop",5` |
 | A value that 3.1.1 read otherwise: `1.` as a number, a tab at the end of a value, a number of 20 digits or more, or a key that starts with `#` | Refuses the experiment or GameDay, so an approved run never gets another value | The value the error shows |
 | A key written twice in a GameDay, a journal or a plugin manifest | Refuses the file. 3.1.1 used the last one | Keep one of the two |
+| A table of many short rows below very long field names | Refuses the file, as it would take much memory | Shorter names, or each row as `- name: value` lines |
 
-A journal that Tumult wrote gives no warning.
+A journal that Tumult wrote gives no warning. A run of 3.1.1 that the
+upgrade cut off is rolled back with the values it ran with.
 
 ### A plugin of your own
 

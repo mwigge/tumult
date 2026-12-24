@@ -299,7 +299,7 @@ breaks the glass.
 | `GET /api/gamedays/{id}` | viewer | One GameDay and its plan. |
 | `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first, with their score, medal and steps. See [GameDay scores](#gameday-scores). The answer also lists every achievement, earned or not. |
 | `GET /api/gamedays/board` | viewer | Every GameDay with its latest and best score and the `sources` of its campaigns, the teams ranked by points, and every achievement a campaign can earn. See [GameDay scores](#gameday-scores). |
-| `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
+| `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. `warnings` has each file in a form that a later release will not read. |
 | `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
 
 #### Drafts
