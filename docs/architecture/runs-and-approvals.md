@@ -493,6 +493,7 @@ and the answer.
 | `definition` | A check of `tumult validate` |
 | `tool.not_ready` | A step or the load needs a program that is not on the machine of the daemon, or the tool policy could not be taken |
 | `tool.docker_socket_needed` | A step gives the Docker socket to a container, as a Pumba fault does, and the steps of the daemon reach Docker another way |
+| `tool.docker_context_unknown` | Such a step, and the Docker context of the steps can not be read |
 | Any other `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
 | `agent.guard`, `agent.rollback`, `agent.environment`, `agent.blast_radius` | An agent asks, and the fault [lacks it](#what-an-agent-has-to-give-a-fault) |
 | `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |

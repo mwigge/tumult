@@ -389,7 +389,9 @@ before anyone approves it. Run those with the CLI on your machine.
 | Default SLO | 99 % of them, since the proxy started |
 | Row | `docker exec demo-docker-proxy python -B /proxy.py --status`. `make demo-check` fails when it is down or misses the SLO |
 
-A refused call is one line in `docker logs demo-docker-proxy`.
+A refused call is one line in `docker logs demo-docker-proxy`. The proxy makes
+24 calls at one time. One more gets a 503, and the health check still gets its
+answer. A client that leaves gives its place back.
 
 ## Run one writer
 

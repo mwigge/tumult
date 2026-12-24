@@ -242,6 +242,12 @@ pub enum Rule {
         /// How the steps reach Docker, such as `tcp`.
         over: String,
     },
+    /// Such a step, where the steps reach Docker through a context of the
+    /// Docker CLI that can not be read.
+    DockerContextUnknown {
+        /// The function, as `<plugin>/<function>`.
+        function: String,
+    },
     /// A step that names one argument twice, in two cases.
     ArgumentNameTwice {
         /// One of the two names.
@@ -301,6 +307,7 @@ impl Rule {
             Self::NoopServerValue => "tool.noop_server_value",
             Self::NetworkPolicyNamespace => "tool.network_policy_namespace",
             Self::DockerSocketNeeded { .. } => "tool.docker_socket_needed",
+            Self::DockerContextUnknown { .. } => "tool.docker_context_unknown",
             Self::ArgumentNameTwice { .. } => "tool.argument_name_twice",
             Self::ArgumentNameCase { .. } => "tool.argument_name_case",
             Self::ArgumentForm { .. } => "tool.argument_form",
@@ -468,6 +475,13 @@ impl std::fmt::Display for Rule {
                 "the function {function} needs the Docker socket; this server reaches Docker \
                  over {over}. Run it on a machine where DOCKER_HOST is not set or names a unix:// \
                  socket"
+            ),
+            Self::DockerContextUnknown { function } => write!(
+                f,
+                "the function {function} needs the Docker socket, and the Docker context of the \
+                 steps (DOCKER_CONTEXT, or the one of DOCKER_CONFIG) can not be judged. Set \
+                 DOCKER_HOST to a unix:// socket and list it under step_env, or pass the folder \
+                 that holds the context as DOCKER_CONFIG"
             ),
             Self::ArgumentNameTwice { argument } => write!(
                 f,

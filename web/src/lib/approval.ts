@@ -178,6 +178,10 @@ const RULES: Record<string, RuleWords> = {
         what: 'A step needs the Docker socket, and this daemon reaches Docker another way.',
         todo: 'Use a function of tumult-containers, or run the step with the CLI on your machine.',
     },
+    'tool.docker_context_unknown': {
+        what: 'A step needs the Docker socket, and it is not known how this daemon reaches Docker.',
+        todo: 'Ask an administrator to set DOCKER_HOST for the steps of the daemon.',
+    },
     'tool.argument_name_twice': { what: 'A step names one argument twice.', todo: FIX_STEP },
     'tool.argument_name_case': { what: 'An argument is written in another case.', todo: FIX_STEP },
     'tool.argument_form': { what: 'An argument has a value it does not take.', todo: FIX_STEP },

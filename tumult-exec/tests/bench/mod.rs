@@ -45,13 +45,15 @@ const SHELL_TOOLS: [&str; 26] = [
 ];
 
 /// Every variable the operator can name a program, an image or a folder in.
-const SETTINGS: [&str; 8] = [
+const SETTINGS: [&str; 10] = [
     "TUMULT_PUMBA_IMAGE",
     "TUMULT_STRESS_IMAGE",
     "TUMULT_K8S_NETEM_IMAGE",
     "TUMULT_K8S_STRESS_IMAGE",
     "TUMULT_FILES_DIR",
     "DOCKER_HOST",
+    "DOCKER_CONTEXT",
+    "DOCKER_CONFIG",
     "K6_AUTO_EXTENSION_RESOLUTION",
     "K6_BINARY_PROVISIONING",
 ];

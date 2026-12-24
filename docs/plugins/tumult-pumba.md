@@ -24,7 +24,8 @@ container. Without a `pumba` binary on the `PATH`, the script runs the
 Pumba image `ghcr.io/alexei-led/pumba:1.6.0`, pinned by digest.
 
 That container needs the socket as a file. Where the steps reach Docker
-another way, such as `DOCKER_HOST=tcp://...`, a plan with a fault of this
+another way, such as `DOCKER_HOST=tcp://...` or a Docker context with such an
+address (`DOCKER_CONTEXT`, `DOCKER_CONFIG`), a plan with a fault of this
 plugin is refused before it starts, and the refusal names the step. So no
 fault of it runs in the demo stack, where `tumultd` reaches Docker through
 [a proxy](../guides/production-deployment.md#the-docker-proxy-of-the-demo).

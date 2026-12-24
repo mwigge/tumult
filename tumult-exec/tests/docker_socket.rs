@@ -170,6 +170,107 @@ fn with_a_socket_or_a_variable_no_step_gets_nothing_changes() {
     }
 }
 
+/// The folder of the settings of the Docker CLI, with the context `far`
+/// over TCP and the context `near` through a socket.
+fn docker_config(bench: &Bench, config: Option<&str>) -> String {
+    use sha2::Digest as _;
+    for (name, host) in [
+        ("far", "tcp://10.0.0.7:2375"),
+        ("near", "unix:///run/user/1000/docker.sock"),
+        ("odd", "no address"),
+    ] {
+        let digest = sha2::Sha256::digest(name.as_bytes());
+        let id: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let meta = format!(r#"{{"Name":"{name}","Endpoints":{{"docker":{{"Host":"{host}"}}}}}}"#);
+        bench.write(&format!("docker/contexts/meta/{id}/meta.json"), &meta);
+    }
+    let file = bench.path("docker/config.json");
+    let _ = std::fs::remove_file(&file);
+    if let Some(config) = config {
+        std::fs::write(file, config).expect("config.json");
+    }
+    bench.text("docker")
+}
+
+#[test]
+fn a_docker_context_of_the_steps_is_judged_as_the_docker_cli_reads_it() {
+    let over_tcp = Some("tool.docker_socket_needed");
+    let unknown = Some("tool.docker_context_unknown");
+    let far = r#"{"auths":{"registry":{"auth":"a-login"}},"currentContext":"far"}"#;
+    let both = ["DOCKER_CONTEXT", "DOCKER_CONFIG"].as_slice();
+    let all = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"].as_slice();
+    let unix = "unix:///var/run/docker.sock";
+    // DOCKER_HOST, DOCKER_CONTEXT, config.json, what the steps get, the rule.
+    for (host, context, config, step_env, rule) in [
+        ("", "far", None, both, over_tcp),
+        ("", "near", Some(far), both, None),
+        ("", "default", Some(far), both, None),
+        ("", "", Some(far), both, over_tcp),
+        ("", "", Some(r#"{"currentContext":"near"}"#), both, None),
+        ("", "", Some(r#"{"currentContext":""}"#), both, None),
+        ("", "", Some("{}"), both, None),
+        ("", "", None, both, None),
+        ("", "gone", None, both, unknown),
+        ("", "odd", None, both, unknown),
+        ("", "", Some("not json"), both, unknown),
+        ("", "", Some(r#"{"currentContext":null}"#), both, None),
+        ("", "", Some(r#"{"currentContext":7}"#), both, unknown),
+        // DOCKER_HOST wins, as in the Docker CLI.
+        (unix, "far", Some(far), all, None),
+        ("tcp://10.0.0.7:2375", "near", None, all, over_tcp),
+        // The steps get the name of the context and not its folder.
+        ("", "near", None, &both[..1], unknown),
+        ("", "default", None, &both[..1], None),
+        ("", "far", Some(far), &both[1..], over_tcp),
+        // The steps get neither.
+        ("", "far", Some(far), &[], None),
+    ] {
+        let mut bench = Bench::new();
+        let folder = docker_config(&bench, config);
+        bench
+            .env
+            .set("DOCKER_HOST", host)
+            .set("DOCKER_CONTEXT", context)
+            .set("DOCKER_CONFIG", folder);
+        let case = format!("{host:?} {context:?} {config:?} {step_env:?}");
+
+        let found = refusals(&policy(&bench, step_env), &plan(vec![pause()], Vec::new()));
+
+        let rules: Vec<_> = found.iter().map(|(rule, _)| *rule).collect();
+        assert_eq!(rules, rule.into_iter().collect::<Vec<_>>(), "{case}");
+        let said = format!("{found:?}");
+        assert!(!said.contains("10.0.0.7"), "it names an address: {said}");
+        if let (Some("tool.docker_context_unknown"), Some((_, line))) = (rule, found.first()) {
+            assert!(line.contains("activity 'freeze-it'"), "{line}");
+            assert!(line.contains("can not be judged"), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_config_folder_that_is_no_absolute_path_or_holds_no_plain_file_is_not_judged() {
+    let mut bench = Bench::new();
+    let folder = docker_config(&bench, None);
+    let plan = plan(vec![pause()], Vec::new());
+    let policy = policy(&bench, &["DOCKER_CONFIG"]);
+    let rule = || refusals(&policy, &plan).first().map(|(rule, _)| *rule);
+
+    bench.env.set("DOCKER_CONFIG", "docker");
+    assert_eq!(rule(), Some("tool.docker_context_unknown"));
+    bench.env.set("DOCKER_CONFIG", folder);
+    assert_eq!(rule(), None);
+    let file = bench.path("docker/config.json");
+    std::fs::create_dir(&file).unwrap();
+    assert_eq!(rule(), Some("tool.docker_context_unknown"));
+    std::fs::remove_dir(&file).unwrap();
+    // One byte more than is read of such a file.
+    let long = format!("{{}}{}", " ".repeat(1024 * 1024 - 2));
+    std::fs::write(&file, &long).unwrap();
+    assert_eq!(rule(), None);
+    std::fs::write(&file, long + " ").unwrap();
+    assert_eq!(rule(), Some("tool.docker_context_unknown"));
+}
+
 /// A `pumba` of the machine talks to Docker itself and mounts nothing.
 #[test]
 fn over_tcp_a_pumba_program_of_the_machine_needs_no_socket() {

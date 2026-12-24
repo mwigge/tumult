@@ -89,6 +89,9 @@ fn every_rule() -> Vec<Rule> {
             function: function(),
             over: "tcp".into(),
         },
+        Rule::DockerContextUnknown {
+            function: function(),
+        },
         Rule::ArgumentNameTwice {
             argument: argument(),
         },
@@ -145,6 +148,7 @@ fn every_rule() -> Vec<Rule> {
             | Rule::NoopServerValue
             | Rule::NetworkPolicyNamespace
             | Rule::DockerSocketNeeded { .. }
+            | Rule::DockerContextUnknown { .. }
             | Rule::ArgumentNameTwice { .. }
             | Rule::ArgumentNameCase { .. }
             | Rule::ArgumentForm { .. }
