@@ -133,6 +133,7 @@ aims by the same argument takes them, a probe among them.
 | One definition names no user, another of the same server does | The user of the other one, and the draft names its source |
 | Two definitions name another user each | Each draft has the user of its own definition, and says who names another |
 | A definition names none, and the others disagree | No draft of a fault that needs it, with the reason |
+| A step on one system acts on the container of another, which has a definition of its own | No draft for the first system acts there |
 | They get in with a password | No draft of a fault that needs it: a person writes the file |
 | They take the value from the configuration or a secret | The same |
 

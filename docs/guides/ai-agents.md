@@ -92,7 +92,7 @@ The answers below are real, and shortened.
 { "id": "cand-4f35203171c0a993",
   "function": "tumult-db-redis::simulate-hang", "fits": ["redis"],
   "why": [{ "rule": "never-tested",
-            "says": "No run injected tumult-db-redis::simulate-hang on cache." }],
+            "says": "No run tested tumult-db-redis::simulate-hang on cache." }],
   "may_set": [{ "name": "duration", "min": 1, "max": 60,
                 "means": "how long the server hangs, in seconds" }] }
 ```
@@ -101,23 +101,24 @@ The answers below are real, and shortened.
 `{"candidate": "cand-4f35203171c0a993", "values": {"duration": "20"}}`:
 
 ```json
-{ "draft": "draft-c25991835af75172", "version": 1, "content_hash": "022dc6f4...",
+{ "draft": "draft-75ce69eba85f52fe", "version": 1, "content_hash": "293436aa...",
   "drafted_by": "olga", "client": "claude-code", "tier": "T3", "bound": false,
   "next": ["A person reads the draft and its reasons.",
-           "Dry-run it for staging and ask for the run. It waits until an admin who did not ask for it approves it."] }
+           "Dry-run it and ask for the run, both by the id of the draft: it runs in staging only. It waits until an admin who did not ask for it approves it."] }
 ```
 
-Its page in Krönika says "Drafted by an agent for olga" and shows the
-reasons. A user who does not see staging does not see the draft.
+The draft is named `simulate-hang on cache: back within 30 s`: 20 s of hang, 5 s
+to come back and 5 s of margin. Its page in Krönika says "Drafted by an agent
+for olga" and shows the reasons. A user who does not see staging does not see the draft.
 
-**3. The run.** `tumult_dry_run` with `{"draft": "draft-c25991835af75172"}` says
+**3. The run.** `tumult_dry_run` with `{"draft": "draft-75ce69eba85f52fe"}` says
 `allowed: true` and gives the `execution_hash`. Olga says yes, and
 `tumult_submit_run` answers `pending_approval`. An admin approves it.
 `tumult_run_status` then says:
 
 ```json
 { "state": "passed", "requested_by": "olga", "approved_by": "admin",
-  "experiment_id": "a3a6585c-7c6c-40d5-9b6d-ae4ed9bc2fd5" }
+  "experiment_id": "b52be925-2915-4451-b2b7-cc9dd369f55c" }
 ```
 
 **4. The lesson.** `tumult_run_findings` with that id:
@@ -136,8 +137,8 @@ gives the draft, its runs, the risks they left open and the re-test, in one
 answer:
 
 ```json
-{ "draft": "draft-c25991835af75172", "came_of_it": {
-    "says": "Tested: it held in the run 0dcb008a-d64e-8b25-88d8-accce1a56f1f.",
+{ "draft": "draft-75ce69eba85f52fe", "came_of_it": {
+    "says": "Tested: it held in the run 787ab6ba-515f-8814-a1f2-1be6cb1bfea4.",
     "risks": [], "retest": null } }
 ```
 
