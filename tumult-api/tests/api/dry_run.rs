@@ -123,8 +123,8 @@ async fn each_way_to_ask_for_a_plan_names_the_same_refusals_with_their_rules() {
     ];
     assert_eq!(rules(&body), expected, "{body}");
     let reasons = body["refusals"].to_string();
-    assert!(reasons.contains("activity 'free-step'"), "{body}");
-    assert!(reasons.contains("activity 'unknown-tool'"), "{body}");
+    assert!(reasons.contains("step 'free-step'"), "{body}");
+    assert!(reasons.contains("step 'unknown-tool'"), "{body}");
     assert!(!body.to_string().contains(tools.folder()), "{body}");
     let line = &logs.named("api.run.dry_run")[0];
     assert_eq!(
@@ -149,7 +149,7 @@ async fn each_way_to_ask_for_a_plan_names_the_same_refusals_with_their_rules() {
             .collect();
         assert_eq!(named, expected.map(|(rule, _)| rule), "{answer}");
         let error = answer["error"].as_str().unwrap();
-        assert!(error.contains("activity 'free-step'"), "{answer}");
+        assert!(error.contains("step 'free-step'"), "{answer}");
     }
     assert_eq!(rows_of_runs(&p), before);
 }
@@ -197,8 +197,8 @@ async fn a_step_that_needs_the_docker_socket_is_refused_where_docker_is_reached_
         "{body}"
     );
     let reason = body["refusals"][0]["reason"].as_str().unwrap();
-    let said = "activity 'say-it': the function admin-plugin/say needs the Docker socket; this \
-                server reaches Docker over tcp";
+    let said = "step 'say-it' uses admin-plugin/say, which needs the Docker socket. This machine \
+                reaches Docker over tcp";
     assert!(reason.starts_with(said), "{body}");
     assert!(!reason.contains("docker-proxy"), "{body}");
     assert_eq!(status, 422, "{asked}");
@@ -223,7 +223,7 @@ async fn a_gameday_with_an_experiment_that_can_not_start_is_not_valid_and_does_n
     assert_eq!(status, 400, "{body}");
     let error = body["error"].as_str().unwrap();
     assert!(error.starts_with("experiment \"two.toon\""), "{body}");
-    assert!(error.contains("activity 'free-step'"), "{body}");
+    assert!(error.contains("step 'free-step'"), "{body}");
 
     // It was valid once, and then the admin withdrew the plugin.
     let mut runs = day;
@@ -405,7 +405,7 @@ async fn a_schedule_of_a_plan_the_daemon_refuses_is_not_made() {
 
     assert_eq!(status, 422, "{body}");
     let error = body["error"].as_str().unwrap();
-    assert!(error.contains("activity 'free-step'"), "{body}");
+    assert!(error.contains("step 'free-step'"), "{body}");
     assert!(
         rules_of(&body).contains(&"tool.process_not_listed"),
         "{body}"

@@ -292,7 +292,7 @@ method[1]:
 
     let (status, body) = approve(&p.srv.base, &p.root, &run_id).await;
 
-    assert_changed(status, &body, "fault.sh' of activity 'fault'");
+    assert_changed(status, &body, "fault.sh' of step 'fault'");
 }
 
 // ── 6. An admin with environment scopes ──

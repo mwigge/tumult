@@ -140,7 +140,14 @@ fn mcp_service(handler: Arc<TumultHandler>) -> StreamableHttpService<Arc<TumultH
 
 /// The one answer to a token that names no one: unknown, expired,
 /// revoked, or of another kind. It says nothing of which.
-const NAMES_NO_ONE: &str = "The access token is not valid";
+const NAMES_NO_ONE: &str = "This token is not valid here. It may have ended, or it may be a \
+     token for the API: beside a Tumult daemon this server takes only a token for MCP. How to make \
+     one: https://tumult.rs/guides/mcp-guide.html";
+
+/// The answer to a request with no token.
+const NO_TOKEN: &str = "This server needs a token to know who you are. Make a token for MCP and \
+     send it as the header Authorization: Bearer <token>. In the demo: make mcp-token. How to make \
+     one elsewhere: https://tumult.rs/guides/mcp-guide.html";
 
 /// How long a caller waits when the daemon could not check its token.
 const DAEMON_RETRY_SECS: u64 = 5;
@@ -664,7 +671,7 @@ fn daemon_unavailable() -> Response {
 /// code, as RFC 6750 asks. The server serves no metadata of an
 /// authorization server, so the challenge names none.
 fn challenge() -> Response {
-    let body = serde_json::json!({ "error_description": "An access token is needed" });
+    let body = serde_json::json!({ "error_description": NO_TOKEN });
     let mut response = (StatusCode::UNAUTHORIZED, Json(body)).into_response();
     response.headers_mut().insert(
         WWW_AUTHENTICATE,

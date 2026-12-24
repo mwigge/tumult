@@ -118,7 +118,10 @@ async fn a_token_for_the_api_names_no_one_to_mcp() {
     let (status, body) = get_auth(&srv.base, "/api/mcp/principal", &olga).await;
 
     assert_eq!(status, 401, "{body}");
-    assert_eq!(body, json!({"error": "authentication required"}));
+    assert_eq!(
+        body,
+        json!({"error": "you are not signed in, or your token is not valid. Sign in again, or send another token"})
+    );
 }
 
 #[tokio::test]

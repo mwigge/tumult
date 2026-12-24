@@ -448,7 +448,9 @@ async fn a_campaign_whose_second_experiment_fails_the_check_fails_before_the_fir
     assert_eq!(parent["state"], "failed");
     let error = parent["error"].as_str().unwrap_or_default();
     assert!(
-        error.starts_with("experiment 'probe two' (reg-step-1): nothing fills ${MISSING}"),
+        error.starts_with(
+            "experiment 'probe two' (reg-step-1): nothing gives a value to ${MISSING}. "
+        ),
         "{error}"
     );
 }
@@ -546,7 +548,7 @@ async fn a_campaign_whose_second_experiment_can_not_start_fails_before_the_first
          duration_s: 1.0\nmethod[1]:",
     );
     for (second, why) in [
-        (refused, "activity 'free-step'"),
+        (refused, "step 'free-step'"),
         (no_program.as_str(), "the load needs the program oha"),
     ] {
         let fx = fixture_with(real_executor());

@@ -84,8 +84,8 @@ impl Rule {
             Self::ImageNotListed => RuleWords::new(
                 "starts a container image that is not allowed",
                 "Tumult starts only its own default images and those an admin listed.",
-                "Leave the image out to use the default one. Or ask an admin to add this image to \
-                 the list images of the tool policy file.",
+                "Ask an admin to go back to the default image, or to add this one to the list \
+                 images of the tool policy file.",
             ),
             Self::LoadToolNotProvided => RuleWords::new(
                 "uses a load tool that Tumult does not have",

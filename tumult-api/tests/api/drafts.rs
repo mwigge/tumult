@@ -232,7 +232,12 @@ async fn a_draft_is_seen_only_by_those_who_see_its_environment() {
         row["draft"],
         json!({"id": id, "version": 1, "environment": "staging"})
     );
-    let unknown = |id: &str| json!({"error": format!("unknown registry id {id:?}")});
+    let unknown = |id: &str| {
+        json!({"error": format!(
+            "unknown registry id {id:?}. Check the text of the experiment once more: that gives it \
+             a new id"
+        )})
+    };
     let (status, body) = get_auth(base, &format!("/api/registry/{registry_id}"), &pia).await;
     assert_eq!((status, body), (404, unknown(registry_id)));
     let ask = json!({

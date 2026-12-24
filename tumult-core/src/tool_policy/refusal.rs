@@ -242,17 +242,20 @@ impl PlanRefusal {
 }
 
 /// The refusal of `owner` by `rule`, with the name of the step in a command
-/// that asks for it. A name that is not plain could carry more than a name
-/// into the shell of an admin, so it is left out.
+/// that asks for it. A name of words goes there in quotes. Any other name
+/// could carry more than a name into the shell of an admin, so it is left
+/// out.
 fn line_of(owner: &str, rule: &Rule) -> String {
     let line = rule.words().of(owner);
     let name = owner
         .split_once(" '")
-        .and_then(|(_, rest)| rest.strip_suffix('\''))
-        .filter(|name| crate::engine::is_a_plain_name(name));
+        .and_then(|(_, rest)| rest.strip_suffix('\''));
     match name {
-        Some(name) => line.replace("<step name>", name),
-        None => line,
+        Some(name) if crate::engine::is_a_plain_name(name) => line.replace("<step name>", name),
+        Some(name) if name.split(' ').all(crate::engine::is_a_plain_name) => {
+            line.replace("<step name>", &format!("'{name}'"))
+        }
+        _ => line,
     }
 }
 
@@ -371,7 +374,7 @@ mod tests {
     #[test]
     fn a_step_name_that_is_not_plain_stays_out_of_the_command_of_the_admin() {
         let refusal = PlanRefusal::Steps(vec![step(0, Rule::ProcessNotListed)]);
-        for name in ["x; echo hi", "$(id)", "a b", "it's", "-h"] {
+        for name in ["x; echo hi", "$(id)", "it's", "-h", "a -h", "a  b", ""] {
             let mut odd = plan();
             odd.method[0].name = name.into();
             let said = refusal.named_in(&odd);
@@ -380,6 +383,18 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn a_step_name_of_words_goes_into_the_command_in_quotes() {
+        let refusal = PlanRefusal::Steps(vec![step(0, Rule::RemoteNotListed)]);
+        let mut words = plan();
+        words.method[0].name = "look on the host".into();
+        let said = refusal.named_in(&words);
+        assert!(
+            said.ends_with("tumult tools allow-step <experiment file> 'look on the host'"),
+            "{said}"
+        );
     }
 
     #[test]

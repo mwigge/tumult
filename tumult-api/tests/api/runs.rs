@@ -162,7 +162,10 @@ async fn validate_names_a_structural_fault() {
 
     let body = validate_toon(&srv.base, "title: broken\n", json!({})).await;
     assert_eq!(body["valid"], false, "{body}");
-    assert_eq!(body["error"], "validate: experiment has no method steps");
+    assert_eq!(
+        body["error"],
+        "validate: the experiment has no steps. Add at least one step under method"
+    );
 
     // A placeholder with no value, with and without other variables.
     for vars in [json!({"other": "x"}), json!({})] {

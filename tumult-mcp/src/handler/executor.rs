@@ -287,14 +287,15 @@ mod tests {
         let not_taken = ProcessExecutor::new(&Err("the file is unreadable".into()), HashMap::new())
             .execute(&step);
 
-        for outcome in [&without_entry, &other_entry, &not_taken] {
+        let own_program = "step 'test' starts a program of its own";
+        for (outcome, said) in [
+            (&without_entry, own_program),
+            (&other_entry, own_program),
+            (&not_taken, "step 'test' is refused: "),
+        ] {
             assert!(!outcome.success, "{outcome:?}");
             assert!(
-                outcome
-                    .error
-                    .as_deref()
-                    .unwrap_or_default()
-                    .contains("activity 'test' is refused"),
+                outcome.error.as_deref().unwrap_or_default().contains(said),
                 "{outcome:?}"
             );
         }
@@ -361,7 +362,7 @@ mod tests {
         let outcome = allowing(&activity, HashMap::new()).execute(&activity);
         let error = outcome.error.unwrap();
         assert!(
-            error.contains("unknown script plugin: missing-script-plugin-for-review"),
+            error.contains("Tumult has no script plugin 'missing-script-plugin-for-review'"),
             "{error}"
         );
     }

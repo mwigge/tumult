@@ -118,7 +118,7 @@ async fn a_growing_log_holds_an_approval_by_its_name_and_no_break_glass() {
         let (status, body) = approve(base, &p.root, &run_id).await;
         assert_eq!(status, 409, "{body}");
         let named = format!(
-            "the file of the argument '{}' of activity 'look'",
+            "the file of the argument '{}' of step 'look'",
             log.display()
         );
         assert_eq!(body["changed"], json!([named]), "{body}");
@@ -131,7 +131,7 @@ async fn a_growing_log_holds_an_approval_by_its_name_and_no_break_glass() {
     let (status, body) = break_glass(&p, &p.root, &run_id).await;
     assert_eq!(status, 200, "{body}");
     let named = format!(
-        "the file of the argument '{}' of activity 'look'",
+        "the file of the argument '{}' of step 'look'",
         log.display()
     );
     assert_eq!(body["changed"], json!([named]), "{body}");
@@ -206,7 +206,7 @@ async fn an_entry_that_ended_before_the_start_is_named_and_no_file_is() {
 
         let waiting = waits_again(&p.srv.base, &p.olga, &run_id).await;
         let voided = detail_of(&waiting, "approval_voided");
-        assert!(voided.contains("expired"), "{voided}");
+        assert!(voided.contains("its permission ended on"), "{voided}");
         assert!(!voided.contains("the file of"), "{voided}");
         assert!(
             voided.contains("is void, the request binds pin"),
@@ -574,7 +574,10 @@ async fn a_stop_of_a_run_that_ends_at_the_same_moment_says_how_it_ended() {
     let session = session_of_an_operator(&p).await;
     let registry_id = register(&p.srv.base, &p.olga, RUN_TOON).await;
     for (state, error) in [
-        ("passed", "run already terminal"),
+        (
+            "passed",
+            "this run ended already, so there is nothing to stop",
+        ),
         (
             "rollback_pending",
             "the run ended and waits for its rollback; retry it",
@@ -618,7 +621,7 @@ async fn a_stop_that_meets_the_end_of_a_run_is_no_error_of_the_daemon() {
         .await;
 
         assert_eq!(status, 409, "{round}: {body}");
-        let told = json!({"error": "run already terminal", "state": "expired"});
+        let told = json!({"error": "this run ended already, so there is nothing to stop", "state": "expired"});
         assert_eq!(body, told, "{round}");
     }
 }

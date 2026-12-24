@@ -85,7 +85,7 @@ async fn a_fault_of_the_file_is_told_in_the_words_of_the_cli() {
          description: d\n      evidence: e\nmethod[3]:",
     );
     for (toon, words) in [
-        (placeholder, "template: nothing fills ${zone}: "),
+        (placeholder, "template: nothing gives a value to ${zone}. "),
         (requirement, "did you mean 'dora.art12'?"),
     ] {
         let body = json!({"toon": toon});

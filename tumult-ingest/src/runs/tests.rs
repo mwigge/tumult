@@ -2350,7 +2350,7 @@ async fn a_queued_run_whose_script_is_not_in_its_plugin_folder_fails_with_the_ch
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
     assert_eq!(
         run_row(&fx, &run_id)["error"],
-        "1 step names something this binary cannot run:\n  activity 'fault' uses \
+        "Tumult starts nothing, because 1 step has a mistake:\n  step 'fault' uses \
          lab-target::vanish: script not found: actions/vanish.sh"
     );
     assert!(!marker.exists(), "the first step ran");
@@ -2638,8 +2638,10 @@ async fn a_second_refusal_of_the_runner_names_the_step_as_written() {
     }
     assert_eq!(
         error,
-        "runner: 1 step is refused by the tool policy:\n  activity 'step-${n}': its \
-         allow_steps entry of the tool policy expired on 2026-12-19"
+        "runner: Tumult starts nothing, because 1 step may not run:\n  step 'step-${n}' may not \
+         run any more: its permission ended on 2026-12-19. An admin allowed it until that day. \
+         Ask an admin, who can allow it again with: tumult tools allow-step <experiment file> \
+         <step name>"
     );
 }
 
@@ -2729,10 +2731,13 @@ async fn a_queued_run_with_a_free_process_step_fails_before_its_durable_start() 
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
     assert_eq!(
         run_row(&fx, &run_id)["error"],
-        "1 step is refused by the tool policy:\n  activity 'first': a process step runs only \
-         under an exact allow_steps entry of the tool policy\n\
-         An admin allows one exact process step with: tumult tools allow-step \
-         <experiment file> <activity name>"
+        format!(
+            "Tumult starts nothing, because 1 step may not run:\n  {}",
+            tumult_core::tool_policy::Rule::ProcessNotListed
+                .words()
+                .of("step 'first'")
+                .replace("<step name>", "first")
+        )
     );
     assert!(!marker.exists(), "the first step ran");
 }
@@ -2755,7 +2760,10 @@ async fn the_check_of_a_plain_queue_refuses_a_placeholder_that_nothing_fills() {
 
     assert_eq!(await_terminal(&fx, &run_id).await, run_state::FAILED);
     let error = run_row(&fx, &run_id)["error"].as_str().unwrap().to_string();
-    assert!(error.starts_with("nothing fills ${MISSING}"), "{error}");
+    assert!(
+        error.starts_with("nothing gives a value to ${MISSING}. "),
+        "{error}"
+    );
     assert!(fx.executed.lock().unwrap().is_empty());
 }
 
@@ -3221,9 +3229,10 @@ async fn a_queued_http_step_with_a_server_value_to_an_unlisted_host_is_refused()
     assert_eq!(
         error,
         format!(
-            "1 step is refused by the tool policy:\n  activity 'call-shop': {}\n{}",
-            tumult_core::tool_policy::HttpRule::HostNotListed,
-            tumult_core::tool_policy::HOW_TO_ALLOW_HOST
+            "Tumult starts nothing, because 1 step may not run:\n  {}",
+            tumult_core::tool_policy::HttpRule::HostNotListed
+                .words()
+                .of("step 'call-shop'")
         )
     );
     assert_eq!(
@@ -3289,13 +3298,15 @@ async fn a_queued_native_step_with_a_filled_name_is_refused_without_the_value() 
         // refused first as a function this binary does not have, named as
         // written.
         let by_the_policy = format!(
-            "1 step is refused by the tool policy:\n  activity 'call-shop': {}",
+            "Tumult starts nothing, because 1 step may not run:\n  {}",
             tumult_core::tool_policy::Rule::NativeNameFilled
+                .words()
+                .of("step 'call-shop'")
         );
         assert!(
             error == by_the_policy
                 || error.contains(
-                    "activity 'call-shop' uses unknown function 'tumult-http::${config.tok}'"
+                    "step 'call-shop' names the function '${config.tok}', and tumult-http has no function of that name"
                 ),
             "{error}"
         );
@@ -3339,9 +3350,9 @@ async fn the_worker_tells_a_refused_plan_as_written_and_in_full_to_the_service_l
     )
     .await;
 
-    assert!(error.contains("activity 'step-${v}'"), "{error}");
+    assert!(error.contains("step 'step-${v}'"), "{error}");
     assert!(!error.contains(CALLER), "{error}");
-    assert!(error.contains("activity 'call-shop'"), "{error}");
+    assert!(error.contains("step 'call-shop'"), "{error}");
     assert_eq!(
         tumult_test_utils::parts_beyond(SERVER, &error, &definition),
         Vec::<String>::new(),
@@ -4147,7 +4158,7 @@ async fn a_stored_rollback_the_policy_refuses_says_which_step_and_runs_the_other
     assert_eq!(run["state"], serde_json::json!(run_state::ROLLBACK_PENDING));
     let error = run["error"].as_str().unwrap();
     assert!(error.starts_with("a fault may still be active"), "{error}");
-    assert!(error.contains("activity 'undo'"), "{error}");
+    assert!(error.contains("step 'undo'"), "{error}");
     let trail = Store::at(&fx.db_path)
         .read_only()
         .unwrap()
@@ -5461,7 +5472,7 @@ impl ActivityExecutor for UnderAnEntry {
         tumult_core::tool_policy::PlanRefusal,
     > {
         Ok(Some(tumult_core::tool_policy::ToolPolicyRecord {
-            admin_steps: vec!["activity 'filled s3cret' runs under an entry".into()],
+            admin_steps: vec!["step 'filled s3cret' runs under an entry".into()],
             ..Default::default()
         }))
     }
@@ -5486,7 +5497,7 @@ async fn a_run_with_a_step_under_an_entry_of_the_operator_says_so_on_its_trail()
     );
     let written = tumult_core::engine::parse_experiment(TEST_TOON).unwrap();
     let name = &written.method[0].name;
-    let line = format!("activity '{name}' runs under an allow_steps entry of the tool policy");
+    let line = format!("step '{name}' runs under an allow_steps entry of the tool policy");
 
     let planned = queue.operator_steps(&written, &written, "dev");
     let run_id = queue.enqueue(request(), None).await.unwrap();

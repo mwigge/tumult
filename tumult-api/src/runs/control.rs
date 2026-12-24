@@ -332,10 +332,10 @@ pub async fn stop(
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     match queue.stop(&id, principal.actor().as_deref()).await {
         Ok(()) => Ok(Json(json!({"run_id": id, "stop": "requested"}))),
-        Err(StopError::NotFound) => Err(not_found(format!("unknown run id {id:?}"))),
+        Err(StopError::NotFound) => Err(not_found(crate::error::unknown_run(&id))),
         Err(StopError::Terminal(state)) => Err((
             StatusCode::CONFLICT,
-            Json(json!({"error": "run already terminal", "state": state})),
+            Json(json!({"error": "this run ended already, so there is nothing to stop", "state": state})),
         )
             .into_response()
             .into()),
@@ -414,7 +414,7 @@ pub async fn retry_rollback(
         )
             .into_response()
             .into()),
-        Ok(RetriedRollback::NotFound) => Err(not_found(format!("unknown run id {id:?}"))),
+        Ok(RetriedRollback::NotFound) => Err(not_found(crate::error::unknown_run(&id))),
         Err(e) => Err(internal(e)),
     }
 }

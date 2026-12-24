@@ -171,6 +171,12 @@ pub(crate) fn forbidden(msg: impl Into<String>) -> ApiError {
     error(StatusCode::FORBIDDEN, msg)
 }
 
+/// The 404 of a run that is not there. A run that the caller may not see
+/// reads the same. The tour of the labs looks for the first three words.
+pub(crate) fn unknown_run(id: &str) -> String {
+    format!("unknown run id {id:?}. Check it, or look for the run on the page Runs")
+}
+
 /// 404 JSON error response.
 pub(crate) fn not_found(msg: impl Into<String>) -> ApiError {
     error(StatusCode::NOT_FOUND, msg)

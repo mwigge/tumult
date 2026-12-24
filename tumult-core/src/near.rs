@@ -6,7 +6,9 @@
 /// its reader to a name that is unlike theirs.
 #[must_use]
 pub fn nearest<'a>(written: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    let most = (written.chars().count() / 3).max(1);
+    // Every plugin of Tumult shares this start: it makes no two names near.
+    let own = written.strip_prefix("tumult-").unwrap_or(written);
+    let most = (own.chars().count() / 3).max(1);
     known
         .into_iter()
         .map(|name| (strsim::damerau_levenshtein(written, name), name))
@@ -46,5 +48,7 @@ mod tests {
         assert_eq!(nearest("ab", ["cd"]), None);
         assert_eq!(nearest("ab", ["ac"]), Some("ac"));
         assert_eq!(did_you_mean("widget", ["title"]), "");
+        assert_eq!(nearest("tumult-nope", ["tumult-hold", "tumult-net"]), None);
+        assert_eq!(nearest("tumult-htp", ["tumult-http"]), Some("tumult-http"));
     }
 }
