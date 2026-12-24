@@ -987,3 +987,22 @@ fn no_refusal_over_http_names_a_folder_of_the_server() {
     let own = stdio.call("tumult_validate", json!({ "experiment_path": "link.toon" }));
     assert!(text(&own).contains(&hidden[1]), "{own}");
 }
+
+#[test]
+fn a_page_of_a_list_holds_at_most_1000_items() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    let mut page = |limit: u64| {
+        server.call(
+            "tumult_list_journals",
+            json!({ "path": ".", "limit": limit }),
+        )
+    };
+    let most = page(1000);
+    assert!(!is_error(&most), "{most}");
+    let more = page(1001);
+    assert!(
+        text(&more).contains("exceeds the maximum of 1000"),
+        "{more}"
+    );
+}
