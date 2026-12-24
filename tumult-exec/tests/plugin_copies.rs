@@ -205,7 +205,8 @@ fn a_private_copy_changed_during_a_run_is_refused_before_the_step() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap_or_default();
     assert!(
-        error.starts_with("the private copy of the plugin 'admin-plugin' changed during the run"),
+        error.starts_with("the private copy of the plugin 'admin-plugin' changed during the run")
+            && error.ends_with("Changed: actions/say.sh"),
         "{error}"
     );
     assert!(!marker.exists(), "the changed copy ran");

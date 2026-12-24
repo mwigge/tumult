@@ -125,6 +125,21 @@ impl PluginTree {
         Ok(Self::from_files(files, ""))
     }
 
+    /// The path of each file that `other` has in another form, has not, or
+    /// has beside the files of this tree, sorted.
+    #[must_use]
+    pub fn changed_in(&self, other: &Self) -> Vec<String> {
+        let changed = |from: &Self, to: &Self| {
+            let files = from.files.iter().filter(|file| !to.files.contains(file));
+            files.map(|file| file.path.clone()).collect::<Vec<_>>()
+        };
+        let mut paths = changed(self, other);
+        paths.extend(changed(other, self));
+        paths.sort();
+        paths.dedup();
+        paths
+    }
+
     /// The SHA-256 of the tree, as [`tree_digest`] takes it.
     #[must_use]
     pub fn digest(&self) -> String {

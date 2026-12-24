@@ -412,3 +412,28 @@ fn a_link_above_a_plugin_folder_does_not_hide_a_folder_others_may_write() {
         })
     );
 }
+
+#[test]
+fn the_files_that_changed_in_a_tree_are_named_each_once() {
+    let tree = |files: &[(&str, bool, &str)]| {
+        let files = files
+            .iter()
+            .map(|(path, executable, text)| file(path, *executable, text.as_bytes()));
+        PluginTree::from_files(files.collect(), "")
+    };
+    let was = tree(&[
+        ("a.sh", false, "a"),
+        ("b.sh", false, "b"),
+        ("c.sh", false, "c"),
+        ("gone.sh", false, "g"),
+    ]);
+    let now = tree(&[
+        ("a.sh", false, "a"),
+        ("b.sh", false, "other"),
+        ("c.sh", true, "c"),
+        ("new.sh", false, "n"),
+    ]);
+
+    assert_eq!(was.changed_in(&now), ["b.sh", "c.sh", "gone.sh", "new.sh"]);
+    assert_eq!(was.changed_in(&was), Vec::<String>::new());
+}

@@ -288,8 +288,9 @@ fn check_copy(tree: &Path, plugin: &DiscoveredPlugin) -> Result<(), String> {
     if digest != plugin.digest {
         return Err(format!(
             "the private copy of the plugin '{name}' changed during the run: it was {}, it is \
-             now {digest}",
-            plugin.digest
+             now {digest}. Changed: {}",
+            plugin.digest,
+            plugin.tree.changed_in(&read).join(", ")
         ));
     }
     Ok(())
