@@ -59,9 +59,14 @@ pub(super) fn check(text: &str) -> Result<(), String> {
     Err(format!(
         "line {header} has the field names of a table, and they are too long for a file of \
          {lines} lines: each row takes the names again, so the file could fill the memory. Write \
-         shorter names and no fields inside fields, or write each row as `- name: value` lines"
+         shorter names and no fields inside fields, or write each row as `- name: value` lines. \
+         Is the line a text, and no table? Then put it in quotes"
     ))
 }
+
+/// How often [`names_go_on`] may walk the length of a line. A line that Tumult
+/// writes is walked once for each delimiter.
+const WALKS: usize = 64;
 
 /// Whether `line` may name the fields of a table: both readers want nothing
 /// but spaces after its colon.
@@ -74,9 +79,11 @@ fn may_name_fields(line: &str) -> bool {
 /// never wrote one.
 ///
 /// Each `]{` of each line is taken for the start of the names, whatever the
-/// line is, and is read as 0.5 reads names, for each delimiter there is.
+/// line is, and is read as 0.5 reads names, for each delimiter there is. A line
+/// with so many of them that this takes long is taken for one that goes on.
 pub(super) fn names_go_on(text: &str) -> bool {
     text.split('\n').any(|line| {
+        let mut left = line.len() * WALKS;
         line.match_indices(']').any(|(at, _)| {
             line[at + 1..]
                 .trim_start_matches(' ')
@@ -84,16 +91,17 @@ pub(super) fn names_go_on(text: &str) -> bool {
                 .is_some_and(|names| {
                     [',', '|', '\t']
                         .iter()
-                        .any(|by| has_an_open_name(names, *by))
+                        .any(|by| has_an_open_name(names, *by, &mut left))
                 })
         })
     })
 }
 
 /// Whether a quoted name in `names`, with `by` between them, does not end in
-/// its line.
-fn has_an_open_name(mut names: &str, by: char) -> bool {
+/// its line, or `left` bytes are not enough to know.
+fn has_an_open_name(mut names: &str, by: char, left: &mut usize) -> bool {
     loop {
+        let from = names.len();
         names = names.trim_start_matches(' ');
         if let Some(quoted) = names.strip_prefix('"') {
             let Some(end) = closing_quote(quoted) else {
@@ -104,6 +112,11 @@ fn has_an_open_name(mut names: &str, by: char) -> bool {
         // What 0.5 ends a name at. Only a delimiter has another name after it.
         let ends = |c: char| c == by || matches!(c, ' ' | ':' | '[' | ']' | '{' | '}');
         let end = names.find(ends).unwrap_or(names.len());
+        let walked = from - names.len() + end;
+        let Some(rest) = left.checked_sub(walked) else {
+            return true;
+        };
+        *left = rest;
         let Some(next) = names[end..].trim_start_matches(' ').strip_prefix(by) else {
             return false;
         };

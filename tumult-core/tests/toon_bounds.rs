@@ -130,6 +130,10 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
             rows(&format!("a[{n}]{{{}}}:", nested(200)), "  1", n),
         ),
         (
+            "a line of many texts that look like the names of a table",
+            format!("a[{n}]: {}\n", vec!["\"]{a\""; n].join(",")),
+        ),
+        (
             "a long name over short rows",
             rows(&format!("a[{n}]{{{}}}:", "n".repeat(n)), "  1", n),
         ),
@@ -500,6 +504,18 @@ fn a_large_plan_is_read_in_seconds_and_not_in_minutes() {
 
     let most = TIME_PER_BYTE * u32::try_from(text.len()).unwrap() / 5;
     assert!(cost.time <= most, "{:?} for {}", cost.time, text.len());
+}
+
+/// A long text without quotes can look like the names of a table.
+#[test]
+fn a_long_text_that_looks_like_names_is_told_to_be_put_in_quotes() {
+    let list = "  - ok\n".repeat(1000);
+    let text = format!("note: {}{{x}}:\nitems[1000]:\n{list}", "n".repeat(2000));
+    let refused = toon::read::<Value>(&text).unwrap_err().to_string();
+    assert!(refused.contains("line 1 "), "{refused}");
+    assert!(refused.contains("put it in quotes"), "{refused}");
+    let quoted = format!("note: \"{}{{x}}:\"\nitems[1000]:\n{list}", "n".repeat(2000));
+    toon::read::<Value>(&quoted).unwrap();
 }
 
 #[test]
