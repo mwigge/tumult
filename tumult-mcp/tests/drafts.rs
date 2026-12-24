@@ -401,9 +401,9 @@ fn a_draft_that_changed_since_its_dry_run_is_not_asked_for() {
         let ask = json!({ "candidate": candidate["id"], "values": { "duration": duration } });
         facts(&olga.call("tumult_draft_experiment", &ask))
     };
-    let first = draft("1");
+    let first = draft("4");
     let seen = facts(&olga.call("tumult_dry_run", &json!({ "draft": first["draft"] })));
-    let second = draft("2");
+    let second = draft("6");
     assert_eq!(
         (&second["draft"], &second["version"]),
         (&first["draft"], &json!(2))
@@ -547,7 +547,7 @@ fn drafts_make_a_gameday_for_a_person_to_plan() {
     );
 }
 
-/// 1 s, then 60 s, then 1 s again: the answer that was given last, its dry
+/// 4 s, then 20 s, then 4 s again: the answer that was given last, its dry
 /// run and its request are one version.
 #[test]
 fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
@@ -559,9 +559,9 @@ fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
         let ask = json!({ "candidate": candidate["id"], "values": { "duration": duration } });
         facts(&olga.call("tumult_draft_experiment", &ask))
     };
-    draft("1");
+    draft("4");
     let long = draft("20");
-    let last = draft("1");
+    let last = draft("4");
     assert_eq!((&last["version"], &long["version"]), (&json!(1), &json!(2)));
 
     let dry = |arguments: &Value| facts(&olga.call("tumult_dry_run", arguments));
@@ -588,7 +588,7 @@ fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
     let again = facts(&olga.call(
         "tumult_draft_experiment",
         &json!({
-            "candidate": candidate["id"], "values": { "duration": "1" },
+            "candidate": candidate["id"], "values": { "duration": "4" },
         }),
     ));
     assert_eq!(again["registry_id"], last["registry_id"]);

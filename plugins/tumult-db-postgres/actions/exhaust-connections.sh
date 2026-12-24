@@ -38,7 +38,7 @@ set -f
 PIDS=""
 # What PostgreSQL says to the connections that it does not take.
 REFUSED=$(mktemp)
-# Trap to clean up background processes and pgpass file on signal/exit
+# Clean up the background processes and the files at the end, however it ends.
 # PIDS holds the process ids that this script started, split on blanks on
 # purpose. No word of it is read as a file pattern (set -f above).
 cleanup() {
@@ -47,7 +47,17 @@ cleanup() {
     done
     rm -f "${PGPASS_FILE}" "${REFUSED}"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A stop ends the connections: that PostgreSQL took none is then not true. What
+# it said so far is told before the file is gone.
+stopped() {
+    if [ -s "${REFUSED}" ]; then
+        echo "stopped. PostgreSQL said:" >&2
+        head -n 3 "${REFUSED}" >&2
+    fi
+    exit 143
+}
+trap stopped INT TERM
 
 i=0
 while [ "$i" -lt "${COUNT}" ]; do

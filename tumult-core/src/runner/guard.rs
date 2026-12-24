@@ -32,7 +32,15 @@ pub(super) struct Watched {
     /// The breach that halted the run.
     pub(super) halt: Option<HaltRecord>,
     /// The first guard that expects an outage and saw none.
-    pub(super) not_seen_by: Option<String>,
+    pub(super) not_seen: Option<NotSeen>,
+}
+
+/// A guard that saw nothing of the outage it was told to expect.
+#[derive(Debug)]
+pub(super) struct NotSeen {
+    pub(super) guard: String,
+    /// When the outage had to be over, from the start of the method.
+    pub(super) until: Duration,
 }
 
 /// Spawn the auto-halt guard monitor thread, if the experiment declares any
@@ -74,15 +82,27 @@ pub(super) fn spawn_guard_monitor(
 /// One guard and what its looks said so far.
 struct Watch {
     guard: Guard,
-    /// The failed looks in a row, those of the planned outage left out once
-    /// it is over.
+    /// The failed looks in a row, those of the planned outage too until it is
+    /// over.
     in_a_row: u32,
     /// What the last failed look read.
     read: Option<String>,
-    /// Whether a look failed.
-    seen: bool,
-    /// Whether the time of the planned outage passed with the target healthy.
-    settled: bool,
+    /// Where the planned outage is. `None` for a guard that expects none.
+    outage: Option<Outage>,
+}
+
+/// The planned outage of a guard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outage {
+    /// No look failed yet.
+    Awaited,
+    /// The target is down, and has to be back by the limit.
+    Down,
+    /// A look found it healthy again. From then on the guard is as any other.
+    Over,
+    /// The limit passed and no look had failed. The guard is as any other, and
+    /// what fails later is not the planned outage.
+    NotSeen,
 }
 
 impl Watch {
@@ -91,59 +111,70 @@ impl Watch {
             guard: guard.clone(),
             in_a_row: 0,
             read: None,
-            seen: false,
-            settled: false,
+            outage: guard.back_within_s.map(|_| Outage::Awaited),
         }
     }
 
     /// When the planned outage has to be over, from the start of the method.
     fn limit(&self) -> Option<Duration> {
-        let back_within_s = self.guard.back_within_s?;
-        Duration::try_from_secs_f64(back_within_s).ok()
+        Duration::try_from_secs_f64(self.guard.back_within_s?).ok()
     }
 
-    /// Whether the target is in its planned outage: down, and not yet too
-    /// long.
+    /// Whether the target is in its planned outage.
     fn is_down(&self) -> bool {
-        self.limit().is_some() && self.in_a_row > 0 && !self.settled
+        self.outage == Some(Outage::Down)
     }
 
-    /// Whether the target was not seen healthy again in time, `elapsed` after
-    /// the start of the method.
-    fn is_late(&self, elapsed: Duration) -> bool {
-        self.is_down() && self.limit().is_some_and(|limit| elapsed > limit)
+    /// Whether no look saw the planned outage.
+    fn missed_it(&self) -> bool {
+        matches!(self.outage, Some(Outage::Awaited | Outage::NotSeen))
     }
 
-    /// Take in a look that ended `elapsed` after the start of the method.
-    /// Whether it halts the run.
+    /// Take in a look that lasted from `from` to `to` after the start of the
+    /// method. Whether it halts the run.
     ///
-    /// A healthy look counts when it ends in time: one that ends later does
-    /// not show that the target was back.
-    fn look(&mut self, outcome: ActivityOutcome, elapsed: Duration) -> bool {
+    /// The last look at a target that is down starts at the limit, so a healthy
+    /// one may end `slack` later. One that ends after that does not show that
+    /// the target was back.
+    fn look(
+        &mut self,
+        outcome: ActivityOutcome,
+        (from, to): (Duration, Duration),
+        slack: Duration,
+    ) -> bool {
         let safe = probe_outcome_ok(
             &self.guard.probe,
             outcome.success,
             outcome.output.as_deref(),
         );
-        let in_time = self.limit().is_some_and(|limit| elapsed <= limit);
-        let is_late = self.is_late(elapsed);
-        let first = !self.seen;
+        let limit = self.limit().unwrap_or_default();
         if safe {
-            self.settled |= !in_time && !is_late;
-            if !is_late {
-                self.in_a_row = 0;
+            let too_late = self.is_down() && to > limit + slack;
+            if too_late {
+                return true;
             }
-            return is_late;
-        }
-        self.seen = true;
-        self.in_a_row += 1;
-        self.read = outcome.output;
-        if in_time {
+            self.in_a_row = 0;
+            match self.outage {
+                Some(Outage::Down) => self.outage = Some(Outage::Over),
+                Some(Outage::Awaited) if to >= limit => self.outage = Some(Outage::NotSeen),
+                _ => {}
+            }
             return false;
         }
-        // An outage that starts after its time is a longer one than planned.
-        let is_late = is_late || (first && self.limit().is_some());
-        is_late || self.in_a_row >= self.guard.min_breaches
+        self.in_a_row += 1;
+        self.read = outcome.output;
+        match self.outage {
+            Some(Outage::Awaited | Outage::Down) if from < limit => {
+                self.outage = Some(Outage::Down);
+                false
+            }
+            Some(Outage::Down) => true,
+            Some(Outage::Awaited) => {
+                self.outage = Some(Outage::NotSeen);
+                self.in_a_row >= self.guard.min_breaches
+            }
+            _ => self.in_a_row >= self.guard.min_breaches,
+        }
     }
 
     fn halt(&self, method_started: Instant) -> HaltRecord {
@@ -179,14 +210,16 @@ fn run_guard_monitor(
     method_started: Instant,
     stop_rx: &mpsc::Receiver<()>,
 ) -> Watched {
+    let slack = interval + interval / 2;
     let mut method_runs = true;
     loop {
         for watch in &mut watches {
             if !method_runs && !watch.is_down() {
                 continue;
             }
+            let from = method_started.elapsed();
             let outcome = run_guard_probe(&watch.guard, executor);
-            if watch.look(outcome, method_started.elapsed()) {
+            if watch.look(outcome, (from, method_started.elapsed()), slack) {
                 return halted(watch, method_token, method_started);
             }
         }
@@ -194,14 +227,14 @@ fn run_guard_monitor(
             return ended(&watches);
         }
 
-        // A look comes each interval, and the end of an outage at its time.
+        // A look comes each interval, and one more at the end of an outage.
         let elapsed = method_started.elapsed();
         let left = watches
             .iter()
             .filter(|watch| watch.is_down())
-            .filter_map(|watch| watch.limit()?.checked_sub(elapsed))
+            .filter_map(|watch| Some(watch.limit()?.saturating_sub(elapsed)))
             .min();
-        let wait = left.map_or(interval, |left| interval.min(left + JUST_AFTER));
+        let wait = left.map_or(interval, |left| interval.min(left));
         if method_runs {
             // The receive timeout doubles as the inter-sample pause: it
             // returns early (`Disconnected`) the instant the runner drops the
@@ -222,15 +255,8 @@ fn run_guard_monitor(
         if !method_runs && !watches.iter().any(Watch::is_down) {
             return ended(&watches);
         }
-        let elapsed = method_started.elapsed();
-        if let Some(watch) = watches.iter().find(|watch| watch.is_late(elapsed)) {
-            return halted(watch, method_token, method_started);
-        }
     }
 }
-
-/// Past the limit and no more: the limit itself is still in time.
-const JUST_AFTER: Duration = Duration::from_millis(1);
 
 /// Pull the plug: cancel the method so remaining activities are skipped.
 fn halted(watch: &Watch, method_token: &CancellationToken, method_started: Instant) -> Watched {
@@ -238,16 +264,20 @@ fn halted(watch: &Watch, method_token: &CancellationToken, method_started: Insta
     method_token.cancel();
     Watched {
         halt,
-        not_seen_by: None,
+        not_seen: None,
     }
 }
 
 /// The method ended and no guard halted it.
 fn ended(watches: &[Watch]) -> Watched {
-    let not_seen = |watch: &&Watch| watch.limit().is_some() && !watch.seen;
+    let not_seen = |watch: &&Watch| watch.missed_it();
+    let told = |watch: &Watch| NotSeen {
+        guard: watch.guard.name.clone(),
+        until: watch.limit().unwrap_or_default(),
+    };
     Watched {
         halt: None,
-        not_seen_by: watches.iter().find(not_seen).map(|w| w.guard.name.clone()),
+        not_seen: watches.iter().find(not_seen).map(told),
     }
 }
 
@@ -310,9 +340,10 @@ mod tests {
     use crate::types::Activity;
 
     /// What a guard that gives its target 10 s and takes two breaches says of
-    /// `looks`: each the second it ended at and whether it was healthy. The
-    /// first one that halts the run.
-    fn halts_at(looks: &[(u64, bool)]) -> Option<u64> {
+    /// `looks`: each the tenths of a second it lasted from and to, and whether
+    /// it was healthy. The first one that halts the run, and whether an outage was
+    /// missed.
+    fn judge(looks: &[(u64, u64, bool)]) -> (Option<u64>, bool) {
         let probe = Activity {
             tolerance: Some(Tolerance::Regex {
                 pattern: "ok".into(),
@@ -325,18 +356,18 @@ mod tests {
             min_breaches: 2,
             back_within_s: Some(10.0),
         });
-        looks.iter().copied().find_map(|(second, healthy)| {
+        let slack = Duration::from_millis(1_500);
+        let halts = looks.iter().copied().find_map(|(from, to, healthy)| {
             let outcome = ActivityOutcome {
                 success: true,
                 output: Some(if healthy { "ok" } else { "down" }.into()),
                 error: None,
                 duration_ms: 1,
             };
-            let halts = watch.look(outcome, Duration::from_secs(second));
-            // A late target halts at its next look at the latest.
-            assert!(!watch.is_late(Duration::from_secs(second)) || halts);
-            halts.then_some(second)
-        })
+            let at = |tenth: u64| Duration::from_millis(tenth * 100);
+            watch.look(outcome, (at(from), at(to)), slack).then_some(to)
+        });
+        (halts, watch.missed_it())
     }
 
     #[test]
@@ -344,23 +375,55 @@ mod tests {
         const UP: bool = true;
         const DOWN: bool = false;
         for (looks, halts) in [
-            // Back in time, also at the last moment.
-            (&[(1, DOWN), (9, DOWN), (10, UP), (15, UP)][..], None),
-            // A healthy look that ends later does not show that it was.
-            (&[(1, DOWN), (11, UP)], Some(11)),
-            (&[(1, DOWN), (11, DOWN)], Some(11)),
-            // Down once more in that time: it has to be over too.
-            (&[(1, DOWN), (3, UP), (9, DOWN), (11, UP)], Some(11)),
-            // An outage that starts after its time.
-            (&[(1, UP), (9, UP), (12, DOWN)], Some(12)),
-            // After it, two failed looks in a row halt the run, not one.
-            (&[(1, DOWN), (5, UP), (11, UP), (12, DOWN), (13, UP)], None),
+            (&[(9, 10, DOWN), (99, 100, UP), (150, 151, UP)][..], None),
+            // One that began before the limit is not the last one, and the look
+            // at the limit takes its time, and not more.
+            (&[(9, 10, DOWN), (99, 101, DOWN), (101, 115, UP)], None),
+            (&[(9, 10, DOWN), (100, 115, UP)], None),
+            (&[(9, 10, DOWN), (100, 116, UP)], Some(116)),
+            (&[(9, 10, DOWN), (99, 119, DOWN), (119, 120, UP)], Some(120)),
+            (&[(9, 10, DOWN), (100, 101, DOWN)], Some(101)),
+            // Back once, and then as any other guard: two in a row halt.
             (
-                &[(1, DOWN), (5, UP), (11, UP), (12, DOWN), (13, DOWN)],
-                Some(13),
+                &[(9, 10, DOWN), (30, 31, UP), (98, 99, DOWN), (109, 110, UP)],
+                None,
+            ),
+            (
+                &[
+                    (9, 10, DOWN),
+                    (30, 31, UP),
+                    (110, 111, DOWN),
+                    (121, 122, UP),
+                ],
+                None,
+            ),
+            (
+                &[(9, 10, DOWN), (30, 31, UP), (41, 42, DOWN), (52, 53, DOWN)],
+                Some(53),
+            ),
+            (
+                &[
+                    (9, 10, DOWN),
+                    (30, 31, UP),
+                    (120, 121, DOWN),
+                    (131, 132, DOWN),
+                ],
+                Some(132),
             ),
         ] {
-            assert_eq!(halts_at(looks), halts, "{looks:?}");
+            assert_eq!(judge(looks), (halts, false), "{looks:?}");
+        }
+        // An outage after its time is not the planned one.
+        for (looks, halts) in [
+            (&[(9, 10, UP), (90, 91, UP)][..], None),
+            (&[(90, 91, UP), (120, 121, DOWN), (131, 132, UP)], None),
+            (&[(90, 91, UP), (110, 111, UP), (120, 121, DOWN)], None),
+            (
+                &[(90, 91, UP), (120, 121, DOWN), (131, 132, DOWN)],
+                Some(132),
+            ),
+        ] {
+            assert_eq!(judge(looks), (halts, true), "{looks:?}");
         }
     }
 }

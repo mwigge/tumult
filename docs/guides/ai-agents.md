@@ -95,7 +95,7 @@ The answers below are real, and shortened.
   "function": "tumult-db-redis::simulate-hang", "fits": ["redis"],
   "why": [{ "rule": "never-tested",
             "says": "No run tested tumult-db-redis::simulate-hang on cache." }],
-  "may_set": [{ "name": "duration", "min": 1, "max": 20,
+  "may_set": [{ "name": "duration", "min": 4, "max": 20,
                 "means": "how long the server hangs, in seconds" }] }
 ```
 

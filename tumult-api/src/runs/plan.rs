@@ -229,10 +229,41 @@ async fn answer_of(
             "scope": scope_of(&experiment),
         },
     });
+    hide_secrets(&mut answer["plan"]);
     if principal.role == tumult_auth::Role::Admin && principal.env_scopes.is_empty() {
         answer["binding_hash"] = json!(execution_hash);
     }
     Ok(answer)
+}
+
+/// Show each address in `plan` without what can be a secret in it, and `***`
+/// for each value of the headers and the body that a step sends. The names of
+/// the headers stay. Any other text of the definition is shown as it is.
+fn hide_secrets(plan: &mut Value) {
+    match plan {
+        Value::String(text) => *text = tumult_core::types::shown_text(text).into_owned(),
+        Value::Array(items) => items.iter_mut().for_each(hide_secrets),
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                if name == "headers" {
+                    hide_values(value);
+                } else {
+                    hide_secrets(value);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Put `***` in the place of each text in `value`.
+fn hide_values(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(hide_values),
+        Value::Object(fields) => fields.values_mut().for_each(hide_values),
+        Value::Null => {}
+        _ => *value = "***".into(),
+    }
 }
 
 /// The `execution_context` of the answer: the tier of the run in the

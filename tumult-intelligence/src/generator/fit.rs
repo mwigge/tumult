@@ -222,6 +222,21 @@ pub struct FitEntry {
     pub outage: Option<Outage>,
 }
 
+/// The seconds that a look of the guard waits for an answer of a target that
+/// is to be down, so it looks more often than a probe that waits.
+pub(super) const LOOK_S: f64 = 2.0;
+
+/// The seconds of the shortest outage that a look sees for sure. A look fails
+/// when the target is down for all the time it waits, the one before it can
+/// have started just before the outage, and a second is for the steps.
+pub(super) fn shortest_outage_s() -> i64 {
+    const FOR_THE_STEPS_S: f64 = 1.0;
+    let interval = tumult_core::runner::SamplingConfig::default().interval;
+    #[allow(clippy::cast_possible_truncation)] // some seconds
+    let seconds = (LOOK_S + interval.as_secs_f64() + FOR_THE_STEPS_S).ceil() as i64;
+    seconds
+}
+
 /// The planned outage of a fault that makes the probe of its target fail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outage {
@@ -657,9 +672,12 @@ impl FitTable {
     /// Let a caller set the argument that `row` names.
     fn let_set(&mut self, row: MaySetRow) -> Result<(), TableError> {
         let function = format!("{}::{}", row.plugin, row.function);
+        let least = self.shortest_hang(&row);
         let argument = self.argument_of(&row.plugin, &row.function, &row.argument)?;
         let kind = argument.declared.as_ref().map(|declared| declared.kind);
-        let ranged = row.min.is_some() && row.max.is_some();
+        let min = least.or(row.min);
+        // The table gives no lower bound of its own for a hang.
+        let ranged = min.is_some() && row.max.is_some() && (least.is_none() || row.min.is_none());
         let settable = match kind {
             Some(ArgumentType::Integer | ArgumentType::Number) => ranged,
             Some(ArgumentType::Boolean) => !ranged,
@@ -675,11 +693,25 @@ impl FitTable {
             name: row.argument,
             kind: kind.map_or("", ArgumentType::words),
             default: argument.default.clone(),
-            min: row.min,
+            min,
             max: row.max,
             means: row.means,
         });
         Ok(())
+    }
+
+    /// The shortest hang that a look sees, in the unit of the argument that
+    /// `row` lets a caller set. `None` for an argument that is no hang.
+    fn shortest_hang(&self, row: &MaySetRow) -> Option<i64> {
+        let outage = self.entry(&row.plugin, &row.function)?.outage.as_ref()?;
+        let Lasts::Hangs {
+            argument,
+            in_a_second,
+        } = &outage.lasts
+        else {
+            return None;
+        };
+        (*argument == row.argument).then(|| shortest_outage_s() * in_a_second)
     }
 
     /// Add the functions of the script plugin `found`.

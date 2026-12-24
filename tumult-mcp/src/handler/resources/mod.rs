@@ -113,6 +113,11 @@ impl TumultHandler {
                     ErrorData::invalid_params(format!("resource not readable: {e}"), None)
                 })?,
         };
+        // As the answer of a tool: over HTTP no folder of the server.
+        let text = match self.host_paths() {
+            Some(paths) => paths.hidden_in(&text),
+            None => text,
+        };
         Ok(ReadResourceResult::new(vec![ResourceContents::text(
             text, uri,
         )

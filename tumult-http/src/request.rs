@@ -10,6 +10,7 @@ use std::time::Instant;
 use reqwest::header::{HeaderMap, AUTHORIZATION, COOKIE, LOCATION, PROXY_AUTHORIZATION};
 use reqwest::{Method, StatusCode};
 use tumult_core::tool_policy::{HttpRule, HttpRules, SERVICE_ONLY};
+use tumult_core::types::shown_text;
 use url::{Host, Url};
 
 use crate::arguments::{Body, Call, BODY_READ_CAP, CONNECT_TIMEOUT, MAX_REDIRECTS};
@@ -293,7 +294,7 @@ fn failed(error: &reqwest::Error) -> Failure {
     tracing::debug!(
         name: "http.request.failed",
         target: SERVICE_ONLY,
-        { error.message = %error },
+        { error.message = %shown_text(&error.to_string()) },
         "an HTTP step failed"
     );
     let reason = if error.is_timeout() {

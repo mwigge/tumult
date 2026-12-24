@@ -236,8 +236,15 @@ fn an_outage_that_only_a_sample_saw_was_seen() {
         title: "up".into(),
         probes: vec![state],
     });
-    let seen = MissedByTheGuard(target(Some((0, 100)), 1));
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(seen);
-    let journal = run_on(&exp, &executor);
-    assert_eq!(journal.status, ExperimentStatus::Completed);
+    // One that failed late is no planned outage: a sample that failed late says
+    // nothing of it.
+    for (down, status) in [
+        ((0, 100), ExperimentStatus::Completed),
+        ((320, 50), ExperimentStatus::Failed),
+    ] {
+        let seen = MissedByTheGuard(target(Some(down), 1));
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(seen);
+        let journal = run_on(&exp, &executor);
+        assert_eq!(journal.status, status, "{down:?}");
+    }
 }

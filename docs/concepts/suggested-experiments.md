@@ -107,15 +107,20 @@ say that the target stays healthy. It says that the target is back in time:
 
 | Fault | The target is down | It has to be back within |
 |---|---|---|
-| `pause-container` | 3 s, then the method runs `unpause-container` | 10 s |
+| `pause-container` | 4 s, then the method runs `unpause-container` | 10 s |
 | `kill-container` | 2 s, then the method runs `start-container` | 10 s |
 | `simulate-hang`, `block-clients` | As long as `duration` says | `duration` and 10 s |
 
 - **The same undo is in the rollbacks too.** A run that stops early undoes the
   fault there. When the method did it already, it does nothing.
 - **The time in the title is the limit.** The guard has it as
-  [`back_within_s`](../guides/experiment-format.md#guards-and-controls). A target that no
-  look saw healthy again by then halts the run, however long one look takes.
+  [`back_within_s`](../guides/experiment-format.md#guards-and-controls). At the
+  limit the guard looks once more. A target that is not healthy then halts the
+  run, however long one look takes.
+- **The outage is over with the first healthy look.** After that, two failed
+  looks in a row halt the run, and one does not.
+- **A hang is long enough to be seen.** A look waits 2 s for an answer, so the
+  shortest hang that a caller may set is 4 s.
 - **An outage that no look saw is no pass.** The run ends `failed`, and its
   first step says that the outage was not seen. The step did nothing, or the
   target was back before the next look. The run shows nothing, and the fault
@@ -140,11 +145,19 @@ A draft says that the target is healthy only when something looks at that:
 | The target | The check of the draft |
 |---|---|
 | A database or a cache | A probe of its plugin that logs in or asks for an answer |
-| An application, and its definition has a `tumult-http::check` | That check, with its own rules for a good answer. In the guard it waits for 2 s at most |
+| An application, and the steady state of its definition has a `tumult-http::check` of the application itself | That check, with its own rules for a good answer. In the guard it waits for 2 s at most |
 | An application without one | Only whether the container runs. The title and the text say so, and that the health of the application was not looked at |
 
-A check that sends a header or a body is not used: these can hold a secret. On
-the daemon, the tool policy has to list the host of the check.
+"Itself" is by the name of the host, as in the table below. A check in the
+method is not used: it can wait for a failure. On the daemon, the tool policy
+has to list the host of the check.
+
+A check that can hold a secret is not used either. That is one that sends a
+header or a body, has a user, a query or a fragment in its address, waits for a
+text with `password`, `secret` or `token` in it, or holds 16 or more letters and
+digits in a row. A short password in the text that a check waits for looks like
+any other word, so no rule finds it: the draft then holds it. Do not put one
+there.
 
 ## How a draft reaches the target
 
@@ -169,14 +182,23 @@ draft takes a container or a host only when it is known to be the target:
 
 | What the registered definitions say | What you get |
 |---|---|
-| Its name is the one of the system, or holds it: `shop-app-1` for `app` | A draft |
+| It has the name of the system, also with the number of a replica: `app`, `app-1` or `app_1` for `app`. The name of a host ends at its first dot: `app.lab` | A draft |
+| A Docker Compose project is in front of that name: `shop-app-1` for `app` | A draft, when nothing else can be meant |
+| Two servers have that name behind another one: `shop-app-1` and `pay-app-1` | No draft: it is not clear which one is `app` |
+| The name has anything else behind it: `app-db-1` or `app-replica` | It is another service. No draft for `app` |
 | A tool made for the technology of the system works in it, as a query does in a database | A draft |
 | Another system of the same environment works in it | No draft here. The reason names the other system |
 | Two systems work in it | No draft for either: it is not clear whose it is |
-| A step only acts on it or looks at it, and the name says nothing | No draft. Register a definition whose target it is |
+| A step only acts on it or looks at it, and the name says nothing | No draft. Register an experiment whose target it is |
 
-A draft takes the host, the port, the database and the user from steps on one
-server. It never puts two servers together.
+A container and a host are one server only when they have the same name. Two
+ports of one host are two servers, and a step that names no port reaches the
+default one.
+
+What it takes to connect comes from one step: the server, the port, the
+database and the user. When another step gives the same values and more, the
+draft takes all of that step, also from another definition. It never puts the
+values of two steps together.
 
 ## Why a fault is worth a run
 
@@ -204,7 +226,7 @@ A minute in which a run of Tumult put a load on something does not count.
 
 | Part of the load | Where it comes from |
 |---|---|
-| Address | The URL a registered definition puts a load on, else the one it checks. No draft when it holds a user, a query or a fragment: these can be a secret |
+| Address | The URL a registered definition puts a load on, else the one of the service that a step checks. No draft when it holds a user, a query, a fragment or a part that looks like a key: these can be a secret |
 | Rate | The requests a second of that minute, rounded up: `max_rps`. The load tool never sends more |
 | Users | The requests a second times the time one took on average, rounded up. 1 to 200 |
 | Length | 120 s, or what the caller sets with `duration_s`: 60 to 600 s |
@@ -258,8 +280,8 @@ A caller may set how hard or how long a fault acts, and nothing else:
 | `tumult-db-postgres::exhaust-connections` | `connection_count` | 1 to 500 |
 | `tumult-db-postgres::exhaust-connections` | `duration` | 1 to 60 s |
 | `tumult-db-postgres::inject-latency` | `latency_ms` | 1 to 60000 ms |
-| `tumult-db-redis::block-clients` | `duration` | 1 to 20000 ms |
-| `tumult-db-redis::simulate-hang` | `duration` | 1 to 20 s |
+| `tumult-db-redis::block-clients` | `duration` | 4000 to 20000 ms |
+| `tumult-db-redis::simulate-hang` | `duration` | 4 to 20 s |
 | `kill-connections` of PostgreSQL and MySQL | `only_idle` | `true` or `false` |
 
 ## What a user with environments gets
@@ -353,21 +375,21 @@ target:
 guards[1]:
   - name: "orders-db-guard"
     min_breaches: 10
-blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 3 s, and unpause-container brings it back. The run stops when it is not back within 10 s, and a run that stops undoes the fault."
+blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 4 s, and unpause-container brings it back. The run stops when it is not back within 10 s, and a run that stops undoes the fault."
 method[2]:
   - name: "pause-container"
     provider:
       function: "pause-container"
       arguments:
         container_id: "orders-db-1"
-    pause_after_s: 3
+    pause_after_s: 4
   - name: "unpause-container"
     provider:
       function: "unpause-container"
       arguments:
         container_id: "orders-db-1"
         if_not: "not-paused"
-    pause_after_s: 12
+    pause_after_s: 11
 rollbacks[1]:
   - name: "ensure-unpause-container"
 rollbacks_only_after_method: true

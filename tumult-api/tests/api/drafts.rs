@@ -31,10 +31,10 @@ fn step(plugin: &str, function: &str, arguments: HashMap<String, Value>) -> Acti
 /// `environment`.
 fn redis(environment: &str) -> String {
     let arguments = HashMap::from([
-        ("redis_host".to_string(), json!("cache.shop")),
+        ("redis_host".to_string(), json!("cache")),
         ("redis_port".to_string(), json!(6379)),
     ]);
-    let container = HashMap::from([("container_id".to_string(), json!("cache-1"))]);
+    let container = HashMap::from([("container_id".to_string(), json!("cache"))]);
     let experiment = Experiment {
         title: format!("cache drill of {environment}"),
         target: Some(ExperimentTarget {
@@ -162,7 +162,7 @@ async fn a_changed_draft_is_a_new_version_and_an_approval_does_not_carry_over() 
     let p = lab().await;
     let base = &p.srv.base;
     let candidate = hang(&p, &p.olga, "staging").await;
-    let (_, first) = draft(&p, &p.olga, &candidate, json!({"duration": "1"})).await;
+    let (_, first) = draft(&p, &p.olga, &candidate, json!({"duration": "4"})).await;
     let ask = |made: &Value| json!({"registry_id": made["registry_id"], "env": "staging", "target": "cache"});
     let (status, asked) = post_auth(base, "/api/runs", &p.olga, ask(&first)).await;
     assert_eq!(status, 202, "{asked}");
@@ -174,7 +174,7 @@ async fn a_changed_draft_is_a_new_version_and_an_approval_does_not_carry_over() 
     assert_eq!(approve(base, &p.olga, run).await.0, 403, "an operator");
     assert_eq!(approve(base, &p.root, run).await.0, 200);
 
-    let (status, second) = draft(&p, &p.olga, &candidate, json!({"duration": "2"})).await;
+    let (status, second) = draft(&p, &p.olga, &candidate, json!({"duration": "6"})).await;
 
     assert_eq!((status, &second["version"]), (201, &json!(2)), "{second}");
     assert_eq!(second["id"], first["id"]);
@@ -508,7 +508,7 @@ async fn a_draft_is_the_version_that_was_asked_for_last() {
     let base = &p.srv.base;
     let candidate = hang(&p, &p.olga, "staging").await;
     let mut answers = Vec::new();
-    for (duration, version) in [("1", 1), ("20", 2), ("1", 1), ("1", 1), ("20", 2), ("1", 1)] {
+    for (duration, version) in [("4", 1), ("20", 2), ("4", 1), ("4", 1), ("20", 2), ("4", 1)] {
         let (_, made) = draft(&p, &p.olga, &candidate, json!({ "duration": duration })).await;
         assert_eq!(made["version"], version, "{made}");
         let toon = made["definition_toon"].as_str().unwrap();
@@ -529,8 +529,8 @@ async fn a_draft_is_read_by_the_number_of_its_version() {
     let base = &p.srv.base;
     let pia = add_scoped_token(&p.srv, "pia", "operator", &["prod"]).await;
     let candidate = hang(&p, &p.olga, "staging").await;
-    let (_, first) = draft(&p, &p.olga, &candidate, json!({ "duration": "1" })).await;
-    let (_, second) = draft(&p, &p.olga, &candidate, json!({ "duration": "2" })).await;
+    let (_, first) = draft(&p, &p.olga, &candidate, json!({ "duration": "4" })).await;
+    let (_, second) = draft(&p, &p.olga, &candidate, json!({ "duration": "6" })).await;
     let id = first["id"].as_str().unwrap();
     for made in [&first, &second] {
         let path = format!("/api/drafts/{id}?version={}", made["version"]);
@@ -641,7 +641,7 @@ async fn a_run_names_the_draft_of_the_one_who_asked() {
     let nora = add_scoped_token(&p.srv, "nora", "operator", &[]).await;
     let candidate = hang(&p, &p.olga, "staging").await;
     let (_, of_olga) = draft(&p, &p.olga, &candidate, json!({ "duration": "7" })).await;
-    draft(&p, &otto, &candidate, json!({ "duration": "3" })).await;
+    draft(&p, &otto, &candidate, json!({ "duration": "5" })).await;
     let (_, of_otto) = draft(&p, &otto, &candidate, json!({ "duration": "7" })).await;
     let ask = json!({
         "registry_id": of_otto["registry_id"], "env": "staging", "target": "cache",
@@ -808,7 +808,7 @@ async fn a_draft_is_one_row_with_the_runs_of_each_version() {
     let base = &p.srv.base;
     let candidate = hang(&p, &p.olga, "staging").await;
     let mut id = Value::Null;
-    for (duration, evidence) in [("1", "exp-1"), ("2", "exp-2")] {
+    for (duration, evidence) in [("4", "exp-1"), ("6", "exp-2")] {
         let (_, made) = draft(&p, &p.olga, &candidate, json!({ "duration": duration })).await;
         let ask = json!({
             "registry_id": made["registry_id"], "env": "staging", "target": "cache",

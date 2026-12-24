@@ -14,7 +14,7 @@ use tumult_plugin::discovery::DiscoveryReport;
 use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
 
 use super::fit::{
-    ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Lasts, Property, TargetClass,
+    ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Lasts, Property, TargetClass, LOOK_S,
 };
 use super::target::Target;
 
@@ -32,10 +32,6 @@ pub(super) const GUARD_BREACHES: u32 = 2;
 /// The seconds that the steps of an outage and the looks at it may take
 /// beside the planned ones.
 const MARGIN_S: i64 = 5;
-
-/// The seconds the guard waits for an answer of a target that hangs by
-/// design, so it looks more often than a probe that waits.
-const GUARD_TIMEOUT_S: f64 = 2.0;
 
 /// The source of a value that a caller set.
 pub(super) const SET_BY_THE_CALLER: &str = "the one who asked for the draft";
@@ -750,19 +746,19 @@ fn own_check(target: &Target) -> Option<(Activity, Step)> {
     Some((activity, step))
 }
 
-/// `probe` with a time limit of [`GUARD_TIMEOUT_S`] at most, for a guard that
+/// `probe` with a time limit of [`LOOK_S`] at most, for a guard that
 /// looks at a target that answers no one for a while.
 fn quick(probe: &mut Provider) {
     match probe {
         Provider::Script { timeout_s, .. } => {
-            *timeout_s = Some(timeout_s.unwrap_or(GUARD_TIMEOUT_S).min(GUARD_TIMEOUT_S));
+            *timeout_s = Some(timeout_s.unwrap_or(LOOK_S).min(LOOK_S));
         }
         // The one native check of an outage is `tumult-http::check`.
         Provider::Native { arguments, .. } => {
             let own = arguments
                 .get("timeout_s")
                 .and_then(serde_json::Value::as_f64);
-            let limit = own.unwrap_or(GUARD_TIMEOUT_S).min(GUARD_TIMEOUT_S);
+            let limit = own.unwrap_or(LOOK_S).min(LOOK_S);
             arguments.insert("timeout_s".to_string(), limit.into());
         }
         Provider::Process { .. } => {}
@@ -1277,7 +1273,7 @@ mod tests {
         assert_eq!(
             said("tumult-containers", "pause-container", &db),
             "One container, db (the container db-1), in lab: tumult-containers::pause-container \
-             takes it down for 3 s, and unpause-container brings it back. The run stops when it \
+             takes it down for 4 s, and unpause-container brings it back. The run stops when it \
              is not back within 10 s, and a run that stops undoes the fault."
         );
         assert_eq!(
@@ -1309,12 +1305,12 @@ mod tests {
         const BLOCK: &str = "tumult-db-redis::block-clients";
         let table = FitTable::bundled().unwrap();
         for (function, duration, down_s, back_within_s, method_s) in [
-            (PAUSE, None, 3.0, 10.0, 15.0),
+            (PAUSE, None, 4.0, 10.0, 15.0),
             (KILL, None, 2.0, 10.0, 15.0),
             (HANG, None, 5.0, 15.0, 23.0),
             (HANG, Some("20"), 20.0, 30.0, 45.0),
             (BLOCK, None, 5.0, 15.0, 23.0),
-            (BLOCK, Some("1"), 0.001, 11.0, 17.0),
+            (BLOCK, Some("4000"), 4.0, 14.0, 21.0),
         ] {
             let (plugin, name) = function.split_once("::").unwrap();
             let entry = table.entry(plugin, name).unwrap();

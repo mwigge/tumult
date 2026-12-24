@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use tumult_core::types::holds_a_key;
 
 use super::fit::{Property, TargetClass};
+use super::ownership::{Reached, Server};
 use crate::sanitise::lake_value;
 
 /// A value the node holds, and where it came from.
@@ -59,7 +61,10 @@ pub struct Target {
     pub left_out: BTreeMap<Property, String>,
     /// How the definition is tied to each server that its steps name.
     #[serde(skip)]
-    pub(super) works_in: BTreeMap<String, Tie>,
+    pub(super) works_in: BTreeMap<Server, Tie>,
+    /// The server it is, and what the steps on it give to connect to it.
+    #[serde(skip)]
+    pub(super) reached: Option<Reached>,
     /// The health check of the application that the definition has.
     #[serde(skip)]
     pub(super) check: Option<Check>,
@@ -83,7 +88,8 @@ pub(super) enum Tie {
     Looks,
     /// A step acts on it.
     Acts,
-    /// Its name holds the name of the system.
+    /// Its name is the one of the system with another in front, as Docker
+    /// Compose puts the project there.
     Named,
     /// It has the name of the system, or a tool made for the technology of the
     /// system works in it.
@@ -99,13 +105,14 @@ pub(super) struct Check {
     pub(super) source: String,
 }
 
-/// Why no draft holds the address `url` of `label`: a user, a query or a
-/// fragment can be a secret. The reason does not repeat it.
+/// Why no draft holds the address `url` of `label`: a user, a query, a
+/// fragment or a long part of letters and digits can be a secret. The reason does not repeat it.
 pub(super) fn secret_in_address(url: &str, label: &str) -> Option<String> {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     url.contains(['?', '#'])
         .then_some("a query or a fragment")
         .or_else(|| rest.contains('@').then_some("a user"))
+        .or_else(|| holds_a_key(rest).then_some("a part that looks like a key"))
         .map(|holds| {
             let label = lake_value(label);
             format!(
@@ -166,6 +173,7 @@ impl Target {
             withheld: BTreeMap::new(),
             left_out: BTreeMap::new(),
             works_in: BTreeMap::new(),
+            reached: None,
             check: None,
             secrets: BTreeSet::new(),
             source: "the node".to_string(),
@@ -270,15 +278,6 @@ impl Target {
         let of_it = || self.secrets.iter().filter(|s| s.argument == argument);
         let without = |s: &Secret| !s.given && s.in_the_container == in_the_container;
         of_it().any(|s| s.given) && !of_it().any(without)
-    }
-
-    /// The names a step can reach the target by: its container and its host.
-    pub(super) fn names(&self) -> BTreeSet<&str> {
-        [Property::Container, Property::Host, Property::HostPort]
-            .iter()
-            .filter_map(|property| self.properties.get(property))
-            .map(|known| server_of(&known.value))
-            .collect()
     }
 
     /// The classes of target the node is: by its technology, its kind and
