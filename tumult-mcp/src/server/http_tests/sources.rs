@@ -754,6 +754,9 @@ fn flood_with(
 async fn one_account_with_twenty_tokens_on_eight_connections_each_holds_back_no_other_account() {
     let mut env = EnvGuard::lock();
     env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    // Each request of the flood opens a session. The rate is under test here,
+    // not the bound on sessions, which counts after the daemon is asked.
+    env.set("TUMULT_MCP_SESSIONS_PER_USER", "1000");
     let daemon = daemon(Duration::from_millis(500)).await;
     let server = start(
         &mut env,

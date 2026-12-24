@@ -17,9 +17,9 @@ pub(super) struct People {
     /// For MCP, of the operator olga, who may act in every environment.
     pub(super) olga: String,
     /// For MCP, of the viewer vera.
-    vera: String,
+    pub(super) vera: String,
     /// For MCP, of the operator sam, who may act in `staging` only.
-    sam: String,
+    pub(super) sam: String,
     /// For the API, of olga.
     pub(super) olga_api: String,
     /// For MCP, of olga, revoked.
@@ -130,14 +130,16 @@ pub(super) async fn daemon(lake: &Path) -> (String, People) {
 }
 
 /// A test MCP server beside a test daemon, and the tokens of the daemon.
-async fn beside_a_daemon(env: &mut EnvGuard) -> (super::TestServer, People, tempfile::TempDir) {
+pub(super) async fn beside_a_daemon(
+    env: &mut EnvGuard,
+) -> (super::TestServer, People, tempfile::TempDir) {
     let lake = tempfile::tempdir().unwrap();
     let (url, people) = daemon(&lake.path().join("daemon.duckdb")).await;
     let server = start(env, "127.0.0.1", Tokens::Daemon(url), None).await;
     (server, people, lake)
 }
 
-fn bearer(token: &str) -> String {
+pub(super) fn bearer(token: &str) -> String {
     format!("Bearer {token}")
 }
 

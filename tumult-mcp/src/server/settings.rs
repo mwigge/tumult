@@ -7,6 +7,21 @@ use std::path::PathBuf;
 /// write files in.
 const WORKSPACE_ENV: &str = "TUMULT_MCP_WORKSPACE";
 
+/// The bound that the setting `name` gives: see [`bound_from`].
+pub(super) fn bound(name: &str, default: usize) -> usize {
+    bound_from(std::env::var(name).ok().as_deref(), default)
+}
+
+/// The bound of the setting `value`: a number over 0, at most what a
+/// semaphore holds, or `default`.
+pub(super) fn bound_from(value: Option<&str>, default: usize) -> usize {
+    value
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|bound| *bound > 0)
+        .unwrap_or(default)
+        .min(tokio::sync::Semaphore::MAX_PERMITS)
+}
+
 /// The workspace of the server: the folder `named` on the command line, else
 /// the one of the setting, else the folder the server was started in.
 ///

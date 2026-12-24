@@ -56,7 +56,7 @@ MCP:
 - `tumult_topology_import` needs the role `admin`, and `tumult_autopilot_respond` needs `approver`.
 - A tool refuses an argument it does not know. `tumult_report` writes a new file only.
 - The server refuses a batch of requests. An unknown method gets -32601, where it got -32603, and a call with broken params gets -32602, where it got -32601.
-- `initialize` for a revision the server does not know is answered with 2025-11-25. The end of a session gets 202 with no body, and a session ends after 24 hours without a request.
+- `initialize` for a revision the server does not know is answered with 2025-11-25. The end of a session gets 202 with no body, and a session ends after 30 minutes without use.
 
 Images and compose files:
 
@@ -239,6 +239,10 @@ The demo and the servers:
 - Tumult signals a process that a run left only when that process shows that it comes from the run. It never signals process 1, itself or its parents.
 - The role of an MCP call comes from the token of that request. Two clients that shared one session could get the role of each other.
 - No tool writes over the lake, the policy file or a folder the policy lists, also not through a link.
+- The MCP server bounds its open sessions: 64 of one user and 1024 in all. One more gets a 429 or 503 that says what to do. `TUMULT_MCP_SESSIONS_PER_USER` and `TUMULT_MCP_SESSIONS` set other bounds.
+- A redirect to another host, port or scheme leaves the `Authorization` and `Cookie` headers of an HTTP step behind, also those typed into the file.
+- A link that takes the place of the tool policy file while it is read is not followed: the file is looked up and checked again.
+- Every build of a release or an image takes the exact versions of the lock file.
 - An agent CLI that the MCP server starts gets no token or password of the server.
 - The daemon and the MCP server take a policy file only when root or their own user owns it, and nobody else may write it.
 - `tumult-mcp` of the demo never gets the token of `admin`.

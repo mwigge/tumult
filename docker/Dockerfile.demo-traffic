@@ -11,11 +11,11 @@ WORKDIR /build
 COPY demo/traffic/Cargo.toml demo/traffic/Cargo.lock* ./
 RUN mkdir src \
     && echo 'fn main() {}' > src/main.rs \
-    && cargo build --release \
+    && cargo build --release --locked \
     && rm -rf src
 
 COPY demo/traffic/src ./src
-RUN touch src/main.rs && cargo build --release
+RUN touch src/main.rs && cargo build --release --locked
 
 # ---- Stage 2: runtime ----
 FROM debian:bookworm-slim AS runtime

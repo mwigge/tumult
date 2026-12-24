@@ -56,7 +56,7 @@ over stdio and over HTTP. It is built on `rmcp`, the official Rust SDK.
 | Revision | How a client works |
 |---|---|
 | 2026-07-28 | Each request says by itself which revision it has. There is no handshake and no session. `server/discover` tells what the server offers. |
-| 2025-11-25 | `initialize` first. Over HTTP the server opens a session, which ends after 24 hours without a request. |
+| 2025-11-25 | `initialize` first. Over HTTP the server opens a session, which ends after 30 minutes [without use](#sessions). |
 | 2024-11-05 to 2025-06-18 | As 2025-11-25. |
 
 - A client that asks for another revision in `initialize` is offered
@@ -65,6 +65,22 @@ over stdio and over HTTP. It is built on `rmcp`, the official Rust SDK.
   minutes for `server/discover` and the list of tools, no time for a resource.
   `cacheScope` is always `private`, so a shared cache must not keep it.
 - The server does not take a batch, more than one request in one message.
+
+### Sessions
+
+A session over HTTP ends when the client sends `DELETE /mcp` with its
+`Mcp-Session-Id`, or by itself after 30 minutes with no request, no call that
+still runs and no open stream. A client that keeps the stream of
+`GET /mcp` open, as many do, keeps its session.
+
+The next request in a session that ended gets 404. The client then sends
+`initialize` again and goes on. Nothing is lost: drafts, runs and journals
+are not part of a session.
+
+One user can have 64 sessions open, and the server keeps 1024 in all. All who
+share one token count as one user. A script that opens a session for each call
+must end it, or it gets 429 after 64 calls. A client of revision 2026-07-28
+needs no session.
 
 ### The workspace
 
@@ -732,8 +748,8 @@ role and environments.
 | 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
 | 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
 | 413 | The request is larger than 2 MiB, with the JSON around an inline file. Put a large file in the workspace and give the tool its path. |
-| 429 with `Retry-After` | The user is over their rate, or waited 2 seconds for a place among their open calls. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. |
-| 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. |
+| 429 with `Retry-After` | The user is over their rate, or waited 2 seconds for a place among their open calls. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. Or the user has too many [sessions](#sessions) open: the message says how to end one. |
+| 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. Or the server has all its sessions open. |
 
 The limits make three promises, and no more:
 
@@ -757,6 +773,8 @@ limits of its address.
 |---|---|---|
 | Rate of one user, or of all who share one token | 20 a second, bursts of 60 | `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off), `TUMULT_MCP_RATE_LIMIT_BURST` |
 | Calls one user has open at once | 8, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_CALLS_AT_ONCE` (`0` for no bound) |
+| Sessions one user has open | 64, then 429 for one more | `TUMULT_MCP_SESSIONS_PER_USER` (a number over 0) |
+| Sessions open in all | 1024, then 503 for one more | `TUMULT_MCP_SESSIONS` (a number over 0) |
 | Tool calls that run at once for all users, but for those that ask the daemon | 10, then the next waits until one ends | |
 | Calls that read facts or ask for a run at once for all users | 10. One user holds at most 4 of them. A call that gets no place within its 30 seconds ends with an error | |
 | Questions to the daemon open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |

@@ -115,6 +115,9 @@ exclude_re = [
     "tumult-core/src/runner/claim\\.rs.*delete - in lead_a_session",
     # The same holds for the mount of the programs a package would go to.
     "tumult-plugin/src/packages/system\\.rs.*(replace is_read_only -> bool with false|replace != with == in is_read_only)",
+    # The open flags of the tool policy file are different bits: `^` of them
+    # is the same number as `|`.
+    "tumult-core/src/tool_policy/file\\.rs.*replace \\| with \\^ in open_without_waiting",
     # The flags of the lock file of the installs are different bits too.
     "tumult-plugin/src/packages/install\\.rs.*replace \\| with \\^ in lock_file",
 ]

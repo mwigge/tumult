@@ -156,6 +156,9 @@ class Stack:
                 page = fake.pages.get(self.path)
                 self.answer(200 if page is not None else 404, page or {})
 
+            def do_DELETE(self):
+                self.answer(202, None)
+
             def do_POST(self):
                 size = int(self.headers.get("Content-Length", "0"))
                 sent = json.loads(self.rfile.read(size))
