@@ -242,11 +242,13 @@ fn a_target_is_never_put_together_from_two_servers() {
         &[("pg_database", "local")],
         P,
     );
+    let by_name = [("pg_host", "127.0.0.1"), ("pg_database", "local")];
+    let here_by_name = step("tumult-db-postgres", "ready", &by_name, P);
     let drill = def(
         "orders drill",
         "orders-db",
         "postgresql",
-        vec![kill, other, here],
+        vec![kill, other, here, here_by_name],
         vec![],
     );
     let (found, not) = offered(&[drill]);
