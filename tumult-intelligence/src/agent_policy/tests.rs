@@ -232,6 +232,7 @@ fn a_plugin_of_the_operator_acts_as_its_manifest_says() {
     assert_eq!(lacks(&looks, known), []);
     assert_eq!(lacks(&undone, known), []);
     assert_eq!(lacks(&looked, known)[0].rule, RULE_ROLLBACK);
+    assert_eq!(warning_lines(&hidden, Some(&policy)).len(), 5);
     // Without the policy the type of the step is all there is.
     assert_eq!(lacks(&hidden, Asked::default()), []);
 }
