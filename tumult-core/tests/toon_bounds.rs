@@ -330,7 +330,7 @@ fn braces_that_are_no_group_of_fields_are_read() {
     for text in [
         "a: \"[1]{b{c}}:\"\n",
         "a: x[1]{b{c}}\n",
-        "\"a\\\"[1]{b{\": 1\n",
+        "\"a\\\"[1]{b{\":\n  c: 1\n",
         "a[2]: \"{{\",\"{a{b}}\"\n",
         "a[1]{\"b{\",\"{c\"}:\n  1,2\n",
         "a: \"\\\"[1]{b{c}}:\"\n",
