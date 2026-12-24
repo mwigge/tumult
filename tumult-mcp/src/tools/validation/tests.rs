@@ -429,6 +429,20 @@ fn a_link_that_points_out_of_the_workspace_gives_one_answer() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_path_follows_forty_links_and_no_more() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("link-0"), "x").unwrap();
+    for n in 1..=41 {
+        let link = dir.path().join(format!("link-{n}"));
+        std::os::unix::fs::symlink(format!("link-{}", n - 1), link).unwrap();
+    }
+    assert!(safe_resolve_path(dir.path(), "link-40").is_ok());
+    let said = safe_resolve_path(dir.path(), "link-41").unwrap_err();
+    assert!(said.to_string().contains("lead in a circle"), "{said}");
+}
+
 // ── the words of a refused path ──────────────────────────
 
 #[test]
