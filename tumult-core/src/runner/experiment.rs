@@ -77,9 +77,8 @@ fn outage_not_seen(method_results: &mut [crate::types::ActivityResult], guard: &
     fault.status = ActivityStatus::Failed;
     fault.error = Some(format!(
         "the outage was not seen: the step says that it ran, and each look of the guard '{guard}' \
-         found the target healthy. So this run shows nothing about the outage. Either the step did \
-         nothing, or the target was back before the next look. Check on the target what the step \
-         does, then run it again"
+         found the target healthy. So this run shows nothing. The step did nothing, or the target \
+         was back before the next look. Check what the step does there, then run it again"
     ));
 }
 
