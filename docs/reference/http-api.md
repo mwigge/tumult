@@ -276,7 +276,7 @@ breaks the glass.
 | `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions, what a person has to do, and what came of it. Query: `version`; without it, the version asked for last. An unknown version is a 404. |
 | `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. At most 500 files, and beside them at most 500 drafts. A draft has `draft` with its `id`, `version` and `environment`, and only those who see that environment get it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
-| `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
+| `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`, and `warnings` when the file is in a form that a later release will not read. |
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. `plan.scope` is its [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan). |
 | `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |

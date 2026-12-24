@@ -29,6 +29,7 @@ Experiments:
 - A process that a script leaves behind keeps the run waiting in `rollback_pending`. `tumult run` names the process and exits 1.
 - A proxy of `tumult-net` ends with the run that started it, and `stop_proxy` stops only the proxy of its own run.
 - The templates `cpu-stress` and `memory-stress` take `seconds`, `net-latency` takes `delay_ms`, and `clock-skew` takes no `plugins_dir`. The scaffold takes `probe_url` in place of `probe_command`.
+- A TOON file is read by version 0.7 of the format. An experiment or a GameDay with a value that 3.1.1 read otherwise, such as `1.` or a tab at the end, is refused with its line and what to write. A key written twice is refused in every kind of file. See [Older TOON files](docs/security/upgrade-to-3-1-2.md#older-toon-files).
 
 The daemon and the MCP server:
 
@@ -176,11 +177,13 @@ Docs:
 - The README and the landing page tell three stories: the labs, from an SLI to DORA, and how Tumult stays safe.
 - The release checks run before the tag. A release goes out with Linux alone after three failed macOS builds.
 - The libraries, the images and the test tools are at newer versions: Python 3.13 in the labs, and `russh` 0.66 for SSH.
+- The TOON library moves from 0.5 to 0.7. A file may hold comments, on lines that start with `#`. An empty list is written as `rollbacks: []`.
 
 ### Deprecated
 
 - macOS: 3.1.3 is the last release for it. From 3.1.4 on, Tumult is for Linux only.
 - The shared MCP token over HTTP (`TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG`) only reads in this release, and goes in the next one. Give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents).
+- Some older forms of a TOON file, such as a blank line inside a list. They are still read, and `tumult validate`, the dry runs and Krönika say what to write now.
 
 ### Removed
 
@@ -242,6 +245,7 @@ The demo and the servers:
 - The daemon and the MCP server take a policy file only when root or their own user owns it, and nobody else may write it.
 - `tumult-mcp` of the demo never gets the token of `admin`.
 - Krönika sends a content security policy with each page: only its own scripts run, and no other site can show it in a frame. A report runs no script and loads nothing.
+- Dependencies past known flaws: pageant 0.2.5, setuptools 84.2.1 in the image of forecastd, hono 4.13.28 in the MCP conformance suite. lru 0.12.5 and 34 other packages leave `Cargo.lock`, since Tumult builds the TOON library without its command line program.
 - The services of the demo stack drop every right they do not need, except SigNoz, which stays as its image is.
 
 ## [3.1.1] - 2026-12-17
