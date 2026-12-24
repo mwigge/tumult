@@ -149,6 +149,20 @@ fn a_number_that_only_3_1_1_reads_is_told_with_its_line_and_what_to_write() {
     );
 }
 
+/// 0.5 put a NUL in front of the second key here, so no step got it.
+#[test]
+fn a_quoted_key_with_a_dot_is_read_as_it_is_written() {
+    let text = with_arguments("a: 1\n\"app.kubernetes.io/name\": shop");
+    let before: Value = toon_format_05::decode_default(&text).unwrap();
+    assert!(before.to_string().contains("u0000app.kubernetes.io"));
+
+    assert_eq!(
+        arguments_of(&text),
+        json!({"a": 1, "app.kubernetes.io/name": "shop"})
+    );
+    assert_eq!(toon::old_form::<Experiment>(&text), None);
+}
+
 /// An argument that 3.1.1 used otherwise, and the start and the end of what
 /// is said of it in a plan.
 const NOT_ALIKE: &[(&str, &str, &str)] = &[

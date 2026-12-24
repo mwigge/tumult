@@ -773,7 +773,7 @@ mod tests {
         std::fs::create_dir_all(&run_dir).unwrap();
         let journal_path = write_run_journal(&run_dir);
         std::fs::rename(&journal_path, dir.path().join("journal.toon")).unwrap();
-        std::fs::write(dir.path().join("broken.toon"), "title: [unterminated").unwrap();
+        std::fs::write(dir.path().join("broken.toon"), "title: \"unterminated").unwrap();
 
         let result = trend(dir.path().to_str().unwrap(), "duration_ms", None, None).unwrap();
         assert!(

@@ -213,6 +213,7 @@ Tools:
 - Pumba gets its options in the order it reads them, and a failed Pumba keeps its error for the journal.
 - The undo functions of `tumult-network` and `tumult-kafka` fail when a rule can not be read or removed. They said that the rules were cleared.
 - `block-dns-rollback` removes the rules of `block-dns` on every port, not only on port 53.
+- A quoted key with a dot, such as the label `"app.kubernetes.io/name"`, reaches its step as written. It got a hidden character in front when it was not the first key.
 - An experiment that a scaffold or a recommendation writes twice is the same text, so the registry finds the same definition.
 
 Krönika and the lake:

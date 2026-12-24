@@ -1404,7 +1404,7 @@ fn a_playbook_that_is_not_there_is_vetoed_as_unreadable_and_does_not_run() {
 fn a_playbook_that_does_not_parse_is_vetoed_as_unreadable_with_the_parse_error() {
     let dir = tempfile::TempDir::new().unwrap();
     let bad = dir.path().join("bad.toon");
-    std::fs::write(&bad, "title: [unterminated").unwrap();
+    std::fs::write(&bad, "title: \"unterminated").unwrap();
     let (db, policy_path, _env) = broken_store_with_policy(dir.path(), bad.to_str().unwrap(), true);
 
     assert_unreadable_playbook_veto(&db, &policy_path, "experiment file parse error");
@@ -1532,7 +1532,7 @@ fn inspect_experiment_reports_structural_facts_or_why_the_file_cannot_be_read() 
         .expect_err("a file that is not there has no facts");
     assert!(error.contains("No such file"), "{error}");
     let bad = dir.path().join("bad.toon");
-    std::fs::write(&bad, "title: [unterminated").unwrap();
+    std::fs::write(&bad, "title: \"unterminated").unwrap();
     let error = engine::inspect_experiment(None, bad.to_str().unwrap())
         .expect_err("a file that does not parse has no facts");
     assert!(error.contains("experiment file parse error"), "{error}");

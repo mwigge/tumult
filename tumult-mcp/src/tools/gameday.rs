@@ -1097,7 +1097,7 @@ mod tests {
     fn gameday_run_rejects_unparseable_gameday() {
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("bad.gameday.toon");
-        std::fs::write(&out, "title: [unterminated").unwrap();
+        std::fs::write(&out, "title: \"unterminated").unwrap();
         let err = gameday_run(
             dir.path(),
             out.to_str().unwrap(),
@@ -1136,7 +1136,7 @@ mod tests {
     #[test]
     fn gameday_run_rejects_unparseable_experiment() {
         let dir = TempDir::new().unwrap();
-        std::fs::write(dir.path().join("broken.toon"), "title: [unterminated").unwrap();
+        std::fs::write(dir.path().join("broken.toon"), "title: \"unterminated").unwrap();
         let out = dir.path().join("unit-gd.gameday.toon");
         let experiments = vec!["broken.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
@@ -1412,7 +1412,7 @@ objective:
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("unit-gd.gameday.toon");
         std::fs::write(&out, "title: gd\n").unwrap();
-        std::fs::write(out.with_extension("journal.toon"), "title: [unterminated").unwrap();
+        std::fs::write(out.with_extension("journal.toon"), "title: \"unterminated").unwrap();
         let err =
             gameday_analyze(out.to_str().unwrap()).expect_err("an unparseable journal must fail");
         assert!(err.to_string().contains("failed to parse"), "got: {err}");

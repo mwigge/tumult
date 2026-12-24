@@ -130,7 +130,10 @@ pub async fn cmd_gameday_run(
 
     let gameday: GameDay =
         tumult_core::toon::read_plan(&content).with_context(|| "failed to parse gameday file")?;
-    super::warn_of_an_old_form::<GameDay>(gameday_path, &content);
+    super::warn_of_an_old_form(
+        gameday_path,
+        tumult_core::toon::old_form::<GameDay>(&content),
+    );
     tumult_core::engine::check_gameday(&gameday)
         .map_err(anyhow::Error::msg)
         .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
@@ -166,7 +169,10 @@ pub async fn cmd_gameday_run(
             .with_context(|| format!("failed to read experiment: {}", exp_path.display()))?;
         let experiment = parse_experiment(&exp_content)
             .with_context(|| format!("failed to parse: {}", exp_path.display()))?;
-        super::warn_of_an_old_form::<tumult_core::types::Experiment>(&exp_path, &exp_content);
+        super::warn_of_an_old_form(
+            &exp_path,
+            tumult_core::toon::old_form::<tumult_core::types::Experiment>(&exp_content),
+        );
         steps.push(tumult_lake::ImportStep {
             path: gd_exp.path.to_string_lossy().into_owned(),
             title: experiment.title.clone(),

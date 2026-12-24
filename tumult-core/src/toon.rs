@@ -279,6 +279,13 @@ fn difference(at: &str, old: &Value, new: &Value) -> Option<Difference> {
                 }
                 format!("{at}.{key}")
             };
+            // 0.5 put a NUL in front of a quoted key with a dot in it. No
+            // label, header or variable has such a name, so that is a fault
+            // of 3.1.1 and not another value.
+            let before: Map<String, Value> = before
+                .iter()
+                .map(|(key, old)| (key.trim_start_matches('\0').to_string(), old.clone()))
+                .collect();
             let lost = before.iter().find_map(|(key, old)| match now.get(key) {
                 Some(new) => difference(&place(key), old, new),
                 None => Some(only(place(key), Some(old), None)),

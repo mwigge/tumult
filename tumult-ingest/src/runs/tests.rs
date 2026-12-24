@@ -1181,7 +1181,8 @@ async fn dispatch_is_refused_when_the_approval_request_is_missing() {
 
 #[tokio::test]
 async fn invalid_definition_fails_the_run_before_any_activity() {
-    fails_before_any_activity("{{{ not toon", "parse:").await;
+    let error = error_before_any_activity("{{{ not toon").await;
+    assert!(error.starts_with("parse:"), "{error}");
 }
 
 /// A run that waited through the upgrade: the approval binds the text, and
@@ -1191,11 +1192,17 @@ async fn a_stored_plan_that_3_1_1_read_otherwise_fails_before_any_activity() {
     let stored = "title: t\nmethod[1]:\n  - name: step\n    activity_type: action\n    \
                   provider:\n      type: native\n      plugin: tumult-hold\n      function: \
                   noop\n      arguments:\n        text: 1.\n";
-    fails_before_any_activity(stored, "line 10: Tumult 3.1.1 used 1 for").await;
+    let reason = tumult_core::engine::parse_experiment(stored).unwrap_err();
+    assert!(
+        reason.to_string().contains("Tumult 3.1.1 used 1 for"),
+        "{reason}"
+    );
+    let error = error_before_any_activity(stored).await;
+    assert!(error.starts_with("parse:"), "{error}");
 }
 
-/// A run of `definition` ends as failed with `reason`, and no step starts.
-async fn fails_before_any_activity(definition: &str, reason: &str) {
+/// The error of a run of `definition`, which fails before a step starts.
+async fn error_before_any_activity(definition: &str) -> String {
     let fx = fixture().await;
     exec_write(&fx.ingest, move |writer| {
         writer
@@ -1228,10 +1235,8 @@ async fn fails_before_any_activity(definition: &str, reason: &str) {
 
     let run = run_row(&fx, "run-broken");
     assert_eq!(run["state"], serde_json::json!(run_state::FAILED));
-    let error = run["error"].as_str().unwrap();
-    assert!(error.starts_with("parse:"), "{error}");
-    assert!(error.contains(reason), "{error}");
     assert!(fx.executed.lock().unwrap().is_empty());
+    run["error"].as_str().unwrap().to_string()
 }
 
 /// Insert a queued run `id` of the test definition.

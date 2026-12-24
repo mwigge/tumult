@@ -162,6 +162,7 @@ fn gameday_journal_hint(path: &Path, content: &str) -> Option<String> {
 /// Returns an error if the file is too large, cannot be read, or does not
 /// parse as an experiment.
 pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
+    use tumult_core::toon::old_form;
     // S-C3: File size limit before deserialization (10MB max).
     let file_size = std::fs::metadata(experiment_path).map_or(0, |m| m.len());
     if file_size > 10 * 1024 * 1024 {
@@ -181,7 +182,7 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
 
     match parse_experiment(&content) {
         Ok(experiment) => {
-            warn_of_an_old_form::<Experiment>(experiment_path, &content);
+            warn_of_an_old_form(experiment_path, old_form::<Experiment>(&content));
             Ok(experiment)
         }
         Err(e) => {
@@ -200,10 +201,10 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
     }
 }
 
-/// Warn when `text`, the file at `path`, is a `T` in a form that only the
-/// versions up to 3.1.1 read, with what to write now.
-pub(crate) fn warn_of_an_old_form<T: serde::de::DeserializeOwned>(path: &Path, text: &str) {
-    if let Some(said) = tumult_core::toon::old_form::<T>(text) {
+/// Warn when the file at `path` is in a form that only the versions up to
+/// 3.1.1 read: `old_form` says what to write now.
+pub(crate) fn warn_of_an_old_form(path: &Path, old_form: Option<String>) {
+    if let Some(said) = old_form {
         crate::errln!("warning: {}: {said}", path.display());
     }
 }
