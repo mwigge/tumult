@@ -39,6 +39,7 @@ class FakeDaemon:
         self.tiers = list(tiers)
         self.alone = alone
         self.errors = errors or {}
+        self.evidence = {}
         self.ends = ends
         self.states = []
         self.approved = []
@@ -123,6 +124,8 @@ class FakeDaemon:
         if url.path == "/api/runs/c-1":
             return 200, {"run": self.campaign()}
         n = int(url.path.rsplit("-", 1)[1])
+        if url.path.startswith("/api/experiments/"):
+            return 200, {"evidence": self.evidence.get(n) or evidence(self.states[n])}
         role = "admin" if self.tiers[n] == "T3" else "approver"
         request = {"approver_role": role, "pin_hash": "p", "binding": 1}
         return 200, {"run": self.step(n), "approval": {"request": request}}
@@ -172,13 +175,36 @@ def seed_gameday(daemon):
         )
 
 
+def evidence(state, before=True, after=None, rollbacks=None, fault="removed"):
+    """What the daemon has of a step that ended in `state`: the hypothesis
+    before and after, its fault with what it printed, and its rollbacks."""
+    failed = state == "failed"
+    ran = {"phase": "method", "name": "lose-it", "output": fault}
+    ran["status"] = "failed" if failed else "succeeded"
+    undone = {"phase": "rollback", "name": "undo", "status": "succeeded"}
+    count = int(failed) if rollbacks is None else rollbacks
+    after = not failed if after is None else after
+    return {
+        "hypothesis": {"before_met": before, "after_met": after},
+        "steps": [ran] + [undone] * count,
+    }
+
+
 def expectations(folder, *statuses):
     """The file that says how each step has to end."""
     path = Path(folder) / "expectations.json"
-    steps = {
-        f"step-{n}.toon": {"expect": {"status": status}}
-        for n, status in enumerate(statuses)
-    }
+    steps = {}
+    for n, status in enumerate(statuses):
+        failed = status == "failed"
+        expect = {
+            "status": status,
+            "hypothesis_before": True,
+            "hypothesis_after": not failed,
+            "rollbacks": int(failed),
+        }
+        steps[f"step-{n}.toon"] = {"expect": expect}
+        if failed:
+            steps[f"step-{n}.toon"]["fault"] = {"lose-it": "removed"}
     path.write_text(json.dumps({"experiments": steps}))
     return path
 
@@ -227,8 +253,9 @@ class SeedCheckTests(unittest.TestCase):
     """What the check says of a campaign whose steps are in `states`, when
     the file expects each to end as `expected` says."""
 
-    def check(self, states, expected, launched=True, errors=None):
+    def check(self, states, expected, launched=True, errors=None, evidence=None):
         with FakeDaemon(("T1",) * len(expected), errors=errors) as daemon:
+            daemon.evidence = evidence or {}
             daemon.launched = launched
             daemon.states = list(states)
             daemon.ends = states[-1] if states else "passed"
@@ -264,6 +291,25 @@ class SeedCheckTests(unittest.TestCase):
         self.assertEqual(status, 1, said)
         self.assertIn("step 0 came to no verdict: the daemon could not", said)
 
+    def test_a_step_that_failed_for_another_reason_than_its_fault_fails(self):
+        for seen, reason in (
+            (evidence("failed", before=False), "hypothesis_before is false"),
+            (evidence("failed", after=True), "hypothesis_after is true"),
+            (evidence("failed", rollbacks=0), "rollbacks is 0"),
+            (evidence("failed", fault=None), "its fault lose-it did not do its work"),
+            ({**evidence("failed"), "steps": []}, "it ran no fault"),
+        ):
+            status, said = self.check(["failed"], ["failed"], evidence={0: seen})
+            self.assertEqual(status, 1, said)
+            self.assertIn(f"step 0 ended for another reason: {reason}", said)
+
+    def test_a_step_that_passed_without_its_fault_fails(self):
+        skipped = evidence("passed")
+        skipped["steps"][0]["status"] = "skipped"
+        status, said = self.check(["passed"], ["completed"], evidence={0: skipped})
+        self.assertEqual(status, 1, said)
+        self.assertIn("its fault lose-it did not do its work", said)
+
     def test_a_campaign_that_lacks_a_step_fails(self):
         status, said = self.check(["passed"], ["completed", "completed"])
         self.assertEqual(status, 1, said)
@@ -287,6 +333,8 @@ class SeedCheckTests(unittest.TestCase):
             if step["expect"]["status"] != "completed"
         ]
         self.assertEqual(failing, ["queue-dependency-loss.toon"])
+        fault = {"lose-and-restart-dependency": "removed"}
+        self.assertEqual(kept["queue-dependency-loss.toon"].get("fault"), fault)
 
 
 def seed_command():
