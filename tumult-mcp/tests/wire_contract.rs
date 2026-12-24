@@ -976,6 +976,11 @@ fn no_refusal_over_http_names_a_folder_of_the_server() {
     };
     assert_eq!(validate("../outside.toon"), validate("../nothing.toon"));
     assert_eq!(validate("link.toon"), validate("../nothing.toon"));
+    let said = validate("link.toon");
+    assert!(
+        said.ends_with("it has to be a path inside the workspace"),
+        "{said}"
+    );
 
     // On the user's own machine the folder helps.
     let mut stdio = setup.server();
