@@ -296,6 +296,7 @@ fn a_group_of_fields_and_too_long_names_are_refused_with_what_to_write() {
             "k: 1\n\"a\"[1]{b,\"c}\"{d}}:\n  1,2\n",
             "line 2 has a group of fields",
         ),
+        ("k: 1\na\\[1]{b{c}}:\n  1\n", "line 2 has a group of fields"),
         (long.as_str(), "the table on line 2 has too many rows"),
     ] {
         for error in [
@@ -319,9 +320,17 @@ fn braces_that_are_no_group_of_fields_are_read() {
         rows_of(500, |i| format!("    k{i}: 1\n"), "")
     );
     assert!(toon::read_current::<Value>(&long).is_ok());
+    // A small table may have long names over short cells.
+    let small = rows(&format!("a[400]{{{}}}:", "n".repeat(100)), "  1", 400);
+    assert!(toon::read_current::<Value>(&small).is_ok());
+    // The keys after a table are none of its rows.
+    let after = format!("a[1]{{{}}}:\n  1\n", "n".repeat(3_000));
+    let after = rows_of(100, |i| format!("k{i}: 1\n"), &after);
+    assert!(toon::read_current::<Value>(&after).is_ok());
     for text in [
         "a: \"[1]{b{c}}:\"\n",
         "a: x[1]{b{c}}\n",
+        "\"a\\\"[1]{b{\": 1\n",
         "a[2]: \"{{\",\"{a{b}}\"\n",
         "a[1]{\"b{\",\"{c\"}:\n  1,2\n",
         "a: \"\\\"[1]{b{c}}:\"\n",

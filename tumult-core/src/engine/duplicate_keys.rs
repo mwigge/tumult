@@ -152,14 +152,12 @@ impl Scan<'_> {
         self.value().then_some(None)
     }
 
-    /// Whether a list item starts here: a hyphen and one space, or a hyphen
+    /// Whether a list item starts here: a hyphen and a space, or a hyphen
     /// alone.
     fn is_item(&self) -> bool {
-        let Some(after) = self.rest().strip_prefix('-') else {
-            return false;
-        };
-        let one_space = after.starts_with(' ') && !after[1..].starts_with(' ');
-        one_space || after.trim_start_matches(['\r', ' ']).starts_with('\n') || after.is_empty()
+        self.rest()
+            .strip_prefix('-')
+            .is_some_and(|after| after.is_empty() || after.starts_with([' ', '\r', '\n']))
     }
 
     /// Whether the line has a colon outside quotes, so an item with a key.
@@ -169,7 +167,7 @@ impl Scan<'_> {
             let Some(end) = closing_quote(quoted) else {
                 return false;
             };
-            rest = &quoted[end + 1..];
+            rest = &quoted[end..];
         }
         rest.split('\n').next().unwrap_or_default().contains(':')
     }
@@ -290,14 +288,13 @@ impl Scan<'_> {
         self.ends()
     }
 
-    /// Read one value up to the end of its line. A quoted one may go on over
-    /// more lines.
+    /// Read one value. A quoted one may go on over more lines, and nothing may
+    /// come after it.
     fn value(&mut self) -> bool {
         self.skip_spaces();
         if self.takes(b'"') {
             return self.quoted() && self.ends();
         }
-        self.to_the_end();
         true
     }
 
@@ -327,10 +324,6 @@ impl Scan<'_> {
         self.line += self.rest()[..end].matches('\n').count();
         self.at += end + 1;
         true
-    }
-
-    fn to_the_end(&mut self) {
-        self.at += self.rest().find('\n').unwrap_or(self.rest().len());
     }
 
     /// Note `key` in the object at `indent`. Returns the line that already
@@ -369,4 +362,49 @@ pub(crate) fn closing_quote(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{keys_of, Keys};
+
+    #[test]
+    fn a_line_that_no_reader_takes_is_not_sure() {
+        for text in [
+            "x: \"a\" b\n",
+            "x: \"a\n",
+            "x[2]: \"a\" b,c\n",
+            "x[2]: b,\"a\n",
+            "r[1]{a}: 1\n",
+            "r[1]{a}:\n  \"a\" b\n",
+            "just text\n",
+            "x[1: 1\n",
+            "x[1]{a: 1\n",
+        ] {
+            assert_eq!(keys_of(text), Keys::Unsure, "{text}");
+        }
+    }
+
+    #[test]
+    fn each_key_and_each_cell_of_a_table_is_counted() {
+        for (text, count) in [
+            ("", 0),
+            ("a: 1\n\nb:\n  c: \"x\ny\"\n", 3),
+            ("r[2]{a,\"b,c\"}:\n  1,2\n  \"x\ny\",4\nd: 5\n", 6),
+            ("l[3]:\n  - a: 1\n    b: 2\n  - \"p: q\"\n  -\n", 3),
+        ] {
+            assert_eq!(keys_of(text), Keys::Each(count), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_key_twice_is_named_with_both_lines_after_a_text_over_two_lines() {
+        let Keys::Twice(twice) = keys_of("a: \"x\ny\"\nb: 1\nb: 2\nc[2]: \"p\nq\",r\n") else {
+            panic!("b is there twice");
+        };
+        assert_eq!(
+            (twice.key.as_str(), twice.first_line, twice.line),
+            ("b", 3, 4)
+        );
+    }
 }

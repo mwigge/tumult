@@ -288,6 +288,8 @@ fn no_spelling_of_a_second_key_gets_past_an_older_form() {
         ("x[1|]: 1", "x: 2"),
         ("\"x\":1", "x: 2"),
         ("#x: 1", "#x: 2"),
+        // A comment now, and a key of 3.1.1.
+        ("#x: 1", "y: 2"),
         ("x: \"p\nx: 3\"", "x: 2"),
         ("x[2]: \"p\nq\",r", "x: 2"),
         ("l[1]:\n  -   x: 1\n    x: 2", "y: 1"),
@@ -321,6 +323,9 @@ fn each_way_to_write_a_key_once_is_read_after_an_older_form() {
         "x[1]{\"}\"}:\n  1\ny: 2\n",
         "x[2]{a,\"b,c\"}:\n  1,\"p\nq\"\n  \"#1\",2\ny: 2\n",
         "x[1]:\n  - [2]{a}:\n    1\n    #2\ny: 2\n",
+        "x[1]:\n  - r[1]{a}:\n      1\n    b: 2\ny: 2\n",
+        "w:\n  x[1]:\n    - r[1]{a}:\n        1\n      b: 2\ny: 2\n",
+        "x[2]:\n  -   a: 1\n    b: 2\n  -\ny: 2\n",
         "x[3]:\n  - a:1\n    b: 2\n  - \"p: q\"\n  -\ny: 2\n",
         "x[2]: \"-c\", \"one\n  two: 2\"\ny: 2\n",
         "x:\n  a:\n    b: 1\n  c: 1\na: 2\n",
@@ -371,6 +376,10 @@ fn the_rest_of_a_run_of_3_1_1_reads_the_values_that_run_used() {
         };
         assert_eq!(json!(arguments), value, "{line}");
     }
+    assert_eq!(
+        toon::stored_as_it_ran(json!({"a": [1e20, 5, "x"]})),
+        json!({"a": ["100000000000000000000", 5, "x"]})
+    );
     let twice = "title: \"a\nb\"\ntitle:c\n";
     let plan: Experiment = toon::read_as_it_ran(twice).unwrap();
     assert_eq!(plan.title, "c", "3.1.1 used the last one");
@@ -447,6 +456,22 @@ fn a_comment_in_a_list_of_the_policy_file_does_not_move_the_line_of_an_error() {
     let error = tumult_core::tool_policy::PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
 
     assert!(error.starts_with("line 4: "), "{error}");
+}
+
+#[test]
+fn a_policy_file_is_written_again_with_its_comments() {
+    use tumult_core::tool_policy::PolicyFile;
+    let was = "# ask the shop team\nenv_names[1]: SHOP_ZONE\n";
+    let mut file = PolicyFile::from_bytes(was.as_bytes()).unwrap();
+    file.env_names.push("SHOP_NAME".into());
+
+    let text = file.to_toon_in_place_of(was.as_bytes()).unwrap();
+
+    assert!(
+        text.contains("# ask the shop team\nenv_names[2]: SHOP_ZONE,SHOP_NAME"),
+        "{text}"
+    );
+    assert_eq!(PolicyFile::from_bytes(text.as_bytes()).unwrap(), file);
 }
 
 fn workspace_root() -> PathBuf {

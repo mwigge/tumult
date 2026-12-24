@@ -73,7 +73,7 @@ fn fields_in(line: &str) -> Option<&str> {
         .unwrap_or(line)
         .trim_start_matches(' ');
     let after_key = match line.strip_prefix('"') {
-        Some(quoted) => &quoted[crate::engine::duplicate_keys::closing_quote(quoted)? + 1..],
+        Some(quoted) => &quoted[crate::engine::duplicate_keys::closing_quote(quoted)?..],
         None => line,
     };
     let bracket = after_key.find([':', '['])?;
