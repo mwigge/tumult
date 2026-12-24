@@ -43,6 +43,7 @@ The daemon and the MCP server:
 - You already set `TUMULT_ENVIRONMENT`, or have bindings, with a name such as `eu-west-1`? Tumult can not know that it is production, so people may approve their own runs there. List it in `TUMULT_PRODUCTION_ENVIRONMENTS` before you start 3.1.2. The daemon warns of such names.
 - A run of the daemon is filed under the environment of its plan, else under the one it was asked for in. `TUMULT_ENVIRONMENT` and `OTEL_RESOURCE_ATTRIBUTES` of the daemon no longer give its runs, metrics and logs in the lake an environment.
 - A client that says it is an agent approves, rejects and breaks the glass for no run, whatever token it holds.
+- The records and the DORA view say of a run that started by break-glass that an admin let it start without an approval. A run of the daemon that left only its journal shows to the readers of the environment it was asked for in.
 - Only a plan that measures and nothing more is tier T0. A bound plan of probes with an acting rollback, a control or a load needs one approval now.
 - More environment names count as production or staging, such as `eu-prod`, `prd` and `eu-staging`. Runs there get a higher tier.
 - An approval holds for one exact plan: its steps, environment, target and tools. When one changes, the approval is void and the run waits for a new one.

@@ -1822,7 +1822,7 @@ export interface RunDetail {
         decisions: ApprovalDecision[];
         /** Why no approval can release the waiting run; null when one can. */
         cannot_approve?: CannotApprove | null;
-        /** What is known of the approver when no other person is known to have approved the run; else null. */
+        /** What is known of the approver, or that an admin used break-glass, when no other person is known to have approved the run; else null. */
         note?: string | null;
     };
 }

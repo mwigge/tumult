@@ -8,8 +8,8 @@ use serde_json::Value;
 use tumult_core::compliance::{
     requirement_id, Requirement, EVIDENCE_DISCLAIMER, REQUIREMENTS, REQUIREMENTS_VERSION,
 };
-use tumult_core::types::RunPeople;
 use tumult_core::types::TesterKind;
+use tumult_core::types::{ApprovedBy, RunPeople};
 use tumult_lake::approvals::APPROVALS_REQUIRED;
 use tumult_lake::bind::Binds;
 use tumult_lake::{scope, MaturityDailyRow, Reader, ScoreInputs, SqlParam};
@@ -567,14 +567,19 @@ fn scope_line(framework: &str, from_ns: Option<i64>, as_of_ns: i64, tests: usize
 
 /// The decisions on the approval request `row`: how many, and in words what
 /// is known of the approver when no other person is known to have approved
-/// it. A request that someone rejected, or whose glass was broken, was not
-/// released by its approval, so it says nothing of the approver.
+/// it. A request that someone rejected was not released by its approval, so
+/// it says nothing of the approver. One whose glass was broken says so.
 fn decisions_text(row: &Value) -> String {
     let count = |key: &str| row[key].as_i64().unwrap_or(0);
     let (approved, rejected) = (count("approved_count"), count("rejected_count"));
     let counted = format!("approved×{approved}, rejected×{rejected}");
-    let released = approved > 0 && rejected == 0 && row["break_glass"] != true;
-    let who = RunPeople::who_approved(cell(row, "requested_by"), cell(row, "approved_by"));
+    let glass = row["break_glass"] == true;
+    let who = if glass {
+        ApprovedBy::Nobody
+    } else {
+        RunPeople::who_approved(cell(row, "requested_by"), cell(row, "approved_by"))
+    };
+    let released = glass || (approved > 0 && rejected == 0);
     match who.in_words().filter(|_| released) {
         Some(words) => format!("{counted}; {words}"),
         None => counted,

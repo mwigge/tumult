@@ -66,6 +66,10 @@ struct Entry {
     reason: Option<String>,
     within: Option<String>,
     expect: Option<Value>,
+    /// What a step of the method prints when its fault did its work, by the
+    /// name of the step: for a step that fails by design.
+    #[serde(default)]
+    fault: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -325,6 +329,23 @@ fn an_expected_verdict_names_an_objective_of_the_experiment() {
             let known = objective_ids(experiment(set, name));
             let unknown = expect.objectives.keys().filter(|id| !known.contains(*id));
             faults.extend(unknown.map(|id| format!("{set}/{name}: no objective '{id}'")));
+        }
+    }
+
+    assert_none(&faults);
+}
+
+#[test]
+fn a_named_fault_is_a_step_of_the_method_of_the_experiment() {
+    let mut faults = Vec::new();
+    for (set, manifest) in manifests() {
+        for (name, entry) in &manifest.experiments {
+            let method = experiment(set, name).method;
+            let unknown = entry
+                .fault
+                .keys()
+                .filter(|step| !method.iter().any(|known| known.name == **step));
+            faults.extend(unknown.map(|step| format!("{set}/{name}: no step '{step}'")));
         }
     }
 
