@@ -135,7 +135,9 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
 
     validate_objectives(experiment)?;
     validate_recovery(experiment)?;
-    validate_load(experiment)?;
+    if let Some(load) = &experiment.load {
+        validate_load(load)?;
+    }
     validate_target_version(experiment)?;
 
     // Validate hypothesis has probes if defined
@@ -519,10 +521,9 @@ pub fn validate_regulatory(experiment: &Experiment) -> Result<(), EngineError> {
     Ok(())
 }
 
-fn validate_load(experiment: &Experiment) -> Result<(), EngineError> {
-    let Some(load) = experiment.load.as_ref() else {
-        return Ok(());
-    };
+/// The checks of a load: of the one of an experiment, and of the one that the
+/// experiments of a `GameDay` share.
+pub(super) fn validate_load(load: &LoadConfig) -> Result<(), EngineError> {
     // A tool without an adapter can never run: the runner's choice of
     // adapter decides it, and its reason is the one given here. The verdict
     // on a load tool does not depend on a policy file.

@@ -3,11 +3,11 @@
 #![cfg(unix)]
 
 use serde_json::{json, Value};
-use tumult_core::engine::validate_experiment;
+use tumult_core::engine::{check_gameday, validate_experiment};
 use tumult_core::runner::k6::k6_shape_args;
 use tumult_core::runner::oha::OhaLoadExecutor;
 use tumult_core::runner::LoadExecutor;
-use tumult_core::types::{Experiment, LoadConfig};
+use tumult_core::types::{Experiment, GameDay, LoadConfig};
 use tumult_test_utils::EnvGuard;
 
 /// A short load by `tool` with the fields `more`.
@@ -94,4 +94,57 @@ fn valid() -> Experiment {
 fn a_load_with_no_rate_writes_no_field_for_it() {
     let text = serde_json::to_string(&load("oha", &json!({}))).expect("text");
     assert!(!text.contains("max_rps"), "{text}");
+}
+
+/// The load that the experiments of a day share gets the checks of the load of
+/// an experiment, in the same words.
+#[test]
+fn the_shared_load_of_a_gameday_is_checked_as_that_of_an_experiment() {
+    let ramp = json!({ "type": "ramp", "start_vus": 9, "ramp_up_s": 0.1 });
+    for (more, holds) in [
+        (json!({}), true),
+        (json!({ "max_rps": 20 }), true),
+        (json!({ "max_rps": 0 }), false),
+        (json!({ "max_rps": 10_001 }), false),
+        (json!({ "vus": 0 }), false),
+        (json!({ "duration_s": -1.0 }), false),
+        (json!({ "profile": ramp }), false),
+    ] {
+        let load = load("oha", &more);
+        let experiment = Experiment {
+            load: Some(load.clone()),
+            ..valid()
+        };
+        let of_the_day = check_gameday(&GameDay {
+            load: Some(load),
+            ..day()
+        });
+        let of_a_run = validate_experiment(&experiment).map_err(|e| e.to_string());
+        assert_eq!(of_the_day, of_a_run, "{more}");
+        assert_eq!(of_the_day.is_ok(), holds, "{more}");
+    }
+    assert_eq!(check_gameday(&day()), Ok(()), "a day needs no load");
+}
+
+/// A day with one experiment.
+fn day() -> GameDay {
+    let day = json!({ "title": "a day", "experiments": [{ "path": "one.toon" }] });
+    serde_json::from_value(day).expect("a GameDay")
+}
+
+#[test]
+fn every_gameday_in_the_repository_passes_the_check() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut loads = 0;
+    for file in [
+        "gamedays/q2-postgres-resilience.gameday.toon",
+        "demo/kronika/gamedays/platform-resilience.gameday.toon",
+        "resilience-lab/reslab/experiments/the-gameday.gameday.toon",
+    ] {
+        let text = std::fs::read_to_string(root.join(file)).expect(file);
+        let day: GameDay = toon_format::decode_default(&text).expect(file);
+        assert_eq!(check_gameday(&day), Ok(()), "{file}");
+        loads += usize::from(day.load.is_some());
+    }
+    assert_eq!(loads, 2, "two of them put a load on their experiments");
 }

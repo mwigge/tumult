@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
+use super::validation::validate_load;
 use super::{
     validate_experiment, validate_gameday_requirements, validate_placeholders, validate_regulatory,
     EngineError,
@@ -27,7 +28,8 @@ pub fn check_definition<S: BuildHasher>(
 }
 
 /// Every check of `gameday` that reads its own file only: it has an
-/// experiment, each requirement it names is a known one, and the plan of
+/// experiment, each requirement it names is a known one, the load its
+/// experiments share holds as the load of an experiment does, and the plan of
 /// its day holds. `tumult gameday run` and the daemon make it before they
 /// read a file the day names; each experiment then gets the checks of a
 /// run.
@@ -40,6 +42,9 @@ pub fn check_gameday(gameday: &GameDay) -> Result<(), String> {
         return Err("gameday has no experiments".into());
     }
     validate_gameday_requirements(gameday).map_err(|error| error.to_string())?;
+    if let Some(load) = &gameday.load {
+        validate_load(load).map_err(|error| error.to_string())?;
+    }
     match &gameday.plan {
         Some(plan) => plan.check(),
         None => Ok(()),

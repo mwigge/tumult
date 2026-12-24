@@ -346,6 +346,7 @@ A file with `cloud: true`, a range shorter than /8 (/32 for IPv6), a host in a n
 
 ### Fixed
 
+- A GameDay file whose shared `load` breaks a rule of the load of an experiment, such as `max_rps: 0`, no users or a ramp longer than the run, is refused with the same words. It was taken before.
 - GameDays no longer take the place of experiments in the list of `GET /api/registry`, which holds 500 files and 500 drafts, each with a share of its own.
 - The lock file of the lake is opened only when it is a plain file: a link or a pipe in its place is refused, and no longer followed or waited for.
 - A long read that joins a short one on the lake says so to the next writer, and the refusal of the writer gives the right advice.
