@@ -172,7 +172,7 @@ pub struct ArgumentSource {
     /// It holds a password or a key: the generator never sets it.
     pub secret: bool,
     /// It says how the target is reached and names no part of it, as a user
-    /// or a container runtime does: see [`reached_with`]. A draft takes it as
+    /// or a container runtime does: see `reached_with`. A draft takes it as
     /// the registered steps give it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reaches: bool,

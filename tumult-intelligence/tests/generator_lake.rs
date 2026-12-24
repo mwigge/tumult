@@ -247,7 +247,7 @@ fn a_draft_takes_the_user_its_server_is_reached_with_and_guesses_none() {
 
     // Its own, and that of another definition of the same server.
     let demo = user("demo", "demo");
-    let said = user_of(&[demo.clone()], "demo").unwrap();
+    let said = user_of(std::slice::from_ref(&demo), "demo").unwrap();
     assert_eq!(said, ("demo".to_string(), of("demo")));
     let said = user_of(&[bare.clone(), demo.clone()], "bare").unwrap();
     assert_eq!(said, ("demo".to_string(), of("demo")));
