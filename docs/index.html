@@ -180,7 +180,7 @@ image: /images/tumult-banner.png
     AI agent asks for over HTTP. A plan that fails a check starts nothing.
   </p>
   <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
-    <img src="/images/3.0/diagrams/flow-safe-run.svg" alt="What stands between a request and a fault: a risk tier, an approval by another person, a check of the plan, the run, its rollbacks and the audit log">
+    <img src="/images/3.0/diagrams/flow-safe-run.svg" alt="What stands between a request and a fault: a risk tier, an approval by a person, a check of the plan, the run, its rollbacks and the audit log">
   </div>
 </section>
 <section class="features">
@@ -192,7 +192,7 @@ image: /images/tumult-banner.png
   <div class="feature-card">
     <span class="piece">People</span>
     <h3>One person approves</h3>
-    <p>A risky run waits for one other person, also when an agent asked for it over HTTP. For the riskiest, that is an admin.</p>
+    <p>A risky run waits until a person approves it, also when an agent asked for it. In production that is another person than the one who asked.</p>
   </div>
   <div class="feature-card">
     <span class="piece">Reach</span>

@@ -96,6 +96,11 @@ impl Daemon {
     /// the runs of an earlier one. Its temp folder is `tmp` in `dir`, and
     /// its tool policy `tools.toon` in `dir`, when that is there.
     pub fn spawn(dir: &Path) -> Self {
+        Self::spawn_with(dir, &[])
+    }
+
+    /// As [`Self::spawn`], with the variables `settings` of its operator.
+    pub fn spawn_with(dir: &Path, settings: &[(&str, &str)]) -> Self {
         for folder in ["metrics", "tmp"] {
             std::fs::create_dir_all(dir.join(folder)).expect("a folder");
         }
@@ -132,6 +137,8 @@ impl Daemon {
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
             "KRONIKA_BOOTSTRAP_TOKEN",
             "TUMULTD_EXECUTION_BINDINGS",
+            "TUMULT_ENVIRONMENT",
+            "TUMULT_PRODUCTION_ENVIRONMENTS",
             "TUMULT_TOOL_POLICY",
             "TUMULT_OTEL_ENDPOINT",
             "OTEL_EXPORTER_OTLP_ENDPOINT",
@@ -139,6 +146,7 @@ impl Daemon {
         ] {
             command.env_remove(name);
         }
+        command.envs(settings.iter().copied());
         let tools = dir.join("tools.toon");
         if tools.exists() {
             command.arg("--tool-policy").arg(tools);
@@ -147,6 +155,21 @@ impl Daemon {
             process: command.spawn().expect("start tumultd"),
             base: format!("http://127.0.0.1:{http_port}"),
             http: reqwest::Client::new(),
+        }
+    }
+
+    /// Whether the daemon ended with an error before it served.
+    pub fn refuses_to_start(mut self) -> bool {
+        let deadline = Instant::now() + WITHIN;
+        loop {
+            if let Some(status) = self.process.try_wait().expect("the daemon process") {
+                return !status.success();
+            }
+            if Instant::now() > deadline {
+                return false;
+            }
+            // sleep: poll interval of a bounded wait for the end of the daemon.
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 

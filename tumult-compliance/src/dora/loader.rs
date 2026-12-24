@@ -536,7 +536,8 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
          e.rpo_measured_s AS rpo_measured_s, {UNRECOVERED_SQL} AS unrecovered, \
          from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios, \
          {LOAD_RAN_PLAN_SQL} AS load_ran_plan, {LOAD_JUDGED_SQL} AS load_judged, \
-         e.target_version AS version, e.version_source AS version_source \
+         e.target_version AS version, e.version_source AS version_source, \
+         COALESCE(e.requested_by = e.approved_by, FALSE) AS approved_by_requester \
          FROM run_roots s {completions} \
          LEFT JOIN experiments e ON e.experiment_id = s.experiment_id \
          WHERE s.experiment_name IS NOT NULL \
@@ -739,7 +740,11 @@ fn topology_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Bound {
 
 fn schedules_sql(envs: &[String]) -> Bound {
     let mut binds = Binds::new();
-    let scope = scope::and(scope::in_list("env", envs, &mut binds));
+    let scope = scope::and(scope::in_list(
+        "COALESCE(NULLIF(env, ''), 'dev')",
+        envs,
+        &mut binds,
+    ));
     let sql = format!(
         "SELECT target AS target FROM run_schedules \
          WHERE enabled AND target IS NOT NULL{scope} ORDER BY 1"
@@ -811,6 +816,7 @@ fn run_of(row: &Value, functions: Vec<String>) -> Option<Evidence> {
         scenarios: scenarios(row),
         load: load_of(row),
         version: version_of(row),
+        approved_by_requester: row["approved_by_requester"] == true,
         ..Evidence::run(&id, "", "", int(row, "ts")?)
     })
 }

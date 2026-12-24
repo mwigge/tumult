@@ -386,3 +386,29 @@ fn the_slo_a_run_named_does_not_change_the_status_of_a_testing_row() {
         assert_eq!(rows(&cited), rows(&plain), "Art. {article}");
     }
 }
+
+/// A run that one person asked for and approved is told as such, and never
+/// as one that another person looked at.
+#[test]
+fn a_run_approved_by_the_person_who_asked_for_it_says_so_in_every_row() {
+    let by = |requested_by: &str, approved_by: Option<&str>| {
+        Some(tumult_core::types::RunPeople {
+            requested_by: Some(requested_by.into()),
+            approved_by: approved_by.map(str::to_string),
+            break_glass_by: None,
+        })
+    };
+    let mut runs = runs();
+    runs[0].0.people = by("olga", Some("olga"));
+    runs[1].0.people = by("olga", Some("root"));
+    runs[2].0.people = by("olga", None);
+    let lake = Lake::with(runs);
+
+    let view = lake.article("24");
+
+    let told = |run: &str| evidence_row(&view, "dora.art24.6", run)["approval"].clone();
+    assert_eq!(told("r-care"), "approved by the person who asked for it");
+    for run in ["r-plain", "r-draft", "r-two"] {
+        assert_eq!(told(run), Value::Null, "{run}");
+    }
+}

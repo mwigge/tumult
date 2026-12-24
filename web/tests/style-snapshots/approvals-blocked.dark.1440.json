@@ -533,13 +533,16 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Reject\"": {
-      "display": "flex",
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Reject\"": {
+      "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Reject\" > div.actions": {
+      "display": "flex",
       "gap": "8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Reject\" > button[button].btn.danger \"Reject\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Reject\" > div.actions > button[button].btn.danger \"Reject\"": {
       "color": "rgb(251, 80, 78)",
       "font-family": "Arial",
       "line-height": "normal",
@@ -556,12 +559,15 @@
       "display": "table-row"
     },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].msg-row > td[cell] \"No one can approve this run. It is tier …\"": {
-      "display": "flex",
+      "display": "table-cell",
       "background-color": "rgb(17, 22, 27)",
-      "padding": "4px 12px",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].msg-row > td[cell] \"No one can approve this run. It is tier …\" > div.msg": {
+      "display": "flex",
       "gap": "12px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].msg-row > td[cell] \"No one can approve this run. It is tier …\" > span.blocked-text": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].msg-row > td[cell] \"No one can approve this run. It is tier …\" > div.msg > span.blocked-text": {
       "color": "rgb(245, 158, 11)",
       "font-size": "12px",
       "display": "block"

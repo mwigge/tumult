@@ -24,8 +24,8 @@ pub struct DryRunRequest {
     #[serde(default)]
     vars: HashMap<String, String>,
     /// The environment of the run; `dev` when it is left out, as for a run.
-    #[serde(default = "super::control::default_env")]
-    env: String,
+    #[serde(default)]
+    env: crate::asked_env::AskedEnv,
     target: Option<String>,
 }
 
@@ -70,7 +70,7 @@ pub async fn dry_run(
             "environment is outside the principal's scopes",
         ));
     }
-    let def = super::registry_or_404(&state, &principal, &req.registry_id, Some(&req.env)).await?;
+    let def = super::registry_or_404(&state, &principal, &req.registry_id, Some(&*req.env)).await?;
     super::require_runnable(&state, &def).await?;
     let answer = answer_of(&state, &principal, &req, &def).await?;
     log_the_dry_run(&principal, &def.id, &answer);
@@ -148,7 +148,7 @@ async fn answer_of(
     let execution_hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
         .map_err(crate::error::bad_request)?;
 
-    let judged = super::judged(state, toon, &req.vars, &resolved, Some(&req.env)).await?;
+    let judged = super::judged(state, toon, &req.vars, &resolved, Some(&*req.env)).await?;
     // A daemon without a run queue runs nothing.
     let (judged, tools) = judged.unwrap_or_else(|| {
         let refusal = Refusal::new("run_queue.off", "run queue is not wired");
@@ -195,7 +195,7 @@ async fn answer_of(
         "tools": tools,
         "execution_hash": tumult_ingest::execution_policy::preview_token(
             &execution_hash,
-            Some(&req.env),
+            Some(&*req.env),
             req.target.as_deref(),
         ),
         "execution_context": context,
@@ -234,7 +234,7 @@ async fn context_of(
     injected: &HashMap<String, String>,
 ) -> Result<Value, ApiError> {
     use tumult_ingest::execution_policy::{classify_execution, is_bound};
-    let env = req.env.as_str();
+    let env = &*req.env;
     let target = req.target.as_deref();
     let scoped = !principal.env_scopes.is_empty();
     let tier = match classify_execution(&state.db_path, resolved, injected, env, target, scoped) {
@@ -245,6 +245,17 @@ async fn context_of(
     let requester = principal
         .actor()
         .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
+    let daemon = state.daemon();
+    let place = tumult_ingest::own_run::place_of(
+        &state.db_path,
+        &tumult_ingest::own_run::Asked {
+            env,
+            target,
+            plan: Some((resolved, injected)),
+            daemon: daemon.environment.as_deref(),
+        },
+    );
+    let needs_another_person = place.needs_another_person().filter(|_| tier != Tier::T0);
     // Why no one could approve the run this dry run would ask for.
     let cannot_approve = crate::release::for_request(
         tier,
@@ -252,6 +263,7 @@ async fn context_of(
         &requester,
         state.autopilot_policy_broken(),
         &approvers,
+        place,
         || is_bound(&state.db_path, resolved, injected, env, target),
     );
     Ok(json!({
@@ -260,6 +272,8 @@ async fn context_of(
         "tier": tier.as_str(),
         "error": null,
         "cannot_approve": cannot_approve,
+        "needs_another_person": needs_another_person,
+        "daemon_environment": daemon.environment,
     }))
 }
 
@@ -275,7 +289,7 @@ async fn holds_of(
     if tier != Some(Tier::T3.as_str()) {
         return Ok(None);
     }
-    let env = req.env.clone();
+    let env = req.env.name.clone();
     if state.autopilot_policy_broken() {
         let refusal = Refusal::new("autopilot_policy", crate::release::BROKEN_POLICY);
         return Ok(Some(stopping("approval", &refusal)));

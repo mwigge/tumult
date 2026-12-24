@@ -77,8 +77,10 @@ pub enum StoreError {
 #[cfg(feature = "duckdb")]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
-    /// The approver asked for the run: segregation of duties.
-    #[error("approver {approver} is the requester; self-approval is forbidden")]
+    /// The approver asked for the run, and it is in production or may be.
+    #[error(
+        "You asked for this run, and it is for production, so another person has to approve it."
+    )]
     SelfApproval { approver: String },
     /// The approver saved the draft of the SLO: segregation of duties.
     #[error("{approver} saved this draft of the SLO {slo_id}; another approver activates it")]
@@ -99,7 +101,7 @@ pub enum Refusal {
     /// An approval of the run stands, so it needs no break-glass.
     #[error(
         "run {run_id} has an approval that stands, so it can start already and needs no \
-         break-glass: an admin who did not ask for it approves it once more to start it"
+         break-glass: an admin who may approve it approves it once more to start it"
     )]
     ApprovalStands { run_id: String },
     /// The journal names a run of the daemon, which stores its own.

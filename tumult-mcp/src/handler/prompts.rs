@@ -34,7 +34,7 @@ const ONLY_READS: &str = "- You can not run or approve anything in this job. Do 
 const ASKS_FOR_A_RUN: &str = "- You can not run or approve anything yourself. You ask the daemon \
     for one run, once the person said yes to its dry run. Ask for no other, and call no tool that \
     starts a GameDay or autopilot, or that answers an approval. When it waits for an approval, \
-    another person gives it in Krönika: do not look for a way around that.";
+    a person gives it in Krönika: do not look for a way around that.";
 
 /// What every prompt ends with, after what a model may do.
 const LIMITS: &str =

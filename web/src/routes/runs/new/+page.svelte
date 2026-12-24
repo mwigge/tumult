@@ -4,7 +4,7 @@
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
-    import { dryRunBlocked } from '#lib/approval.js';
+    import { dryRunBlocked, whoApproves } from '#lib/approval.js';
     import Badge from '#lib/components/Badge.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
     import PlanRefusals from '#lib/components/PlanRefusals.svelte';
@@ -95,6 +95,7 @@
     // Why no one could approve the run the dry run would ask for, as the API
     // says it; null when an approval could release it.
     const blocked = $derived(dryRunBlocked(dry));
+    const approves = $derived(whoApproves(dry));
 
     onMount(() => {
         api.me()
@@ -327,7 +328,7 @@
                 </p>
                 {#if blocked}<State kind="error" data-testid="dry-run-blocked">
                         {blocked.hint}
-                    </State>{/if}
+                    </State>{:else if approves}<p data-testid="who-approves">{approves}</p>{/if}
             {/if}
             <PlanRefusals refusals={dry.refusals} />
             <PlanNotes operatorSteps={dry.operator_steps} warnings={dry.warnings} />

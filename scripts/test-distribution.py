@@ -655,6 +655,20 @@ class DistributionTests(unittest.TestCase):
         self.assertRegex(manifest, r'name: TUMULTD_RUN_RETENTION_DAYS, value: "0"')
         self.assertIn("Environment=TUMULTD_RUN_RETENTION_DAYS=0\n", unit)
 
+    def test_each_shipped_daemon_says_where_it_runs(self):
+        # Who may approve a run follows it: a person their own in the demo,
+        # and another person in production.
+        demo = KRONIKA.read_text()
+        self.assertIn("TUMULT_ENVIRONMENT: ${TUMULT_ENVIRONMENT:-demo}\n", demo)
+        self.assertIn("TUMULT_PRODUCTION_ENVIRONMENTS: ", demo)
+        self.assertIn(
+            "# TUMULT_ENVIRONMENT=demo\n", (ROOT / ".env.example").read_text()
+        )
+        manifest = (ROOT / "deploy/k8s/tumultd.yaml").read_text()
+        self.assertRegex(manifest, r"- name: TUMULT_ENVIRONMENT\n +value: production\n")
+        unit = (ROOT / "deploy/systemd/tumultd.service").read_text()
+        self.assertIn("Environment=TUMULT_ENVIRONMENT=production\n", unit)
+
     def test_daemon_uses_packaged_metrics(self):
         manifest = (ROOT / "deploy/k8s/tumultd.yaml").read_text()
         path = re.search(r"name: KRONIKA_METRICS_DIR\s+value: (.+)", manifest)[1]
@@ -1830,7 +1844,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn("  User:      learner\n", hints)
         self.assertIn(NOT_SHOWN, hints)
         self.assertIn("as LAB_LEARNER_PASSWORD.", hints)
-        # A T3 run that admin asked for needs another admin.
+        # In production another admin approves a T3 run that admin asked for.
         hints = result.stdout.split("Sign in as second-admin", 1)[1]
         self.assertIn("  User:      second-admin\n", hints)
         self.assertIn("as DEMO_SECOND_ADMIN_PASSWORD.", hints)

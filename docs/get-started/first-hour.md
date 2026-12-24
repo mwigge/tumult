@@ -99,8 +99,9 @@ the sign-in page of Krönika. -->
 <!-- Screenshot to come: docs/images/3.0/screenshots/light-1440-06-kronika-run.png,
 the run after its approval. -->
 
-The tour asked as the user `demo-tour`, and you approve as `admin`: one
-person never does both. The user `learner` sees the runs of the labs only,
+The tour asked as the user `demo-tour`, and you approve as `admin`.
+The demo is not production, so you may also approve a run you asked for
+yourself. The user `learner` sees the runs of the labs only,
 not the runs of the tour.
 
 ## 6. Go back to the tour

@@ -245,6 +245,35 @@ pub struct RunPeople {
     pub break_glass_by: Option<String>,
 }
 
+impl RunPeople {
+    /// Who asks for a run while sign-in is off.
+    pub const OPEN_REQUESTER: &'static str = "synthetic";
+
+    /// What a page, a record or a report says of a run that
+    /// [`Self::approved_by_requester`].
+    pub const APPROVED_BY_REQUESTER: &'static str = "approved by the person who asked for it";
+
+    /// The one who approved a run while sign-in was off, before 3.1.2.
+    const OPEN_APPROVER: &'static str = "anonymous";
+
+    /// Whether the person who asked for the run approved it too: no other
+    /// person looked at it.
+    #[must_use]
+    pub fn approved_by_requester(&self) -> bool {
+        Self::is_one_person(self.requested_by.as_deref(), self.approved_by.as_deref())
+    }
+
+    /// Whether `requester` and `approver` are the same person.
+    #[must_use]
+    pub fn is_one_person(requester: Option<&str>, approver: Option<&str>) -> bool {
+        let (Some(requester), Some(approver)) = (requester, approver) else {
+            return false;
+        };
+        requester == approver
+            || (requester == Self::OPEN_REQUESTER && approver == Self::OPEN_APPROVER)
+    }
+}
+
 /// Complete record of an experiment run, serialized to TOON as the run's
 /// journal. `Option` result fields are `None` when the corresponding phase
 /// did not run.
@@ -413,6 +442,26 @@ mod tests {
             version: version.into(),
             requests,
         }
+    }
+
+    #[test]
+    fn a_run_is_approved_by_its_requester_when_both_names_are_one_person() {
+        let approved = |requested_by: Option<&str>, approved_by: Option<&str>| {
+            RunPeople {
+                requested_by: requested_by.map(str::to_string),
+                approved_by: approved_by.map(str::to_string),
+                break_glass_by: None,
+            }
+            .approved_by_requester()
+        };
+        assert!(approved(Some("olga"), Some("olga")));
+        assert!(!approved(Some("olga"), Some("root")));
+        assert!(!approved(Some("olga"), None));
+        assert!(!approved(None, None));
+        // The one identity of a daemon without sign-in, as stored before.
+        assert!(approved(Some("synthetic"), Some("anonymous")));
+        assert!(!approved(Some("synthetic"), Some("root")));
+        assert!(!approved(Some("olga"), Some("anonymous")));
     }
 
     #[test]
