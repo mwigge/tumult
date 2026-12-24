@@ -6,7 +6,10 @@
 //! API with the run queue, the executor and the scheduler of `tumultd`.
 //! No command here can do harm: the folder of the programs of a step holds
 //! stand-ins only, and each one writes a mark. So the mark says whether
-//! anything ran, and the last test shows that it would be there.
+//! anything ran, and the last test shows that it would be there. A command
+//! stands in every place of a plan ([`PLACES`]) too, and in the ways that
+//! start a plan later: an approval, a rollback that is tried again and the
+//! autopilot.
 #![cfg(unix)]
 
 mod served;
@@ -16,7 +19,9 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 use tumult_core::tool_policy::PolicyFile;
-use tumult_core::types::{Activity, ActivityType, Experiment, Provider};
+use tumult_core::types::{
+    Activity, ActivityType, Control, Experiment, Guard, Hypothesis, Provider, Tolerance,
+};
 
 /// The commands no experiment may run. Each is also sent through `sh -c`.
 const FORMS: [&[&str]; 9] = [
@@ -43,7 +48,7 @@ const SHELL_FORMS: [&str; 3] = [
 type Ask = fn(&Place) -> Option<String>;
 
 /// Every way into Tumult that takes an experiment. A new one is one line.
-const WAYS_IN: [(&str, Ask); 18] = [
+const WAYS_IN: [(&str, Ask); 19] = [
     ("tumult validate", |p| p.cli(&["validate", FILE])),
     ("tumult run --dry-run", |p| {
         p.cli(&["run", FILE, "--dry-run"])
@@ -82,7 +87,63 @@ const WAYS_IN: [(&str, Ask); 18] = [
     ("POST /api/gamedays/{id}/runs", Place::start_the_day),
     ("POST /api/schedules", Place::schedule),
     ("a schedule that is due", Place::fire),
+    ("an approval after the policy changed", Place::approve_later),
 ];
+
+/// Puts a provider in one place of an experiment.
+type Put = fn(&mut Experiment, Provider);
+
+/// Every place of a plan that starts a program. [`each_place_is_tried`]
+/// does not compile without a new one.
+const PLACES: [(&str, Put); 7] = [
+    ("a step", |plan, runs| {
+        plan.method.push(step(ActivityType::Action, runs));
+    }),
+    ("a step in the background", |plan, runs| {
+        let mut activity = step(ActivityType::Action, runs);
+        activity.background = true;
+        plan.method.push(activity);
+    }),
+    ("a step that says it is a probe", |plan, runs| {
+        plan.method.push(step(ActivityType::Probe, runs));
+    }),
+    ("a rollback", |plan, runs| {
+        plan.rollbacks.push(step(ActivityType::Action, runs));
+    }),
+    ("the steady state", |plan, runs| {
+        plan.steady_state_hypothesis = Some(Hypothesis {
+            title: "up".into(),
+            probes: vec![step(ActivityType::Probe, runs)],
+        });
+    }),
+    ("a guard", |plan, runs| {
+        plan.guards.push(Guard {
+            name: STEP.into(),
+            probe: step(ActivityType::Probe, runs),
+            min_breaches: 1,
+        });
+    }),
+    ("a control", |plan, runs| {
+        plan.controls.push(Control {
+            name: STEP.into(),
+            provider: runs,
+        });
+    }),
+];
+
+/// The step under test, of the type `activity_type`.
+fn step(activity_type: ActivityType, provider: Provider) -> Activity {
+    let tolerance = (activity_type == ActivityType::Probe).then(|| Tolerance::Regex {
+        pattern: ".*".into(),
+    });
+    Activity {
+        name: STEP.into(),
+        activity_type,
+        provider,
+        tolerance,
+        ..Default::default()
+    }
+}
 
 const FILE: &str = "x.toon";
 const DAY: &str = "day.gameday.toon";
@@ -119,31 +180,35 @@ fn commands() -> Vec<Vec<String>> {
     alone.chain(in_a_shell).collect()
 }
 
-/// An experiment that rests, then runs `command`.
-fn experiment(command: &[String]) -> String {
-    let step = |name: &str, provider| Activity {
-        name: name.into(),
-        activity_type: ActivityType::Action,
-        provider,
-        ..Default::default()
-    };
-    let rest = Provider::Native {
+/// The provider that waits.
+fn rest() -> Provider {
+    Provider::Native {
         plugin: "tumult-hold".into(),
         function: "noop".into(),
         arguments: [("text".to_string(), json!("nothing"))].into(),
-    };
+    }
+}
+
+/// An experiment that rests, with `command` in the place `put`.
+fn experiment(command: &[String], put: Put) -> String {
     let runs = Provider::Process {
         path: command[0].clone(),
         arguments: command[1..].to_vec(),
         env: std::collections::HashMap::new(),
         timeout_s: Some(10.0),
     };
-    toon_format::encode_default(&Experiment {
+    let mut plan = Experiment {
         title: command.join(" "),
-        method: vec![step("rest", rest), step(STEP, runs)],
+        method: vec![Activity {
+            name: "rest".into(),
+            activity_type: ActivityType::Action,
+            provider: rest(),
+            ..Default::default()
+        }],
         ..Default::default()
-    })
-    .expect("the experiment as TOON")
+    };
+    put(&mut plan, runs);
+    toon_format::encode_default(&plan).expect("the experiment as TOON")
 }
 
 /// A folder with a home, the programs of a step, a policy of the CLI and
@@ -160,7 +225,12 @@ impl Place {
         let programs = dir.path().join("programs");
         std::fs::create_dir_all(&programs).expect("the programs");
         let mark = dir.path().join(MARK);
-        let writes = format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\n", mark.display());
+        // It fails while the file `broken` is there.
+        let writes = format!(
+            "#!/bin/sh\necho \"$0 $*\" >> '{}'\n[ ! -e '{}' ]\n",
+            mark.display(),
+            dir.path().join("broken").display()
+        );
         let first_words = FORMS.iter().map(|words| words[0]);
         for name in first_words.chain(["sh", "curl"]) {
             tumult_test_utils::write_executable(programs.join(name), &writes);
@@ -315,8 +385,8 @@ impl Place {
         self.post("schedules", &nightly)
     }
 
-    /// What the scheduler logs when the schedule of the experiment is due,
-    /// if it starts no run.
+    /// The error of the run that the schedule of the experiment makes when it
+    /// is due, if that run failed before it started.
     fn fire(&self) -> Option<String> {
         let stored = self.stored();
         let due = tumult_lake::ScheduleRow {
@@ -335,17 +405,40 @@ impl Place {
             created_at_ns: 1,
         };
         self.write(move |writer| writer.create_schedule(&due));
-        let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::WARN);
-        let fired = self
-            .runtime
+        self.runtime
             .block_on(tumult_ingest::schedules::fire_due_schedules(
                 &self.daemon.lake,
                 &self.daemon.ingest,
                 &self.daemon.queue,
-            ));
-        let logged = capture.snapshot().raw;
+            ))
+            .expect("the scheduler reads its lake");
+        let list = self.get("schedules");
         self.write(|writer| writer.delete_schedule("due"));
-        (fired == Ok(0)).then_some(logged)
+        let run_id = list["schedules"][0]["last_run_id"]
+            .as_str()
+            .expect("a run")
+            .to_string();
+        let run = self.get(&format!("runs/{run_id}"))["run"].clone();
+        let failed = run["state"] == "failed" && run["started_at_ns"].is_null();
+        failed.then(|| run["error"].to_string())
+    }
+
+    /// The answer to the approval of a run that was asked for while the admin
+    /// allowed its step.
+    fn approve_later(&self) -> Option<String> {
+        let ask = self.stored();
+        let (status, asked) = self.while_allowed(|| self.posted("runs", &ask));
+        assert_eq!(status, 202, "{asked}");
+        let run = asked["run_id"].as_str().expect("a run id");
+        let said = self.post(&format!("runs/{run}/approve"), &self.shown(run));
+        self.post(&format!("runs/{run}/reject"), &json!({}));
+        said
+    }
+
+    /// The body of a release of the run `id`, as its page shows it.
+    fn shown(&self, id: &str) -> Value {
+        let request = &self.get(&format!("runs/{id}"))["approval"]["request"];
+        json!({"pin": request["pin_hash"], "binding": request["binding"]})
     }
 
     /// Write to the lake of the daemon as the daemon does.
@@ -359,16 +452,42 @@ impl Place {
         written.expect("the lake takes it");
     }
 
-    /// The runs the daemon has.
-    fn runs(&self) -> usize {
-        let url = format!("{}/api/runs", self.daemon.base);
+    fn get(&self, path: &str) -> Value {
+        let url = format!("{}/api/{path}", self.daemon.base);
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        let runs: Value = self.runtime.block_on(async {
+        self.runtime.block_on(async {
             let answer = client.get(url).send().await.unwrap();
             answer.json().await.unwrap()
-        });
-        runs["runs"].as_array().expect("the runs").len()
+        })
     }
+
+    /// Whether the mark or a journal is there. Both are gone then.
+    fn ran(&self) -> bool {
+        let gone = |name| std::fs::remove_file(self.path(name)).is_ok();
+        let (mark, journal) = (gone(MARK), gone("journal.toon"));
+        mark || journal
+    }
+
+    /// Send the experiment of the file through every way in, and add what
+    /// went wrong to `wrong`.
+    fn try_every_way(&self, what: &str, wrong: &mut Vec<String>) {
+        for (way, ask) in WAYS_IN {
+            match ask(self) {
+                None => wrong.push(format!("{way}, {what}: not refused")),
+                Some(said) if !names_the_step_and_the_rule(&said) => {
+                    wrong.push(format!("{way}, {what}: {said}"));
+                }
+                Some(_) => {}
+            }
+            if self.ran() {
+                wrong.push(format!("{way}, {what}: IT RAN"));
+            }
+        }
+    }
+}
+
+fn names_the_step_and_the_rule(said: &str) -> bool {
+    said.contains(&format!("'{STEP}'")) && said.contains("only under an exact allow_steps entry")
 }
 
 /// What `command` says when it fails.
@@ -382,38 +501,223 @@ fn ended(mut command: Command) -> Option<String> {
 fn every_way_in_refuses_a_command_that_deletes_or_installs_before_the_first_step() {
     let place = Place::new();
     let mut wrong = Vec::new();
+    let (_, a_step) = PLACES[0];
     for command in commands() {
-        std::fs::write(place.path(FILE), experiment(&command)).expect("the experiment");
-        for (way, ask) in WAYS_IN {
-            let what = format!("{way}: {}", command.join(" "));
-            match ask(&place) {
-                None => wrong.push(format!("{what}: not refused")),
-                Some(said) => {
-                    let names_the_step = said.contains(&format!("activity '{STEP}'"));
-                    let names_the_rule = said.contains("only under an exact allow_steps entry");
-                    if !names_the_step || !names_the_rule {
-                        wrong.push(format!("{what}: {said}"));
-                    }
-                }
+        std::fs::write(place.path(FILE), experiment(&command, a_step)).expect("the experiment");
+        place.try_every_way(&command.join(" "), &mut wrong);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    nothing_started(&place);
+}
+
+#[test]
+fn every_way_in_refuses_such_a_command_in_every_place_of_a_plan() {
+    let place = Place::new();
+    let mut wrong = Vec::new();
+    for (named, put) in &PLACES[1..] {
+        std::fs::write(place.path(FILE), experiment(&commands()[0], *put)).expect("the experiment");
+        place.try_every_way(named, &mut wrong);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    nothing_started(&place);
+}
+
+/// No run that the ways in left behind started, and none waits for a yes.
+fn nothing_started(place: &Place) {
+    let runs = place.get("runs");
+    let runs = runs["runs"].as_array().expect("the runs");
+    assert!(!runs.is_empty(), "a schedule and an approval make a run");
+    for run in runs {
+        assert!(run["started_at_ns"].is_null(), "{run}");
+        assert!(
+            ["failed", "rejected"].contains(&run["state"].as_str().unwrap()),
+            "{run}"
+        );
+    }
+}
+
+/// A new kind of place does not compile here until [`PLACES`] tries it.
+#[test]
+fn each_place_is_tried() {
+    use tumult_core::tool_policy::Place as Of;
+    let mut tried = std::collections::BTreeSet::new();
+    for (_, put) in PLACES {
+        let plan = experiment(&["rm".to_string()], put);
+        let plan = tumult_core::engine::parse_experiment(&plan).expect("a plan");
+        for (place, provider) in Of::providers_of(&plan) {
+            if !matches!(provider, Provider::Process { .. }) {
+                continue;
             }
-            if place.path(MARK).exists() || place.path("journal.toon").exists() {
-                wrong.push(format!("{what}: IT RAN"));
-                let _gone = std::fs::remove_file(place.path(MARK));
-                let _gone = std::fs::remove_file(place.path("journal.toon"));
+            tried.insert(match place {
+                Of::Method(_) => "method",
+                Of::Rollback(_) => "rollback",
+                Of::SteadyStateProbe(_) => "steady state",
+                Of::Guard(_) => "guard",
+                Of::Control(_) => "control",
+                // A load starts k6 or oha, never a command of the plan.
+                Of::Load => "load",
+            });
+        }
+    }
+    assert_eq!(tried.len(), 5, "{tried:?}");
+}
+
+/// A rollback ran under an entry of the admin and failed, so its run waits.
+/// The admin takes the entry back, and the retry does not start it.
+#[test]
+fn a_rollback_that_is_tried_again_is_refused_once_its_entry_is_gone() {
+    let place = Place::new();
+    let put: Put = |plan, runs| {
+        plan.method.push(step(ActivityType::Action, runs.clone()));
+        plan.rollbacks.push(step(ActivityType::Action, runs));
+    };
+    std::fs::write(place.path(FILE), experiment(&commands()[0], put)).expect("the experiment");
+    std::fs::write(place.path("broken"), "").expect("the programs fail");
+    let ask = place.stored();
+    let run = place.while_allowed(|| {
+        let (_, asked) = place.posted("runs", &ask);
+        let run = asked["run_id"].as_str().expect("a run id").to_string();
+        let refused = place.post(&format!("runs/{run}/approve"), &place.shown(&run));
+        assert_eq!(refused, None);
+        for _ in 0..600 {
+            if place.get(&format!("runs/{run}"))["run"]["state"] == "rollback_pending" {
+                return run;
             }
+            // sleep: poll interval while the run goes on
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("{}", place.get(&format!("runs/{run}")));
+    });
+    assert!(place.ran(), "the command ran while it was allowed");
+
+    let (_, answer) = place.posted(&format!("runs/{run}/retry-rollback"), &json!({}));
+
+    let after = place.get(&format!("runs/{run}"));
+    assert!(!place.ran(), "{answer}");
+    assert_eq!(after["run"]["state"], "rollback_pending", "{answer}");
+    assert!(names_the_step_and_the_rule(&after.to_string()), "{after}");
+}
+
+/// The playbook of the service `ledger` has the command, and a decision for
+/// it waits. Neither a pass with `execute` nor the yes of a person starts it.
+#[test]
+fn the_autopilot_refuses_such_a_command_in_its_playbook() {
+    let place = Place::new();
+    std::fs::write(
+        place.path("topology.toml"),
+        "[[service]]\nname = \"ledger\"\ntier = \"service\"\n",
+    )
+    .expect("a topology");
+    std::fs::write(
+        place.path("policy.toml"),
+        "[autopilot]\nenabled = true\nenact_tiers = [\"service\"]\ncooldown_hours = 0\n\
+         max_runs_per_day = 100\n\n\
+         [[autopilot.pretrusted]]\nplugin = \"tumult-containers\"\naction = \"kill-container\"\n\
+         tier = \"service\"\n\n[[autopilot.playbook]]\nplugin = \"tumult-containers\"\n\
+         action = \"kill-container\"\nservice = \"ledger\"\nexperiment = \"x.toon\"\n",
+    )
+    .expect("a policy");
+    for args in [
+        &["topology", "import", "topology.toml"][..],
+        &[
+            "autopilot",
+            "notify-change",
+            "--service",
+            "ledger",
+            "--source",
+            "deploy",
+        ],
+    ] {
+        assert_eq!(place.cli(args), None);
+    }
+    let looks = || Activity {
+        name: "look".into(),
+        provider: rest(),
+        ..step(ActivityType::Probe, rest())
+    };
+    let playbook = |put: Option<Put>, sees: &str| {
+        let whole: Put = |_, _| {};
+        let text = experiment(&commands()[0], put.unwrap_or(whole));
+        let mut plan = tumult_core::engine::parse_experiment(&text).expect("a plan");
+        // The autopilot starts a playbook of one fault, for a requirement.
+        let acts = |step: &Activity| step.activity_type == ActivityType::Action;
+        if plan.method.iter().filter(|step| acts(step)).count() > 1 {
+            plan.method.remove(0);
+        }
+        plan.regulatory = serde_json::from_value(json!({
+            "frameworks": ["DORA"],
+            "requirements": [{"id": "DORA-Art25", "description": "d", "evidence": "e"}],
+        }))
+        .expect("a requirement");
+        plan.steady_state_hypothesis = Some(Hypothesis {
+            title: "up".into(),
+            probes: vec![looks()],
+        });
+        plan.guards = vec![Guard {
+            name: "watch".into(),
+            probe: Activity {
+                tolerance: Some(Tolerance::Regex {
+                    pattern: sees.into(),
+                }),
+                ..looks()
+            },
+            min_breaches: 1,
+        }];
+        plan.rollbacks.push(Activity {
+            name: "undo".into(),
+            ..step(ActivityType::Action, rest())
+        });
+        let text = toon_format::encode_default(&plan).expect("the playbook as TOON");
+        std::fs::write(place.path(FILE), text).expect("the playbook");
+    };
+
+    let mut wrong = Vec::new();
+    for (named, put) in PLACES {
+        if ["the steady state", "a guard"].contains(&named) {
+            // These two are the ones of the playbook above.
+            continue;
+        }
+        // A guard that sees nothing leaves the decision to a person.
+        playbook(Some(put), "^blind");
+        let look = json!({"policy_path": "policy.toml"});
+        assert_eq!(place.mcp("tumult_autopilot_run", &look), None);
+        let mut status = place.tumult(&["autopilot", "status", "--limit", "1", "--format", "json"]);
+        let status = status.output().expect("run tumult").stdout;
+        let status: Value = serde_json::from_slice(&status).expect("the decisions");
+        let yes = json!({
+            "decision_id": status["decisions"][0]["id"], "approve": true,
+            "policy_path": "policy.toml",
+        });
+        let pass = json!({"policy_path": "policy.toml", "execute": true});
+        playbook(Some(put), ".*");
+        for (what, tool, arguments) in [
+            ("a yes", "tumult_autopilot_respond", yes),
+            ("a pass", "tumult_autopilot_run", pass),
+        ] {
+            let said = place.mcp(tool, &arguments).unwrap_or_default();
+            if !names_the_step_and_the_rule(&said) {
+                wrong.push(format!("{what}, {named}: {said}"));
+            }
+        }
+        if place.ran() {
+            wrong.push(format!("{named}: IT RAN"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(place.runs(), 0, "no one is asked to approve such a run");
+    playbook(None, ".*");
+    let pass = json!({"policy_path": "policy.toml", "execute": true});
+    let refused = place.mcp("tumult_autopilot_run", &pass);
+    assert_eq!(refused, None, "the playbook runs without the command");
 }
 
-/// The mark of the test above is a real sign: under an entry of the admin,
+/// The mark of the tests above is a real sign: under an entry of the admin,
 /// each command starts and writes it.
 #[test]
 fn a_command_the_admin_allows_leaves_its_mark() {
     let place = Place::new();
+    let (_, a_step) = PLACES[0];
     for command in commands() {
-        std::fs::write(place.path(FILE), experiment(&command)).expect("the experiment");
+        std::fs::write(place.path(FILE), experiment(&command, a_step)).expect("the experiment");
         let home = place.path("home");
         tumult_test_utils::allow_steps_named_by(&home, place.dir.path(), &[FILE]);
 
