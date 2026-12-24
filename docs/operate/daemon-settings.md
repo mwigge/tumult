@@ -133,7 +133,8 @@ A new webhook gets only the events that come after it is made.
   `started`, `campaign_started`, `stop_requested`, `stopping`,
   `execution_failed`, `orphan_detected`, `rollback_started`,
   `rollback_tools_changed`, `files_bound_again`, `packages_installed`,
-  `under_operator_entries`,
+  `under_operator_entries`, `method_started`, `through_agent`,
+  `rollback_retry_requested`, `rollback_closed`,
   `rollback_completed`, `rollback_failed`, `rollback_pending`, `passed`,
   `deviated`, `failed`, `aborted`, `rejected` and `expired`.
 - `events` of the webhook keeps only the names it lists. An empty list

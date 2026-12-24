@@ -19,7 +19,7 @@ use axum::response::IntoResponse;
 /// The names of the run events a webhook can take: every `event` the
 /// daemon writes to the audit trail of a run. A webhook only gets the
 /// events it names, so a name outside this list would never fire.
-pub const RUN_EVENTS: [&str; 32] = [
+pub const RUN_EVENTS: &[&str] = &[
     "enqueued",
     "requested",
     "requested_context",
@@ -43,6 +43,10 @@ pub const RUN_EVENTS: [&str; 32] = [
     "files_bound_again",
     "packages_installed",
     "under_operator_entries",
+    "method_started",
+    "through_agent",
+    "rollback_retry_requested",
+    "rollback_closed",
     "rollback_completed",
     "rollback_failed",
     "rollback_pending",
@@ -260,6 +264,20 @@ mod tests {
             .chain(&[run_state::STOPPING, run_state::ROLLBACK_PENDING]);
         for state in states {
             assert!(RUN_EVENTS.contains(state), "{state}");
+        }
+    }
+
+    #[test]
+    fn what_a_run_notes_on_its_way_is_a_webhook_event() {
+        for event in [
+            tumult_ingest::runs::UNDER_OPERATOR_ENTRIES,
+            "packages_installed",
+            "method_started",
+            "through_agent",
+            "rollback_retry_requested",
+            "rollback_closed",
+        ] {
+            assert!(RUN_EVENTS.contains(&event), "{event}");
         }
     }
 }
