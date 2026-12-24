@@ -3,14 +3,13 @@
 
 server:
   # tumult-mcp offers tools and resources, and says so in its capabilities.
-  # It has no prompts and no completion. The standard makes both optional.
+  # It has prompts of its own, not those the suite asks for by name, and no
+  # completion, which the standard makes optional.
   - completion-complete:completion-complete
-  - prompts-list:prompts-list
   - prompts-get-simple:prompts-get-simple
   - prompts-get-with-args:prompts-get-with-args
   - prompts-get-embedded-resource:prompts-get-embedded-resource
   - prompts-get-with-image:prompts-get-with-image
-  - caching:sep-2549-prompts-list-caching-hints
   - input-required-result-non-tool-request:sep-2322-non-tool-incomplete
 
   # These call a tool of the test server of the suite, such as

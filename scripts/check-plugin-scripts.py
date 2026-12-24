@@ -740,7 +740,8 @@ MANIFEST_ARGUMENT = re.compile(r"^      - name: (\S+)$")
 OWN_FILE = r'"(?:\$\(dirname "\$0"\)|\$\{SCRIPT_DIR\}|\$SCRIPT_DIR)/([^"$]+)"'
 SOURCED = re.compile(BEFORE_WORD + r"(?:\.|source)\s+" + OWN_FILE, re.M)
 RUNS = re.compile(
-    r"(?:\bexec\s+(?:sh\s+|bash\s+)?|(?:^|(?<=[\s;&|(]))(?:sh|bash|\.|source)\s+)" + OWN_FILE,
+    r"(?:\bexec\s+(?:sh\s+|bash\s+)?|(?:^|(?<=[\s;&|(]))(?:sh|bash|\.|source)\s+)"
+    + OWN_FILE,
     re.M,
 )
 EXPANSION = re.compile(r"\$\{?(TUMULT_[A-Z0-9_]+)")
@@ -769,7 +770,7 @@ def expanded(source):
         if states[match.start()] not in "nxd":
             continue
         start = source.rfind("\n", 0, match.start()) + 1
-        if MESSAGE_LINE.match(source[start:match.start()] + " "):
+        if MESSAGE_LINE.match(source[start : match.start()] + " "):
             continue
         found.add(match.group(1))
     return found
@@ -842,10 +843,17 @@ def check_manifests(root, operator=False, plugins=None):
             for argument in function["arguments"]:
                 variable = "TUMULT_" + argument.upper()
                 if variable not in read:
-                    findings.append(Finding(shown, 1, "unread-argument", (
-                        f"{function['name']} declares {argument}; "
-                        f"its scripts never read {variable}"
-                    )))
+                    findings.append(
+                        Finding(
+                            shown,
+                            1,
+                            "unread-argument",
+                            (
+                                f"{function['name']} declares {argument}; "
+                                f"its scripts never read {variable}"
+                            ),
+                        )
+                    )
             if not script.is_file():
                 continue
             for match in RUNS.finditer(script.read_text(encoding="utf-8")):
@@ -854,10 +862,17 @@ def check_manifests(root, operator=False, plugins=None):
                     continue
                 for argument in other["arguments"]:
                     if argument not in function["arguments"]:
-                        findings.append(Finding(shown, 1, "exec-at-defaults", (
-                            f"{function['name']} runs {other['script']} "
-                            f"and does not declare {argument}"
-                        )))
+                        findings.append(
+                            Finding(
+                                shown,
+                                1,
+                                "exec-at-defaults",
+                                (
+                                    f"{function['name']} runs {other['script']} "
+                                    f"and does not declare {argument}"
+                                ),
+                            )
+                        )
     return findings
 
 
@@ -907,7 +922,9 @@ def check_operator_folders(folders, root):
     manifest."""
     for folder in folders:
         if not (folder / "plugin.toon").is_file():
-            print(f"check-plugin-scripts: {folder} holds no plugin.toon", file=sys.stderr)
+            print(
+                f"check-plugin-scripts: {folder} holds no plugin.toon", file=sys.stderr
+            )
             return None, []
     paths = sorted(p for folder in folders for p in folder.rglob("*.sh") if p.is_file())
     findings = check_files(paths, root)
