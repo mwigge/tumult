@@ -235,6 +235,14 @@ fn a_project_in_front_is_not_believed_when_another_one_is_there() {
     }
     let why = no_pause(&not, "def:app without its database");
     assert!(why.contains("Ask for a draft for shop-app"), "{why}");
+
+    // The system `shop-app` is there, and its experiment names no container.
+    let look = check("http://shop-app.lab/health", &[]);
+    let by_address = def("shop-app drill", "shop-app", "http", vec![look], vec![]);
+    let (found, not) = offered(&[app_takes_down("shop-app-1"), by_address]);
+    assert_eq!(aimed_at(&found, "shop-app-1"), []);
+    let why = no_pause(&not, "def:app without its database");
+    assert!(why.contains("Ask for a draft for shop-app"), "{why}");
 }
 
 /// The drill of a database that pauses its replica.
@@ -298,6 +306,14 @@ fn a_draft_takes_every_connection_value_from_one_step() {
     ];
     let more = "pg_database=orders pg_host=db.shop pg_port=5432 pg_user=demo";
     assert_eq!(of_kill(drill(kill(&here), look(&same))), more);
+    // Another port with the same database is another server.
+    let twin = [
+        ("pg_host", "db.shop"),
+        ("pg_port", "5433"),
+        ("pg_database", "orders"),
+        ("pg_user", "bill"),
+    ];
+    assert_eq!(of_kill(drill(kill(&here), look(&twin))), own);
     // Another database of the same server: its user is not the one of this.
     let other = [
         ("pg_host", "db.shop"),
