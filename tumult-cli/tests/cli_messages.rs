@@ -409,3 +409,25 @@ fn mcp_serve_takes_its_workspace_from_the_flag_and_stops_when_it_is_no_folder() 
     assert!(error.contains("MCP workspace"), "{error}");
     assert!(error.contains("no-such-folder"), "{error}");
 }
+
+/// A folder with a journal of a run usually holds its experiment too. That
+/// file is no broken journal, so nothing is said of it.
+#[test]
+fn an_experiment_beside_its_journal_is_not_told_as_a_broken_journal() {
+    let lab = Lab::with_state("ok");
+    std::fs::write(lab.path("experiment.toon"), quiet_run()).unwrap();
+    let ran = lab.tumult(&["run", "experiment.toon"]);
+    assert!(ran.status.success(), "{}", printed(&ran));
+    std::fs::write(lab.path("broken.toon"), "not valid {{{").unwrap();
+
+    for command in [
+        &["trend", "."][..],
+        &["compliance", "--framework", "dora", "."][..],
+    ] {
+        let output = lab.tumult(command);
+        assert!(output.status.success(), "{}", printed(&output));
+        let said = text(&output.stderr);
+        assert!(said.contains("broken.toon"), "{command:?}: {said}");
+        assert!(!said.contains("experiment.toon"), "{command:?}: {said}");
+    }
+}

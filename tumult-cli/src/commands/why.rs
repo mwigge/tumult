@@ -177,6 +177,104 @@ fn one_line(text: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The lines about a run that ended with `status` after the steps of
+    /// `change`.
+    fn told(status: ExperimentStatus, change: impl FnOnce(&mut Journal)) -> String {
+        let mut journal = super::super::tests::helpers::journal_with_failure();
+        journal.steady_state_before = None;
+        journal.steady_state_after = None;
+        journal.method_results = Vec::new();
+        journal.rollback_results = Vec::new();
+        journal.status = status;
+        change(&mut journal);
+        of_run(&Experiment::default(), &journal, Path::new("j.toon"))
+    }
+
+    #[test]
+    fn a_stopped_run_and_a_completed_one_name_no_failure() {
+        assert_eq!(told(ExperimentStatus::Completed, |_| ()), "");
+        assert_eq!(
+            told(ExperimentStatus::Interrupted, |_| ()),
+            "\nWhy: the run was stopped before its end.\nNext: see what it did until then: tumult \
+             analyze j.toon\n"
+        );
+    }
+
+    #[test]
+    fn a_halted_run_names_the_guard_what_it_read_and_what_it_allows() {
+        let said = told(ExperimentStatus::Halted, |journal| {
+            journal.halt = Some(tumult_core::types::HaltRecord {
+                guard_name: "error-rate".into(),
+                observed: Some("0.4\n".into()),
+                safe_condition: "range [0, 0.05]".into(),
+                breach_count: 1,
+                breached_at_ns: 1,
+                time_to_halt_ms: 1,
+                rollback_ms: 1,
+            });
+        });
+        assert_eq!(
+            said,
+            "\nWhy: the guard 'error-rate' stopped the run: it read '0.4', and it allows only \
+             range [0, 0.05].\nNext: see what the fault did until then: tumult analyze j.toon\n"
+        );
+        assert!(told(ExperimentStatus::Halted, |_| ()).contains("Why: a guard stopped the run.\n"));
+    }
+
+    #[test]
+    fn a_run_that_deviates_with_no_failed_step_points_to_what_it_measured() {
+        let said = told(ExperimentStatus::Deviated, |_| ());
+        assert!(
+            said.starts_with("\nWhy: the run did not end as the experiment expects. "),
+            "{said}"
+        );
+        assert!(said.ends_with("run: tumult analyze j.toon\n"), "{said}");
+    }
+
+    #[test]
+    fn two_failed_steps_are_counted_and_each_is_named() {
+        let said = told(ExperimentStatus::Failed, |journal| {
+            journal.method_results = vec![failed_step("a"), failed_step("b")];
+        });
+        assert!(
+            said.starts_with(
+                "\nWhy: 2 steps did not go as the experiment expects.\n  step 'a': no\n  step \
+                 'b': no\nNext: "
+            ),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_run_whose_steps_ran_does_not_claim_that_nothing_was_broken() {
+        assert!(told(ExperimentStatus::Aborted, |_| ()).contains("Tumult broke nothing."));
+        for ran in ["method", "rollback"] {
+            let said = told(ExperimentStatus::Aborted, |journal| {
+                let steps = vec![failed_step("a")];
+                if ran == "method" {
+                    journal.method_results = steps;
+                } else {
+                    journal.rollback_results = steps;
+                }
+            });
+            assert!(!said.contains("broke nothing"), "{ran}: {said}");
+        }
+    }
+
+    fn failed_step(name: &str) -> ActivityResult {
+        ActivityResult {
+            name: name.into(),
+            activity_type: tumult_core::types::ActivityType::Probe,
+            status: ActivityStatus::Failed,
+            started_at_ns: 0,
+            duration_ms: 0,
+            output: None,
+            error: Some("no".into()),
+            trace_id: tumult_core::types::TraceId::default(),
+            span_id: tumult_core::types::SpanId::default(),
+        }
+    }
+
     #[test]
     fn a_reason_of_many_lines_is_one_line_that_steers_no_terminal() {
         assert_eq!(
@@ -194,18 +292,7 @@ mod tests {
 
     #[test]
     fn at_most_three_steps_are_told_and_the_rest_counted() {
-        let step = |name: &str| ActivityResult {
-            name: name.into(),
-            activity_type: tumult_core::types::ActivityType::Probe,
-            status: ActivityStatus::Failed,
-            started_at_ns: 0,
-            duration_ms: 0,
-            output: None,
-            error: Some("no".into()),
-            trace_id: tumult_core::types::TraceId::default(),
-            span_id: tumult_core::types::SpanId::default(),
-        };
-        let all = ["a", "b", "c", "d", "e"].map(step);
+        let all = ["a", "b", "c", "d", "e"].map(failed_step);
         let failed: Vec<&ActivityResult> = all.iter().collect();
         assert_eq!(
             reasons(&failed, "step"),

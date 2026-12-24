@@ -801,4 +801,40 @@ mod tests {
             printed.stderr
         );
     }
+    #[test]
+    fn a_failed_step_shows_its_reason_below_it_and_a_passed_one_shows_none() {
+        let mut journal = crate::commands::tests::helpers::journal_with_failure();
+        let mut failed = journal.method_results[0].clone();
+        failed.status = tumult_core::types::ActivityStatus::Failed;
+        failed.error = Some("no such host".into());
+        failed.output = None;
+        let mut passed = failed.clone();
+        passed.status = tumult_core::types::ActivityStatus::Succeeded;
+        passed.error = None;
+        let mut gave = failed.clone();
+        gave.error = None;
+        gave.output = Some("down".into());
+        journal.steady_state_before = None;
+        journal.steady_state_after = None;
+        journal.rollback_results = Vec::new();
+        journal.method_results = vec![failed, passed, gave];
+        for (at, step) in journal.method_results.iter_mut().enumerate() {
+            step.name = format!("s{at}");
+            step.started_at_ns = i64::try_from(at).unwrap();
+        }
+        let dir = journal_dir(&journal);
+
+        let (result, printed) = capture(|| cmd_analyze(Some(dir.path()), None, None, false));
+
+        result.unwrap();
+        let lines: Vec<&str> = printed.stdout.lines().collect();
+        let first = lines.iter().position(|line| line.contains(" s0 ")).unwrap();
+        assert_eq!(lines[first + 1], "  │    why: no such host", "{lines:?}");
+        assert!(lines[first + 2].contains(" s1 "), "{lines:?}");
+        assert!(lines[first + 3].contains(" s2 "), "{lines:?}");
+        assert_eq!(
+            lines[first + 4],
+            "       why: it gave 'down', and its tolerance does not allow that"
+        );
+    }
 }
