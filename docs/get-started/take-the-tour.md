@@ -121,6 +121,9 @@ When it says **Not saved in Krönika**, the line below says why:
 | The rollback of the run failed, so the fault may still be active | Select **Open the failed rollback in Krönika**, sign in as `admin`, and select **Retry the rollback**. See [a failed rollback](../architecture/runs-and-approvals.md#settle-a-failed-rollback-in-krönika) |
 | Krönika did not answer at http://tumultd:4318 | Run `make demo`: it starts what is not running |
 
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/tour-rollback-failed.png,
+the tour after a run whose rollback failed, with the link to its page in Krönika. -->
+
 The user `learner` sees the environment `lab` only, so sign in as `admin`
 to see the runs of the tour.
 

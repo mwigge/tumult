@@ -769,9 +769,8 @@ def compose_services(text):
 
 
 class KronikaComposeTests(unittest.TestCase):
-    """scripts/docs-shots/shoot.sh keeps its copy of Krönika apart from the
-    stack of a user by setting KRONIKA_NAME_PREFIX and KRONIKA_IMAGE. That
-    holds only while every name that is global to the Docker host is built
+    """A second copy of Krönika stays apart from the stack of a user by
+    setting KRONIKA_NAME_PREFIX and KRONIKA_IMAGE. That holds only while every name that is global to the Docker host is built
     from them."""
 
     def test_every_container_name_and_image_follows_the_variables(self):

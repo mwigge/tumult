@@ -160,7 +160,7 @@ other criteria (A1.2, A1.3) than `tumult compliance` (CC7.x). PCI-DSS,
 ISO 22301 and Basel have no pack. Every pack also lists the tests of its
 period. See [Evidence pack (R2)](reference/kronika-reports.md#evidence-pack-r2).
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/report-evidence-pack-dora.png, the evidence pack (R2) of DORA in Krönika Reports, with the matrix rows of Art. 11 and Art. 12 and the runs behind them. -->
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/report-evidence-pack-dora.png, the evidence pack (R2) of DORA in Krönika Reports, with the matrix rows of Art. 16 and of RTS 2024/1774 for Demo Firm and the runs and records behind them. -->
 
 ## Tag an experiment
 
@@ -334,7 +334,7 @@ are from `examples/recorded/postgres-failover.journal.toon`.
 without telemetry has an empty `trace_id`; with it, an auditor can go
 from a report to the journal and on to the trace.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/report-html-regulatory.png, the HTML report of a DR lab run from tumult report, with its section Regulatory mapping: the frameworks, the tester and each requirement with its registry id. -->
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/report-html-regulatory.png, the HTML report of a DR lab run from tumult report, with its section Regulatory mapping: the framework and each requirement with its registry id and its evidence. -->
 
 Tumult deletes no evidence on its own: automatic retention must stay at
 zero. Keep journals and the lake as long as your regulator or auditor

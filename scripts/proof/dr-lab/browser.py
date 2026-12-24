@@ -180,7 +180,8 @@ def switch_lesson(
     no more than its target, the checks name the server the orders app
     writes to after the switch, and the pair is back after the run. The
     pictures are dr-<name>*.png."""
-    run_next_lesson(page, title, answer, out / name, steps=False, lesson=lesson)
+    shot = out / f"dr-{name}"
+    run_next_lesson(page, title, answer, shot, steps=False, lesson=lesson)
     expect(page.locator("#run-description")).to_contain_text("Tumult status: completed")
     expect(page.locator("#misses-panel")).to_be_hidden()
     expect(page.locator("#run-objectives li.pass")).to_have_count(2)
