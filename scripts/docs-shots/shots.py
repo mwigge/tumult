@@ -168,10 +168,11 @@ def wanted(stack: str, names: list[str] | None = None) -> list[dict]:
     missing = [name for name in names or [] if name not in known]
     if missing:
         raise SystemExit(f"not in the list of the stack {stack}: {' '.join(missing)}")
-    every = os.environ.get("DOCS_SHOTS_ALL") == "1"
     waits = os.environ.get("DOCS_SHOTS_WAITING", "take")
     if waits not in ("take", "skip", "only"):
         raise SystemExit("DOCS_SHOTS_WAITING is take, skip or only")
+    # Once the change is there, a picture that was right may be old.
+    every = os.environ.get("DOCS_SHOTS_ALL") == "1" or waits == "only"
     if not names and waits != "take":
         known_here = {
             name: shot
