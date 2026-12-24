@@ -1654,7 +1654,8 @@ export interface DryRunRefusal {
     stops: 'run' | 'approval';
 }
 
-/** What a fault of a plan lacks: a person is warned, an agent is refused. */
+/** What a fault of a plan lacks: a person is warned, an agent is refused.
+    `definition.old_form` is of the file, and stops no one. */
 export interface PlanWarning {
     rule: string;
     reason: string;

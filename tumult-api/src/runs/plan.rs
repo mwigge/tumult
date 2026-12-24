@@ -43,7 +43,9 @@ pub struct DryRunRequest {
 /// - `warnings`: what a fault of the plan lacks, each with its `rule` and
 ///   its `reason`: a guard, a rollback where it does not end by itself, an
 ///   environment or a note of its blast radius. For a run that an agent asks
-///   for they are `refusals`, and for a person they stop nothing;
+///   for they are `refusals`, and for a person they stop nothing. A
+///   definition in an old form, which a later release will not read, is
+///   among them with the rule `definition.old_form`, and stops no one;
 /// - `operator_steps`: a line for each step that runs under an entry of the
 ///   operator, not as a tool Tumult provides;
 /// - `tier`, `needs_approval` and `approver_role`, for the `env` of the
@@ -161,6 +163,8 @@ async fn answer_of(
     if principal.is_an_agent() {
         refusals.extend(warnings.drain(..).map(|one| stopping("run", &one)));
     }
+    // The file runs as it is, so this stops no one.
+    warnings.extend(super::old_form(toon));
     let context = context_of(state, principal, req, &resolved, &injected).await?;
     if let Some(error) = context["error"].as_str() {
         let refusal = Refusal::new("execution.not_bound", error);

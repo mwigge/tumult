@@ -622,3 +622,44 @@ fn a_plan_scenario_the_rts_does_not_name_is_refused_with_the_nearest_id() {
         "{stdout}"
     );
 }
+
+/// A plan with one step that does nothing; `gap` stands inside its provider.
+fn a_step_with(gap: &str, text: &str) -> String {
+    format!(
+        "title: old\nmethod[1]:\n  - name: rest\n    activity_type: action\n    provider:\n      \
+         type: native\n      plugin: tumult-hold\n{gap}      function: noop\n      arguments:\n        \
+         text: {text}\n"
+    )
+}
+
+#[test]
+fn a_file_in_an_old_form_passes_with_a_warning_of_what_to_write() {
+    let lab = Lab::with_state("ok");
+    let warning = "warning: experiment.toon: an old form that a later release will not read: \
+                   line 8: remove the blank line";
+    for (gap, warned) in [("\n", true), ("", false)] {
+        std::fs::write(lab.path("experiment.toon"), a_step_with(gap, "nothing")).unwrap();
+        for command in [
+            &["validate", "experiment.toon"][..],
+            &["run", "experiment.toon", "--dry-run"],
+        ] {
+            let output = lab.command(command).output().expect("run tumult");
+            let said = String::from_utf8_lossy(&output.stderr);
+
+            assert!(output.status.success(), "{command:?}: {said}");
+            assert_eq!(said.contains(warning), warned, "{command:?}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_value_that_3_1_1_read_otherwise_is_refused_with_what_to_write() {
+    let lab = Lab::with_state("ok");
+
+    let (passed, _, error) = validate(&lab, &a_step_with("", "1."));
+
+    assert!(!passed);
+    let says = "line 10: Tumult 3.1.1 used 1 for 'method[0].provider.arguments.text', and this \
+                version reads \"1.\"; write 1 to keep the value, or \"1.\" for the value of now";
+    assert!(error.contains(says), "{error}");
+}

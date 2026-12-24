@@ -25,6 +25,14 @@ describe('the notes of a plan', () => {
         expect(said).not.toContain('no tool');
     });
 
+    it('says what to write in a file of an old form, and not that a fault lacks it', () => {
+        const reason = 'an old form that a later release will not read: line 3: x';
+        const warnings = [{ rule: 'definition.old_form', reason }];
+        const said = render(PlanNotes, { props: { warnings } }).body.replace(/\s+/g, ' ');
+        expect(said).toContain(`The file is in ${reason}`);
+        expect(said).not.toContain('A fault of this plan lacks');
+    });
+
     it('says why the steps are not known, and lists none', () => {
         const plan = render(PlanNotes, { props: { unknown: 'plan' } }).body;
         expect(plan).toContain('The plan could not be read');

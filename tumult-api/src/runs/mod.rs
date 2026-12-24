@@ -141,6 +141,13 @@ pub(crate) async fn judged(
         .map_err(|e| crate::sql_util::internal(format!("judge task failed: {e}")))
 }
 
+/// The warning for the definition `toon` when it is in a form that only the
+/// versions up to 3.1.1 read: what to write now.
+pub(crate) fn old_form(toon: &str) -> Option<Refusal> {
+    tumult_core::toon::old_form::<tumult_core::types::Experiment>(toon)
+        .map(|said| Refusal::new("definition.old_form", said))
+}
+
 /// The refusals of [`judged`] alone: none when the plan may start.
 pub(crate) async fn refusals_of(
     state: &ApiState,
