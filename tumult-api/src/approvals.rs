@@ -775,10 +775,13 @@ async fn place_of_run(
 ) -> Result<(bool, Option<String>), ApiError> {
     let (lookup, username, daemon) = (id.to_string(), username.to_string(), state.daemon());
     with_reader(&state.db_path, move |reader| {
-        let stored = reader
+        // The writer says that a run has no request.
+        let Some(stored) = reader
             .approval_request(&lookup)
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("no approval request for run {lookup}"))?;
+        else {
+            return Ok((false, None));
+        };
         let request = crate::release::stored(reader, &daemon, &stored);
         let own = request.asked_by(&username);
         let refused = request.place.needs_another_person().filter(|_| own);
@@ -801,8 +804,7 @@ pub async fn reject(
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     pending_run(&state, &id).await?;
     let approver = Approver::from(&principal);
-    let request = place_of_run(&state, &id, &approver.username).await?;
-    let (outside_production, refused) = request;
+    let (outside_production, refused) = place_of_run(&state, &id, &approver.username).await?;
     if let Some(reason) = refused {
         log_refusal(&id, "approver_not_allowed", &reason);
         return Err(forbidden(reason));

@@ -111,7 +111,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
     // A run in the demo that the person who asked for it approved.
     writer
         .insert_gated_run(
-            &gated_run("run-c", "gina", BASE_NS + DAY_NS),
+            &gated_run("run-c", "gina", BASE_NS),
             &ApprovalRequest {
                 run_id: "run-c".into(),
                 tier: "T2".into(),
@@ -120,8 +120,8 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 target: None,
                 quorum_required: 1,
                 requested_by: "gina".into(),
-                requested_at_ns: BASE_NS + DAY_NS,
-                expires_at_ns: BASE_NS + DAY_NS + HOUR_NS,
+                requested_at_ns: BASE_NS,
+                expires_at_ns: BASE_NS + HOUR_NS,
                 tools: None,
             },
             None,
@@ -133,7 +133,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
             approver: "gina".into(),
             decision: decision::APPROVED.into(),
             note: None,
-            decided_at_ns: BASE_NS + DAY_NS,
+            decided_at_ns: BASE_NS,
             outside_production: true,
         })
         .unwrap();
