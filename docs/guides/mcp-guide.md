@@ -93,8 +93,10 @@ take `/`: every file of the host is then in reach of the tools. Do not take
 the folder of the lake either.
 
 A path that leaves the workspace is refused, and the answer is the same
-whether the file is there or not. Over HTTP an error names a file by its path
-in the workspace, and no folder of the server.
+whether the file is there or not. Over HTTP every answer names a file by its
+path in the workspace, such as `days/journal.toon`. Every tool takes that path.
+The address of a file link has the workspace as its root:
+`file:///days/report.json`. No answer names a folder of the server.
 
 The deployments that Tumult ships do this:
 

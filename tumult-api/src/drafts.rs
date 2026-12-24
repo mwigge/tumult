@@ -394,6 +394,31 @@ pub(crate) async fn draft_for(
     }
 }
 
+/// Refuse a run of the draft `def` on another target than its own: the
+/// approver reads its reasons and its blast radius, and they are of that one.
+/// The names are compared as the approval compares them.
+pub(crate) fn require_its_target(
+    draft: Option<&DraftOf>,
+    def: &tumult_lake::RegisteredDefinition,
+    target: Option<&str>,
+) -> Result<(), ApiError> {
+    let (Some(_), Some(target)) = (draft, target) else {
+        return Ok(());
+    };
+    let its_own = tumult_core::engine::parse_experiment(&def.definition_toon)
+        .ok()
+        .and_then(|experiment| experiment.target)
+        .map(|declared| declared.system);
+    if its_own.as_deref() == Some(target) {
+        return Ok(());
+    }
+    Err(unprocessable(format!(
+        "this is a draft for the target {}, and it runs on no other. Leave the target out, or ask \
+         for a draft for the other one",
+        its_own.unwrap_or_default()
+    )))
+}
+
 /// Refuse a run of `draft` in another environment than its own: its reasons
 /// and its target hold there only.
 pub(crate) fn require_its_environment(

@@ -1,21 +1,22 @@
-//! What an error says of the folders of the server to a caller over HTTP.
+//! What an answer says of the folders of the server to a caller over HTTP.
 //!
 //! Over stdio the server runs on the machine of its user, and a full path
-//! helps. Over HTTP the caller is on another machine: an error names a file
-//! of the workspace by its path in the workspace, and no folder of the host.
+//! helps. Over HTTP the caller is on another machine: an answer names a file
+//! of the workspace by its path in the workspace, which every tool takes, and
+//! no folder of the host.
 
 use std::path::Path;
 
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::Value;
 
-/// The folders and files of a server that its errors can name, each with the
+/// The folders and files of a server that its answers can name, each with the
 /// words that a remote caller reads instead.
 pub(super) struct HostPaths(Vec<(String, &'static str)>);
 
 impl HostPaths {
     /// The paths of a server with this workspace, lake and home folder. An
-    /// error names a path as it was given or with its links followed, so
+    /// answer names a path as it was given or with its links followed, so
     /// both count. The root folder hides nothing.
     pub(super) fn of(workspace: &Path, lake: &Path, home: Option<&Path>) -> Self {
         let named = [
@@ -53,14 +54,25 @@ impl HostPaths {
     /// `result` with these paths hidden in all it says.
     pub(super) fn hidden_in_result(&self, mut result: CallToolResult) -> CallToolResult {
         for block in &mut result.content {
-            if let ContentBlock::Text(said) = block {
-                said.text = self.hidden_in(&said.text);
+            match block {
+                ContentBlock::Text(said) => said.text = self.hidden_in(&said.text),
+                ContentBlock::ResourceLink(link) => link.uri = self.hidden_in_link(&link.uri),
+                _ => {}
             }
         }
         if let Some(facts) = &mut result.structured_content {
             self.hide_in_value(facts);
         }
         result
+    }
+
+    /// The address `uri` of a file, with the workspace as the root folder:
+    /// a client reads it as a whole address.
+    fn hidden_in_link(&self, uri: &str) -> String {
+        let Some(path) = uri.strip_prefix("file://") else {
+            return self.hidden_in(uri);
+        };
+        format!("file:///{}", self.hidden_in(path).trim_start_matches('/'))
     }
 
     fn hide_in_value(&self, value: &mut Value) {
@@ -137,6 +149,17 @@ mod tests {
             ("nothing of the host", "nothing of the host"),
         ] {
             assert_eq!(paths().hidden_in(said), hidden);
+        }
+    }
+
+    #[test]
+    fn the_link_of_a_file_has_the_workspace_as_its_root() {
+        for (uri, hidden) in [
+            ("file:///srv/no-such/ws/a/r.json", "file:///a/r.json"),
+            ("tumult://journal/j.toon", "tumult://journal/j.toon"),
+            ("file:///elsewhere/r.json", "file:///elsewhere/r.json"),
+        ] {
+            assert_eq!(paths().hidden_in_link(uri), hidden);
         }
     }
 

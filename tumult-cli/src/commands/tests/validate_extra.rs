@@ -185,6 +185,7 @@ fn validate_checks_the_probe_of_a_guard() {
         name: "watch".into(),
         probe,
         min_breaches: 1,
+        back_within_s: None,
     }];
 
     let error = refusal(&experiment);

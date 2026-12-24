@@ -279,6 +279,7 @@ fn a_halted_run_is_counted_in_the_experiment_outcome_metrics() {
             name: "safety".into(),
             probe: ok_probe("guard-probe"),
             min_breaches: 1,
+            back_within_s: None,
         }],
         ..Experiment::default()
     };

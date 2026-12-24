@@ -1130,7 +1130,7 @@ mod tests {
         .expect_err("a missing experiment file must fail");
         let msg = err.to_string();
         assert!(msg.contains("experiment no-such-experiment.toon"), "{msg}");
-        assert!(msg.contains("No such file"), "{msg}");
+        assert!(msg.contains("there is no file at"), "{msg}");
     }
 
     #[test]

@@ -172,7 +172,14 @@ async fn ask(
     run_id: Option<String>,
     req: &CreateRunRequest,
 ) -> Result<Response, ApiError> {
-    let def = super::registry_or_404(state, principal, &req.registry_id, Some(&req.env)).await?;
+    let def = super::registry_or_404(
+        state,
+        principal,
+        &req.registry_id,
+        Some(&req.env),
+        req.target.as_deref(),
+    )
+    .await?;
     super::require_runnable(state, &def).await?;
     let (experiment, injected) =
         crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)

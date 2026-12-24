@@ -354,7 +354,7 @@ pub async fn start_campaign(
     for step in envelope["experiments"].as_array().into_iter().flatten() {
         let step = step["registry_id"].as_str().unwrap_or_default();
         let definition =
-            crate::runs::registry_or_404(&state, &principal, step, Some(&req.env)).await?;
+            crate::runs::registry_or_404(&state, &principal, step, Some(&req.env), None).await?;
         let (experiment, injected) = crate::runs::prepare_for_api(
             &state.server_sources(),
             &definition.definition_toon,

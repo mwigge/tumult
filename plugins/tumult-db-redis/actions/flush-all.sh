@@ -14,17 +14,12 @@
 #   TUMULT_REDIS_AUTH - AUTH password (optional)
 set -eu
 
-HOST="${TUMULT_REDIS_HOST:-localhost}"
-PORT="${TUMULT_REDIS_PORT:-6379}"
-
-if ! command -v redis-cli >/dev/null 2>&1; then
-    echo "error: redis-cli not found" >&2
-    exit 1
-fi
+. "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../lib/redis.sh"
 
 
-export REDISCLI_AUTH="${TUMULT_REDIS_AUTH:-}"
+redis_target
 
 echo "flushing all data from Redis at ${HOST}:${PORT}"
-redis-cli -h "${HOST}" -p "${PORT}" FLUSHALL
+redis_must FLUSHALL
 echo "all data flushed"

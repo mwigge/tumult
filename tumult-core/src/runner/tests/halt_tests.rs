@@ -81,6 +81,7 @@ fn health_guard() -> Guard {
         name: "safety".into(),
         probe,
         min_breaches: 1,
+        back_within_s: None,
     }
 }
 

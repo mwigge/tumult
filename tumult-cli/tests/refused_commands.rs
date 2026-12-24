@@ -121,6 +121,7 @@ const PLACES: [(&str, Put); 7] = [
             name: STEP.into(),
             probe: step(ActivityType::Probe, runs),
             min_breaches: 1,
+            back_within_s: None,
         });
     }),
     ("a control", |plan, runs| {
@@ -662,6 +663,7 @@ fn the_autopilot_refuses_such_a_command_in_its_playbook() {
                 ..looks()
             },
             min_breaches: 1,
+            back_within_s: None,
         }];
         plan.rollbacks.push(Activity {
             name: "undo".into(),

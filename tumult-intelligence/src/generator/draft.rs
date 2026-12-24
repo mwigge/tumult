@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::Serialize;
 use tumult_core::tool_policy::{Place, Seat, ToolPolicy};
 use tumult_core::types::{
-    Activity, ActivityType, Experiment, ExperimentTarget, Guard, Hypothesis, Provider,
+    Activity, ActivityType, Experiment, ExperimentTarget, Guard, Hypothesis, Provider, Tolerance,
 };
 use tumult_plugin::discovery::DiscoveryReport;
 use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
@@ -25,8 +25,8 @@ pub const FAULT_TIMEOUT_S: f64 = 120.0;
 /// The seconds a probe step may take.
 pub const PROBE_TIMEOUT_S: f64 = 10.0;
 
-/// The breaches in a row of the guard before it halts the run, when the fault
-/// is not to take the target down.
+/// The breaches in a row of the guard before it halts the run. A planned outage
+/// is no breach until its time is over.
 pub(super) const GUARD_BREACHES: u32 = 2;
 
 /// The seconds that the steps of an outage and the looks at it may take
@@ -83,20 +83,8 @@ pub(crate) struct Planned {
 }
 
 impl Planned {
-    /// The breaches in a row that are a longer outage than planned: a guard
-    /// looks again one interval after it had its answer, or the time limit
-    /// ended its wait. The table keeps this at 10 or less, the most that the
-    /// policy for agents lets a guard wait for.
-    fn breaches(self) -> u32 {
-        let interval = tumult_core::runner::SamplingConfig::default().interval;
-        let look_s = interval.as_secs_f64() + if self.hangs { GUARD_TIMEOUT_S } else { 0.0 };
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // some minutes
-        let breaches = (self.back_within_s / look_s).ceil() as u32;
-        breaches.max(GUARD_BREACHES)
-    }
-
-    /// How long the method lasts: the guard has the time for its breaches,
-    /// and for looks that take a while, when the target does not come back.
+    /// How long the method lasts: the target is watched for a while after it
+    /// is back.
     fn method_s(self) -> f64 {
         (self.back_within_s * 1.5).ceil()
     }
@@ -191,6 +179,10 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
     }
     let aimed = set.iter().any(|s| aims.iter().any(|a| a.name == s.name));
     if !aimed {
+        let left_out = aims.iter().find_map(|a| target.left_out.get(&a.from?));
+        if let Some(reason) = left_out {
+            return Err(reason.clone());
+        }
         let wanted: BTreeSet<&str> = aims
             .iter()
             .filter_map(|a| a.from.map(Property::as_str))
@@ -245,6 +237,9 @@ fn value_of(
         }
         if let Some(known) = target.properties.get(&property) {
             return Ok(Some(set(argument, &known.value, &known.source)));
+        }
+        if let Some(reason) = target.left_out.get(&property).filter(|_| argument.required) {
+            return Err(reason.clone());
         }
         if argument.required {
             return missing(&format!(
@@ -641,7 +636,166 @@ fn what_was_set(values: &BTreeMap<String, String>) -> String {
     format!(" This draft sets {}.", set.join(" and "))
 }
 
+/// What the check of a draft reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    /// Whether the target answers as it should.
+    Health,
+    /// Whether the container of the target runs, and nothing of what is in it.
+    ContainerState,
+}
+
+impl Reads {
+    fn of(probe: &FitEntry) -> Self {
+        if probe
+            .fits
+            .iter()
+            .all(|class| *class == TargetClass::Container)
+        {
+            return Self::ContainerState;
+        }
+        Self::Health
+    }
+
+    /// The title of the steady state of `label`.
+    fn steady_state(self, label: &str) -> String {
+        match self {
+            Self::Health => format!("{label} is healthy"),
+            Self::ContainerState => format!("the container of {label} runs"),
+        }
+    }
+
+    /// The end of the title of a draft, with its limit.
+    fn back_within(self, seconds: f64) -> String {
+        match self {
+            Self::Health => format!("back within {seconds} s"),
+            Self::ContainerState => format!("its container runs again within {seconds} s"),
+        }
+    }
+
+    /// What a run of `entry` on `label` shows when it passes, in one or two
+    /// sentences.
+    fn proves(self, entry: &FitEntry, label: &str, planned: Option<Planned>) -> String {
+        let fault = entry.id();
+        let Some(Planned {
+            down_s,
+            back_within_s,
+            ..
+        }) = planned
+        else {
+            return match self {
+                Self::Health => format!(
+                    "{label} stays healthy while {fault} acts on it, and is healthy again after."
+                ),
+                Self::ContainerState => format!(
+                    "The container of {label} runs while {fault} acts on it, and after. \
+                     {}",
+                    not_the_health_of(label)
+                ),
+            };
+        };
+        match self {
+            Self::Health => format!(
+                "{label} is healthy again, back within {back_within_s} seconds of the start of \
+                 {fault}, which takes it down for {down_s} seconds."
+            ),
+            Self::ContainerState => format!(
+                "After {fault} takes it down for {down_s} seconds, the container of {label} runs \
+                 again within {back_within_s} seconds of the start. {}",
+                not_the_health_of(label)
+            ),
+        }
+    }
+}
+
+/// What a check of the state of a container leaves open.
+fn not_the_health_of(label: &str) -> String {
+    format!(
+        "The run looks at the state of the container only: it does not look at the health of \
+         {label}. Register a definition with a tumult-http::check of {label}, and a draft uses it."
+    )
+}
+
+/// The health check of the definition of `target`, as the check of a draft and
+/// its step. The steady state keeps its time limit; see [`quick`] for the one
+/// of the guard.
+fn own_check(target: &Target) -> Option<(Activity, Step)> {
+    let check = target.check.as_ref()?;
+    let arguments: HashMap<String, serde_json::Value> =
+        serde_json::from_str(&check.arguments).ok()?;
+    let set = arguments.iter().map(|(name, value)| SetArgument {
+        name: name.clone(),
+        value: value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_string),
+        source: check.source.clone(),
+    });
+    let mut step = Step {
+        function: "tumult-http::check".to_string(),
+        arguments: set.collect(),
+    };
+    step.arguments.sort();
+    // The check judges the answer by its own arguments; a guard needs a
+    // tolerance too, and this one takes every answer that the check took.
+    let any_status = Tolerance::Regex {
+        pattern: "\"status\":[1-5][0-9][0-9]".to_string(),
+    };
+    let provider = Provider::Native {
+        plugin: "tumult-http".to_string(),
+        function: "check".to_string(),
+        arguments,
+    };
+    let mut activity = activity("check-is-healthy", ActivityType::Probe, provider);
+    activity.tolerance = Some(any_status);
+    Some((activity, step))
+}
+
+/// `probe` with a time limit of [`GUARD_TIMEOUT_S`] at most, for a guard that
+/// looks at a target that answers no one for a while.
+fn quick(probe: &mut Provider) {
+    match probe {
+        Provider::Script { timeout_s, .. } => {
+            *timeout_s = Some(timeout_s.unwrap_or(GUARD_TIMEOUT_S).min(GUARD_TIMEOUT_S));
+        }
+        Provider::Native {
+            plugin, arguments, ..
+        } if plugin == "tumult-http" => {
+            let own = arguments
+                .get("timeout_s")
+                .and_then(serde_json::Value::as_f64);
+            let limit = own.unwrap_or(GUARD_TIMEOUT_S).min(GUARD_TIMEOUT_S);
+            arguments.insert("timeout_s".to_string(), limit.into());
+        }
+        _ => {}
+    }
+}
+
 /// The draft of `entry` on `target` with `values` set by a caller, or why
+/// there is none. A draft whose fault only the state of the container would
+/// show is checked by the health check of the registered definition, when it
+/// has one that the checks of a run let through.
+///
+/// # Errors
+///
+/// As [`draft_with`].
+pub(crate) fn draft(
+    entry: &FitEntry,
+    target: &Target,
+    table: &FitTable,
+    plugins: &DiscoveryReport,
+    values: &BTreeMap<String, String>,
+) -> Result<Draft, String> {
+    if let Some(own) = own_check(target) {
+        let checked = draft_with(Some(own), entry, target, table, plugins, values);
+        if checked.is_ok() {
+            return checked;
+        }
+    }
+    draft_with(None, entry, target, table, plugins, values)
+}
+
+/// The draft of `entry` on `target` with `values` set by a caller, checked by
+/// `own` when nothing better than the state of the container is known, or why
 /// there is none.
 ///
 /// # Errors
@@ -651,12 +805,12 @@ fn what_was_set(values: &BTreeMap<String, String>) -> String {
 /// be aimed at the node, or the draft fails a check a run makes before its
 /// first step: `tumult validate`, the argument checks and the tool policy
 /// of the CLI with no policy file.
-pub(crate) fn draft(
+fn draft_with(
+    own: Option<(Activity, Step)>,
     entry: &FitEntry,
     target: &Target,
     table: &FitTable,
     plugins: &DiscoveryReport,
-    proves: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<Draft, String> {
     if let Some(reason) = target.uncarried() {
@@ -682,7 +836,10 @@ pub(crate) fn draft(
         ));
     }
     let (probe, probe_arguments) = probe_for(table, entry, &fault_arguments, target)?;
-    let (check, probe) = check_step(probe, probe_arguments)?;
+    let (reads, (check, probe)) = match (Reads::of(probe), own) {
+        (Reads::ContainerState, Some(own)) => (Reads::Health, own),
+        (reads, _) => (reads, check_step(probe, probe_arguments)?),
+    };
     let planned = planned(entry, values);
     let mut fault = activity(
         &entry.function,
@@ -695,8 +852,8 @@ pub(crate) fn draft(
     let mut halts = guard(target, check.clone(), GUARD_BREACHES);
     let mut title = format!("{} on {}", entry.function, target.label);
     if let Some(planned) = planned {
-        halts.min_breaches = planned.breaches();
-        title = format!("{title}: back within {} s", planned.back_within_s);
+        halts.back_within_s = Some(planned.back_within_s);
+        title = format!("{title}: {}", reads.back_within(planned.back_within_s));
         let rest_s = planned.method_s() - planned.down_s;
         match &undo {
             // The method undoes the fault, and waits for the target.
@@ -708,15 +865,14 @@ pub(crate) fn draft(
             }
             None => method[0].pause_after_s = Some(planned.method_s()),
         }
-        if let (true, Provider::Script { timeout_s, .. }) =
-            (planned.hangs, &mut halts.probe.provider)
-        {
-            *timeout_s = Some(GUARD_TIMEOUT_S);
+        let over_the_network = matches!(halts.probe.provider, Provider::Native { .. });
+        if planned.hangs || over_the_network {
+            quick(&mut halts.probe.provider);
         }
     }
     let experiment = Experiment {
         title,
-        description: Some(proves.to_string()),
+        description: Some(reads.proves(entry, &target.label, planned)),
         tags: vec![
             tumult_authoring::domain_for(&entry.plugin)
                 .tag()
@@ -725,7 +881,7 @@ pub(crate) fn draft(
         ],
         target: Some(declared(target, &environment)),
         steady_state_hypothesis: Some(Hypothesis {
-            title: format!("{} is healthy", target.label),
+            title: reads.steady_state(&target.label),
             probes: vec![check.clone()],
         }),
         guards: vec![halts],
@@ -779,6 +935,7 @@ pub(super) fn guard(target: &Target, check: Activity, min_breaches: u32) -> Guar
         name: format!("{}-guard", target.label),
         probe: check,
         min_breaches,
+        back_within_s: None,
     }
 }
 
@@ -1144,57 +1301,28 @@ mod tests {
         assert!(!blast_radius(&unsaid, &db, "lab", None).contains("by itself"));
     }
 
-    /// A guard that looks each second, or each 3 on a target that hangs, and
-    /// the seconds of the method.
+    /// The seconds of the outage, of the limit of the guard, and of the method.
     #[test]
     fn a_guard_waits_for_the_planned_outage_and_a_margin_and_the_method_for_the_guard() {
         let table = FitTable::bundled().unwrap();
-        for (function, duration, down_s, back_within_s, breaches, method_s) in [
-            (
-                "tumult-containers::pause-container",
-                None,
-                3.0,
-                10.0,
-                10,
-                15.0,
-            ),
-            (
-                "tumult-containers::kill-container",
-                None,
-                2.0,
-                10.0,
-                10,
-                15.0,
-            ),
-            ("tumult-db-redis::simulate-hang", None, 5.0, 15.0, 5, 23.0),
-            (
-                "tumult-db-redis::simulate-hang",
-                Some("20"),
-                20.0,
-                30.0,
-                10,
-                45.0,
-            ),
-            ("tumult-db-redis::block-clients", None, 5.0, 15.0, 5, 23.0),
-            (
-                "tumult-db-redis::block-clients",
-                Some("1"),
-                0.001,
-                11.0,
-                4,
-                17.0,
-            ),
+        const PAUSE: &str = "tumult-containers::pause-container";
+        const KILL: &str = "tumult-containers::kill-container";
+        const HANG: &str = "tumult-db-redis::simulate-hang";
+        const BLOCK: &str = "tumult-db-redis::block-clients";
+        for (function, duration, down_s, back_within_s, method_s) in [
+            (PAUSE, None, 3.0, 10.0, 15.0),
+            (KILL, None, 2.0, 10.0, 15.0),
+            (HANG, None, 5.0, 15.0, 23.0),
+            (HANG, Some("20"), 20.0, 30.0, 45.0),
+            (BLOCK, None, 5.0, 15.0, 23.0),
+            (BLOCK, Some("1"), 0.001, 11.0, 17.0),
         ] {
             let (plugin, name) = function.split_once("::").unwrap();
             let entry = table.entry(plugin, name).unwrap();
             let values = duration.map(|d| ("duration".to_string(), d.to_string()));
             let planned = planned(entry, &values.into_iter().collect()).expect("an outage");
-            let got = (planned.down_s, planned.back_within_s, planned.breaches());
-            assert_eq!(
-                got,
-                (down_s, back_within_s, breaches),
-                "{function} {duration:?}"
-            );
+            let got = (planned.down_s, planned.back_within_s);
+            assert_eq!(got, (down_s, back_within_s), "{function} {duration:?}");
             assert!(
                 (planned.method_s() - method_s).abs() < f64::EPSILON,
                 "{function}"

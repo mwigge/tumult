@@ -892,15 +892,12 @@ const REDIS_FLUSH_ALL: &str = "tumult-db-redis/actions/flush-all.sh";
 const PG_EXHAUST: &str = "tumult-db-postgres/actions/exhaust-connections.sh";
 const SLEEP_CALL: &str = "redis-cli -h localhost -p 6379 DEBUG SLEEP 5";
 const HANG_STARTED: &str =
-    "simulating Redis hang for 5s via DEBUG SLEEP\nRedis hang initiated for 5s\n";
+    "making Redis hang for 5s with DEBUG SLEEP\nRedis hung for 5s and answers again\n";
 
-/// The script starts redis-cli in the background and returns at once. The
-/// pipes stay open until the stand-in ends, so its call is in `calls`
-/// when the run returns.
 #[test]
 fn redis_simulate_hang_makes_redis_sleep_and_returns_at_once() {
     let stubs = Stubs::new();
-    stubs.tool("bin/redis-cli", ":");
+    stubs.tool("bin/redis-cli", "echo OK");
 
     let (code, stdout, stderr) = stubs.run(REDIS_SIMULATE_HANG, &[]);
 
@@ -994,7 +991,7 @@ fn connections_that_postgres_refuses_all_fail_the_step() {
 #[test]
 fn redis_simulate_failover_is_the_old_name_of_simulate_hang_and_warns() {
     let stubs = Stubs::new();
-    stubs.tool("bin/redis-cli", ":");
+    stubs.tool("bin/redis-cli", "echo OK");
 
     let (code, stdout, stderr) = stubs.run(REDIS_SIMULATE_FAILOVER, &[]);
 

@@ -51,7 +51,7 @@ pub async fn registry_detail(
     Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let def = super::registry_or_404(&state, &principal, &id, None).await?;
+    let def = super::registry_or_404(&state, &principal, &id, None, None).await?;
     Ok(Json(json!({"definition": def})))
 }
 

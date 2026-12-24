@@ -397,7 +397,7 @@ Arguments of every function: `redis_host` (`localhost`), `redis_port`
 |---|---|---|---|
 | `flush-all` | action | Deletes every key in every database (`FLUSHALL`). It cannot be undone. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-redis/flush-all` | |
 | `block-clients` | action | Pauses all clients (`CLIENT PAUSE`) | `duration` in milliseconds (5000) |
-| `simulate-hang` | action | Makes Redis hang (`DEBUG SLEEP`) and returns at once | `duration` in seconds (5) |
+| `simulate-hang` | action | Makes Redis hang (`DEBUG SLEEP`) and returns within a second. Fails when Redis refuses it: Redis 7 needs `enable-debug-command` | `duration` in seconds (5) |
 | `redis-ping` | probe | `PONG` when Redis answers | |
 | `redis-info` | probe | JSON: `connected_clients`, `used_memory_bytes`, `ops_per_sec` and more. A reply without these fields fails the probe. | |
 | `set-key` | action | Sets a key a test owns: its name starts with `tumult:` | `key` (required), `value` (required, up to 512 letters, digits, spaces and `_.:,=/+-`) |

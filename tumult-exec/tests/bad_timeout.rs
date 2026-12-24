@@ -161,6 +161,7 @@ fn a_guard_whose_probe_has_a_negative_timeout_halts_the_run() {
             name: "safety".into(),
             probe: script_step("guard-probe", ActivityType::Probe, -1.0),
             min_breaches: 1,
+            back_within_s: None,
         }],
         method: vec![quiet_step()],
         ..Experiment::default()

@@ -17,7 +17,7 @@ use tumult_core::runner::{
 use tumult_core::types::{
     Activity, ActivityStatus, Experiment, ExperimentStatus, Journal, Provider,
 };
-use tumult_intelligence::agent_policy::MAX_GUARD_BREACHES;
+use tumult_intelligence::agent_policy::MAX_PLANNED_OUTAGE_S;
 use tumult_intelligence::generator::{
     generate, target_of_definition, Candidate, FitTable, Knowledge, Property, Target,
 };
@@ -180,6 +180,9 @@ fn run_on(draft: &str, executor: Arc<dyn ActivityExecutor>) -> Journal {
     {
         step.pause_after_s = step.pause_after_s.map(|pause| pause * SECOND);
     }
+    for guard in &mut experiment.guards {
+        guard.back_within_s = guard.back_within_s.map(|limit| limit * SECOND);
+    }
     let sampling = SamplingConfig {
         interval: seconds(1.0),
         recovery_timeout: seconds(30.0),
@@ -330,7 +333,11 @@ fn a_fault_that_a_caller_makes_longer_gets_the_guard_and_the_time_for_it() {
         )
         .expect("a draft");
         let guard = &parse_experiment(&made.draft).unwrap().guards[0];
-        assert_eq!(guard.min_breaches, MAX_GUARD_BREACHES, "{function}");
+        assert_eq!(
+            guard.back_within_s,
+            Some(MAX_PLANNED_OUTAGE_S),
+            "{function}"
+        );
         let journal = run(&made.draft, up(true, &BTreeMap::new()));
         assert_eq!(journal.status, ExperimentStatus::Completed, "{function}");
     }
@@ -349,15 +356,15 @@ fn a_draft_says_that_the_target_comes_back_or_that_it_stays_healthy() {
         }
         assert_eq!(described.contains("stays healthy"), !down, "{described}");
         let guard = &experiment.guards[0];
-        assert_eq!(guard.min_breaches == 2, !down, "{function}");
-        assert!(guard.min_breaches <= MAX_GUARD_BREACHES, "{function}");
+        assert_eq!(guard.back_within_s.is_some(), down, "{function}");
+        assert_eq!(guard.min_breaches, 2, "{function}");
         // The guard can halt the run: its looks fit in the method.
         let method: f64 = experiment
             .method
             .iter()
             .filter_map(|s| s.pause_after_s)
             .sum();
-        assert!(method > f64::from(guard.min_breaches), "{function}");
+        assert!(method > guard.back_within_s.unwrap_or(2.0), "{function}");
     }
 }
 
@@ -579,7 +586,10 @@ fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
                         journal.halt
                     );
                     if let Some(halt) = journal.halt {
-                        assert!(halt.safe_condition.contains("back within 10 s"), "{halt:?}");
+                        assert!(
+                            halt.safe_condition.contains("back within 0.5 s"),
+                            "{halt:?}"
+                        );
                         let limit = 10.0 * SECOND * 1_000.0;
                         #[allow(clippy::cast_precision_loss)] // some milliseconds
                         let halted = halt.time_to_halt_ms as f64;

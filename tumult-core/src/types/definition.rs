@@ -102,6 +102,14 @@ pub struct Guard {
     /// transient spikes. Defaults to 1 (halt on the first breach).
     #[serde(default = "default_min_breaches")]
     pub min_breaches: u32,
+    /// For a method whose first step takes the target down by design: the
+    /// seconds from the start of the method in which it has to be healthy
+    /// again. A failed look before that is the planned outage. A target that
+    /// is not back by then halts the run, and a run in which no look saw the
+    /// outage fails: it shows nothing. It is no recovery target
+    /// (`rto_target_s`): the run stays an experiment, not a DR test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_within_s: Option<f64>,
 }
 
 fn default_min_breaches() -> u32 {
@@ -692,6 +700,7 @@ mod tests {
                 name: "limit".into(),
                 probe: step(ActivityType::Probe),
                 min_breaches: 1,
+                back_within_s: None,
             }],
             ..Experiment::default()
         }
@@ -1004,6 +1013,7 @@ mod tests {
                 label_selector: None,
             },
             min_breaches: 3,
+            back_within_s: None,
         };
         let decoded: Guard = toon_round_trip(&guard);
         assert_eq!(decoded, guard);
@@ -1030,6 +1040,7 @@ mod tests {
                     ..Default::default()
                 },
                 min_breaches: 2,
+                back_within_s: None,
             }],
             blast_radius: Some("payments namespace only".into()),
             max_concurrent_faults: Some(2),

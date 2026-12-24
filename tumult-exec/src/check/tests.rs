@@ -390,6 +390,7 @@ fn every_step_that_cannot_run_is_named_with_where_it_is() {
         name: "watch".into(),
         probe: probe("errors", native("tumult-nope", "count")),
         min_breaches: 1,
+        back_within_s: None,
     }];
     experiment.controls = vec![Control {
         name: "audit".into(),
@@ -705,6 +706,7 @@ fn free_everywhere(secret: &str) -> Experiment {
             name: "watch".into(),
             probe: touch("guard-probe", secret),
             min_breaches: 1,
+            back_within_s: None,
         }],
         controls: vec![Control {
             name: "note".into(),

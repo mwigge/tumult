@@ -182,7 +182,7 @@ impl TumultHandler {
         !self.direct_runs
     }
 
-    /// The paths of this server that an error keeps from a caller over HTTP;
+    /// The paths of this server that an answer keeps from a caller over HTTP;
     /// `None` over stdio.
     fn host_paths(&self) -> Option<host_paths::HostPaths> {
         if !self.is_remote() {

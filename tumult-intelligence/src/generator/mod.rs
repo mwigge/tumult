@@ -10,6 +10,7 @@ mod fit;
 mod generate;
 mod knowledge;
 mod load;
+mod ownership;
 mod registered;
 mod rules;
 mod target;

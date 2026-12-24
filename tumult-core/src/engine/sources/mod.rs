@@ -478,6 +478,7 @@ fn each_provider(experiment: &mut Experiment, visit: &mut dyn FnMut(&mut Provide
         name: _,
         probe,
         min_breaches: _,
+        back_within_s: _,
     } in guards
     {
         visit(own_provider(probe));

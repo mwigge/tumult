@@ -51,6 +51,16 @@ pub struct Target {
     /// why: a value of the configuration, or one they disagree on.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub withheld: BTreeMap<String, String>,
+    /// The properties that the registered definition names and that are not
+    /// known to be of this target, and why: no draft takes them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out: BTreeMap<Property, String>,
+    /// How the definition is tied to each server that its steps name.
+    #[serde(skip)]
+    pub(super) works_in: BTreeMap<String, Tie>,
+    /// The health check of the application that the definition has.
+    #[serde(skip)]
+    pub(super) check: Option<Check>,
     /// The secrets that the registered steps give to get in.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub secrets: BTreeSet<Secret>,
@@ -62,6 +72,50 @@ pub struct Target {
     /// one of them.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unclean: BTreeSet<String>,
+}
+
+/// How a definition is tied to a server, the weakest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Tie {
+    /// A probe reads it.
+    Looks,
+    /// A step acts on it.
+    Acts,
+    /// Its name holds the name of the system.
+    Named,
+    /// It has the name of the system, or a tool made for the technology of the
+    /// system works in it.
+    Works,
+}
+
+/// A `tumult-http::check` of a registered definition: its address and all its
+/// arguments, as JSON.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Check {
+    pub(super) url: String,
+    pub(super) arguments: String,
+    pub(super) source: String,
+}
+
+/// Why no draft holds the address `url` of `label`: a user, a query or a
+/// fragment can be a secret. The reason does not repeat it.
+pub(super) fn secret_in_address(url: &str, label: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    url.contains(['?', '#'])
+        .then_some("a query or a fragment")
+        .or_else(|| rest.contains('@').then_some("a user"))
+        .map(|holds| {
+            format!(
+                "the address of {label} holds {holds}, which can be a secret, and a draft never \
+                 holds one. Write this experiment yourself"
+            )
+        })
+}
+
+/// The host of the address `url`, without its port.
+pub(super) fn address_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    server_of(rest.split('/').next().unwrap_or(rest))
 }
 
 /// The server in `value`: a container, a host, or `host:port`.
@@ -107,6 +161,9 @@ impl Target {
             properties: BTreeMap::new(),
             reached_with: BTreeMap::new(),
             withheld: BTreeMap::new(),
+            left_out: BTreeMap::new(),
+            works_in: BTreeMap::new(),
+            check: None,
             secrets: BTreeSet::new(),
             source: "the node".to_string(),
             unclean: BTreeSet::new(),
@@ -116,6 +173,11 @@ impl Target {
     /// The node with `property` set to `value`, from `source`.
     #[must_use]
     pub fn with(mut self, property: Property, value: &str, source: &str) -> Self {
+        self.set(property, value, source);
+        self
+    }
+
+    pub(super) fn set(&mut self, property: Property, value: &str, source: &str) {
         self.properties.insert(
             property,
             Known {
@@ -123,7 +185,6 @@ impl Target {
                 source: source.to_string(),
             },
         );
-        self
     }
 
     /// The node with each text cleaned as lake text is: control
@@ -131,6 +192,7 @@ impl Target {
     /// field that needed it is named in [`Self::unclean`].
     #[must_use]
     pub fn cleaned(mut self) -> Self {
+        self.leave_out_secret_addresses();
         let mut unclean = std::mem::take(&mut self.unclean);
         let mut clean = |field: &str, text: &mut String| {
             let (cleaned, changed) = crate::sanitise::lake_text(text);
@@ -157,11 +219,23 @@ impl Target {
             clean(argument, &mut known.value);
             clean("source", &mut known.source);
         }
-        for reason in self.withheld.values_mut() {
+        for reason in self.withheld.values_mut().chain(self.left_out.values_mut()) {
             *reason = crate::sanitise::lake_value(reason);
         }
         self.unclean = unclean;
         self
+    }
+
+    /// Take out each address that can hold a secret, and keep why.
+    pub(super) fn leave_out_secret_addresses(&mut self) {
+        for property in [Property::Url, Property::HostPort, Property::Host] {
+            let known = self.properties.get(&property);
+            let reason = known.and_then(|known| secret_in_address(&known.value, &self.label));
+            if let Some(reason) = reason {
+                self.properties.remove(&property);
+                self.left_out.insert(property, reason);
+            }
+        }
     }
 
     /// Why no draft carries the node: its name, technology or environment
@@ -208,6 +282,15 @@ impl Target {
     /// whether it names a container.
     #[must_use]
     pub fn classes(&self) -> BTreeSet<TargetClass> {
+        let mut classes = self.technology_classes();
+        if self.properties.contains_key(&Property::Container) {
+            classes.insert(TargetClass::Container);
+        }
+        classes
+    }
+
+    /// The classes that the technology and the kind of the node say.
+    pub(super) fn technology_classes(&self) -> BTreeSet<TargetClass> {
         let mut classes = BTreeSet::new();
         let technology = self
             .technology
@@ -223,9 +306,6 @@ impl Target {
             if self.kind == kind {
                 classes.insert(class);
             }
-        }
-        if self.properties.contains_key(&Property::Container) {
-            classes.insert(TargetClass::Container);
         }
         classes
     }

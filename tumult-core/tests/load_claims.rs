@@ -169,6 +169,7 @@ fn experiment(tool: LoadTool, end: End) -> Experiment {
             name: "safety".into(),
             probe,
             min_breaches: 1,
+            back_within_s: None,
         }]
     } else {
         Vec::new()

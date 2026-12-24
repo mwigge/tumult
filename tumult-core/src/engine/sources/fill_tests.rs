@@ -747,6 +747,7 @@ fn every_field_sets_each_field_of_each_type_under_an_experiment() {
                  name: _,
                  probe,
                  min_breaches: _,
+                 back_within_s: _,
              }| probe.tolerance.as_ref().unwrap(),
         )
         .collect();

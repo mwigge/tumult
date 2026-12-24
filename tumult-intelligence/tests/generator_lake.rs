@@ -308,8 +308,6 @@ fn a_fault_on_another_system_makes_its_container_no_part_of_this_one() {
     let of_the_app = pause("app without its database", "app", "orders-1");
     let own = pause("app", "app", "app");
     let database = postgres("orders drill", "orders-1", &[]);
-    let mut named_so = database.clone();
-    named_so.target.as_mut().unwrap().system = "orders-1".into();
     let acts_on = |definitions: &[&Experiment]| -> Vec<(String, String)> {
         let made = (1..)
             .zip(definitions)
@@ -329,18 +327,18 @@ fn a_fault_on_another_system_makes_its_container_no_part_of_this_one() {
     let pair = |target: &str, container: &str| (format!("def:{target}"), container.to_string());
 
     assert_eq!(
-        acts_on(&[&of_the_app, &own, &named_so]),
+        acts_on(&[&of_the_app, &own, &database]),
         [pair("app", "app"), pair("orders drill", "orders-1")]
     );
-    // Where no definition says whose it is, the draft names the container.
-    let made = Made::new().registered(&of_the_app, 1);
+    // The name of its container is another than its own: the draft names both.
+    let made = Made::new().registered(&pause("app", "app", "shop-app-1"), 1);
     let found = made.seen_by(&["staging"]).suggest(50).candidates;
     let said = &found
         .iter()
         .find(|c| c.function.ends_with("pause-container"))
         .unwrap();
     assert!(
-        said.blast_radius.contains("app (the container orders-1)"),
+        said.blast_radius.contains("app (the container shop-app-1)"),
         "{}",
         said.blast_radius
     );

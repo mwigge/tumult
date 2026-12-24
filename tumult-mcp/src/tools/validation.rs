@@ -128,27 +128,99 @@ pub fn validate_action_name(name: &str) -> Result<(), ToolError> {
 /// be canonicalized inside it.
 pub fn safe_resolve_path(base: &Path, user_path: impl AsRef<Path>) -> Result<PathBuf, ToolError> {
     let user_path = user_path.as_ref();
-    contained(base, &base.join(user_path), user_path)
+    contained(base, user_path, user_path, not_resolved)
 }
 
-/// `candidate` with its links followed, when that is inside `base`. An error
-/// names it as `named`, the way the caller wrote it.
-fn contained(base: &Path, candidate: &Path, named: &Path) -> Result<PathBuf, ToolError> {
-    let base = base
+/// `path` inside `base`, with each link followed. An error names it as
+/// `named`, the way the caller wrote it.
+///
+/// It goes from folder to folder from `base` on, and stops at the first step
+/// out of it: nothing outside is looked at, so no answer tells what is there.
+///
+/// `failed` words an error of the file system.
+fn contained(
+    base: &Path,
+    path: &Path,
+    named: &Path,
+    failed: fn(&str, &std::io::Error) -> String,
+) -> Result<PathBuf, ToolError> {
+    let real = base
         .canonicalize()
         .map_err(|e| ToolError::Path(format!("the workspace of the server cannot be read: {e}")))?;
-    let named = named.display();
-    let resolved = candidate.canonicalize();
-    // Of what is not there, the nearest folder that is says where it would
-    // be, so the answer does not tell which files are outside.
-    let place = match &resolved {
-        Ok(resolved) => Some(resolved.clone()),
-        Err(_) => candidate.ancestors().find_map(|a| a.canonicalize().ok()),
+    let outside = || ToolError::Outside(named.display().to_string());
+    let failed =
+        |error: std::io::Error| ToolError::Path(failed(&named.display().to_string(), &error));
+    // A full path has to begin as the workspace does, by either of its names.
+    let from_the_base = |path: &Path| -> Option<PathBuf> {
+        if path.is_relative() {
+            return Some(path.to_path_buf());
+        }
+        [base, &real]
+            .iter()
+            .find_map(|base| path.strip_prefix(base).ok())
+            .map(Path::to_path_buf)
     };
-    if !place.is_some_and(|place| place.starts_with(&base)) {
-        return Err(ToolError::Outside(named.to_string()));
+    let path = from_the_base(path).ok_or_else(outside)?;
+    if leads_out(&path) {
+        return Err(outside());
     }
-    resolved.map_err(|error| ToolError::Path(not_resolved(&named.to_string(), &error)))
+    let mut ahead = parts_of(&path);
+    let mut here = real.clone();
+    let mut links = 0;
+    while let Some(part) = ahead.pop() {
+        if part == Path::new("..") {
+            if here == real {
+                return Err(outside());
+            }
+            here.pop();
+            continue;
+        }
+        let next = here.join(&part);
+        if !next.symlink_metadata().map_err(failed)?.is_symlink() {
+            here = next;
+            continue;
+        }
+        links += 1;
+        if links > MAX_LINKS {
+            return Err(ToolError::Path(format!(
+                "the path {} cannot be read: its links lead in a circle",
+                named.display()
+            )));
+        }
+        let to = next.read_link().map_err(failed)?;
+        if to.is_absolute() {
+            here.clone_from(&real);
+        }
+        ahead.extend(parts_of(&from_the_base(&to).ok_or_else(outside)?));
+    }
+    Ok(here)
+}
+
+/// Whether the text of the relative `path` leaves the folder it starts in.
+fn leads_out(path: &Path) -> bool {
+    use std::path::Component;
+    let mut depth = 0_i64;
+    path.components().any(|part| {
+        depth += match part {
+            Component::Normal(_) => 1,
+            Component::ParentDir => -1,
+            _ => 0,
+        };
+        depth < 0
+    })
+}
+
+/// The most links that one path follows, as on Linux.
+const MAX_LINKS: usize = 40;
+
+/// The parts of the relative `path`, the first one last.
+fn parts_of(path: &Path) -> Vec<PathBuf> {
+    use std::path::Component;
+    path.components()
+        .rev()
+        .filter(|part| matches!(part, Component::Normal(_) | Component::ParentDir))
+        .map(|part| PathBuf::from(part.as_os_str()))
+        .collect()
 }
 
 /// Why the path that a caller wrote as `named` names nothing in the
@@ -184,35 +256,34 @@ pub fn safe_resolve_output_path(base: &Path, user_path: &str) -> Result<PathBuf,
             "the path holds a null byte, and no file name can".into(),
         ));
     }
-    let candidate = base.join(user_path);
-
+    let given = Path::new(user_path);
+    // `file_name()` returns None for paths ending in `..` or a root,
+    // rejecting traversal in the leaf component.
+    let (Some(parent), Some(file_name)) = (given.parent(), given.file_name()) else {
+        // A path that leads out is told as such, whatever its end.
+        contained(base, given, given, not_resolved)?;
+        return Err(ToolError::Path(format!(
+            "{user_path} names no file: give a path that ends in a file name"
+        )));
+    };
+    let written = contained(base, parent, given, no_folder)?.join(file_name);
     // Existing entries (including dangling symlinks) go through the strict
     // resolver: symlink escapes are rejected there, and callers that require
     // a fresh file surface their own already-exists error on the result.
-    if candidate.symlink_metadata().is_ok() {
-        return safe_resolve_path(base, user_path);
+    if written.symlink_metadata().is_ok() {
+        return contained(base, &written, given, not_resolved);
     }
+    Ok(written)
+}
 
-    // `file_name()` returns None for paths ending in `..` or a root,
-    // rejecting traversal in the leaf component.
-    let file_name = candidate.file_name().ok_or_else(|| {
-        ToolError::Path(format!(
-            "{user_path} names no file: give a path that ends in a file name"
-        ))
-    })?;
-    let parent = candidate.parent().ok_or_else(|| {
-        ToolError::Path(format!(
-            "{user_path} names no file: give a path that ends in a file name"
-        ))
-    })?;
-    let parent = contained(base, parent, Path::new(user_path)).map_err(|error| match error {
-        ToolError::Path(_) if !parent.exists() => ToolError::Path(format!(
-            "there is no folder for {user_path}: make the folder first, or give a path in one \
-             that is there"
-        )),
-        error => error,
-    })?;
-    Ok(parent.join(file_name))
+/// Why the folder of the file that a caller wrote as `named` cannot be used.
+fn no_folder(named: &str, error: &std::io::Error) -> String {
+    if error.kind() != std::io::ErrorKind::NotFound {
+        return not_resolved(named, error);
+    }
+    format!(
+        "there is no folder for {named}: make the folder first, or give a path in one that is there"
+    )
 }
 
 /// Whether `path`, already resolved, is `lake` or a file `DuckDB` keeps next

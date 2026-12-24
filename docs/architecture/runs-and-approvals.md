@@ -516,7 +516,7 @@ asked.
 
 | Rule | The plan has |
 |---|---|
-| `agent.guard` | A guard whose probe looks at the target and that stops the run after 1 to 10 failed looks in a row (`min_breaches`). A step of `tumult-hold` looks at nothing |
+| `agent.guard` | A guard whose probe looks at the target and that stops the run after 1 to 10 failed looks in a row (`min_breaches`), and that waits at most 30 seconds for a planned outage to end (`back_within_s`). A step of `tumult-hold` looks at nothing |
 | `agent.rollback` | An action that undoes the fault under `rollbacks`, when the fault does not end by itself. A probe, a step of `tumult-hold` and another fault undo nothing |
 | `agent.environment` | `target.environment`, and it is the environment the run is asked for |
 | `agent.blast_radius` | A `blast_radius` note |

@@ -155,6 +155,7 @@ fn with_guard() -> Experiment {
             name: "state-guard".into(),
             probe: reads_ok("watch"),
             min_breaches: 1,
+            back_within_s: None,
         }],
         ..experiment()
     }

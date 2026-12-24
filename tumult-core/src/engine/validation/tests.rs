@@ -167,6 +167,7 @@ fn guard_with_tolerance(name: &str, tolerance: Option<Tolerance>, min_breaches: 
             ..Default::default()
         },
         min_breaches,
+        back_within_s: None,
     }
 }
 
@@ -226,6 +227,37 @@ fn validate_rejects_guard_with_zero_min_breaches() {
     };
     let err = validate_experiment(&exp).unwrap_err();
     assert!(err.to_string().contains("min_breaches"), "{err}");
+}
+
+#[test]
+fn a_planned_outage_needs_a_time_and_a_step_that_makes_it() {
+    let checked = |back_within_s: f64, first: ActivityType| {
+        let tolerance = Some(Tolerance::Range { from: 0.0, to: 1.0 });
+        let mut guard = guard_with_tolerance("slo", tolerance, 1);
+        guard.back_within_s = Some(back_within_s);
+        validate_experiment(&Experiment {
+            title: "guarded".into(),
+            guards: vec![guard],
+            method: vec![Activity {
+                name: "first".into(),
+                activity_type: first,
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+    };
+    for fine in [0.1, 10.0, 3_600.0] {
+        assert!(checked(fine, ActivityType::Action).is_ok(), "{fine}");
+    }
+    for wrong in [0.0, -1.0, 3_600.1, f64::NAN, f64::INFINITY] {
+        let said = checked(wrong, ActivityType::Action).unwrap_err();
+        assert!(said.to_string().contains("at most 3600"), "{said}");
+    }
+    let said = checked(10.0, ActivityType::Probe).unwrap_err().to_string();
+    assert!(
+        said.contains("'slo'") && said.contains("is no action"),
+        "{said}"
+    );
 }
 
 #[test]

@@ -86,15 +86,23 @@ pub(super) fn target_arguments(provider: &Provider) -> Map<String, Value> {
     let mut named: Map<String, Value> = arguments
         .iter()
         .filter(|(name, _)| names_a_target(plugin, name))
-        .map(|(name, value)| (name.clone(), value.clone()))
+        .map(|(name, value)| (name.clone(), shown(value)))
         .collect();
     let tool = arguments.get("plugin").and_then(Value::as_str);
     let inner = arguments.get("arguments").and_then(Value::as_object);
     if let (Some(tool), Some(inner)) = (tool, inner) {
         let of_tool = inner.iter().filter(|(name, _)| names_a_target(tool, name));
-        named.extend(of_tool.map(|(name, value)| (name.clone(), value.clone())));
+        named.extend(of_tool.map(|(name, value)| (name.clone(), shown(value))));
     }
     named
+}
+
+/// `value`, an address without what can be a secret in it.
+fn shown(value: &Value) -> Value {
+    value.as_str().map_or_else(
+        || value.clone(),
+        |text| tumult_core::types::shown_address(text).into(),
+    )
 }
 
 /// One target: its name, and the namespace it is in.

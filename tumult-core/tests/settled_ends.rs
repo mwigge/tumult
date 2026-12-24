@@ -159,6 +159,7 @@ fn experiment() -> Experiment {
             name: "safety".into(),
             probe: probe("guard-probe"),
             min_breaches: 1,
+            back_within_s: None,
         }],
         ..Experiment::default()
     }

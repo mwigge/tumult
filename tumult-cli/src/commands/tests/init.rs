@@ -215,6 +215,7 @@ fn judged_experiment() -> Experiment {
                 ..Default::default()
             },
             min_breaches: 2,
+            back_within_s: None,
         }],
         method: vec![Activity {
             name: "stop-primary".into(),
