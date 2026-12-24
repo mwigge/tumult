@@ -97,6 +97,7 @@ mod tests {
                 programs: Vec::new(),
                 on_a_service: crate::manifest::OnAService::default(),
                 entry_names: None,
+                docker_socket: false,
             }],
             probes: vec![ScriptProbe {
                 name: "is-up".into(),
@@ -106,6 +107,7 @@ mod tests {
                 programs: Vec::new(),
                 on_a_service: crate::manifest::OnAService::default(),
                 entry_names: None,
+                docker_socket: false,
             }],
         }
     }

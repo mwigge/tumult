@@ -157,6 +157,10 @@ pub(super) fn execute_script_provider(
     ) {
         return refused(reason);
     }
+    let name = format!("{plugin}/{function}");
+    if let Some(rule) = crate::docker_socket::rule_of(&name, &declared, policy, run.programs) {
+        return refused(rule.to_string());
+    }
     let missing = tumult_plugin::programs::missing_on(declared.programs, run.programs);
     if !missing.is_empty() {
         let lack = crate::install::Lack::of_a_script(discovered, function, missing);

@@ -40,6 +40,7 @@ HEALTHY = {
     "signoz",
     "tumult-mcp",
     "tumultd",
+    "docker-proxy",
     "labs",
     "chaos-target",
     "shop",

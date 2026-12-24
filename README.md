@@ -94,7 +94,7 @@ Go deeper: [From SLI to DORA, one step a page](https://tumult.rs/sli-to-dora/).
 ## How Tumult stays safe
 
 A tool that breaks things needs limits of its own. This is the way of a run
-you start in Krönika:
+you start in Krönika, or that your agent asks for over HTTP:
 
 ![What stands between a request and a fault: a risk tier, an approval, a check of the plan, the run, its rollbacks and the audit log](docs/images/3.0/diagrams/flow-safe-run.svg)
 
@@ -120,8 +120,10 @@ error: 1 step is refused by the tool policy:
   activity 'shop-health': a process step runs only under an exact allow_steps entry of the tool policy
 ```
 
-Approvals hold for runs of the daemon. A run from the CLI or the MCP server
-asks no one, so try each fault and its rollback in a test environment first.
+Approvals hold for runs of the daemon, also those an agent asks for over HTTP.
+A run with the CLI, or with the MCP server over stdio, starts on your own
+machine and asks no one. Try each fault and its rollback in a test environment
+first.
 Reports are not legal or audit statements.
 
 Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
@@ -214,8 +216,8 @@ The password is in `.env` too, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The
 other users of the demo are in
 [See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
 
-The memory limits add up to 11.4 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
-they add up to 7.4 GB. These are limits, not what the stack uses. `make
+The memory limits add up to 11.5 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+they add up to 7.5 GB. These are limits, not what the stack uses. `make
 demo` warns when Docker has less memory than the limits. **Measured use**
 is the most each service used after a settled `make demo`, with SigNoz:
 `scripts/proof/memory/measure.sh` reads it from `docker stats` for each
@@ -229,6 +231,7 @@ Measured use in all: 2.1 GB.
 | Service | What it is for | Address | Memory limit | Measured use |
 |---|---|---|---|---|
 | `tumultd` | Krönika: the web UI, the API and the store of Tumult. It runs the demo experiments once you approve them | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 45 MB |
+| `docker-proxy` | The one service with the Docker socket. It passes the Docker calls of the demo steps and refuses every other call | none | 64 MB | measured at release |
 | `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | stops when done |
 | `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 48 MB | stops when done |
 | `report-folder` | Opens `demo-out/` for `report`, then stops | none | 16 MB | stops when done |
@@ -250,7 +253,7 @@ Measured use in all: 2.1 GB.
 | `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | 16 MB |
 | `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | stops when done |
 | `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | stops when done |
-| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, and the token the tour calls `tumult-mcp` with, then stops | none | 64 MB | stops when done |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), a second admin (`second-admin`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, and the token the tour calls `tumult-mcp` with, then stops | none | 64 MB | stops when done |
 
 </details>
 

@@ -32,7 +32,7 @@ sends its journals with too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `m
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
-The limits of memory of the stack add up to 9.4 GB, 4 GB of them for
+The limits of memory of the stack add up to 11.5 GB, 4 GB of them for
 SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 4 GB. `make demo`
 warns when Docker has less memory than the limits. The
 [README](../README.md#what-the-install-starts) lists every service with its
@@ -59,7 +59,9 @@ flowchart TD
     labs -->|performance lab, oha| shop[shop]
     mcp -->|asks for a run| kronika[tumultd of Krönika :14318]
     person[A person, as admin] -->|approves| kronika
-    kronika -->|Docker socket, net proxy| app
+    kronika -->|net proxy| app
+    kronika -->|the calls of the steps| proxy[docker-proxy]
+    proxy -->|Docker socket| app
     kronika -->|SSH| sshd[demo-sshd :2222]
     labs -->|journals, env lab| kronika
     app -->|OTLP| col[tumult-collector]
@@ -74,9 +76,12 @@ flowchart TD
   client. It starts no step, so it has no Docker socket: it asks tumultd
   for a run, as the user of the token.
 - **tumultd** judges each run, waits for a person who did not ask to approve
-  it, and runs it. It is the one container with the Docker socket. Its tool
-  policy, `docker/policies/demo.toon`, names the demo targets only, so a
-  step on another container of your machine is refused.
+  it, and runs it. Its tool policy, `docker/policies/demo.toon`, names the
+  demo targets only, so a step on another container of your machine is
+  refused.
+- **docker-proxy** is the one container with the Docker socket. It passes the
+  Docker calls of the demo steps, and refuses every other one. See
+  [The Docker proxy](../docs/guides/production-deployment.md#the-docker-proxy-of-the-demo).
 - **tumult-collector** takes spans from the app and from the labs and
   sends them to **SigNoz**, and the traces and the host the demo runs on
   to **tumultd**, the daemon of Krönika, as well. It publishes no OTLP
@@ -147,7 +152,7 @@ the steady state, injects a real fault and checks recovery.
 | net | `demo-net.toon` | `tumult-net` proxy in front of demo-app adds 300 ms |
 | postgres | `demo-postgres.toon` | `kill-connections` of `tumult-db-postgres`, inside the demo-postgres container |
 | container | `demo-container.toon` | `docker pause` and `unpause` of demo-postgres |
-| stress | `demo-stress.toon` | Pumba `stress` inside demo-app |
+| stress | `demo-stress.toon` | `cpu-stress` of `tumult-stress`: load on the CPU next to demo-app, from the container of tumultd |
 | process | `demo-process.toon` | `SIGSTOP` and `SIGCONT` to the main process of demo-app |
 | ssh | `demo-ssh.toon` | `tumult-ssh` runs commands, also a stress-ng burst, on demo-sshd |
 | agentic | `demo-agentic.toon` | `smoke` of `tumult-agentic`: bad model output, with a fake adapter |
@@ -313,7 +318,7 @@ the default ports.
 ## Limits
 
 The demo runs in plain Docker Compose; the only extra right is the Docker
-socket, which `tumultd` alone has. Each service has a limit of memory and CPU; the table is in
+socket, which `docker-proxy` alone has. Each service has a limit of memory and CPU; the table is in
 [`CONTRACT.md`](./CONTRACT.md).
 
 - **No Kubernetes.** The `tumult-kubernetes` plugin is in the image and
@@ -324,8 +329,10 @@ socket, which `tumultd` alone has. Each service has a limit of memory and CPU; t
   container. Same SQL as `tumult-db-postgres`. The DR examples run the
   actions of `tumult-db-postgres` with the `psql`, `pg_dump` and
   `pg_restore` of the runner image, of PostgreSQL 16 as the server.
-- **stress**: `tumult-stress` loads its own machine, so the demo uses Pumba
-  to load demo-app.
+- **stress**: `tumult-stress` loads its own machine, as a noisy neighbour of
+  demo-app. Pumba loads one container, but it makes containers of its own,
+  and `docker-proxy` refuses that. So the daemon refuses a Pumba fault at
+  the dry run.
 - **ssh**: the host key of demo-sshd changes with each build, so the step
   uses `host_key_policy: accept-any`.
 - **agentic**: the fake adapters need no external API.

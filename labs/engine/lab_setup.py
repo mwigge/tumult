@@ -1,7 +1,7 @@
 """Make the users of the learn labs in Krönika, and the token the labs send runs with.
 
 The service lab-setup of docker/docker-compose.labs.yml runs this once
-tumultd is healthy. With the bootstrap token of admin it makes three users:
+tumultd is healthy. With the bootstrap token of admin it makes four users:
 
     lab-runner  operator, every environment: the token of the labs. The
                 daemon takes a journal only from a token with no
@@ -10,6 +10,10 @@ tumultd is healthy. With the bootstrap token of admin it makes three users:
                 with it and sees the lab runs only.
     reviewer    approver, environment lab: verifies a record the learner
                 submits, since the one who enters a record cannot verify it.
+    second-admin
+                admin, every environment: a person signs in as this user to
+                approve a run of tier T3 that admin asked for, since no one
+                approves their own run. No token of it is made.
 
 It mints a token for lab-runner and writes it to the token volume, which
 only the labs read. It mints one for learner too: the drill of the DR lab
@@ -28,8 +32,8 @@ MCP_TOKEN_RENEW_DAYS days more. Else the start revokes what setup made
 before and makes a new one, so the user has one live token of setup.
 
 A user that is there keeps its password, and gets its role and environments
-again. learner and reviewer sign in with the passwords of
-LAB_LEARNER_PASSWORD and LAB_REVIEWER_PASSWORD, which make demo writes to
+again. learner, reviewer and second-admin sign in with the passwords of
+LAB_LEARNER_PASSWORD, LAB_REVIEWER_PASSWORD and DEMO_SECOND_ADMIN_PASSWORD, which make demo writes to
 .env. Without one, that user is not made, and setup says so.
 
 The lab targets send no telemetry, and an SLO counts only the complete UTC
@@ -62,7 +66,8 @@ minted, so a second start changes nothing.
 
 Settings: KRONIKA_URL (the daemon), KRONIKA_ADMIN_TOKEN (its bootstrap
 token), KRONIKA_INGEST_TOKEN (the token of its OTLP routes), LAB_TOKEN_DIR
-(the token volume), LAB_LEARNER_PASSWORD, LAB_REVIEWER_PASSWORD and
+(the token volume), LAB_LEARNER_PASSWORD, LAB_REVIEWER_PASSWORD,
+DEMO_SECOND_ADMIN_PASSWORD and
 LAB_SLO_DIR (the SLO files of the labs).
 
     python lab_setup.py
@@ -87,6 +92,8 @@ TOKEN_USER = "lab-runner"
 LEARNER_TOKEN_NAME = "learner.token"
 LEARNER = "learner"
 TOKEN_PREFIX = "kro_"
+# The admin who approves a T3 run that the user admin asked for.
+SECOND_ADMIN = "second-admin"
 # The approver who activates the SLOs of the labs, the name of the token
 # setup mints for it, and how long that token lives.
 REVIEWER = "reviewer"
@@ -122,6 +129,7 @@ USERS = (
     LabUser(TOKEN_USER, "operator", [], None),
     LabUser(LEARNER, "operator", ["lab"], "LAB_LEARNER_PASSWORD"),
     LabUser(REVIEWER, "approver", ["lab"], "LAB_REVIEWER_PASSWORD"),
+    LabUser(SECOND_ADMIN, "admin", [], "DEMO_SECOND_ADMIN_PASSWORD"),
 )
 TOUR_USER = LabUser("demo-tour", "operator", [], None)
 

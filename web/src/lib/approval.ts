@@ -174,6 +174,10 @@ const RULES: Record<string, RuleWords> = {
         what: 'A network policy names another namespace than its step.',
         todo: FIX_STEP,
     },
+    'tool.docker_socket_needed': {
+        what: 'A step needs the Docker socket, and this daemon reaches Docker another way.',
+        todo: 'Use a function of tumult-containers, or run the step with the CLI on your machine.',
+    },
     'tool.argument_name_twice': { what: 'A step names one argument twice.', todo: FIX_STEP },
     'tool.argument_name_case': { what: 'An argument is written in another case.', todo: FIX_STEP },
     'tool.argument_form': { what: 'An argument has a value it does not take.', todo: FIX_STEP },

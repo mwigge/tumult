@@ -175,6 +175,37 @@ async fn a_missing_program_refuses_a_plan_and_names_the_function_and_the_program
     assert_eq!(asked["error"], reason, "{asked}");
 }
 
+/// The steps of the daemon reach Docker over TCP, as in the demo stack, and
+/// a step needs its socket: nobody is asked to approve a run that must fail.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_that_needs_the_docker_socket_is_refused_where_docker_is_reached_over_tcp() {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.set("DOCKER_HOST", "tcp://docker-proxy:2375");
+    let tools = Tools::new();
+    tools.need_the_docker_socket();
+    let p = asked(&tools).await;
+    let registry_id = register_directly(&p, PLUGIN_TOON).await;
+    let ask = json!({"registry_id": registry_id, "env": "dev"});
+    let before = rows_of_runs(&p);
+
+    let (_, body) = post_auth(&p.srv.base, "/api/runs/dry-run", &p.olga, ask.clone()).await;
+    let (status, asked) = post_auth(&p.srv.base, "/api/runs", &p.olga, ask).await;
+
+    assert_eq!(
+        rules(&body),
+        [("tool.docker_socket_needed", "run")],
+        "{body}"
+    );
+    let reason = body["refusals"][0]["reason"].as_str().unwrap();
+    let said = "activity 'say-it': the function admin-plugin/say needs the Docker socket; this \
+                server reaches Docker over tcp";
+    assert!(reason.starts_with(said), "{body}");
+    assert!(!reason.contains("docker-proxy"), "{body}");
+    assert_eq!(status, 422, "{asked}");
+    assert_eq!(asked["error"], reason, "{asked}");
+    assert_eq!(rows_of_runs(&p), before);
+}
+
 /// Every experiment of a GameDay is judged before the first one starts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_gameday_with_an_experiment_that_can_not_start_is_not_valid_and_does_not_start() {

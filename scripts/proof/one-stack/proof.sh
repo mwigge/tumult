@@ -77,7 +77,7 @@ secret() { python3 -c 'import secrets; print(secrets.token_hex(16))'; }
 compose=(docker compose --env-file "$envfile" -p "$project"
     -f "$repo/docker/docker-compose.demo.yml" -f "$repo/docker/docker-compose.kronika.yml"
     -f "$repo/docker/docker-compose.labs.yml")
-names=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
     demo-mcp demo-control-panel demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 

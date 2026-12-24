@@ -326,7 +326,7 @@ them, and no step can install a program.
 |---|---|---|---|
 | `tumult` (the CLI) | `tumult`, 10001 | Its home (`/home/tumult`, the lake), `/workspace`, `/tmp` | Not mounted |
 | `tumult-mcp` | `tumult`, 10001, of the `tumult` image | Its home, the journals or `/workspace`, `/tmp` | Not mounted: over HTTP it starts no step |
-| `tumultd` | `kronika`, 10001 | `/data` (the lake, the files of a step), `/tmp` | Mounted in the demo stack only, by `docker/docker-compose.labs.yml` |
+| `tumultd` | `kronika`, 10001 | `/data` (the lake, the files of a step), `/tmp` | Not mounted: in the demo stack it reaches Docker through [a proxy](#the-docker-proxy-of-the-demo) |
 
 - `/tmp` is a tmpfs: each run keeps the private copy of its plugins there.
   It may be mounted with `noexec`. A step then starts its programs through
@@ -338,10 +338,9 @@ them, and no step can install a program.
   them, as the tool policy asks.
 - A service that holds the Docker socket joins the group of the socket
   (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root
-  on the host: there the tool policy, not the user of the image, keeps the
-  steps in bounds. Mount the socket only where a tool needs Docker, in the
-  daemon and never in the MCP server that agents talk to. List only the
-  containers of your tests under
+  on the host. Where a tool needs Docker, put a proxy before the socket, as
+  the demo does, and never give either to the MCP server that agents talk
+  to. List only the containers of your tests under
   [`targets`](../security/tool-policy-file.md): a step on any other container
   of that host is refused.
 - With a read-only root, set `TUMULT_FILES_DIR` to a folder the daemon may
@@ -352,6 +351,45 @@ them, and no step can install a program.
   does not start with both. Only the labs image has the system file.
 - [Which image runs which tools](../plugins/index.md#which-image-runs-which-tools)
   lists the programs and plugins of each image.
+
+### The Docker proxy of the demo
+
+In the demo stack only `docker-proxy` mounts the Docker socket. `tumultd`
+reaches it with `DOCKER_HOST`, on a network that the two share with no other
+service. The proxy checks each call against a fixed list, and writes a new
+one for Docker from the values it checked.
+
+| Call | On | Passed |
+|---|---|---|
+| Read the state, pause, unpause, kill, stop, start, restart | `demo-app`, `demo-postgres`, `demo-postgres-standby` | Yes |
+| Run `psql` or `pg_isready` in the container, with no extra rights | The two databases | Yes |
+| Any call on another container | Every other container of the machine | No |
+| Make, change or remove a container; build or pull an image; volumes, networks, swarm | Anything | No |
+
+What it does not stop:
+
+- A client of the proxy can stop or kill the three containers, and read
+  their settings, with the demo password in them.
+- `psql` can run a command inside its database container. It is not a wall
+  around that container.
+- It has no token. Any process in the `tumultd` container can call it, and so
+  can a program on a Linux host that reaches the address of the container.
+- It holds the socket itself, so a flaw in the proxy or in Docker is still a
+  way to the host.
+
+The tool policy still judges each step first. An experiment can not set
+`DOCKER_HOST`: the policy file passes it to the steps under `step_env`. Pumba
+makes containers of its own, so the daemon refuses a plan with a Pumba fault
+before anyone approves it. Run those with the CLI on your machine.
+
+| Health of this part | Where |
+|---|---|
+| Check | The health check of the container asks Docker through the socket. It also finds a wrong `DOCKER_SOCKET_GID` |
+| SLI | The share of the calls it passed that Docker answered, from `docker_proxy_calls_total` |
+| Default SLO | 99 % of them, since the proxy started |
+| Row | `docker exec demo-docker-proxy python -B /proxy.py --status`. `make demo-check` fails when it is down or misses the SLO |
+
+A refused call is one line in `docker logs demo-docker-proxy`.
 
 ## Run one writer
 

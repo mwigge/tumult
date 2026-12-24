@@ -63,6 +63,7 @@ fn plugin(folder: &Path, name: &str) {
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),
             entry_names: None,
+            docker_socket: false,
         }],
         probes: vec![ScriptProbe {
             name: "thing-is-up".to_string(),
@@ -72,6 +73,7 @@ fn plugin(folder: &Path, name: &str) {
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),
             entry_names: None,
+            docker_socket: false,
         }],
     };
     let root = folder.join(name);

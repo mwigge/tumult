@@ -426,12 +426,21 @@ pub fn clear_plan_on(
 ///
 /// # Errors
 ///
-/// As [`clear_plan`], and [`CheckError::Refused`] for a missing program.
+/// As [`clear_plan`], and [`CheckError::Refused`] for a missing program or
+/// a function that needs the Docker socket where the steps have none.
 pub fn clear_to_start(
     experiment: &Experiment,
     policy: &ToolPolicy,
 ) -> Result<Vec<String>, CheckError> {
     let admin = clear_plan(experiment, policy)?;
+    let plugins = crate::policy::plugins_of(policy);
+    let path = path_of_the_programs(policy);
+    if let Some(refusal) = crate::docker_socket::refusal(experiment, &plugins, policy, &path) {
+        return Err(CheckError::Refused {
+            full: refusal.named_in(experiment),
+            refusal,
+        });
+    }
     match missing_programs(experiment, policy) {
         None => Ok(admin),
         Some(reason) => Err(CheckError::Refused {
@@ -445,12 +454,22 @@ pub fn clear_to_start(
 /// machine, in words, or `None` when they all are, or the run installs them
 /// (`install_in` of the tool policy). For `tumult validate` it is a
 /// warning: the machine that checks a file may not be the one that runs it.
-/// On a service the text names no folder.
+/// On a service the text names no folder. A step that needs the Docker
+/// socket where the steps have none is named too, by its place: the text may
+/// go to a caller who may not read a name that a value filled in.
 #[must_use]
 pub fn missing_programs(experiment: &Experiment, policy: &ToolPolicy) -> Option<String> {
     let path = path_of_the_programs(policy);
-    let lacks = lacks_under(experiment, policy, &path);
-    crate::install::refusal(experiment, &lacks, policy, &path)
+    let plugins = crate::policy::plugins_of(policy);
+    let socket = crate::docker_socket::refusal(experiment, &plugins, policy, &path);
+    let lacks = crate::install::lacks_of(experiment, &plugins, &path);
+    let programs = crate::install::refusal(experiment, &lacks, policy, &path);
+    let reasons: Vec<String> = socket
+        .map(|r| r.to_string())
+        .into_iter()
+        .chain(programs)
+        .collect();
+    (!reasons.is_empty()).then(|| reasons.join("; "))
 }
 
 /// The packages a run of `experiment` installs before its first step under

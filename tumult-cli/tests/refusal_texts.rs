@@ -85,6 +85,10 @@ fn every_rule() -> Vec<Rule> {
         Rule::ClusterWide,
         Rule::NoopServerValue,
         Rule::NetworkPolicyNamespace,
+        Rule::DockerSocketNeeded {
+            function: function(),
+            over: "tcp".into(),
+        },
         Rule::ArgumentNameTwice {
             argument: argument(),
         },
@@ -140,6 +144,7 @@ fn every_rule() -> Vec<Rule> {
             | Rule::ClusterWide
             | Rule::NoopServerValue
             | Rule::NetworkPolicyNamespace
+            | Rule::DockerSocketNeeded { .. }
             | Rule::ArgumentNameTwice { .. }
             | Rule::ArgumentNameCase { .. }
             | Rule::ArgumentForm { .. }

@@ -31,7 +31,11 @@ INGEST = "kro_demo_ingest_token_for_the_tests"
 # 2026-12-10T10:00:00Z: the traffic of each day is of the days before it.
 NOW_S = 1796896800
 DAY_S = 86400
-PASSWORDS = {"learner": "learner-first-password", "reviewer": "reviewer-first-pw"}
+PASSWORDS = {
+    "learner": "learner-first-password",
+    "reviewer": "reviewer-first-pw",
+    "second-admin": "second-admin-first-pw",
+}
 OWNER = (os.getuid(), os.getgid())
 USER_PATH = re.compile(r"^/api/users/([^/]+)/(role|scopes)$")
 SLO_PATH = re.compile(r"^/api/slos/([^/]+)(/activate)?$")
@@ -347,7 +351,10 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
         "lab-runner": ("operator", []),
         "learner": ("operator", ["lab"]),
         "reviewer": ("approver", ["lab"]),
+        # No scope: it approves a T3 run that admin asked for anywhere.
+        "second-admin": ("admin", []),
     }
+    assert daemon.users["second-admin"]["password"] == PASSWORDS["second-admin"]
     assert daemon.users["learner"]["password"] == PASSWORDS["learner"]
     assert daemon.users["reviewer"]["password"] == PASSWORDS["reviewer"]
     token = (tmp_path / "lab-runner.token").read_text().strip()
@@ -359,6 +366,7 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
         "made the user lab-runner (operator, every environment)",
         "made the user learner (operator, environment lab)",
         "made the user reviewer (approver, environment lab)",
+        "made the user second-admin (admin, every environment)",
         "made the token of lab-runner for the labs",
         "made the token of learner for the drill of the DR lab",
     ]
@@ -379,6 +387,7 @@ def test_the_drill_of_the_dr_lab_gets_a_token_of_learner_and_none_of_reviewer(
         "learner.token",
     ]
     assert daemon.users["reviewer"]["id"] not in daemon.tokens.values()
+    assert daemon.users["second-admin"]["id"] not in daemon.tokens.values()
 
 
 def test_a_second_start_keeps_the_token_and_the_passwords(tmp_path, daemon):
@@ -572,6 +581,10 @@ def test_a_sign_in_user_with_no_password_is_not_made_and_setup_says_so(
         "did not make the user reviewer: LAB_REVIEWER_PASSWORD is empty "
         "(make demo writes it to .env)" in said
     )
+    assert (
+        "did not make the user second-admin: DEMO_SECOND_ADMIN_PASSWORD is empty "
+        "(make demo writes it to .env)" in said
+    )
     assert (tmp_path / "lab-runner.token").is_file()
 
 
@@ -637,6 +650,7 @@ def test_main_reads_its_settings_and_exits_1_on_a_refusal(
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path))
     monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
     monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
+    monkeypatch.setenv("DEMO_SECOND_ADMIN_PASSWORD", PASSWORDS["second-admin"])
     lab_setup.main()
     out = capsys.readouterr().out
     assert "lab-setup: made the token of lab-runner for the labs" in out
@@ -745,6 +759,7 @@ def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_acti
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path / "tokens"))
     monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
     monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
+    monkeypatch.setenv("DEMO_SECOND_ADMIN_PASSWORD", PASSWORDS["second-admin"])
     monkeypatch.setenv("KRONIKA_INGEST_TOKEN", INGEST)
     (tmp_path / "tokens").mkdir()
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))

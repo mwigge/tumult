@@ -29,8 +29,9 @@ PERF = REPO / "perf-lab/perflab"
 DR = REPO / "dr-lab/drlab"
 RESILIENCE = REPO / "resilience-lab/reslab"
 # The services of the labs shell itself, which no lab owns, and tumultd of
-# Krönika, to which the labs file adds what the demo experiments need.
-SHELL_SERVICES = {"labs", "lab-setup", "tumultd"}
+# Krönika, to which the labs file adds what the demo experiments need, with
+# the proxy it reaches Docker through.
+SHELL_SERVICES = {"labs", "lab-setup", "tumultd", "docker-proxy"}
 
 
 @pytest.fixture(scope="module")

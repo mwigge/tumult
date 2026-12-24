@@ -28,6 +28,7 @@ use tumult_plugin::discovery::{DiscoveredPlugin, DiscoveryReport};
 pub mod check;
 mod copies;
 mod digests;
+mod docker_socket;
 mod environment;
 mod hold;
 #[cfg(target_os = "linux")]
@@ -188,11 +189,14 @@ impl ProviderExecutor {
     }
 
     /// The refusal of a plan whose programs are not there under `policy`,
-    /// which is not refused when the run installs them.
+    /// which is not refused when the run installs them, or with a step that
+    /// needs the Docker socket where the steps have none.
     fn lacks_programs(&self, experiment: &Experiment, policy: &ToolPolicy) -> Option<PlanRefusal> {
         let path = self.environment.path_of_programs();
-        let lacks = install::lacks_of(experiment, self.plugins(), &path);
-        install::refusal(experiment, &lacks, policy, &path).map(PlanRefusal::NotTaken)
+        docker_socket::refusal(experiment, self.plugins(), policy, &path).or_else(|| {
+            let lacks = install::lacks_of(experiment, self.plugins(), &path);
+            install::refusal(experiment, &lacks, policy, &path).map(PlanRefusal::NotTaken)
+        })
     }
 
     fn kept_packages(&self) -> std::sync::MutexGuard<'_, Vec<PackageRecord>> {

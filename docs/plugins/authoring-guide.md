@@ -70,6 +70,7 @@ probes[1]:
 | `probes` | The readings, with the same three fields. The list may be empty. |
 | `arguments` | Of an action or a probe: each argument it takes, with its type. A step that gives another is refused. None declared means it takes none |
 | `programs` | Of an action or a probe: the programs its script starts. None declared means it finds no program, only the builtins of the shell |
+| `docker_socket` | Of an action or a probe: `true` when its script gives the socket of Docker to a container. The function then runs only where Docker is reached through a socket |
 
 `name`, `version`, `description`, `actions` and `probes` are required. A
 `script` path starts at the plugin folder and must stay inside it. Name an

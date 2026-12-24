@@ -80,6 +80,9 @@ if args[-3:] == ["labs", "cat", "/lab-daemon/demo-tour.token"]:
     token = os.environ.get("FAKE_TOUR_TOKEN", "kro_of_demo_tour_for_the_tests")
     print(token)
     sys.exit(0 if token else 1)
+if args[-5:] == ["docker-proxy", "python", "-B", "/proxy.py", "--status"]:
+    print(os.environ.get("FAKE_PROXY_ROW", "docker-proxy: up"))
+    sys.exit(int(os.environ.get("FAKE_PROXY_EXIT", "0")))
 if "exec" in args and "cat" in args:
     path = Path(args[-1])
     if str(path.parent) not in in_container:
@@ -1611,6 +1614,23 @@ class DemoCheckIncidentTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertRegex(output, r"FAIL.*incidents: the stand-in does not hold")
         self.assertIn("1 check(s) failed", output)
+
+
+class DemoCheckDockerProxyTests(unittest.TestCase):
+    def test_the_full_check_shows_the_row_of_the_docker_proxy(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            code, output = Checkout(directory).full(daemon)
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r"PASS\S*  docker-proxy: up\n")
+
+    def test_a_docker_proxy_that_misses_its_slo_fails_the_check(self):
+        row = "docker-proxy: up; 1 of 2 calls answered (50.0 %, SLO 99 %, missed)"
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            code, output = Checkout(directory).full(
+                daemon, FAKE_PROXY_ROW=row, FAKE_PROXY_EXIT="1"
+            )
+        self.assertEqual(code, 1, output)
+        self.assertRegex(output, r"FAIL\S*  " + re.escape(row))
 
 
 class DemoCheckSloDoraTests(unittest.TestCase):

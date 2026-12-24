@@ -68,6 +68,7 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
                 programs: Vec::new(),
                 on_a_service: tumult_plugin::manifest::OnAService::default(),
                 entry_names: None,
+                docker_socket: false,
             },
             ScriptAction {
                 name: "uncovered-action".to_string(),
@@ -77,6 +78,7 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
                 programs: Vec::new(),
                 on_a_service: tumult_plugin::manifest::OnAService::default(),
                 entry_names: None,
+                docker_socket: false,
             },
         ],
         probes: vec![],
@@ -199,6 +201,7 @@ fn report_of_untested_catalog(actions: usize) -> String {
                 programs: Vec::new(),
                 on_a_service: tumult_plugin::manifest::OnAService::default(),
                 entry_names: None,
+                docker_socket: false,
             })
             .collect(),
         probes: vec![],

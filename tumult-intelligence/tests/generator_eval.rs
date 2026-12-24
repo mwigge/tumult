@@ -49,7 +49,7 @@ const KEPT: &[(&str, Kept)] = &[
     ("demo/experiments/demo-postgres.toon", Kept::Match),
     ("demo/experiments/demo-process.toon", Kept::Miss("the shipped probe reads the service URL; the draft probe reads the container the fault acts on")),
     ("demo/experiments/demo-ssh.toon", Kept::Miss("an SSH command is written by a person, never offered")),
-    ("demo/experiments/demo-stress.toon", Kept::Miss("the shipped probe reads the service URL; the draft probe reads the container the fault acts on")),
+    ("demo/experiments/demo-stress.toon", Kept::Miss("a stress fault acts on the machine that runs Tumult, never offered")),
     ("demo/experiments/demo-timewarp-clock.toon", Kept::Miss("token-ttl tests a token of the demo app with a secret of its own, never offered")),
     ("demo/experiments/demo-timewarp-entropy.toon", Kept::Miss("an entropy fault acts on the machine that runs Tumult, never offered")),
     ("demo/experiments/demo-topo-blind.toon", Kept::Match),

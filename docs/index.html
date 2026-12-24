@@ -176,8 +176,8 @@ image: /images/tumult-banner.png
 <section class="arch-section" id="safe">
   <h2>A tool that breaks things needs limits</h2>
   <p class="lead">
-    This is the way of a run you start in Krönika, the web UI. A plan that
-    fails a check starts nothing.
+    This is the way of a run you start in Krönika, the web UI, or that your
+    AI agent asks for over HTTP. A plan that fails a check starts nothing.
   </p>
   <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
     <img src="/images/3.0/diagrams/flow-safe-run.svg" alt="What stands between a request and a fault: a risk tier, an approval by another person, a check of the plan, the run, its rollbacks and the audit log">
@@ -192,7 +192,7 @@ image: /images/tumult-banner.png
   <div class="feature-card">
     <span class="piece">People</span>
     <h3>One person approves</h3>
-    <p>A risky run you start in Krönika waits for one other person. For the riskiest, that is an admin.</p>
+    <p>A risky run waits for one other person, also when an agent asked for it over HTTP. For the riskiest, that is an admin.</p>
   </div>
   <div class="feature-card">
     <span class="piece">Reach</span>
@@ -239,7 +239,8 @@ image: /images/tumult-banner.png
   <h2>More in the box</h2>
   <p class="lead">
     The web UI, Krönika, shows it all. An AI agent can use Tumult too,
-    through 56 MCP tools.
+    through 56 MCP tools. It acts as the user who starts it, with that
+    user's role and no more.
   </p>
 </section>
 <section class="shots shots-even">

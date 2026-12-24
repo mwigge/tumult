@@ -15,11 +15,11 @@ the first lesson, then lessons 2 to 5. Lesson 6 has a page of its own.
 ```mermaid
 flowchart LR
   accTitle: Ask, judge, approve and run, with the containers
-  accDescr: The tour in the container labs asks tumult-mcp for a run as the user demo-tour. tumult-mcp starts no step and has no Docker socket. It asks tumultd, the daemon of Krönika. tumultd judges the run against its tool policy and gives it a tier, and the run waits. You sign in to Krönika as admin, another user, and approve it. tumultd, the one container with the Docker socket, runs the steps on the demo app and its database. The tour follows the run and links to it.
+  accDescr: The tour in the container labs asks tumult-mcp for a run as the user demo-tour. tumult-mcp starts no step and has no Docker socket. It asks tumultd, the daemon of Krönika. tumultd judges the run against its tool policy and gives it a tier, and the run waits. You sign in to Krönika as admin, another user, and approve it. tumultd runs the steps on the demo app and its database, and reaches Docker through a proxy that passes only the calls of the demo steps. The tour follows the run and links to it.
   tour["labs<br/>the tour, as demo-tour"] -->|1. ask| mcp["tumult-mcp<br/>starts no step"]
   mcp -->|2. ask| daemon["tumultd, Krönika<br/>judges, then runs"]
   you["You, as admin"] -->|3. approve| daemon
-  daemon -->|4. run, Docker socket| app["demo-app<br/>demo-postgres"]
+  daemon -->|4. run| app["demo-app<br/>demo-postgres"]
   daemon -.->|how it went| tour
 ```
 

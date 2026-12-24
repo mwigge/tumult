@@ -51,9 +51,13 @@ WRITABLE = {
     (TUMULT, "tumult-mcp"): {"/home/tumult/.tumult", "/workspace", "/tmp"},
     (KRONIKA, "tumultd"): {"/data", "/tmp"},
 }
-SOCKET = "/var/run/docker.sock:/var/run/docker.sock"
+SOCKET = "/var/run/docker.sock:/var/run/docker.sock:ro"
+# The one service of the demo stack that holds the socket, and the network it
+# shares with tumultd alone.
+PROXY = "docker-proxy"
+PROXY_NETWORK = "docker-calls"
 # What the labs file adds to a service of another file of the stack: tumultd
-# runs the demo experiments, and has no socket when Krönika runs alone.
+# runs the demo experiments, and reaches no Docker when Krönika runs alone.
 ADDED = {(LABS, "tumultd"): (KRONIKA, "tumultd")}
 PLUGINS_PAGE = ROOT / "docs/plugins/index.md"
 # The one table of packages that Tumult installs from, built into the binary.
@@ -606,8 +610,8 @@ class ComposeHardeningTests(unittest.TestCase):
             lines = service(path, name)
             writable = {
                 target
-                for target, (source, read_only) in mounts(lines).items()
-                if not read_only and f"{source}:{target}" != SOCKET
+                for target, (_, read_only) in mounts(lines).items()
+                if not read_only
             }
             writable |= set(tmpfs(lines))
             with self.subTest(file=path.name, service=name):
@@ -634,7 +638,7 @@ class ComposeHardeningTests(unittest.TestCase):
                 self.assertIsNone(user)
 
     def test_a_service_with_the_docker_socket_joins_its_group(self):
-        for path, name in (*WRITABLE, *ADDED):
+        for path, name in (*WRITABLE, *ADDED, (LABS, PROXY)):
             lines = service(path, name)
             held = "docker.sock" in lines
             with self.subTest(file=path.name, service=name):
@@ -642,27 +646,93 @@ class ComposeHardeningTests(unittest.TestCase):
                 joins = '\n    group_add: ["${DOCKER_SOCKET_GID:-0}"]\n' in lines
                 self.assertEqual(joins, held)
 
-    def test_only_tumultd_of_the_demo_stack_holds_the_docker_socket(self):
-        # One service holds it, and it is not the one agents talk to. The
-        # daemon has it from the labs file, so Krönika alone has none.
+    def test_only_the_docker_proxy_holds_the_docker_socket(self):
+        # Every compose file of the repository, so a new one is read too.
+        listed = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "--", "*compose*.yml", "*.yaml"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout.split()
+        files = [
+            ROOT / name
+            for name in listed
+            if "\nservices:\n" in (ROOT / name).read_text()
+        ]
+        self.assertTrue({DEMO, KRONIKA, LABS, TUMULT, TARGETS} <= set(files))
         holders = [
             (path.name, name)
+            for path in files
+            for name in services(path)
+            if re.search(
+                r"^[^#\n]*(docker\.sock|/var/run(/docker)?/?:)",
+                service(path, name),
+                re.M,
+            )
+        ]
+        self.assertEqual(holders, [(LABS.name, PROXY)])
+
+    def test_the_docker_proxy_has_its_one_right_and_no_port(self):
+        lines = service(LABS, PROXY)
+        self.assertRegex(
+            lines, r"(?m)^    image: python:3\.13-slim@sha256:[0-9a-f]{64}$"
+        )
+        self.assertIn(f'\n    user: "{USER}:{USER}"\n', lines)
+        self.assertIn("\n    read_only: true\n", lines)
+        self.assertIn("\n    cap_drop: [ALL]\n", lines)
+        self.assertNotIn("cap_add", lines)
+        self.assertNotIn("ports:", lines)
+        self.assertNotIn("environment:", lines)
+        self.assertEqual(
+            mounts(lines),
+            {
+                "/var/run/docker.sock": ("/var/run/docker.sock", True),
+                "/proxy.py": ("./docker-proxy/proxy.py", True),
+            },
+        )
+        self.assertIn('test: ["CMD", "python", "-B", "/proxy.py", "--health"]', lines)
+
+    def test_only_tumultd_shares_the_network_of_the_docker_proxy(self):
+        text = LABS.read_text()
+        self.assertIn(f"\nnetworks:\n  {PROXY_NETWORK}:\n    internal: true\n", text)
+        self.assertIn(f"\n    networks: [{PROXY_NETWORK}]\n", service(LABS, PROXY))
+        # tumultd keeps the network of the stack.
+        self.assertIn(
+            f"\n    networks: [default, {PROXY_NETWORK}]\n", service(LABS, "tumultd")
+        )
+        joined = [
+            name
             for path in (DEMO, KRONIKA, LABS, TUMULT)
             for name in services(path)
-            if re.search(r"^[^#\n]*docker\.sock", service(path, name), re.M)
+            if re.search(rf"^    networks:.*{PROXY_NETWORK}", service(path, name), re.M)
         ]
-        self.assertEqual(holders, [(LABS.name, "tumultd")])
+        self.assertEqual(sorted(joined), [PROXY, "tumultd"])
+
+    def test_the_steps_reach_docker_through_the_proxy(self):
+        # A step starts with a small environment: the policy of the operator
+        # passes DOCKER_HOST on, and names no way to the proxy over HTTP.
+        port = re.search(
+            r"^PORT = (\d+)$",
+            (ROOT / "docker/docker-proxy/proxy.py").read_text(),
+            re.M,
+        )[1]
+        self.assertIn(
+            f"\n      DOCKER_HOST: tcp://{PROXY}:{port}\n", service(LABS, "tumultd")
+        )
+        policy = (ROOT / "docker/policies/demo.toon").read_text()
+        self.assertIn("\nstep_env[1]: DOCKER_HOST\n", policy)
+        self.assertNotIn(PROXY, policy)
 
     def test_what_the_labs_file_adds_to_tumultd_gives_it_no_other_right(self):
         lines = service(LABS, "tumultd")
         keys = re.findall(r"^    (\w+):", lines, re.M)
         self.assertEqual(
-            sorted(keys), ["deploy", "environment", "group_add", "volumes"]
+            sorted(keys),
+            ["depends_on", "deploy", "environment", "networks", "volumes"],
         )
         writable = [
-            target
-            for target, (source, read_only) in mounts(lines).items()
-            if not read_only and f"{source}:{target}" != SOCKET
+            target for target, (_, read_only) in mounts(lines).items() if not read_only
         ]
         self.assertEqual(writable, [])
         # The service it adds to keeps its hardening.

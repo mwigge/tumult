@@ -86,6 +86,7 @@ fn plugin(catalog: &Path, name: &str, actions: &[&str]) {
                 programs: Vec::new(),
                 on_a_service: tumult_plugin::manifest::OnAService::default(),
                 entry_names: None,
+                docker_socket: false,
             })
             .collect(),
         probes: vec![],

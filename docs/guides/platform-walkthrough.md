@@ -18,8 +18,9 @@ may approve runs. You cannot approve your own run, so sign in as `bob`
 (password `demo-bob-permanent-pw`, local demo only) to approve one that
 `admin` started. `bob` has the approver role, which is enough for the four
 experiments of the GameDay in `dev`: the demo binds them. Any other run that
-injects a fault is tier T3 and needs an administrator. To try one, make a
-second admin under **Users** and approve the run as that user.
+injects a fault is tier T3 and needs an administrator who did not ask for it.
+For that, sign in as `second-admin`. `make demo` shows its password on a
+terminal, and `.env` has it as `DEMO_SECOND_ADMIN_PASSWORD`.
 
 ![Login page](../images/3.0/screenshots/login.png)
 

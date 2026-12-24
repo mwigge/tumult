@@ -213,8 +213,14 @@ def check_status(stack):
 
 
 def check_the_socket(stack):
-    """The daemon holds the Docker socket, and tumult-mcp does not."""
-    for service, want in (("tumultd", "yes"), ("tumult-mcp", "no"), ("labs", "no")):
+    """The Docker proxy holds the Docker socket, and no service that runs or
+    asks for a step does."""
+    for service, want in (
+        ("docker-proxy", "yes"),
+        ("tumultd", "no"),
+        ("tumult-mcp", "no"),
+        ("labs", "no"),
+    ):
         seen = stack.in_service(
             service, "test -S /var/run/docker.sock && echo yes || echo no"
         )

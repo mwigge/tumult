@@ -8,7 +8,7 @@
 #   demo-sshd (ssh fault target)
 #
 # The experiments run in tumultd of Krönika. docker-compose.labs.yml gives it
-# the Docker socket, and no other service has one.
+# docker-proxy, the one service with the Docker socket.
 #
 # This file, docker-compose.kronika.yml and docker-compose.labs.yml (the
 # learn labs on 8088) are one compose project, tumult-demo, on one network.
@@ -154,8 +154,8 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
-    # demo-stress.toon loads the app with two CPU workers through Pumba,
-    # inside these limits. Four CPUs leave the app room to answer.
+    # demo-stress.toon loads the CPU next to the app with two workers, from
+    # the container of tumultd. Four CPUs leave the app room to answer.
     deploy:
       resources:
         limits:

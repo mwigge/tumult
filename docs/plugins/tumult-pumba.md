@@ -23,6 +23,14 @@ You need Docker with access to `/var/run/docker.sock` and a running target
 container. Without a `pumba` binary on the `PATH`, the script runs the
 Pumba image `ghcr.io/alexei-led/pumba:1.6.0`, pinned by digest.
 
+That container needs the socket as a file. Where the steps reach Docker
+another way, such as `DOCKER_HOST=tcp://...`, a plan with a fault of this
+plugin is refused before it starts, and the refusal names the step. So no
+fault of it runs in the demo stack, where `tumultd` reaches Docker through
+[a proxy](../guides/production-deployment.md#the-docker-proxy-of-the-demo).
+Use [tumult-containers](tumult-containers.md) there, or start the run with
+the CLI on your machine. A `pumba` program on the `PATH` needs no socket.
+
 ## Functions
 
 Every function takes `container` (a name or an ID, required). A fault also

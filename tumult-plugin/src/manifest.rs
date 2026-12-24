@@ -174,6 +174,11 @@ pub struct ScriptAction {
     /// `plugin/function:<value>`, such as the database a function drops.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_names: Option<String>,
+    /// Whether its script gives the socket of Docker to a container as a
+    /// file. Such a function runs only where Docker is reached through a
+    /// socket, unless another program of its list is there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub docker_socket: bool,
 }
 
 /// A script-based probe declared in a plugin manifest.
@@ -195,6 +200,11 @@ pub struct ScriptProbe {
     /// `plugin/function:<value>`, such as the database a function drops.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_names: Option<String>,
+    /// Whether its script gives the socket of Docker to a container as a
+    /// file. Such a function runs only where Docker is reached through a
+    /// socket, unless another program of its list is there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub docker_socket: bool,
 }
 
 /// Manifest for a script-based community plugin.
@@ -224,6 +234,7 @@ impl ScriptPluginManifest {
                 programs: &a.programs,
                 on_a_service: a.on_a_service,
                 entry_names: a.entry_names.as_deref(),
+                docker_socket: a.docker_socket,
             });
         action.or_else(|| {
             self.probes
@@ -235,6 +246,7 @@ impl ScriptPluginManifest {
                     programs: &p.programs,
                     on_a_service: p.on_a_service,
                     entry_names: p.entry_names.as_deref(),
+                    docker_socket: p.docker_socket,
                 })
         })
     }
@@ -248,4 +260,5 @@ pub struct Function<'a> {
     pub programs: &'a [String],
     pub on_a_service: OnAService,
     pub entry_names: Option<&'a str>,
+    pub docker_socket: bool,
 }

@@ -46,7 +46,7 @@ done
 unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
     KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
-    LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD LAB_RESET_WAIT LAB_CHECK_WAIT LAB_CHECK_POLL \
+    LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD DEMO_SECOND_ADMIN_PASSWORD LAB_RESET_WAIT LAB_CHECK_WAIT LAB_CHECK_POLL \
     LAB_CHECK_SETTLE \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES MAKEFLAGS \
     LAB_URL OLLAMA_BASE_URL
@@ -56,7 +56,7 @@ mkdir -p "$work"
 clone="$work/clone-run$run"
 checklog="$work/check-run$run.log"
 ids="$work/ids-run$run.json"
-names=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
     demo-mcp demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 
