@@ -333,12 +333,21 @@ fn in_a_sentence(runs: &[RunOfADraft]) -> String {
             last.state
         );
     };
-    let broke_before = runs.iter().any(|run| run.held() == Some(false));
+    // A failed run is one whose own steps did not work: it broke nothing.
+    let shows_nothing = |run: &RunOfADraft| run.state == "failed";
+    let broke_before = runs
+        .iter()
+        .any(|run| run.held() == Some(false) && !shows_nothing(run));
     match judged.held() {
         Some(true) if broke_before => {
             format!("It broke before, and held again in the run {}.", judged.id)
         }
         Some(true) => format!("Tested: it held in the run {}.", judged.id),
+        _ if shows_nothing(judged) => format!(
+            "The run {} shows nothing: a step of it did not do what the plan says. Look at the \
+             step on the page of the run, then run it again.",
+            judged.id
+        ),
         _ => format!(
             "Tested: it broke in the run {}, which ended {}. No run since shows a fix.",
             judged.id, judged.state
@@ -474,11 +483,16 @@ mod tests {
             ),
             (
                 &["passed", "failed", "aborted"],
-                "Tested: it broke in the run r1, which ended failed. No run since shows a fix.",
+                "The run r1 shows nothing: a step of it did not do what the plan says. Look at the \
+                 step on the page of the run, then run it again.",
+            ),
+            (
+                &["deviated", "passed"],
+                "It broke before, and held again in the run r1.",
             ),
             (
                 &["failed", "passed"],
-                "It broke before, and held again in the run r1.",
+                "Tested: it held in the run r1.",
             ),
         ] {
             assert_eq!(in_a_sentence(&runs(states)), said, "{states:?}");

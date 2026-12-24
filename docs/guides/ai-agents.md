@@ -101,7 +101,7 @@ The answers below are real, and shortened.
 `{"candidate": "cand-4f35203171c0a993", "values": {"duration": "20"}}`:
 
 ```json
-{ "draft": "draft-75ce69eba85f52fe", "version": 1, "content_hash": "293436aa...",
+{ "draft": "draft-a2114e9b9243041e", "version": 1, "content_hash": "b6024299...",
   "drafted_by": "olga", "client": "claude-code", "tier": "T3", "bound": false,
   "next": ["A person reads the draft and its reasons.",
            "Dry-run it and ask for the run, both by the id of the draft: it runs in staging only. It waits until an admin who did not ask for it approves it."] }
@@ -111,34 +111,38 @@ The draft is named `simulate-hang on cache: back within 30 s`: 20 s of hang, 5 s
 to come back and 5 s of margin. Its page in Krönika says "Drafted by an agent
 for olga" and shows the reasons. A user who does not see staging does not see the draft.
 
-**3. The run.** `tumult_dry_run` with `{"draft": "draft-75ce69eba85f52fe"}` says
+**3. The run.** `tumult_dry_run` with `{"draft": "draft-a2114e9b9243041e"}` says
 `allowed: true` and gives the `execution_hash`. Olga says yes, and
 `tumult_submit_run` answers `pending_approval`. An admin approves it.
 `tumult_run_status` then says:
 
 ```json
 { "state": "passed", "requested_by": "olga", "approved_by": "admin",
-  "experiment_id": "b52be925-2915-4451-b2b7-cc9dd369f55c" }
+  "experiment_id": "b2a6dc68-77e6-4f78-aee3-a04f1572cf60" }
 ```
 
 **4. The lesson.** `tumult_run_findings` with that id:
 
 ```json
 { "hypothesis": { "before_met": true, "after_met": true },
-  "recovery": { "impact_observed": false }, "steps_not_succeeded": [] }
+  "recovery": { "impact_observed": true }, "steps_not_succeeded": [] }
 ```
 
-The cache was healthy again after. The probes saw no outage, so this run says
-nothing of how long a recovery takes. The next test needs a probe on the
-service that reads the cache.
+The looks saw the cache hang, and it was healthy again within the 30 s of the
+title. The next test needs a probe on the service that reads the cache.
+
+A server that refuses the command gives another answer. Redis 7 refuses
+`DEBUG` until its configuration allows it, and nothing hangs. The run then ends
+`failed`, `steps_not_succeeded` holds the words of Redis, and the backlog says
+that the run shows nothing. A fault that no look saw never reads as "it held".
 
 **5. Later: "did we test this?"** `tumult_backlog` with `{"target": "cache"}`
 gives the draft, its runs, the risks they left open and the re-test, in one
 answer:
 
 ```json
-{ "draft": "draft-75ce69eba85f52fe", "came_of_it": {
-    "says": "Tested: it held in the run 787ab6ba-515f-8814-a1f2-1be6cb1bfea4.",
+{ "draft": "draft-a2114e9b9243041e", "came_of_it": {
+    "says": "Tested: it held in the run 20dadb1b-60de-8dbe-ba7e-e8ece1c10a9a.",
     "risks": [], "retest": null } }
 ```
 
