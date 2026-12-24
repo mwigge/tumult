@@ -265,7 +265,12 @@ impl Scan<'_> {
                 }
                 b'"' => {
                     self.at += 1;
-                    self.at += closing_quote(self.rest())? + 1;
+                    let end = closing_quote(self.rest())?;
+                    // Only a name on one line is counted by the bounds.
+                    if self.rest()[..end].contains('\n') {
+                        return None;
+                    }
+                    self.at += end + 1;
                 }
                 b'\n' | b'{' => return None,
                 byte => {

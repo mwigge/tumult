@@ -149,6 +149,10 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
             old(rows(&format!("a[{n}]{{{}}}:", "n".repeat(n)), "  1", n)),
         ),
         (
+            "a long name over two lines, for the old reader",
+            rows(&format!("a[{n}]{{\"{}\n{0}\"}}:", "n".repeat(n)), "  1", n),
+        ),
+        (
             "a long name in a list of lists, for the old reader",
             rows(
                 &format!("a[1]:\n  - [{n}]{{{}}}:", "n".repeat(n)),
@@ -296,6 +300,13 @@ fn a_group_of_fields_and_too_long_names_are_refused_with_what_to_write() {
 
 #[test]
 fn braces_that_are_no_group_of_fields_are_read() {
+    // A long first line of an item with many lines below it is no table.
+    let long = format!(
+        "a[1]:\n  - b: \"{{{}}}\"\n{}",
+        "x".repeat(5_000),
+        rows_of(500, |i| format!("    k{i}: 1\n"), "")
+    );
+    assert!(toon::read_current::<Value>(&long).is_ok());
     for text in [
         "a: \"[1]{b{c}}:\"\n",
         "a: x[1]{b{c}}\n",

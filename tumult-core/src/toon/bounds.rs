@@ -22,7 +22,7 @@ pub(super) fn check(text: &str) -> Result<(), String> {
     let most = text.len().saturating_mul(TIMES).saturating_add(FLOOR);
     let mut taken = 0_usize;
     // The last line that may name the fields of a table: its number, its
-    // indent and its length.
+    // indent and its length. Both readers want nothing after its colon.
     let mut table: Option<(usize, usize, usize)> = None;
     for (at, line) in text.split('\n').enumerate() {
         let content = line.trim_start_matches(' ');
@@ -40,7 +40,7 @@ pub(super) fn check(text: &str) -> Result<(), String> {
                 ));
             }
         }
-        if !content.contains('{') {
+        if !content.contains('{') || !content.trim_end().ends_with(':') {
             continue;
         }
         if holds_a_group(content) {

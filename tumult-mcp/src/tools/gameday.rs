@@ -1041,7 +1041,9 @@ mod tests {
         for path in &old {
             // A quoted text over two lines.
             let text = std::fs::read_to_string(path).unwrap();
-            std::fs::write(path, format!("description: \"one\ntwo\"\n{text}")).unwrap();
+            let title = text.lines().find(|line| line.starts_with("title: "));
+            let old = text.replacen(title.unwrap(), "title: \"one\ntwo\"", 1);
+            std::fs::write(path, old).unwrap();
         }
 
         let report = gameday_run(
