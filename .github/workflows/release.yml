@@ -119,11 +119,11 @@ jobs:
 
       - name: Build (native)
         if: ${{ !matrix.cross }}
-        run: cargo build --release --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
+        run: cargo build --release --locked --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
 
       - name: Build (cross)
         if: matrix.cross
-        run: cross build --release --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
+        run: cross build --release --locked --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
 
       - name: Verify host-compatible release binaries
         timeout-minutes: 5

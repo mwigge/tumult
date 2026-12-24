@@ -744,6 +744,42 @@ class DistributionTests(unittest.TestCase):
             thread.join(timeout=5)
             server.server_close()
 
+    def test_every_build_that_ships_takes_the_versions_of_the_lock_file(self):
+        # Without --locked, cargo picks new versions when a manifest and its
+        # lock file disagree, and no scan of the lock file read those.
+        listed = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True
+        ).stdout.decode()
+        files = {
+            name
+            for name in listed.split("\0")
+            if Path(name).name.startswith("Dockerfile")
+        }
+        files |= {".github/workflows/release.yml", "install.sh"}
+        builds = {}
+        for name in sorted(files):
+            text = (ROOT / name).read_text().replace("\\\n", " ")
+            for line in text.splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                for command in re.split(r"&&|\|\||;", line):
+                    if not re.search(
+                        r"\b(cargo|cross) (\S+ )*(build|install)\b", command
+                    ):
+                        continue
+                    builds[name] = builds.get(name, 0) + 1
+                    with self.subTest(file=name, command=command.strip()):
+                        self.assertRegex(command, r" --locked\b")
+        for name, least in {
+            ".github/workflows/release.yml": 3,
+            "install.sh": 1,
+            "docker/Dockerfile.demo-app": 2,
+            "docker/Dockerfile.demo-traffic": 2,
+            "docker/Dockerfile.tumult": 1,
+            "docker/Dockerfile.tumultd": 1,
+        }.items():
+            self.assertGreaterEqual(builds.get(name, 0), least, name)
+
     def test_release_archives_include_the_native_network_helper(self):
         release = (ROOT / ".github/workflows/release.yml").read_text()
         for command in ("cargo build --release", "cross build --release"):
