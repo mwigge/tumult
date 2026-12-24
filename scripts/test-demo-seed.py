@@ -297,7 +297,10 @@ class SeedCheckTests(unittest.TestCase):
             (evidence("failed", after=True), "hypothesis_after is true"),
             (evidence("failed", rollbacks=0), "rollbacks is 0"),
             (evidence("failed", fault=None), "its fault lose-it did not do its work"),
-            ({**evidence("failed"), "steps": []}, "it ran no fault"),
+            (
+                {**evidence("failed"), "steps": evidence("failed")["steps"][1:]},
+                "it ran no fault",
+            ),
         ):
             status, said = self.check(["failed"], ["failed"], evidence={0: seen})
             self.assertEqual(status, 1, said)
