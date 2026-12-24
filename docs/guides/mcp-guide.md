@@ -348,6 +348,12 @@ sequenceDiagram
 - **A look starts nothing.** The daemon keeps the definition it looked at in
   its registry, as Krönika does when you validate one. So the tool is not
   marked read-only, and a client may ask you before it calls it.
+- **A fault needs four things from an agent**: a guard, a rollback when it does
+  not end by itself, an environment and a blast radius. Both tools name what is
+  missing. See
+  [What an agent has to give a fault](../architecture/runs-and-approvals.md#what-an-agent-has-to-give-a-fault).
+  Without a daemon `tumult_dry_run` lists it under `warnings`: that run is
+  yours, on your machine.
 - **Another run is refused.** The `execution_hash` is good for the plan, the
   environment and the target of its dry run. When one of them, a value or a
   secret changed, or the daemon restarted, make the dry run again.

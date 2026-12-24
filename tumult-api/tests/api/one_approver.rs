@@ -667,7 +667,7 @@ async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
     .await;
     assert_eq!(status, 201, "{made}");
     let agent = made["token"].as_str().unwrap().to_string();
-    let registry_id = register(base, &p.root, UNBOUND_TOON).await;
+    let registry_id = register(base, &p.root, crate::agent_policy::WHOLE_FAULT).await;
 
     let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
     let (status, asked) = ask_through_mcp(

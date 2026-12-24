@@ -2,6 +2,7 @@
 
 mod advice;
 mod agent;
+pub mod agent_policy;
 mod context;
 mod error;
 mod findings;

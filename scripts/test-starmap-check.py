@@ -998,6 +998,10 @@ class Checkout:
         """The arguments of each `tumult run` in a container, in order."""
         return [c["args"] for c in self.docker_calls() if "tumult" in c["args"]]
 
+    def cli_files(self):
+        """The experiment of each `tumult run` in a container, in order."""
+        return [args[args.index("run") + 1] for args in self.cli_runs()]
+
 
 # How demo-check.sh starts the stack: scripts/demo-up.sh deletes all its
 # data and starts it again.
@@ -1360,7 +1364,7 @@ class DemoCheckSweepTests(unittest.TestCase):
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
             asked = checkout.asked()
-            in_containers = checkout.cli_runs()
+            in_containers = checkout.cli_files()
         self.assertEqual(status, 0, output)
         for run in asked:
             with self.subTest(run=run["--experiment"]):
@@ -1371,8 +1375,10 @@ class DemoCheckSweepTests(unittest.TestCase):
                 self.assertTrue(run["--definition"].startswith(str(checkout.root)))
         self.assertIn("approved by this check as admin, another user", output)
         self.assertIn("demo-tour asked for the run and admin, another user", output)
-        # No run goes past the daemon.
-        self.assertEqual(in_containers, [])
+        # No run of the sweep goes past the daemon. The daemon refuses the
+        # recovery drills from an agent, so a person runs them.
+        self.assertTrue(asked)
+        self.assertEqual(in_containers, ["/demo/examples/pg-failover.toon"])
 
     def test_a_run_that_is_refused_says_why(self):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
@@ -1453,8 +1459,7 @@ def example_steps(calls):
     PostgreSQL pair, and each run of an example."""
     steps = []
     for args in (call["args"] for call in calls):
-        asks = args[:1] == ["stack_run.py"]
-        ran = args[args.index("--experiment") + 1] if asks else ""
+        ran = args[args.index("run") + 1] if "tumult" in args else ""
         if args[3:] in (STANDBY_OUT, PAIR_UP):
             steps.append(" ".join(args[3:]))
         elif ran.startswith("/demo/examples/"):
@@ -1545,13 +1550,13 @@ def flags(arguments):
 
 
 class DemoCheckDrTests(unittest.TestCase):
-    def test_the_examples_report_as_every_run_of_the_demo_and_the_stack_is_asked(
+    def test_the_examples_run_with_the_cli_and_the_stack_is_asked_for_their_evidence(
         self,
     ):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
-            runs = checkout.runs("/demo/examples")
+            runs = checkout.cli_files()
             asked = checkout.dr_calls()
         self.assertEqual(status, 0, output)
         self.assertEqual(runs, ["/demo/examples/pg-failover.toon"], output)
@@ -1821,10 +1826,11 @@ class DemoCheckGameDayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
             checkout = Checkout(directory)
             status, output = checkout.full(daemon)
-            shells = [c["args"][-1] for c in checkout.calls() if "sh" in c["args"]]
+            commands = [c["args"][-1] for c in checkout.calls() if "sh" in c["args"]]
+            shells = [text for text in commands if "gameday run" in text]
             left = checkout.left_behind()
         self.assertEqual(status, 0, output)
-        self.assertEqual(len(shells), 1, shells)
+        self.assertEqual(len(shells), 1, commands)
         self.assertIn(
             f"tumult gameday run /tmp/demo-check-gameday/{GAMEDAY}", shells[0]
         )

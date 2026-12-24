@@ -28,12 +28,16 @@ pub fn validate_experiment(
     let experiment = parse_file(experiment_path)?;
     let no_vars = std::collections::HashMap::new();
     check_before_run(&experiment, &no_vars, tool_policy).map_err(ToolError::Validation)?;
-    let valid = format!(
+    let mut valid = format!(
         "Valid: '{}' — {} method steps, {} rollbacks",
         experiment.title,
         experiment.method.len(),
         experiment.rollbacks.len()
     );
+    for line in tumult_intelligence::agent_policy::warning_lines(&experiment) {
+        valid.push('\n');
+        valid.push_str(&line);
+    }
     let filled = match filled_from_host(&experiment, &no_vars, tool_policy) {
         Ok(filled) => filled,
         Err(NotFilled::Refused(reason)) => return Err(ToolError::Validation(reason)),
@@ -93,7 +97,7 @@ pub fn dry_run(
     vars: &std::collections::BTreeMap<String, String>,
     slo_paths: &[String],
     tool_policy: &tumult_exec::TakenPolicy,
-) -> Result<String, ToolError> {
+) -> Result<LookedAt, ToolError> {
     let vars = &vars.clone().into_iter().collect();
     let written = parse_file(experiment_path)?;
     check_before_run(&written, vars, tool_policy).map_err(ToolError::Validation)?;
@@ -104,7 +108,19 @@ pub fn dry_run(
     let cleared = check_filled(&filled, &written, &slos, tool_policy)
         .map_err(|(Filled::Invalid(said) | Filled::Refused(said))| ToolError::Validation(said))?;
     // The plan as it is written: a value of the host is not shown.
-    Ok(tumult_exec::plan_text::dry_run(&written, &cleared.admin))
+    Ok(LookedAt {
+        plan: tumult_exec::plan_text::dry_run(&written, &cleared.admin),
+        lacks: tumult_intelligence::agent_policy::lacks(&written),
+    })
+}
+
+/// A plan that a dry run on this machine clears.
+#[derive(Debug)]
+pub struct LookedAt {
+    /// The plan, as `tumult run --dry-run` prints it.
+    pub plan: String,
+    /// What a daemon would refuse it for, when an agent asks it for the run.
+    pub lacks: Vec<tumult_intelligence::agent_policy::Lack>,
 }
 
 /// Every check of `tumult run` before the first step of `experiment` with
@@ -812,7 +828,7 @@ mod tests {
         let policy = crate::tools::test_support::tools_beside(path);
         let vars = std::collections::BTreeMap::from([("zone".to_string(), "a-1".to_string())]);
 
-        let said = dry_run(path, &vars, &[], policy).unwrap();
+        let said = dry_run(path, &vars, &[], policy).unwrap().plan;
         let unfilled = dry_run(path, &std::collections::BTreeMap::new(), &[], policy).unwrap_err();
 
         assert!(said.contains("Experiment: drain ${zone}\n"), "{said}");

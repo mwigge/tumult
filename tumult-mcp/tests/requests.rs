@@ -36,7 +36,7 @@ impl Story {
     fn under(policy: impl Fn(&Setup) -> PathBuf) -> Self {
         let setup = Setup::new();
         let mark = setup.outside.join("ran");
-        support::write_process_experiment(
+        support::write_whole_experiment(
             &setup.workspace,
             "fault.toon",
             "touch",
@@ -196,6 +196,68 @@ fn an_agent_looks_at_a_run_asks_for_it_once_and_follows_it_to_its_end() {
     assert_eq!(found["run"]["status"], "completed", "{found}");
 }
 
+/// A fault with no guard, no rollback, no environment and no blast radius:
+/// the dry run and the request name each, and the daemon has no run of it.
+/// `tumult_validate` warns of the same.
+#[test]
+fn an_agent_is_told_what_its_fault_lacks_before_a_person_is_asked() {
+    let story = Story::new();
+    let mark = story.setup.outside.join("ran");
+    let mark = mark.to_str().expect("a UTF-8 path");
+    let workspace = &story.setup.workspace;
+    support::write_process_experiment(workspace, "fault.toon", "touch", &[mark]);
+    let server = story.server();
+    let olga = server.session(Some(&story.daemon.operator));
+
+    let seen = facts(&olga.call("tumult_dry_run", &the_run()));
+    let said = refused(&olga.call("tumult_submit_run", &asking(&seen, "k-1")));
+    let file = json!({"experiment_path": "fault.toon"});
+    let valid = olga.call("tumult_validate", &file);
+
+    assert_eq!(seen["allowed"], false, "{seen}");
+    let rules = seen["refusals"].as_array().expect("the refusals").iter();
+    let rules: Vec<_> = rules.map(|one| one["rule"].as_str().unwrap()).collect();
+    assert_eq!(
+        rules,
+        [
+            "agent.guard",
+            "agent.rollback",
+            "agent.environment",
+            "agent.blast_radius"
+        ]
+    );
+    for words in [
+        "under guards",
+        "'echo-action'",
+        "under target",
+        "blast_radius",
+    ] {
+        assert!(said.contains(words), "{words}: {said}");
+        assert!(text(&valid).contains(words), "{words}: {valid}");
+    }
+    assert!(!is_error(&valid), "{valid}");
+    assert_eq!(story.runs(), 0);
+}
+
+/// The server has no daemon: the run is one of the person who started it,
+/// so the look at it warns.
+#[test]
+fn a_dry_run_without_a_daemon_warns_of_what_a_fault_lacks() {
+    let setup = Setup::new();
+    support::write_process_experiment(&setup.workspace, "bare.toon", "true", &[]);
+    support::write_whole_experiment(&setup.workspace, "whole.toon", "true", &[]);
+    let mut server = setup.server_with(&[NO_RATE_LIMIT]);
+    let mut look =
+        |file: &str| facts(&server.call("tumult_dry_run", json!({ "experiment_path": file })));
+
+    let (bare, whole) = (look("bare.toon"), look("whole.toon"));
+
+    assert_eq!(bare["allowed"], true, "{bare}");
+    assert_eq!(bare["warnings"][0]["rule"], "agent.guard", "{bare}");
+    assert_eq!(bare["warnings"].as_array().unwrap().len(), 4, "{bare}");
+    assert_eq!(whole["warnings"], json!([]), "{whole}");
+}
+
 /// The rule of who asked holds for an admin too: the agent of root asks, so
 /// root can not approve.
 #[test]
@@ -230,7 +292,7 @@ fn a_request_is_refused_for_another_plan_than_the_one_that_was_seen() {
 
     // The file changed after the dry run.
     let mark = story.setup.outside.join("other");
-    support::write_process_experiment(
+    support::write_whole_experiment(
         &story.setup.workspace,
         "fault.toon",
         "touch",
@@ -443,7 +505,7 @@ fn a_changed_file_that_the_daemon_knows_is_not_the_one_that_was_seen() {
     let seen = facts(&olga.call("tumult_dry_run", &the_run()));
     let file = story.setup.workspace.join("fault.toon");
     let first = std::fs::read_to_string(&file).unwrap();
-    support::write_process_experiment(&story.setup.workspace, "fault.toon", "false", &[]);
+    support::write_whole_experiment(&story.setup.workspace, "fault.toon", "false", &[]);
     facts(&olga.call("tumult_dry_run", &the_run()));
 
     let said = refused(&olga.call("tumult_submit_run", &asking(&seen, "k-1")));

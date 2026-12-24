@@ -53,15 +53,28 @@ use serde_json::{json, Value};
 
 /// The answer of a check on this machine, with the lines `said` when the
 /// plan may run here, else why it may not.
-pub(crate) fn checked_here(said: Result<String, String>) -> Answer {
-    let (plan, refusals) = match said {
-        Ok(plan) => (plan, Vec::new()),
-        Err(reason) => (String::new(), reason.lines().map(clean_text).collect()),
+///
+/// `warnings` is what a daemon would refuse the run for. A run on this
+/// machine is one of the person who started the server, as `tumult run` is,
+/// so here it stops nothing.
+pub(crate) fn checked_here(said: Result<crate::tools::LookedAt, String>) -> Answer {
+    let (plan, lacks, refusals) = match said {
+        Ok(looked) => (looked.plan, looked.lacks, Vec::new()),
+        Err(reason) => (
+            String::new(),
+            Vec::new(),
+            reason.lines().map(clean_text).collect(),
+        ),
     };
+    let warnings: Vec<Value> = lacks
+        .iter()
+        .map(|lack| json!({ "rule": lack.rule, "reason": clean_text(&lack.reason) }))
+        .collect();
     let plan: Vec<String> = plan.lines().map(clean_text).collect();
     Answer::new(json!({
         "allowed": refusals.is_empty(),
         "refusals": refusals,
+        "warnings": warnings,
         "judged_by": "this machine, as tumult run --dry-run: this server has no daemon",
         "plan": plan,
     }))

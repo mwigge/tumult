@@ -720,6 +720,7 @@ async fn spawn_checking(
         crate::gamedays::EXP_A,
         crate::gamedays::EXP_B,
         crate::runs::PROBE_ONLY_TOON,
+        &crate::request_keys::AGENT_TOON,
     ]
     .iter()
     .chain(definitions)

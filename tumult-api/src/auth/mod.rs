@@ -68,6 +68,10 @@ pub struct Principal {
     /// `Some` when the user acts through an agent: the request came with a
     /// token for MCP.
     pub through_agent: Option<Agent>,
+    /// The request says that the MCP server sends it for the client of an
+    /// agent, whatever the kind of its token, or with none while auth is
+    /// open. Only the policy for agents reads it.
+    pub for_a_client: bool,
 }
 
 /// The agent a user acts through: the request came with a token for MCP.
@@ -92,7 +96,14 @@ impl Principal {
             must_change: false,
             synthetic: true,
             through_agent: None,
+            for_a_client: false,
         }
+    }
+
+    /// Whether an agent asks: a run that it asks for has to meet
+    /// [`tumult_intelligence::agent_policy`].
+    pub fn is_an_agent(&self) -> bool {
+        self.through_agent.is_some() || self.for_a_client
     }
 
     /// The username to record as actor, or `None` for the synthetic

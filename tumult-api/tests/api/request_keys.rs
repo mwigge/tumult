@@ -7,6 +7,12 @@ use serde_json::{json, Value};
 use crate::common::*;
 use crate::one_approver::{approve, detail, shown_with};
 
+/// A fault that an agent may ask for, bound as the other definitions of
+/// these tests are: its runs are of the tier of their environment.
+pub(crate) static AGENT_TOON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    crate::agent_policy::WHOLE_FAULT.replace("title: a whole fault", "title: a fault of an agent")
+});
+
 /// The server with the admin `root` and the operator olga of `staging`; the
 /// tokens of root for the API and of olga for MCP.
 async fn olga_of_staging(srv: &TestServer) -> (String, String) {
@@ -37,7 +43,7 @@ async fn token_for_mcp(srv: &TestServer, name: &str) -> String {
 }
 
 async fn registered(srv: &TestServer, token: &str) -> String {
-    let body = json!({"toon": RUN_TOON});
+    let body = json!({"toon": *AGENT_TOON});
     let (status, body) = post_auth(&srv.base, "/api/runs/validate", token, body).await;
     assert_eq!(status, 200, "{body}");
     body["registry_id"].as_str().expect("an id").to_string()

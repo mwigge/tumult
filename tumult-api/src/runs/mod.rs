@@ -153,6 +153,15 @@ pub(crate) async fn refusals_of(
     Ok(judged.map(|(refusals, _)| refusals).unwrap_or_default())
 }
 
+/// What the plan `preview`, as a page shows it, lacks for a run that an
+/// agent asks for ([`tumult_intelligence::agent_policy`]).
+pub(crate) fn lacks_for_an_agent(preview: &tumult_core::types::Experiment) -> Vec<Refusal> {
+    tumult_intelligence::agent_policy::lacks(preview)
+        .into_iter()
+        .map(|lack| Refusal::new(lack.rule, lack.reason))
+        .collect()
+}
+
 /// The 422 of a run that could not start: every reason, and each refusal
 /// with its rule.
 pub(crate) fn can_not_start(refusals: &[Refusal]) -> ApiError {
