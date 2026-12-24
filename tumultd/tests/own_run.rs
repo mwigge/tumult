@@ -156,14 +156,18 @@ async fn a_run_is_filed_under_the_environment_it_was_asked_for_in() {
 async fn the_daemon_warns_at_the_start_of_a_name_that_is_not_clear() {
     let listed = ("TUMULT_PRODUCTION_ENVIRONMENTS", "eu-west-1,customer-a");
     for (settings, bound, expected) in [
-        (&[("TUMULT_ENVIRONMENT", "eu-west-1")][..], "customer-a", 2),
-        (&[("TUMULT_ENVIRONMENT", "lab-2")], "eu-prod", 0),
+        (
+            &[("TUMULT_ENVIRONMENT", "eu-west-1")][..],
+            "customer-a",
+            &["customer-a", "eu-west-1"][..],
+        ),
+        (&[("TUMULT_ENVIRONMENT", "lab-2")], "eu-prod", &[]),
         (
             &[("TUMULT_ENVIRONMENT", "eu-west-1"), listed],
             "customer-a",
-            0,
+            &[],
         ),
-        (&[], "qa", 0),
+        (&[], "qa", &[]),
     ] {
         let dir = tempfile::tempdir().expect("a folder");
         let bindings = json!([{"sha256": "0".repeat(64), "env": bound, "target": null}]);
@@ -176,10 +180,23 @@ async fn the_daemon_warns_at_the_start_of_a_name_that_is_not_clear() {
         daemon.serves(dir.path()).await;
         daemon.terminate();
         let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
-        let warned = log
+        let warned: Vec<Value> = log
             .lines()
             .filter(|line| line.contains("environment.not_clear"))
-            .count();
+            .map(|line| serde_json::from_str(line).expect("a line of JSON"))
+            .collect();
+        for line in &warned {
+            let message = line["message"].as_str().expect("a message");
+            assert!(message.contains("whether it is production"), "{message}");
+            assert!(
+                message.contains("TUMULT_PRODUCTION_ENVIRONMENTS"),
+                "{message}"
+            );
+        }
+        let warned: Vec<&str> = warned
+            .iter()
+            .filter_map(|line| line["tumult.environment"].as_str())
+            .collect();
         assert_eq!(warned, expected, "{settings:?} {bound}: {log}");
     }
 }

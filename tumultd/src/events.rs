@@ -111,8 +111,9 @@ pub(crate) fn warn_of_unclear_names(db_path: &std::path::Path, environment: Opti
         tracing::warn!(
             name: "environment.not_clear",
             { tumult.environment = %name },
-            "{}",
-            tumult_core::environment::not_clear_in_words(&name)
+            "the name of an environment does not say whether it is production, so people may \
+             approve the runs they asked for there; if it is production, add it to \
+             TUMULT_PRODUCTION_ENVIRONMENTS and start tumultd again"
         );
     }
 }
