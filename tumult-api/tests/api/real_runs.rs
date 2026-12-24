@@ -177,7 +177,7 @@ fn experiment_of(detail: &Value) -> &str {
 /// Run `definition` over the API until it ends, and give back the detail.
 async fn run_to_its_end(srv: &TestServer, definition: &str) -> Value {
     let registry_id = register_toon(&srv.base, definition).await;
-    let run_id = enqueue_approved(&srv, &registry_id).await;
+    let run_id = enqueue_approved(srv, &registry_id).await;
     await_terminal_run(&srv.base, &run_id).await
 }
 
