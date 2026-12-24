@@ -119,13 +119,88 @@ fn a_short_method_does_not_hide_a_target_that_is_not_back() {
     assert_eq!(journal.status, ExperimentStatus::Completed);
 }
 
-/// After the outage the guard is one as any other, and an outage that only
-/// starts after its time is longer than planned.
+/// A target that is down in each of these spans of milliseconds after the
+/// fault.
+struct Spans {
+    down: Vec<(u64, u64)>,
+    hit: Mutex<Option<Instant>>,
+}
+
+impl ActivityExecutor for Spans {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        let mut hit = self.hit.lock().unwrap();
+        if activity.activity_type == ActivityType::Action {
+            hit.get_or_insert_with(Instant::now);
+        }
+        let since = hit.map(|hit| hit.elapsed());
+        let is_down = |(from, to): &(u64, u64)| {
+            since.is_some_and(|since| (ms(*from)..ms(*to)).contains(&since))
+        };
+        let down = activity.name == "look" && self.down.iter().any(is_down);
+        ActivityOutcome {
+            success: true,
+            output: Some(if down { "down" } else { "ok" }.into()),
+            error: None,
+            duration_ms: 1,
+        }
+    }
+}
+
+/// The loop, with a limit of 300 ms, a look each 50 ms and two breaches.
+fn looked_at(down: &[(u64, u64)]) -> Journal {
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(Spans {
+        down: down.to_vec(),
+        hit: Mutex::new(None),
+    });
+    let sampling = SamplingConfig {
+        interval: ms(50),
+        ..fast_sampling()
+    };
+    let exp = guarded(600, 2);
+    let controls = Arc::new(ControlRegistry::new());
+    run_experiment_with_sampling(&exp, &executor, &controls, &default_config(), &sampling).unwrap()
+}
+
 #[test]
-fn a_target_that_goes_down_after_the_limit_halts_the_run() {
-    let late = run(target(Some((400, 5_000)), 1), 1_500, 100);
-    assert_eq!(late.status, ExperimentStatus::Halted);
-    assert!(late.halt.unwrap().time_to_halt_ms >= 400);
+fn the_guard_looks_once_more_at_the_limit_and_then_counts_as_any_other() {
+    use ExperimentStatus::{Completed, Failed, Halted};
+    for (what, down, status) in [
+        ("back early", &[(0, 120)][..], Completed),
+        // The last look before the limit still failed, and the one at it not.
+        ("back just in time", &[(0, 285)], Completed),
+        ("back after the limit", &[(0, 360)], Halted),
+        ("back long after", &[(0, 500)], Halted),
+        ("never back", &[(0, 9_000)], Halted),
+        // One look that missed is not two.
+        (
+            "one miss before the limit",
+            &[(0, 100), (240, 285)],
+            Completed,
+        ),
+        (
+            "one miss after the limit",
+            &[(0, 100), (330, 375)],
+            Completed,
+        ),
+        (
+            "down again after it was back",
+            &[(0, 100), (330, 9_000)],
+            Halted,
+        ),
+        (
+            "down again before the limit",
+            &[(0, 60), (130, 9_000)],
+            Halted,
+        ),
+        // The planned outage never came, and a look that missed later is none.
+        ("one miss long after", &[(420, 465)], Failed),
+        ("down only after the limit", &[(400, 9_000)], Halted),
+    ] {
+        for _ in 0..3 {
+            let journal = looked_at(down);
+            assert_eq!(journal.status, status, "{what}: {:?}", journal.halt);
+        }
+    }
 }
 
 #[test]

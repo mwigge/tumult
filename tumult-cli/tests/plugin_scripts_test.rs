@@ -988,6 +988,27 @@ fn connections_that_postgres_refuses_all_fail_the_step() {
     assert_eq!(code, 0, "{stderr}");
 }
 
+/// A step that is stopped says what PostgreSQL told it, and not that it took
+/// no connection: the script ended them itself.
+#[test]
+fn a_stopped_exhaustion_says_what_postgres_said_and_no_more() {
+    let stubs = pg_stubs();
+    stubs.tool(
+        "bin/psql",
+        "echo 'FATAL: too many clients' >&2\nkill -TERM $PPID\nexec sleep 5",
+    );
+    let given = [
+        ("TUMULT_PG_DATABASE", "orders"),
+        ("TUMULT_CONNECTION_COUNT", "1"),
+        ("TUMULT_DURATION", "5"),
+    ];
+    let (code, stdout, stderr) = stubs.run(PG_EXHAUST, &given);
+    assert_eq!(code, 143, "{stdout}{stderr}");
+    assert!(stderr.contains("too many clients"), "{stderr}");
+    assert!(!stderr.contains("took none"), "{stderr}");
+    assert!(!stderr.contains("No such file"), "{stderr}");
+}
+
 #[test]
 fn redis_simulate_failover_is_the_old_name_of_simulate_hang_and_warns() {
     let stubs = Stubs::new();

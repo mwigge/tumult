@@ -602,3 +602,82 @@ fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
         }
     });
 }
+
+/// A server that hangs: a look waits for the end of the hang or for its own
+/// limit, and the step that makes it returns after a second.
+struct Hanging {
+    until: Mutex<Option<Instant>>,
+    hang_s: f64,
+}
+
+impl ActivityExecutor for Hanging {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        let (_, _, _, timeout_s) = call_of(activity);
+        if activity.activity_type == tumult_core::types::ActivityType::Action {
+            *self.until.lock().unwrap() = Some(Instant::now() + seconds(self.hang_s));
+            // sleep: the step waits for a refusal
+            std::thread::sleep(seconds(1.0));
+            return answered(true, "done");
+        }
+        let until = *self.until.lock().unwrap();
+        let left = until.map_or(Duration::ZERO, |until| {
+            until.saturating_duration_since(Instant::now())
+        });
+        let limit = seconds(timeout_s);
+        // sleep: the target hangs, and the probe waits for it
+        std::thread::sleep(left.min(limit));
+        answered(left < limit, "PONG")
+    }
+}
+
+/// The shortest hang that a caller may ask for is one that a look sees.
+#[test]
+fn the_shortest_hang_that_a_draft_takes_is_seen() {
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let each = one_of_each();
+    std::thread::scope(|threads| {
+        for function in [
+            "tumult-db-redis::simulate-hang",
+            "tumult-db-redis::block-clients",
+        ] {
+            let candidate = &each[function];
+            let (table, plugins) = (&table, &plugins);
+            let least = candidate.may_set[0].min.unwrap();
+            let in_a_second = if function.ends_with("clients") {
+                1_000
+            } else {
+                1
+            };
+            let made = move |length: i64| {
+                let values = BTreeMap::from([("duration".to_string(), length.to_string())]);
+                let (targets, knowledge) = (databases(), Knowledge::default());
+                let id = &candidate.id;
+                tumult_intelligence::generator::draft_of(
+                    id, &values, &targets, table, &knowledge, plugins,
+                )
+            };
+            assert!(made(least - 1).is_err(), "{function}");
+            #[allow(clippy::cast_precision_loss)] // some seconds
+            let hang_s = least as f64 / f64::from(in_a_second);
+            for _ in 0..4 {
+                threads.spawn(move || {
+                    let target = Hanging {
+                        until: Mutex::new(None),
+                        hang_s,
+                    };
+                    let draft = made(least).unwrap().draft;
+                    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
+                    let journal = run_on(&draft, &executor);
+                    assert_eq!(
+                        journal.status,
+                        ExperimentStatus::Completed,
+                        "{function} for {hang_s} s: {:?} {:?}",
+                        journal.method_results[0].error,
+                        journal.halt
+                    );
+                });
+            }
+        }
+    });
+}

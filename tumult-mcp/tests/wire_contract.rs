@@ -1067,6 +1067,27 @@ fn an_answer_over_http_gives_paths_in_the_workspace() {
     assert!(answers > 12, "{answers}");
     assert!(told.is_empty(), "{}", told.join("\n"));
 
+    // A journal names the program of its step by a full path of the workspace.
+    let program = ws.join("no-such-program").display().to_string();
+    write_process_experiment(&ws, "root.toon", &program, &[]);
+    let run = json!({ "experiment_path": "root.toon", "journal_path": "root-j.toon" });
+    let mut again = setup.server_with(&[NO_RATE_LIMIT]);
+    let ran = again.call("tumult_run_experiment", run);
+    assert!(ws.join("root-j.toon").exists(), "{ran}");
+    for uri in [
+        "tumult://journal/root-j.toon",
+        "tumult://experiment/root.toon",
+    ] {
+        let ask = json!({ "uri": uri });
+        let read = session.request("resources/read", &ask);
+        let text = read["result"]["contents"][0]["text"].as_str();
+        let text = text.unwrap_or_else(|| panic!("{read}"));
+        assert!(text.contains("no-such-program"), "{uri}: {text}");
+        assert!(!text.contains(&folder), "{uri}: {text}");
+        let own = again.request("resources/read", ask);
+        assert!(own.to_string().contains(&folder), "{uri}: {own}");
+    }
+
     let own = stdio.call("tumult_list_journals", json!({ "path": "days" }));
     assert!(own.to_string().contains(&folder), "{own}");
 }

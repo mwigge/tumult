@@ -889,6 +889,20 @@ async fn a_draft_runs_on_its_own_target_only() {
         assert_eq!(status, 422, "{path}: {body}");
         assert!(body.to_string().contains("target cache"), "{path}: {body}");
     }
+    let schedule = |target: &str| {
+        let mut ask = ask(json!(target));
+        ask["name"] = json!("nightly");
+        ask["interval_s"] = json!(86_400);
+        ask
+    };
+    let (status, body) = post_auth(base, "/api/schedules", &p.olga, schedule("orders")).await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body.to_string().contains("target cache"), "{body}");
+    let (status, body) = post_auth(base, "/api/schedules", &p.olga, schedule("cache")).await;
+    assert!(
+        !body.to_string().contains("draft for the target"),
+        "{status}: {body}"
+    );
     let (status, body) = post_auth(base, "/api/runs", &p.olga, ask(json!("cache"))).await;
     assert_eq!(status, 202, "{body}");
 }
@@ -934,4 +948,67 @@ async fn a_run_that_a_guard_ended_tested_the_draft() {
     let said = halted["says"].as_str().unwrap();
     assert!(said.contains("which ended halted"), "{halted}");
     assert_eq!(halted["retest"]["state"], "due", "{halted}");
+}
+
+/// An address can hold a secret, and so can a header: the answer of a dry run
+/// shows the host and the path, and no more.
+#[tokio::test]
+async fn a_dry_run_shows_no_secret_of_an_address() {
+    let p = lab().await;
+    let toon = r#"title: a check with a key
+target:
+  system: shop
+  technology: http
+  environment: staging
+steady_state_hypothesis:
+  title: up
+  probes[1]:
+    - name: health
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://shop.lab/health?token=s3cr3t"
+guards[1]:
+  - name: g
+    probe:
+      name: look
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://shop.lab/health?token=s3cr3t"
+      tolerance:
+        type: regex
+        pattern: status
+method[1]:
+  - name: send
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "http://shop.lab/order?token=s3cr3t"
+        headers:
+          authorization: "Bearer s3cr3t"
+load:
+  tool: oha
+  script: "http://shop.lab/buy?token=s3cr3t"
+  vus: 1
+  duration_s: 1
+"#;
+    let id = register(&p.srv.base, &p.root, toon).await;
+    let ask = json!({ "registry_id": id, "env": "staging" });
+    let (status, seen) = post_auth(&p.srv.base, "/api/runs/dry-run", &p.root, ask).await;
+    assert_eq!(status, 200, "{seen}");
+    let plan = seen["plan"].to_string();
+    assert!(plan.contains("http://shop.lab/buy?***"), "{seen}");
+    assert!(plan.contains("http://shop.lab/order?***"), "{seen}");
+    assert!(plan.contains("authorization"), "{seen}");
+    assert!(!seen.to_string().contains("s3cr3t"), "{seen}");
 }
