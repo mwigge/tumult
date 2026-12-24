@@ -88,7 +88,7 @@ fn arguments_of(provider: &Provider) -> Option<(&str, &str, BTreeMap<String, Str
 
 /// The target `experiment` names, with the address its load goes to and the
 /// values its steps aim at: those of the one server that the target is (see
-/// [`take_its_server`]), the first step that names a value first. `None` when
+/// `take_its_server`), the first step that names a value first. `None` when
 /// it names no target.
 #[must_use]
 pub fn target_of_definition(

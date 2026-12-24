@@ -147,6 +147,24 @@ fn the_container_of_a_database_is_no_part_of_the_application_that_takes_it_down(
     );
 }
 
+/// The name of the container holds the one of the application too. Only the
+/// experiment of the database says whose it is.
+#[test]
+fn a_container_with_a_name_alike_belongs_to_the_system_that_works_in_it() {
+    let mut app = app_takes_down("orders-db-1");
+    app.target.as_mut().unwrap().system = "orders".into();
+    let alone = offered(std::slice::from_ref(&app)).0;
+    assert_eq!(aimed_at(&alone, "orders-db-1").len(), 2);
+
+    let both = [app, database("orders drill", "orders-db", "orders-db-1")];
+    let (found, not) = offered(&both);
+    for (target, function) in aimed_at(&found, "orders-db-1") {
+        assert_eq!(target, "def:orders drill", "{function}");
+    }
+    let why = no_pause(&not, "def:app without its database");
+    assert!(why.contains("Ask for a draft for orders-db"), "{why}");
+}
+
 /// A name that says nothing of the system is not enough: no other definition
 /// has to be there for the application to be spared a wrong fault.
 #[test]
