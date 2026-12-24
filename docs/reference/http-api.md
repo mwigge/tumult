@@ -313,7 +313,7 @@ breaks the glass.
 | What when someone registers the same text? | A file with a `registry_id` of its own. The draft stays as it is, and the answer is that of any file |
 | Where may it run? | In its own environment only. Elsewhere it is a 422 |
 | Which tier? | T3 until an admin [binds](../guides/execution-bindings.md) it. Then the tier of its shape |
-| How many? | 50 versions a user in 24 hours, and 64 kB each. More is a 409 |
+| How many? | 50 a user in 24 hours, and 64 kB each. A new version counts, and so does asking for an older value again. More is a 409 |
 | What when the daemon would not run it? | A 200 with `valid: false` and each refusal, as `validate` answers. Nothing is kept |
 
 #### What came of a draft
@@ -334,7 +334,7 @@ flowchart LR
 | Field | What it says |
 |---|---|
 | `says` | The answer in one sentence, such as `Tested: it held in the run ...` |
-| `runs` | Each run of the text of a version that you may see, the oldest first, with its `state` and `experiment_id`. Also a run of a file with the same text |
+| `runs` | Each run of the text of a version in the environment of the draft, the oldest first, with its `state` and `experiment_id`. Also a run of a file with the same text. A run in another environment does not count |
 | `risks` | The open risks whose evidence names one of these runs |
 | `retest` | For the last run that broke something: `due`, or `held` with the run that showed it. `null` when nothing broke |
 

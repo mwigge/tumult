@@ -191,8 +191,9 @@ changes:
 | Declared dependencies | None. The declared topology names no environment, and the Star Map hides it from this user too |
 
 Everyone who sees the environment of a draft may read it. So a draft is the one
-that a user with this environment alone would get, whoever makes it, and "long
-ago" does not say when the newest run was. See
+that a user with this environment alone would get, with one exception. "Long ago"
+compares the last run of the fault with the newest run in all the environments
+its maker sees. The draft does not say when or where that newest run was. See
 [From a question to a lesson](../guides/ai-agents.md#from-a-question-to-a-lesson).
 
 ## How many suggestions you get
