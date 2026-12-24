@@ -106,6 +106,46 @@ async fn validate_refuses_an_unknown_dora_id_of_a_gameday_and_registers_nothing(
     assert_eq!(status, 200, "{body}");
 }
 
+/// The GameDay page and the page of an experiment give the same warning.
+#[tokio::test]
+async fn validate_warns_of_each_file_in_an_old_form() {
+    let srv = spawn_server().await;
+    let (_, now) = validate_gameday(&srv.base, GAMEDAY, experiment_map()).await;
+    assert_eq!(now["warnings"], json!([]), "{now}");
+
+    // A quoted text over two lines.
+    let day = GAMEDAY.replace("two-step drill", "\"two-step\ndrill\"");
+    let old_a = EXP_A.replace("campaign step A", "\"campaign\nstep A\"");
+    let experiments = json!({"a.toon": old_a, "b.toon": EXP_B});
+    let (status, body) = validate_gameday(&srv.base, &day, experiments).await;
+
+    assert_eq!(status, 200, "{body}");
+    let warnings = body["warnings"].as_array().expect("warnings");
+    let old = "is in an old form that a later release will not read: line";
+    assert_eq!(warnings.len(), 2, "{body}");
+    for (warning, file) in warnings
+        .iter()
+        .zip(["the GameDay", "the experiment \"a.toon\""])
+    {
+        assert_eq!(warning["rule"], "definition.old_form", "{body}");
+        let reason = warning["reason"].as_str().unwrap();
+        assert!(reason.starts_with(&format!("{file} {old}")), "{reason}");
+    }
+}
+
+#[tokio::test]
+async fn validate_refuses_an_experiment_of_a_gameday_that_is_too_long() {
+    let srv = spawn_server().await;
+    let long = format!("{EXP_A}{}", "# more\n".repeat(40_000));
+    let experiments = json!({"a.toon": long, "b.toon": EXP_B});
+
+    let (status, body) = validate_gameday(&srv.base, GAMEDAY, experiments).await;
+
+    assert_eq!(status, 400, "{body}");
+    let said = body["error"].as_str().unwrap();
+    assert!(said.contains("\"a.toon\" is too large"), "{said}");
+}
+
 #[tokio::test]
 async fn validate_registers_gameday_and_experiments() {
     let srv = spawn_server().await;

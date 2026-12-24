@@ -60,7 +60,8 @@ pub async fn registry_detail(
 /// enqueued by `registry_id`. A definition whose objective names a retired
 /// SLO, or one the lake does not keep, is not valid and is not registered.
 /// Nor is one the daemon could not start: the answer then has each refusal
-/// with its rule.
+/// with its rule. `warnings` holds what to write now when the definition is
+/// in a form that a later release will not read.
 pub async fn validate(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -89,6 +90,7 @@ pub async fn validate(
         "registry_id": registration.id,
         "name": registration.name,
         "registered": registration.registered,
+        "warnings": Vec::from_iter(super::old_form(&req.toon)),
     })))
 }
 
@@ -101,7 +103,7 @@ pub(crate) async fn checked(
     vars: &HashMap<String, String>,
 ) -> Result<Result<Experiment, Value>, ApiError> {
     let not_valid = |error: String| Ok(Err(json!({"valid": false, "error": error})));
-    let prepared = crate::runs::prepare_for_api(&state.server_sources(), toon, vars);
+    let prepared = super::prepared(state, toon, vars).await?;
     let (experiment, _injected) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => return not_valid(error),
@@ -111,7 +113,7 @@ pub(crate) async fn checked(
     }
     // A placeholder that no value fills ends here, so the judge gets a plan
     // with every value.
-    let preview = match super::preview_experiment(toon, vars) {
+    let preview = match super::previewed(toon, vars).await? {
         Ok(preview) => preview,
         Err(error) => return not_valid(error),
     };

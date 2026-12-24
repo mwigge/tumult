@@ -25,7 +25,7 @@ fn a_top_level_key_written_twice_is_refused_with_both_lines() {
 
     assert!(
         error.contains(
-            "the field 'title' is written twice in one part of the experiment, on lines 1 and 3"
+            "the field 'title' is written twice in one part of the file, on lines 1 and 3"
         ),
         "{error}"
     );
@@ -52,7 +52,9 @@ method[1]:
     );
 
     assert!(
-        error.contains("the field 'tolerance' is written twice in one part of the experiment, on lines 9 and 12"),
+        error.contains(
+            "the field 'tolerance' is written twice in one part of the file, on lines 9 and 12"
+        ),
         "{error}"
     );
 }
@@ -300,7 +302,7 @@ method[2]:
       path: echo
 "#,
     );
-    let encoded = toon_format::encode_default(&original).expect("encode");
+    let encoded = tumult_core::toon::write(&original).expect("encode");
 
     let read_back = accepted(&encoded);
 

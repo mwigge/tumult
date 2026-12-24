@@ -259,6 +259,7 @@ precommit:
 	python3 scripts/check-citations.py
 	python3 scripts/check-prose.py
 	python3 scripts/check-sql-quoting.py
+	python3 scripts/check-toon-reader.py
 	.quality-venv/bin/sqlfluff lint docker/init-postgres.sql
 	.quality-venv/bin/sqlfluff lint --config .sqlfluff-corpus */tests/golden/sql-corpus.sql
 	$(MAKE) mutants

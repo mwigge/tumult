@@ -549,6 +549,53 @@ async fn orphan_reconciliation_rolls_back_and_audits() {
     }
 }
 
+/// The daemon was upgraded while a run of 3.1.1 was under way, and this
+/// version refuses to start its text again. The fault is undone all the same.
+#[tokio::test]
+async fn an_orphan_whose_text_this_version_refuses_is_rolled_back() {
+    let fx = fixture().await;
+    let stored = TEST_TOON.replacen(
+        "      function: noop\n",
+        "      function: noop\n      arguments:\n        size: 1.\n",
+        1,
+    );
+    let refused = tumult_core::engine::parse_experiment(&stored).unwrap_err();
+    assert!(refused.to_string().contains("used 1 for"), "{refused}");
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .register_definition(&RegisteredDefinition {
+                id: "reg-old".into(),
+                name: "a plan of 3.1.1".into(),
+                definition_toon: stored,
+                content_hash: "hash-old".into(),
+                registered_at_ns: 1,
+                registered_by: None,
+            })
+            .and_then(|_| {
+                writer.insert_run(&NewRun {
+                    id: "run-old".into(),
+                    registry_id: "reg-old".into(),
+                    params_json: None,
+                    queued_at_ns: 1,
+                    actor: None,
+                })
+            })
+            .and_then(|()| writer.mark_run_started("run-old", None))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+
+    let factory = recording_factory(&fx.executed, Duration::from_millis(5));
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    assert_eq!(fx.executed.lock().unwrap().as_slice(), ["rollback-1"]);
+    let run = run_row(&fx, "run-old");
+    assert_eq!(run["rollback_status"], rollback_status::COMPLETED, "{run}");
+}
+
 #[tokio::test]
 async fn orphan_never_started_aborts_without_rollback() {
     let fx = fixture().await;
@@ -1184,6 +1231,28 @@ async fn dispatch_is_refused_when_the_approval_request_is_missing() {
 
 #[tokio::test]
 async fn invalid_definition_fails_the_run_before_any_activity() {
+    let error = error_before_any_activity("{{{ not toon").await;
+    assert!(error.starts_with("parse:"), "{error}");
+}
+
+/// A run that waited through the upgrade: the approval binds the text, and
+/// this version would give the step another value than 3.1.1.
+#[tokio::test]
+async fn a_stored_plan_that_3_1_1_read_otherwise_fails_before_any_activity() {
+    let stored = "title: t\nmethod[1]:\n  - name: step\n    activity_type: action\n    \
+                  provider:\n      type: native\n      plugin: tumult-hold\n      function: \
+                  noop\n      arguments:\n        text: 1.\n";
+    let reason = tumult_core::engine::parse_experiment(stored).unwrap_err();
+    assert!(
+        reason.to_string().contains("Tumult 3.1.1 used 1 for"),
+        "{reason}"
+    );
+    let error = error_before_any_activity(stored).await;
+    assert!(error.starts_with("parse:"), "{error}");
+}
+
+/// The error of a run of `definition`, which fails before a step starts.
+async fn error_before_any_activity(definition: &str) -> String {
     let fx = fixture().await;
     exec_write(&fx.ingest, move |writer| {
         writer
@@ -1203,7 +1272,7 @@ async fn invalid_definition_fails_the_run_before_any_activity() {
         run_id: "run-broken".into(),
         request: RunRequest {
             registry_id: "reg-1".into(),
-            definition_toon: "{{{ not toon".into(),
+            definition_toon: definition.into(),
             vars: HashMap::new(),
             env: "dev".into(),
             env_stated: true,
@@ -1217,12 +1286,8 @@ async fn invalid_definition_fails_the_run_before_any_activity() {
 
     let run = run_row(&fx, "run-broken");
     assert_eq!(run["state"], serde_json::json!(run_state::FAILED));
-    assert!(
-        run["error"].as_str().unwrap().starts_with("parse:"),
-        "{}",
-        run["error"]
-    );
     assert!(fx.executed.lock().unwrap().is_empty());
+    run["error"].as_str().unwrap().to_string()
 }
 
 /// Insert a queued run `id` of the test definition.

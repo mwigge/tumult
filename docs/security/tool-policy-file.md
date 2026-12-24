@@ -42,6 +42,8 @@ flowchart LR
 - Something other than a file at `/etc/tumult/tools.toon`, such as a
   folder, is an error of its own: every run is refused.
 - With no file, a run may use the tools Tumult provides and nothing else.
+- A line that starts with `#` is a comment. The `tumult tools` commands keep
+  the comments when they write the file.
 - Only the operator names the file, in the command line or the
   environment of the service. An experiment, an MCP call, a workspace and
   the working folder never do. The CLI does not read `TUMULT_TOOL_POLICY`.

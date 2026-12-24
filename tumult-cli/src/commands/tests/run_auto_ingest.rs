@@ -108,7 +108,7 @@ async fn run_bails_when_experiment_does_not_complete() {
         recovery: None,
     };
     let exp_path = dir.path().join("failing.toon");
-    std::fs::write(&exp_path, toon_format::encode_default(&experiment).unwrap()).unwrap();
+    std::fs::write(&exp_path, tumult_core::toon::write(&experiment).unwrap()).unwrap();
     let journal_path = dir.path().join("out.toon");
     let _admin = as_admin_of(dir.path(), &exp_path);
 

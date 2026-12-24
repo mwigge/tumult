@@ -81,6 +81,24 @@ These rows touch everyone who writes or runs an experiment, on every seat.
 | A `run_tool` step is refused before the run when its remote host answers and lacks a program | Steps of `tumult-ssh` `run_tool` | Run the command of the refusal on that host |
 | Four templates have other parameters: `cpu-stress` and `memory-stress` take `seconds`, `net-latency` takes `delay_ms`, `clock-skew` takes no `plugins_dir` | Scripts that call `tumult new --from` | Change the parameter |
 | The scaffold takes a URL to probe, not a command | Callers that send `probe_command` | Send `probe_url` |
+| A TOON file is read by a stricter reader | Files written by hand | `tumult validate <file>` names the line and what to write. See [Older TOON files](#older-toon-files) |
+
+### Older TOON files
+
+3.1.2 moves to version 0.7 of the TOON library. The files and journals of
+3.1.1 are still read. Some forms go away in a later release, and a few
+files are refused.
+
+| In your file | What 3.1.2 does | What to write |
+|---|---|---|
+| A blank line inside a list, a quoted text over two lines, or a level that is not two spaces deep | Reads it, with a warning | What the warning says |
+| A table row whose first value starts with `#` or has a colon | Reads it, with a warning. A line that starts with `#` is a comment now | Put that value in quotes: `"#alerts",5` or `"http://shop",5` |
+| A value that 3.1.1 read otherwise: `1.` as a number, a tab at the end of a value, a number of 20 digits or more, or a key that starts with `#` | Refuses the experiment or GameDay, so an approved run never gets another value | The value the error shows |
+| A key written twice in a GameDay, a journal or a plugin manifest | Refuses the file. 3.1.1 used the last one | Keep one of the two |
+| A table of many short rows below very long field names | Refuses the file, as it would take much memory | Shorter names, or each row as `- name: value` lines |
+
+A journal that Tumult wrote gives no warning. A run of 3.1.1 that the
+upgrade cut off is rolled back with the values it ran with.
 
 ### A plugin of your own
 

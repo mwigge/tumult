@@ -511,7 +511,7 @@ pub(super) fn item_lines(text: &str, list: &str) -> Vec<usize> {
     let mut items = Vec::new();
     let mut depth = None;
     for (at, line) in lines.iter().enumerate().skip(at + 1) {
-        if line.trim().is_empty() {
+        if line.trim().is_empty() || super::comments::is_comment(line) {
             continue;
         }
         let indent = line.len() - line.trim_start().len();
@@ -703,7 +703,7 @@ impl PolicyFile {
             return Ok(Self::default());
         }
         refuse_cloud_true(text)?;
-        let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
+        let file: Self = crate::toon::read_current(text).map_err(|error| error.to_string())?;
         file.check(text)?;
         Ok(file)
     }
@@ -882,7 +882,27 @@ impl PolicyFile {
     ///
     /// Returns the reason when the encoder fails.
     pub fn to_toon(&self) -> Result<String, String> {
-        toon_format::encode_default(self).map_err(|error| error.to_string())
+        crate::toon::write(self).map_err(|error| error.to_string())
+    }
+
+    /// The file as TOON in the place of `was`, whose comments are kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason when the encoder fails, or when the file would not
+    /// be read as `self` again.
+    pub fn to_toon_in_place_of(&self, was: &[u8]) -> Result<String, String> {
+        let was = String::from_utf8_lossy(was);
+        let text = super::comments::keep_comments(&was, &self.to_toon()?);
+        let read: Self = crate::toon::read_current(&text).map_err(|error| error.to_string())?;
+        if read != *self {
+            return Err(
+                "the tool policy file would not say what it should. It is as it was: \
+                        change it with an editor"
+                    .to_string(),
+            );
+        }
+        Ok(text)
     }
 }
 

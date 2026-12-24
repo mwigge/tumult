@@ -375,7 +375,7 @@ mod tests {
             .clone();
         std::fs::write(
             folder.join("plugin.toon"),
-            toon_format::encode_default(&manifest).unwrap(),
+            tumult_core::toon::write(&manifest).unwrap(),
         )
         .unwrap();
         let mut env = tumult_test_utils::EnvGuard::lock();

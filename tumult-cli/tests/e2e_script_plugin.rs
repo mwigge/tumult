@@ -170,7 +170,7 @@ async fn e2e_script_plugin_produces_complete_journal() {
 
     // Write experiment to TOON file
     let exp_path = dir.path().join("experiment.toon");
-    let toon = toon_format::encode_default(&experiment).unwrap();
+    let toon = tumult_core::toon::write(&experiment).unwrap();
     std::fs::write(&exp_path, &toon).unwrap();
 
     // Run through the engine directly (not CLI binary, but same code path)

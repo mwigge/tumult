@@ -255,7 +255,9 @@ async fn find_registered(state: &ApiState, name: &str) -> Result<Registered, Api
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let experiment = crate::runs::preview_experiment(&toon, &HashMap::new()).map_err(internal)?;
+    let experiment = crate::runs::previewed(&toon, &HashMap::new())
+        .await?
+        .map_err(internal)?;
     Ok(Registered {
         id: row["id"].as_str().unwrap_or_default().to_string(),
         name: row["name"].as_str().unwrap_or_default().to_string(),
@@ -643,7 +645,7 @@ mod tests {
 
     /// The text of a draft, which names the default kind.
     fn drafted() -> String {
-        let toon = toon_format::encode_default(&Experiment {
+        let toon = tumult_core::toon::write(&Experiment {
             title: "t".into(),
             ..Default::default()
         })

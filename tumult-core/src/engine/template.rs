@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use crate::types::{Experiment, Provider};
 
-use super::duplicate_keys::first_duplicate;
 use super::parse_words::plain_words;
 use super::validation::validate_experiment;
 use super::EngineError;
@@ -14,17 +13,11 @@ use super::EngineError;
 /// # Errors
 ///
 /// Returns [`EngineError::ParseError`] if the TOON string is malformed or cannot be decoded,
-/// or if one object holds a key twice: the decoder would keep the last one and drop the first.
+/// if one object holds a key twice, or if Tumult 3.1.1 read a value of it otherwise
+/// (see [`crate::toon::read_plan`]).
 pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
-    let experiment = toon_format::decode_default(toon)
-        .map_err(|e| EngineError::ParseError(plain_words(toon, &e.to_string())))?;
-    if let Some(twice) = first_duplicate(toon) {
-        return Err(EngineError::ParseError(format!(
-            "the field '{}' is written twice in one part of the experiment, on lines {} and {}. Only \
-             the last one would count, so remove one of them",
-            twice.key, twice.first_line, twice.line
-        )));
-    }
+    let experiment: Experiment = crate::toon::read_plan(toon)
+        .map_err(|error| EngineError::ParseError(in_words(toon, error)))?;
     if let Some(odd) = first_odd_name(&experiment) {
         return Err(EngineError::ParseError(format!(
             "the {} {} on line {} is not a name that Tumult takes. A name starts with a letter \
@@ -35,6 +28,37 @@ pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
         )));
     }
     Ok(experiment)
+}
+
+/// The experiment `toon` for what is left to do of a run of it that was cut
+/// off. An experiment that [`parse_experiment`] refuses, because Tumult 3.1.1
+/// read it otherwise, is read as that version ran it: the rollback has to undo
+/// what the method did, and a refusal would leave the fault in place.
+/// `has_vars` is whether the run was given values for its placeholders.
+///
+/// # Errors
+///
+/// Returns the error of [`parse_experiment`] when 3.1.1 could not read `toon`
+/// either.
+pub fn parse_for_recovery(toon: &str, has_vars: bool) -> Result<Experiment, EngineError> {
+    parse_experiment(toon).or_else(|refused| {
+        crate::toon::read_as_it_ran(toon, |plan| is_filled(plan, has_vars)).map_err(|_| refused)
+    })
+}
+
+/// Whether a run of `experiment` fills in values: those it was given
+/// (`has_vars`), or those of its configuration or its secrets.
+#[must_use]
+pub fn is_filled(experiment: &Experiment, has_vars: bool) -> bool {
+    has_vars || !experiment.configuration.is_empty() || !experiment.secrets.is_empty()
+}
+
+/// Why the experiment `toon` is not read, for the person who wrote it.
+fn in_words(toon: &str, error: crate::toon::Error) -> String {
+    match error {
+        crate::toon::Error::Library(said) => plain_words(toon, &said),
+        crate::toon::Error::Refused(said) => said,
+    }
 }
 
 /// Whether `name` is plain: a letter or `_`, then letters, digits, `_`
@@ -182,12 +206,12 @@ where
             serde_json::to_string(odd.name).unwrap_or_default()
         )));
     }
-    let toon = toon_format::encode_default(experiment)
-        .map_err(|e| EngineError::ParseError(e.to_string()))?;
+    let toon =
+        crate::toon::write(experiment).map_err(|e| EngineError::ParseError(e.to_string()))?;
     let substituted = substitute_vars(&toon, vars, config, secrets)?;
     // A value could come back in the error of the decoder: its words are
     // fixed, and the reason is kept for the CLI and the log.
-    toon_format::decode_default(&substituted)
+    crate::toon::read_filled(&substituted)
         .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))
 }
 
@@ -491,7 +515,7 @@ where
                     // Escape the value for TOON string context (quotes,
                     // backslashes, newlines) so it can't break parsing or
                     // inject structure into the surrounding document.
-                    result.push_str(&toon_format::escape_string(value));
+                    result.push_str(&crate::toon::escape(value));
                 }
                 None => {
                     if !missing.contains(&name) {
@@ -554,9 +578,9 @@ pub fn validate_placeholders<S: ::std::hash::BuildHasher>(
         .collect();
     let fills = !(vars.is_empty() && config.is_empty() && secrets.is_empty());
     let encoded = if fills {
-        toon_format::encode_default(experiment)
+        crate::toon::write(experiment)
     } else {
-        toon_format::encode_default(&without_process_arguments(experiment))
+        crate::toon::write(&without_process_arguments(experiment))
     };
     let toon = encoded.map_err(|e| EngineError::ParseError(e.to_string()))?;
     substitute_vars(&toon, vars, &config, &secrets)

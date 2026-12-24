@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use serde::Deserialize as _;
 use tumult_core::runner::{ActivityExecutor, NotEnded};
 use tumult_core::types::Experiment;
 use tumult_lake::{rollback_status, run_state, Store};
@@ -626,8 +627,7 @@ async fn still_active(
 /// failures retain rollback_pending instead of dispatching unresolved targets.
 fn prepare_orphan(orphan: &serde_json::Value, toon: &str, sources: &ServerSources) -> Prepared {
     if !super::places::holds_no_plan(&orphan["recovery_plan_json"]) {
-        let plan: RecoveryPlan = serde_json::from_value(orphan["recovery_plan_json"].clone())
-            .map_err(|e| format!("invalid persisted recovery plan: {e}"))?;
+        let plan = plan_of(orphan["recovery_plan_json"].clone())?;
         let policy = super::queue::taken(sources)?;
         let plan = plan.without_load();
         let (experiment, _) = plan.prepare(&policy)?;
@@ -642,9 +642,103 @@ fn prepare_orphan(orphan: &serde_json::Value, toon: &str, sources: &ServerSource
         serde_json::from_value(orphan["params_json"].clone())
             .map_err(|e| format!("invalid saved parameters: {e}"))?
     };
-    let (experiment, _) = prepare_rollback(toon, &vars, sources)?;
+    let written = tumult_core::engine::parse_for_recovery(toon, !vars.is_empty())
+        .map_err(|e| format!("parse: {e}"))?;
+    let (experiment, _) = prepare_rollback(written.clone(), &vars, sources)?;
     Ok(Stored {
         experiment,
-        written: tumult_core::engine::parse_experiment(toon).map_err(|e| format!("parse: {e}"))?,
+        written,
     })
+}
+
+/// The recovery plan `stored` of a run. One without traces is of 3.1.1 or
+/// earlier, and its steps got the values that version made of the plan.
+fn plan_of(mut stored: serde_json::Value) -> Result<RecoveryPlan, String> {
+    let read = |stored: &serde_json::Value| {
+        RecoveryPlan::deserialize(stored)
+            .map_err(|e| format!("invalid persisted recovery plan: {e}"))
+    };
+    let plan = read(&stored)?;
+    if stored.get("traces").is_some() || !plan.is_filled() {
+        return Ok(plan);
+    }
+    let definition = stored["definition"].take();
+    stored["definition"] = tumult_core::toon::after_the_fill::<Experiment>(definition);
+    read(&stored)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::prepare_orphan;
+    use crate::runs::no_server_sources;
+
+    /// The arguments of the rollback that is prepared for `orphan`.
+    fn arguments_of(orphan: &Value) -> Value {
+        let toon = orphan["definition_toon"].as_str().unwrap_or_default();
+        let prepared = prepare_orphan(orphan, toon, &no_server_sources()).unwrap();
+        serde_json::to_value(&prepared.experiment.rollbacks[0]).unwrap()["provider"]["arguments"]
+            .take()
+    }
+
+    /// A plan whose undo has `text` as an argument; `values` stands before its
+    /// steps.
+    fn definition(text: &str, values: &str) -> String {
+        let step = |name: &str, text: &str| {
+            format!(
+                "  - name: {name}\n    activity_type: action\n    provider:\n      type: native\n      \
+                 plugin: tumult-hold\n      function: noop\n      arguments:\n        text: {text}\n"
+            )
+        };
+        let (method, undo) = (step("do", "x"), step("undo", text));
+        format!("title: t\n{values}method[1]:\n{method}rollbacks[1]:\n{undo}")
+    }
+
+    const WITH_VALUES: &str = "configuration:\n  zone:\n    type: inline\n    value: a\n";
+
+    /// The method ran with the values of 3.1.1, so its undo gets them too. A
+    /// run with values to fill in made a text of a very large number.
+    #[test]
+    fn a_run_of_3_1_1_without_a_stored_plan_is_undone_with_the_values_it_ran_with() {
+        let large = json!("100000000000000000000");
+        for (text, values, value) in [
+            ("1.", "", json!(1)),
+            ("on\t", "", json!("on")),
+            ("plain", "", json!("plain")),
+            ("1e20", "", json!(1e20)),
+            ("1e20", WITH_VALUES, large.clone()),
+        ] {
+            let orphan = json!({"definition_toon": definition(text, values)});
+
+            assert_eq!(arguments_of(&orphan), json!({ "text": value }), "{text:?}");
+        }
+        let given = json!({
+            "definition_toon": definition("1e20", ""),
+            "params_json": {"zone": "a"},
+        });
+        assert_eq!(arguments_of(&given), json!({ "text": large }));
+    }
+
+    #[test]
+    fn a_stored_plan_of_3_1_1_is_undone_with_the_values_it_ran_with() {
+        let written = definition("other", "");
+        let experiment = tumult_core::engine::parse_experiment(&written).unwrap();
+        let mut plan = json!({
+            "definition": experiment,
+            "vars": {"zone": "a"},
+            // The digest of a configuration with no values.
+            "config_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        });
+        plan["definition"]["rollbacks"][0]["provider"]["arguments"]["text"] = json!(1e20);
+        let of = |plan: &Value| arguments_of(&json!({ "recovery_plan_json": plan }));
+        let mut no_values = plan.clone();
+        no_values["vars"] = json!({});
+        let mut of_now = plan.clone();
+        of_now["traces"] = Value::Null;
+
+        assert_eq!(of(&plan), json!({"text": "100000000000000000000"}));
+        assert_eq!(of(&no_values), json!({"text": 1e20}), "nothing to fill in");
+        assert_eq!(of(&of_now), json!({"text": 1e20}), "a plan of this version");
+    }
 }

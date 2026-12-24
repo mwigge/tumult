@@ -17,8 +17,10 @@ from typing import Any
 
 INDENT = 2
 KEY_LINE = re.compile(
-    r"""(?:"((?:[^"\\]|\\.)*)"|([^\s:\[{"]+))(?:\[(\d+)\])?(?:\{([^}]*)\})?:(?: (.*))?"""
+    r"""(?:"((?:[^"\\]|\\.)*)"|([^\s:\[{"]+))(?:\[(\d+)(:?)\])?(?:\{(.*)\})?:(?: (.*))?"""
 )
+FIELD = re.compile(r"""("(?:[^"\\]|\\.)*"|[^,{}"]*)([,{}]|$)""")
+ROW_KEY = re.compile(r"""(?:"((?:[^"\\]|\\.)*)"|([^:"]+)):(?: (.*))?""")
 CELL = re.compile(r"""(?:"(?:[^"\\]|\\.)*"|[^,])+""")
 NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?")
 WORDS = {"true": True, "false": False, "null": None}
@@ -72,6 +74,35 @@ def scalar(text: str) -> Any:
     return float(text) if number[1] or number[2] else int(text)
 
 
+def fields_of(text: str) -> list[tuple[str, ...]]:
+    """The fields of a table, each as the keys that lead to its value: a field
+    `at{from,to}` gives `("at", "from")` and `("at", "to")`."""
+    paths: list[tuple[str, ...]] = []
+    above: list[str] = []
+    for name, mark in FIELD.findall(text):
+        if name:
+            path = (*above, str(scalar(name)))
+        if mark == "{":
+            above.append(path[-1])
+            continue
+        if name:
+            paths.append(path)
+        if mark == "}":
+            above.pop()
+    return paths
+
+
+def row_of(fields: list[tuple[str, ...]], text: str) -> dict[str, Any]:
+    """One row of a table as a dict."""
+    row: dict[str, Any] = {}
+    for path, value in zip(fields, cells(text), strict=False):
+        into = row
+        for key in path[:-1]:
+            into = into.setdefault(key, {})
+        into[path[-1]] = value
+    return row
+
+
 def cells(text: str) -> list[Any]:
     """The comma-separated values of a row. A comma inside quotes is text."""
     return [scalar(cell) for cell in CELL.findall(text)]
@@ -101,12 +132,16 @@ def read_field(
     match = KEY_LINE.fullmatch(content)
     if not match:
         raise ValueError(f"line {number}: not a key line: {content}")
-    quoted, plain, length, fields, rest = match.groups()
+    quoted, plain, length, keyed, fields, rest = match.groups()
     key = plain if quoted is None else json.loads(f'"{quoted}"')
     if length is None:
         into[key] = read_plain(lines, indent, rest)
         return
-    values = read_list(lines, indent + INDENT, fields, rest)
+    values: Any = (
+        read_keyed(lines, indent + INDENT, fields or "")
+        if keyed
+        else read_list(lines, indent + INDENT, fields, rest)
+    )
     if len(values) != int(length):
         raise ValueError(
             f"line {number}: {key} names {length} values and has {len(values)}"
@@ -117,7 +152,7 @@ def read_field(
 def read_plain(lines: Lines, indent: int, rest: str | None) -> Any:
     """The value of a key without a length: a scalar or an object below it."""
     if rest is not None:
-        return scalar(rest)
+        return [] if rest.strip() == "[]" else scalar(rest)
     if lines.indent() <= indent:
         return {}
     return read_object(lines, indent + INDENT, {})
@@ -130,14 +165,27 @@ def read_list(
     if rest is not None:
         return cells(rest)
     if fields is not None:
-        names = cells(fields)
-        rows = rows_at(lines, indent)
-        return [dict(zip(names, cells(row), strict=False)) for row in rows]
+        names = fields_of(fields)
+        return [row_of(names, row) for row in rows_at(lines, indent)]
     items = []
     while lines.indent() == indent and lines.content().startswith("-"):
         _, content, number = lines.take()
         items.append(read_item(lines, indent + INDENT, content[1:].strip(), number))
     return items
+
+
+def read_keyed(lines: Lines, indent: int, fields: str) -> dict[str, Any]:
+    """A table with a key for each row, `key[N:]{a,b}:`: an object of objects."""
+    names = fields_of(fields)
+    entries: dict[str, Any] = {}
+    for row in rows_at(lines, indent):
+        match = ROW_KEY.fullmatch(row)
+        if not match:
+            raise ValueError(f"not a row with a key: {row}")
+        quoted, plain, values = match.groups()
+        key = plain if quoted is None else json.loads(f'"{quoted}"')
+        entries[key] = row_of(names, values or "")
+    return entries
 
 
 def rows_at(lines: Lines, indent: int) -> list[str]:

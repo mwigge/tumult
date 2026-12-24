@@ -53,7 +53,6 @@ tokio-stream = { version = "0.1", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
-toon-format = { workspace = true }
 dirs-next = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
@@ -67,6 +66,7 @@ reqwest = { workspace = true }
 tempfile = { workspace = true }
 
 [dev-dependencies]
+toon-format = { workspace = true }
 # The clock of a test that waits for a session to end.
 tokio = { workspace = true, features = ["test-util"] }
 # The tests find their stand-in programs, never a real program of the machine.

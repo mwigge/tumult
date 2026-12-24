@@ -1356,7 +1356,9 @@ fn update_policy_file(
     if !change(&mut file)? {
         return Ok(Written::Unchanged);
     }
-    let text = file.to_toon().map_err(anyhow::Error::msg)?;
+    let text = file
+        .to_toon_in_place_of(bytes.as_deref().unwrap_or_default())
+        .map_err(anyhow::Error::msg)?;
     let mode = match (&was, system) {
         (Some(was), _) => mode_of(was),
         (None, true) => 0o644,

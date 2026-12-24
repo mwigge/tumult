@@ -139,7 +139,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
         recovery: None,
     };
     let exp_path = dir.path().join("rich.toon");
-    std::fs::write(&exp_path, toon_format::encode_default(&experiment).unwrap()).unwrap();
+    std::fs::write(&exp_path, tumult_core::toon::write(&experiment).unwrap()).unwrap();
     let _admin = super::helpers::as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 

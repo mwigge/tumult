@@ -126,7 +126,7 @@ fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::Plu
         }],
         probes: vec![],
     };
-    let toon = toon_format::encode_default(&manifest).unwrap();
+    let toon = tumult_core::toon::write(&manifest).unwrap();
     std::fs::write(plugin_dir.join("plugin.toon"), toon).unwrap();
     crate::tools::test_support::plugin_path_guard(&dir.join("catalog"))
 }

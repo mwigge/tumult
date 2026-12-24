@@ -203,9 +203,14 @@ pub fn gameday_run(
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
 
     let path = Path::new(gameday_path);
-    let content = std::fs::read_to_string(path)?;
+    let content = super::experiment::read_text(path)?;
+    // What to write now in a file that a later release will not read.
+    let mut old_forms: Vec<String> = tumult_core::toon::old_form::<GameDay>(&content)
+        .map(|said| format!("Warning: the GameDay file is in {said}"))
+        .into_iter()
+        .collect();
 
-    let mut gameday: GameDay = toon_format::decode_default(&content)
+    let mut gameday: GameDay = tumult_core::toon::read_plan(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse gameday: {e}")))?;
     tumult_core::engine::check_gameday(&gameday)
         .map_err(|e| ToolError::Validation(format!("invalid gameday {}: {e}", path.display())))?;
@@ -230,7 +235,11 @@ pub fn gameday_run(
             safe_resolve_path(workspace, gameday_dir.join(&gd_exp.path)).map_err(|e| {
                 ToolError::InvalidInput(format!("experiment {}: {e}", gd_exp.path.display()))
             })?;
-        let exp_content = std::fs::read_to_string(&exp_path)?;
+        let exp_content = super::experiment::read_text(&exp_path)?;
+        old_forms.extend(
+            tumult_core::toon::old_form::<tumult_core::types::Experiment>(&exp_content)
+                .map(|said| format!("Warning: {} is in {said}", gd_exp.path.display())),
+        );
         let experiment = parse_experiment(&exp_content).map_err(|e| {
             ToolError::Parse(format!("failed to parse {}: {e}", exp_path.display()))
         })?;
@@ -350,7 +359,7 @@ pub fn gameday_run(
     }
 
     // Publish the journal to the preflighted destination.
-    let toon_out = toon_format::encode_default(&journal)
+    let toon_out = tumult_core::toon::write(&journal)
         .map_err(|e| ToolError::Execution(format!("failed to encode journal: {e}")))?;
     journal_output.write(&toon_out).map_err(|e| {
         super::experiment::journal_error(&e, "failed to write journal", GAMEDAY_WAYS_OUT)
@@ -368,6 +377,9 @@ pub fn gameday_run(
     });
 
     let mut output = String::new();
+    for warning in &old_forms {
+        writeln!(output, "{warning}").ok();
+    }
     writeln!(output, "GameDay: {}", journal.title).ok();
     writeln!(output, "Status: {}", journal.status_text()).ok();
     writeln!(output, "Duration: {:.1}s", journal.duration_s).ok();
@@ -436,7 +448,7 @@ pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
     let journal_path = path.with_extension("journal.toon");
     let content = std::fs::read_to_string(&journal_path)?;
 
-    let journal: GameDayJournal = toon_format::decode_default(&content)
+    let journal: GameDayJournal = tumult_core::toon::read(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse: {e}")))?;
 
     let mut output = String::new();
@@ -1015,6 +1027,48 @@ mod tests {
     }
 
     #[test]
+    fn a_gameday_run_says_what_to_write_in_each_file_of_an_old_form() {
+        let dir = TempDir::new().unwrap();
+        let out = write_runnable_gameday(dir.path());
+        let mut old = vec![out.clone()];
+        for file in std::fs::read_dir(dir.path()).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_some_and(|end| end == "toon") && path != out {
+                old.push(path);
+            }
+        }
+        assert_eq!(old.len(), 2, "the GameDay and its experiment: {old:?}");
+        for path in &old {
+            // A quoted text over two lines.
+            let text = std::fs::read_to_string(path).unwrap();
+            let title = text.lines().find(|line| line.starts_with("title: "));
+            let old = text.replacen(title.unwrap(), "title: \"one\ntwo\"", 1);
+            std::fs::write(path, old).unwrap();
+        }
+
+        let report = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
+        )
+        .unwrap();
+
+        let warned: Vec<&str> = report
+            .lines()
+            .take_while(|line| line.starts_with("Warning: "))
+            .collect();
+        assert_eq!(warned.len(), 2, "{report}");
+        assert!(
+            warned[0].starts_with("Warning: the GameDay file is in an old form"),
+            "{report}"
+        );
+        assert!(warned[1].contains(".toon is in an old form"), "{report}");
+    }
+
+    #[test]
     fn gameday_run_executes_campaign_and_writes_journal() {
         let dir = TempDir::new().unwrap();
         let out = write_runnable_gameday(dir.path());
@@ -1097,7 +1151,7 @@ mod tests {
     fn gameday_run_rejects_unparseable_gameday() {
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("bad.gameday.toon");
-        std::fs::write(&out, "title: [unterminated").unwrap();
+        std::fs::write(&out, "title: \"unterminated").unwrap();
         let err = gameday_run(
             dir.path(),
             out.to_str().unwrap(),
@@ -1136,7 +1190,7 @@ mod tests {
     #[test]
     fn gameday_run_rejects_unparseable_experiment() {
         let dir = TempDir::new().unwrap();
-        std::fs::write(dir.path().join("broken.toon"), "title: [unterminated").unwrap();
+        std::fs::write(dir.path().join("broken.toon"), "title: \"unterminated").unwrap();
         let out = dir.path().join("unit-gd.gameday.toon");
         let experiments = vec!["broken.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
@@ -1413,7 +1467,7 @@ objective:
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("unit-gd.gameday.toon");
         std::fs::write(&out, "title: gd\n").unwrap();
-        std::fs::write(out.with_extension("journal.toon"), "title: [unterminated").unwrap();
+        std::fs::write(out.with_extension("journal.toon"), "title: \"unterminated").unwrap();
         let err =
             gameday_analyze(out.to_str().unwrap()).expect_err("an unparseable journal must fail");
         assert!(err.to_string().contains("failed to parse"), "got: {err}");

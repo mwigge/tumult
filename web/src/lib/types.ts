@@ -1421,6 +1421,8 @@ export interface ValidateGameDayResponse {
     valid: boolean;
     gameday_registry_id: string;
     experiments: { path: string; registry_id: string }[];
+    /** Each file in an older form, and what to write now. Missing from a daemon before 3.1.2. */
+    warnings?: PlanWarning[];
 }
 
 /** `GET /api/schedules` row (plus the joined definition name). */
@@ -1654,7 +1656,8 @@ export interface DryRunRefusal {
     stops: 'run' | 'approval';
 }
 
-/** What a fault of a plan lacks: a person is warned, an agent is refused. */
+/** What a fault of a plan lacks: a person is warned, an agent is refused.
+    `definition.old_form` is of the file, and stops no one. */
 export interface PlanWarning {
     rule: string;
     reason: string;
@@ -1882,7 +1885,14 @@ export interface ScaffoldResponse {
     (content-hash deduped): `registered` is false when the same TOON was
     already in the registry. */
 export type ValidateToonResponse =
-    | { valid: true; registry_id: string; name: string; registered: boolean }
+    | {
+          valid: true;
+          registry_id: string;
+          name: string;
+          registered: boolean;
+          /** What to write now in a file of an older form. Missing from a daemon before 3.1.2. */
+          warnings?: PlanWarning[];
+      }
     | { valid: false; error: string };
 
 // --- Passive risk scan and posture (`/api/risks`, `/api/posture`) ---------

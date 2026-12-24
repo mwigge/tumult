@@ -185,6 +185,7 @@ pub fn name_the_file(error: anyhow::Error, path: &Path) -> anyhow::Error {
 /// Returns an error if the file is too large, cannot be read, or does not
 /// parse as an experiment.
 pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
+    use tumult_core::toon::old_form;
     // S-C3: File size limit before deserialization (10MB max).
     let file_size = std::fs::metadata(experiment_path).map_or(0, |m| m.len());
     if file_size > 10 * 1024 * 1024 {
@@ -204,7 +205,10 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
     })?;
 
     match parse_experiment(&content) {
-        Ok(experiment) => Ok(experiment),
+        Ok(experiment) => {
+            warn_of_an_old_form(experiment_path, old_form::<Experiment>(&content));
+            Ok(experiment)
+        }
         Err(e) => {
             let hint = gameday_journal_hint(experiment_path, &content)
                 .or_else(|| gameday_file_hint(experiment_path, &content));
@@ -216,6 +220,14 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
             }
             Err(e).with_context(|| format!("Tumult cannot read '{}'", experiment_path.display()))
         }
+    }
+}
+
+/// Warn when the file at `path` is in a form that only the versions up to
+/// 3.1.1 read: `old_form` says what to write now.
+pub(crate) fn warn_of_an_old_form(path: &Path, old_form: Option<String>) {
+    if let Some(said) = old_form {
+        crate::errln!("warning: {} is in {said}", path.display());
     }
 }
 

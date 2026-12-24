@@ -776,7 +776,7 @@ mod tests {
         // A valid experiment definition: skipped silently (not a journal).
         std::fs::write(
             dir.path().join("experiment.toon"),
-            toon_format::encode_default(&tumult_core::types::Experiment::default()).unwrap(),
+            tumult_core::toon::write(&tumult_core::types::Experiment::default()).unwrap(),
         )
         .unwrap();
         // Neither journal nor experiment: skipped with a warning.

@@ -808,7 +808,7 @@ fn write_counting_experiment(dir: &Path) -> PathBuf {
         }],
         ..Default::default()
     };
-    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
+    let toon = tumult_core::toon::write(&experiment).expect("encode the experiment");
     std::fs::write(dir.join("counts.toon"), toon).expect("write the experiment");
     steps
 }
@@ -1090,7 +1090,7 @@ fn write_experiment_naming_the_slo(dir: &Path) {
         }],
         ..Default::default()
     };
-    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
+    let toon = tumult_core::toon::write(&experiment).expect("encode the experiment");
     std::fs::write(dir.join("slo-counts.toon"), toon).expect("write the experiment");
 }
 

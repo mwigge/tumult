@@ -741,7 +741,7 @@ mod tests {
             }),
             "a declared version is on every journal built for the experiment"
         );
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(encoded.contains("version_source: declared"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
 
@@ -750,19 +750,19 @@ mod tests {
             version_source: VersionSource::Observed,
             shares: Vec::new(),
         });
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(encoded.contains("version_source: observed"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
 
         journal.target_version =
             TargetVersion::observed(vec![share("1.5.1", 60), share("1.5.0", 40)]);
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(encoded.contains("version_source: mixed"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
 
         // A journal written before the field existed still reads.
         journal.target_version = None;
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(!encoded.contains("target_version"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
     }
@@ -794,7 +794,7 @@ mod tests {
         let journal = journal_on(Some(declared.clone()));
 
         assert_eq!(journal.target, Some(declared));
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(
             encoded.contains("target:\n  system: checkout\n  technology: mysql\n"),
             "{encoded}"
@@ -809,7 +809,7 @@ mod tests {
         assert_eq!(journal.target, None);
         // The journal has no key for it, as one written before the field
         // existed, and such a journal still reads.
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(!encoded.contains("target"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
     }

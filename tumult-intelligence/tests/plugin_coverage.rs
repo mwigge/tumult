@@ -87,7 +87,7 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
     std::fs::create_dir_all(&plugin_dir).unwrap();
     std::fs::write(
         plugin_dir.join("plugin.toon"),
-        toon_format::encode_default(&manifest).expect("encode manifest"),
+        tumult_core::toon::write(&manifest).expect("encode manifest"),
     )
     .unwrap();
     let _listed = list_the_plugins_in(plugin_root.path(), env);
@@ -210,7 +210,7 @@ fn report_of_untested_catalog(actions: usize) -> String {
     std::fs::create_dir_all(&plugin_dir).unwrap();
     std::fs::write(
         plugin_dir.join("plugin.toon"),
-        toon_format::encode_default(&manifest).expect("encode manifest"),
+        tumult_core::toon::write(&manifest).expect("encode manifest"),
     )
     .unwrap();
     let _listed = list_the_plugins_in(plugin_root.path(), env);

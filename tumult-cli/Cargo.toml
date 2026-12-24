@@ -33,7 +33,6 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
 chrono = { workspace = true }
-toon-format = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
 # The reason rustls gives when the daemon certificate is refused. The
@@ -57,6 +56,7 @@ tumult-compliance = { workspace = true }
 libc = { workspace = true }
 
 [dev-dependencies]
+toon-format = { workspace = true }
 # The tests find their stand-in programs, never a real program of the machine.
 tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
 # Tests read no system tool policy file of the machine.

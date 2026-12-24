@@ -12,6 +12,7 @@
 //! when it starts.
 
 mod cloud;
+mod comments;
 mod file;
 mod folder;
 #[cfg(test)]

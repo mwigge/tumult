@@ -194,7 +194,7 @@ pub(crate) async fn gameday(facts: &Facts<'_>, drafts: &[String]) -> Result<Answ
     let day = day_of(&steps, environment);
     tumult_core::engine::check_gameday(&day)
         .map_err(|error| Refused::Source(format!("the drafts give no GameDay: {error}")))?;
-    let toon = toon_format::encode_default(&day)
+    let toon = tumult_core::toon::write(&day)
         .map_err(|error| Refused::Source(format!("the GameDay is no TOON: {error}")))?;
     let played: Vec<Value> = day
         .experiments

@@ -10,7 +10,7 @@ use crate::model::{AgenticError, AgenticRunResult};
 ///
 /// Returns [`AgenticError::Journal`] if encoding fails.
 pub fn encode_result(result: &AgenticRunResult) -> Result<String, AgenticError> {
-    toon_format::encode_default(result).map_err(|err| AgenticError::Journal(err.to_string()))
+    tumult_core::toon::write(result).map_err(|err| AgenticError::Journal(err.to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,7 +82,7 @@ pub struct AgenticJournalWriteSummary {
 ///
 /// Returns [`AgenticError::Journal`] if encoding fails.
 pub fn encode_metadata_journal(evidence: &AgenticJournalEvidence) -> Result<String, AgenticError> {
-    toon_format::encode_default(evidence).map_err(|err| AgenticError::Journal(err.to_string()))
+    tumult_core::toon::write(evidence).map_err(|err| AgenticError::Journal(err.to_string()))
 }
 
 #[must_use]

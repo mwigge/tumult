@@ -32,7 +32,7 @@ pub(crate) mod test_support {
     where
         T: serde::Serialize + serde::de::DeserializeOwned + std::fmt::Debug,
     {
-        let encoded = toon_format::encode_default(value).expect("TOON encode failed");
+        let encoded = crate::toon::write(value).expect("TOON encode failed");
         toon_format::decode_default(&encoded).expect("TOON decode failed")
     }
 }

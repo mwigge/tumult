@@ -25,7 +25,7 @@ pub fn validate_experiment(
     tool_policy: &tumult_exec::TakenPolicy,
     runs_here: bool,
 ) -> Result<String, ToolError> {
-    let experiment = parse_file(experiment_path)?;
+    let (experiment, old_form) = parse_file(experiment_path)?;
     let no_vars = std::collections::HashMap::new();
     check_before_run(&experiment, &no_vars, tool_policy).map_err(ToolError::Validation)?;
     let mut valid = format!(
@@ -34,6 +34,7 @@ pub fn validate_experiment(
         experiment.method.len(),
         experiment.rollbacks.len()
     );
+    valid.push_str(&old_form);
     let policy = tool_policy.as_ref().ok().map(AsRef::as_ref);
     for line in tumult_intelligence::agent_policy::warning_lines(&experiment, policy) {
         valid.push('\n');
@@ -64,9 +65,40 @@ pub fn validate_experiment(
     })
 }
 
-fn parse_file(path: &str) -> Result<tumult_core::types::Experiment, ToolError> {
-    let content = std::fs::read_to_string(Path::new(path))?;
-    tumult_core::engine::parse_experiment(&content).map_err(|e| ToolError::Parse(e.to_string()))
+/// The experiment in the file at `path`, and a warning on a new line when the
+/// file is in a form that only the versions up to 3.1.1 read, else no text.
+fn parse_file(path: &str) -> Result<(tumult_core::types::Experiment, String), ToolError> {
+    use tumult_core::types::Experiment;
+    let content = read_text(Path::new(path))?;
+    let experiment = tumult_core::engine::parse_experiment(&content)
+        .map_err(|e| ToolError::Parse(e.to_string()))?;
+    let old_form = tumult_core::toon::old_form::<Experiment>(&content)
+        .map_or_else(String::new, |said| {
+            format!("\nWarning: the file is in {said}")
+        });
+    Ok((experiment, old_form))
+}
+
+/// The text of the experiment or the `GameDay` in the file at `path`. No more
+/// is read than the daemon takes, whatever the file says of its size.
+///
+/// # Errors
+///
+/// Returns a [`ToolError`] when the file cannot be read or holds more.
+pub(super) fn read_text(path: &Path) -> Result<String, ToolError> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(MAX_DEFINITION_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_DEFINITION_BYTES {
+        return Err(ToolError::InvalidInput(
+            "the file is too large: an experiment or a GameDay may have 1 MB. Check that the \
+             path leads to the right file"
+                .into(),
+        ));
+    }
+    Ok(text)
 }
 
 /// The text of the definition at `path`, which the call names `named`, to
@@ -76,14 +108,14 @@ fn parse_file(path: &str) -> Result<tumult_core::types::Experiment, ToolError> {
 ///
 /// Returns why it is not read, in the name of the call.
 pub fn read_definition(path: &str, named: &str) -> Result<String, ToolError> {
-    let refused = |why: String| ToolError::InvalidInput(format!("{named}: {why}"));
-    let size = std::fs::metadata(path)
-        .map_err(|e| refused(e.to_string()))?
-        .len();
-    if size > MAX_DEFINITION_BYTES {
-        return Err(refused("too large for a definition".into()));
-    }
-    std::fs::read_to_string(path).map_err(|e| refused(e.to_string()))
+    read_text(Path::new(path)).map_err(|error| {
+        let why = match error {
+            ToolError::Io(error) => error.to_string(),
+            ToolError::InvalidInput(why) => why,
+            other => other.to_string(),
+        };
+        ToolError::InvalidInput(format!("{named}: {why}"))
+    })
 }
 
 /// What `tumult run --dry-run` says of the experiment at `experiment_path`
@@ -100,7 +132,7 @@ pub fn dry_run(
     tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<LookedAt, ToolError> {
     let vars = &vars.clone().into_iter().collect();
-    let written = parse_file(experiment_path)?;
+    let (written, old_form) = parse_file(experiment_path)?;
     check_before_run(&written, vars, tool_policy).map_err(ToolError::Validation)?;
     let filled = filled_from_host(&written, vars, tool_policy).map_err(
         |(NotFilled::Refused(said) | NotFilled::Missing(said))| ToolError::Validation(said),
@@ -110,7 +142,7 @@ pub fn dry_run(
         .map_err(|(Filled::Invalid(said) | Filled::Refused(said))| ToolError::Validation(said))?;
     // The plan as it is written: a value of the host is not shown.
     Ok(LookedAt {
-        plan: tumult_exec::plan_text::dry_run(&written, &cleared.admin),
+        plan: tumult_exec::plan_text::dry_run(&written, &cleared.admin) + &old_form,
         lacks: tumult_intelligence::agent_policy::lacks(
             &written,
             tumult_intelligence::agent_policy::Asked {
@@ -420,7 +452,7 @@ pub(super) fn check_replaces<J: serde::de::DeserializeOwned>(
         ))
     };
     let content = std::fs::read_to_string(path).map_err(|e| refused(e.to_string()))?;
-    toon_format::decode_default::<J>(&content)
+    tumult_core::toon::read::<J>(&content)
         .map(drop)
         .map_err(|e| refused(e.to_string()))
 }
@@ -474,7 +506,7 @@ pub fn run_experiment(request: RunExperimentRequest<'_>) -> Result<StructuredRep
     // A run over MCP gets no template values. Same semantics as `tumult
     // run`: the configuration and the secrets resolve up front, and a
     // missing one fails the call.
-    let written = parse_file(request.experiment_path)?;
+    let written = parse_file(request.experiment_path)?.0;
     let no_vars = std::collections::HashMap::new();
     check_before_run(&written, &no_vars, request.tool_policy).map_err(ToolError::Validation)?;
     let experiment = filled_from_host(&written, &no_vars, request.tool_policy).map_err(
@@ -821,6 +853,33 @@ mod tests {
         assert!(!said.contains(&value), "{said}");
     }
 
+    #[test]
+    fn validate_and_the_dry_run_say_what_to_write_in_a_file_of_an_old_form() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("old.toon");
+        let toon = |gap: &str| {
+            format!(
+                "title: old\nmethod[1]:\n  - name: rest\n    activity_type: action\n    \
+                 provider:\n      type: native\n      plugin: tumult-hold\n{gap}      function: \
+                 noop\n      arguments:\n        text: nothing\n"
+            )
+        };
+        let warning = "\nWarning: the file is in an old form that a later release will not read: line 8: remove \
+                       the blank line";
+        for (gap, warned) in [("\n", true), ("", false)] {
+            std::fs::write(&path, toon(gap)).unwrap();
+            let path = path.to_str().unwrap();
+            let policy = crate::tools::test_support::tools_beside(path);
+
+            let valid = validate_experiment(path, policy, true).unwrap();
+            let no_vars = std::collections::BTreeMap::new();
+            let looked = dry_run(path, &no_vars, &[], policy).unwrap().plan;
+
+            assert_eq!(valid.contains(warning), warned, "{valid}");
+            assert_eq!(looked.contains(warning), warned, "{looked}");
+        }
+    }
+
     // ── dry_run ───────────────────────────────────────────────
 
     #[test]
@@ -847,6 +906,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_over_the_limit_is_neither_validated_nor_dry_run() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("big.toon");
+        let bytes = usize::try_from(MAX_DEFINITION_BYTES).unwrap();
+        std::fs::write(&path, format!("title: t\n{}", "#\n".repeat(bytes / 2))).unwrap();
+        let path = path.to_str().unwrap();
+        let policy = crate::tools::test_support::tools_beside(path);
+
+        let valid = validate_experiment(path, policy, true).unwrap_err();
+        let no_vars = std::collections::BTreeMap::new();
+        let looked = dry_run(path, &no_vars, &[], policy).unwrap_err();
+
+        for said in [valid.to_string(), looked.to_string()] {
+            assert!(said.contains("may have 1 MB"), "{said}");
+        }
+    }
+
+    #[test]
     fn a_definition_over_the_limit_of_the_daemon_is_not_read() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("big.toon");
@@ -860,7 +937,10 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let gone = read(&path).unwrap_err().to_string();
 
-        assert!(refused.contains("big.toon: too large"), "{refused}");
+        assert!(
+            refused.contains("big.toon: the file is too large"),
+            "{refused}"
+        );
         for said in [refused, gone] {
             assert!(!said.contains(dir.path().to_str().unwrap()), "{said}");
         }

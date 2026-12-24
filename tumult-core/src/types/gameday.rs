@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn a_score_with_no_recovery_writes_none_and_an_older_one_still_reads() {
         let not_measured = ResilienceScore::compute(Some(1.0), None, Some(1.0), 1.0);
-        let written = toon_format::encode_default(&not_measured).expect("encode");
+        let written = crate::toon::write(&not_measured).expect("encode");
         assert!(!written.contains("recovery_compliance"), "{written}");
         assert_eq!(toon_round_trip(&not_measured), not_measured);
 
@@ -713,10 +713,10 @@ mod tests {
 
         assert_eq!(measured.load_text(), "0.75");
         assert_eq!(not_measured.load_text(), "not measured");
-        let written = toon_format::encode_default(&not_measured).expect("encode");
+        let written = crate::toon::write(&not_measured).expect("encode");
         assert!(!written.contains("load_impact_tolerance"), "{written}");
         assert_eq!(toon_round_trip(&not_measured), not_measured);
-        let written = toon_format::encode_default(&measured).expect("encode");
+        let written = crate::toon::write(&measured).expect("encode");
         assert!(written.contains("load_impact_tolerance: 0.75"), "{written}");
     }
 
@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn a_new_game_day_journal_writes_no_verdict_word() {
-        let written = toon_format::encode_default(&small_journal(None)).expect("encode");
+        let written = crate::toon::write(&small_journal(None)).expect("encode");
 
         assert!(!written.contains("compliance_status"), "{written}");
         for word in ["COMPLIANT", "PARTIAL"] {
@@ -792,7 +792,7 @@ mod tests {
 
     #[test]
     fn a_game_day_journal_stored_with_a_verdict_word_still_reads() {
-        let old = toon_format::encode_default(&small_journal(Some("PARTIAL"))).expect("encode");
+        let old = crate::toon::write(&small_journal(Some("PARTIAL"))).expect("encode");
         assert!(old.contains("compliance_status: PARTIAL"), "{old}");
 
         let read: GameDayJournal = toon_format::decode_default(&old).expect("decode");
@@ -844,7 +844,7 @@ mod tests {
     #[test]
     fn a_score_with_no_pass_rate_writes_none_and_reads_back() {
         let score = ResilienceScore::compute(None, None, Some(1.0), 1.0);
-        let written = toon_format::encode_default(&score).expect("encode");
+        let written = crate::toon::write(&score).expect("encode");
 
         assert!(!written.contains("pass_rate"), "{written}");
         assert_eq!(toon_round_trip(&score), score);

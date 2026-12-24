@@ -78,7 +78,7 @@ fn write_plugin(root: &Path, name: &str, actions: &[&str]) {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("plugin.toon"),
-        toon_format::encode_default(&manifest).unwrap(),
+        tumult_core::toon::write(&manifest).unwrap(),
     )
     .unwrap();
     for action in actions {

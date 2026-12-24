@@ -32,7 +32,7 @@ pub fn read_journal(
     }
 
     let raw = std::fs::read_to_string(journal_path).map_err(ToolError::Io)?;
-    let journal: Journal = toon_format::decode_default(&raw)
+    let journal: Journal = tumult_core::toon::read(&raw)
         .map_err(|e| ToolError::Parse(format!("not a valid journal file: {e}")))?;
 
     let summary = serde_json::json!({
@@ -532,7 +532,7 @@ mod tests {
             people: None,
         };
         let path = dir.path().join("traced.toon");
-        std::fs::write(&path, toon_format::encode_default(&journal).unwrap()).unwrap();
+        std::fs::write(&path, tumult_core::toon::write(&journal).unwrap()).unwrap();
 
         let output = query_traces(path.to_str().unwrap()).unwrap();
         assert!(

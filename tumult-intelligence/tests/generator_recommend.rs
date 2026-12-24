@@ -111,7 +111,7 @@ fn recommend_adds_the_candidates_and_keeps_every_field_it_had() {
         dir.path(),
         &[
             ("redis-chaos", &redis_chaos(), false),
-            ("broken", "title: [", false),
+            ("broken", "title: \"", false),
         ],
     );
 
@@ -174,8 +174,10 @@ fn recommend_adds_the_candidates_and_keeps_every_field_it_had() {
 fn redis_named(system: &str, container: &str) -> String {
     let mut experiment = tumult_core::engine::parse_experiment(&redis_chaos()).unwrap();
     experiment.target.as_mut().unwrap().system = system.to_string();
-    let text = tumult_authoring::encode_experiment(&experiment).unwrap();
-    text.replace("docker-redis-1", &container.replace('"', ""))
+    let name = serde_json::to_string(container).unwrap();
+    let json = serde_json::to_string(&experiment).unwrap();
+    let renamed = json.replace("docker-redis-1", name.trim_matches('"'));
+    tumult_authoring::encode_experiment(&serde_json::from_str(&renamed).unwrap()).unwrap()
 }
 
 /// Names that try to reach the terminal or the agent: a clear screen, a
@@ -222,7 +224,7 @@ fn text_from_the_lake_reaches_no_output_raw_and_no_draft_carries_it() {
                     redis_named(&format!("s{name}"), "redis-1"),
                 ),
                 (format!("x-{i}"), redis_named("redis", name)),
-                (format!("{name}-def"), "title: [".to_string()),
+                (format!("{name}-def"), "title: \"".to_string()),
             ]
         })
         .chain([("clean".to_string(), redis_named("redis", "redis-1"))])

@@ -1,6 +1,7 @@
 <script lang="ts">
     // What a person has to know of a plan that the daemon takes: the steps
-    // under an entry of the operator, and what a fault of the plan lacks.
+    // under an entry of the operator, what a fault of the plan lacks, and a
+    // file in a form that a later release will not read.
     import type { PlanWarning } from '#lib/types.js';
 
     let {
@@ -21,6 +22,9 @@
 
     const steps = $derived(operatorSteps.length === 1 ? '1 step' : `${operatorSteps.length} steps`);
     const are = $derived(operatorSteps.length === 1 ? 'is' : 'are');
+    const OLD_FORM = 'definition.old_form';
+    const oldForm = $derived(warnings.find((warning) => warning.rule === OLD_FORM));
+    const lacks = $derived(warnings.filter((warning) => warning.rule !== OLD_FORM));
 </script>
 
 {#if unknown}
@@ -47,11 +51,16 @@
         </ul>
     </div>
 {/if}
-{#if warnings.length > 0}
+{#if oldForm}
+    <div class="note" role="status" data-testid="plan-old-form">
+        The file is in {oldForm.reason}
+    </div>
+{/if}
+{#if lacks.length > 0}
     <div class="note" role="status" data-testid="plan-warnings">
         <b> You may ask for this run. An AI agent may not, because of its fault: </b>
         <ul>
-            {#each warnings as warning (warning.rule)}
+            {#each lacks as warning (warning.rule)}
                 <li><span class="mono">{warning.rule}</span>: {warning.reason}</li>
             {/each}
         </ul>

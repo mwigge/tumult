@@ -58,5 +58,6 @@ pub mod store;
 /// Bridge for driving async futures from synchronous code.
 pub mod sync_bridge;
 pub mod tool_policy;
+pub mod toon;
 /// Core data model types for Tumult experiments.
 pub mod types;

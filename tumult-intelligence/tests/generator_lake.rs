@@ -458,7 +458,7 @@ fn the_newest_version_of_a_definition_in_an_environment_is_its_target() {
 fn a_definition_that_can_not_be_read_is_told_only_to_one_who_sees_everything() {
     let made = Made::new();
     let mut broken = definition(&redis("broken", "cache", Some("prod")), 1);
-    broken.definition_toon = "title: [".into();
+    broken.definition_toon = "title: \"".into();
     let store = Store::open(&made.path).unwrap();
     let writer = store.writer().unwrap();
     writer.register_definition(&broken).unwrap();

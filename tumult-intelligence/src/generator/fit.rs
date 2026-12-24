@@ -519,7 +519,7 @@ impl FitTable {
         native: &NativeExecutorRegistry,
     ) -> Result<Self, TableError> {
         let table: Table =
-            toon_format::decode_default(text).map_err(|e| TableError::Unreadable(e.to_string()))?;
+            tumult_core::toon::read(text).map_err(|e| TableError::Unreadable(e.to_string()))?;
         let healthy: BTreeMap<(String, String), Tolerance> = table
             .healthy
             .into_iter()
@@ -779,7 +779,7 @@ fn fits_of(
     let Some(text) = found.text_of(Path::new("plugin.toon")) else {
         return Ok(BTreeMap::new());
     };
-    let read: FitsOf = toon_format::decode_default(text).map_err(|e| {
+    let read: FitsOf = tumult_core::toon::read(text).map_err(|e| {
         TableError::Unreadable(format!("the manifest of {}: {e}", found.manifest.name))
     })?;
     let actions = read

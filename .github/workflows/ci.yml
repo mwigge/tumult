@@ -395,6 +395,10 @@ jobs:
       # in ALLOWED inside the script.
       - run: python3 scripts/test-check-sql-quoting.py
       - run: python3 scripts/check-sql-quoting.py
+      # A check, an approval and a run read one TOON text alike: only
+      # tumult-core/src/toon.rs calls the library.
+      - run: python3 scripts/test-check-toon-reader.py
+      - run: python3 scripts/check-toon-reader.py
       # A value of a step reaches a bundled plugin script as a TUMULT_*
       # variable, and no script runs it as code or changes the host beyond
       # its fault (the rules are in the script).

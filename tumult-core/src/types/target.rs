@@ -307,7 +307,7 @@ mod tests {
         let t = Tolerance::Number;
         let decoded: Tolerance = toon_round_trip(&t);
         assert_eq!(decoded, t);
-        let written = toon_format::encode_default(&t).expect("encode");
+        let written = crate::toon::write(&t).expect("encode");
         assert_eq!(written.trim(), "type: number");
         let read: Tolerance = toon_format::decode_default("type: number\n").expect("decode");
         assert_eq!(read, Tolerance::Number);

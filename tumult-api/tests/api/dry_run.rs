@@ -46,6 +46,43 @@ fn rows_of_runs(p: &People) -> Vec<Value> {
     reader.query_json_rows(sql).unwrap()
 }
 
+/// The one step plan, with a blank line where 3.1.2 takes none.
+fn in_an_old_form() -> String {
+    PLUGIN_TOON.replacen(
+        "      plugin: admin-plugin",
+        "\n      plugin: admin-plugin",
+        1,
+    )
+}
+
+#[tokio::test]
+async fn a_file_in_an_old_form_runs_with_a_warning_and_one_of_now_has_none() {
+    let tools = Tools::new();
+    let p = asked(&tools).await;
+    for (toon, warned) in [(in_an_old_form(), true), (PLUGIN_TOON.to_string(), false)] {
+        let send = json!({"toon": toon});
+        let (_, kept) = post_auth(&p.srv.base, "/api/runs/validate", &p.olga, send).await;
+        let (_, looked) = dry_run(&p, &p.olga, &toon).await;
+
+        assert_eq!(kept["valid"], true, "{kept}");
+        assert_eq!(looked["allowed"], true, "{looked}");
+        for answer in [kept, looked] {
+            let warnings = answer["warnings"].as_array().expect("warnings");
+            let old: Vec<&Value> = warnings
+                .iter()
+                .filter(|warning| warning["rule"] == "definition.old_form")
+                .collect();
+            assert_eq!(old.len(), usize::from(warned), "{answer}");
+            let says = "line 8: remove the blank line";
+            assert!(
+                old.iter()
+                    .all(|one| one["reason"].as_str().unwrap().contains(says)),
+                "{answer}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_dry_run_gives_the_tier_the_approver_and_the_tools_and_stores_nothing() {
     let tools = Tools::new();

@@ -302,7 +302,7 @@ pub(crate) mod test_support {
             };
             let plugin_dir = catalog.join(name);
             std::fs::create_dir_all(&plugin_dir).unwrap();
-            let toon = toon_format::encode_default(&manifest).unwrap();
+            let toon = tumult_core::toon::write(&manifest).unwrap();
             std::fs::write(plugin_dir.join("plugin.toon"), toon).unwrap();
         }
         let mut env = plugin_path_guard(&catalog);
@@ -489,7 +489,7 @@ pub(crate) mod test_support {
         dir: &std::path::Path,
         experiment: &tumult_core::types::Experiment,
     ) -> String {
-        let toon = toon_format::encode_default(experiment).unwrap();
+        let toon = tumult_core::toon::write(experiment).unwrap();
         let path = dir.join("test.toon");
         std::fs::write(&path, toon).unwrap();
         path.to_str().unwrap().to_string()

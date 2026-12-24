@@ -250,7 +250,7 @@ fn the_next_step_of_a_gap_names_the_arguments_its_script_reads() {
     let draft = item_about(&advice, "tumult-pumba")["draft_toon"]
         .as_str()
         .unwrap();
-    assert!(draft.contains("container: \"demo-target\""), "{draft}");
+    assert!(draft.contains("container: demo-target\n"), "{draft}");
     assert!(!draft.contains("target: "), "{draft}");
 }
 

@@ -128,7 +128,7 @@ fn exit_code_for(error: &anyhow::Error) -> ExitCode {
 fn print_journal_json(path: &Path) -> anyhow::Result<()> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read journal: {}", path.display()))?;
-    let journal: tumult_core::types::Journal = toon_format::decode_default(&content)
+    let journal: tumult_core::types::Journal = tumult_core::toon::read(&content)
         .with_context(|| format!("failed to decode journal: {}", path.display()))?;
     let json = serde_json::to_string_pretty(&journal)
         .with_context(|| format!("failed to encode journal as JSON: {}", path.display()))?;
