@@ -248,7 +248,7 @@ const draft = {
     bound: false,
     next: [
         'A person reads the draft and its reasons.',
-        'Dry-run it for staging and ask for the run. It waits until an admin who did not ask for it approves it.',
+        'Dry-run it for staging and ask for the run. It waits until an admin approves it: the dry run says whether that may be you.',
     ],
     versions: [
         {

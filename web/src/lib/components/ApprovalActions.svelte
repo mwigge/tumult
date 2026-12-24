@@ -4,8 +4,15 @@
     // the admin-only two-step break-glass override (open the form, then
     // confirm with a justification).
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import { needsAdmin, offersApprove, requestChanges } from '#lib/approval.js';
-    import type { RunAuditEntry, RunDetail, RunExecState } from '#lib/types.js';
+    import {
+        daemonPlace,
+        needsAdmin,
+        offersApprove,
+        OWN_RUN,
+        ownRunBlocked,
+        requestChanges,
+    } from '#lib/approval.js';
+    import type { ApprovalDecision, RunAuditEntry, RunDetail, RunExecState } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import BoundTools from './BoundTools.svelte';
     import Panel from './Panel.svelte';
@@ -33,6 +40,14 @@
         rejected: '✗ rejected',
         voided: 'approval void',
     };
+
+    /** A decision in words, and that the approver is the one who asked. */
+    function decisionText(d: ApprovalDecision, requestedBy: string): string {
+        const text = DECISION_TEXT[d.decision];
+        return d.decision === 'approved' && d.approver === requestedBy
+            ? `${text} by the person who asked for it`
+            : text;
+    }
 
     // The binding the reader saw first. The page polls, so the request can
     // change under the reader: a release waits until they say they read it.
@@ -100,6 +115,7 @@
 {#if approval.request}
     {@const req = approval.request}
     {@const ttl = expiry(req.expires_at_ns)}
+    {@const ownBlocked = ownRunBlocked(req)}
     <Panel style="margin-bottom: var(--space-4)">
         <h2>
             Approval chain
@@ -117,7 +133,11 @@
         </h2>
 
         <div class="ap-meta">
-            <div><span class="label-caps">Env</span><b>{req.env}</b></div>
+            <div>
+                <span class="label-caps">Env</span><b>
+                    {req.env}{req.env_stated === false ? ' (not stated)' : ''}
+                </b>
+            </div>
             <div><span class="label-caps">Target</span><b>{req.target ?? '—'}</b></div>
             <div>
                 <span class="label-caps">Requested by</span>
@@ -153,7 +173,7 @@
                     <div class="entry">
                         <span class="mono ts">{fmtTs(d.decided_at_ns)}</span>
                         <span class="event {d.decision === 'approved' ? 'ok-text' : 'fail-text'}">
-                            {DECISION_TEXT[d.decision]}
+                            {decisionText(d, req.requested_by)}
                         </span>
                         <span class="actor">{d.approver}</span>
                         <span class="detail">{d.note ?? ''}</span>
@@ -166,8 +186,14 @@
 
         {#if runState === 'pending_approval' && approval.cannot_approve}
             <div class="blocked-line" role="status">{approval.cannot_approve.hint}</div>
+        {:else if runState === 'pending_approval' && canDecide && ownBlocked}
+            <div class="blocked-line" role="status">{ownBlocked}</div>
         {:else if runState === 'pending_approval' && canDecide}
+            {#if req.asked_by_you}
+                <p class="binds">{OWN_RUN}</p>
+            {/if}
             <p class="binds">
+                {daemonPlace(req.daemon_environment)}
                 {#if needsAdmin({ canDecide, isAdmin }, req.approver_role)}
                     An administrator approves a run of tier {req.tier}.
                 {/if}
@@ -177,13 +203,15 @@
 
         {#if runState === 'pending_approval' && canDecide}
             <div class="ap-actions">
-                <input
-                    type="text"
-                    aria-label="Decision note"
-                    placeholder="decision note…"
-                    bind:value={approvalNote}
-                />
-                {#if offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
+                {#if !ownBlocked}
+                    <input
+                        type="text"
+                        aria-label="Decision note"
+                        placeholder="decision note…"
+                        bind:value={approvalNote}
+                    />
+                {/if}
+                {#if !ownBlocked && offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
                     <button
                         class="btn"
                         onclick={() => decide(true)}
@@ -192,9 +220,15 @@
                         Approve
                     </button>
                 {/if}
-                <button class="btn danger" onclick={() => decide(false)} disabled={approvalBusy}>
-                    Reject
-                </button>
+                {#if !ownBlocked}
+                    <button
+                        class="btn danger"
+                        onclick={() => decide(false)}
+                        disabled={approvalBusy}
+                    >
+                        Reject
+                    </button>
+                {/if}
                 {#if isAdmin && !breakGlassOpen}
                     <button class="btn glass" onclick={() => (breakGlassOpen = true)}>
                         Break glass

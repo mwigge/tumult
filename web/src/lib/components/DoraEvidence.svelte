@@ -98,6 +98,7 @@
                                             <span class="mono">{e.evidence_id}</span>
                                         {/if}
                                         {#if e.experiment}<div class="dim">{e.experiment}</div>{/if}
+                                        {#if e.approval}<div class="dim">{e.approval}</div>{/if}
                                         {#each e.slos ?? [] as cost (cost.slo_id)}
                                             <div class="dim" data-testid="slo-cost">
                                                 SLO <a href={sloPage(cost.slo_id)}>{cost.name}</a>
