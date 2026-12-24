@@ -64,10 +64,10 @@ const WAYS_IN: [(&str, Ask); 18] = [
         p.mcp("tumult_dry_run", &file())
     }),
     ("MCP dry run", |p| {
-        p.mcp_of_the_daemon("tumult_dry_run", asked_for())
+        p.mcp_of_the_daemon("tumult_dry_run", &asked_for())
     }),
     ("MCP submit", |p| {
-        p.mcp_of_the_daemon("tumult_submit_run", submitted())
+        p.mcp_of_the_daemon("tumult_submit_run", &submitted())
     }),
     ("POST /api/runs/validate", |p| {
         p.post("runs/validate", &json!({"toon": p.toon()}))
@@ -255,9 +255,9 @@ impl Place {
         self.mcp_with(&[], tool, arguments)
     }
 
-    fn mcp_of_the_daemon(&self, tool: &str, arguments: Value) -> Option<String> {
+    fn mcp_of_the_daemon(&self, tool: &str, arguments: &Value) -> Option<String> {
         let daemon = [("TUMULT_DAEMON_URL", self.daemon.base.as_str())];
-        self.mcp_with(&daemon, tool, &arguments)
+        self.mcp_with(&daemon, tool, arguments)
     }
 
     fn mcp_with(&self, env: &[(&str, &str)], tool: &str, arguments: &Value) -> Option<String> {
