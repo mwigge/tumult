@@ -97,6 +97,9 @@ impl Place {
         "On a test server, the admin adds TUMULT_ENVIRONMENT=dev to the settings of tumultd and \
          starts it again. Then a person may approve their own runs.";
 
+    /// Whom the one who asked turns to.
+    const ASK: &'static str = "Ask a person who may approve it to open the page of this run.";
+
     /// Why the person who asked for the run may not approve it, and what to
     /// do, in plain words; `None` when they may.
     #[must_use]
@@ -104,11 +107,13 @@ impl Place {
         match self {
             Self::Production(why) => Some(format!(
                 "You asked for this run, and it is for production, so another person has to \
-                 approve it. {why}"
+                 approve it. {why} {}",
+                Self::ASK
             )),
             Self::Unsaid => Some(format!(
                 "You asked for this run, and Tumult does not know what kind of server this is, \
-                 so another person has to approve it. {}",
+                 so another person has to approve it. {} {}",
+                Self::ASK,
                 Self::HOW_TO_SAY_IT
             )),
             Self::NotProduction => None,
@@ -225,6 +230,20 @@ mod tests {
             daemon: Some("lab"),
         };
         assert!(why(&place_of(&db_path, &asked)).contains("can not be read"));
+    }
+
+    #[test]
+    fn who_may_not_approve_their_own_run_is_told_why_and_whom_to_ask() {
+        let ask = "Ask a person who may approve it to open the page of this run.";
+        let production = Place::Production("The daemon runs in \"live\".".into());
+        let told = production.needs_another_person().unwrap();
+        assert!(
+            told.ends_with(&format!("The daemon runs in \"live\". {ask}")),
+            "{told}"
+        );
+        assert!(!told.contains("TUMULT_ENVIRONMENT"), "{told}");
+        let unsaid = Place::Unsaid.needs_another_person().unwrap();
+        assert!(unsaid.contains(ask), "{unsaid}");
     }
 
     #[test]

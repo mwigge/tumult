@@ -583,7 +583,8 @@ Try in Krönika:
   Approvals                          approve that run yourself: the demo is not production
   GameDays                           launch 'Q4 Platform Resilience Programme' again
   SLOs                               three SLOs of api-worker: one met, one with its budget nearly
-                                     spent, one draft that bob can activate
+                                     spent, one draft. Another person activates it: sign in
+                                     as bob, password demo-bob-permanent-pw
   Author                             pick a fault; a wizard writes the experiment file
 
 The runs of the UI happen in the container of Krönika. They reach the demo app

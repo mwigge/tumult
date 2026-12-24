@@ -72,7 +72,7 @@
 
     // An error of the run itself says why already.
     const why = $derived(
-        ended && !detail?.run.error && telemetry
+        ended && !detail?.run.error && telemetry?.evidence
             ? runWhy(telemetry.experiment.status, telemetry.evidence)
             : null,
     );

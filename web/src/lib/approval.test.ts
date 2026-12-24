@@ -107,7 +107,7 @@ describe('who approves the run a dry run would ask for', () => {
 
     it('is another person in production and may be the one who asks elsewhere', () => {
         expect(whoApproves(asked('T3', 'it is for production'))).toBe(
-            'Another person with the role admin has to approve this run.',
+            'Another person has to approve this run, with the role admin. It is for production, or Tumult does not know what kind of server this is.',
         );
         expect(whoApproves(asked('T1', null))).toContain('You may approve this run yourself');
         expect(whoApproves(asked('T1', null))).toContain('approver or admin');

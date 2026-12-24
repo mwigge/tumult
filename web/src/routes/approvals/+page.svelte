@@ -140,16 +140,19 @@
     title="Approvals"
     sub={rows
         ? `${rows.length} pending. ${daemonPlace(daemonEnvironment)}`
-        : 'gated runs that wait for one approval'}
+        : 'runs that wait until a person approves them'}
 />
 
 <Panel scroll>
     {#if error}
-        <State kind="error">Failed to load the approvals queue: {error}</State>
+        <State kind="error">The list of runs that wait did not load: {error}</State>
     {:else if !rows}
         <State kind="loading" height={200} />
     {:else if rows.length === 0}
-        <State kind="empty">Nothing awaiting approval.</State>
+        <State kind="empty">
+            No run waits for approval. A run that injects a fault waits here until a person approves
+            it. Ask for one in <a href="/runs/new">New run</a>.
+        </State>
     {:else}
         <table class="data">
             <thead>

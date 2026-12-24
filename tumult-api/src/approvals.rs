@@ -237,13 +237,17 @@ fn forbidden_reason(lack: Lack, approver: &Approver, request: &Request<'_>) -> S
     match lack {
         Lack::Distance => request.place.needs_another_person().unwrap_or_default(),
         Lack::Role => format!(
-            "a run of tier {tier} is approved by a user with the admin role, and yours is {}",
+            "A run of tier {tier} needs an admin to approve it, and your role is {}. Ask an admin to \
+             open the page of this run.",
             approver.role
         ),
-        Lack::Environment => format!("environment {env:?} is outside your scopes"),
+        Lack::Environment => format!(
+            "This run is for the environment {env:?}, and your user may not act there. Ask an \
+             admin who may."
+        ),
         Lack::EveryEnvironment => format!(
-            "this run has no execution binding, so its approval binds the plan to environment \
-             {env:?}. Only an admin who may act in every environment can give it"
+            "No admin bound this plan to the environment {env:?} before, so its approval does \
+             that. Ask an admin who may act in every environment to open the page of this run."
         ),
     }
 }
@@ -1058,9 +1062,51 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tumult_auth::Role;
     use tumult_lake::{NewRun, Store};
 
     const HOUR_NS: i64 = 3_600 * 1_000_000_000;
+
+    #[test]
+    fn who_may_not_approve_is_told_why_and_whom_to_ask() {
+        let request = Request {
+            tier: "T3",
+            env: "eu",
+            bound: false,
+            requested_by: "dave",
+            place: Place::NotProduction,
+            expires_at_ns: None,
+            break_glass: false,
+        };
+        let bob = Approver {
+            username: "bob".into(),
+            role: Role::Approver,
+            scopes: vec!["dev".into()],
+        };
+        for (lack, why, ask) in [
+            (
+                Lack::Role,
+                "A run of tier T3 needs an admin to approve it, and your role is approver.",
+                "Ask an admin to open the page of this run.",
+            ),
+            (
+                Lack::Environment,
+                "This run is for the environment \"eu\", and your user may not act there.",
+                "Ask an admin who may.",
+            ),
+            (
+                Lack::EveryEnvironment,
+                "No admin bound this plan to the environment \"eu\" before, so its approval does \
+                 that.",
+                "Ask an admin who may act in every environment to open the page of this run.",
+            ),
+        ] {
+            assert_eq!(
+                forbidden_reason(lack, &bob, &request),
+                format!("{why} {ask}")
+            );
+        }
+    }
 
     #[test]
     fn business_hours_are_from_seven_to_nineteen() {

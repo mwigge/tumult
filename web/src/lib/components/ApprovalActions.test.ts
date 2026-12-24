@@ -71,13 +71,15 @@ describe('the approval chain of a run that waits for approval', () => {
             expect(html).toContain('>Approve<');
             expect(html).toContain('>Reject<');
             expect(html).not.toContain('No one can approve');
-            expect(html).not.toContain('An administrator approves');
+            expect(html).not.toContain('needs an administrator to approve it');
         }
     });
 
     it('tells an approver that an administrator approves a tier T3 run', () => {
         const html = shown(null, false);
-        expect(html).toContain('An administrator approves a run of tier T3.');
+        expect(html).toContain(
+            'A run of tier T3 needs an administrator to approve it. Ask one to open this page.',
+        );
         expect(html).not.toContain('>Approve<');
         expect(html).toContain('>Reject<');
     });
@@ -85,7 +87,7 @@ describe('the approval chain of a run that waits for approval', () => {
     it('says what one approval binds, and does not speak of a quorum', () => {
         const html = shown(null, true);
         expect(html).toContain(
-            'One approval binds this plan and its tools to its environment and target, for this run.',
+            'Your approval is for this run only: this plan and its tools, in this environment and on this target.',
         );
         expect(html).toMatch(/data-testid="approval-count"[^>]*>0\/1</);
         expect(html.toLowerCase()).not.toContain('quorum');

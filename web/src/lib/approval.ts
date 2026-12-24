@@ -49,6 +49,15 @@ export function ownRunBlocked(request: OwnRun): string | null {
 export const OWN_RUN =
     'You asked for this run. It is not for production, so you may approve it yourself: read the plan first. The records will say that no other person looked at it.';
 
+/** What one approval is for. */
+export const WHAT_IT_BINDS =
+    'Your approval is for this run only: this plan and its tools, in this environment and on this target.';
+
+/** What a person who is no administrator is told of a run of the tier `tier`. */
+export function adminApproves(tier: string): string {
+    return `A run of tier ${tier} needs an administrator to approve it. Ask one to open this page.`;
+}
+
 /** Where the daemon runs, in one sentence for the one who approves. */
 export function daemonPlace(environment: string | null | undefined): string {
     return environment
@@ -69,7 +78,7 @@ export function whoApproves(dry: DryRunResponse | null): string | null {
         return null;
     const role = context.tier === 'T3' ? 'admin' : 'approver or admin';
     return context.needs_another_person
-        ? `Another person with the role ${role} has to approve this run.`
+        ? `Another person has to approve this run, with the role ${role}. It is for production, or Tumult does not know what kind of server this is.`
         : `You may approve this run yourself when your role is ${role}: it is not for production.`;
 }
 

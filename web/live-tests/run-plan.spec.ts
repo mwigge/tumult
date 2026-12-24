@@ -109,7 +109,7 @@ test('a run that waits for approval says that one admin approves it', async ({ p
     await expect(page.getByTestId('approval-count')).toHaveText('0/1');
     await expect(
         page.getByText(
-            'One approval binds this plan and its tools to its environment and target, for this run.',
+            'Your approval is for this run only: this plan and its tools, in this environment and on this target.',
         ),
     ).toBeVisible();
 

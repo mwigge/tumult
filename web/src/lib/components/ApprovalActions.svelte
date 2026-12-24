@@ -5,10 +5,12 @@
     // confirm with a justification).
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
     import {
+        OWN_RUN,
+        WHAT_IT_BINDS,
+        adminApproves,
         daemonPlace,
         needsAdmin,
         offersApprove,
-        OWN_RUN,
         ownRunBlocked,
         requestChanges,
     } from '#lib/approval.js';
@@ -195,9 +197,9 @@
             <p class="binds">
                 {daemonPlace(req.daemon_environment)}
                 {#if needsAdmin({ canDecide, isAdmin }, req.approver_role)}
-                    An administrator approves a run of tier {req.tier}.
+                    {adminApproves(req.tier)}
                 {/if}
-                One approval binds this plan and its tools to its environment and target, for this run.
+                {WHAT_IT_BINDS}
             </p>
         {/if}
 
