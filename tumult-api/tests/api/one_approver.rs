@@ -545,7 +545,7 @@ async fn an_admin_with_environment_scopes_approves_a_bound_t3_run_but_not_an_unb
 
     assert_eq!(status, 403, "{body}");
     let error = body["error"].as_str().unwrap();
-    assert!(error.contains("no execution binding"), "{body}");
+    assert!(error.contains("No admin bound this plan"), "{body}");
     assert!(error.contains("every environment"), "{body}");
     assert_untouched(base, &p.root, &run_id).await;
 
