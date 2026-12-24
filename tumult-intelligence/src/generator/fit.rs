@@ -1193,6 +1193,9 @@ healthy[0]:
         let hang = table.entry("tumult-db-redis", "simulate-hang").unwrap();
         let least = hang.may_set().next().unwrap().min;
         assert_eq!(least, Some(shortest_outage_s()));
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        let least_ms = block.may_set().next().unwrap().min;
+        assert_eq!((least, least_ms), (Some(4), Some(4_000)));
         #[allow(clippy::cast_precision_loss)] // some seconds
         let least = shortest_outage_s() as f64;
         assert!(least > LOOK_S, "a look waits for a shorter one to end");
