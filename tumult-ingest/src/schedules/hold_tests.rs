@@ -252,8 +252,9 @@ impl ActivityExecutor for RefusingExecutor {
 }
 
 /// The operator took back what lets a step run after the schedule was made.
+/// The run is there, has failed with the reason, and no one approves it.
 #[tokio::test]
-async fn a_schedule_of_a_plan_that_is_refused_now_asks_no_one_and_moves_on() {
+async fn a_schedule_of_a_plan_that_is_refused_now_makes_a_run_that_has_failed() {
     let fx = fixture("").await;
     let refusing = RunQueue::spawn(
         fx.ingest.clone(),
@@ -267,13 +268,49 @@ async fn a_schedule_of_a_plan_that_is_refused_now_asks_no_one_and_moves_on() {
         .await
         .unwrap();
 
-    assert_eq!(fired, 0);
-    assert_eq!(run_count(&fx), 0, "no one is asked to approve it");
+    assert_eq!(fired, 1);
+    let schedule = the_schedule(&fx);
     assert!(
-        the_schedule(&fx).next_run_at_ns > 1,
+        schedule.next_run_at_ns > 1,
         "it does not try again at each tick"
     );
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    let run_id = schedule.last_run_id.expect("the fire made a run");
+    let run = reader.run_get(&run_id).unwrap().unwrap();
+    assert_eq!(run["state"], "failed", "{run}");
+    assert_eq!(run["error"], "the entry expired", "{run}");
+    assert_eq!(run["started_at_ns"], serde_json::Value::Null, "{run}");
+    assert_eq!(run["rollback_status"], "not_needed", "{run}");
+    assert_eq!(reader.approval_request(&run_id).unwrap(), None);
+    let trail = reader.run_audit_trail(&run_id).unwrap();
+    let context = trail
+        .iter()
+        .find(|event| event["event"] == "requested_context")
+        .unwrap();
+    assert!(context["detail"].as_str().unwrap().contains("\"dev\""));
+    assert_eq!(trail[0]["actor"], "test", "the run is one of its author");
     let text = logs.text();
     assert!(text.contains("the entry expired"), "{text}");
     assert!(text.contains("schedule.id=nightly"), "{text}");
+}
+
+/// A held fire starts nothing, so the last run is the one before it.
+#[tokio::test]
+async fn a_held_schedule_keeps_its_last_run() {
+    let fx = fixture("policy:\n  freeze_holds: true\n").await;
+    write(&fx.ingest, |writer| {
+        writer
+            .schedule_fired("nightly", "run-of-yesterday", 5, 6)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+
+    super::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs)
+        .await
+        .unwrap();
+
+    let schedule = the_schedule(&fx);
+    assert_eq!(schedule.last_run_id.as_deref(), Some("run-of-yesterday"));
+    assert_eq!(schedule.last_run_at_ns, Some(5));
+    assert!(schedule.next_run_at_ns > 6);
 }

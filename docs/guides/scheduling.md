@@ -82,9 +82,12 @@ The worker and the states of a run are in
 - A full run queue tries again on the next tick. A definition that no longer
   resolves moves on to its next fire, so it does not fail every tick.
 - A plan that the daemon could not run gets no schedule: the request is a 422
-  with each step and its rule. When the tool policy changed later, the fire is
-  refused, no one is asked to approve it, and the daemon logs
-  `schedule.run.refused`.
+  with each step and its rule.
+- When the tool policy refuses the plan later, the fire makes a run that has
+  failed at once. Its error names the step and the rule, no step starts, and no
+  one is asked to approve it. **Last run** on the Schedules page leads to it,
+  and the daemon logs `schedule.run.refused`.
+- A fire that an SLO holds makes no run, so **Last run** stays the one before.
 - `TUMULTD_SCHEDULE_TICK_S` sets the tick (default 30, at least 1).
 
 ## Without the daemon

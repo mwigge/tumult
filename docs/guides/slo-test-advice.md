@@ -109,7 +109,7 @@ An export to OpenSLO keeps the block in the annotation `tumult.rs/policy`.
 | Who starts the run | In freeze |
 |---|---|
 | A person: CLI, Krönika, API or MCP | Never held. `tumult run` warns, then runs |
-| A schedule | Held when the SLO is active, in freeze, and sets `freeze_holds: true`. The schedule moves to its next time, and the daemon logs `schedule.run.held` |
+| A schedule | Held when the SLO is active, in freeze, and sets `freeze_holds: true`. The schedule moves to its next time and keeps its last run, and the daemon logs `schedule.run.held` |
 | The autopilot gate, or the approval of a tier T3 run | Held the same way. The approval is refused with the rule `slo.no_freeze_hold`, the run keeps waiting, and the daemon logs `approval.run.held`. Only break-glass starts it |
 | An MCP autopilot playbook | Takes no SLO: one that names an SLO is refused before its first step |
 

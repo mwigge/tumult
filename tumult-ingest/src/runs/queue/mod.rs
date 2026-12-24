@@ -578,6 +578,48 @@ impl RunQueue {
         Ok(run_id)
     }
 
+    /// Keep a run of `request` that the daemon could not start, for `reason`:
+    /// it is failed from the start, waits for no approval and never reaches
+    /// a worker. `plan` is its plan with its values, and what they are.
+    ///
+    /// # Errors
+    /// Returns why the run could not be stored.
+    pub(crate) async fn record_refused(
+        &self,
+        request: RunRequest,
+        actor: Option<String>,
+        plan: (&Experiment, &HashMap<String, String>),
+        reason: String,
+    ) -> Result<String, String> {
+        let execution_hash = crate::execution_policy::execution_hash(plan.0, plan.1)?;
+        let context = serde_json::json!({
+            "env": request.env, "target": request.target, "execution_hash": execution_hash,
+        });
+        let params_json = (!request.vars.is_empty())
+            .then(|| serde_json::to_string(&request.vars).unwrap_or_default());
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let new_run = NewRun {
+            id: run_id.clone(),
+            registry_id: request.registry_id,
+            params_json,
+            queued_at_ns: now_ns(),
+            actor,
+        };
+        let not_needed = Some(tumult_lake::rollback_status::NOT_NEEDED);
+        exec_write(&self.shared.ingest, move |writer| {
+            writer
+                .insert_run_with_context(&new_run, Some(&context.to_string()))
+                .and_then(|()| {
+                    let failed = tumult_lake::run_state::FAILED;
+                    writer.finish_run(&new_run.id, failed, None, not_needed, Some(&reason))
+                })
+                .map_err(|e| e.to_string())
+        })
+        .await?;
+        crate::daemon_metrics::run_failed();
+        Ok(run_id)
+    }
+
     /// Persist a gated run (tier T1–T3): the run row waits in
     /// `pending_approval` with its canonical pin and TTL recorded, and
     /// nothing enters the worker channel until [`Self::dispatch_approved`]

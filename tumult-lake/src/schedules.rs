@@ -93,7 +93,7 @@ impl Writer {
     pub fn schedule_fired(
         &self,
         id: &str,
-        run_id: Option<&str>,
+        run_id: &str,
         fired_at_ns: i64,
         next_run_at_ns: i64,
     ) -> Result<(), StoreError> {
@@ -101,6 +101,17 @@ impl Writer {
             sql::schedules::FIRED,
             params![fired_at_ns, run_id, next_run_at_ns, id],
         )?;
+        Ok(())
+    }
+
+    /// Move a schedule that was due and made no run to its next fire. Its
+    /// last run stays the one it was.
+    ///
+    /// # Errors
+    /// Returns an error if the update fails.
+    pub fn schedule_moved_on(&self, id: &str, next_run_at_ns: i64) -> Result<(), StoreError> {
+        self.conn
+            .execute(sql::schedules::MOVED_ON, params![next_run_at_ns, id])?;
         Ok(())
     }
 }
