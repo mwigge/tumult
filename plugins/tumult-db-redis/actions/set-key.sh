@@ -15,6 +15,7 @@ set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 . "$(dirname "$0")/../lib/redis.sh"
+. "$(dirname "$0")/../lib/reply.sh"
 
 KEY="${TUMULT_KEY:?TUMULT_KEY is required}"
 NEW_VALUE="${TUMULT_VALUE:?TUMULT_VALUE is required}"

@@ -11,6 +11,7 @@ use tumult_core::types::{holds_a_key, ActivityType, Experiment, LoadTool, Provid
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 use tumult_plugin::discovery::DiscoveryReport;
 
+use super::draft::names_this_machine;
 use super::fit::{script_sources, ArgumentSource, FitTable, Property};
 use super::generate::{draft_of, generate, Candidate, Generated, NotDrafted, MAX_LIMIT};
 use super::knowledge::Knowledge;
@@ -128,11 +129,15 @@ pub fn target_of_definition(
     // and of these only one of the target itself.
     let load = experiment.load.as_ref().filter(|l| l.tool == LoadTool::Oha);
     let of_a_load = load.map(|load| load.script.to_string_lossy().into_owned());
-    let mut looked_at = steps
+    let looked_at: Vec<String> = steps
         .iter()
         .flat_map(|step| step.given(&[Property::Url]).collect::<Vec<_>>())
-        .map(|(_, url)| url.to_string());
-    let url = of_a_load.or_else(|| looked_at.find(|url| is_its_address(&target, url)));
+        .map(|(_, url)| url.to_string())
+        .collect();
+    // One of this machine gives no load, and the reason says that it is one.
+    let own = looked_at.iter().find(|url| is_its_address(&target, url));
+    let here = || looked_at.iter().find(|url| names_this_machine(url));
+    let url = of_a_load.or_else(|| own.or_else(here).cloned());
     if let Some(url) = url {
         target.set(Property::Url, &url, source);
     }

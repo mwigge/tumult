@@ -15,6 +15,7 @@ set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 . "$(dirname "$0")/../lib/redis.sh"
+. "$(dirname "$0")/../lib/reply.sh"
 
 CONFIRM="${TUMULT_CONFIRM:?TUMULT_CONFIRM is required: flush-db deletes every key of its database, give confirm true}"
 : "${TUMULT_REDIS_DB:?TUMULT_REDIS_DB is required: a numbered test database, 1 or more}"

@@ -954,6 +954,39 @@ fn a_redis_fault_that_the_server_refuses_fails_with_its_words() {
     }
 }
 
+/// These four act on a server by its address. Their functions declare no
+/// container, so a variable that names one is not read.
+#[test]
+fn a_redis_fault_by_address_reaches_no_container() {
+    for script in [
+        REDIS_SIMULATE_HANG,
+        REDIS_SIMULATE_FAILOVER,
+        REDIS_BLOCK,
+        REDIS_FLUSH_ALL,
+    ] {
+        let stubs = Stubs::new();
+        stubs.tool("bin/redis-cli", "echo OK");
+        stubs.tool("bin/docker", "echo OK");
+        let (code, _, stderr) = stubs.run(
+            script,
+            &[
+                ("TUMULT_CONTAINER_ID", "orders-1"),
+                ("TUMULT_REDIS_DB", "3"),
+            ],
+        );
+        assert_eq!(code, 0, "{script}: {stderr}");
+        let calls = stubs.calls().join("\n");
+        assert!(
+            calls.starts_with("redis-cli -h localhost -p 6379 "),
+            "{script}: {calls}"
+        );
+        assert!(
+            !calls.contains("docker") && !calls.contains("-n 3"),
+            "{calls}"
+        );
+    }
+}
+
 /// The script does not wait for the end of the hang, and what it started says
 /// nothing on the output of the step any more.
 #[test]
@@ -988,7 +1021,7 @@ fn connections_that_postgres_refuses_all_fail_the_step() {
     assert_eq!(code, 0, "{stderr}");
 }
 
-/// A step that is stopped says what PostgreSQL told it, and not that it took
+/// A step that is stopped says what the server told it, and not that it took
 /// no connection: the script ended them itself.
 #[test]
 fn a_stopped_exhaustion_says_what_postgres_said_and_no_more() {

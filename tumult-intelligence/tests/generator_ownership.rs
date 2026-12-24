@@ -201,7 +201,7 @@ fn an_application_never_takes_its_database_by_the_name_of_the_project() {
         "shop-db-1",
         A,
     )];
-    assert_eq!(aimed_at(&offered(&[of_db.clone()]).0, "shop-db-1").len(), 2);
+    assert_eq!(aimed_at(&offered(&[of_db.clone()]).0, "shop-db-1").len(), 3);
     let (found, not) = offered(&[shop, of_db]);
     assert!(aimed_at(&found, "shop-db-1")
         .iter()
