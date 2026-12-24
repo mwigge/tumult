@@ -811,13 +811,28 @@ fn every_host_changing_example_says_so_at_the_top() {
     assert!(silent.is_empty(), "{}", silent.join("\n"));
 }
 
+/// The text of the experiment at `path` without the commands of its SSH
+/// steps: such a command changes the host the step names, not the one that
+/// runs the experiment.
+fn without_ssh_commands(path: &Path) -> String {
+    let experiment = load(path).expect("a shipped experiment loads");
+    let steps = tumult_core::tool_policy::Place::providers_of(&experiment);
+    let commands = steps.iter().filter_map(|(_, provider)| match provider {
+        Provider::Native {
+            plugin, arguments, ..
+        } if plugin == "tumult-ssh" => arguments.get("command")?.as_str(),
+        _ => None,
+    });
+    commands.fold(read(path), |text, command| text.replace(command, ""))
+}
+
 #[test]
 fn no_other_shipped_experiment_changes_the_host() {
     let unlisted: Vec<String> = experiment_files()
         .iter()
         .filter(|p| !is_host_changing(p))
         .filter_map(|p| {
-            let text = read(p);
+            let text = without_ssh_commands(p);
             let mark = HOST_CHANGE_MARKS
                 .iter()
                 .chain(&[HOST_CHANGING_TAG])
