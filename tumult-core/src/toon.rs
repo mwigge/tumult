@@ -13,7 +13,7 @@
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use toon_format::ToonError;
 
 use crate::engine::duplicate_keys::first_duplicate;
@@ -23,13 +23,96 @@ use crate::engine::duplicate_keys::first_duplicate;
 #[error("{0}")]
 pub struct Error(String);
 
-/// Write `value` as TOON.
+/// Write `value` as TOON, in the layout Tumult always wrote: a list whose
+/// items hold only plain values is a row or a table, and any other object or
+/// list has its keys on lines of their own. The library would put a whole
+/// step, with its provider and its arguments, on one row of a table, and a
+/// person has to read an experiment before they approve it.
 ///
 /// # Errors
 ///
 /// Returns the reason when `value` has no form in TOON.
 pub fn write<T: Serialize>(value: &T) -> Result<String, Error> {
-    toon_format::encode_default(value).map_err(|error| Error(error.to_string()))
+    let value = serde_json::to_value(value).map_err(|error| Error(error.to_string()))?;
+    let lines = match &value {
+        Value::Object(fields) => object_lines(fields)?,
+        _ => library_lines(&value)?,
+    };
+    Ok(lines.join("\n"))
+}
+
+/// The lines of an object, its keys at the start of the line.
+fn object_lines(fields: &Map<String, Value>) -> Result<Vec<String>, Error> {
+    let mut lines = Vec::new();
+    for (key, value) in fields {
+        match value {
+            Value::Object(inner) => {
+                lines.push(format!("{}:", key_text(key)?));
+                lines.extend(object_lines(inner)?.into_iter().map(indented));
+            }
+            Value::Array(items) if items.is_empty() => {
+                lines.push(format!("{}[0]:", key_text(key)?));
+            }
+            Value::Array(items) if !items.iter().all(is_flat) => {
+                lines.push(format!("{}[{}]:", key_text(key)?, items.len()));
+                lines.extend(item_lines(items)?);
+            }
+            _ => lines.extend(library_lines(&json!({ key: value }))?),
+        }
+    }
+    Ok(lines)
+}
+
+/// The lines of the items of a list, each item after its hyphen.
+fn item_lines(items: &[Value]) -> Result<Vec<String>, Error> {
+    let mut lines = Vec::new();
+    for item in items {
+        let mut of_item = match item {
+            Value::Object(fields) => object_lines(fields)?,
+            Value::Array(inner) if inner.is_empty() => vec!["[0]:".to_string()],
+            Value::Array(inner) if !inner.iter().all(is_plain) => {
+                let mut of_list = vec![format!("[{}]:", inner.len())];
+                of_list.extend(item_lines(inner)?);
+                of_list
+            }
+            _ => library_lines(item)?,
+        }
+        .into_iter();
+        let first = of_item.next().unwrap_or_default();
+        lines.push(format!("  - {first}").trim_end_matches(' ').to_string());
+        // The keys of an object stand below its first key, two after the
+        // hyphen. The items of a list are indented as written already.
+        let below = if item.is_object() { "    " } else { "  " };
+        lines.extend(of_item.map(|line| format!("{below}{line}")));
+    }
+    Ok(lines)
+}
+
+/// `key` as it stands before its colon.
+fn key_text(key: &str) -> Result<String, Error> {
+    let line = library_lines(&json!({ key: null }))?.concat();
+    Ok(line.trim_end_matches(": null").to_string())
+}
+
+fn library_lines(value: &Value) -> Result<Vec<String>, Error> {
+    let text = toon_format::encode_default(value).map_err(|error| Error(error.to_string()))?;
+    Ok(text.split('\n').map(str::to_string).collect())
+}
+
+fn indented(line: String) -> String {
+    format!("  {line}")
+}
+
+fn is_plain(value: &Value) -> bool {
+    !value.is_object() && !value.is_array()
+}
+
+/// Whether `value` is plain, or an object of plain values.
+fn is_flat(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => !fields.is_empty() && fields.values().all(is_plain),
+        _ => is_plain(value),
+    }
 }
 
 /// `value` as it stands between the quotes of a TOON string.

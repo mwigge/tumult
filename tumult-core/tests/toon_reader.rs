@@ -256,6 +256,47 @@ fn a_policy_file_is_read_in_its_form_of_now_only() {
     assert!(PolicyFile::from_bytes(b"plugin_dirs[ 0]:\n").is_err());
 }
 
+#[test]
+fn every_shape_of_a_value_is_written_with_its_keys_on_lines_and_read_again() {
+    let value = json!({
+        "none": [], "empty": {}, "plain": [1, "a,b", null], "key with space": "#x",
+        "rows": [{"a": "#1", "b": 2}, {"a": "- x", "b": "1.\u{a0}"}],
+        "keyed": {"one": {"a": 1, "b": 2}, "two": {"a": 3, "b": 4}},
+        "steps": [
+            {"name": "s", "provider": {"type": "native", "arguments": {"x": 1}}},
+            {"name": "t", "provider": {"type": "native", "arguments": {"x": 2}}},
+        ],
+        "mixed": [[], [1, 2], [[1], [{"a": {"b": 1}}]], {}, "text", {"in": [{"k": [1]}], "z": 1}],
+        "a.b/c": 1e300, "newline": "one\ntwo", "\"": [[{"a": 1}]],
+    });
+
+    let written = toon::write(&value).unwrap();
+
+    assert_eq!(
+        toon::read_current::<Value>(&written).unwrap(),
+        value,
+        "{written}"
+    );
+    for line in [
+        "none[0]:",
+        "rows[2]{a,b}:",
+        "  one:",
+        "    a: 1",
+        "  - name: s",
+        "    provider:",
+        "      arguments:",
+        "        x: 1",
+        "  - [0]:",
+        "  - [2]: 1,2",
+        "  - in[1]:",
+    ] {
+        assert!(
+            written.lines().any(|found| found == line),
+            "{line}\n{written}"
+        );
+    }
+}
+
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -292,6 +333,12 @@ fn every_shipped_file_has_one_meaning_and_what_is_written_is_read_again_unchange
         assert_eq!(now, before, "{name}");
 
         let written = toon::write(&now).unwrap();
+        // The layout of 3.1.1 stays, but for fewer quotes, and 3.1.1 reads it.
+        let of_3_1_1 = toon_format_05::encode_default(&now).unwrap();
+        let bare = |text: &str| text.replace('"', "");
+        assert_eq!(bare(&written), bare(&of_3_1_1), "{name}");
+        let there: Value = toon_format_05::decode_default(&written).expect("3.1.1 reads it");
+        assert_eq!(there, now, "{name}");
         let again: Value = toon::read_current(&written).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(again, now, "{name}");
         assert_eq!(toon::write(&again).unwrap(), written, "{name}");
