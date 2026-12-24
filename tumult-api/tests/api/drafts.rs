@@ -892,3 +892,41 @@ async fn a_draft_runs_on_its_own_target_only() {
     let (status, body) = post_auth(base, "/api/runs", &p.olga, ask(json!("cache"))).await;
     assert_eq!(status, 202, "{body}");
 }
+
+/// The daemon keeps a run that a guard ended as `aborted`. Its evidence says
+/// `halted`: the target was not back in time, which is a finding.
+#[tokio::test]
+async fn a_run_that_a_guard_ended_tested_the_draft() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let ask = json!({ "registry_id": made["registry_id"], "env": "staging", "target": "cache" });
+    let (_, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    let run = run["run_id"].as_str().unwrap().to_string();
+    // The lake of the test server has the evidence of this one.
+    end_run(&p, &run, "aborted", "exp-fail").await;
+    let page = format!("/api/drafts/{}", made["id"].as_str().unwrap());
+    let says = async || {
+        let (_, page) = get_auth(base, &page, &p.olga).await;
+        page["came_of_it"].clone()
+    };
+    let stopped = says().await;
+    assert!(
+        stopped["says"]
+            .as_str()
+            .unwrap()
+            .starts_with("It is not tested"),
+        "{stopped}"
+    );
+    exec_write(&p.srv, |writer| {
+        let halted = "UPDATE experiments SET status = 'halted' WHERE experiment_id = 'exp-fail'";
+        writer.execute(halted, []).map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await;
+    let halted = says().await;
+    let said = halted["says"].as_str().unwrap();
+    assert!(said.contains("which ended halted"), "{halted}");
+    assert_eq!(halted["retest"]["state"], "due", "{halted}");
+}
