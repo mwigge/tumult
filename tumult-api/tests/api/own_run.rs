@@ -366,7 +366,9 @@ async fn the_requester_needs_the_role_and_the_environments_of_any_approver() {
         let run_id = asked["run_id"].as_str().unwrap();
         assert_eq!(approve(base, token, run_id).await.0, why);
     }
-    for (env, expected) in [("dev", 200), ("prod", 403)] {
+    // The lake alone would take the last one: only the plan says production.
+    let hidden = register(base, &p.root, &aimed_at("prod")).await;
+    for (id, env, expected) in [(&id, "dev", 200), (&id, "prod", 403), (&hidden, "dev", 403)] {
         let ask = json!({"registry_id": id, "env": env});
         let (_, asked) = post_auth(base, "/api/runs", &p.root, ask).await;
         let path = format!("/api/runs/{}/reject", asked["run_id"].as_str().unwrap());
