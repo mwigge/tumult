@@ -807,7 +807,8 @@ fn parse_classes(id: &str, names: &[String]) -> Result<BTreeSet<TargetClass>, Ta
 }
 
 /// The arguments of the functions of `manifest` that say how a target is
-/// reached and name no part of it, such as the user of a database.
+/// reached, such as the user of a database. A target argument and its port
+/// are among them: [`script_sources`] gives those a place on the node.
 ///
 /// The declarations tell them: every function that reaches its target by one
 /// target argument, a probe among them, takes such an argument too. A probe
@@ -836,14 +837,11 @@ fn reached_with(manifest: &ScriptPluginManifest) -> BTreeSet<String> {
         if others.is_empty() || !by_it.iter().any(|(probe, _)| *probe) {
             continue;
         }
-        let shared = first
-            .iter()
-            .filter(|a| a.target.is_none() && a.port_of.is_none())
-            .filter(|a| {
-                others
-                    .iter()
-                    .all(|(_, o)| o.iter().any(|b| b.name == a.name))
-            });
+        let shared = first.iter().filter(|a| {
+            others
+                .iter()
+                .all(|(_, o)| o.iter().any(|b| b.name == a.name))
+        });
         found.extend(shared.map(|argument| argument.name.clone()));
     }
     found
@@ -1072,6 +1070,24 @@ healthy[0]:
                 "{ending}{outage}: {refused:?}"
             );
         }
+    }
+
+    /// One function, or faults alone, can not tell a user from a strength.
+    #[test]
+    fn only_a_probe_and_another_function_tell_how_a_target_is_reached() {
+        let plugins = tumult_plugin::discovery::bundled().plugins;
+        let mut manifests = plugins.iter().map(|plugin| &plugin.manifest);
+        let postgres = manifests.find(|m| m.name == "tumult-db-postgres");
+        let whole = postgres.unwrap().clone();
+        assert!(reached_with(&whole).contains("pg_user"));
+        let mut one = whole.clone();
+        one.actions.clear();
+        one.probes.truncate(1);
+        assert_eq!(one.probes.len(), 1);
+        assert!(reached_with(&one).is_empty());
+        let mut faults = whole;
+        faults.probes.clear();
+        assert!(reached_with(&faults).is_empty());
     }
 
     /// What the manifests of Tumult say of how a target is reached. An

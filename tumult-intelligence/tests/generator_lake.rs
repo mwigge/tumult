@@ -262,7 +262,9 @@ fn a_draft_takes_the_user_its_server_is_reached_with_and_guesses_none() {
         experiment.method.push(second.method[0].clone());
         experiment
     };
-    let elsewhere = postgres("elsewhere", "orders-2", &[("pg_user", "root")]);
+    // Its database may be named as the first server is.
+    let named_alike = [("pg_user", "root"), ("pg_database", "orders-1")];
+    let elsewhere = postgres("elsewhere", "orders-2", &named_alike);
     let said = user_of(&[both_servers(&elsewhere)], "demo").unwrap();
     assert_eq!(said, ("demo".to_string(), of("demo")));
     // A step on the same server that gives another user is told, once.
