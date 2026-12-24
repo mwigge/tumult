@@ -265,12 +265,7 @@ impl Scan<'_> {
                 }
                 b'"' => {
                     self.at += 1;
-                    let end = closing_quote(self.rest())?;
-                    // Only a name on one line is counted by the bounds.
-                    if self.rest()[..end].contains('\n') {
-                        return None;
-                    }
-                    self.at += end + 1;
+                    self.at += closing_quote(self.rest())? + 1;
                 }
                 b'\n' | b'{' => return None,
                 byte => {
@@ -362,7 +357,7 @@ impl Scan<'_> {
 
 /// The byte offset of the quote that closes a string, given the text after
 /// its opening quote. A backslash escapes the character after it.
-fn closing_quote(text: &str) -> Option<usize> {
+pub(crate) fn closing_quote(text: &str) -> Option<usize> {
     let mut escaped = false;
     for (offset, c) in text.char_indices() {
         if escaped {

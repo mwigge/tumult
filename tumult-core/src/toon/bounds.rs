@@ -56,6 +56,31 @@ pub(super) fn check(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the fields of a table in `text` may go on over more than one line,
+/// in a quoted name. Only 0.5 takes that, and [`check`] counts whole headers.
+/// Tumult never wrote one, so 0.5 is then not asked.
+pub(super) fn fields_go_on(text: &str) -> bool {
+    text.split('\n')
+        .filter(|line| !line.trim_end().ends_with(':'))
+        .any(|line| fields_in(line).is_some_and(|fields| fields.contains('"')))
+}
+
+/// What comes after the `{` of `key[N]{`, with or without a hyphen before it.
+fn fields_in(line: &str) -> Option<&str> {
+    let line = line.trim_start_matches(' ');
+    let line = line
+        .strip_prefix('-')
+        .unwrap_or(line)
+        .trim_start_matches(' ');
+    let after_key = match line.strip_prefix('"') {
+        Some(quoted) => &quoted[crate::engine::duplicate_keys::closing_quote(quoted)? + 1..],
+        None => line,
+    };
+    let bracket = after_key.find([':', '['])?;
+    let (_, after) = after_key[bracket..].strip_prefix('[')?.split_once(']')?;
+    after.trim_start_matches(' ').strip_prefix('{')
+}
+
 /// Whether `line` is the header of a table with a group in its fields, by the
 /// rules of 0.7: the first `[` outside quotes comes before the first colon.
 fn holds_a_group(line: &str) -> bool {

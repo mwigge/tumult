@@ -153,6 +153,18 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
             rows(&format!("a[{n}]{{\"{}\n{0}\"}}:", "n".repeat(n)), "  1", n),
         ),
         (
+            "the same in comments, which the old reader takes for a table",
+            rows(
+                &format!("#a[{n}]{{x,\"{}\n#{0}\"}}:", "n".repeat(n)),
+                "  #1,2",
+                n,
+            ),
+        ),
+        (
+            "a table in comments",
+            rows(&format!("#a[{n}]{{{}}}:", "n".repeat(n)), "  #1", n),
+        ),
+        (
             "a long name in a list of lists, for the old reader",
             rows(
                 &format!("a[1]:\n  - [{n}]{{{}}}:", "n".repeat(n)),

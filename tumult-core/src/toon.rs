@@ -313,6 +313,9 @@ pub fn old_form<T: DeserializeOwned>(text: &str) -> Option<String> {
 
 /// `text` to the reader of the versions up to 3.1.1.
 fn read_old<T: DeserializeOwned>(text: &str) -> Option<T> {
+    if bounds::fields_go_on(text) {
+        return None;
+    }
     toon_format_05::decode_default(text).ok()
 }
 
