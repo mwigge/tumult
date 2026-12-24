@@ -58,7 +58,8 @@ fn checked_gameday(toon: &str) -> Result<tumult_core::types::GameDay, ApiError> 
 fn refuse_a_long_experiment(path: &str, toon: &str) -> Result<(), ApiError> {
     if toon.chars().count() > 256_000 {
         return Err(bad_request(format!(
-            "experiment {path:?} is too large. An experiment may have 256,000 characters"
+            "experiment {path:?} is too large. An experiment may have 256,000 characters. \
+             Split it into more than one experiment"
         )));
     }
     Ok(())
