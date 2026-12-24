@@ -158,7 +158,7 @@ impl TumultHandler {
             .ok_or_else(|| {
                 CallToolError::invalid_argument(
                     "path",
-                    format!("path contains non-UTF-8 characters: {}", resolved.display()),
+                    format!("{user_path} contains non-UTF-8 characters"),
                 )
             })
     }

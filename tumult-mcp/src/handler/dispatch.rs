@@ -167,10 +167,7 @@ impl TumultHandler {
         if tools::is_file_of_lake(&resolved, std::path::Path::new(&lake)) {
             return Err(CallToolError::invalid_argument(
                 "path",
-                format!(
-                    "{} is a file of the lake of the server; choose another path",
-                    resolved.display()
-                ),
+                format!("{user_path} is a file of the lake of the server; choose another path"),
             ));
         }
         self.refuse_a_kept_place("path", user_path, &resolved, written)?;
@@ -180,7 +177,7 @@ impl TumultHandler {
             .ok_or_else(|| {
                 CallToolError::invalid_argument(
                     "path",
-                    format!("path contains non-UTF-8 characters: {}", resolved.display()),
+                    format!("{user_path} contains non-UTF-8 characters"),
                 )
             })
     }

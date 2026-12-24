@@ -951,6 +951,23 @@ fn no_refusal_over_http_names_a_folder_of_the_server() {
         told.join("\n")
     );
 
+    // The refusal to write into a lake names it as the caller did.
+    let lake = setup.workspace.join("own.duckdb").display().to_string();
+    let beside = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_LAKE_PATH", &lake)]);
+    let result = beside.session(None).call(
+        "tumult_create_experiment",
+        &json!({ "output_path": "own.duckdb" }),
+    );
+    let said = text(&result);
+    assert!(said.contains("own.duckdb is a file of the lake"), "{said}");
+    assert!(!hidden.iter().any(|folder| said.contains(folder)), "{said}");
+    // A full path that a caller sent is no way to learn the folder either.
+    let full = setup.workspace.join("gone/x.toon");
+    let result = session.call("tumult_validate", &json!({ "experiment_path": full }));
+    let said = text(&result);
+    assert!(said.contains(" gone/x.toon: "), "{said}");
+    assert!(!hidden.iter().any(|folder| said.contains(folder)), "{said}");
+
     // One answer for what is there and for what is not, so no one can ask
     // which files the server has.
     let validate = |path: &str| {
