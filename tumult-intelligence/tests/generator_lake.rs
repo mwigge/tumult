@@ -359,7 +359,10 @@ fn a_server_that_asks_for_a_password_or_a_value_of_the_configuration_gets_no_dra
         by_password.contains("pg_password, a secret"),
         "{by_password}"
     );
-    assert!(by_password.contains("a person writes"), "{by_password}");
+    assert!(
+        by_password.contains("Write this experiment yourself"),
+        "{by_password}"
+    );
     assert!(!by_password.contains("hunter2"), "{by_password}");
     for value in ["${secrets.db.user}", "${config.db_user}"] {
         let of_config = reason(&[("pg_user", value)]);

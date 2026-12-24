@@ -136,7 +136,8 @@ fn recommend_adds_the_candidates_and_keeps_every_field_it_had() {
         .collect();
     assert_eq!(
         reasons,
-        ["tumult-db-redis::block-clients can not be aimed at redis: the node records no host"]
+        ["tumult-db-redis::block-clients cannot be aimed at redis: Tumult knows no host of it. Name \
+          one in a step of its experiment"]
     );
     assert!(
         functions.contains(&"tumult-containers::pause-container"),
@@ -261,7 +262,7 @@ fn text_from_the_lake_reaches_no_output_raw_and_no_draft_carries_it() {
             n["reason"]
                 .as_str()
                 .unwrap()
-                .contains("the name holds characters a draft does not carry")
+                .contains("name holds characters that a draft does not carry")
         })
         .map(|n| n["target"].as_str().unwrap())
         .collect();

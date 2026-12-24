@@ -333,7 +333,7 @@ fn a_fault_that_can_not_be_aimed_is_not_offered_and_says_why() {
         .expect("kill-connections is named");
     assert!(
         kill.reason
-            .contains("the node records no container or host"),
+            .contains("Tumult knows no container or host of it. Name one in a step"),
         "{}",
         kill.reason
     );
@@ -356,10 +356,13 @@ fn each_candidate_says_what_a_service_needs_to_run_it() {
         .expect("block-clients is offered");
     let needs = block.on_a_service.as_deref().unwrap_or_default();
     assert!(
-        needs.starts_with("needs an operator entry for each step: "),
+        needs.starts_with("on the daemon an admin has to allow this first: step '"),
         "{needs}"
     );
-    for step in ["block-clients: ", "redis-ping-is-healthy: "] {
+    for step in [
+        "step 'block-clients' names a target in redis_host",
+        "step 'redis-ping-is-healthy' ",
+    ] {
         assert!(needs.contains(step), "{step} in {needs}");
     }
     assert!(needs.contains("redis_host"), "{needs}");
