@@ -1353,7 +1353,11 @@ class DemoLauncherTests(unittest.TestCase):
     def test_a_terminal_shows_the_passwords_and_a_log_names_where_they_are(self):
         # The output of a start is often kept: in a log of CI, in a file, in
         # a ticket. The passwords of the stack do not go there.
-        mine = SET_ENV + "LAB_LEARNER_PASSWORD=my-learner-password\n"
+        mine = (
+            SET_ENV
+            + "LAB_LEARNER_PASSWORD=my-learner-password\n"
+            + "DEMO_SECOND_ADMIN_PASSWORD=my-second-password\n"
+        )
         shown, _, _ = run_demo_up(mine, ["--hints"], run=run_on_a_terminal)
         logged, _, _ = run_demo_up(mine, ["--hints"])
         self.assertEqual(shown.returncode, 0, shown.stderr)
@@ -1361,6 +1365,7 @@ class DemoLauncherTests(unittest.TestCase):
         for password, key in (
             ("my-own-password", "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"),
             ("my-learner-password", "LAB_LEARNER_PASSWORD"),
+            ("my-second-password", "DEMO_SECOND_ADMIN_PASSWORD"),
         ):
             with self.subTest(key=key):
                 self.assertIn(f"  Password:  {password}\n", shown.stdout)
@@ -1369,7 +1374,7 @@ class DemoLauncherTests(unittest.TestCase):
                 self.assertIn(where.format(shown.repo), shown.stdout)
                 self.assertIn(where.format(logged.repo), logged.stdout)
         self.assertNotIn("not shown", shown.stdout)
-        self.assertEqual(logged.stdout.count(NOT_SHOWN), 2)
+        self.assertEqual(logged.stdout.count(NOT_SHOWN), 3)
 
     def test_it_moves_to_other_ports_when_a_collector_holds_14318(self):
         # The collector answers "404 page not found" where the UI should be.
@@ -1773,7 +1778,11 @@ class DemoLauncherTests(unittest.TestCase):
         # lab-setup makes learner and reviewer in Krönika with these.
         result, env, _ = run_demo_up(SET_ENV)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for key in ("LAB_LEARNER_PASSWORD", "LAB_REVIEWER_PASSWORD"):
+        for key in (
+            "LAB_LEARNER_PASSWORD",
+            "LAB_REVIEWER_PASSWORD",
+            "DEMO_SECOND_ADMIN_PASSWORD",
+        ):
             with self.subTest(key=key):
                 self.assertRegex(env_value(env, key) or "none", r"^[0-9a-f]{32}$")
         mine = SET_ENV + "LAB_LEARNER_PASSWORD=my-learner-password\n"
@@ -1785,6 +1794,10 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn("  User:      learner\n", hints)
         self.assertIn(NOT_SHOWN, hints)
         self.assertIn("as LAB_LEARNER_PASSWORD.", hints)
+        # A T3 run that admin asked for needs another admin.
+        hints = result.stdout.split("Sign in as second-admin", 1)[1]
+        self.assertIn("  User:      second-admin\n", hints)
+        self.assertIn("as DEMO_SECOND_ADMIN_PASSWORD.", hints)
 
     def test_a_new_env_file_is_for_its_owner_only(self):
         # It holds the password of admin and the tokens. Each rewrite moves

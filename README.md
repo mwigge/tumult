@@ -251,7 +251,7 @@ Measured use in all: 2.1 GB.
 | `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | 16 MB |
 | `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | stops when done |
 | `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | stops when done |
-| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, and the token the tour calls `tumult-mcp` with, then stops | none | 64 MB | stops when done |
+| `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), a second admin (`second-admin`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, and the token the tour calls `tumult-mcp` with, then stops | none | 64 MB | stops when done |
 
 </details>
 

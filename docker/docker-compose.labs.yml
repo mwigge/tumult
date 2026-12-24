@@ -26,7 +26,7 @@
 #                 share
 #   dr-setup      writes the passwords of the DR pair
 #   lab-setup     makes the lab users of Krönika (lab-runner, learner,
-#                 reviewer) and writes the tokens of lab-runner and of
+#                 reviewer), a second admin (second-admin), and writes the tokens of lab-runner and of
 #                 learner for labs, and the token for MCP of demo-tour, the
 #                 user the Tour and make demo-check call tumult-mcp as
 #
@@ -172,8 +172,9 @@ services:
   # ── The users of the labs in Krönika, and the token of the labs ──────
   # Runs once tumultd is healthy, and again at each start: a user that is
   # there keeps its password, and a token tumultd knows is kept. The
-  # passwords of learner and reviewer come from .env, where make demo
-  # writes them. lab-runner is an operator of every environment, since
+  # passwords of learner, reviewer and second-admin come from .env, where
+  # make demo writes them. second-admin approves a T3 run that admin asked
+  # for: no one approves their own run. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
   # demo-tour is an operator of every environment, the least role that may
   # start a run over MCP. Its token lives 89 days. A start with fewer than
@@ -194,6 +195,7 @@ services:
       LAB_TOKEN_DIR: /lab-daemon
       LAB_LEARNER_PASSWORD: ${LAB_LEARNER_PASSWORD:-}
       LAB_REVIEWER_PASSWORD: ${LAB_REVIEWER_PASSWORD:-}
+      DEMO_SECOND_ADMIN_PASSWORD: ${DEMO_SECOND_ADMIN_PASSWORD:-}
       LAB_SLO_DIR: /lab-slos
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}
     volumes:

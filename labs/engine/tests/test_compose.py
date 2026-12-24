@@ -143,6 +143,7 @@ def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
         "LAB_TOKEN_DIR": "/lab-daemon",
         "LAB_LEARNER_PASSWORD": "${LAB_LEARNER_PASSWORD:-}",
         "LAB_REVIEWER_PASSWORD": "${LAB_REVIEWER_PASSWORD:-}",
+        "DEMO_SECOND_ADMIN_PASSWORD": "${DEMO_SECOND_ADMIN_PASSWORD:-}",
         "LAB_SLO_DIR": "/lab-slos",
         # The made-up traffic of the lab SLOs goes to the OTLP route.
         "KRONIKA_INGEST_TOKEN": "${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}",

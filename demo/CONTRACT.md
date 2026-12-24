@@ -69,7 +69,7 @@ value here without updating every component that references it.
 - `dr-orders`: the orders app of the DR lab (`dr-lab/targets/orders`), an order every 200 ms to the server of the pair that takes writes, with no host port
 - `chaos-setup`: one-shot, writes the control token that `labs` and every lab target share, no network
 - `dr-setup`: one-shot, writes the passwords of the DR pair to the volume `dr-secrets`, which the pair, `dr-orders` and `labs` read, no network
-- `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and `demo-tour`, and writes the tokens of `lab-runner`, `learner` and `demo-tour` to the volume `lab-daemon`, which only `labs` reads, no host port
+- `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika, `second-admin` and `demo-tour`, and writes the tokens of `lab-runner`, `learner` and `demo-tour` to the volume `lab-daemon`, which only `labs` reads, no host port
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
 - `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API). It runs the demo experiments. `docker/docker-compose.labs.yml` gives it the SSH key, the k6 scripts, the policy `docker/policies/demo.toon` and `docker-proxy`
 - `docker-proxy`: the one service with the Docker socket (`docker/docker-proxy/proxy.py`). It passes the Docker calls of the demo steps from tumultd and refuses every other call, on the network `docker-calls` of the two alone, with no host port
@@ -114,8 +114,8 @@ uses; round 3.1.1 measures that.
 - `tumult-mcp` has no shared token. It asks tumultd who each token names
 - `.env` (mode 0600) holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`,
   `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN`,
-  `TUMULT_MCP_DAEMON_TOKEN`, `LAB_LEARNER_PASSWORD` and
-  `LAB_REVIEWER_PASSWORD`, with `SIGNOZ` and `COMPOSE_PROFILES`;
+  `TUMULT_MCP_DAEMON_TOKEN`, `LAB_LEARNER_PASSWORD`,
+  `LAB_REVIEWER_PASSWORD` and `DEMO_SECOND_ADMIN_PASSWORD`, with `SIGNOZ` and `COMPOSE_PROFILES`;
   `scripts/demo-up.sh` writes the ones that are missing, and keeps a
   `SIGNOZ` or `COMPOSE_PROFILES` of the command line
 - labs → tumultd: `LAB_DAEMON_URL=http://tumultd:4318`, with the token of

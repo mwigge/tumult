@@ -30,8 +30,9 @@
 # docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
 # compose project tumult-demo. .env
 # holds its secrets. The three KRONIKA_* values, the passwords of the
-# lab users learner and reviewer (LAB_LEARNER_PASSWORD and
-# LAB_REVIEWER_PASSWORD, which lab-setup gives them) are generated here
+# users learner, reviewer and second-admin (LAB_LEARNER_PASSWORD,
+# LAB_REVIEWER_PASSWORD and DEMO_SECOND_ADMIN_PASSWORD, which lab-setup
+# gives them) are generated here
 # when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
@@ -479,6 +480,7 @@ set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
 set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
+set_if_empty DEMO_SECOND_ADMIN_PASSWORD "$(secret)"
 read_settings
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
@@ -544,9 +546,11 @@ SIGNOZ_AT="http://localhost:$(host_port SIGNOZ_PORT 3301)/"
 # shared, so there the hints only name the file and the key.
 ADMIN_PASSWORD="not shown: this output is not a terminal"
 LEARNER_PASSWORD="$ADMIN_PASSWORD"
+SECOND_PASSWORD="$ADMIN_PASSWORD"
 if [ -t 1 ]; then
     ADMIN_PASSWORD="$(value KRONIKA_BOOTSTRAP_ADMIN_PASSWORD)"
     LEARNER_PASSWORD="$(value LAB_LEARNER_PASSWORD)"
+    SECOND_PASSWORD="$(value DEMO_SECOND_ADMIN_PASSWORD)"
 fi
 # After the lines of a start, a blank line comes first.
 [ "$MODE" = "--hints" ] || echo ""
@@ -594,6 +598,13 @@ Sign in as learner to see the runs of the learn labs only:
   User:      learner
   Password:  $LEARNER_PASSWORD
   The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
+  The first sign-in asks for a new one, as for admin.
+
+Sign in as second-admin to approve a run of tier T3 that admin asked for. No
+one approves their own run, and tier T3 needs an admin:
+  User:      second-admin
+  Password:  $SECOND_PASSWORD
+  The password is in $(pwd)/.env, as DEMO_SECOND_ADMIN_PASSWORD.
   The first sign-in asks for a new one, as for admin.
 
 Walk through every page: https://tumult.rs/guides/platform-walkthrough.html
