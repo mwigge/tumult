@@ -116,8 +116,8 @@ A step no one listed starts nothing:
 
 ```console
 $ tumult validate check-shop.toon
-error: 1 step is refused by the tool policy:
-  activity 'shop-health': a process step runs only under an exact allow_steps entry of the tool policy
+error: Tumult starts nothing, because 1 step may not run:
+  step 'shop-health' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. ...
 ```
 
 Approvals hold for runs of the daemon, also those an agent asks for over HTTP.

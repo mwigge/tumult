@@ -18,7 +18,7 @@ fn help_headline_names_the_resilience_intelligence_platform() {
     let about = Cli::command().get_about().map(ToString::to_string);
     assert_eq!(
         about.as_deref(),
-        Some("Rust-native resilience intelligence platform")
+        Some("Break your systems on purpose, in a safe way, and keep what happened as evidence")
     );
 }
 
@@ -29,7 +29,10 @@ fn run_help_says_execute_an_experiment() {
 
     let about = run.get_about().map(ToString::to_string);
 
-    assert_eq!(about.as_deref(), Some("Execute an experiment"));
+    assert_eq!(
+        about.as_deref(),
+        Some("Run an experiment and keep the result")
+    );
 }
 
 /// The help of `report` names every format it writes, not HTML and PDF
@@ -45,7 +48,7 @@ fn report_help_names_every_format_it_writes() {
 
     assert_eq!(
         about.as_deref(),
-        Some("Generate a report from a journal: HTML, JSON, junit XML, or HTML to print as a PDF")
+        Some("Write a report of a run: HTML, JSON, junit XML, or HTML to print as a PDF")
     );
 }
 

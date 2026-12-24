@@ -204,10 +204,11 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             if json && wrote_journal {
                 print_journal_json(&journal_path)?;
             }
-            ended?;
+            ended.map_err(|error| commands::name_the_file(error, &experiment))?;
         }
         Commands::Validate { experiment, vars } => {
-            commands::cmd_validate(&experiment, &parse_var_args(&vars)?)?;
+            commands::cmd_validate(&experiment, &parse_var_args(&vars)?)
+                .map_err(|error| commands::name_the_file(error, &experiment))?;
         }
         Commands::Discover { plugin } => {
             commands::cmd_discover(plugin.as_deref())?;

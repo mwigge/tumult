@@ -34,7 +34,7 @@ fn a_file_of_exactly_ten_megabytes_is_read_and_not_refused_for_its_size() {
     let err = read_experiment(&path).unwrap_err();
 
     let text = format!("{err:#}");
-    assert!(text.starts_with("failed to parse experiment: "), "{text}");
+    assert!(text.starts_with("Tumult cannot read '"), "{text}");
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn validate_refuses_an_unknown_native_plugin() {
 
     assert!(
         error.contains(
-            "activity 'mystery' uses unknown native plugin 'no-such-native-plugin' (available: "
+            "step 'mystery' names the plugin 'no-such-native-plugin', and Tumult has no native plugin"
         ),
         "{error}"
     );
@@ -134,10 +134,10 @@ fn validate_refuses_an_unknown_function_of_a_known_native_plugin() {
     let error = refusal(&with_step(native(&plugin, "no_such_function")));
 
     let expected = format!(
-        "activity 'mystery' uses unknown function '{plugin}::no_such_function' (available: "
+        "step 'mystery' names the function 'no_such_function', and {plugin} has no function"
     );
     assert!(error.contains(&expected), "{error}");
-    assert!(!error.contains("unknown native plugin"), "{error}");
+    assert!(!error.contains("no native plugin"), "{error}");
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn validate_refuses_an_unknown_script_plugin() {
 
     assert!(
         error.contains(
-            "activity 'mystery' uses unknown script plugin 'no-such-script-plugin' (available: "
+            "step 'mystery' names the plugin 'no-such-script-plugin', and Tumult has no script plugin"
         ),
         "{error}"
     );
@@ -190,7 +190,7 @@ fn validate_checks_the_probe_of_a_guard() {
     let error = refusal(&experiment);
 
     assert!(
-        error.contains("guard 'watch' uses unknown native plugin 'no-such-native-plugin'"),
+        error.contains("guard 'watch' names the plugin 'no-such-native-plugin', and Tumult has no native plugin"),
         "{error}"
     );
 }
@@ -211,7 +211,7 @@ fn validate_checks_the_provider_of_a_control() {
     let error = refusal(&experiment);
 
     assert!(
-        error.contains("control 'audit' uses unknown native plugin 'no-such-native-plugin'"),
+        error.contains("control 'audit' names the plugin 'no-such-native-plugin', and Tumult has no native plugin"),
         "{error}"
     );
 }
@@ -226,8 +226,8 @@ fn validate_names_every_unknown_reference_in_one_error() {
     let error = refusal(&experiment);
 
     assert!(error.contains("2 steps"), "{error}");
-    assert!(error.contains("activity 'mystery'"), "{error}");
-    assert!(error.contains("activity 'undo'"), "{error}");
+    assert!(error.contains("step 'mystery'"), "{error}");
+    assert!(error.contains("step 'undo'"), "{error}");
 }
 
 fn a_baseline() -> BaselineConfig {

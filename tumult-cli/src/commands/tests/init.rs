@@ -30,7 +30,11 @@ fn init_at_refuses_to_clobber() {
 
     let err = init_at(&path, None).unwrap_err();
 
-    assert!(err.to_string().contains("already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("is here already, and Tumult does not write over it"),
+        "{err}"
+    );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
 }
 

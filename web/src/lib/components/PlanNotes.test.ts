@@ -2,7 +2,7 @@ import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import PlanNotes from './PlanNotes.svelte';
 
-const line = (name: string) => `activity '${name}' runs under an allow_steps entry`;
+const line = (name: string) => `step '${name}' runs under an allow_steps entry`;
 
 describe('the notes of a plan', () => {
     it('counts the steps the operator allowed, of a plan and of a run', () => {

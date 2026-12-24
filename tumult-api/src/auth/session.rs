@@ -26,6 +26,14 @@ use super::{Principal, SESSION_TTL_NS};
 // ---------------------------------------------------------------------------
 // POST /api/auth/login + /logout + /change-password, GET /api/me
 
+/// What a failed sign-in reads: the same for a user that does not exist, for
+/// a wrong password and for a disabled user.
+const WRONG_SIGN_IN: &str = "the username or the password is not right. Check both and try again. \
+     If you lost the password, ask an admin for a new one";
+
+/// What a change of the password reads when the old one is wrong.
+const WRONG_PASSWORD: &str = "the current password is not right. Type it again";
+
 #[derive(Debug, Deserialize)]
 pub struct LoginRequest {
     username: String,
@@ -61,7 +69,9 @@ pub async fn login(
             client = %client,
             "login throttled: too many failed attempts"
         );
-        return Err(too_many_requests("too many attempts; slow down"));
+        return Err(too_many_requests(
+            "too many tries to sign in. Wait a minute, then try again",
+        ));
     }
     let lookup = username.clone();
     let user = with_reader(&state.db_path, move |reader| {
@@ -84,10 +94,10 @@ pub async fn login(
             client = %client,
             "login failed: invalid credentials"
         );
-        return Err(unauthorized("invalid credentials"));
+        return Err(unauthorized(WRONG_SIGN_IN));
     };
     let Some(role) = Role::parse(&user.role) else {
-        return Err(unauthorized("invalid credentials"));
+        return Err(unauthorized(WRONG_SIGN_IN));
     };
     login_limiter().reset(&key);
 
@@ -173,14 +183,14 @@ pub async fn change_password(
         reader.user_by_id(&lookup).map_err(|e| e.to_string())
     })
     .await?
-    .ok_or_else(|| unauthorized("invalid credentials"))?;
+    .ok_or_else(|| unauthorized(WRONG_PASSWORD))?;
     let current = req.current_password.clone();
     let hash = user.password_hash.clone();
     let ok = tokio::task::spawn_blocking(move || tumult_auth::verify_password(&hash, &current))
         .await
         .map_err(|e| internal(format!("verify task failed: {e}")))?;
     if !ok {
-        return Err(unauthorized("invalid credentials"));
+        return Err(unauthorized(WRONG_PASSWORD));
     }
     let new_hash =
         tokio::task::spawn_blocking(move || tumult_auth::hash_password(&req.new_password))

@@ -44,12 +44,10 @@ fn export_json(journal: &tumult_core::types::Journal, out_path: &Path) -> Result
 /// Returns an error if the journal cannot be read or the export operation fails.
 #[must_use = "callers must handle export errors"]
 pub fn cmd_export(journal_path: &Path, format: ExportFormat) -> Result<()> {
-    use tumult_core::journal::read_journal;
     use tumult_lake::arrow_convert::journal_to_record_batch;
     use tumult_lake::export::{export_arrow_ipc, export_csv, export_parquet};
 
-    let journal = read_journal(journal_path)
-        .with_context(|| format!("failed to read journal: {}", journal_path.display()))?;
+    let journal = super::files::read_journal(journal_path)?;
     let stem = journal_path
         .file_stem()
         .unwrap_or_default()
@@ -171,14 +169,18 @@ fn load_in_scope(
     use tumult_core::journal::read_journal;
 
     if journals_path.is_file() {
-        let journal = read_journal(journals_path)?;
+        let journal = super::files::read_journal(journals_path)?;
         if scope.admit(&journal) {
             store.ingest_journal(&journal)?;
         }
         return Ok(1);
     }
     if !journals_path.is_dir() {
-        bail!("path does not exist: {}", journals_path.display());
+        bail!(
+            "there is no file or folder '{}'. {}",
+            journals_path.display(),
+            super::files::NO_JOURNAL
+        );
     }
     let mut count = 0;
     for entry in std::fs::read_dir(journals_path)? {
@@ -193,6 +195,7 @@ fn load_in_scope(
                     store.ingest_journal(&journal)?;
                 }
             }
+            Err(_) if super::files::is_an_experiment(&path) => {}
             Err(e) => super::events::journal_skipped(&path, &e),
         }
     }

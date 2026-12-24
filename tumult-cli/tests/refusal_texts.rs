@@ -8,7 +8,7 @@ use std::process::Command;
 
 use tumult_core::tool_policy::{
     HttpRule, Rule, ServiceEntry, ALLOW_LOAD_FOLDER, HOW_TO_ALLOW, HOW_TO_ALLOW_ENV,
-    HOW_TO_ALLOW_HOST, HOW_TO_ALLOW_SECRET_FOLDER, LOAD_SCRIPT_RULE, WRITE_RULE,
+    HOW_TO_ALLOW_SECRET_FOLDER, LOAD_SCRIPT_RULE, WRITE_RULE,
 };
 
 /// Every HTTP rule. The match has no catch-all, so a new rule must be
@@ -163,7 +163,6 @@ fn every_rule() -> Vec<Rule> {
 fn refusal_texts() -> Vec<String> {
     let fixed = [
         HOW_TO_ALLOW,
-        HOW_TO_ALLOW_HOST,
         HOW_TO_ALLOW_ENV,
         HOW_TO_ALLOW_SECRET_FOLDER,
         LOAD_SCRIPT_RULE,
@@ -315,4 +314,73 @@ fn every_variable_a_refusal_names_is_one_tumult_reads() {
         unread.is_empty(),
         "a refusal names a variable that no code of Tumult reads: {unread:?}"
     );
+}
+
+/// The words a next step may start with: each asks the reader to do one
+/// thing.
+const TO_DO: [&str; 10] = [
+    "Ask", "Call", "Correct", "Give", "Leave", "Name", "Remove", "Set", "Use", "Write",
+];
+
+#[test]
+fn every_rule_says_what_happened_why_and_what_to_do_next() {
+    for rule in every_rule() {
+        let words = rule.words();
+        let id = rule.id();
+        for (part, text) in [
+            ("what", &words.what),
+            ("why", &words.why),
+            ("next", &words.next),
+        ] {
+            assert!(text.len() > 10, "{id} has no {part}: {text:?}");
+            assert_eq!(text.trim(), text, "{id}, {part}");
+        }
+        // It reads on after the name of the step, and the why is a sentence.
+        assert!(
+            words.what.starts_with(|c: char| c.is_ascii_lowercase()) && !words.what.ends_with('.'),
+            "{id}: {}",
+            words.what
+        );
+        assert!(
+            words.why.starts_with(|c: char| c.is_ascii_uppercase()) && words.why.ends_with('.'),
+            "{id}: {}",
+            words.why
+        );
+        assert!(
+            TO_DO.iter().any(|verb| words.next.starts_with(verb)),
+            "{id} does not start with something to do: {}",
+            words.next
+        );
+        assert_ne!(words.what, words.why, "{id}");
+        assert_ne!(words.why, words.next, "{id}");
+    }
+}
+
+#[test]
+fn a_refusal_that_names_a_command_of_an_admin_says_to_ask_one() {
+    for rule in every_rule() {
+        let next = rule.words().next;
+        if let Some((before, _)) = next.split_once("tumult tools ") {
+            assert!(before.contains("sk an admin, who can "), "{next}");
+        }
+    }
+}
+
+#[test]
+fn a_refusal_starts_with_no_name_of_a_list_of_the_policy_file() {
+    for rule in every_rule() {
+        let words = rule.words();
+        for list in [
+            "allow_steps",
+            "allow_remote",
+            "allow_plugins",
+            "service_functions",
+            "http_hosts",
+            "targets list",
+            "tool policy",
+        ] {
+            let start = format!("{} {}", words.what, words.why);
+            assert!(!start.contains(list), "{}: {start}", rule.id());
+        }
+    }
 }

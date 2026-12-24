@@ -54,3 +54,16 @@ describe('a call without a session', () => {
         expect(goto).not.toHaveBeenCalled();
     });
 });
+
+describe('a call that nothing answers', () => {
+    it('says in plain words that Krönika is off, and keeps the cause', async () => {
+        const cause = new TypeError('Failed to fetch');
+        vi.stubGlobal('fetch', () => Promise.reject(cause));
+        const refused = await api.overview('24h').catch((e: unknown) => e);
+        expect(refused).not.toBeInstanceOf(ApiError);
+        expect(String(refused)).toBe(
+            'Krönika does not answer. Check that it runs and that you are online, then load the page again.',
+        );
+        expect((refused as Error).cause).toBe(cause);
+    });
+});

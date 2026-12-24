@@ -161,8 +161,8 @@ fn a_secret_header_to_an_unlisted_host_is_refused_before_the_run() {
     assert!(!output.status.success(), "the run went ahead: {error}");
     assert!(
         error.contains(
-            "activity 'call-with-the-key': an HTTP step that carries a secret or a configuration \
-             value of type env goes only to a host in http_hosts"
+            "step 'call-with-the-key' sends a secret, or a value of the environment, to a host \
+             that is not listed"
         ),
         "{error}"
     );
@@ -521,8 +521,8 @@ method[1]:
     assert!(!output.status.success(), "the run went ahead: {error}");
     assert!(
         error.contains(
-            "activity 'look-up-metadata': the argument target_host names a link-local or cloud \
-             metadata address"
+            "step 'look-up-metadata' names an address of the network or the cloud itself in \
+             target_host"
         ),
         "{error}"
     );

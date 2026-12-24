@@ -288,7 +288,10 @@ async fn a_scheduled_run_that_fails_the_check_fails_with_its_error_at_fire_time(
     }
     assert_eq!(run["state"], "failed", "{run}");
     let error = run["error"].as_str().unwrap_or_default();
-    assert!(error.starts_with("nothing fills ${MISSING}"), "{error}");
+    assert!(
+        error.starts_with("nothing gives a value to ${MISSING}. "),
+        "{error}"
+    );
 }
 
 #[tokio::test]

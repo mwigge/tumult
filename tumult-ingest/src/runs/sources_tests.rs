@@ -161,7 +161,10 @@ fn a_daemon_run_refuses_a_name_that_is_not_plain_before_it_reads_the_server() {
 
     for toon in names_with_escapes("INGEST_3C_LISTED") {
         let refused = prepare_run(&toon, &HashMap::new(), &listed).unwrap_err();
-        assert!(refused.contains("is not a plain name"), "{refused}");
+        assert!(
+            refused.contains("is not a name that Tumult takes"),
+            "{refused}"
+        );
         assert!(refused.contains("line"), "{refused}");
         assert!(!refused.contains("value-of-the-server"), "{refused}");
     }

@@ -319,7 +319,7 @@ pub(crate) async fn run_impact(
     }
     let loaded = load_samples(&state, id.clone(), principal.env_scopes.clone()).await?;
     let Some((experiment_id, rows)) = loaded else {
-        return Err(not_found(format!("unknown run id {id:?}")));
+        return Err(not_found(crate::error::unknown_run(&id)));
     };
     if rows.is_empty() {
         return Err(not_found(format!("run {id:?} has no probe samples")));

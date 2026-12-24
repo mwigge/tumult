@@ -59,7 +59,7 @@ async fn gameday_run_missing_file_errors() {
     let err = cmd_gameday_run(&dir.path().join("missing.gameday.toon"), false, false, &[])
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("failed to read"), "{err}");
+    assert!(err.to_string().contains("there is no file '"), "{err}");
 }
 
 #[tokio::test]
@@ -84,7 +84,7 @@ async fn gameday_run_reports_experiment_read_failure() {
 
     let err = cmd_gameday_run(&path, false, false, &[]).await.unwrap_err();
     assert!(
-        err.to_string().contains("failed to read experiment"),
+        err.to_string().contains("The GameDay file names it"),
         "{err}"
     );
 }
@@ -93,7 +93,7 @@ async fn gameday_run_reports_experiment_read_failure() {
 fn gameday_analyze_missing_journal_errors() {
     let dir = TempDir::new().unwrap();
     let err = cmd_gameday_analyze(&dir.path().join("no-run.gameday.toon")).unwrap_err();
-    assert!(err.to_string().contains("failed to read"), "{err}");
+    assert!(err.to_string().contains("there is no file '"), "{err}");
 }
 
 #[test]

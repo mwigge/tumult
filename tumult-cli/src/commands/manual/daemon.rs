@@ -35,7 +35,7 @@ impl Daemon {
             .map(str::to_owned)
             .or_else(|| std::env::var(DAEMON_URL_ENV).ok())
             .filter(|s| !s.is_empty())
-            .with_context(|| format!("no daemon URL: pass --daemon-url or set {DAEMON_URL_ENV}"))?;
+            .context(crate::commands::daemon_client::NO_DAEMON_URL)?;
         let client = crate::commands::daemon_client::client(TIMEOUT)?;
         Ok(Self {
             base: base.trim_end_matches('/').to_owned(),
@@ -61,7 +61,11 @@ impl Daemon {
     /// Returns an error when the daemon cannot be reached or does not
     /// answer with success and JSON.
     pub async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
-        answer(self.request(Method::GET, path).query(query), path).await
+        answer(
+            self.request(Method::GET, path).query(query),
+            (&self.base, path),
+        )
+        .await
     }
 
     /// `GET path?query`, the text of the answer, such as a TOML file.
@@ -71,7 +75,11 @@ impl Daemon {
     /// Returns an error when the daemon cannot be reached or does not
     /// answer with success.
     pub async fn get_text(&self, path: &str, query: &[(&str, String)]) -> Result<String> {
-        let (_, text) = success(self.request(Method::GET, path).query(query), path).await?;
+        let (_, text) = success(
+            self.request(Method::GET, path).query(query),
+            (&self.base, path),
+        )
+        .await?;
         Ok(text)
     }
 
@@ -81,7 +89,11 @@ impl Daemon {
     ///
     /// As [`Daemon::get`].
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value> {
-        answer(self.request(Method::POST, path).json(body), path).await
+        answer(
+            self.request(Method::POST, path).json(body),
+            (&self.base, path),
+        )
+        .await
     }
 
     /// `DELETE path?query`, the JSON answer.
@@ -90,7 +102,11 @@ impl Daemon {
     ///
     /// As [`Daemon::get`].
     pub async fn delete(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
-        answer(self.request(Method::DELETE, path).query(query), path).await
+        answer(
+            self.request(Method::DELETE, path).query(query),
+            (&self.base, path),
+        )
+        .await
     }
 
     /// `POST path?query` with `bytes` as an `application/octet-stream`
@@ -111,32 +127,37 @@ impl Daemon {
             .timeout(UPLOAD_TIMEOUT)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .body(bytes);
-        answer(request, path).await
+        answer(request, (&self.base, path)).await
     }
 }
 
 /// Send `request` and read its answer: the JSON of a success, else an
 /// error with the status and what the daemon said.
-async fn answer(request: RequestBuilder, path: &str) -> Result<Value> {
-    let (status, text) = success(request, path).await?;
+async fn answer(request: RequestBuilder, (base, path): (&str, &str)) -> Result<Value> {
+    let (status, text) = success(request, (base, path)).await?;
     serde_json::from_str(&text)
         .with_context(|| format!("{path} answered HTTP {status} with a body that is not JSON"))
 }
 
 /// Send `request` and read its answer: the status and text of a success,
 /// else an error with the status and what the daemon said.
-async fn success(request: RequestBuilder, path: &str) -> Result<(StatusCode, String)> {
+async fn success(
+    request: RequestBuilder,
+    (base, path): (&str, &str),
+) -> Result<(StatusCode, String)> {
     let resp = request
         .send()
         .await
-        .map_err(|e| anyhow::Error::msg(crate::commands::daemon_client::transport_error(e)))
-        .with_context(|| format!("request to {path} failed"))?;
+        .map_err(|e| anyhow::Error::msg(crate::commands::daemon_client::no_answer(base, e)))?;
     let status = resp.status();
     let text = resp.text().await.with_context(|| {
         format!("{path} answered HTTP {status} with a body that could not be read")
     })?;
     if !status.is_success() {
-        bail!("{path} answered HTTP {status}: {}", said(&text));
+        bail!(crate::commands::daemon_client::refused(
+            status,
+            &said(&text)
+        ));
     }
     Ok((status, text))
 }

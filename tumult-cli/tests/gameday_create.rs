@@ -139,7 +139,8 @@ fn a_second_create_of_the_same_name_is_refused_and_keeps_the_first_file() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         fatal_error(&output.stderr),
-        "x.gameday.toon already exists — remove it first or use a different name"
+        "'x.gameday.toon' is here already, and Tumult does not write over it. Move it away, or \
+         give the GameDay another name"
     );
     assert_eq!(
         std::fs::read(file(&lab, "x")).expect("game day file"),

@@ -82,7 +82,7 @@ fn the_arguments_are_checked_as_for_a_step_on_this_host() {
 
     assert_eq!(
         refused(&process, "process-exists", &[("nmae", "x")]),
-        "invalid argument `nmae`: tumult-process::process-exists takes no such argument. It \
+        "argument `nmae`: tumult-process::process-exists has no such argument. It \
          takes: name, pattern, pid"
     );
     assert!(refused(&process, "process-exists", &[("name", "-u0")]).contains("must match"));
@@ -96,12 +96,12 @@ fn the_arguments_are_checked_as_for_a_step_on_this_host() {
             "backup",
             &[("pg_database", "orders"), ("backup_path", "a.dump")]
         ),
-        "invalid argument `backup_path`: a file argument runs on this host only, as the folder \
+        "argument `backup_path`: a file argument runs on this host only, as the folder \
          for files is here"
     );
     assert_eq!(
         refused(&process, "process-exists", &[("config_x", "a\0b")]),
-        "invalid argument `config_x`: it holds a NUL byte"
+        "argument `config_x`: it holds a NUL byte"
     );
     assert_eq!(
         refused(&process, "process-exists", &[("config-x", "a")]),

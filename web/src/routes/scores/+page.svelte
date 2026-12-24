@@ -261,7 +261,10 @@
         {#if node === ''}
             <Panel title="Domains — area ∝ experiments × criticality, hue = band (click to drill)">
                 {#if tree.children.length === 0}
-                    <State kind="empty">No org structure on record — configure org.yaml.</State>
+                    <State kind="empty">
+                        No teams yet. An admin names your teams and services in the file org.yaml,
+                        and their scores show here.
+                    </State>
                 {:else if treemapOption}
                     <EChart
                         id="score-treemap"

@@ -109,7 +109,7 @@ async fn native_provider_rejects_unknown_plugin() {
 
     assert!(!outcome.success);
     let error = outcome.error.as_ref().unwrap();
-    assert!(error.contains("unknown native plugin"));
+    assert!(error.contains("there is no native plugin"));
     // The typed error lists the registered plugins for discoverability.
     assert!(error.contains("tumult-kubernetes"));
     assert!(error.contains("tumult-net"));
@@ -138,7 +138,7 @@ async fn native_provider_rejects_unknown_function() {
 
     assert!(!outcome.success);
     let error = outcome.error.as_ref().unwrap();
-    assert!(error.contains("unknown tumult-ssh function"));
+    assert!(error.contains("tumult-ssh has no function"));
     assert!(error.contains("execute"), "should list available functions");
 }
 

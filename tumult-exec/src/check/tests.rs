@@ -133,7 +133,7 @@ fn refusal(lab: &Lab, experiment: &Experiment) -> String {
 
 /// The error of a file whose step `fault` cannot run, for `reason`.
 fn cannot_run(reason: &str) -> String {
-    format!("1 step names something this binary cannot run:\n  activity 'fault' uses {reason}")
+    format!("Tumult starts nothing, because 1 step has a mistake:\n  step 'fault' {reason}")
 }
 
 fn a_native_plugin() -> (String, String) {
@@ -171,7 +171,9 @@ fn a_file_that_fails_a_check_of_the_file_gets_the_error_of_that_check() {
 
     assert!(matches!(error, CheckError::Definition(_)), "{error:?}");
     assert!(
-        error.to_string().starts_with("nothing fills ${MISSING}"),
+        error
+            .to_string()
+            .starts_with("nothing gives a value to ${MISSING}. "),
         "{error}"
     );
 }
@@ -180,7 +182,9 @@ fn a_file_that_fails_a_check_of_the_file_gets_the_error_of_that_check() {
 fn a_native_plugin_that_is_not_built_in_is_refused() {
     let error = refusal(&lab(), &with_step(native("tumult-nope", "execute")));
 
-    let expected = cannot_run("unknown native plugin 'tumult-nope' (available: ");
+    let expected = cannot_run(
+        "names the plugin 'tumult-nope', and Tumult has no native plugin of that name. ",
+    );
     assert!(error.starts_with(&expected), "{error}");
     assert!(error.contains(&a_native_plugin().0), "{error}");
 }
@@ -206,7 +210,7 @@ fn a_bundled_tool_over_ssh_is_checked_against_its_declarations_before_the_run() 
 
     assert!(
         error.starts_with(&cannot_run(
-            "tumult-ssh::run_tool: invalid argument `arguments`: invalid argument `nmae`"
+            "uses tumult-ssh::run_tool: argument `arguments`: argument `nmae`"
         )),
         "{error}"
     );
@@ -241,7 +245,8 @@ fn a_function_a_native_plugin_does_not_have_is_refused() {
     let error = refusal(&lab(), &with_step(native(&plugin, "no_such_function")));
 
     let expected = cannot_run(&format!(
-        "unknown function '{plugin}::no_such_function' (available: {function}"
+        "names the function 'no_such_function', and {plugin} has no function of that name. Its \
+         functions: {function}"
     ));
     assert!(error.starts_with(&expected), "{error}");
 }
@@ -260,9 +265,9 @@ fn a_script_plugin_that_is_not_there_is_refused_with_the_plugins_there_are() {
     assert_eq!(
         error,
         cannot_run(
-            "unknown script plugin 'no-such-plugin' (available: lab-target); a script plugin \
-             runs only if it is bundled in the binary or an admin allows its folder with: \
-             tumult tools allow-plugin <folder>"
+            "names the plugin 'no-such-plugin', and Tumult has no script plugin of that name. The \
+             script plugins: lab-target. Is it a plugin of your own? An admin allows its folder \
+             with: tumult tools allow-plugin <folder>"
         )
     );
 }
@@ -274,7 +279,8 @@ fn an_action_a_script_plugin_does_not_have_is_refused_with_its_actions_and_probe
     assert_eq!(
         error,
         cannot_run(
-            "unknown action 'lab-target::melt' (available: take-down, vanish, escape, read)"
+            "names the function 'melt', and lab-target has no function of that name. Its functions: \
+             take-down, vanish, escape, read"
         )
     );
 }
@@ -287,7 +293,7 @@ fn a_script_that_is_not_in_its_plugin_folder_is_refused() {
 
     assert_eq!(
         error,
-        cannot_run("lab-target::vanish: script not found: actions/vanish.sh")
+        cannot_run("uses lab-target::vanish: script not found: actions/vanish.sh")
     );
 }
 
@@ -299,7 +305,7 @@ fn a_script_outside_its_plugin_folder_is_refused() {
 
     assert_eq!(
         error,
-        cannot_run("lab-target::escape: script is outside its plugin folder: ../escape.sh")
+        cannot_run("uses lab-target::escape: script is outside its plugin folder: ../escape.sh")
     );
 }
 
@@ -313,7 +319,7 @@ fn an_argument_name_that_is_not_a_variable_name_is_refused() {
     assert_eq!(
         error,
         cannot_run(
-            "lab-target::take-down: invalid argument name 'bad-name': it is exported as a \
+            "uses lab-target::take-down: invalid argument name 'bad-name': it is exported as a \
              TUMULT_* env var, so it must match [A-Za-z_][A-Za-z0-9_]* after uppercasing"
         )
     );
@@ -347,7 +353,7 @@ fn an_argument_that_takes_the_name_of_a_configuration_value_is_refused() {
 
     assert!(
         error.starts_with(&cannot_run(
-            "lab-target::take-down: conflicting argument names "
+            "uses lab-target::take-down: conflicting argument names "
         )),
         "{error}"
     );
@@ -395,17 +401,17 @@ fn every_step_that_cannot_run_is_named_with_where_it_is() {
     let owners: Vec<&str> = error
         .lines()
         .skip(1)
-        .map(|line| line.split(" uses ").next().unwrap_or_default())
+        .map(|line| line.split(" names the plugin ").next().unwrap_or_default())
         .collect();
     assert!(
-        error.starts_with("4 steps name something this binary cannot run:\n  "),
+        error.starts_with("Tumult starts nothing, because 4 steps have a mistake:\n  "),
         "{error}"
     );
     assert_eq!(
         owners,
         [
-            "  activity 'undo'",
-            "  activity 'look'",
+            "  step 'undo'",
+            "  step 'look'",
             "  guard 'watch'",
             "  control 'audit'"
         ]
@@ -475,14 +481,14 @@ fn a_setting_of_the_operator_is_refused_before_the_first_step() {
     assert_eq!(
         script.unwrap(),
         cannot_run(&format!(
-            "tumult-pumba::netem-delay: invalid argument `pumba_image`: {reason} \
+            "uses tumult-pumba::netem-delay: argument `pumba_image`: {reason} \
              TUMULT_PUMBA_IMAGE in the environment of Tumult"
         ))
     );
     assert_eq!(
         native.unwrap(),
         cannot_run(&format!(
-            "tumult-kubernetes::pod_network_latency: invalid argument `image`: {reason} \
+            "uses tumult-kubernetes::pod_network_latency: argument `image`: {reason} \
              TUMULT_K8S_NETEM_IMAGE or TUMULT_K8S_STRESS_IMAGE in the environment of Tumult"
         ))
     );
@@ -497,7 +503,7 @@ fn a_file_outside_the_folder_for_files_is_refused_before_the_first_step() {
     let error = outside.unwrap();
     assert!(
         error.starts_with(&cannot_run(
-            "tumult-loadtest::k6-metrics: invalid argument `k6_results`: "
+            "uses tumult-loadtest::k6-metrics: argument `k6_results`: "
         )),
         "{error}"
     );
@@ -514,8 +520,8 @@ fn an_argument_the_plugin_does_not_declare_is_refused_before_the_first_step() {
     assert_eq!(
         refused.unwrap(),
         cannot_run(
-            "tumult-process::process-exists: invalid argument `nmae`: tumult-process::\
-             process-exists takes no such argument. It takes: name, pattern, pid"
+            "uses tumult-process::process-exists: argument `nmae`: tumult-process::\
+             process-exists has no such argument. It takes: name, pattern, pid"
         )
     );
 }
@@ -527,7 +533,7 @@ fn a_value_of_the_wrong_kind_is_refused_before_the_first_step() {
     assert_eq!(
         refused.unwrap(),
         cannot_run(
-            "tumult-process::process-exists: invalid argument `pid`: it must be a whole number"
+            "uses tumult-process::process-exists: argument `pid`: it must be a whole number"
         )
     );
 }
@@ -539,7 +545,7 @@ fn a_process_name_that_reads_as_an_option_is_refused_before_the_first_step() {
     let error = refused.unwrap();
     assert!(
         error.starts_with(&cannot_run(
-            "tumult-process::process-exists: invalid argument `name`: it must match"
+            "uses tumult-process::process-exists: argument `name`: it must match"
         )),
         "{error}"
     );
@@ -552,7 +558,7 @@ fn a_value_that_only_tumult_gives_is_refused_before_the_first_step() {
     assert_eq!(
         refused.unwrap(),
         cannot_run(
-            "tumult-process::process-exists: invalid argument `run_dir`: only Tumult gives it, \
+            "uses tumult-process::process-exists: argument `run_dir`: only Tumult gives it, \
              to each step of a run"
         )
     );
@@ -569,7 +575,7 @@ fn a_configuration_value_does_not_bring_back_a_setting_of_the_operator() {
 
     assert_eq!(own_name, None);
     let error = filled.unwrap();
-    assert!(error.contains("invalid argument `k6_binary`"), "{error}");
+    assert!(error.contains("argument `k6_binary`"), "{error}");
 }
 
 // ── The arguments of tumult-http and tumult-hold ──────────────
@@ -585,7 +591,7 @@ fn a_hold_longer_than_its_limit_is_refused_before_the_first_step() {
     assert_eq!(
         refused.unwrap(),
         cannot_run(
-            "tumult-hold::hold: invalid argument `seconds`: expected a number more than 0 and \
+            "uses tumult-hold::hold: argument `seconds`: expected a number more than 0 and \
              at most 3600"
         )
     );
@@ -602,7 +608,7 @@ fn an_argument_the_tool_does_not_take_is_named_before_the_first_step() {
     let error = refused.unwrap();
     assert!(
         error.starts_with(&cannot_run(
-            "tumult-http::check: argument `timeout` is not one that check takes"
+            "uses tumult-http::check: argument `timeout`: check has no such argument. "
         )),
         "{error}"
     );
@@ -615,7 +621,9 @@ fn a_required_argument_that_is_missing_is_named_before_the_first_step() {
 
     assert_eq!(
         refused.unwrap(),
-        cannot_run("tumult-http::check: argument `url` is required")
+        cannot_run(
+            "uses tumult-http::check: argument `url`: it is missing. Add it under arguments"
+        )
     );
 }
 
@@ -634,7 +642,7 @@ fn a_value_of_the_wrong_type_or_outside_its_limits_is_refused_before_the_first_s
         (bad_status, "expect_status"),
     ] {
         let error = error.unwrap();
-        let named = format!("invalid argument `{argument}`");
+        let named = format!("argument `{argument}`");
         assert!(error.contains(&named), "{argument}: {error}");
     }
     assert_eq!(fine, None);
@@ -652,7 +660,7 @@ fn a_placeholder_is_judged_after_the_fill() {
     assert_eq!(short, None);
     assert!(
         long.as_deref()
-            .is_some_and(|error| error.contains("invalid argument `seconds`")),
+            .is_some_and(|error| error.contains("argument `seconds`")),
         "{long:?}"
     );
     assert_eq!(
@@ -728,14 +736,20 @@ fn every_refused_step_of_a_plan_is_named_at_once_without_its_values() {
         .lines()
         .skip(1)
         .filter(|line| line.starts_with("  "))
-        .map(|line| line.trim_start().split(':').next().unwrap())
+        .map(|line| {
+            // The name of the step, or the load, before what it does.
+            let line = line.trim_start();
+            let end = line.rfind("' ").filter(|_| !line.starts_with("the load"));
+            let end = end.map_or("the load".len(), |_| line.find("' ").unwrap() + 1);
+            &line[..end]
+        })
         .collect();
     assert_eq!(
         owners,
         [
-            "activity 'fault'",
-            "activity 'undo'",
-            "activity 'steady'",
+            "step 'fault'",
+            "step 'undo'",
+            "step 'steady'",
             "guard 'watch'",
             "control 'note'",
             "the load",
@@ -744,10 +758,10 @@ fn every_refused_step_of_a_plan_is_named_at_once_without_its_values() {
     let text = refused.to_string();
     assert!(!text.contains("s3cret-value"), "{text}");
     assert!(
-        text.starts_with("6 steps are refused by the tool policy:"),
+        text.starts_with("Tumult starts nothing, because 6 steps may not run:"),
         "{text}"
     );
-    assert!(text.ends_with(super::HOW_TO_ALLOW), "{text}");
+    assert!(!text.contains("s3cret"), "{text}");
 }
 
 #[test]
@@ -764,15 +778,17 @@ fn a_plan_whose_rollback_is_refused_is_refused() {
     assert_eq!(
         refused,
         format!(
-            "1 step is refused by the tool policy:\n  activity 'undo': a process step runs only \
-             under an exact allow_steps entry of the tool policy\n{}",
-            super::HOW_TO_ALLOW
+            "Tumult starts nothing, because 1 step may not run:\n  {}",
+            tumult_core::tool_policy::Rule::ProcessNotListed
+                .words()
+                .of("step 'undo'")
+                .replace("<step name>", "undo")
         )
     );
 }
 
 #[test]
-fn a_refused_remote_command_does_not_say_how_to_allow_a_process_step() {
+fn a_refused_remote_command_speaks_of_another_machine_and_not_of_a_program() {
     let policy = tumult_core::tool_policy::ToolPolicy::without_file();
     let plan = Experiment {
         title: "a remote command".into(),
@@ -797,8 +813,11 @@ fn a_refused_remote_command_does_not_say_how_to_allow_a_process_step() {
     assert_eq!(
         refused,
         format!(
-            "1 step is refused by the tool policy:\n  activity 'remote': {}",
+            "Tumult starts nothing, because 1 step may not run:\n  {}",
             tumult_core::tool_policy::Rule::RemoteNotListed
+                .words()
+                .of("step 'remote'")
+                .replace("<step name>", "remote")
         )
     );
 }
@@ -827,7 +846,7 @@ fn a_plan_names_each_step_that_runs_under_an_entry_of_the_admin() {
 
     assert_eq!(
         admin,
-        ["activity 'fault' runs under an allow_steps entry of the tool policy, added by anna"]
+        ["step 'fault' runs under an allow_steps entry of the tool policy, added by anna"]
     );
 }
 
@@ -869,11 +888,13 @@ fn a_step_that_sets_a_variable_only_tumult_sets_is_refused_also_with_its_entry()
 
     let refused = super::clear_plan(&plan, &policy).unwrap_err().to_string();
 
-    let rule = tumult_core::tool_policy::Rule::ControlVariableSet;
+    let rule = tumult_core::tool_policy::Rule::ControlVariableSet.words();
     assert_eq!(
         refused,
         format!(
-            "2 steps are refused by the tool policy:\n  activity 'fault': {rule}\n  control 'note': {rule}"
+            "Tumult starts nothing, because 2 steps may not run:\n  {}\n  {}",
+            rule.of("step 'fault'"),
+            rule.of("control 'note'")
         )
     );
 }

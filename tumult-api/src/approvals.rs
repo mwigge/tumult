@@ -121,12 +121,13 @@ async fn pending_run(state: &ApiState, id: &str) -> Result<Value, ApiError> {
     })
     .await?;
     let Some(run) = run else {
-        return Err(not_found(format!("unknown run id {id:?}")));
+        return Err(not_found(crate::error::unknown_run(id)));
     };
     let run_state_str = run["state"].as_str().unwrap_or_default().to_string();
     if run_state_str != run_state::PENDING_APPROVAL {
         return Err(conflict(
-            json!({"error": "run not awaiting approval", "state": run_state_str}),
+            json!({"error": "this run does not wait for an approval any more. Open its page to see what \
+                          happened", "state": run_state_str}),
         ));
     }
     Ok(run)
@@ -433,8 +434,10 @@ async fn with_what_it_binds(
 /// The 409 of a release that does not say what the person read, or says
 /// something else than what waits: nothing is stored.
 async fn read_again(state: &ApiState, id: &str) -> Result<ApiError, ApiError> {
-    let error = "the request of this run is not the one you read, or you do not say which one you \
-                 read. Read it again, then send its pin and its binding with the release";
+    let error =
+        "this request changed after you read it, or your answer does not say which version \
+                 you read. Read it again, then approve it. A program sends the pin and the binding \
+                 of what it read";
     log_refusal(id, "request_not_read", error);
     let body = json!({"error": error, "reason": "read_again"});
     Ok(conflict(with_what_it_binds(state, id, body).await?))
@@ -547,12 +550,13 @@ async fn dispatch_response(
         Err(DispatchError::Approval(reason)) => Err(conflict(json!({"error": reason}))),
         Err(DispatchError::Full) => Err((
             StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({"error": "run queue full; retry before the approval TTL lapses"})),
+            Json(json!({"error": "too many runs wait to start. Try again in a minute, before the approval ends"})),
         )
             .into_response()
             .into()),
         Err(DispatchError::NotPending) => Err(conflict(
-            json!({"error": "run is no longer pending approval"}),
+            json!({"error": "this run does not wait for an approval any more. Open its page to see what \
+                          happened"}),
         )),
         Err(DispatchError::Store(e)) => Err(internal(e)),
     }
@@ -657,7 +661,7 @@ pub async fn approve(
                 return Err(store_error(e));
             }
             return Err(conflict(
-                json!({"error": "approval expired", "state": run_state::EXPIRED}),
+                json!({"error": "no one approved this run in time. Start it again to ask again", "state": run_state::EXPIRED}),
             ));
         }
         ApprovalCheck::Forbidden(reason) => {
@@ -817,7 +821,7 @@ pub async fn break_glass(
         return Err(unavailable("run queue is not wired"));
     };
     if req.justification.trim().chars().count() < 10 {
-        return Err(bad_request("justification too short (min 10 chars)".into()));
+        return Err(bad_request("say why in at least 10 characters".into()));
     }
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     pending_run(&state, &id).await?;

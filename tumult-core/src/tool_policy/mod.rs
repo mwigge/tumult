@@ -29,6 +29,7 @@ mod sources;
 mod targets;
 #[cfg(test)]
 mod tests;
+mod words;
 mod written;
 
 pub use cloud::{CloudEntry, CLOUD_DESTROYS, CLOUD_FUNCTIONS, CLOUD_PLUGIN, CLOUD_STARTS};
@@ -52,8 +53,7 @@ pub use judge::{
 };
 pub use load_script::{files_folder, LoadCopy, LoadPlaces, ALLOW_LOAD_FOLDER, LOAD_SCRIPT_RULE};
 pub use refusal::{
-    file_arguments, AdminStep, Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, HOW_TO_ALLOW_HOST,
-    NOT_TAKEN,
+    file_arguments, AdminStep, Place, PlanRefusal, RefusedStep, HOW_TO_ALLOW, NOT_TAKEN,
 };
 pub use roots::{judge_root, refused_root, RefusedRoot, Roots, NEVER_LISTED};
 pub use service_entry::{
@@ -70,6 +70,7 @@ pub use targets::{
 /// The target of a log event that holds a filled value: it stays in the
 /// log of the service and is never exported.
 pub use tumult_otel::logging::SERVICE_ONLY;
+pub use words::RuleWords;
 pub use written::{Written, WRITE_RULE};
 
 use std::path::{Path, PathBuf};

@@ -260,7 +260,7 @@ mod tests {
             .unwrap_err()
             .to_string();
             assert!(
-                refused.starts_with("invalid argument `seconds`"),
+                refused.starts_with("argument `seconds`"),
                 "{seconds}: {refused}"
             );
         }
@@ -328,10 +328,7 @@ mod tests {
                 check_arguments("noop", &args(serde_json::json!({ "text": text.clone() })))
                     .unwrap_err()
                     .to_string();
-            assert!(
-                refused.starts_with("invalid argument `text`"),
-                "{text}: {refused}"
-            );
+            assert!(refused.starts_with("argument `text`"), "{text}: {refused}");
         }
         let at_the_bound = "a".repeat(200);
         let other = check_arguments(

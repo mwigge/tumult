@@ -490,7 +490,7 @@ async fn a_replica_count_written_as_text_names_the_argument_the_type_and_the_val
 
     assert_eq!(
         err.to_string(),
-        "invalid argument `replicas`: expected a whole number from -2147483648 \
+        "argument `replicas`: expected a whole number from -2147483648 \
          to 2147483647, got the text \"3\""
     );
 }

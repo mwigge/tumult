@@ -109,7 +109,7 @@ fn a_fault_with_nothing_else_lacks_all_four_in_order() {
         assert!(found[at].reason.contains(words), "{}", found[at].reason);
     };
     says(0, "add one under guards");
-    says(1, "activity 'stop' does not end by itself");
+    says(1, "step 'stop' does not end by itself");
     says(2, "add environment under target");
     says(3, "add blast_radius");
 }
@@ -398,7 +398,7 @@ fn two_faults_that_stay_are_both_named() {
     let reason = lacks(&two, Asked::default()).remove(0).reason;
 
     assert!(
-        reason.contains("activity 'stop', activity 'kill' do not end by themselves"),
+        reason.contains("step 'stop', step 'kill' do not end by themselves"),
         "{reason}"
     );
 }

@@ -249,8 +249,8 @@ method[2]:
 $ tumult validate spool.toon
 ...
 Tool policy: 2 steps run under an entry of the admin:
-  activity 'mark-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin
-  activity 'count-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin
+  step 'mark-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin
+  step 'count-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin
 
 Validation passed.
 ```
@@ -260,7 +260,7 @@ that were there and the marker. The journal names the plugin:
 
 ```toon
 tool_policy:
-  admin_steps[2]: "activity 'mark-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin","activity 'count-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin"
+  admin_steps[2]: "step 'mark-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin","step 'count-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin"
   plugins[1]{name,origin,tree_sha256}:
     "acme-spool","admin folder /srv/tumult/plugins/acme-spool",5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f
 ```
@@ -270,9 +270,9 @@ tool_policy:
 | You do | `tumult validate` says |
 |---|---|
 | Change a file of the plugin | `the plugin 'acme-spool' in the admin folder /srv/tumult/plugins/acme-spool changed: the tool policy lists the tree 5773c4..., the folder now has aa674c.... An admin allows the new tree with: tumult tools allow-plugin /srv/tumult/plugins/acme-spool` |
-| Give a path out of the folder for files | ``invalid argument `spool`: it must name a file inside the folder for files. The operator sets that folder in TUMULT_FILES_DIR (default: ~/.tumult/files)`` |
-| Give a text the pattern refuses | ``invalid argument `label`: it must match [a-z][a-z0-9-]{0,30}`` |
-| Give an argument the manifest does not declare | ``invalid argument `program`: acme-spool::write-marker takes no such argument. It takes: label, marker`` |
+| Give a path out of the folder for files | ``argument `spool`: it must name a file inside the folder for files. The operator sets that folder in TUMULT_FILES_DIR (default: ~/.tumult/files)`` |
+| Give a text the pattern refuses | ``argument `label`: it must match [a-z][a-z0-9-]{0,30}`` |
+| Give an argument the manifest does not declare | ``argument `program`: acme-spool::write-marker has no such argument. It takes: label, marker`` |
 
 Run `tumult tools allow-plugin` again after each change of the plugin.
 
@@ -283,8 +283,8 @@ MCP server only under a plain `service_functions` entry. On a service,
 `acme-spool` with `write-marker` marked is refused like this:
 
 ```text
-1 step is refused by the tool policy:
-  activity 'mark-the-spool': on a service, acme-spool/write-marker runs only when the operator lists it in service_functions of the tool policy. The operator adds it with: tumult tools allow-function acme-spool/write-marker
+Tumult starts nothing, because 1 step may not run:
+  step 'mark-the-spool' uses acme-spool/write-marker, which this server runs only when it is listed. An admin lists each function that can do much harm. Ask an admin, who can list it with: tumult tools allow-function acme-spool/write-marker
 ```
 
 The command the refusal names works for a plugin in an `allow_plugins`

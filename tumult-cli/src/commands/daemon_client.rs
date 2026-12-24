@@ -76,6 +76,49 @@ pub(crate) fn transport_error(error: reqwest::Error) -> String {
     }
 }
 
+/// What to do when no setting says where the daemon is.
+pub(crate) const NO_DAEMON_URL: &str = "this command asks the Tumult daemon, the server behind \
+     Krönika, and does not know where it is. Give its address with --daemon-url, or once for \
+     every command: export TUMULT_DAEMON_URL=http://localhost:14318 (that is the address of the \
+     demo)";
+
+/// Why a request to the daemon at `base` got no answer, and what to do. The
+/// line of the network comes last.
+pub(crate) fn no_answer(base: &str, error: reqwest::Error) -> String {
+    let at = tumult_otel::logging::sanitize_url(base);
+    if failed_in_tls(&error) {
+        return format!(
+            "the connection to the Tumult daemon at {at} is not safe, so nothing was sent: {}",
+            transport_error(error)
+        );
+    }
+    let slow = error.is_timeout();
+    let reason = transport_error(error);
+    if slow {
+        return format!(
+            "the Tumult daemon at {at} did not answer in time. Try again, or look at its log. \
+             The network says: {reason}"
+        );
+    }
+    format!(
+        "the Tumult daemon does not answer at {at}. Check that it runs and that the address is \
+         right. The daemon of the demo starts with: make demo. The network says: {reason}"
+    )
+}
+
+/// An answer of the daemon that is not a success: what it `said`, and what
+/// to do when it does not know who asks.
+pub(crate) fn refused(status: reqwest::StatusCode, said: &str) -> String {
+    let said = said.trim_end_matches('.');
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return format!(
+            "the Tumult daemon does not know who you are: {said} (HTTP {status}). Set \
+             TUMULT_DAEMON_TOKEN to your token. An admin makes one on the page Users of Krönika"
+        );
+    }
+    format!("the Tumult daemon answered: {said} (HTTP {status})")
+}
+
 /// Whether TLS stopped the request: the daemon certificate was refused, or
 /// the handshake failed. A daemon is there, then: it was not trusted.
 pub(crate) fn failed_in_tls(error: &reqwest::Error) -> bool {
@@ -134,4 +177,67 @@ fn ca_used_as_server(other: &rustls::OtherError) -> bool {
         other.0.downcast_ref::<webpki::Error>(),
         Some(webpki::Error::CaUsedAsEndEntity)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::StatusCode;
+
+    /// The error of a request to `base` that gives up after a tenth of a
+    /// second.
+    async fn failed(base: &str) -> reqwest::Error {
+        client(Duration::from_millis(100))
+            .unwrap()
+            .get(base)
+            .send()
+            .await
+            .unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn a_daemon_that_is_not_there_is_told_with_its_address_and_no_password() {
+        let port = {
+            let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            free.local_addr().unwrap().port()
+        };
+        let base = format!("http://anna:s3cret@127.0.0.1:{port}");
+
+        let said = no_answer(&base, failed(&base).await);
+
+        assert!(
+            said.starts_with(&format!(
+                "the Tumult daemon does not answer at http://127.0.0.1:{port}. Check that it runs"
+            )),
+            "{said}"
+        );
+        assert!(!said.contains("s3cret"), "{said}");
+    }
+
+    #[tokio::test]
+    async fn a_daemon_that_is_slow_is_not_told_as_one_that_is_off() {
+        // It takes the connection and never answers.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", silent.local_addr().unwrap());
+
+        let said = no_answer(&base, failed(&base).await);
+
+        assert!(said.contains(" did not answer in time. "), "{said}");
+    }
+
+    #[test]
+    fn a_refusal_says_what_the_daemon_said_and_only_a_401_asks_for_a_token() {
+        let unknown = refused(StatusCode::UNAUTHORIZED, "you are not signed in.");
+        assert!(
+            unknown.starts_with(
+                "the Tumult daemon does not know who you are: you are not signed in (HTTP 401"
+            ),
+            "{unknown}"
+        );
+        assert!(unknown.contains("Set TUMULT_DAEMON_TOKEN"), "{unknown}");
+        assert_eq!(
+            refused(StatusCode::FORBIDDEN, "your role is viewer"),
+            "the Tumult daemon answered: your role is viewer (HTTP 403 Forbidden)"
+        );
+    }
 }

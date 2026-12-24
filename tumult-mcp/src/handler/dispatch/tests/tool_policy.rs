@@ -103,7 +103,7 @@ async fn a_run_over_mcp_refuses_a_free_process_step_before_its_first_step() {
     );
     let text = result_text(&result);
     assert!(
-        text.contains("activity 'write-a-file'") && text.contains("tool policy"),
+        text.contains("step 'write-a-file'") && text.contains("Tumult starts nothing"),
         "the refusal names the step and the rule: {text}"
     );
     assert!(!text.contains(&own.display().to_string()), "{text}");

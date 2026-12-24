@@ -160,7 +160,10 @@ fn a_step_may_not_set_a_variable_of_the_loader() {
 
             assert!(!outcome.success, "{name} on {seat:?}: the step ran");
             let error = outcome.error.unwrap_or_default();
-            assert!(error.contains("is refused"), "{name} on {seat:?}: {error}");
+            assert!(
+                error.contains("sets an environment variable that a step may not set"),
+                "{name} on {seat:?}: {error}"
+            );
         }
     }
 }

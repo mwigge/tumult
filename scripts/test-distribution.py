@@ -1145,7 +1145,7 @@ class DistributionTests(unittest.TestCase):
     def test_installer_hints_name_the_clone_and_only_lab_examples(self):
         result, _ = self.run_installer("")
         self.assertEqual(result.returncode, 0, result.stderr)
-        hints = result.stdout.split("Quick start:", 1)[1]
+        hints = result.stdout.split("Your first run:", 1)[1]
         self.assertIn("  cd ", hints)
         self.assertNotIn("postgres-failover", hints)
         self.assertIn("https://tumult.rs", hints)
@@ -1641,7 +1641,7 @@ class DemoLauncherTests(unittest.TestCase):
     def test_a_daemon_that_never_answers_stops_the_start(self):
         result, env, calls = run_demo_up(SET_ENV, env={"STUB_DAEMON_DOWN": "1"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("tumultd did not answer", result.stderr)
+        self.assertIn("Krönika did not start in", result.stderr)
         self.assertIn("logs tumultd", result.stderr)
         self.assertNotRegex(env, r"(?m)^TUMULT_MCP_DAEMON_TOKEN=.")
         self.assertNotIn("demo-check", calls)
@@ -1671,9 +1671,9 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, calls = run_demo_up(SET_ENV, env={"MOCK_DOCKER_FAILS": "buildx"})
         self.assertEqual(result.returncode, 1)
         self.assertIn(
-            "The demo stack builds its images with Docker Buildx, and this Docker "
-            "has no buildx. Install the Buildx plugin (Docker Desktop has it), "
-            "check it with: docker buildx version. Then run make demo again.",
+            "Your Docker has no Buildx, and the demo needs it to build its images. "
+            "Install the Buildx plugin (Docker Desktop has it), and check it with: "
+            "docker buildx version. Then run make demo again.",
             result.stderr,
         )
         # The check comes before any build or start.
@@ -1764,9 +1764,9 @@ class DemoLauncherTests(unittest.TestCase):
     def test_it_warns_when_docker_has_less_memory_than_the_limits(self):
         result, _, calls = run_demo_up(SET_ENV, env={"STUB_MEM": str(8 * GIB)})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Docker has 8.0 GB of memory", result.stderr)
+        self.assertIn("Docker has 8.0 GB", result.stderr)
         # The same number as the README gives.
-        self.assertIn(f"add up to {gb(default_limits())} GB", result.stderr)
+        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
         self.assertIn("SIGNOZ=0 make demo", result.stderr)
         # A warning: the stack still starts.
         self.assertIn(UP, calls)
@@ -1781,14 +1781,14 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough, "SIGNOZ": "0"})
         self.assertNotIn("Warning", result.stderr)
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough})
-        self.assertIn(f"add up to {gb(default_limits())} GB", result.stderr)
+        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
 
     def test_the_forecast_profile_adds_its_memory(self):
         result, _, _ = run_demo_up(
             SET_ENV, env={"STUB_MEM": str(10 * GIB), "COMPOSE_PROFILES": "forecast"}
         )
         forecast = default_limits() + stack_limits()["forecastd"][0]
-        self.assertIn(f"add up to {gb(forecast)} GB", result.stderr)
+        self.assertIn(f"up to {gb(forecast)} GB of memory", result.stderr)
 
     def test_the_memory_limits_of_the_launcher_are_those_of_the_compose_files(self):
         script = LAUNCHER.read_text()
@@ -2999,7 +2999,7 @@ class LabTests(unittest.TestCase):
     def test_start_names_every_command_it_takes(self):
         result, _ = run_start("nonsense")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("status", result.stdout.split("Available:", 1)[1])
+        self.assertIn("status", result.stdout.split("The bundles:", 1)[1])
         self.assertIn("./start.sh status", (ROOT / "start.sh").read_text())
 
     def test_lab_collector_has_no_health_check_its_image_cannot_run(self):

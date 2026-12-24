@@ -96,7 +96,9 @@ mod tests {
     fn a_placeholder_that_nothing_fills_is_refused() {
         let error = checked("title: ${MISSING}\n").unwrap_err();
         assert!(
-            error.to_string().starts_with("nothing fills ${MISSING}"),
+            error
+                .to_string()
+                .starts_with("nothing gives a value to ${MISSING}. "),
             "{error}"
         );
     }

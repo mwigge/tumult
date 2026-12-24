@@ -225,7 +225,7 @@ fn unknown_native_plugin_is_a_failed_outcome_not_a_panic() {
     assert!(!outcome.success);
     let error = outcome.error.expect("unknown plugin must carry an error");
     assert!(
-        error.contains("unknown native plugin"),
+        error.contains("there is no native plugin"),
         "unexpected error: {error}"
     );
 }

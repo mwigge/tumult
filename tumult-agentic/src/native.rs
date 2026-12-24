@@ -320,13 +320,13 @@ mod tests {
             .to_string();
         let function = run("replay", serde_json::json!({})).await.unwrap_err();
 
-        assert!(pack.starts_with("invalid argument `pack`"), "{pack}");
+        assert!(pack.starts_with("argument `pack`"), "{pack}");
         assert!(pack.contains("rag-grounding-failure"), "{pack}");
         assert!(
             matches!(missing, NativeError::MissingArgument { .. }),
             "{missing}"
         );
-        assert_eq!(other, "invalid argument `journal`: smoke takes no argument");
+        assert_eq!(other, "argument `journal`: smoke takes no argument");
         assert!(
             matches!(function, NativeError::UnknownFunction { .. }),
             "{function}"

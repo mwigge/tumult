@@ -75,6 +75,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 toml = "1.1"
 toon-format = "0.5"
+# The nearest known name of a mistyped one, for "Did you mean". Already in the
+# tree through clap.
+strsim = "0.11"
 
 # Async runtime — library crates should override with minimal features
 tokio = { version = "1", features = ["full"] }

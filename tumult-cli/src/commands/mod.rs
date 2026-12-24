@@ -12,6 +12,7 @@ mod compliance;
 mod daemon_client;
 mod dora;
 mod events;
+mod files;
 mod gameday;
 mod gate;
 mod incident;
@@ -40,6 +41,7 @@ mod trend;
 mod types;
 mod usage;
 mod validate;
+mod why;
 
 pub use usage::{usage_error, UsageError, EXIT_USAGE};
 
@@ -108,7 +110,7 @@ pub use types::{
     build_load_override, parse_duration_str, parse_var_args, ComplianceFramework, ExportFormat,
     LoadOverride, LoadToolArg, ReportFormat,
 };
-pub use validate::{cmd_discover, cmd_validate, list_the_plugins_a_run_may_use};
+pub use validate::{cmd_discover, cmd_validate, list_the_plugins_a_run_may_use, name_the_file};
 
 // Crate-internal helpers referenced by sibling submodules via `super::…`.
 pub(crate) use init::print_dry_run;

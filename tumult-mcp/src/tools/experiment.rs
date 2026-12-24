@@ -677,7 +677,8 @@ mod tests {
 
         assert!(matches!(err, ToolError::Validation(_)), "{err}");
         assert!(
-            err.to_string().contains("nothing fills ${zone_a_node}"),
+            err.to_string()
+                .contains("nothing gives a value to ${zone_a_node}. "),
             "{err}"
         );
     }
@@ -1076,8 +1077,14 @@ objective:
         std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o644)).unwrap();
         let fixed = refusal_under(&policy, dir.path(), toon);
 
-        assert!(refused.contains("unknown script plugin 'p'"), "{refused}");
-        assert!(!fixed.contains("unknown script plugin 'p'"), "{fixed}");
+        assert!(
+            refused.contains("names the plugin 'p', and Tumult has no script plugin"),
+            "{refused}"
+        );
+        assert!(
+            !fixed.contains("names the plugin 'p', and Tumult has no script plugin"),
+            "{fixed}"
+        );
     }
 
     /// A policy that allows the plugin `p` of the catalog in `dir` with its
@@ -1232,10 +1239,11 @@ objective:
         let said = refusal_listing(dir.path(), &toon, "MCP_HTTP_TOK");
 
         assert!(
-            said.contains(&format!(
-                "activity 'call-shop': {}",
-                tumult_core::tool_policy::HttpRule::HostNotListed
-            )),
+            said.contains(
+                &tumult_core::tool_policy::HttpRule::HostNotListed
+                    .words()
+                    .of("step 'call-shop'")
+            ),
             "{said}"
         );
         assert!(!said.contains("?t="), "{said}");
@@ -1275,11 +1283,12 @@ objective:
             // is refused first as a function this binary does not have,
             // named as written.
             assert!(
-                said.contains(&format!(
-                    "activity 'call-shop': {}",
-                    tumult_core::tool_policy::Rule::NativeNameFilled
-                )) || said.contains(
-                    "activity 'call-shop' uses unknown function 'tumult-http::${config.tok}'"
+                said.contains(
+                    &tumult_core::tool_policy::Rule::NativeNameFilled
+                        .words()
+                        .of("step 'call-shop'")
+                ) || said.contains(
+                    "step 'call-shop' names the function '${config.tok}', and tumult-http has no function of that name"
                 ),
                 "{said}"
             );
@@ -1318,9 +1327,9 @@ objective:
 
         let said = refusal_listing(dir.path(), &toon, "MCP_TOLD_TOK");
 
-        assert!(said.contains("activity 'step-${config.pre}'"), "{said}");
+        assert!(said.contains("step 'step-${config.pre}'"), "{said}");
         assert!(!said.contains(WRITTEN), "{said}");
-        assert!(said.contains("activity 'call-shop'"), "{said}");
+        assert!(said.contains("step 'call-shop'"), "{said}");
         assert_eq!(
             tumult_test_utils::parts_beyond(SERVER, &said, &toon),
             Vec::<String>::new(),
@@ -1600,8 +1609,8 @@ objective:
         let msg = err.to_string();
         assert!(
             msg.starts_with(
-                "validation error: 1 step names something this binary cannot run:\n  \
-                 activity 'fault' uses unknown native plugin 'tumult-nope' (available: "
+                "validation error: Tumult starts nothing, because 1 step has a mistake:\n  \
+                 step 'fault' names the plugin 'tumult-nope', and Tumult has no native plugin"
             ),
             "got: {msg}"
         );
@@ -2039,7 +2048,7 @@ method[1]:
 
         for toon in shapes {
             let said = refused_run(dir.path(), toon, &listed);
-            assert!(said.contains("is not a plain name"), "{said}");
+            assert!(said.contains("is not a name that Tumult takes"), "{said}");
             assert!(!said.contains("value-of-the-server"), "{said}");
         }
     }

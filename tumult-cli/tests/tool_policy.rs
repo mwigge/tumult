@@ -46,7 +46,7 @@ fn a_run_refuses_a_free_process_step_before_its_first_step() {
     assert!(!output.status.success(), "the run went ahead: {error}");
     assert!(!lab.path(MARK).exists(), "the free step ran");
     assert!(
-        error.contains("activity 'write-a-file'") && error.contains("tool policy"),
+        error.contains("step 'write-a-file' ") && error.contains("Tumult starts nothing"),
         "the refusal names the step and the rule: {error}"
     );
     assert!(
@@ -72,7 +72,7 @@ fn a_gameday_refuses_a_free_process_step_before_its_first_run() {
     assert!(!output.status.success(), "the game day went ahead: {error}");
     assert!(!lab.path(MARK).exists(), "the free step ran");
     assert!(
-        error.contains("activity 'write-a-file'") && error.contains("tool policy"),
+        error.contains("step 'write-a-file' ") && error.contains("Tumult starts nothing"),
         "the refusal names the step and the rule: {error}"
     );
 }
@@ -108,7 +108,7 @@ fn a_lab_lesson_needs_its_target_listed_and_no_step_entry() {
     let error = fatal_error(&refused.stderr);
     assert!(!refused.status.success(), "the lesson went ahead");
     assert!(
-        error.contains("activity 'inject'") && error.contains("http_hosts"),
+        error.contains("step 'inject' ") && error.contains("tumult tools allow-host <host>"),
         "{error}"
     );
     assert!(!error.contains("allow_steps"), "{error}");
@@ -187,14 +187,14 @@ fn a_step_the_admin_allows_runs_and_the_journal_records_the_policy() {
     );
     assert!(
         warnings[0].contains(r#""level":"WARN""#)
-            && warnings[0].contains("activity 'write-a-file' runs under an allow_steps entry"),
+            && warnings[0].contains("step 'write-a-file' runs under an allow_steps entry"),
         "{stderr}"
     );
     let journal = lab.journal(&output);
     let record = journal.tool_policy.expect("the journal records the policy");
     assert_eq!(record.digest, sha256_hex(&policy));
     assert_eq!(record.admin_steps.len(), 1, "{:?}", record.admin_steps);
-    assert!(record.admin_steps[0].starts_with("activity 'write-a-file' runs under"));
+    assert!(record.admin_steps[0].starts_with("step 'write-a-file' runs under"));
 }
 
 #[test]
@@ -233,8 +233,8 @@ fn validate_and_the_dry_run_say_the_verdict_and_how_an_admin_allows_a_step() {
     for (ok, text) in [(valid, &refused), (dry, &dry_refused)] {
         assert!(!ok, "{text}");
         assert!(
-            text.contains("activity 'write-a-file': a process step runs only under an exact allow_steps entry")
-                && text.contains("tumult tools allow-step <experiment file> <activity name>"),
+            text.contains("step 'write-a-file' starts a program of its own")
+                && text.contains("tumult tools allow-step experiment.toon write-a-file"),
             "{text}"
         );
     }
@@ -311,7 +311,7 @@ fn an_experiment_can_not_move_the_tool_policy() {
     assert!(!output.status.success(), "the run went ahead: {error}");
     assert!(!lab.path(MARK).exists(), "the step ran");
     assert!(
-        error.contains("activity 'write-a-file'") && error.contains("tool policy"),
+        error.contains("step 'write-a-file' ") && error.contains("Tumult starts nothing"),
         "{error}"
     );
 }
@@ -385,7 +385,7 @@ fn allow_step_writes_the_values_a_run_fills_in_once_and_for_the_owner_only() {
 
     assert!(first && again, "{said}{said_again}");
     assert!(
-        said_again.contains("allows activity 'write-a-file' already"),
+        said_again.contains("allows step 'write-a-file' already"),
         "{said_again}"
     );
     let policy = lab.path(".tumult/tools.toon");
@@ -754,10 +754,7 @@ fn allow_step_keeps_the_mode_of_a_policy_file_and_says_who_owns_a_new_system_fil
         .expect("run tumult");
     let said = String::from_utf8_lossy(&again.stdout);
     assert!(again.status.success(), "{}", fatal_error(&again.stderr));
-    assert!(
-        said.contains("now allows activity 'write-it-again'"),
-        "{said}"
-    );
+    assert!(said.contains("now allows step 'write-it-again'"), "{said}");
     assert!(!said.contains("new system file"), "{said}");
 }
 
@@ -869,7 +866,7 @@ rollbacks[0]:
     // The same step again adds no second entry; on another port it does.
     let (kept, said, error) = tumult(&lab, &["tools", "allow-step", "remote.toon", "uptime"]);
     assert!(kept, "{said}{error}");
-    assert!(said.contains("allows activity 'uptime' already"), "{said}");
+    assert!(said.contains("allows step 'uptime' already"), "{said}");
     let other_port = remote.replace(
         "        command: uptime\n",
         "        command: uptime\n        port: 2222\n",

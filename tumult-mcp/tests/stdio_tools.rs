@@ -1485,7 +1485,7 @@ fn a_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
 
     let answer = format!("{result} {}", text(&result));
     assert!(
-        answer.contains("names its host, its user and its port"),
+        answer.contains("signs in to another machine that this server may not sign in to"),
         "{answer}"
     );
     assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");

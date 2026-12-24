@@ -644,7 +644,8 @@ async fn a_user_with_environment_scopes_is_refused_every_incident_route() {
         assert_eq!(status, 403, "{body}");
         assert_eq!(
             body["error"],
-            "this global operation requires an unscoped principal"
+            "you may act only in some environments, and this belongs to all of them. Ask an \
+             admin who may act in every environment"
         );
     }
 }
