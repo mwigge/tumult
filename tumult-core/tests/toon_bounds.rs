@@ -6,6 +6,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -402,7 +403,7 @@ fn mixed(numbers: &mut Numbers) -> String {
     let end = numbers.one_of(&[":", ":", ":", ": ", " :", ":\r", ":\u{a0}"]);
     let gap = numbers.one_of(&["", "", "", " ", "\u{a0}"]);
     let form = numbers.one_of(&["", "", "|", ":"]);
-    text.push_str(&format!("a[{count}{form}]{gap}{{{name}}}{end}\n"));
+    writeln!(text, "a[{count}{form}]{gap}{{{name}}}{end}").unwrap();
     let often = [0, 0, 1, 3, 40][numbers.below(5)];
     for at in 0..count {
         let first = at == 0 && numbers.below(2) == 0;
@@ -411,7 +412,7 @@ fn mixed(numbers: &mut Numbers) -> String {
             text.push('\n');
         }
         if form == ":" {
-            text.push_str(&format!("  k{at}: 1\n"));
+            writeln!(text, "  k{at}: 1").unwrap();
         } else {
             text.push_str(row);
             text.push('\n');
