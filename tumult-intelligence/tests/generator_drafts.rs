@@ -216,32 +216,28 @@ fn faults_of(toon: &str, entry: &FitEntry) -> Vec<String> {
     if experiment.blast_radius.as_deref().is_none_or(str::is_empty) {
         faults.push("has no blast radius".into());
     }
-    if let [fault] = experiment.method.as_slice() {
-        let (plugin, function) = match &fault.provider {
-            Provider::Script {
-                plugin, function, ..
-            }
-            | Provider::Native {
-                plugin, function, ..
-            } => (plugin.as_str(), function.as_str()),
-            Provider::Process { .. } => ("", ""),
-        };
-        let undo = match &entry.ending {
-            Some(Ending::Rollback { undo, .. }) => Some(undo.as_str()),
-            Some(Ending::Itself { .. }) => None,
-            None => {
-                faults.push(format!("{plugin}::{function} says not how it ends"));
-                None
-            }
-        };
-        let rollback = experiment.rollbacks.first().map(|r| r.name.as_str());
-        if undo != rollback {
-            faults.push(format!("its rollback is {rollback:?}, not {undo:?}"));
-        }
-    } else {
+    let steps: Vec<&str> = experiment
+        .method
+        .iter()
+        .map(|step| step.name.as_str())
+        .collect();
+    let rollbacks: Vec<&str> = experiment
+        .rollbacks
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    // A fault that lasts is undone in the method, and once more by the
+    // rollback of a run that stops early.
+    let (expected, net) = match &entry.ending {
+        Some(Ending::Rollback { undo, .. }) => (
+            vec![entry.function.as_str(), undo.as_str()],
+            vec![format!("ensure-{undo}")],
+        ),
+        _ => (vec![entry.function.as_str()], Vec::new()),
+    };
+    if steps != expected || rollbacks != net {
         faults.push(format!(
-            "has {} method steps, not one fault",
-            experiment.method.len()
+            "its method is {steps:?} and its rollbacks are {rollbacks:?}"
         ));
     }
     faults
@@ -461,7 +457,12 @@ fn a_draft_run_on_a_target_already_down_runs_no_rollback() {
         let undo = &candidate.rollback.as_ref().unwrap().function;
         let undo = undo.split("::").nth(1).unwrap();
         assert!(
-            !down.ran.lock().unwrap().iter().any(|name| name == undo),
+            !down
+                .ran
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|name| name.ends_with(undo)),
             "{id}: {undo} ran"
         );
     }

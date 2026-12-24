@@ -13,7 +13,9 @@ use tumult_core::types::{
 use tumult_plugin::discovery::DiscoveryReport;
 use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
 
-use super::fit::{ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Property, TargetClass};
+use super::fit::{
+    ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Lasts, Property, TargetClass,
+};
 use super::target::Target;
 
 /// The seconds a fault step may take before the run stops it. Each fault
@@ -23,8 +25,17 @@ pub const FAULT_TIMEOUT_S: f64 = 120.0;
 /// The seconds a probe step may take.
 pub const PROBE_TIMEOUT_S: f64 = 10.0;
 
-/// The breaches in a row of the guard before it halts the run.
-const GUARD_BREACHES: u32 = 2;
+/// The breaches in a row of the guard before it halts the run, when the fault
+/// is not to take the target down.
+pub(super) const GUARD_BREACHES: u32 = 2;
+
+/// The seconds that the steps of an outage and the looks at it may take
+/// beside the planned ones.
+const MARGIN_S: i64 = 5;
+
+/// The seconds the guard waits for an answer of a target that hangs by
+/// design, so it looks more often than a probe that waits.
+const GUARD_TIMEOUT_S: f64 = 2.0;
 
 /// The source of a value that a caller set.
 pub(super) const SET_BY_THE_CALLER: &str = "the one who asked for the draft";
@@ -60,6 +71,66 @@ pub(crate) struct Draft {
     pub(crate) rollback: Option<Step>,
 }
 
+/// An outage that a fault makes by design, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Planned {
+    /// How long the target is down.
+    pub(crate) down_s: f64,
+    /// How long after the start of the fault it answers again, at the latest.
+    pub(crate) back_within_s: f64,
+    /// Whether a probe of it waits for its time limit meanwhile.
+    hangs: bool,
+}
+
+impl Planned {
+    /// The breaches in a row that are a longer outage than planned: a guard
+    /// looks again one interval after it had its answer, or the time limit
+    /// ended its wait.
+    fn breaches(self) -> u32 {
+        let interval = tumult_core::runner::SamplingConfig::default().interval;
+        let look_s = interval.as_secs_f64() + if self.hangs { GUARD_TIMEOUT_S } else { 0.0 };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // some minutes
+        let breaches = (self.back_within_s / look_s).ceil() as u32;
+        breaches.max(GUARD_BREACHES)
+    }
+
+    /// How long the method lasts: the guard has the time for its breaches,
+    /// and for looks that take a while, when the target does not come back.
+    fn method_s(self) -> f64 {
+        (self.back_within_s * 1.5).ceil()
+    }
+}
+
+/// The outage that `entry` plans with `values` set by a caller; `None` for a
+/// fault that is not to take its target down.
+pub(crate) fn planned(entry: &FitEntry, values: &BTreeMap<String, String>) -> Option<Planned> {
+    let outage = entry.outage.as_ref()?;
+    let (down_s, hangs) = match &outage.lasts {
+        #[allow(clippy::cast_precision_loss)] // some seconds
+        Lasts::Held(seconds) => (*seconds as f64, false),
+        Lasts::Hangs {
+            argument,
+            in_a_second,
+        } => {
+            let default = || {
+                let declared = entry.arguments.iter().find(|a| a.name == *argument)?;
+                declared.default.as_ref()
+            };
+            let length: f64 = values.get(argument).or_else(default)?.parse().ok()?;
+            #[allow(clippy::cast_precision_loss)] // 1 or 1000
+            let in_a_second = *in_a_second as f64;
+            (length / in_a_second, true)
+        }
+    };
+    #[allow(clippy::cast_precision_loss)] // some seconds
+    let allowed = (outage.back_within_s + MARGIN_S) as f64;
+    Some(Planned {
+        down_s,
+        back_within_s: (down_s + allowed).ceil(),
+        hangs,
+    })
+}
+
 /// The arguments of a step of `entry` aimed at `target`, or why it can not
 /// be aimed there.
 ///
@@ -67,16 +138,19 @@ pub(crate) struct Draft {
 /// the node records. When the step runs in the container the node names,
 /// an optional host that the function reads from inside the container is
 /// left to its default there, which is that container. A port is set with
-/// its host. A secret is never set. A required argument that names no
-/// target takes a rule of the fit table, else the default of its manifest.
+/// its host. An argument that says how the target is reached, such as a user,
+/// takes what the registered steps give. A secret is never set. A required
+/// argument that names no target takes a rule of the fit table, else the
+/// default of its manifest.
 /// A function that names no target acts on the machine that runs Tumult,
 /// and is never aimed at a node.
 ///
 /// # Errors
 ///
 /// Returns the reason when a required argument has no value, when the
-/// function names a target and the node gives none of it, or when the
-/// declaration of an argument refuses the value the node gives.
+/// function names a target and the node gives none of it, when the declaration
+/// of an argument refuses the value the node gives, or when the registered
+/// steps get in with a secret or a value of the configuration.
 pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>, String> {
     let in_container = entry
         .arguments
@@ -130,6 +204,12 @@ fn value_of(
         if argument.required {
             return missing("a secret, and a draft never holds one");
         }
+        if target.asks_for(&argument.name, in_container) {
+            return missing(
+                "a secret that the registered steps give, and a draft never holds one: a person \
+                 writes this experiment",
+            );
+        }
         return Ok(None);
     }
     if let Some(value) = &argument.value {
@@ -159,6 +239,20 @@ fn value_of(
             ));
         }
         return Ok(None);
+    }
+    if argument.reaches {
+        if let Some(reason) = target.withheld.get(&argument.name) {
+            return missing(&format!("and {reason}: a person writes this experiment"));
+        }
+        if let Some(known) = target.reached_with.get(&argument.name) {
+            if target.unclean.contains(&argument.name) {
+                return Err(format!(
+                    "{}: the value holds characters a draft does not carry",
+                    argument.name
+                ));
+            }
+            return Ok(Some(set(argument, &known.value, &known.source)));
+        }
     }
     if !argument.required {
         return Ok(None);
@@ -361,14 +455,15 @@ fn probe_for<'t>(
     ))
 }
 
-/// The undo of `entry` as a rollback step, when the fault ends by its
-/// rollback: it sets those arguments of the fault that the undo declares,
-/// and the values the fit table gives.
+/// The undo of `entry` as a step, when the fault ends by its rollback: it
+/// sets those arguments of the fault that the undo declares, and the values
+/// the fit table gives. With these it does nothing when the fault is undone
+/// already.
 ///
 /// # Errors
 ///
 /// Returns the reason when the plugin has no such undo.
-fn rollback_for(
+fn undo_of(
     entry: &FitEntry,
     fault: &[SetArgument],
     plugins: &DiscoveryReport,
@@ -405,6 +500,7 @@ fn rollback_for(
         healthy: None,
         native: entry.native,
         ending: None,
+        outage: None,
     };
     let step = Step {
         function: undo_entry.id(),
@@ -415,13 +511,41 @@ fn rollback_for(
 }
 
 /// The words of the blast radius of `entry` on `target` in `environment`:
-/// what it acts on, and how it ends, by itself or by its rollback.
-pub(crate) fn blast_radius(entry: &FitEntry, target: &Target, environment: &str) -> String {
+/// what it acts on, for how long its target is down when that is `planned`,
+/// and how it ends, by itself or by its undo.
+pub(crate) fn blast_radius(
+    entry: &FitEntry,
+    target: &Target,
+    environment: &str,
+    planned: Option<Planned>,
+) -> String {
     let classes = target.classes();
     let class = TargetClass::ALL
         .into_iter()
         .find(|c| classes.contains(c) && entry.fits.contains(c))
         .map_or("target", TargetClass::as_str);
+    let label = &target.label;
+    // The name of the definition can be that of another system than the one
+    // its step acts on.
+    let acts_in = target
+        .properties
+        .get(&Property::Container)
+        .filter(|known| known.value != *label && entry.fits.contains(&TargetClass::Container))
+        .map(|known| format!(" (the container {})", known.value))
+        .unwrap_or_default();
+    if let (Some(planned), Some(Ending::Rollback { undo, .. })) = (planned, &entry.ending) {
+        return format!(
+            "One {class}, {label}{acts_in}, in {environment}: {} takes it down for {} s, and {undo} \
+             brings it back. The run stops when it is not back within {} s, and a run that stops \
+             undoes the fault.",
+            entry.id(),
+            planned.down_s,
+            planned.back_within_s
+        );
+    }
+    let hangs = planned.map_or(String::new(), |planned| {
+        format!(" It answers no one for {} s.", planned.down_s)
+    });
     let ends = match &entry.ending {
         Some(Ending::Itself { after, .. }) => format!("it ends by itself, {after}"),
         Some(Ending::Rollback { undo, .. }) => {
@@ -430,8 +554,7 @@ pub(crate) fn blast_radius(entry: &FitEntry, target: &Target, environment: &str)
         None => "it says not how it ends".to_string(),
     };
     format!(
-        "One {class}, {}, in {environment}: {} acts on it alone, and {ends}.",
-        target.label,
+        "One {class}, {label}{acts_in}, in {environment}: {} acts on it alone, and {ends}.{hangs}",
         entry.id()
     )
 }
@@ -538,15 +661,39 @@ pub(crate) fn draft(
     }
     let (probe, probe_arguments) = probe_for(table, entry, &fault_arguments, target)?;
     let (check, probe) = check_step(probe, probe_arguments)?;
+    let planned = planned(entry, values);
     let mut fault = activity(
         &entry.function,
         ActivityType::Action,
         self::provider(entry, &fault_arguments, FAULT_TIMEOUT_S),
     );
     fault.pause_after_s = Some(SETTLE_S);
-    let rollback = rollback_for(entry, &fault_arguments, plugins)?;
+    let undo = undo_of(entry, &fault_arguments, plugins)?;
+    let mut method = vec![fault];
+    let mut halts = guard(target, check.clone(), GUARD_BREACHES);
+    let mut title = format!("{} on {}", entry.function, target.label);
+    if let Some(planned) = planned {
+        halts.min_breaches = planned.breaches();
+        title = format!("{title}: back within {} s", planned.back_within_s);
+        let rest_s = planned.method_s() - planned.down_s;
+        match &undo {
+            // The method undoes the fault, and waits for the target.
+            Some((undo, _)) => {
+                method[0].pause_after_s = Some(planned.down_s);
+                let mut undo = undo.clone();
+                undo.pause_after_s = Some(rest_s);
+                method.push(undo);
+            }
+            None => method[0].pause_after_s = Some(planned.method_s()),
+        }
+        if let (true, Provider::Script { timeout_s, .. }) =
+            (planned.hangs, &mut halts.probe.provider)
+        {
+            *timeout_s = Some(GUARD_TIMEOUT_S);
+        }
+    }
     let experiment = Experiment {
-        title: format!("{} on {}", entry.function, target.label),
+        title,
         description: Some(proves.to_string()),
         tags: vec![
             tumult_authoring::domain_for(&entry.plugin)
@@ -559,11 +706,14 @@ pub(crate) fn draft(
             title: format!("{} is healthy", target.label),
             probes: vec![check.clone()],
         }),
-        guards: vec![guard(target, check)],
-        blast_radius: Some(blast_radius(entry, target, &environment) + &what_was_set(values)),
+        guards: vec![halts],
+        blast_radius: Some(
+            blast_radius(entry, target, &environment, planned) + &what_was_set(values),
+        ),
         max_concurrent_faults: Some(1),
-        method: vec![fault],
-        rollbacks: rollback.iter().map(|(a, _)| a.clone()).collect(),
+        method,
+        // The same undo once more, for a run that stops before its own.
+        rollbacks: undo.iter().map(|(step, _)| net(step)).collect(),
         // A target already down before the method must stay as it was.
         rollbacks_only_after_method: true,
         ..Default::default()
@@ -576,7 +726,7 @@ pub(crate) fn draft(
             arguments: fault_arguments,
         },
         probe,
-        rollback: rollback.map(|(_, step)| step),
+        rollback: undo.map(|(_, step)| step),
     })
 }
 
@@ -592,13 +742,22 @@ pub(super) fn declared(target: &Target, environment: &str) -> ExperimentTarget {
     }
 }
 
+/// `undo` as a rollback, under a name of its own.
+fn net(undo: &Activity) -> Activity {
+    Activity {
+        name: format!("ensure-{}", undo.name),
+        pause_after_s: None,
+        ..undo.clone()
+    }
+}
+
 /// The guard of a draft on `target`: the run halts when `check` fails
-/// [`GUARD_BREACHES`] times in a row.
-pub(super) fn guard(target: &Target, check: Activity) -> Guard {
+/// `min_breaches` times in a row.
+pub(super) fn guard(target: &Target, check: Activity, min_breaches: u32) -> Guard {
     Guard {
         name: format!("{}-guard", target.label),
         probe: check,
-        min_breaches: GUARD_BREACHES,
+        min_breaches,
     }
 }
 
@@ -663,6 +822,7 @@ mod tests {
             value: Some("hunter".into()),
             default: Some("hunter".into()),
             secret: true,
+            reaches: false,
             declared: None,
             may_set: None,
         }
@@ -693,6 +853,7 @@ mod tests {
             value: None,
             default: None,
             secret: false,
+            reaches: false,
             declared: Some(declared),
             may_set: None,
         }
@@ -709,6 +870,7 @@ mod tests {
             healthy: None,
             native,
             ending: None,
+            outage: None,
         }
     }
 
@@ -904,7 +1066,7 @@ mod tests {
             },
         ];
 
-        let (activity, step) = rollback_for(pause, &fault, &tumult_plugin::discovery::bundled())
+        let (activity, step) = undo_of(pause, &fault, &tumult_plugin::discovery::bundled())
             .unwrap()
             .expect("pause ends by its rollback");
 
@@ -913,7 +1075,7 @@ mod tests {
         assert_eq!(step.arguments[1].value, "not-paused");
         let block = table.entry("tumult-db-redis", "block-clients").unwrap();
         assert_eq!(
-            rollback_for(block, &[], &tumult_plugin::discovery::bundled()),
+            undo_of(block, &[], &tumult_plugin::discovery::bundled()),
             Ok(None)
         );
         let Provider::Script { function, .. } = activity.provider else {
@@ -923,25 +1085,100 @@ mod tests {
     }
 
     #[test]
-    fn the_blast_radius_says_how_the_fault_ends_and_nothing_else() {
+    fn the_blast_radius_says_what_goes_down_for_how_long_and_how_it_ends() {
         let mut db = node();
         db.technology = Some("redis".into());
         let table = FitTable::bundled().unwrap();
-        let pause = table.entry("tumult-containers", "pause-container").unwrap();
-        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
-        let mut unsaid = pause.clone();
-        unsaid.ending = None;
+        let said = |plugin: &str, function: &str, target: &Target| {
+            let entry = table.entry(plugin, function).unwrap();
+            blast_radius(entry, target, "lab", planned(entry, &BTreeMap::new()))
+        };
 
         assert_eq!(
-            blast_radius(pause, &db, "staging"),
-            "One container, db, in staging: tumult-containers::pause-container acts on it \
-             alone, and it lasts until the rollback unpause-container restores it."
+            said("tumult-containers", "pause-container", &db),
+            "One container, db (the container db-1), in lab: tumult-containers::pause-container \
+             takes it down for 5 s, and unpause-container brings it back. The run stops when it \
+             is not back within 15 s, and a run that stops undoes the fault."
         );
         assert_eq!(
-            blast_radius(block, &db, "lab"),
-            "One redis, db, in lab: tumult-db-redis::block-clients acts on it alone, and \
-             it ends by itself, after its duration, 5000 ms by default."
+            said("tumult-db-redis", "block-clients", &db),
+            "One redis, db, in lab: tumult-db-redis::block-clients acts on it alone, and it ends \
+             by itself, after its duration, 5000 ms by default. It answers no one for 5 s."
         );
-        assert!(!blast_radius(&unsaid, &db, "lab").contains("by itself"));
+        db.technology = Some("mysql".into());
+        assert_eq!(
+            said("tumult-db-mysql", "kill-connections", &db),
+            "One mysql, db, in lab: tumult-db-mysql::kill-connections acts on it alone, and it \
+             ends by itself, at once: the server ends the connections, and clients connect again."
+        );
+        db.label = "db-1".into();
+        let same = said("tumult-containers", "pause-container", &db);
+        assert!(same.starts_with("One container, db-1, in lab:"), "{same}");
+        let pause = table.entry("tumult-containers", "pause-container").unwrap();
+        let mut unsaid = pause.clone();
+        unsaid.ending = None;
+        assert!(!blast_radius(&unsaid, &db, "lab", None).contains("by itself"));
+    }
+
+    /// A guard that looks each second, or each 3 on a target that hangs, and
+    /// the seconds of the method.
+    #[test]
+    fn a_guard_waits_for_the_planned_outage_and_a_margin_and_the_method_for_the_guard() {
+        let table = FitTable::bundled().unwrap();
+        for (function, duration, down_s, back_within_s, breaches, method_s) in [
+            (
+                "tumult-containers::pause-container",
+                None,
+                5.0,
+                15.0,
+                15,
+                23.0,
+            ),
+            (
+                "tumult-containers::kill-container",
+                None,
+                5.0,
+                30.0,
+                30,
+                45.0,
+            ),
+            ("tumult-db-redis::simulate-hang", None, 5.0, 15.0, 5, 23.0),
+            (
+                "tumult-db-redis::simulate-hang",
+                Some("60"),
+                60.0,
+                70.0,
+                24,
+                105.0,
+            ),
+            ("tumult-db-redis::block-clients", None, 5.0, 15.0, 5, 23.0),
+            (
+                "tumult-db-redis::block-clients",
+                Some("1"),
+                0.001,
+                11.0,
+                4,
+                17.0,
+            ),
+        ] {
+            let (plugin, name) = function.split_once("::").unwrap();
+            let entry = table.entry(plugin, name).unwrap();
+            let values = duration.map(|d| ("duration".to_string(), d.to_string()));
+            let planned = planned(entry, &values.into_iter().collect()).expect("an outage");
+            let got = (planned.down_s, planned.back_within_s, planned.breaches());
+            assert_eq!(
+                got,
+                (down_s, back_within_s, breaches),
+                "{function} {duration:?}"
+            );
+            assert!(
+                (planned.method_s() - method_s).abs() < f64::EPSILON,
+                "{function}"
+            );
+        }
+        let kill = table
+            .entry("tumult-db-postgres", "kill-connections")
+            .unwrap();
+        assert_eq!(planned(kill, &BTreeMap::new()), None);
     }
 }

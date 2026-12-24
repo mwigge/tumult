@@ -15,6 +15,18 @@ pub struct Known {
     pub source: String,
 }
 
+/// That a step takes a secret to reach the target, or gets in without it. It
+/// never holds the secret.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Secret {
+    /// The name of the argument.
+    pub argument: String,
+    /// Whether the step works inside the container of the target.
+    pub in_the_container: bool,
+    /// Whether the step gave it.
+    pub given: bool,
+}
+
 /// One target: a node and what it knows of itself.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Target {
@@ -30,6 +42,18 @@ pub struct Target {
     pub environment: Option<String>,
     /// The values a step can aim at.
     pub properties: BTreeMap<Property, Known>,
+    /// How the target is reached beside its properties, by the name of the
+    /// argument that takes it: the user of its database, the container
+    /// runtime.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reached_with: BTreeMap<String, Known>,
+    /// The arguments that a draft can not take from the registered steps, and
+    /// why: a value of the configuration, or one they disagree on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub withheld: BTreeMap<String, String>,
+    /// The secrets that the registered steps give to get in.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub secrets: BTreeSet<Secret>,
     /// Where the node and its environment came from, such as `the
     /// registered definition redis-chaos`.
     pub source: String,
@@ -38,6 +62,14 @@ pub struct Target {
     /// one of them.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unclean: BTreeSet<String>,
+}
+
+/// The server in `value`: a container, a host, or `host:port`.
+pub(super) fn server_of(value: &str) -> &str {
+    match value.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') && port.parse::<u16>().is_ok() => host,
+        _ => value,
+    }
 }
 
 /// The technologies of each class, as a node or a run names them.
@@ -73,6 +105,9 @@ impl Target {
             technology: None,
             environment: None,
             properties: BTreeMap::new(),
+            reached_with: BTreeMap::new(),
+            withheld: BTreeMap::new(),
+            secrets: BTreeSet::new(),
             source: "the node".to_string(),
             unclean: BTreeSet::new(),
         }
@@ -118,6 +153,13 @@ impl Target {
             clean(property.as_str(), &mut known.value);
             clean("source", &mut known.source);
         }
+        for (argument, known) in &mut self.reached_with {
+            clean(argument, &mut known.value);
+            clean("source", &mut known.source);
+        }
+        for reason in self.withheld.values_mut() {
+            *reason = crate::sanitise::lake_value(reason);
+        }
         self.unclean = unclean;
         self
     }
@@ -140,6 +182,25 @@ impl Target {
         texts
             .any(|text| text.contains("${"))
             .then(|| "a name holds ${, which a run would fill in".to_string())
+    }
+
+    /// Whether a step gets in only with the secret `argument`, inside the
+    /// container of the target or from outside: the registered steps give it,
+    /// and none that goes the same way gets in without it.
+    #[must_use]
+    pub fn asks_for(&self, argument: &str, in_the_container: bool) -> bool {
+        let of_it = || self.secrets.iter().filter(|s| s.argument == argument);
+        let without = |s: &Secret| !s.given && s.in_the_container == in_the_container;
+        of_it().any(|s| s.given) && !of_it().any(without)
+    }
+
+    /// The names a step can reach the target by: its container and its host.
+    pub(super) fn names(&self) -> BTreeSet<&str> {
+        [Property::Container, Property::Host, Property::HostPort]
+            .iter()
+            .filter_map(|property| self.properties.get(property))
+            .map(|known| server_of(&known.value))
+            .collect()
     }
 
     /// The classes of target the node is: by its technology, its kind and

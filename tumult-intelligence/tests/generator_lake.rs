@@ -194,6 +194,160 @@ fn peak(service: &str, environment: Option<&str>, requests: i64) -> Peak {
     }
 }
 
+/// A step on the database in the container `orders-1` with `arguments`.
+fn postgres(title: &str, container: &str, arguments: &[(&str, &str)]) -> Experiment {
+    let mut experiment = redis(title, "orders", Some("staging"));
+    let target = experiment.target.as_mut().unwrap();
+    target.technology = Some("postgresql".into());
+    let named = [("container_id", container), ("pg_database", "orders")];
+    experiment.method[0].provider = Provider::Script {
+        plugin: "tumult-db-postgres".into(),
+        function: "ready".into(),
+        arguments: named
+            .iter()
+            .chain(arguments)
+            .map(|(name, value)| ((*name).to_string(), (*value).into()))
+            .collect(),
+        timeout_s: Some(10.0),
+    };
+    experiment
+}
+
+/// The user that a connection kill of the definition `title` takes and where
+/// it came from, or why there is no such draft.
+fn user_of(definitions: &[Experiment], title: &str) -> Result<(String, String), String> {
+    const KILL: &str = "tumult-db-postgres::kill-connections";
+    let mut made = Made::new();
+    for (at, definition) in (1..).zip(definitions) {
+        made = made.registered(definition, at);
+    }
+    let found = made.seen_by(&["staging"]).suggest(50);
+    let target = format!("def:{title}");
+    let offered = found.candidates.iter();
+    let kill = offered
+        .clone()
+        .find(|c| c.function == KILL && c.target == target);
+    if let Some(kill) = kill {
+        let user = kill.fault.arguments.iter().find(|a| a.name == "pg_user");
+        let user = user.map(|user| (user.value.clone(), user.source.clone()));
+        return Ok(user.unwrap_or_default());
+    }
+    let not = found.not_offered.iter();
+    let not = not
+        .clone()
+        .find(|n| n.function == KILL && n.target == target);
+    Err(not.unwrap_or_else(|| panic!("{found:#?}")).reason.clone())
+}
+
+#[test]
+fn a_draft_takes_the_user_its_server_is_reached_with_and_guesses_none() {
+    let user = |title: &str, name: &str| postgres(title, "orders-1", &[("pg_user", name)]);
+    let bare = postgres("bare", "orders-1", &[]);
+    let of = |name: &str| format!("the registered definition {name}");
+
+    // Its own, and that of another definition of the same server.
+    let demo = user("demo", "demo");
+    let said = user_of(&[demo.clone()], "demo").unwrap();
+    assert_eq!(said, ("demo".to_string(), of("demo")));
+    let said = user_of(&[bare.clone(), demo.clone()], "bare").unwrap();
+    assert_eq!(said, ("demo".to_string(), of("demo")));
+    // One of another server says nothing of it.
+    let elsewhere = postgres("elsewhere", "orders-2", &[("pg_user", "root")]);
+    let said = user_of(&[bare.clone(), elsewhere], "bare").unwrap();
+    assert_eq!(said, Default::default(), "the default of the tool");
+
+    // Two definitions disagree: each has its own and says so, and one that
+    // names none gets none.
+    let admin = user("admin", "root");
+    let both = [bare, demo, admin];
+    let (name, source) = user_of(&both, "admin").unwrap();
+    assert_eq!(name, "root");
+    assert!(
+        source.contains(&of("admin")) && source.contains(&of("demo")),
+        "{source}"
+    );
+    let refused = user_of(&both, "bare").unwrap_err();
+    for part in ["pg_user", "disagree", &of("demo"), &of("admin")] {
+        assert!(refused.contains(part), "{refused}");
+    }
+}
+
+/// What a step takes from a secret or from the configuration stays there, and
+/// the reason says so.
+#[test]
+fn a_server_that_asks_for_a_password_or_a_value_of_the_configuration_gets_no_draft() {
+    let with = |arguments: &[(&str, &str)]| [postgres("orders drill", "orders-1", arguments)];
+    let reason = |arguments: &[(&str, &str)]| {
+        user_of(&with(arguments), "orders drill").expect_err("no draft")
+    };
+    let by_password = reason(&[("pg_user", "demo"), ("pg_password", "hunter2")]);
+    assert!(
+        by_password.contains("pg_password, a secret"),
+        "{by_password}"
+    );
+    assert!(by_password.contains("a person writes"), "{by_password}");
+    assert!(!by_password.contains("hunter2"), "{by_password}");
+    for value in ["${secrets.db.user}", "${config.db_user}"] {
+        let of_config = reason(&[("pg_user", value)]);
+        assert!(of_config.contains("pg_user"), "{of_config}");
+        assert!(!of_config.contains("db_user") && !of_config.contains("db.user"));
+    }
+
+    // A step that gets in without the password shows that the server asks for
+    // none that way.
+    let mut both = postgres("orders drill", "orders-1", &[("pg_password", "hunter2")]);
+    let open = postgres("x", "orders-1", &[("pg_user", "demo")]);
+    both.method.push(open.method[0].clone());
+    assert_eq!(user_of(&[both], "orders drill").unwrap().0, "demo");
+}
+
+/// Only a run that came to a verdict about the system answers its candidate.
+#[test]
+fn a_run_that_tested_nothing_leaves_its_candidate_as_it_was() {
+    let staging = redis("cache drill", "cache", Some("staging"));
+    for (status, answered) in [
+        (ExperimentStatus::Completed, true),
+        (ExperimentStatus::Aborted, false),
+        (ExperimentStatus::Interrupted, false),
+        (ExperimentStatus::Failed, false),
+        (ExperimentStatus::Halted, false),
+        (ExperimentStatus::Deviated, false),
+    ] {
+        let made = Made::new()
+            .registered(&staging, 1)
+            .ran("run-1", &staging, status.clone(), 0);
+        let lake = made.seen_by(&["staging"]);
+        let offered = lake.suggest(50).candidates;
+        let hang = offered.iter().find(|c| c.function == HANG);
+        assert_eq!(hang.is_none(), answered, "{status:?}: {offered:#?}");
+        // It tested nothing: the reason is that of a fault that never ran.
+        if matches!(
+            status,
+            ExperimentStatus::Aborted | ExperimentStatus::Interrupted
+        ) {
+            assert_eq!(rules(hang.unwrap()), [NEVER_TESTED], "{status:?}");
+        }
+        // Nor does it take the place of a run that tested the system.
+        let made = made.ran("run-0", &staging, ExperimentStatus::Completed, 45);
+        let made = made.ran("run-9", &staging, ExperimentStatus::Aborted, 0);
+        let why = hang_rules(&made);
+        let untested = matches!(
+            status,
+            ExperimentStatus::Aborted | ExperimentStatus::Interrupted
+        );
+        if untested {
+            assert_eq!(why, [TESTED_LONG_AGO], "{status:?}");
+        }
+    }
+}
+
+fn hang_rules(made: &Made) -> Vec<String> {
+    let offered = made.seen_by(&["staging"]).suggest(50).candidates;
+    let hang = offered.iter().find(|c| c.function == HANG);
+    hang.map(|hang| rules(hang).iter().map(ToString::to_string).collect())
+        .unwrap_or_default()
+}
+
 #[test]
 fn a_service_has_one_busiest_minute_in_each_environment() {
     let busiest = [
@@ -379,7 +533,10 @@ fn a_name_from_outside_stays_text_and_one_that_a_run_would_fill_in_gives_no_draf
     let candidate = hang(&made.seen_by(&["staging"]));
     let read = tumult_core::engine::parse_experiment(&candidate.draft).unwrap();
     assert_eq!(read.target.unwrap().system, told);
-    assert_eq!(read.title, format!("simulate-hang on {told}"));
+    assert_eq!(
+        read.title,
+        format!("simulate-hang on {told}: back within 15 s")
+    );
 
     for (title, system, environment) in [
         ("a drill", "${secrets.db.password}", "staging"),

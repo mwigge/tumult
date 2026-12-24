@@ -14,7 +14,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use tumult_core::types::Tolerance;
 use tumult_plugin::discovery::DiscoveredPlugin;
-use tumult_plugin::manifest::{ArgumentType, ScriptArgument, TargetKind};
+use tumult_plugin::manifest::{ArgumentType, ScriptArgument, ScriptPluginManifest, TargetKind};
 use tumult_plugin::native::NativeExecutorRegistry;
 
 /// The data of the fit table that no manifest holds.
@@ -171,6 +171,11 @@ pub struct ArgumentSource {
     pub default: Option<String>,
     /// It holds a password or a key: the generator never sets it.
     pub secret: bool,
+    /// It says how the target is reached and names no part of it, as a user
+    /// or a container runtime does: see [`reached_with`]. A draft takes it as
+    /// the registered steps give it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reaches: bool,
     /// The declaration of a script argument, to check a value.
     #[serde(skip)]
     pub declared: Option<ScriptArgument>,
@@ -212,6 +217,31 @@ pub struct FitEntry {
     pub native: bool,
     /// For a fault: how it ends. A fault with none is never offered.
     pub ending: Option<Ending>,
+    /// For a fault that takes the target down by design: for how long.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outage: Option<Outage>,
+}
+
+/// The planned outage of a fault that makes the probe of its target fail.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Outage {
+    /// How long the target is down.
+    pub lasts: Lasts,
+    /// The seconds the target gets to answer again after that.
+    pub back_within_s: i64,
+}
+
+/// How long a target is down.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lasts {
+    /// These seconds: then the method undoes the fault. Each probe fails at
+    /// once meanwhile.
+    Held(i64),
+    /// As long as the argument `argument` of the fault says, of which
+    /// `in_a_second` are one second. The target answers no probe meanwhile,
+    /// so each one waits for its time limit.
+    Hangs { argument: String, in_a_second: i64 },
 }
 
 /// How a fault ends, so the target is as it was before.
@@ -318,6 +348,9 @@ struct Fits {
 #[derive(Debug, Deserialize)]
 struct Table {
     native: Vec<NativeFit>,
+    /// The values of required arguments that name no target.
+    #[serde(default)]
+    values: Vec<ValueRow>,
     healthy: Vec<Healthy>,
     #[serde(default)]
     ends: Vec<EndRow>,
@@ -341,7 +374,17 @@ struct MaySetRow {
     means: String,
 }
 
-/// How one fault ends, as the table writes it.
+/// A value the table gives an argument of a script function.
+#[derive(Debug, Deserialize)]
+struct ValueRow {
+    plugin: String,
+    function: String,
+    argument: String,
+    value: String,
+}
+
+/// How one fault ends, as the table writes it, and how long its target is
+/// down: `down_for_s`, or as long as the argument `hangs_for` says.
 #[derive(Debug, Deserialize)]
 struct EndRow {
     plugin: String,
@@ -355,11 +398,53 @@ struct EndRow {
     undo: Option<String>,
     #[serde(default)]
     set: Vec<UndoValue>,
+    #[serde(default)]
+    down_for_s: Option<i64>,
+    #[serde(default)]
+    hangs_for: Option<String>,
+    #[serde(default)]
+    in_a_second: Option<i64>,
+    #[serde(default)]
+    back_within_s: Option<i64>,
 }
 
+/// How a fault ends, and the outage it plans.
+type Ends = (Ending, Option<Outage>);
+
 impl EndRow {
-    fn ending(self) -> Result<((String, String), Ending), TableError> {
+    /// The outage of the row: a fault that a rollback undoes is held, and one
+    /// that ends by itself hangs its target.
+    fn outage(&self, id: &str) -> Result<Option<Outage>, TableError> {
+        let lasts = match (self.down_for_s, &self.hangs_for, self.in_a_second) {
+            (None, None, None) if self.back_within_s.is_none() => return Ok(None),
+            (Some(seconds), None, None) if self.undo.is_some() => Some(Lasts::Held(seconds)),
+            (None, Some(argument), Some(in_a_second)) if self.undo.is_none() && in_a_second > 0 => {
+                Some(Lasts::Hangs {
+                    argument: argument.clone(),
+                    in_a_second,
+                })
+            }
+            _ => None,
+        };
+        lasts
+            .zip(self.back_within_s)
+            .map(|(lasts, back_within_s)| {
+                Some(Outage {
+                    lasts,
+                    back_within_s,
+                })
+            })
+            .ok_or_else(|| {
+                TableError::Unreadable(format!(
+                    "the outage of {id} is `down_for_s` with a rollback, or `hangs_for` and \
+                     `in_a_second` without one, and `back_within_s`"
+                ))
+            })
+    }
+
+    fn ending(self) -> Result<((String, String), Ends), TableError> {
         let id = format!("{}::{}", self.plugin, self.function);
+        let outage = self.outage(&id)?;
         let ending = match (self.by.as_str(), self.after, self.undo, self.killed) {
             ("itself", Some(after), None, Some(killed)) => Ending::Itself { after, killed },
             ("rollback", None, Some(undo), None) => Ending::Rollback {
@@ -372,7 +457,7 @@ impl EndRow {
                 )))
             }
         };
-        Ok(((self.plugin, self.function), ending))
+        Ok(((self.plugin, self.function), (ending, outage)))
     }
 }
 
@@ -461,15 +546,21 @@ impl FitTable {
             if entry.kind != FunctionKind::Action {
                 continue;
             }
-            entry.ending = ends.remove(&(entry.plugin.clone(), entry.function.clone()));
-            if entry.ending.is_none() {
-                fit.unplaced.push(format!("{} (how it ends)", entry.id()));
+            match ends.remove(&(entry.plugin.clone(), entry.function.clone())) {
+                Some((ending, outage)) => {
+                    entry.ending = Some(ending);
+                    entry.outage = outage;
+                }
+                None => fit.unplaced.push(format!("{} (how it ends)", entry.id())),
             }
         }
         if let Some(((plugin, function), _)) = ends.into_iter().next() {
             return Err(TableError::UnknownFunction {
                 function: format!("{plugin}::{function}"),
             });
+        }
+        for row in table.values {
+            fit.give(row)?;
         }
         for row in table.may_set {
             fit.let_set(row)?;
@@ -534,23 +625,39 @@ impl FitTable {
         probes
     }
 
-    /// Let a caller set the argument that `row` names.
-    fn let_set(&mut self, row: MaySetRow) -> Result<(), TableError> {
-        let function = format!("{}::{}", row.plugin, row.function);
+    /// The argument `name` of `plugin::function`, to change it.
+    fn argument_of(
+        &mut self,
+        plugin: &str,
+        function: &str,
+        name: &str,
+    ) -> Result<&mut ArgumentSource, TableError> {
+        let id = format!("{plugin}::{function}");
         let entry = self
             .entries
             .iter_mut()
-            .find(|e| e.plugin == row.plugin && e.function == row.function)
+            .find(|e| e.plugin == plugin && e.function == function)
             .ok_or_else(|| TableError::UnknownFunction {
-                function: function.clone(),
+                function: id.clone(),
             })?;
-        let argument = entry.arguments.iter_mut().find(|a| a.name == row.argument);
-        let Some(argument) = argument else {
-            return Err(TableError::UnknownArgument {
-                function,
-                argument: row.argument,
-            });
-        };
+        let argument = entry.arguments.iter_mut().find(|a| a.name == name);
+        argument.ok_or_else(|| TableError::UnknownArgument {
+            function: id,
+            argument: name.to_string(),
+        })
+    }
+
+    /// Give an argument the value of `row`.
+    fn give(&mut self, row: ValueRow) -> Result<(), TableError> {
+        let argument = self.argument_of(&row.plugin, &row.function, &row.argument)?;
+        argument.value = Some(row.value);
+        Ok(())
+    }
+
+    /// Let a caller set the argument that `row` names.
+    fn let_set(&mut self, row: MaySetRow) -> Result<(), TableError> {
+        let function = format!("{}::{}", row.plugin, row.function);
+        let argument = self.argument_of(&row.plugin, &row.function, &row.argument)?;
         let kind = argument.declared.as_ref().map(|declared| declared.kind);
         let ranged = row.min.is_some() && row.max.is_some();
         let settable = match kind {
@@ -612,10 +719,11 @@ impl FitTable {
                 function: name.clone(),
                 kind,
                 fits,
-                arguments: script_sources(arguments),
+                arguments: script_sources(manifest, arguments),
                 healthy: healthy.get(&(manifest.name.clone(), name.clone())).cloned(),
                 native: false,
                 ending: None,
+                outage: None,
             });
         }
         Ok(())
@@ -698,6 +806,49 @@ fn parse_classes(id: &str, names: &[String]) -> Result<BTreeSet<TargetClass>, Ta
         .collect()
 }
 
+/// The arguments of the functions of `manifest` that say how a target is
+/// reached and name no part of it, such as the user of a database.
+///
+/// The declarations tell them: every function that reaches its target by one
+/// target argument, a probe among them, takes such an argument too. A probe
+/// changes nothing, so what it shares with every fault is no strength or
+/// length of a fault. A secret is among them: a draft never holds one, and
+/// it has to know that the target asks for it.
+fn reached_with(manifest: &ScriptPluginManifest) -> BTreeSet<String> {
+    let actions = manifest.actions.iter().map(|a| (false, &a.arguments));
+    let probes = manifest.probes.iter().map(|p| (true, &p.arguments));
+    let functions: Vec<_> = actions.chain(probes).collect();
+    let targets: BTreeSet<&str> = functions
+        .iter()
+        .flat_map(|(_, arguments)| arguments.iter())
+        .filter(|argument| argument.target.is_some())
+        .map(|argument| argument.name.as_str())
+        .collect();
+    let mut found = BTreeSet::new();
+    for target in targets {
+        let by_it: Vec<_> = functions
+            .iter()
+            .filter(|(_, arguments)| arguments.iter().any(|a| a.name == target))
+            .collect();
+        let Some(((_, first), others)) = by_it.split_first() else {
+            continue;
+        };
+        if others.is_empty() || !by_it.iter().any(|(probe, _)| *probe) {
+            continue;
+        }
+        let shared = first
+            .iter()
+            .filter(|a| a.target.is_none() && a.port_of.is_none())
+            .filter(|a| {
+                others
+                    .iter()
+                    .all(|(_, o)| o.iter().any(|b| b.name == a.name))
+            });
+        found.extend(shared.map(|argument| argument.name.clone()));
+    }
+    found
+}
+
 /// The words in the name of an argument that make it hold a secret.
 const SECRET_WORDS: [&str; 4] = ["password", "auth", "secret", "token"];
 
@@ -710,7 +861,11 @@ fn is_secret(name: &str) -> bool {
 /// Where each argument of a script function takes its value from, sorted
 /// by name. A target argument takes the property of its kind, a port the
 /// port, and a text argument whose name ends in `database` the database.
-fn script_sources(arguments: &[ScriptArgument]) -> Vec<ArgumentSource> {
+pub(super) fn script_sources(
+    manifest: &ScriptPluginManifest,
+    arguments: &[ScriptArgument],
+) -> Vec<ArgumentSource> {
+    let reached_with = reached_with(manifest);
     let mut sources: Vec<ArgumentSource> = arguments
         .iter()
         .map(|argument| {
@@ -730,6 +885,7 @@ fn script_sources(arguments: &[ScriptArgument]) -> Vec<ArgumentSource> {
                 value: None,
                 default: argument.default.clone(),
                 secret: is_secret(&argument.name),
+                reaches: from.is_none() && reached_with.contains(&argument.name),
                 declared: Some(argument.clone()),
                 may_set: None,
             }
@@ -772,6 +928,7 @@ fn native_entry(
                 value: set.and_then(|s| s.value.clone()),
                 default: None,
                 secret: is_secret(d.name),
+                reaches: false,
                 declared: None,
                 may_set: None,
             }
@@ -794,6 +951,7 @@ fn native_entry(
             .cloned(),
         native: true,
         ending: None,
+        outage: None,
     })
 }
 
