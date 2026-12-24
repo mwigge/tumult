@@ -39,59 +39,88 @@ const HERE: &str = "localhost";
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Server {
     name: String,
-    /// Its port, when it is not the default one of the tool. A step that names
-    /// no port reaches the default one.
-    port: Option<String>,
-    is_container: bool,
+    at: Port,
+}
+
+/// Where on its host a server answers.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Port {
+    /// It is a container.
+    Container,
+    /// The default port of the tool, which a step reaches that names none.
+    Usual(Option<String>),
+    /// Another one, that the step names.
+    Named(String),
+}
+
+impl Port {
+    fn number(&self) -> Option<&str> {
+        match self {
+            Self::Container | Self::Usual(None) => None,
+            Self::Usual(Some(port)) | Self::Named(port) => Some(port),
+        }
+    }
 }
 
 impl Server {
     fn here() -> Self {
-        Self::host(HERE, None)
+        Self::host(HERE, Port::Usual(None))
     }
 
-    fn host(name: &str, port: Option<String>) -> Self {
+    fn host(name: &str, at: Port) -> Self {
         let name = if names_this_machine(name) { HERE } else { name };
         Self {
             name: name.to_string(),
-            port,
-            is_container: false,
+            at,
         }
     }
 
     fn container(name: &str) -> Self {
         Self {
             name: name.to_string(),
-            port: None,
-            is_container: true,
+            at: Port::Container,
         }
     }
 
+    fn is_container(&self) -> bool {
+        self.at == Port::Container
+    }
+
     fn is_here(&self) -> bool {
-        !self.is_container && self.name == HERE
+        !self.is_container() && self.name == HERE
     }
 
     /// Whether `other` is this server. A container and a host are one when
-    /// they have the same name, and never by a part of it.
+    /// they have the same name, and never by a part of it, and the step
+    /// reaches the usual port of the tool there.
     fn is(&self, other: &Self) -> bool {
-        self.name.eq_ignore_ascii_case(&other.name) && self.port == other.port
+        self.name.eq_ignore_ascii_case(&other.name)
+            && match (&self.at, &other.at) {
+                (Port::Container, Port::Named(_)) | (Port::Named(_), Port::Container) => false,
+                (Port::Container, _) | (_, Port::Container) => true,
+                (own, theirs) => own.number() == theirs.number(),
+            }
     }
 
     /// Whether `other` can be this server: a container answers on every port.
     fn can_be(&self, other: &Self) -> bool {
-        let of_a_container = self.is_container || other.is_container;
-        self.name.eq_ignore_ascii_case(&other.name) && (of_a_container || self.port == other.port)
+        self.name.eq_ignore_ascii_case(&other.name)
+            && (self.is_container()
+                || other.is_container()
+                || self.at.number() == other.at.number())
     }
 
     /// The server as a reason shows it.
     fn shown(&self) -> String {
-        let port = self.port.as_ref().map(|port| format!(":{port}"));
-        lake_value(&format!("{}{}", self.name, port.unwrap_or_default()))
+        match &self.at {
+            Port::Named(port) => lake_value(&format!("{}:{port}", self.name)),
+            Port::Container | Port::Usual(_) => lake_value(&self.name),
+        }
     }
 
     /// How much the name says that this is the system `label`: see [`named_as`].
     fn tie_to(&self, label: &str) -> Option<Tie> {
-        named_as(&self.name, self.is_container, label)
+        named_as(&self.name, self.is_container(), label)
     }
 }
 
@@ -207,24 +236,21 @@ impl StepRead {
             return Server::container(value);
         }
         if argument.from == Some(Property::HostPort) {
-            let host = server_of(value);
-            let port = |value: &str| value.strip_prefix(server_of(value)).map(str::to_string);
-            let given = port(value).filter(|port| !port.is_empty());
-            let default = argument.default.as_deref().and_then(port);
-            let given = given.filter(|given| Some(given) != default.as_ref());
-            let given = given.map(|port| port.trim_start_matches(':').to_string());
-            return Server::host(host, given);
+            let port = |value: &str| {
+                let port = value.strip_prefix(server_of(value))?.strip_prefix(':')?;
+                Some(port.to_string())
+            };
+            let usual = argument.default.as_deref().and_then(port);
+            return Server::host(server_of(value), port_of(port(value), usual));
         }
         let is_its_port = |other: &&ArgumentSource| {
             let declared = other.declared.as_ref();
             declared.is_some_and(|d| d.port_of.as_ref() == Some(&argument.name))
         };
         let port = self.declared.values().find(is_its_port);
-        let given = port.and_then(|port| {
-            let given = self.arguments.get(&port.name)?;
-            (Some(given) != port.default.as_ref()).then(|| given.clone())
-        });
-        Server::host(value, given)
+        let given = port.and_then(|port| self.arguments.get(&port.name).cloned());
+        let usual = port.and_then(|port| port.default.clone());
+        Server::host(value, port_of(given, usual))
     }
 
     /// The servers the step reaches: those it names, else this machine for a
@@ -271,6 +297,14 @@ impl StepRead {
     }
 }
 
+/// The port that a step reaches: the one it gives, else the `usual` one.
+fn port_of(given: Option<String>, usual: Option<String>) -> Port {
+    match given {
+        Some(given) if Some(&given) != usual.as_ref() => Port::Named(given),
+        _ => Port::Usual(usual),
+    }
+}
+
 /// Whether a function of `plugin` is made for a class of `technology`: a step
 /// of it works in the target itself, as a query does in a database.
 fn is_made_for(table: &FitTable, plugin: &str, technology: &BTreeSet<TargetClass>) -> bool {
@@ -310,9 +344,13 @@ pub(super) fn take_its_server(
     let elsewhere: Vec<Server> = named.filter(|server| !server.is_here()).collect();
     // The last of the equal ones of a reversed list is the first.
     let strongest = elsewhere.iter().rev().max_by_key(|server| ties[*server]);
-    let here = Server::here();
-    let is_used = steps.iter().any(|step| step.is_on(&here));
-    let Some(server) = strongest.or(is_used.then_some(&here)).cloned() else {
+    let here = || {
+        steps
+            .iter()
+            .flat_map(StepRead::servers)
+            .find(Server::is_here)
+    };
+    let Some(server) = strongest.cloned().or_else(here) else {
         return;
     };
     let on_it: Vec<&StepRead> = steps.iter().filter(|step| step.is_on(&server)).collect();
@@ -340,7 +378,9 @@ pub(super) fn take_its_server(
         let reason = not_known_to_be(&server, &label, tie);
         leave_out_its_server(target, &reason);
     }
-    let other = elsewhere.iter().find(|s| s.is_container && !s.is(&server));
+    let other = elsewhere
+        .iter()
+        .find(|s| s.is_container() && !s.is(&server));
     let has_one = target.properties.contains_key(&Property::Container);
     if let Some(container) = other.filter(|_| !has_one) {
         let tie = target.works_in[container];
@@ -617,7 +657,7 @@ fn which_of_two(target: &Target, server: &Server, near: &[&Target]) -> Option<St
 /// Whether the host of the address `url` is `target`: by its whole name, or as
 /// the server that the target is.
 pub(super) fn is_its_address(target: &Target, url: &str) -> bool {
-    let host = Server::host(address_host(url), None);
+    let host = Server::host(address_host(url), Port::Usual(None));
     let own = target.reached.as_ref();
     let is_its_server = |own: &Reached| own.server.name.eq_ignore_ascii_case(&host.name);
     !host.is_here()
@@ -626,7 +666,7 @@ pub(super) fn is_its_address(target: &Target, url: &str) -> bool {
 
 /// Why the address `url` is not of `target`: its host is another system.
 fn whose_address(target: &Target, url: &str, others: &[&Target]) -> Option<String> {
-    let host = Server::host(address_host(url), None);
+    let host = Server::host(address_host(url), Port::Usual(None));
     let name_is = |label: &str| host.tie_to(label);
     // By the name of the host, or by a step that works there on any port.
     let tie = |of: &Target| {

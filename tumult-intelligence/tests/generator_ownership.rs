@@ -514,13 +514,14 @@ fn two_systems_on_two_ports_of_a_host_keep_their_own() {
         )
     };
     let sessions = def("sessions drill", "sessions", "redis", vec![cache], vec![]);
-    let (found, _) = offered(&[orders("5433"), sessions]);
-    let aimed = aimed_at(&found, "db.shop");
-    for target in ["def:orders drill", "def:sessions drill"] {
-        assert!(
-            aimed.iter().any(|(t, _)| t == target),
-            "{target}: {aimed:?}"
-        );
+    // Each tool has a usual port of its own.
+    for port in ["5433", "5432"] {
+        let (found, _) = offered(&[orders(port), sessions.clone()]);
+        let aimed = aimed_at(&found, "db.shop");
+        for target in ["def:orders drill", "def:sessions drill"] {
+            let has_one = aimed.iter().any(|(t, _)| t == target);
+            assert!(has_one, "{port} {target}: {aimed:?}");
+        }
     }
 
     let ping = in_container("tumult-db-redis", "redis-ping", "db.shop", P);
