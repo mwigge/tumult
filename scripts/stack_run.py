@@ -155,6 +155,32 @@ class Mcp:
         )
         if not session:
             raise NoRun("tumult-mcp opened no session")
+        try:
+            return self.call_in(session, tool, arguments)
+        finally:
+            self.end(session)
+
+    def end(self, session):
+        """End a session: tumult-mcp keeps a bounded number of them. The tool
+        has answered already, so a failure is told and not raised."""
+        request = urllib.request.Request(
+            f"{self.url}/mcp",
+            method="DELETE",
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "mcp-session-id": session,
+            },
+        )
+        try:
+            status, _, _ = read_answer(request)
+            failed = None if status in (200, 202, 204) else f"HTTP {status}"
+        except NoRun as error:
+            failed = str(error)
+        if failed:
+            print(f"tumult-mcp did not end a session: {failed}", file=sys.stderr)
+
+    def call_in(self, session, tool, arguments):
+        """The result of a tool in `session`; NoRun when it is refused."""
         self.post(session, {"jsonrpc": "2.0", "method": "notifications/initialized"})
         params = {"name": tool, "arguments": arguments}
         body, _ = self.post(
