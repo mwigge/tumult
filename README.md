@@ -94,7 +94,7 @@ Go deeper: [From SLI to DORA, one step a page](https://tumult.rs/sli-to-dora/).
 ## How Tumult stays safe
 
 A tool that breaks things needs limits of its own. This is the way of a run
-you start in Krönika:
+you start in Krönika, or that your agent asks for over HTTP:
 
 ![What stands between a request and a fault: a risk tier, an approval, a check of the plan, the run, its rollbacks and the audit log](docs/images/3.0/diagrams/flow-safe-run.svg)
 
@@ -120,8 +120,10 @@ error: 1 step is refused by the tool policy:
   activity 'shop-health': a process step runs only under an exact allow_steps entry of the tool policy
 ```
 
-Approvals hold for runs of the daemon. A run from the CLI or the MCP server
-asks no one, so try each fault and its rollback in a test environment first.
+Approvals hold for runs of the daemon, also those an agent asks for over HTTP.
+A run with the CLI, or with the MCP server over stdio, starts on your own
+machine and asks no one. Try each fault and its rollback in a test environment
+first.
 Reports are not legal or audit statements.
 
 Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read

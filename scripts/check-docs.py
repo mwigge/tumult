@@ -569,6 +569,17 @@ def check_ci_prerequisites(errors: list[str], root: Path = ROOT) -> None:
 # the code does instead. A page that says them again fails.
 WRONG_CLAIMS = (
     (
+        "README.md",
+        "A run from the CLI or the MCP server asks no one",
+        "over HTTP an agent asks the daemon, and a person approves; only the"
+        " CLI and the MCP server over stdio ask no one",
+    ),
+    (
+        "docs/index.html",
+        "<p>A risky run you start in Krönika waits",
+        "a risky run an agent asks for over HTTP waits too",
+    ),
+    (
         "docs/architecture/runs-and-approvals.md",
         "in one write",
         "the worker stores the run rows, then the final state: two commits",
