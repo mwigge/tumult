@@ -103,8 +103,9 @@ impl TumultHandler {
     /// file text. Everything else is a protocol error.
     pub(crate) fn read_resource_uri(&self, uri: &str) -> Result<ReadResourceResult, ErrorData> {
         let (kind, name) = parse_resource_uri(uri)?;
-        let resolved = tools::safe_resolve_path(&self.workspace_root, name)
-            .map_err(|e| ErrorData::invalid_params(format!("resource not found: {e}"), None))?;
+        let resolved = tools::safe_resolve_path(&self.workspace_root, name).map_err(|e| {
+            ErrorData::invalid_params(format!("resource not found: {}", self.said_of(&e)), None)
+        })?;
         let text = match kind {
             ResourceKind::Journal => journal_json_text(&resolved)?,
             ResourceKind::Experiment | ResourceKind::Gameday => std::fs::read_to_string(&resolved)

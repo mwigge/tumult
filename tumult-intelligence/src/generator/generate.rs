@@ -9,7 +9,7 @@ use tumult_core::tool_policy::{Rule, Seat, ToolPolicy, Verdict};
 use tumult_ingest::approvals::{classify, introspect, TierInput};
 use tumult_plugin::discovery::DiscoveryReport;
 
-use super::draft::{draft, Draft, SetArgument, Step};
+use super::draft::{draft, planned, Draft, SetArgument, Step};
 use super::fit::{FitEntry, FitTable, MaySet, TargetClass};
 use super::knowledge::{Knowledge, Peak};
 use super::load;
@@ -330,11 +330,21 @@ fn candidate(
     values: &BTreeMap<String, String>,
 ) -> Result<Candidate, String> {
     let hypothesis = match acts {
-        Acts::Fault(entry) => format!(
-            "{} stays healthy while {} acts on it, and is healthy again after.",
-            target.label,
-            entry.id()
-        ),
+        Acts::Fault(entry) => match planned(entry, values) {
+            Some(planned) => format!(
+                "{} is healthy again, back within {} seconds of the start of {}, which takes it \
+                 down for {} seconds.",
+                target.label,
+                planned.back_within_s,
+                entry.id(),
+                planned.down_s
+            ),
+            None => format!(
+                "{} stays healthy while {} acts on it, and is healthy again after.",
+                target.label,
+                entry.id()
+            ),
+        },
         Acts::Load(_) => format!(
             "{} answers its busiest minute again, in time and with few errors.",
             target.label

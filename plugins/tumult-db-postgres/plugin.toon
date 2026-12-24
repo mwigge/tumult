@@ -565,7 +565,6 @@ probes[7]:
   - name: ready
     script: probes/ready.sh
     description: Whether the server accepts connections, as pg_isready says
-    fits[1]: postgres
     programs[6]: date,dirname,"pg_isready|docker|podman",mktemp,rm,sed
     arguments[7]:
       - name: container_id
@@ -642,6 +641,7 @@ probes[7]:
   - name: query-scalar
     script: probes/query-scalar.sh
     description: "The answer to a named read-only question: select-one, connection-count, in-recovery or row-count"
+    fits[1]: postgres
     programs[6]: date,dirname,mktemp,"psql|docker|podman",rm,sed
     arguments[9]:
       - name: container_id

@@ -289,7 +289,9 @@ async fn a_bound_draft_has_the_tier_of_its_shape() {
     let (_, read) = get_auth(base, &path, &sam).await;
     assert_eq!(read["bound"], true, "{read}");
     assert_eq!(read["tier"], made["reasons"]["tier"]["bound"], "{read}");
-    assert_ne!(read["tier"], "T3", "{read}");
+    // The undo in its method is a second kind of action, and the classifier
+    // does not tell an undo from a fault: an admin approves the run.
+    assert_eq!(read["tier"], "T3", "{read}");
     let (status, body) = post_auth(base, "/api/runs", &sam, ask).await;
     assert_eq!((status, &body["tier"]), (202, &read["tier"]), "{body}");
 }
@@ -501,7 +503,7 @@ async fn a_draft_is_the_version_that_was_asked_for_last() {
     let base = &p.srv.base;
     let candidate = hang(&p, &p.olga, "staging").await;
     let mut answers = Vec::new();
-    for (duration, version) in [("1", 1), ("60", 2), ("1", 1), ("1", 1), ("60", 2), ("1", 1)] {
+    for (duration, version) in [("1", 1), ("20", 2), ("1", 1), ("1", 1), ("20", 2), ("1", 1)] {
         let (_, made) = draft(&p, &p.olga, &candidate, json!({ "duration": duration })).await;
         assert_eq!(made["version"], version, "{made}");
         let toon = made["definition_toon"].as_str().unwrap();

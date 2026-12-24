@@ -61,7 +61,7 @@ This table is made from the manifests. A test fails when they differ.
 <!-- fit-table:start -->
 | Kind of target | Faults | Probe of health |
 |---|---|---|
-| postgres | `tumult-db-postgres::exhaust-connections`, `tumult-db-postgres::inject-latency`, `tumult-db-postgres::kill-connections` | `tumult-db-postgres::connection-count`, `tumult-db-postgres::ready` |
+| postgres | `tumult-db-postgres::exhaust-connections`, `tumult-db-postgres::inject-latency`, `tumult-db-postgres::kill-connections` | `tumult-db-postgres::connection-count`, `tumult-db-postgres::query-scalar` |
 | mysql | `tumult-db-mysql::kill-connections` | `tumult-db-mysql::connection-count` |
 | redis | `tumult-db-redis::block-clients`, `tumult-db-redis::simulate-hang` | `tumult-db-redis::redis-ping` |
 | kafka-broker | none | `tumult-kafka::broker-count`, `tumult-kafka::under-replicated` |
@@ -90,8 +90,8 @@ shows it under the rollbacks.
 <!-- ends-table:start -->
 | Fault | How it ends | If its step is killed |
 |---|---|---|
-| `tumult-containers::kill-container` | by its rollback `start-container` | its rollback runs after a halt or a stop, by the default strategy |
-| `tumult-containers::pause-container` | by its rollback `unpause-container` | its rollback runs after a halt or a stop, by the default strategy |
+| `tumult-containers::kill-container` | by the undo of the method and the rollback, `start-container` | the rollback undoes it after a halt or a stop, by the default strategy |
+| `tumult-containers::pause-container` | by the undo of the method and the rollback, `unpause-container` | the rollback undoes it after a halt or a stop, by the default strategy |
 | `tumult-db-mysql::kill-connections` | by itself, at once: the server ends the connections, and clients connect again | one shot: each KILL ends a connection at once, so nothing is left to undo |
 | `tumult-db-postgres::exhaust-connections` | by itself, after its duration, 30 s by default | the server ends each pg_sleep after the duration |
 | `tumult-db-postgres::inject-latency` | by itself, when its one slow query ends, after latency_ms, 100 ms by default | the server ends the one pg_sleep after latency_ms |
@@ -99,6 +99,47 @@ shows it under the rollbacks.
 | `tumult-db-redis::block-clients` | by itself, after its duration, 5000 ms by default | the server lifts CLIENT PAUSE on its own timer |
 | `tumult-db-redis::simulate-hang` | by itself, after its duration, 5 s by default | the server ends DEBUG SLEEP on its own timer |
 <!-- ends-table:end -->
+
+## A fault that takes the target down
+
+Some faults make the probe of the target fail by design. Such a draft does not
+say that the target stays healthy. It says that the target is back in time:
+
+| Fault | The target is down | It gets to come back | The guard stops the run after |
+|---|---|---|---|
+| `pause-container` | 3 s, then the method runs `unpause-container` | 2 s | 10 failed looks |
+| `kill-container` | 2 s, then the method runs `start-container` | 3 s | 10 failed looks |
+| `simulate-hang`, `block-clients` | As long as `duration` says | 5 s | 5 failed looks for 5 s, 10 for 20 s |
+
+- **The same undo is in the rollbacks too.** A run that stops early undoes the
+  fault there. When the method did it already, it does nothing.
+- **The guard stops the run when the outage lasts longer than planned.** Its
+  count follows from the planned time, 5 s of margin, and how often it looks:
+  each second, and each 3 seconds on a target that hangs. It is never more
+  than 10, so the run of an agent stops soon.
+- **A target that needs longer to start ends the run.** That is a finding: the
+  run says it was not back in time, and the rollback starts it. For a larger
+  database, a person writes the test with the time it needs.
+- **The method lasts half as long again**, so the guard has the time to stop it.
+
+For any other fault, such as latency or a connection kill, two failed looks in
+a row stop the run.
+
+## How a draft reaches the target
+
+A draft reaches the target as the registered steps do: by the same container or
+host, port and database, as the same user, with the same container runtime. The
+manifests of the plugins say which arguments these are: every function that
+aims by the same argument takes them, a probe among them.
+
+| The registered steps | What you get |
+|---|---|
+| One definition names no user, another of the same server does | The user of the other one, and the draft names its source |
+| Two definitions name another user each | Each draft has the user of its own definition, and says who names another |
+| A definition names none, and the others disagree | No draft of a fault that needs it, with the reason |
+| A step on one system acts on the container of another, which has a definition of its own | No draft for the first system acts there |
+| They get in with a password | No draft of a fault that needs it: a person writes the file |
+| They take the value from the configuration or a secret | The same |
 
 ## Why a fault is worth a run
 
@@ -111,10 +152,12 @@ fired, with its inputs. The most urgent rule comes first.
 | `slo-without-experiment` | The target has an SLO in use that no run has measured. | `slos` |
 | `dependency-without-fallback` | Other services depend on the target, and no run on it has passed. | `dependents` |
 | `peak-without-load-test` | The telemetry shows a busy minute of an HTTP service, 60 requests or more, and no run put a load on it. | `requests_in_a_minute`, `minute_at_ns`, `latency_p95_ms` |
-| `never-tested` | No run injected the fault on the target. | `runs` |
+| `never-tested` | No run tested the fault on the target. | `runs` |
 | `tested-long-ago` | The last run of the fault is more than 30 days older than the newest run in the lake. | `days`, `last_started_at_ns`, `as_of_ns` |
 
-No rule reads a clock. "Long ago" counts from the newest run in the lake.
+No rule reads a clock. "Long ago" counts from the newest run in the lake. A run
+that ended before its fault, or was broken off, tested nothing. It answers no
+rule: the fault is offered as before.
 
 ## A load from the busiest minute
 
@@ -142,9 +185,9 @@ so. The tool is `oha`, and the file passes the checks of any load profile.
 | Part | What the generator puts in |
 |---|---|
 | Fault | One step of the function, with only the arguments it declares |
-| Steady state | A probe that fits the target, with the answer of a healthy target |
-| Guard | The same probe; two misses in a row stop the run |
-| Rollback | The undo of a fault that lasts until it runs, run only once the method started |
+| Steady state | A probe that fits the target, with the answer of a healthy target. For PostgreSQL it logs in as the user of the fault |
+| Guard | The same probe; two misses in a row stop the run, or more for an [outage by design](#a-fault-that-takes-the-target-down) |
+| Rollback | The undo of a fault that lasts until it runs, once more after the one in the method, run only once the method started |
 | Target | The system, technology and environment of the node |
 | Blast radius | One sentence on what the fault touches and how it ends |
 | Timeouts | 120 seconds for a script fault, 10 for a script probe; a native step uses the timeout of its tool |
@@ -163,6 +206,9 @@ A run of a draft is T3 until an admin binds it to an environment. The
 environment and the tier come from the definition, and the suggestion
 says so.
 
+A draft of `pause-container` or `kill-container` stays T3 when it is bound:
+the undo in its method is a second kind of action, and the tier counts kinds.
+
 ## Make a draft of a suggestion
 
 On the daemon, a suggestion becomes a draft that a person reads. Its page
@@ -175,8 +221,8 @@ A caller may set how hard or how long a fault acts, and nothing else:
 | `tumult-db-postgres::exhaust-connections` | `connection_count` | 1 to 500 |
 | `tumult-db-postgres::exhaust-connections` | `duration` | 1 to 60 s |
 | `tumult-db-postgres::inject-latency` | `latency_ms` | 1 to 60000 ms |
-| `tumult-db-redis::block-clients` | `duration` | 1 to 60000 ms |
-| `tumult-db-redis::simulate-hang` | `duration` | 1 to 60 s |
+| `tumult-db-redis::block-clients` | `duration` | 1 to 20000 ms |
+| `tumult-db-redis::simulate-hang` | `duration` | 1 to 20 s |
 | `kill-connections` of PostgreSQL and MySQL | `only_idle` | `true` or `false` |
 
 ## What a user with environments gets
@@ -250,7 +296,7 @@ No run has paused it, so `never-tested` fires for
 {
   "function": "tumult-containers::pause-container",
   "why": [{ "rule": "never-tested", "inputs": { "runs": "0" },
-            "says": "No run injected tumult-containers::pause-container on orders-db." }],
+            "says": "No run tested tumult-containers::pause-container on orders-db." }],
   "probe": { "function": "tumult-db-postgres::ready" },
   "rollback": { "function": "tumult-containers::unpause-container" },
   "tier": { "now": "T3", "bound": "T2" }
@@ -261,29 +307,32 @@ The probe checks that the server accepts connections, from inside its
 container. The draft it holds, in short (a test keeps the whole draft):
 
 ```yaml
-title: "pause-container on orders-db"
+title: "pause-container on orders-db: back within 10 s"
 tags[2]: container,generated
 target:
   system: "orders-db"
   technology: postgresql
   environment: staging
-blast_radius: "One container, orders-db, in staging: tumult-containers::pause-container acts on it alone, and it lasts until the rollback unpause-container restores it."
-method[1]:
+guards[1]:
+  - name: "orders-db-guard"
+    min_breaches: 10
+blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 3 s, and unpause-container brings it back. The run stops when it is not back within 10 s, and a run that stops undoes the fault."
+method[2]:
   - name: "pause-container"
     provider:
-      type: script
-      plugin: "tumult-containers"
       function: "pause-container"
       arguments:
         container_id: "orders-db-1"
-      timeout_s: 120
-rollbacks[1]:
+    pause_after_s: 3
   - name: "unpause-container"
     provider:
       function: "unpause-container"
       arguments:
         container_id: "orders-db-1"
         if_not: "not-paused"
+    pause_after_s: 12
+rollbacks[1]:
+  - name: "ensure-unpause-container"
 rollbacks_only_after_method: true
 ```
 

@@ -98,7 +98,9 @@ fn every_tool_refuses_an_unknown_argument_by_name_over_both_transports() {
     let arguments = json!({ "no_such_argument": true });
     for tool in stdio.tools() {
         let name = tool["name"].as_str().expect("a name");
-        let unknown = "Invalid arguments for tool 'parse_args': unknown field `no_such_argument`";
+        let unknown =
+            format!("Invalid arguments for tool '{name}': unknown field `no_such_argument`");
+        let unknown = unknown.as_str();
         // Over HTTP a tool that runs steps is off, whatever its arguments.
         let off = format!("{name} runs steps on the machine of the server");
         let runs_steps = [
@@ -222,6 +224,78 @@ fn a_tool_result_has_text_structured_content_and_resource_links() {
     assert_eq!(session.call("tumult_list_journals", &journals), listed);
 }
 
+/// Whatever is wrong with the arguments, the refusal names the tool: one that
+/// lacks an argument, one with an argument of a wrong kind, and one whose
+/// arguments do not go together.
+#[test]
+fn every_refusal_of_an_argument_names_the_tool_that_was_called() {
+    let setup = Setup::new();
+    let mut server = setup.server_with(&[NO_RATE_LIMIT]);
+    let mut calls: Vec<(String, Value)> = Vec::new();
+    for tool in server.tools() {
+        let name = tool["name"].as_str().expect("a name").to_string();
+        let schema = &tool["inputSchema"];
+        if schema["required"].as_array().is_some_and(|r| !r.is_empty()) {
+            calls.push((name.clone(), json!({})));
+        }
+        for (argument, declared) in schema["properties"].as_object().into_iter().flatten() {
+            // An optional one is of the type string or null.
+            if declared["type"].to_string().contains("\"string\"") {
+                calls.push((name.clone(), json!({ argument: { "no": "text" } })));
+            }
+        }
+    }
+    let one_tool = |name: &str| calls.iter().filter(|(tool, _)| tool == name).count();
+    assert!(
+        one_tool("tumult_dry_run") >= 3 && calls.len() > 60,
+        "{calls:#?}"
+    );
+    for (name, arguments) in [
+        ("tumult_draft_text", json!({ "kind": "dr_test" })),
+        (
+            "tumult_draft_text",
+            json!({ "kind": "gameday", "article": "25" }),
+        ),
+        ("tumult_risks", json!({ "limit": 0 })),
+        ("tumult_backlog", json!({ "limit": 1_000_000 })),
+        (
+            "tumult_run_findings",
+            json!({ "run_id": "a", "target": "b" }),
+        ),
+        (
+            "tumult_list_journals",
+            json!({ "path": ".", "limit": 1001 }),
+        ),
+        (
+            "tumult_submit_run",
+            json!({ "draft": "d", "execution_hash": "h", "request_key": " " }),
+        ),
+        (
+            "tumult_validate",
+            json!({ "experiment_path": "../../etc/passwd" }),
+        ),
+        (
+            "tumult_store_stats",
+            json!({ "store_path": "../../etc/passwd" }),
+        ),
+    ] {
+        calls.push((name.to_string(), arguments));
+    }
+    for (name, arguments) in calls {
+        let result = server.call(&name, arguments.clone());
+        let said = text(&result);
+        assert!(is_error(&result), "{name} {arguments}: {result}");
+        if said.starts_with("Invalid arguments") {
+            let start = format!("Invalid arguments for tool '{name}': ");
+            assert!(said.starts_with(&start), "{name} {arguments}: {said}");
+            assert!(!said.contains("parse_args"), "{said}");
+        } else {
+            // Another refusal than that of an argument names no wrong tool.
+            assert!(!said.contains("for tool '"), "{name} {arguments}: {said}");
+        }
+    }
+}
+
 #[test]
 fn what_goes_wrong_in_a_tool_is_a_result_and_not_a_protocol_error() {
     let setup = Setup::new();
@@ -238,12 +312,12 @@ fn what_goes_wrong_in_a_tool_is_a_result_and_not_a_protocol_error() {
         (
             "tumult_validate",
             json!({}),
-            "Invalid arguments for tool 'parse_args': missing field `experiment_path`",
+            "Invalid arguments for tool 'tumult_validate': missing field `experiment_path`",
         ),
         (
             "tumult_list_journals",
             json!({ "path": ".", "limit": 1001 }),
-            "Invalid arguments for tool 'limit': limit 1001 exceeds the maximum of 1000",
+            "Invalid arguments for tool 'tumult_list_journals': limit 1001 exceeds the maximum of 1000",
         ),
     ] {
         let refused = json!({ "content": [{ "type": "text", "text": said }], "isError": true });
@@ -752,4 +826,183 @@ fn the_stdio_server_ends_when_its_client_goes_away() {
     stdio.close_input();
     let ended = stdio.ended_within(END).expect("the server ends");
     assert!(ended.success(), "{ended}");
+}
+
+/// The arguments that name a path: by their schemas, so a tool that comes
+/// later is in the table too.
+fn names_a_path(argument: &str) -> bool {
+    argument.ends_with("path")
+        || argument.ends_with("paths")
+        || argument.ends_with("dir")
+        || argument == "load_script"
+}
+
+/// A value of the type `declared`, for an argument a call has to give.
+fn any_value(argument: &str, declared: &Value) -> Value {
+    let kind = declared["type"].to_string();
+    if names_a_path(argument) {
+        return json!("fine.toon");
+    }
+    if kind.contains("integer") || kind.contains("number") {
+        return json!(1);
+    }
+    if kind.contains("boolean") {
+        return json!(false);
+    }
+    if kind.contains("array") {
+        return json!(["fine.toon"]);
+    }
+    json!("x")
+}
+
+/// Over HTTP the server is another machine to its caller. What it says of a
+/// path names the path as the caller sent it, and no folder of its own, also
+/// for a link out of the workspace and a file that does not read.
+#[test]
+fn no_refusal_over_http_names_a_folder_of_the_server() {
+    let setup = Setup::new();
+    let outside = setup.workspace.parent().expect("a folder").to_path_buf();
+    std::fs::write(outside.join("outside.toon"), "title: outside\n").expect("a file");
+    std::fs::write(setup.workspace.join("broken.toon"), "title: [\n").expect("a file");
+    std::fs::write(setup.workspace.join("fine.toon"), "title: fine\n").expect("a file");
+    std::fs::create_dir(setup.workspace.join("a-folder")).expect("a folder");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        outside.join("outside.toon"),
+        setup.workspace.join("link.toon"),
+    )
+    .expect("a link");
+    let hidden = [
+        outside.display().to_string(),
+        outside
+            .canonicalize()
+            .expect("a path")
+            .display()
+            .to_string(),
+    ];
+    let http = setup.http_server(&[NO_RATE_LIMIT]);
+    let session = http.session(None);
+    let sent = [
+        "../outside.toon",
+        "link.toon",
+        "missing.toon",
+        "no-folder/x.toon",
+        "a-folder",
+        "broken.toon",
+    ];
+    let mut asked = 0;
+    let mut told = Vec::new();
+    for tool in setup.server().tools() {
+        let name = tool["name"].as_str().expect("a name").to_string();
+        let schema = &tool["inputSchema"];
+        let properties = schema["properties"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        for (argument, declared) in properties.iter().filter(|(a, _)| names_a_path(a)) {
+            for path in sent {
+                let mut arguments = serde_json::Map::new();
+                for need in &required {
+                    arguments.insert((*need).to_string(), any_value(need, &properties[*need]));
+                }
+                let list = declared["type"].to_string().contains("array");
+                let value = if list { json!([path]) } else { json!(path) };
+                arguments.insert(argument.clone(), value);
+                let result = session.call(&name, &Value::Object(arguments));
+                asked += 1;
+                let said = result.to_string();
+                if is_error(&result) && hidden.iter().any(|folder| said.contains(folder)) {
+                    told.push(format!("{name} {argument}={path}: {}", text(&result)));
+                }
+                let out = matches!(path, "../outside.toon" | "link.toon" | "no-folder/x.toon");
+                if out && said.contains("inside the workspace") {
+                    assert!(text(&result).contains(path), "{name}: {said}");
+                }
+            }
+        }
+    }
+    assert!(asked > 200, "{asked} calls");
+    for uri in [
+        "../outside.toon",
+        "link.toon",
+        "missing.toon",
+        "broken.toon",
+        "a-folder",
+    ] {
+        for scheme in ["tumult://journal/", "tumult://experiment/", "file://"] {
+            let uri = format!("{scheme}{uri}");
+            let answer = session.request("resources/read", &json!({ "uri": uri }));
+            let said = answer["error"].to_string();
+            if hidden.iter().any(|folder| said.contains(folder)) {
+                told.push(format!("{uri}: {said}"));
+            }
+        }
+    }
+    assert!(
+        told.is_empty(),
+        "{} answers:\n{}",
+        told.len(),
+        told.join("\n")
+    );
+
+    // The refusal to write into a lake names it as the caller did.
+    let lake = setup.workspace.join("own.duckdb").display().to_string();
+    let beside = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_LAKE_PATH", &lake)]);
+    let result = beside.session(None).call(
+        "tumult_create_experiment",
+        &json!({ "output_path": "own.duckdb" }),
+    );
+    let said = text(&result);
+    assert!(said.contains("own.duckdb is a file of the lake"), "{said}");
+    assert!(!hidden.iter().any(|folder| said.contains(folder)), "{said}");
+    // A full path that a caller sent is no way to learn the folder either.
+    let full = setup.workspace.join("gone/x.toon");
+    let result = session.call("tumult_validate", &json!({ "experiment_path": full }));
+    let said = text(&result);
+    assert!(said.contains(" gone/x.toon: "), "{said}");
+    assert!(!hidden.iter().any(|folder| said.contains(folder)), "{said}");
+
+    // One answer for what is there and for what is not, so no one can ask
+    // which files the server has.
+    let validate = |path: &str| {
+        let result = session.call("tumult_validate", &json!({ "experiment_path": path }));
+        text(&result).replace(path, "PATH")
+    };
+    assert_eq!(validate("../outside.toon"), validate("../nothing.toon"));
+    assert_eq!(validate("link.toon"), validate("../nothing.toon"));
+    let said = validate("link.toon");
+    assert!(
+        said.ends_with("it has to be a path inside the workspace"),
+        "{said}"
+    );
+
+    // On the user's own machine the folder helps.
+    let mut stdio = setup.server();
+    let own = stdio.call("tumult_validate", json!({ "experiment_path": "link.toon" }));
+    assert!(text(&own).contains(&hidden[1]), "{own}");
+}
+
+#[test]
+fn a_page_of_a_list_holds_at_most_1000_items() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    let mut page = |limit: u64| {
+        server.call(
+            "tumult_list_journals",
+            json!({ "path": ".", "limit": limit }),
+        )
+    };
+    let most = page(1000);
+    assert!(!is_error(&most), "{most}");
+    let more = page(1001);
+    assert!(
+        text(&more).contains("exceeds the maximum of 1000"),
+        "{more}"
+    );
 }

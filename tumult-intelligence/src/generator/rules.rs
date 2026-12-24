@@ -61,7 +61,9 @@ impl Fired {
 pub(crate) struct Facts<'a> {
     pub(crate) target: &'a str,
     pub(crate) function: &'a str,
-    /// The runs of this fault on this target, oldest first.
+    /// The runs of this fault on this target that came to a verdict on it,
+    /// oldest first. A run that ended before its fault, or was broken off,
+    /// tested nothing: the fault is as it was before that run.
     pub(crate) runs: Vec<&'a FaultRun>,
     /// Whether a run of any fault on this target passed.
     pub(crate) passed_on_target: bool,
@@ -92,7 +94,12 @@ impl<'a> Facts<'a> {
         let passed_on_target = on_target
             .clone()
             .any(|run| tumult_lake::run_verdict(&run.status) == Some(RunVerdict::Pass));
-        let mut runs: Vec<&FaultRun> = on_target.filter(|run| run.function == function).collect();
+        let tested = |status: &str| {
+            tumult_lake::run_verdict(status).is_some_and(|v| v != RunVerdict::NoEvidence)
+        };
+        let mut runs: Vec<&FaultRun> = on_target
+            .filter(|run| run.function == function && tested(&run.status))
+            .collect();
         runs.sort_by_key(|run| run.started_at_ns);
         Self {
             target,
@@ -240,7 +247,7 @@ pub(crate) fn never_tested(facts: &Facts<'_>) -> Option<Fired> {
     Some(Fired {
         rule: NEVER_TESTED,
         inputs: inputs([("runs", "0".to_string())]),
-        says: format!("No run injected {} on {}.", facts.function, facts.target),
+        says: format!("No run tested {} on {}.", facts.function, facts.target),
     })
 }
 
@@ -298,6 +305,30 @@ mod tests {
             status: status.into(),
             started_at_ns: day * DAY_NS,
             environment: None,
+        }
+    }
+
+    /// A run that tested nothing is no run of the fault, and only a pass of
+    /// any fault says that the target held.
+    #[test]
+    fn the_facts_of_a_fault_hold_the_runs_that_tested_the_target() {
+        for (status, runs, passed) in [
+            ("completed", 1, true),
+            ("deviated", 1, false),
+            ("halted", 1, false),
+            ("aborted", 0, false),
+            ("no such status", 0, false),
+        ] {
+            let knowledge = Knowledge {
+                runs: vec![run(status, 1)],
+                ..Knowledge::default()
+            };
+            let facts = Facts::of(&knowledge, "cache", None, F);
+            assert_eq!(
+                (facts.runs.len(), facts.passed_on_target),
+                (runs, passed),
+                "{status}"
+            );
         }
     }
 

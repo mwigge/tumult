@@ -34,6 +34,11 @@ pub enum ToolError {
     #[error("path error: {0}")]
     Path(String),
 
+    /// The path leaves the workspace. It holds the path as it was given: the
+    /// error says neither where the workspace is nor what is outside it.
+    #[error("path error: '{0}' is refused: it has to be a path inside the workspace")]
+    Outside(String),
+
     /// The provided input is invalid (query type, action name, etc.).
     #[error("invalid input: {0}")]
     InvalidInput(String),
