@@ -759,7 +759,7 @@ fn a_user_asks_for_and_sees_only_the_runs_of_their_environments() {
     for tool in ["tumult_dry_run", "tumult_submit_run"] {
         let answer = viewer.request("tools/call", &json!({"name": tool, "arguments": ask}));
         assert!(
-            answer.to_string().contains("requires the 'operator' role"),
+            answer.to_string().contains("needs the role operator"),
             "{answer}"
         );
     }
@@ -855,7 +855,7 @@ fn over_stdio_the_dry_run_checks_as_the_cli_and_the_run_still_runs_here() {
         }),
     );
     assert!(
-        asked.to_string().contains("unknown field `dry_run`"),
+        asked.to_string().contains("it has no argument `dry_run`"),
         "{asked}"
     );
     assert!(!story.ran(), "an argument no tool has starts nothing");

@@ -189,7 +189,9 @@ pub fn warning_lines(experiment: &Experiment, policy: Option<&ToolPolicy>) -> Ve
     if lacks.is_empty() {
         return Vec::new();
     }
-    let head = "Agent policy: WARNING, the daemon refuses this run when an agent asks for it:";
+    let head =
+        "Only for AI agents: a person can run this. When an agent asks the daemon for this run, \
+                the daemon refuses it:";
     let each = lacks.iter().map(|lack| format!("  {}", lack.reason));
     std::iter::once(head.to_string()).chain(each).collect()
 }
@@ -198,9 +200,10 @@ fn no_guard() -> Lack {
     Lack {
         rule: RULE_GUARD,
         reason: format!(
-            "a fault needs a guard, a probe that looks at the target and stops the run after 1 to \
-             {MAX_GUARD_BREACHES} failed looks in a row (min_breaches); a step of tumult-hold \
-             looks at nothing: add one under guards"
+            "the plan has a fault and no guard that can stop it. Add one under guards: a probe \
+             that looks at the target and stops the run after 1 to {MAX_GUARD_BREACHES} failed \
+             looks in a row (min_breaches). A step of tumult-hold looks at nothing, so it is no \
+             guard"
         ),
     }
 }
@@ -213,8 +216,8 @@ fn no_rollback(staying: &[String]) -> Lack {
     Lack {
         rule: RULE_ROLLBACK,
         reason: format!(
-            "{said}: add the action that undoes it under rollbacks; a probe, a step that waits \
-             and another fault undo nothing"
+            "{said}, and nothing undoes it. Add the action that undoes it under \
+             rollbacks. A probe, a step that waits and another fault undo nothing"
         ),
     }
 }
@@ -226,7 +229,9 @@ fn environment_lack(experiment: &Experiment, asked: Option<&str>) -> Option<Lack
     let target = experiment.target.as_ref();
     let named = target.and_then(|target| target.environment.as_deref());
     let reason = if is_blank(named) {
-        "a fault needs the environment it is for: add environment under target".to_string()
+        "the plan does not say which environment its fault is for. Add environment under target, \
+         such as staging"
+            .to_string()
     } else {
         let asked = asked?;
         let same = named.is_some_and(|named| named.trim().eq_ignore_ascii_case(asked.trim()));
@@ -234,7 +239,7 @@ fn environment_lack(experiment: &Experiment, asked: Option<&str>) -> Option<Lack
             return None;
         }
         format!(
-            "the plan is for another environment than '{asked}', where the run is asked for: ask \
+            "the plan is for another environment than '{asked}', where the run is asked for. Ask \
              for it in the environment under target, or write a plan for '{asked}'"
         )
     };
@@ -247,7 +252,10 @@ fn environment_lack(experiment: &Experiment, asked: Option<&str>) -> Option<Lack
 fn no_blast_radius() -> Lack {
     Lack {
         rule: RULE_BLAST_RADIUS,
-        reason: "a fault needs a note of what it can reach: add blast_radius".into(),
+        reason:
+            "the plan does not say what its fault can reach. Add a note of it under blast_radius, \
+                 such as: the cache of one shop"
+                .into(),
     }
 }
 

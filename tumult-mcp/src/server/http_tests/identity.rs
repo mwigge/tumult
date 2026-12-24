@@ -178,7 +178,7 @@ async fn a_token_for_mcp_names_its_user_and_the_call_has_the_role_of_that_user()
     assert!(vera.body.contains(r#""role":"viewer""#), "{}", vera.body);
     assert!(vera.body.contains(r#""user":"vera""#), "{}", vera.body);
     assert!(
-        refused.body.contains("requires the 'operator' role"),
+        refused.body.contains("needs the role operator"),
         "{}",
         refused.body
     );

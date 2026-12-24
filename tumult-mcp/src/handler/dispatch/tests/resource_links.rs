@@ -608,9 +608,9 @@ async fn viewer_rejected_on_operator_tools() {
             .await
             .expect_err("viewer must be rejected on an operator-only tool");
         let msg = err.to_string();
-        assert!(msg.contains("Unauthorized"), "got: {msg}");
-        assert!(msg.contains("requires the 'operator' role"), "got: {msg}");
-        assert!(msg.contains("token has 'viewer'"), "got: {msg}");
+        assert!(msg.contains("your role is "), "got: {msg}");
+        assert!(msg.contains("needs the role operator"), "got: {msg}");
+        assert!(msg.contains("your role is viewer"), "got: {msg}");
         // A role rejection must not run the destructive tool.
         assert!(
             !tmp.path().join("journal.toon").exists(),
@@ -648,9 +648,9 @@ async fn viewer_rejected_on_topology_import() {
         .await
         .expect_err("viewer must be rejected on topology import");
     let msg = err.to_string();
-    assert!(msg.contains("Unauthorized"), "got: {msg}");
-    assert!(msg.contains("requires the 'admin' role"), "got: {msg}");
-    assert!(msg.contains("token has 'viewer'"), "got: {msg}");
+    assert!(msg.contains("your role is "), "got: {msg}");
+    assert!(msg.contains("needs the role admin"), "got: {msg}");
+    assert!(msg.contains("your role is viewer"), "got: {msg}");
 
     // The same call succeeds for an admin token.
     let params = call_params("tumult_topology_import", args, Some("Bearer admin-tok"));
@@ -701,9 +701,9 @@ async fn viewer_rejected_on_autopilot_run() {
         .await
         .expect_err("viewer must be rejected on autopilot run");
     let msg = err.to_string();
-    assert!(msg.contains("Unauthorized"), "got: {msg}");
-    assert!(msg.contains("requires the 'operator' role"), "got: {msg}");
-    assert!(msg.contains("token has 'viewer'"), "got: {msg}");
+    assert!(msg.contains("your role is "), "got: {msg}");
+    assert!(msg.contains("needs the role operator"), "got: {msg}");
+    assert!(msg.contains("your role is viewer"), "got: {msg}");
 
     // The same call succeeds for an operator token (empty pass — no
     // candidates on a fresh store).
