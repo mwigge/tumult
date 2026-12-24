@@ -192,12 +192,6 @@ impl Connection {
             .filter(|(part, _)| **part != Part::Of(Property::Port))
             .all(|(part, value)| other.parts.get(part) == Some(value))
     }
-
-    fn adds_to(&self, other: &Self) -> bool {
-        self.parts
-            .keys()
-            .any(|part| !other.parts.contains_key(part))
-    }
 }
 
 /// The server of a target, and what the steps on it give to connect to it.
@@ -258,7 +252,7 @@ impl StepRead {
     fn servers(&self) -> BTreeSet<Server> {
         let takes_one =
             |argument: &&ArgumentSource| argument.from.is_some_and(|from| SERVERS.contains(&from));
-        let mut named: BTreeSet<Server> = self
+        let named: BTreeSet<Server> = self
             .declared
             .values()
             .filter(takes_one)
@@ -266,10 +260,6 @@ impl StepRead {
             .collect();
         if named.is_empty() && self.declared.values().any(|a| takes_one(&a)) {
             return BTreeSet::from([Server::here()]);
-        }
-        // Inside a container this machine is the container.
-        if named.len() > 1 {
-            named.retain(|server| !server.is_here());
         }
         named
     }
@@ -431,7 +421,7 @@ fn connect(target: &mut Target, others: &[&Connection]) {
     let more: Vec<&Connection> = own
         .iter()
         .chain(others.iter().copied())
-        .filter(|other| first.is_in(other) && other.adds_to(first))
+        .filter(|other| first.is_in(other))
         .collect();
     let mut told: BTreeMap<&Part, BTreeMap<&String, &String>> = BTreeMap::new();
     for connection in &more {
@@ -458,9 +448,9 @@ fn connect(target: &mut Target, others: &[&Connection]) {
         Some(fullest) if apart.is_empty() => *fullest,
         _ => first,
     };
-    target
-        .properties
-        .retain(|property, _| !OF_A_SERVER.contains(property));
+    for property in OF_A_SERVER {
+        target.properties.remove(&property);
+    }
     target.reached_with.clear();
     target.withheld.clear();
     for (part, value) in &taken.parts {

@@ -365,6 +365,7 @@ fn a_server_that_asks_for_a_password_or_a_value_of_the_configuration_gets_no_dra
     for value in ["${secrets.db.user}", "${config.db_user}"] {
         let of_config = reason(&[("pg_user", value)]);
         assert!(of_config.contains("pg_user"), "{of_config}");
+        assert!(of_config.contains("from the configuration"), "{of_config}");
         assert!(!of_config.contains("db_user") && !of_config.contains("db.user"));
     }
 
