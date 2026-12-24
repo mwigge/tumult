@@ -1,12 +1,12 @@
 //! What kind of environment a name stands for. The risk tiers of a run and
-//! the `install_in` list of the tool policy read it with [`env_class`]. Who
-//! may approve a run asks [`says_production`], which is stricter: a doubt
+//! the `install_in` list of the tool policy read it with `env_class`. Who
+//! may approve a run asks `says_production`, which is stricter: a doubt
 //! asks for another person.
 //!
 //! The operator lists the names that Tumult can not know to be production
-//! in [`PRODUCTION_VARIABLE`]. Both rules read that list.
+//! in `PRODUCTION_VARIABLE`. Both rules read that list.
 
-/// What a name says of an environment: see [`env_class`].
+/// What a name says of an environment: see `env_class`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvClass {
     Production,
