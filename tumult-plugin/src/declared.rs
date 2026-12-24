@@ -77,7 +77,7 @@ pub fn check_declared<S: BuildHasher>(
     {
         return Err(ArgumentRefused {
             argument: missing.name.clone(),
-            reason: format!("{plugin}::{function} needs it"),
+            reason: "it is missing. Add it under arguments".to_string(),
         });
     }
     Ok(())
@@ -86,12 +86,12 @@ pub fn check_declared<S: BuildHasher>(
 /// The reason to refuse an argument that `declared` does not hold.
 fn undeclared(plugin: &str, function: &str, declared: &[ScriptArgument]) -> String {
     if declared.is_empty() {
-        return format!("{plugin}::{function} takes no argument");
+        return format!("{plugin}::{function} takes no arguments. Remove it");
     }
     let mut names: Vec<&str> = declared.iter().map(|d| d.name.as_str()).collect();
     names.sort_unstable();
     format!(
-        "{plugin}::{function} takes no such argument. It takes: {}",
+        "{plugin}::{function} has no such argument. It takes: {}",
         names.join(", ")
     )
 }

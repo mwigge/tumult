@@ -92,7 +92,7 @@ read_settings() {
     COMPOSE_PROFILES="${COMPOSE_PROFILES-$(value COMPOSE_PROFILES)}"
     case "$SIGNOZ" in
         0|1) ;;
-        *) echo "SIGNOZ must be 0 or 1, not '$SIGNOZ'." >&2; exit 2 ;;
+        *) echo "SIGNOZ is '$SIGNOZ', and it can be 1 (start SigNoz) or 0 (leave it out). Correct it on the command line or in $ENV_FILE." >&2; exit 2 ;;
     esac
     case "$COMPOSE_PROFILES" in
         *[!A-Za-z0-9_,-]*)
@@ -105,11 +105,11 @@ read_settings() {
 
 if [ "$MODE" != "--hints" ]; then
 
-command -v docker >/dev/null 2>&1 || { echo "Docker is required. Install Docker Desktop or Colima." >&2; exit 1; }
-docker info >/dev/null 2>&1 || { echo "The Docker daemon is not running. Start Docker Desktop or 'colima start'." >&2; exit 1; }
+command -v docker >/dev/null 2>&1 || { echo "Docker is not installed, and the demo runs in it. Install it from https://docs.docker.com/get-docker/, then run make demo again." >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker is installed, but it does not answer. Start it: open Docker Desktop, or run 'colima start', or on Linux 'sudo systemctl start docker'. If it runs, you may not have the right to use it: 'docker info' says why. Then run make demo again." >&2; exit 1; }
 # The labs image builds with a second build context, which needs Buildx.
 docker buildx version >/dev/null 2>&1 || {
-    echo "The demo stack builds its images with Docker Buildx, and this Docker has no buildx. Install the Buildx plugin (Docker Desktop has it), check it with: docker buildx version. Then run make demo again." >&2
+    echo "Your Docker has no Buildx, and the demo needs it to build its images. Install the Buildx plugin (Docker Desktop has it), and check it with: docker buildx version. Then run make demo again." >&2
     exit 1
 }
 
@@ -322,7 +322,7 @@ warn_memory() {
     esac
     have=$((have / 1048576))
     [ "$have" -lt "$need" ] || return 0
-    echo "Warning: Docker has $(gb "$have") GB of memory, and the memory limits of this stack add up to $(gb "$need") GB. It may run short." >&2
+    echo "Warning: the demo may use up to $(gb "$need") GB of memory, and Docker has $(gb "$have") GB. When it runs out, a part of the demo stops or a page stays empty." >&2
     if [ "$SIGNOZ" = 1 ]; then
         echo "  Give Docker more memory, or start without SigNoz ($(gb $((need - SIGNOZ_MIB))) GB): SIGNOZ=0 make demo" >&2
         return 0
@@ -335,7 +335,7 @@ wait_for_daemon() {
     until ask "$(value KRONIKA_BOOTSTRAP_TOKEN)" GET /healthz >/dev/null 2>&1; do
         tries=$((tries + 1))
         if [ "$tries" -ge "$DAEMON_TRIES" ]; then
-            echo "tumultd did not answer in $((DAEMON_TRIES * 2)) seconds. See: $COMPOSE logs tumultd" >&2
+            echo "Krönika did not start in $((DAEMON_TRIES * 2)) seconds. Its log says why. Read it with: $COMPOSE logs tumultd" >&2
             exit 1
         fi
         sleep 2
@@ -571,7 +571,7 @@ Sign in to Krönika:
 
 This password is for the first sign-in only. The UI then asks for a new one
 of 12 characters or more: keep it, it is not stored anywhere else.
-Lost it, or "invalid credentials"? 'make demo-reset' deletes all the data of
+Lost it, or the sign-in says that it is not right? 'make demo-reset' deletes all the data of
 the demo and starts again with the password of .env.
 
 The demo runs eight experiments and one GameDay now, and defines three SLOs. The pages fill within

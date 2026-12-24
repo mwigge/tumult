@@ -174,7 +174,7 @@ fn a_step_with_a_fixed_program_takes_no_argument_that_names_one() {
         let outcome = bench::script(plugin, function, &arguments);
 
         let error = outcome.error.as_deref().unwrap_or_default();
-        if bench.planted_ran() || !error.contains("takes no such argument") {
+        if bench.planted_ran() || !error.contains("has no such argument") {
             holes.push(format!("{plugin}::{function} {argument}: {outcome:?}"));
         }
     }
@@ -276,7 +276,7 @@ fn an_image_of_the_operator_that_the_tool_policy_does_not_list_starts_nothing() 
         let outcome = bench::script(step.plugin, step.function, step.others);
 
         let error = outcome.error.as_deref().unwrap_or_default();
-        if started(&bench) || !error.contains("under images in the tool policy") {
+        if started(&bench) || !error.contains("a container image that is not allowed") {
             started_one.push(format!("{}: {outcome:?}", step.function));
         }
         bench.env.remove(step.variable);
@@ -294,7 +294,7 @@ fn an_image_of_the_operator_that_the_tool_policy_does_not_list_starts_nothing() 
         );
 
         let error = outcome.error.as_deref().unwrap_or_default();
-        if started(&bench) || !error.contains("under images in the tool policy") {
+        if started(&bench) || !error.contains("a container image that is not allowed") {
             started_one.push(format!("{function}: {outcome:?}"));
         }
         bench.env.remove(variable);
@@ -334,7 +334,7 @@ fn a_container_name_that_reads_as_an_option_starts_no_pumba() {
 
         let calls = bench.calls();
         let error = outcome.error.unwrap_or_default();
-        if !calls.is_empty() || !error.contains("invalid argument `container`") {
+        if !calls.is_empty() || !error.contains("argument `container`") {
             started.push(format!("{action}: {calls:?} {error}"));
         }
     }

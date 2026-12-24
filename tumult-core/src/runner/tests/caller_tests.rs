@@ -24,14 +24,17 @@ fn refused() -> RunnerError {
 #[test]
 fn a_refusal_names_the_step_as_the_caller_wrote_it() {
     let said = refused().for_caller(Some(&one_step("step-${config.tok}")));
-    assert!(said.contains("activity 'step-${config.tok}'"), "{said}");
-    assert!(said.starts_with("1 step is refused"), "{said}");
+    assert!(said.contains("step 'step-${config.tok}'"), "{said}");
+    assert!(
+        said.starts_with("Tumult starts nothing, because 1 step may not run:"),
+        "{said}"
+    );
 }
 
 #[test]
 fn the_full_text_names_the_step_as_filled() {
     let said = refused().with_values(&one_step("step-Q7J9"));
-    assert!(said.contains("activity 'step-Q7J9'"), "{said}");
+    assert!(said.contains("step 'step-Q7J9'"), "{said}");
 }
 
 #[test]

@@ -263,7 +263,7 @@ fn an_argument_the_manifest_does_not_declare_is_refused_when_the_step_starts() {
     assert!(!outcome.success);
     assert_eq!(
         outcome.error.as_deref(),
-        Some("invalid argument `other`: tool-user::look takes no such argument. It takes: word")
+        Some("argument `other`: tool-user::look has no such argument. It takes: word")
     );
     assert_eq!(outcome.output, None, "the script ran");
 }

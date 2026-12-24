@@ -103,9 +103,9 @@ flowchart LR
   executes.
 - **Approval gate** — the definition's frozen facts classify the run into a
   risk tier (T0 to T3). Gated runs park in `pending_approval` until one
-  other person approves them (an admin for T3). The approval has a SHA-256
+  person approves them (an admin for T3). The approval has a SHA-256
   pin over the resolution inputs and a time limit, and it is used once at
-  dispatch. The requester can never approve their
+  dispatch. In production the requester can not approve their
   own run; a break-glass override exists and leaves evidence (ADR-013).
 - **Execution** — approved runs dispatch onto the daemon's bounded worker
   pool (`TUMULTD_RUN_CONCURRENCY` / `TUMULTD_RUN_QUEUE_DEPTH`). The run

@@ -4,6 +4,7 @@ mod check;
 mod config;
 mod duplicate_keys;
 mod error;
+mod parse_words;
 mod sources;
 mod template;
 mod tolerance;

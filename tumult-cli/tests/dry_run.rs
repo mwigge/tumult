@@ -66,10 +66,10 @@ Rollbacks (1 step):
   - leave-marker (Action)
 
 Tool policy: 5 steps run under an entry of the admin:
-  activity 'inject' runs under an allow_steps entry of the tool policy
-  activity 'heal' runs under an allow_steps entry of the tool policy
-  activity 'leave-marker' runs under an allow_steps entry of the tool policy
-  activity 'steady' runs under an allow_steps entry of the tool policy
+  step 'inject' runs under an allow_steps entry of the tool policy
+  step 'heal' runs under an allow_steps entry of the tool policy
+  step 'leave-marker' runs under an allow_steps entry of the tool policy
+  step 'steady' runs under an allow_steps entry of the tool policy
   guard 'watch' runs under an allow_steps entry of the tool policy
 
 === END DRY RUN ===

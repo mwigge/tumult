@@ -128,7 +128,8 @@
 {#if me && !isAdmin}
     <Panel>
         <State kind="empty">
-            Webhook management requires the admin role{me.role ? ` (you are ${me.role})` : ''}.
+            Only an admin can manage webhooks{me.role ? `, and your role is ${me.role}` : ''}. Ask
+            an admin to do it, or to change your role.
         </State>
     </Panel>
 {:else}

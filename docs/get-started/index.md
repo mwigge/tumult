@@ -165,7 +165,7 @@ every service of the stack and its memory.
 
 The password of `.env` is for the first sign-in. The UI then asks for a new
 password of 12 characters or more. Tumult does not store it anywhere else,
-so keep it. If you lose it, or the sign-in says **invalid credentials**:
+so keep it. If you lose it, or the sign-in says that it is not right:
 
 ```bash
 make demo-reset  # deletes all the demo data, starts again with the password of .env

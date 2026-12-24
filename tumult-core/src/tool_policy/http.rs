@@ -108,46 +108,10 @@ pub enum HttpRule {
     RedirectCarries,
 }
 
+/// The words of the rule for a step with no name ([`HttpRule::words`]).
 impl std::fmt::Display for HttpRule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::UrlNotValid => {
-                "an HTTP step needs a url with http or https, a host, and no user or password"
-            }
-            Self::MetadataAddress => {
-                "an HTTP step may not reach a link-local or cloud metadata address unless its \
-                 host is an exact entry of http_hosts of the tool policy"
-            }
-            Self::LocalAddress => {
-                "an HTTP step on a server, or to a host under a wildcard entry, may not reach a \
-                 loopback, unspecified or site-local address unless its host is an exact entry \
-                 of http_hosts of the tool policy"
-            }
-            Self::HostNotListed => {
-                "an HTTP step that carries a secret or a configuration value of type env goes \
-                 only to a host in http_hosts of the tool policy"
-            }
-            Self::ServiceHostNotListed => {
-                "an HTTP step on a server goes only to a host in http_hosts of the tool policy"
-            }
-            Self::HeaderNotAllowed => {
-                "an HTTP step may not set a header that the client sets: Host, Content-Length, \
-                 Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive or a Proxy- \
-                 header"
-            }
-            Self::HeaderNameNotValid => {
-                "an HTTP step gives a header name that is not an HTTP token: letters, digits \
-                 and !#$%&'*+-.^_`|~ only"
-            }
-            Self::BodyRegexNotValid => {
-                "the body_regex of an HTTP step must be a regular expression of at most 1024 \
-                 bytes, small enough to match within its bound"
-            }
-            Self::RedirectCarries => {
-                "an HTTP step that carries a secret or a configuration value of type env does \
-                 not follow a redirect to another host"
-            }
-        })
+        f.write_str(&self.words().of("the step"))
     }
 }
 

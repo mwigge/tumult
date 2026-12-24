@@ -157,7 +157,16 @@
     {:else if !shown}
         <State kind="loading" height={240} />
     {:else if shown.length === 0}
-        <State kind="empty">No runs match this filter.</State>
+        {#if rows?.length === 0}
+            <State
+                kind="empty"
+                action={{ href: '/runs/new', label: 'start the first one with New run' }}
+            >
+                No runs yet:
+            </State>
+        {:else}
+            <State kind="empty">No runs match this filter.</State>
+        {/if}
     {:else}
         <table class="data">
             <thead>

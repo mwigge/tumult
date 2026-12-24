@@ -56,17 +56,22 @@ pub fn cmd_compliance(
                         store.ingest_journal(&journal)?;
                         count += 1;
                     }
+                    Err(_) if super::files::is_an_experiment(&path) => {}
                     Err(e) => super::events::journal_skipped(&path, &e),
                 }
             }
         }
     } else if journals_path.is_file() {
-        let journal = read_journal(journals_path)?;
+        let journal = super::files::read_journal(journals_path)?;
         signals.accumulate(&journal);
         store.ingest_journal(&journal)?;
         count = 1;
     } else {
-        bail!("path does not exist: {}", journals_path.display());
+        bail!(
+            "there is no file or folder '{}'. {}",
+            journals_path.display(),
+            super::files::NO_JOURNAL
+        );
     }
     // With no journal there is nothing to count, and a summary of zeros
     // would read as evidence.

@@ -9,6 +9,7 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use tumult_core::engine::{
     build_config_env, build_secret_env, check_definition, flatten_secrets, EngineError,
 };
+use tumult_core::near::did_you_mean;
 use tumult_core::tool_policy::{AdminStep, Place, PlanRefusal, RefusedStep, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, Provider};
 use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
@@ -46,12 +47,12 @@ impl std::fmt::Display for CheckError {
         if let [fault] = faults.as_slice() {
             return write!(
                 f,
-                "1 step names something this binary cannot run:\n  {fault}"
+                "Tumult starts nothing, because 1 step has a mistake:\n  {fault}"
             );
         }
         write!(
             f,
-            "{} steps name something this binary cannot run:\n  {}",
+            "Tumult starts nothing, because {} steps have a mistake:\n  {}",
             faults.len(),
             faults.join("\n  ")
         )
@@ -142,7 +143,7 @@ fn steps_that_cannot_run<S: BuildHasher>(
                     plugin,
                     function,
                     arguments,
-                } => native_fault(native, plugin, function, arguments)
+                } => native_fault((native, scripts), plugin, function, arguments)
                     .or_else(|| tool_argument_fault(plugin, function, &filled(arguments, vars))),
                 Provider::Script {
                     plugin,
@@ -151,11 +152,11 @@ fn steps_that_cannot_run<S: BuildHasher>(
                     ..
                 } => {
                     let arguments = crate::script_arguments(&injected, arguments);
-                    script_fault(scripts, plugin, function, &arguments)
+                    script_fault((native, scripts), plugin, function, &arguments)
                 }
                 Provider::Process { .. } => None,
             };
-            fault.map(|fault| format!("{} uses {fault}", place.owner_in(experiment)))
+            fault.map(|fault| format!("{} {fault}", place.owner_in(experiment)))
         })
         .collect()
 }
@@ -186,31 +187,34 @@ fn injected_names(experiment: &Experiment) -> HashMap<String, String> {
 /// What stops a native step from starting: its plugin or function is
 /// unknown, or one of its arguments is a setting of the operator.
 fn native_fault(
-    native: &NativeExecutorRegistry,
+    (native, scripts): (&NativeExecutorRegistry, &DiscoveryReport),
     plugin: &str,
     function: &str,
     arguments: &NativeArgs,
 ) -> Option<String> {
     let Some(executor) = native.get(plugin) else {
+        if scripts.find(plugin).is_some() {
+            return Some(other_type(plugin, "script"));
+        }
+        let names = native.plugin_names();
         return Some(format!(
-            "unknown native plugin '{plugin}' (available: {})",
-            native.plugin_names().join(", ")
+            "names the plugin '{plugin}', and Tumult has no native plugin of that name. {}The \
+             native plugins: {}",
+            did_you_mean(plugin, names.iter().copied()),
+            names.join(", ")
         ));
     };
     if !executor.functions().contains(&function) {
-        return Some(format!(
-            "unknown function '{plugin}::{function}' (available: {})",
-            executor.functions().join(", ")
-        ));
+        return Some(no_function(plugin, function, executor.functions()));
     }
     if plugin == "tumult-ssh" && function == tumult_ssh::RUN_TOOL {
         if let Err(refused) = tumult_ssh::check_run_tool(arguments, false) {
-            return Some(format!("{plugin}::{function}: {refused}"));
+            return Some(format!("uses {plugin}::{function}: {refused}"));
         }
     }
     refuse_operator_settings(plugin, arguments)
         .err()
-        .map(|refused| format!("{plugin}::{function}: {refused}"))
+        .map(|refused| format!("uses {plugin}::{function}: {refused}"))
 }
 
 /// What stops a step of `tumult-http` or `tumult-hold` from starting: an
@@ -244,7 +248,7 @@ pub fn tool_argument_fault(plugin: &str, function: &str, arguments: &NativeArgs)
         }
         parse(function, &known).err().map(|error| error.to_string())
     })?;
-    Some(format!("{plugin}::{function}: {fault}"))
+    Some(format!("uses {plugin}::{function}: {fault}"))
 }
 
 /// The first argument of `arguments` that `declared` does not list, or the
@@ -268,14 +272,20 @@ fn argument_names_fault(
     if let Some(name) = unknown {
         let names: Vec<&str> = declared.iter().map(|argument| argument.name).collect();
         return Some(format!(
-            "argument `{name}` is not one that {function} takes (it takes {})",
+            "argument `{name}`: {function} has no such argument. {}It takes: {}",
+            did_you_mean(name, names.iter().copied()),
             names.join(", ")
         ));
     }
     declared
         .iter()
         .find(|argument| argument.required && !arguments.contains_key(argument.name))
-        .map(|argument| format!("argument `{}` is required", argument.name))
+        .map(|argument| {
+            format!(
+                "argument `{}`: it is missing. Add it under arguments",
+                argument.name
+            )
+        })
 }
 
 /// `arguments` with each `${name}` of `vars` filled in a text value.
@@ -302,23 +312,28 @@ fn filled<S: BuildHasher>(arguments: &NativeArgs, vars: &HashMap<String, String,
 /// plugin, or the executor refuses one of `arguments`, the arguments it
 /// gets.
 fn script_fault(
-    scripts: &DiscoveryReport,
+    (native, scripts): (&NativeExecutorRegistry, &DiscoveryReport),
     plugin: &str,
     function: &str,
     arguments: &HashMap<String, String>,
 ) -> Option<String> {
     if let Some(refused) = scripts.refusal_of(plugin) {
-        return Some(refused.reason.clone());
+        return Some(format!("uses {}", refused.reason));
     }
     let Some(found) = scripts.find(plugin) else {
+        if native.get(plugin).is_some() {
+            return Some(other_type(plugin, "native"));
+        }
         let available: Vec<&str> = scripts
             .plugins
             .iter()
             .map(|p| p.manifest.name.as_str())
             .collect();
         return Some(format!(
-            "unknown script plugin '{plugin}' (available: {}); a script plugin runs only if it \
-             is bundled in the binary or an admin allows its folder with: {} <folder>",
+            "names the plugin '{plugin}', and Tumult has no script plugin of that name. {}The \
+             script plugins: {}. Is it a plugin of your own? An admin allows its folder with: {} \
+             <folder>",
+            did_you_mean(plugin, available.iter().copied()),
             available.join(", "),
             tumult_plugin::discovery::ALLOW_PLUGIN
         ));
@@ -332,10 +347,7 @@ fn script_fault(
             .map(|a| a.name.as_str())
             .chain(found.manifest.probes.iter().map(|p| p.name.as_str()))
             .collect();
-        return Some(format!(
-            "unknown action '{plugin}::{function}' (available: {})",
-            names.join(", ")
-        ));
+        return Some(no_function(plugin, function, &names));
     };
     script_in_tree(found, declared.script)
         .and_then(|()| check_argument_names(arguments))
@@ -345,7 +357,22 @@ fn script_fault(
                 .map_err(|refused| refused.to_string())
         })
         .err()
-        .map(|refused| format!("{plugin}::{function}: {refused}"))
+        .map(|refused| format!("uses {plugin}::{function}: {refused}"))
+}
+
+/// A step whose plugin is there under the other type of provider.
+fn other_type(plugin: &str, is: &str) -> String {
+    format!("names the plugin {plugin} with the wrong type. It is a {is} plugin: write type: {is}")
+}
+
+/// A step whose plugin is there and has no function `function`.
+fn no_function(plugin: &str, function: &str, there: &[&str]) -> String {
+    format!(
+        "names the function '{function}', and {plugin} has no function of that name. {}Its \
+         functions: {}",
+        did_you_mean(function, there.iter().copied()),
+        there.join(", ")
+    )
 }
 
 /// Whether the tree of `found` holds `script`. A path that climbs out of the

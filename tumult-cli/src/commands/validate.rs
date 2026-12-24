@@ -153,6 +153,29 @@ fn gameday_journal_hint(path: &Path, content: &str) -> Option<String> {
     ))
 }
 
+/// `error` with the file `path` in each command that asks for it, and who the
+/// admin is. A refusal of the tool policy does not know the file. Any other
+/// error, and one of a path that a shell reads as more than a name, stays.
+#[must_use]
+pub fn name_the_file(error: anyhow::Error, path: &Path) -> anyhow::Error {
+    const FILE: &str = "<experiment file>";
+    let said = error.to_string();
+    if !said.contains(FILE) {
+        return error;
+    }
+    let shown = path.display().to_string();
+    let plain = !shown.starts_with('-')
+        && shown
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'));
+    let said = if plain {
+        said.replace(FILE, &shown)
+    } else {
+        said
+    };
+    anyhow::anyhow!("{said}\nOn a machine of your own, you are the admin.")
+}
+
 /// Read the experiment file at `experiment_path`: at most 10 MB, then
 /// parsed. A file that looks like a `GameDay` gets a hint to the command
 /// that reads it. `tumult validate` and `tumult run` read a file with it.
@@ -172,11 +195,12 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
         );
     }
 
-    let content = std::fs::read_to_string(experiment_path).with_context(|| {
-        format!(
-            "failed to read experiment file: {}",
-            experiment_path.display()
-        )
+    let content = std::fs::read_to_string(experiment_path).map_err(|error| {
+        anyhow::anyhow!(super::files::cannot_read(
+            experiment_path,
+            &error,
+            super::files::NO_EXPERIMENT
+        ))
     })?;
 
     match parse_experiment(&content) {
@@ -186,13 +210,11 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
                 .or_else(|| gameday_file_hint(experiment_path, &content));
             if let Some(hint) = hint {
                 bail!(
-                    "failed to parse experiment: {}: {e}\n\nhint: {hint}",
+                    "Tumult cannot read '{}': {e}\n\nhint: {hint}",
                     experiment_path.display()
                 );
             }
-            Err(e).with_context(|| {
-                format!("failed to parse experiment: {}", experiment_path.display())
-            })
+            Err(e).with_context(|| format!("Tumult cannot read '{}'", experiment_path.display()))
         }
     }
 }
@@ -582,7 +604,7 @@ mod tests {
 
         let err = cmd_validate(&path, &HashMap::new()).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("failed to parse experiment"), "{msg}");
+        assert!(msg.contains("Tumult cannot read '"), "{msg}");
         assert!(!msg.contains("gameday"), "{msg}");
     }
 
@@ -620,5 +642,33 @@ mod tests {
             gameday_journal_hint(Path::new("q2.toon"), "  gameday_id: abc\n"),
             None
         );
+    }
+    #[test]
+    fn a_command_names_the_file_only_when_its_path_is_plain() {
+        let named = |path: &str| {
+            let error = anyhow::anyhow!("Ask with: allow-step <experiment file> look");
+            name_the_file(error, Path::new(path)).to_string()
+        };
+        assert_eq!(
+            named("tests/shop-1.toon"),
+            "Ask with: allow-step tests/shop-1.toon look\nOn a machine of your own, you are the \
+             admin."
+        );
+        for odd in ["a b.toon", "x;y.toon", "$(id).toon", "-x.toon"] {
+            assert!(
+                named(odd).contains("allow-step <experiment file> look"),
+                "{odd}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_error_that_asks_for_no_file_keeps_its_type_and_its_words() {
+        let error = anyhow::Error::new(super::super::NotCompleted(
+            tumult_core::types::ExperimentStatus::Failed,
+        ));
+        let kept = name_the_file(error, Path::new("x.toon"));
+        assert!(kept.is::<super::super::NotCompleted>());
+        assert!(!kept.to_string().contains("admin"));
     }
 }

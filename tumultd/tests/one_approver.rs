@@ -377,7 +377,7 @@ async fn a_plan_with_a_free_process_step_is_refused_before_anyone_approves_it() 
         let refusal = &answer["refusals"][0];
         assert_eq!(refusal["rule"], rule, "{answer}");
         let reason = refusal["reason"].as_str().unwrap_or_default();
-        assert!(reason.contains("activity 'write-a-file'"), "{answer}");
+        assert!(reason.contains("step 'write-a-file'"), "{answer}");
     }
     assert!(!dir.path().join(MARK).exists(), "the free step ran");
     let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");

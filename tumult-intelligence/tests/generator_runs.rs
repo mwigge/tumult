@@ -1,0 +1,495 @@
+//! Every kind of draft, run to its end by the real engine against a stand-in
+//! for its target: one that goes down with the fault and comes back with the
+//! undo, and one that never comes back. The stand-in lets in only the user
+//! that the registered steps name, as the server does.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tumult_core::controls::ControlRegistry;
+use tumult_core::engine::parse_experiment;
+use tumult_core::execution::RollbackStrategy;
+use tumult_core::runner::{
+    run_experiment_with_sampling, ActivityExecutor, ActivityOutcome, RunConfig, SamplingConfig,
+};
+use tumult_core::types::{
+    Activity, ActivityStatus, Experiment, ExperimentStatus, Journal, Provider,
+};
+use tumult_intelligence::agent_policy::MAX_GUARD_BREACHES;
+use tumult_intelligence::generator::{
+    generate, target_of_definition, Candidate, FitTable, Knowledge, Property, Target,
+};
+
+/// A second of a draft in the time of the test.
+const SECOND: f64 = 0.05;
+
+fn seconds(of_the_draft: f64) -> Duration {
+    Duration::from_secs_f64(of_the_draft * SECOND)
+}
+
+/// What the target does now.
+#[derive(Clone, Copy, PartialEq)]
+enum Now {
+    Up,
+    /// It refuses every probe until an undo.
+    Down,
+    /// It answers no probe until then.
+    Hangs(Instant),
+}
+
+/// A target and the tools that reach it.
+struct StandIn {
+    now: Mutex<Now>,
+    comes_back: bool,
+    /// The arguments that let a step in, such as the user of the server: a
+    /// step of a tool that takes one has to give this value.
+    lets_in: BTreeMap<String, String>,
+}
+
+/// The plugin and the function of a step, its arguments as text and its time
+/// limit.
+fn call_of(activity: &Activity) -> (String, String, BTreeMap<String, String>, f64) {
+    let (plugin, function, arguments, timeout_s) = match &activity.provider {
+        Provider::Script {
+            plugin,
+            function,
+            arguments,
+            timeout_s,
+        } => (plugin, function, arguments, timeout_s.unwrap_or(60.0)),
+        Provider::Native {
+            plugin,
+            function,
+            arguments,
+        } => (plugin, function, arguments, 10.0),
+        Provider::Process { .. } => panic!("a draft holds no process"),
+    };
+    let text = arguments.iter().map(|(name, value)| {
+        let value = value.as_str().map_or(value.to_string(), str::to_string);
+        (name.clone(), value)
+    });
+    (plugin.clone(), function.clone(), text.collect(), timeout_s)
+}
+
+/// What each probe answers of a healthy target.
+fn healthy(function: &str) -> &'static str {
+    match function {
+        "container-status" => "running",
+        "container-running" => "true",
+        "ready" => "accepting connections",
+        "redis-ping" => "PONG",
+        "check" => "{\"status\":200}",
+        _ => "1",
+    }
+}
+
+fn answered(success: bool, said: &str) -> ActivityOutcome {
+    ActivityOutcome {
+        success,
+        output: success.then(|| said.to_string()),
+        error: (!success).then(|| said.to_string()),
+        duration_ms: 1,
+    }
+}
+
+impl StandIn {
+    fn hangs_for(&self, of_the_draft: f64) {
+        let for_ever = Duration::from_secs(3_600);
+        let length = if self.comes_back {
+            seconds(of_the_draft)
+        } else {
+            for_ever
+        };
+        *self.now.lock().unwrap() = Now::Hangs(Instant::now() + length);
+    }
+
+    fn probe(&self, function: &str, timeout_s: f64) -> ActivityOutcome {
+        let now = *self.now.lock().unwrap();
+        match now {
+            Now::Up => answered(true, healthy(function)),
+            Now::Down => answered(false, "refused"),
+            Now::Hangs(until) => {
+                let left = until.saturating_duration_since(Instant::now());
+                let waits = seconds(timeout_s);
+                // sleep: the target hangs, and the probe waits for it
+                std::thread::sleep(left.min(waits));
+                answered(left < waits, healthy(function))
+            }
+        }
+    }
+}
+
+impl ActivityExecutor for StandIn {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        let (plugin, function, arguments, timeout_s) = call_of(activity);
+        let undoes = matches!(function.as_str(), "start-container" | "unpause-container");
+        let takes = |name: &str| arguments.contains_key(name);
+        for (name, value) in &self.lets_in {
+            let of_the_server = match name.as_str() {
+                "pg_user" => plugin == "tumult-db-postgres",
+                "mysql_user" => plugin == "tumult-db-mysql",
+                other => panic!("the tool of {other}"),
+            };
+            if of_the_server && arguments.get(name) != Some(value) {
+                return answered(false, &format!("{name} is not {value}: {arguments:?}"));
+            }
+        }
+        let duration = || {
+            arguments
+                .get("duration")
+                .and_then(|d| d.parse::<f64>().ok())
+        };
+        match function.as_str() {
+            "pause-container" | "kill-container" => {
+                *self.now.lock().unwrap() = Now::Down;
+                answered(true, "done")
+            }
+            _ if undoes => {
+                assert!(takes("container_id"), "{arguments:?}");
+                if self.comes_back {
+                    *self.now.lock().unwrap() = Now::Up;
+                }
+                answered(true, "done")
+            }
+            "simulate-hang" => {
+                self.hangs_for(duration().unwrap_or(5.0));
+                answered(true, "done")
+            }
+            "block-clients" => {
+                self.hangs_for(duration().unwrap_or(5_000.0) / 1_000.0);
+                answered(true, "done")
+            }
+            "kill-connections" | "inject-latency" | "exhaust-connections" => answered(true, "done"),
+            _ => self.probe(&function, timeout_s),
+        }
+    }
+}
+
+/// Run `draft` against `target`, each second of it in the time of the test.
+fn run(draft: &str, target: StandIn) -> Journal {
+    let mut experiment = parse_experiment(draft).expect("a draft parses");
+    for step in experiment
+        .method
+        .iter_mut()
+        .chain(&mut experiment.rollbacks)
+    {
+        step.pause_after_s = step.pause_after_s.map(|pause| pause * SECOND);
+    }
+    let sampling = SamplingConfig {
+        interval: seconds(1.0),
+        recovery_timeout: seconds(30.0),
+        recovery_interval: seconds(1.0),
+        ..SamplingConfig::default()
+    };
+    let config = RunConfig {
+        rollback_strategy: RollbackStrategy::OnDeviation,
+        ..RunConfig::without_policy_file()
+    };
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
+    let controls = Arc::new(ControlRegistry::new());
+    run_experiment_with_sampling(&experiment, &executor, &controls, &config, &sampling)
+        .expect("the run starts")
+}
+
+fn up(comes_back: bool, lets_in: &BTreeMap<String, String>) -> StandIn {
+    StandIn {
+        now: Mutex::new(Now::Up),
+        comes_back,
+        lets_in: lets_in.clone(),
+    }
+}
+
+/// The candidates of `targets`, whatever ran before.
+fn candidates(targets: &[Target]) -> Vec<Candidate> {
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let knowledge = Knowledge::default();
+    generate(targets, &table, &knowledge, &plugins, usize::MAX).candidates
+}
+
+/// A database of each kind, reached by its host and by its container.
+fn databases() -> Vec<Target> {
+    let mut targets = Vec::new();
+    for technology in ["postgresql", "mysql", "redis"] {
+        for by_host in [true, false] {
+            let label = format!("{technology}-{by_host}");
+            let mut target = Target::new(format!("ext:{label}"), &label, "ext").with(
+                Property::Database,
+                "orders",
+                "a test",
+            );
+            target = if by_host {
+                target.with(Property::Host, "db.shop", "a test")
+            } else {
+                target.with(Property::Container, "db-1", "a test")
+            };
+            target.technology = Some(technology.into());
+            target.environment = Some("staging".into());
+            targets.push(target);
+        }
+    }
+    targets
+}
+
+/// The faults that take the target down for a while, by design.
+const TAKES_DOWN: [&str; 4] = [
+    "tumult-containers::kill-container",
+    "tumult-containers::pause-container",
+    "tumult-db-redis::block-clients",
+    "tumult-db-redis::simulate-hang",
+];
+
+/// One candidate of each fault, or load, of [`databases`].
+fn one_of_each() -> BTreeMap<String, Candidate> {
+    let mut each = BTreeMap::new();
+    for candidate in candidates(&databases()) {
+        each.entry(candidate.function.clone()).or_insert(candidate);
+    }
+    let faults: BTreeSet<String> = FitTable::bundled()
+        .unwrap()
+        .entries
+        .iter()
+        .filter(|entry| entry.ending.is_some())
+        .map(tumult_intelligence::generator::FitEntry::id)
+        .collect();
+    let offered: BTreeSet<String> = each.keys().cloned().collect();
+    assert_eq!(offered, faults, "a draft of each fault the table offers");
+    each
+}
+
+#[test]
+fn a_draft_passes_on_a_target_that_comes_back() {
+    for (function, candidate) in one_of_each() {
+        let journal = run(&candidate.draft, up(true, &BTreeMap::new()));
+        assert_eq!(
+            journal.status,
+            ExperimentStatus::Completed,
+            "{function}: {:?}\n{}",
+            journal.halt,
+            candidate.draft
+        );
+        assert!(journal.rollback_results.is_empty(), "{function}");
+        let down = TAKES_DOWN.contains(&function.as_str());
+        let failed_looks = journal
+            .during_result
+            .as_ref()
+            .is_some_and(|during| during.probes.iter().any(|probe| probe.breach_count > 0));
+        if function.contains("container") {
+            assert!(failed_looks, "{function} took the target down");
+        }
+        assert!(down || !failed_looks, "{function}");
+    }
+}
+
+#[test]
+fn a_target_that_does_not_come_back_halts_the_run_and_is_undone_once_more() {
+    let each = one_of_each();
+    for function in TAKES_DOWN {
+        let candidate = &each[function];
+        let journal = run(&candidate.draft, up(false, &BTreeMap::new()));
+        assert_eq!(
+            journal.status,
+            ExperimentStatus::Halted,
+            "{function}: {:?}\n{}",
+            journal.analysis,
+            candidate.draft
+        );
+        assert_eq!(
+            journal.rollback_results.len(),
+            usize::from(candidate.rollback.is_some()),
+            "{function}"
+        );
+        for result in &journal.rollback_results {
+            assert_eq!(result.status, ActivityStatus::Succeeded, "{function}");
+        }
+    }
+}
+
+/// The longest hang that a caller may ask for is planned too.
+#[test]
+fn a_fault_that_a_caller_makes_longer_gets_the_guard_and_the_time_for_it() {
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let each = one_of_each();
+    for (function, value) in [
+        ("tumult-db-redis::simulate-hang", "20"),
+        ("tumult-db-redis::block-clients", "20000"),
+    ] {
+        let values = BTreeMap::from([("duration".to_string(), value.to_string())]);
+        let made = tumult_intelligence::generator::draft_of(
+            &each[function].id,
+            &values,
+            &databases(),
+            &table,
+            &Knowledge::default(),
+            &plugins,
+        )
+        .expect("a draft");
+        let guard = &parse_experiment(&made.draft).unwrap().guards[0];
+        assert_eq!(guard.min_breaches, MAX_GUARD_BREACHES, "{function}");
+        let journal = run(&made.draft, up(true, &BTreeMap::new()));
+        assert_eq!(journal.status, ExperimentStatus::Completed, "{function}");
+    }
+}
+
+/// A claim of a draft holds while its target is down.
+#[test]
+fn a_draft_says_that_the_target_comes_back_or_that_it_stays_healthy() {
+    for (function, candidate) in one_of_each() {
+        let experiment = parse_experiment(&candidate.draft).unwrap();
+        let described = experiment.description.clone().unwrap_or_default();
+        assert_eq!(described, candidate.proves.hypothesis);
+        let down = TAKES_DOWN.contains(&function.as_str());
+        for text in [&described, &experiment.title] {
+            assert_eq!(text.contains("back within "), down, "{function}: {text}");
+        }
+        assert_eq!(described.contains("stays healthy"), !down, "{described}");
+        let guard = &experiment.guards[0];
+        assert_eq!(guard.min_breaches == 2, !down, "{function}");
+        assert!(guard.min_breaches <= MAX_GUARD_BREACHES, "{function}");
+        // The guard can halt the run: its looks fit in the method.
+        let method: f64 = experiment
+            .method
+            .iter()
+            .filter_map(|s| s.pause_after_s)
+            .sum();
+        assert!(method > f64::from(guard.min_breaches), "{function}");
+    }
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+/// The shipped experiments, by file.
+fn shipped() -> Vec<(String, Experiment)> {
+    let mut found = Vec::new();
+    for dir in ["examples", "demo/experiments", "demo/kronika/experiments"] {
+        for file in std::fs::read_dir(root().join(dir)).expect("the folder reads") {
+            let path = file.expect("an entry").path();
+            if path.extension().is_some_and(|e| e == "toon") {
+                let text = std::fs::read_to_string(&path).expect("the file reads");
+                let experiment = parse_experiment(&text).expect("a shipped file parses");
+                found.push((path.display().to_string(), experiment));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    assert!(found.len() > 40);
+    found
+}
+
+/// The arguments of the tools of `experiment` that name a user, with the one
+/// value each has.
+fn users_of(experiment: &Experiment) -> BTreeMap<String, String> {
+    let probes = experiment
+        .steady_state_hypothesis
+        .iter()
+        .flat_map(|h| &h.probes);
+    experiment
+        .method
+        .iter()
+        .chain(probes)
+        .filter(|step| !matches!(step.provider, Provider::Process { .. }))
+        .flat_map(|step| call_of(step).2)
+        .filter(|(name, _)| name.ends_with("_user"))
+        .collect()
+}
+
+/// Each candidate of each shipped file runs to its end as the user that the
+/// file names, and holds no password of the file.
+#[test]
+fn each_candidate_of_the_shipped_files_reaches_its_target_as_the_file_does() {
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let mut ran = BTreeSet::new();
+    for (file, experiment) in shipped() {
+        let target = target_of_definition(&file, &experiment, &table, &plugins, "the file");
+        let Some(mut target) = target else {
+            continue;
+        };
+        target.environment.get_or_insert_with(|| "staging".into());
+        let users = users_of(&experiment);
+        let candidates = candidates(&[target]);
+        // Side by side: most of a run is waiting.
+        std::thread::scope(|threads| {
+            for candidate in &candidates {
+                threads.spawn(|| {
+                    assert!(!candidate.draft.contains("password"), "{file}");
+                    let journal = run(&candidate.draft, up(true, &users));
+                    let before = journal.steady_state_before.iter();
+                    let said: Vec<_> = before
+                        .flat_map(|state| &state.probe_results)
+                        .chain(&journal.method_results)
+                        .filter_map(|result| result.error.as_ref())
+                        .collect();
+                    let (function, draft) = (&candidate.function, &candidate.draft);
+                    assert_eq!(
+                        journal.status,
+                        ExperimentStatus::Completed,
+                        "{file}: {function}: {said:?}\n{draft}"
+                    );
+                });
+            }
+        });
+        let name = file.rsplit('/').next().unwrap().to_string();
+        ran.extend(candidates.into_iter().map(|c| (name.clone(), c.function)));
+    }
+    let offered = |file: &str| -> Vec<&str> {
+        let of_it = ran.iter().filter(|(name, _)| name == file);
+        of_it.map(|(_, function)| function.as_str()).collect()
+    };
+    let containers = [
+        "tumult-containers::kill-container",
+        "tumult-containers::pause-container",
+    ];
+    let mut of_postgres = containers.to_vec();
+    of_postgres.push("tumult-db-postgres::kill-connections");
+    for file in ["demo-postgres.toon", "demo-container.toon"] {
+        assert_eq!(offered(file), of_postgres, "{file}");
+    }
+    assert_eq!(offered("demo-process.toon"), containers);
+    // Its tools get in with a password, so a person writes such a fault.
+    assert_eq!(offered("mysql-chaos.toon"), containers);
+}
+
+/// The steady state of a fault that logs in logs in too, as the same user.
+#[test]
+fn the_check_of_a_database_logs_in_as_the_user_of_the_fault() {
+    let mut target = Target::new("def:orders", "orders", "ext")
+        .with(Property::Container, "db-1", "a test")
+        .with(Property::Database, "orders", "a test");
+    target.technology = Some("postgresql".into());
+    target.environment = Some("staging".into());
+    let user = tumult_intelligence::generator::Known {
+        value: "demo".into(),
+        source: "the registered definition orders".into(),
+    };
+    target.reached_with.insert("pg_user".into(), user);
+    let users = BTreeMap::from([("pg_user".to_string(), "demo".to_string())]);
+    for candidate in candidates(&[target]) {
+        assert_eq!(
+            candidate.probe.function, "tumult-db-postgres::query-scalar",
+            "it runs a query, which pg_isready does not"
+        );
+        let draft = parse_experiment(&candidate.draft).unwrap();
+        let checks = draft.steady_state_hypothesis.iter().flat_map(|h| &h.probes);
+        for probe in checks.chain(draft.guards.iter().map(|guard| &guard.probe)) {
+            assert_eq!(call_of(probe).2["pg_user"], "demo", "{}", candidate.draft);
+        }
+        // With another user no step of the draft runs, and nothing is hurt.
+        let other = BTreeMap::from([("pg_user".to_string(), "root".to_string())]);
+        assert_eq!(
+            run(&candidate.draft, up(true, &other)).status,
+            ExperimentStatus::Aborted
+        );
+        assert_eq!(
+            run(&candidate.draft, up(true, &users)).status,
+            ExperimentStatus::Completed
+        );
+    }
+}

@@ -117,7 +117,7 @@ The command fills in the step as the run does and writes the result:
 ```console
 $ ORDERS_REGION=eu-north-1 tumult tools allow-step selftest.toon selftest \
     --policy /etc/tumult/tools.toon --store-values-in-clear config.region
-The tool policy /etc/tumult/tools.toon now allows activity 'selftest' of selftest.toon.
+The tool policy /etc/tumult/tools.toon now allows step 'selftest' of selftest.toon.
 ```
 
 ```toon

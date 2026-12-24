@@ -497,7 +497,10 @@ fn trend_accepts_a_single_journal_file() {
 fn trend_missing_path_errors() {
     let dir = TempDir::new().unwrap();
     let err = cmd_trend(&dir.path().join("nope"), "duration_ms", None, None, false).unwrap_err();
-    assert!(err.to_string().contains("path does not exist"), "{err}");
+    assert!(
+        err.to_string().contains("there is no file or folder '"),
+        "{err}"
+    );
 }
 
 #[test]

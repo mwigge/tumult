@@ -88,7 +88,7 @@ user and its port, also a step that runs a bundled tool. An unlisted host
 is refused before Tumult connects. The admin adds the entry with:
 
 ```bash
-tumult tools allow-step <experiment file> <activity name> --policy <file>
+tumult tools allow-step <experiment file> <step name> --policy <file>
 ```
 
 ## Host keys

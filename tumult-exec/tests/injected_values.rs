@@ -138,7 +138,7 @@ fn a_kafka_broker_kill_names_no_host_and_a_step_that_gives_one_is_refused() {
     assert_eq!(
         outcome.error.as_deref(),
         Some(
-            "invalid argument `broker_host`: tumult-kafka::kill-broker takes no such \
+            "argument `broker_host`: tumult-kafka::kill-broker has no such \
              argument. It takes: signal"
         )
     );

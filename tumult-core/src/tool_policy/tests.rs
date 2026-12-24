@@ -1286,7 +1286,8 @@ fn a_rule_says_what_runs_and_names_no_value_of_the_step() {
     .map(|rule| rule.to_string());
 
     for text in &words {
-        assert!(text.contains("tool policy"), "{text}");
+        assert!(text.contains(" Tumult "), "{text}");
+        assert!(text.starts_with("the step "), "{text}");
     }
     assert_eq!(
         AdminEntry {

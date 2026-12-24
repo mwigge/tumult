@@ -132,6 +132,8 @@ Suggestions without a model:
 - `tumult recommend` suggests experiments for what your lake holds: the target, the fault, why, what it would prove, and a draft that passes `tumult validate`.
 - A suggestion is a fault that ends by itself or that the draft can undo, and never one on the machine that runs Tumult. See [How Tumult suggests an experiment](docs/concepts/suggested-experiments.md).
 - The busiest minute of a service becomes a load candidate with the rate of that minute.
+- A draft whose fault takes its target down undoes it in the method, and says within how many seconds the target is back. Its guard stops the run when that takes longer.
+- A draft reaches its target as the registered steps do: the same user, database and container. Where they need a password there is no draft, and the reason says so.
 
 The demo and the labs:
 
@@ -149,6 +151,7 @@ Docs:
 
 ### Changed
 
+- The CLI, Krönika, the API, the MCP server, the installer and the demo say in simple words what happened, why, and what to do next. A run that does not complete names the step that failed and its reason. Rule names, exit codes and JSON fields stay. See the [message standard](docs/reference/message-standard.md).
 - The lake moves from schema v34 to v37, for tokens for MCP, the tools an approval binds, who asked and approved, and drafts. The first open copies the lake, then upgrades it.
 - A run judges its whole plan before the first step, with its values filled in: method, rollbacks, steady state, guards, controls and load. It judges each step again when it starts.
 - `tumult validate`, the dry runs, GameDays, the daemon and the MCP tools use one check and give the same answer.
@@ -205,6 +208,8 @@ Runs and rollbacks:
 
 Tools:
 
+- A refused argument of an MCP call names the tool that was called.
+- Over HTTP an error of an MCP tool names no folder of the server. A path that leaves the workspace gets the same answer whether the file is there or not.
 - k6 sends its metrics over OTLP. Tumult set a variable that k6 does not read.
 - `k6-start` ends once k6 runs, and fails with the last lines of k6 when it does not. It lasted as long as the load, so the next step came too late.
 - `k6-stop` stops only the k6 of its own run.

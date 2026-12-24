@@ -1650,7 +1650,7 @@ fn a_daemon_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
     assert!(
         refused
             .named_in(&experiment)
-            .contains("names its host, its user and its port"),
+            .contains("signs in to another machine that this server may not sign in to"),
         "{}",
         refused.named_in(&experiment)
     );

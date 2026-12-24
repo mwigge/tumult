@@ -364,7 +364,7 @@ mod tests {
             );
             assert_eq!(
                 err.to_string(),
-                format!("invalid argument `{key}`: expected {expected}"),
+                format!("argument `{key}`: expected {expected}"),
                 "{function}"
             );
         }

@@ -114,7 +114,7 @@ pub const ARGUMENT_RULES: &[ArgumentRule] = &[
 
 /// An argument that its rule refuses. It never holds the value.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
-#[error("invalid argument `{argument}`: {reason}")]
+#[error("argument `{argument}`: {reason}")]
 pub struct ArgumentRefused {
     /// The name of the argument, as the experiment writes it.
     pub argument: String,

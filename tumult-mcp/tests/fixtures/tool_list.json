@@ -4502,7 +4502,7 @@
           "type": "string"
         },
         "environment": {
-          "description": "Where the run would go, such as `staging`. A daemon needs it, and\nwithout one it is refused.",
+          "description": "Where the run would go, such as `staging`. A daemon needs it. A draft\nhas its own, and is refused for another. Without a daemon it is refused.",
           "nullable": true,
           "type": "string"
         },
@@ -4593,7 +4593,8 @@
           "type": "string"
         },
         "environment": {
-          "description": "Where the run goes, such as `staging`.",
+          "description": "Where the run goes, such as `staging`. A draft has its own, and is\nrefused for another.",
+          "nullable": true,
           "type": "string"
         },
         "execution_hash": {
@@ -4629,7 +4630,6 @@
         }
       },
       "required": [
-        "environment",
         "execution_hash",
         "request_key"
       ],

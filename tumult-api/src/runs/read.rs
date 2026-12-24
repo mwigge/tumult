@@ -170,7 +170,7 @@ pub async fn detail(
     .await?;
     match body {
         Some(body) => Ok(Json(body)),
-        None => Err(not_found(format!("unknown run id {id:?}"))),
+        None => Err(not_found(crate::error::unknown_run(&id))),
     }
 }
 
@@ -215,7 +215,7 @@ pub async fn audit_verify(
             "run_id": id,
             "chain_valid": chain_valid,
         }))),
-        None => Err(not_found(format!("unknown run id {id:?}"))),
+        None => Err(not_found(crate::error::unknown_run(&id))),
     }
 }
 

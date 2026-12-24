@@ -955,7 +955,13 @@ async fn login_cookie_flow_and_failures() {
     let (s2, b2, _) = login(&srv.base, "no-such-user", "not-the-password").await;
     assert_eq!(s2, 401);
     assert_eq!(b1, b2, "{b1} vs {b2}");
-    assert_eq!(b1["error"], "invalid credentials");
+    assert!(
+        b1["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("the username or the password is not right. "),
+        "{b1}"
+    );
 
     // Disabled user: same generic 401.
     exec_write(&srv, move |w| {
@@ -1532,12 +1538,19 @@ async fn login_rate_limit_throttles_failed_burst() {
     for attempt in 1..=5 {
         let (status, body, _) = login(&srv.base, "rl-target", "not-the-password").await;
         assert_eq!(status, 401, "attempt {attempt}");
-        assert_eq!(body["error"], "invalid credentials");
+        let said = body["error"].as_str().unwrap();
+        assert!(
+            said.starts_with("the username or the password is not right. "),
+            "{said}"
+        );
     }
     // Bucket exhausted: throttled, even with the right password.
     let (status, body, _) = login(&srv.base, "rl-target", "not-the-password").await;
     assert_eq!(status, 429);
-    assert_eq!(body["error"], "too many attempts; slow down");
+    assert_eq!(
+        body["error"],
+        "too many tries to sign in. Wait a minute, then try again"
+    );
     let (status, _, _) = login(&srv.base, "rl-target", "rl-target-password").await;
     assert_eq!(status, 429, "throttled until the bucket refills");
 

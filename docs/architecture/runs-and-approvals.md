@@ -450,7 +450,7 @@ page showed, and says when the request changed and what changed.
 
 ```json
 {
-  "error": "the request of this run is not the one you read, ...",
+  "error": "this request changed after you read it, ...",
   "reason": "read_again",
   "pin": "5b1c...",
   "binding": 2,
@@ -554,7 +554,7 @@ and the answer.
   "refusals": [
     {
       "rule": "tool.process_not_listed",
-      "reason": "activity 'free-step': ...",
+      "reason": "step 'free-step': ...",
       "stops": "run"
     }
   ]

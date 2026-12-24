@@ -72,7 +72,7 @@ async fn hold_refuses_a_time_out_of_its_bounds() {
         assert!(!outcome.success);
         assert_eq!(
             outcome.error.as_deref(),
-            Some("invalid argument `seconds`: expected a number more than 0 and at most 3600")
+            Some("argument `seconds`: expected a number more than 0 and at most 3600")
         );
     }
 }
@@ -142,10 +142,11 @@ async fn an_http_step_with_a_server_value_to_an_unlisted_host_is_refused_at_the_
     assert!(!outcome.success);
     assert_eq!(
         outcome.error,
-        Some(format!(
-            "activity 'tumult-http-check' is refused: {}",
+        Some(
             Rule::Http(HttpRule::HostNotListed)
-        ))
+                .words()
+                .of("step 'tumult-http-check'")
+        )
     );
     assert!(server.requests().is_empty(), "the request was sent");
 }
@@ -182,10 +183,11 @@ async fn a_service_refuses_an_http_step_to_loopback_at_the_step() {
 
     assert_eq!(
         outcome.error,
-        Some(format!(
-            "activity 'tumult-http-check' is refused: {}",
+        Some(
             Rule::Http(HttpRule::LocalAddress)
-        ))
+                .words()
+                .of("step 'tumult-http-check'")
+        )
     );
     assert!(server.requests().is_empty());
 }
@@ -206,10 +208,11 @@ async fn a_service_refuses_an_unlisted_name_and_the_cli_runs_it() {
 
     assert_eq!(
         refused.error,
-        Some(format!(
-            "activity 'tumult-http-check' is refused: {}",
+        Some(
             Rule::Http(HttpRule::ServiceHostNotListed)
-        ))
+                .words()
+                .of("step 'tumult-http-check'")
+        )
     );
     assert!(ran.success, "{:?}", ran.error);
     assert_eq!(server.requests().len(), 1);

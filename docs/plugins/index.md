@@ -69,7 +69,7 @@ step with an error that names the argument, the type it wants and the value
 it got:
 
 ```text
-invalid argument `replicas`: expected a whole number from -2147483648 to 2147483647, got the text "3"
+argument `replicas`: expected a whole number from -2147483648 to 2147483647, got the text "3"
 ```
 
 ## What only the operator names
@@ -88,7 +88,7 @@ server.
 A step that gives one of them as an argument is refused before the run:
 
 ```text
-invalid argument `pumba_image`: only the operator names what this plugin starts. Remove it from the experiment, and set TUMULT_PUMBA_IMAGE in the environment of Tumult
+argument `pumba_image`: only the operator names what this plugin starts. Remove it from the experiment, and set TUMULT_PUMBA_IMAGE in the environment of Tumult
 ```
 
 ## Targets a service may reach
@@ -120,7 +120,7 @@ whose target is not listed is refused, and the refusal names the
 argument, not its value:
 
 ```text
-activity 'kill-idle-connections': on a service, the argument pg_host names a target only if the targets list of the tool policy holds it. An admin adds one with: tumult tools allow-target <target>
+step 'kill-idle-connections' names a target in pg_host that is not listed. This server reaches only the targets that an admin listed. Ask an admin, who can list it with: tumult tools allow-target <target>
 ```
 
 ### Defaults, ports and containers

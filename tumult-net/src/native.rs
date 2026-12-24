@@ -591,7 +591,10 @@ mod tests {
         let args = NativeArgs::from([("host".into(), serde_json::json!("127.0.0.1"))]);
         for probe in ["reachable", "measured_latency"] {
             let err = NetExecutor.execute(probe, &args).await.unwrap_err();
-            assert_eq!(err.to_string(), "missing argument: port");
+            assert_eq!(
+                err.to_string(),
+                "argument `port`: it is missing. Add it under arguments"
+            );
         }
     }
 
@@ -600,7 +603,10 @@ mod tests {
         let args = NativeArgs::from([("port".into(), serde_json::json!(80))]);
         for probe in ["reachable", "measured_latency"] {
             let err = NetExecutor.execute(probe, &args).await.unwrap_err();
-            assert_eq!(err.to_string(), "missing argument: host");
+            assert_eq!(
+                err.to_string(),
+                "argument `host`: it is missing. Add it under arguments"
+            );
         }
     }
 
@@ -779,7 +785,7 @@ mod tests {
             );
             assert_eq!(
                 err.to_string(),
-                format!("invalid argument `{key}`: expected {expected}"),
+                format!("argument `{key}`: expected {expected}"),
                 "{function}"
             );
         }
@@ -791,7 +797,7 @@ mod tests {
         let err = in_a_run("stop_proxy", &args).await.unwrap_err();
         assert_eq!(
             err.to_string(),
-            "invalid argument `listen`: expected text, got 8080"
+            "argument `listen`: expected text, got 8080"
         );
     }
 }

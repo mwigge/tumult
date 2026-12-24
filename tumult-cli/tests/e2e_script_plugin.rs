@@ -434,7 +434,7 @@ async fn e2e_script_provider_unknown_plugin_and_action_name_available() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap();
     assert!(
-        error.contains("unknown script plugin: no-such-plugin"),
+        error.contains("Tumult has no script plugin 'no-such-plugin"),
         "{error}"
     );
     assert!(
@@ -452,7 +452,7 @@ async fn e2e_script_provider_unknown_plugin_and_action_name_available() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap();
     assert!(
-        error.contains("unknown test-chaos action: no-such-action"),
+        error.contains("test-chaos has no function 'no-such-action'"),
         "{error}"
     );
     assert!(

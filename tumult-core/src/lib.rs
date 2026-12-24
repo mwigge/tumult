@@ -44,6 +44,8 @@ pub mod environment;
 pub mod execution;
 /// Journal writer — serializes experiment results to TOON format.
 pub mod journal;
+/// The known name that a mistyped one is probably meant to be.
+pub mod near;
 /// Journal report renderers (JSON, `JUnit` XML) shared by the CLI and MCP server.
 pub mod report;
 /// Experiment runner — orchestrates the five-phase execution lifecycle.

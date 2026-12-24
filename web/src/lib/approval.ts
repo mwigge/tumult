@@ -95,16 +95,13 @@ export function requestChanges(audit: RunAuditEntry[]): { at_ns: number; what: s
         .reverse();
 }
 
-/** A rule in plain words: what it holds against the plan, and what to do. */
+/** A refusal in plain words: what it holds against the plan, and what to do. */
 interface RuleWords {
     what: string;
     todo: string;
+    /** The text of the daemon, when `what` does not hold it. */
+    detail?: string;
 }
-
-const ALLOW_STEP = 'Use a tool of Tumult, or ask an administrator to allow this exact step.';
-const ALLOW_TARGET = 'Ask an administrator to list this target in the tool policy.';
-const FIX_STEP = 'Correct the step in the definition.';
-const ASK_POLICY = 'Ask an administrator to look at the tool policy.';
 
 const RULES: Record<string, RuleWords> = {
     definition: {
@@ -130,104 +127,6 @@ const RULES: Record<string, RuleWords> = {
     'tool.server_source': {
         what: 'The plan reads a variable or a secret file that the tool policy does not list.',
         todo: 'Ask an administrator to list it.',
-    },
-    'tool.process_not_listed': { what: 'A step starts a program of its own.', todo: ALLOW_STEP },
-    'tool.entry_expired': {
-        what: 'The permission of a step ended.',
-        todo: 'Ask an administrator to renew it.',
-    },
-    'tool.plugin_not_provided': {
-        what: 'A step names a plugin that this daemon does not have.',
-        todo: 'Correct the name, or ask an administrator to allow the plugin.',
-    },
-    'tool.remote_not_listed': {
-        what: 'A step runs a command on another host.',
-        todo: 'Ask an administrator to allow this exact command.',
-    },
-    'tool.remote_host_not_listed': {
-        what: 'A step signs in to a host that is not listed.',
-        todo: ALLOW_TARGET,
-    },
-    'tool.image_not_listed': {
-        what: 'A step starts an image that is not listed.',
-        todo: 'Use the image of Tumult, or ask an administrator to list this one.',
-    },
-    'tool.load_tool_not_provided': {
-        what: 'The load uses a tool that Tumult does not have.',
-        todo: 'Use k6 or oha.',
-    },
-    'tool.control_variable_set': {
-        what: 'A step sets a value that only Tumult sets.',
-        todo: FIX_STEP,
-    },
-    'tool.step_variable_refused': {
-        what: 'A step sets a variable that a step may not set.',
-        todo: FIX_STEP,
-    },
-    'tool.service_step_variable_refused': {
-        what: 'A step sets a setting of the daemon.',
-        todo: FIX_STEP,
-    },
-    'tool.http': {
-        what: 'A step calls an address that it may not call.',
-        todo: 'Correct the address, or ask an administrator to list the host.',
-    },
-    'tool.native_name_filled': {
-        what: 'A value fills the name of a function or an argument.',
-        todo: 'Write the name in the definition.',
-    },
-    'tool.function_not_listed': {
-        what: 'A step uses a function that needs a permission here.',
-        todo: 'Ask an administrator to allow the function.',
-    },
-    'tool.target_not_listed': {
-        what: 'A step names a target that is not listed.',
-        todo: ALLOW_TARGET,
-    },
-    'tool.target_metadata': {
-        what: 'A step names an address of the network or cloud itself.',
-        todo: 'Name the address of your own service.',
-    },
-    'tool.target_not_a_host': { what: 'A target is not a plain host or address.', todo: FIX_STEP },
-    'tool.target_not_a_port': { what: 'A port is not a plain number.', todo: FIX_STEP },
-    'tool.target_every_address': {
-        what: 'A step names no target, so it would reach every address.',
-        todo: 'Name the target in the step.',
-    },
-    'tool.cloud_not_listed': {
-        what: 'A cloud function is not listed.',
-        todo: 'Ask an administrator to allow the function.',
-    },
-    'tool.cloud_destroys': {
-        what: 'A cloud function destroys something.',
-        todo: 'Ask an administrator to allow it as one that destroys.',
-    },
-    'tool.cluster_wide': {
-        what: 'A step names no namespace, so it would reach the whole cluster.',
-        todo: 'Name the namespace in the step.',
-    },
-    'tool.noop_server_value': {
-        what: 'A step that does nothing holds a secret or a value of the daemon.',
-        todo: FIX_STEP,
-    },
-    'tool.network_policy_namespace': {
-        what: 'A network policy names another namespace than its step.',
-        todo: FIX_STEP,
-    },
-    'tool.docker_socket_needed': {
-        what: 'A step needs the Docker socket, and this daemon reaches Docker another way.',
-        todo: 'Use a function of tumult-containers, or run the step with the CLI on your machine.',
-    },
-    'tool.docker_context_unknown': {
-        what: 'A step needs the Docker socket, and it is not known how this daemon reaches Docker.',
-        todo: 'Ask an administrator to set DOCKER_HOST for the steps of the daemon.',
-    },
-    'tool.argument_name_twice': { what: 'A step names one argument twice.', todo: FIX_STEP },
-    'tool.argument_name_case': { what: 'An argument is written in another case.', todo: FIX_STEP },
-    'tool.argument_form': { what: 'An argument has a value it does not take.', todo: FIX_STEP },
-    'tool.argument_not_declared': {
-        what: 'A step gives an argument that its function does not have.',
-        todo: FIX_STEP,
     },
     autopilot_policy: {
         what: 'The limits of the daemon are not known, as its autopilot policy did not load.',
@@ -259,11 +158,24 @@ const RULES: Record<string, RuleWords> = {
     },
 };
 
-/** The refusal `refusal` in plain words, with what to do about it. */
+/**
+ * The refusal `refusal` in plain words, with what to do about it. A rule of
+ * the tool policy says all of it in its reason, the text that the CLI and an
+ * agent read too (tumult-core/src/tool_policy/words.rs), so it has no words
+ * here.
+ */
 export function refusalWords(refusal: DryRunRefusal): RuleWords {
     const known = RULES[refusal.rule];
-    if (known) return known;
-    return refusal.rule.startsWith('tool.')
-        ? { what: 'The tool policy refuses a step.', todo: ASK_POLICY }
-        : { what: 'A rule of the daemon holds this plan.', todo: 'Read the reason below.' };
+    if (known) return { ...known, detail: refusal.reason };
+    if (refusal.rule.startsWith('tool.')) return { what: sentence(refusal.reason), todo: '' };
+    return {
+        what: 'A rule of the daemon holds this plan.',
+        todo: 'Read the reason below.',
+        detail: refusal.reason,
+    };
+}
+
+/** `text` with a capital. It may end with a command, so it gets no full stop. */
+function sentence(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1);
 }

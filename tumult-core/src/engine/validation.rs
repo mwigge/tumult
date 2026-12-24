@@ -225,7 +225,7 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
         }
 
         validate_script_provider(&activity.name, &activity.provider)?;
-        validate_step_seconds(&format!("activity '{}'", activity.name), activity)?;
+        validate_step_seconds(&format!("step '{}'", activity.name), activity)?;
     }
 
     Ok(())

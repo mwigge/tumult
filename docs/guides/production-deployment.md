@@ -172,7 +172,7 @@ port, also for a bundled tool:
 ```bash
 tumult tools allow-plugin <folder> --policy /etc/tumult/tools.toon
 tumult tools allow-load-folder <folder> --policy /etc/tumult/tools.toon
-tumult tools allow-step <experiment file> <activity name> --policy /etc/tumult/tools.toon
+tumult tools allow-step <experiment file> <step name> --policy /etc/tumult/tools.toon
 ```
 
 Some bundled functions drop data on purpose, or act on the host of the

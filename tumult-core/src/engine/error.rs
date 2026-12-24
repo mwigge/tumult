@@ -6,34 +6,45 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 pub enum EngineError {
     /// The experiment's method section contains no steps.
-    #[error("experiment has no method steps")]
+    #[error("the experiment has no steps. Add at least one step under method")]
     EmptyMethod,
     /// A configuration key references an environment variable that is not set.
-    #[error("configuration key '{key}' references env var '{env_key}' which is not set")]
+    #[error(
+        "the experiment reads the environment variable {env_key} for the configuration value \
+         '{key}', and it is not set. Set it first: export {env_key}=<value>"
+    )]
     ConfigResolutionFailed { key: String, env_key: String },
     /// A secret references an environment variable that is not set.
-    #[error("secret '{group}.{key}' references env var '{env_key}' which is not set")]
+    #[error(
+        "the experiment reads the environment variable {env_key} for the secret '{group}.{key}', \
+         and it is not set. Set it first, in the shell you run Tumult in"
+    )]
     SecretResolutionFailed {
         group: String,
         key: String,
         env_key: String,
     },
     /// A secret references a file that does not exist.
-    #[error("secret '{group}.{key}' references file '{path}' which does not exist")]
+    #[error("the experiment reads the file '{path}' for the secret '{group}.{key}', and there is no such \
+         file. Make the file, or correct its path")]
     SecretFileNotFound {
         group: String,
         key: String,
         path: String,
     },
     /// The experiment file could not be parsed.
-    #[error("experiment file parse error: {0}")]
+    #[error("{0}")]
     ParseError(String),
     /// A tolerance regex pattern failed to compile.
-    #[error("invalid regex pattern in activity '{activity}': {pattern}")]
+    #[error(
+        "the tolerance of '{activity}' is not a regular expression that can be read: \
+         {pattern}. Correct its pattern"
+    )]
     InvalidRegex { activity: String, pattern: String },
     /// A range tolerance has a lower bound greater than its upper bound.
     #[error(
-        "invalid tolerance range in activity '{activity}': lower ({from}) must be <= upper ({to})"
+        "the tolerance of '{activity}' starts at {from} and ends at {to}. Its from must not be \
+         larger than its to"
     )]
     InvalidToleranceBounds {
         activity: String,
@@ -41,10 +52,13 @@ pub enum EngineError {
         to: f64,
     },
     /// A steady-state hypothesis declares no probes.
-    #[error("hypothesis '{title}' has no probes defined")]
+    #[error(
+        "the steady-state hypothesis '{title}' checks nothing. Add at least one probe under its \
+         probes, or remove the hypothesis"
+    )]
     EmptyHypothesisProbes { title: String },
     /// The experiment declares a schema version this engine does not support.
-    #[error("unsupported experiment version '{version}' (supported: v1)")]
+    #[error("the experiment has the version '{version}', and this Tumult reads only v1. Write: version: v1")]
     UnsupportedVersion { version: String },
     /// A guard probe has no tolerance; the tolerance defines the safe
     /// condition whose breach halts the experiment.
@@ -98,17 +112,20 @@ pub enum EngineError {
     /// A `${...}` placeholder of the file has nothing that fills it: no
     /// `--var` and no declared configuration or secrets entry.
     #[error(
-        "nothing fills {names}: give a ${{name}} with --var name=value, and declare a \
-         ${{config.name}} or ${{secrets.group.key}} under configuration or secrets"
+        "nothing gives a value to {names}. Give a ${{name}} its value with --var name=value. A \
+         ${{config.name}} or a ${{secrets.group.key}} needs an entry under configuration or \
+         secrets in the file"
     )]
     PlaceholderUndefined { names: String },
     /// A script provider reference is invalid (see `reason`).
-    #[error("invalid script provider in activity '{activity}': {reason}")]
+    #[error("'{activity}' names its script tool in a way that cannot be read: {reason}")]
     InvalidScriptProvider { activity: String, reason: String },
     /// A number of seconds the runner waits on (a timeout, a pause, the
     /// duration of a flat load) is negative, not a number, infinite, or
     /// longer than a duration can hold. `owner` names the step.
-    #[error("invalid {field} in {owner}: {value} is not a number of seconds from 0 up to 2^64")]
+    #[error(
+        "the {field} of {owner} is {value}, and it must be a number of seconds from 0 up to 2^64"
+    )]
     InvalidSeconds {
         owner: String,
         field: String,
@@ -116,7 +133,7 @@ pub enum EngineError {
     },
     /// The timeout of a script step is longer than
     /// [`crate::types::MAX_SCRIPT_TIMEOUT_S`].
-    #[error("invalid timeout_s in {owner}: a script step runs at most {max} seconds, got {value}")]
+    #[error("the timeout_s of {owner} is {value}, and a script step runs at most {max} seconds")]
     ScriptTimeoutTooLong { owner: String, max: f64, value: f64 },
     /// A requirement of the regulatory block names a DORA requirement the
     /// registry does not know.

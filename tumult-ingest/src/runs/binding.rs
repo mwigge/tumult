@@ -533,7 +533,7 @@ mod tests {
         let alone = changes(&[(file, "2"), ("a", "1")], "hash");
         assert_eq!(
             alone.words,
-            ["the file of the argument 'a.log' of activity 'look'"]
+            ["the file of the argument 'a.log' of step 'look'"]
         );
         assert!(alone.files_only);
         assert!(!changes(&[(file, "2"), ("a", "1")], "other").files_only);

@@ -260,7 +260,7 @@ fn allow_step_says_a_service_does_not_run_a_step_that_sets_a_setting_of_tumult()
 
     let said = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{output:?}");
-    assert!(said.contains("now allows activity 'f'"), "{said}");
+    assert!(said.contains("now allows step 'f'"), "{said}");
     assert!(
         said.contains("A daemon or an MCP server does not run 'f' under this entry"),
         "{said}"

@@ -286,40 +286,40 @@ mod tests {
             (
                 "tumult-net",
                 "inject_latency",
-                "tumult-net/inject_latency runs only when the operator lists it in \
-                 service_functions of the tool policy. The operator adds it with: tumult tools \
-                 allow-function tumult-net/inject_latency",
+                "uses tumult-net/inject_latency, which this server runs only when it is listed. An admin \
+                 lists each function that can do much harm. Ask an admin, who can list it with: \
+                 tumult tools allow-function tumult-net/inject_latency",
             ),
             (
                 "tumult-db-postgres",
                 "drop-database",
-                "tumult-db-postgres/drop-database runs only when the operator lists it in \
-                 service_functions of the tool policy. The operator adds it with: tumult tools \
-                 allow-function tumult-db-postgres/drop-database --for <the pg_database of the \
+                "uses tumult-db-postgres/drop-database, which this server runs only when it is listed. An admin \
+                 lists each function that can do much harm. Ask an admin, who can list it with: \
+                 tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the \
                  step>",
             ),
             (
                 "tumult-containers",
                 "kill-container",
-                "the argument container_id names a target",
+                "names a target in container_id that is not listed",
             ),
             (
                 "tumult-windows",
                 "network_blackhole",
-                "tumult-windows/network_blackhole runs only when the operator lists it in \
-                 service_functions of the tool policy. The operator adds it with: tumult tools \
-                 allow-function tumult-windows/network_blackhole --for every-address",
+                "uses tumult-windows/network_blackhole, which this server runs only when it is listed. An admin \
+                 lists each function that can do much harm. Ask an admin, who can list it with: \
+                 tumult tools allow-function tumult-windows/network_blackhole --for every-address",
             ),
             (
                 "tumult-process",
                 "kill-process",
-                "tumult-process/kill-process runs only when the operator lists it",
+                "uses tumult-process/kill-process, which this server runs only when it is listed",
             ),
         ] {
             let action = find(plugin, name).expect("in the catalog");
             let note = action["on_a_service"].as_str().unwrap_or_default();
             assert!(
-                note.starts_with(&format!("needs an operator entry: on a service, {rule}")),
+                note.starts_with(&format!("needs an operator entry: the step {rule}")),
                 "{action}"
             );
         }

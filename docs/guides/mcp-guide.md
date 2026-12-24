@@ -90,7 +90,13 @@ starts in. A path that is not a folder stops the start.
 
 Give the workspace a folder of its own, with your experiments in it. Do not
 take `/`: every file of the host is then in reach of the tools. Do not take
-the folder of the lake either. The deployments that Tumult ships do this:
+the folder of the lake either.
+
+A path that leaves the workspace is refused, and the answer is the same
+whether the file is there or not. Over HTTP an error names a file by its path
+in the workspace, and no folder of the server.
+
+The deployments that Tumult ships do this:
 
 | Deployment | Workspace | Lake |
 |---|---|---|
@@ -308,8 +314,8 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
   gives the older version, and that is what the draft is from then on.
 - **A draft goes on by its id.** `tumult_dry_run` and `tumult_submit_run` take
   `draft`, on its own target, and the `version` you name, else the one asked
-  for last. The dry run says which version it judged. A draft runs in its own
-  environment only.
+  for last. The dry run says which version it judged. Leave `environment` out: a
+  draft brings its own, and both tools refuse another one.
 - **Without a daemon** there are suggestions from the local lake, and no draft.
 - **A load is a candidate too.** The busiest minute the telemetry shows of an
   HTTP service becomes a load of the same rate, and one address gets all of it.
@@ -460,7 +466,7 @@ answer has no `execution_hash`. For a `registry_id` it has one, and
 ```json
 { "facts": { "allowed": false, "refusals": [{
     "rule": "tool.process_not_listed",
-    "reason": "activity 'wait': a process step runs only under an exact allow_steps entry of the tool policy" }] } }
+    "reason": "step 'wait' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step <experiment file> wait" }] } }
 ```
 
 ## Ask what broke, what is due and what to test next

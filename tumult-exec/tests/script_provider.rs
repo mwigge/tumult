@@ -126,7 +126,7 @@ fn script_provider_scenarios() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap();
     assert!(
-        error.contains("unknown script plugin: no-such-plugin-xyz"),
+        error.contains("Tumult has no script plugin 'no-such-plugin-xyz'"),
         "unexpected error: {error}"
     );
     assert!(
@@ -143,7 +143,7 @@ fn script_provider_scenarios() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap();
     assert!(
-        error.contains("unknown cov-test-plugin action: no-such-action"),
+        error.contains("cov-test-plugin has no function 'no-such-action'"),
         "unexpected error: {error}"
     );
     assert!(
@@ -372,7 +372,7 @@ fn a_plugin_of_the_admin_runs_only_from_its_allow_plugins_folder() {
     assert!(!not_listed.success);
     let error = not_listed.error.unwrap_or_default();
     assert!(
-        error.contains("unknown script plugin: admin-plugin"),
+        error.contains("Tumult has no script plugin 'admin-plugin'"),
         "{error}"
     );
 }

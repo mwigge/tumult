@@ -57,12 +57,24 @@ pub(crate) use topology::TopologyAction;
 #[allow(unused_imports)]
 pub(crate) use topology::TopologyFormat;
 
+/// The way in for a new user, below the list of commands.
+const FIRST_STEPS: &str = "\
+First steps, in an empty folder:
+  tumult init                    write a first experiment, experiment.toon
+  tumult run experiment.toon     run it; it breaks only a file of its own
+  tumult analyze                 see what happened, step by step
+  tumult discover                see what else you can break
+Help for one command: tumult run --help
+The first hour, step by step: https://tumult.rs/get-started/first-hour.html";
+
 #[derive(Parser, Debug)]
 #[command(
     name = "tumult",
     version,
     propagate_version = true,
-    about = "Rust-native resilience intelligence platform"
+    next_display_order = 100,
+    about = "Break your systems on purpose, in a safe way, and keep what happened as evidence",
+    after_help = FIRST_STEPS
 )]
 pub(crate) struct Cli {
     #[command(subcommand)]
@@ -183,7 +195,8 @@ pub(crate) enum BaselineMode {
 
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum Commands {
-    /// Execute an experiment
+    /// Run an experiment and keep the result
+    #[command(display_order = 6)]
     Run {
         /// Path to experiment .toon file
         experiment: PathBuf,
@@ -238,7 +251,8 @@ pub(crate) enum Commands {
         #[arg(long)]
         load_duration: Option<String>,
     },
-    /// Validate experiment syntax and plugin references
+    /// Check an experiment file, and start nothing
+    #[command(display_order = 5)]
     Validate {
         /// Path to experiment .toon file
         experiment: PathBuf,
@@ -246,13 +260,15 @@ pub(crate) enum Commands {
         #[arg(long = "var", value_name = "KEY=VALUE", action = clap::ArgAction::Append)]
         vars: Vec<String>,
     },
-    /// List all discovered plugins, actions, and probes
+    /// List what you can break and measure
+    #[command(display_order = 4)]
     Discover {
         /// Show details for a specific plugin
         #[arg(long)]
         plugin: Option<String>,
     },
-    /// SQL analytics over journal files
+    /// Show what your runs did, or ask with SQL
+    #[command(display_order = 7)]
     Analyze {
         /// Directory containing journal files (omit to use persistent store)
         journals: Option<PathBuf>,
@@ -266,7 +282,7 @@ pub(crate) enum Commands {
         #[arg(long)]
         all: bool,
     },
-    /// Convert journal to other formats
+    /// Write the result of a run as a Parquet, CSV, JSON or Arrow file
     Export {
         /// Journal file to export
         journal: PathBuf,
@@ -274,7 +290,7 @@ pub(crate) enum Commands {
         #[arg(long, default_value_t = ExportFormat::Parquet, value_enum)]
         format: ExportFormat,
     },
-    /// Regulatory compliance report
+    /// Show which rules, such as DORA, your runs give evidence for
     Compliance {
         /// Directory containing journal files. Optional when `--sources` is
         /// given (which lists the sourced, dated citation registry only).
@@ -289,7 +305,8 @@ pub(crate) enum Commands {
         #[arg(long)]
         sources: bool,
     },
-    /// Generate a report from a journal: HTML, JSON, junit XML, or HTML to print as a PDF
+    /// Write a report of a run: HTML, JSON, junit XML, or HTML to print as a PDF
+    #[command(display_order = 8)]
     Report {
         /// Journal file
         journal: PathBuf,
@@ -306,7 +323,7 @@ pub(crate) enum Commands {
         #[arg(long)]
         trace_ui_base: Option<String>,
     },
-    /// Cross-run trend analysis
+    /// Show how a number changes from run to run
     Trend {
         /// Directory containing journal files
         journals: PathBuf,
@@ -324,17 +341,19 @@ pub(crate) enum Commands {
         #[arg(long, value_enum, default_value_t = TrendFormat::Text)]
         format: TrendFormat,
     },
-    /// Scaffold a new experiment.toon from a bundled template
+    /// Write a first experiment that needs nothing but Tumult
+    #[command(display_order = 1)]
     Init {
         /// Script plugin whose first probe the first step reads
         #[arg(long)]
         plugin: Option<String>,
     },
-    /// Pick a fault and get a validated, ready-to-run experiment
+    /// Pick a fault and get an experiment that is ready to run
     ///
     /// With no flags this is an interactive picker (domain → action → args →
     /// target → probe → title). With `--from <template>` it instantiates a
     /// curated starter non-interactively. See `tumult templates`.
+    #[command(display_order = 2)]
     New {
         /// Curated starter template to instantiate (non-interactive)
         #[arg(long)]
@@ -346,24 +365,25 @@ pub(crate) enum Commands {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// List the curated starter templates (name, description, params)
+    /// List the templates that `tumult new` can start from
+    #[command(display_order = 3)]
     Templates,
-    /// Import journals from Parquet backup
+    /// Read runs back from a Parquet backup
     Import {
         /// Directory containing Parquet backup files
         parquet_dir: PathBuf,
     },
-    /// Persistent analytics store management
+    /// Look after the lake, the file that keeps your runs
     Store {
         #[command(subcommand)]
         action: StoreAction,
     },
-    /// What an experiment may run: the tool policy of the admin
+    /// Allow what an experiment may run besides the tools of Tumult
     Tools {
         #[command(subcommand)]
         action: ToolsAction,
     },
-    /// AI-assisted recommendation for the next useful experiment
+    /// Suggest what to test next
     Recommend {
         /// Recommendation goal or operator intent
         #[arg(long)]
@@ -399,20 +419,20 @@ pub(crate) enum Commands {
         #[arg(long, value_parser = clap::value_parser!(u8).range(1..=50))]
         limit: Option<u8>,
     },
-    /// List agent CLI adapters (install, version, and auth state)
+    /// List the AI agents on this machine that Tumult can ask
     Agents,
-    /// Agentic AI fault-injection scenarios and local smoke tests
+    /// Test how an AI agent copes with faults
     Agentic {
         #[command(subcommand)]
         action: AgenticAction,
     },
-    /// Coordinated experiment campaigns with resilience scoring
+    /// Run a day of experiments in turn, with a score
     #[command(name = "gameday")]
     GameDay {
         #[command(subcommand)]
         action: GameDayAction,
     },
-    /// Model Context Protocol server exposing Tumult as tools for AI agents
+    /// Let an AI agent use Tumult, over MCP
     Mcp {
         #[command(subcommand)]
         action: McpAction,
@@ -420,21 +440,19 @@ pub(crate) enum Commands {
     // `ChaosGraph` is a product name rendered verbatim in `--help`; backticks
     // would leak into the help text, so silence the doc-markdown lint here.
     #[allow(clippy::doc_markdown)]
-    /// Query the ChaosGraph knowledge graph over the analytics store
+    /// Ask the graph of runs, targets and rules what is linked to what
     #[command(name = "chaosgraph")]
     ChaosGraph {
         #[command(subcommand)]
         action: ChaosGraphAction,
     },
-    /// Declared service topology, compliance lineage, and injection
-    /// recommendations over the analytics store
+    /// Tell Tumult which services you have and what they call
     #[command(name = "topology")]
     Topology {
         #[command(subcommand)]
         action: TopologyAction,
     },
-    /// Check an org file (units, owners and the function register) before
-    /// the daemon reads it
+    /// Check the file that names your teams and business functions
     Org {
         #[command(subcommand)]
         action: OrgAction,
@@ -442,9 +460,11 @@ pub(crate) enum Commands {
     // `B_06.01` is the name of an EBA template rendered verbatim in
     // `--help`; backticks would leak into the help text.
     #[allow(clippy::doc_markdown)]
-    /// The DORA register of information: write the functions of an org
-    /// file as template B_06.01, import the register an entity files, or
-    /// reconcile it with the peers the functions reach
+    /// Write, import or compare the DORA register of information
+    ///
+    /// Write the functions of an org file as template B_06.01, import the
+    /// register an entity files, or reconcile it with the peers the
+    /// functions reach.
     Roi {
         #[command(subcommand)]
         action: RoiAction,
@@ -452,27 +472,29 @@ pub(crate) enum Commands {
     // `OpenSLO` is the name of a file format rendered verbatim in `--help`;
     // backticks would leak into the help text.
     #[allow(clippy::doc_markdown)]
-    /// Check an SLO against the events of a run, propose SLIs from the
-    /// telemetry of the daemon, or export and import OpenSLO
+    /// Check a service level objective (SLO) against a run
+    ///
+    /// Also propose SLIs from the telemetry of the daemon, or export and
+    /// import OpenSLO.
     Slo {
         #[command(subcommand)]
         action: SloAction,
     },
-    /// Write the DORA exports: the catalogue, OSCAL, the results of a
-    /// legal entity and the register of information
+    /// Write the DORA files: catalogue, OSCAL, results and register
     Dora {
         #[command(subcommand)]
         action: DoraAction,
     },
-    /// Policy-gated autopilot: decide, record, and (only when told to)
-    /// enact the next compliance-driven fault injections
+    /// Let Tumult choose the next test, inside the limits you set
     #[command(name = "autopilot")]
     Autopilot {
         #[command(subcommand)]
         action: AutopilotAction,
     },
-    /// CI gate: ask the daemon for a verdict on a target's compliance score
-    /// and exit non-zero when it does not pass (`GET /api/gate/{target}`)
+    /// In CI: fail the build when the score of a target is too low
+    ///
+    /// Asks the daemon for a verdict on the compliance score of the target
+    /// and exits non-zero when it does not pass (`GET /api/gate/{target}`).
     Gate {
         /// Target system as recorded on the experiments (e.g. `payments-api`)
         target: String,
@@ -507,9 +529,11 @@ pub(crate) enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Performance gate: ask the daemon for a target's regression verdict
-    /// between its latest two service.versions (`GET /api/perf/{target}`;
-    /// `--store` posts to `/api/perf/{target}/verdicts`)
+    /// In CI: fail the build when the new version of a target is slower
+    ///
+    /// Asks the daemon for the regression verdict between the latest two
+    /// `service.version` values of the target (`GET /api/perf/{target}`;
+    /// `--store` posts to `/api/perf/{target}/verdicts`).
     Perf {
         /// Target system as recorded on the experiments (e.g. `payments-api`)
         target: String,
@@ -569,9 +593,11 @@ pub(crate) enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Manual records and planned exercises in the daemon: list, show,
+    /// Record a test that people did by hand
+    ///
+    /// The manual records and planned exercises in the daemon: list, show,
     /// create, submit, sign off, attach evidence and verify
-    /// (`/api/manual/*`)
+    /// (`/api/manual/*`).
     Manual {
         /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
         #[arg(long, global = true)]
@@ -579,8 +605,9 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: ManualAction,
     },
-    /// The changes of a service in the daemon, such as a new version
-    /// deployed: record and list (`/api/changes`)
+    /// Tell Tumult that a service changed, such as a new version
+    ///
+    /// Records and lists the changes in the daemon (`/api/changes`).
     Change {
         /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
         #[arg(long, global = true)]
@@ -588,8 +615,10 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: ChangeAction,
     },
-    /// A rollback the daemon could not run: run it once more after the
-    /// cause is fixed (`/api/runs/{id}/retry-rollback`, admin only)
+    /// Undo a fault again, when the first try of the daemon failed
+    ///
+    /// Runs the rollback once more after the cause is fixed
+    /// (`/api/runs/{id}/retry-rollback`, admin only).
     Rollback {
         /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
         #[arg(long, global = true)]
@@ -597,9 +626,11 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: RollbackAction,
     },
-    /// Major ICT-related incidents in the daemon: import the reports an
+    /// Import and show the major incidents you reported
+    ///
+    /// The ICT-related incidents in the daemon: import the reports an
     /// entity sent to its authority, list and show them, and change their
-    /// links (`/api/incidents*`)
+    /// links (`/api/incidents*`).
     Incident {
         /// Daemon base URL (default: `TUMULT_DAEMON_URL`)
         #[arg(long, global = true)]
@@ -607,7 +638,7 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: IncidentAction,
     },
-    /// Open the interactive analytics TUI over the store (read-only dashboard)
+    /// Look at your runs in a full-screen view in the terminal
     #[command(alias = "dashboard")]
     Tui {
         /// Analytics store path (default: ~/.tumult/lake.duckdb, override with

@@ -879,7 +879,13 @@ async fn a_purge_needs_the_admin_role() {
         let token = add_scoped_token(&srv, name, role, &[]).await;
         let (status, body) = purge(&srv.base, "?environment=prod", Some(&token)).await;
         assert_eq!(status, 403, "{role}: {body}");
-        assert_eq!(body["error"], "insufficient role", "{role}");
+        assert_eq!(
+            body["error"],
+            format!(
+                "your role is {role}, and this needs the role admin. Ask an admin of Tumult to do \
+                 it, or to change your role"
+            )
+        );
     }
     let (_, body) = get_auth(&srv.base, "/api/entities", &viewer).await;
     assert_eq!(body["count"], 5, "a refused purge removes nothing");
