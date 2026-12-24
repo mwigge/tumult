@@ -217,8 +217,10 @@ class Daemon:
         # The GameDay of the seed may wait for an administrator who did not
         # launch it, which the seed has none of: finish_gameday() of data.py
         # approves what waits.
-        lost = [line for line in re.findall(r"^=== seed: .*FAILED.*$", said, re.M)]
-        if done.returncode != 0 or any("gameday FAILED: POST" not in x for x in lost):
+        lost = re.findall(r"^=== seed: (.* FAILED: .*)$", said, re.M)
+        if done.returncode or any(
+            not x.startswith("gameday FAILED: POST") for x in lost
+        ):
             raise SystemExit(f"the seed failed:\n{said[-3000:]}")
 
 
