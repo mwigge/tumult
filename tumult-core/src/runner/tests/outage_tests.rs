@@ -203,6 +203,29 @@ fn the_guard_looks_once_more_at_the_limit_and_then_counts_as_any_other() {
     }
 }
 
+/// The look at the limit may take one and a half times the pause between two
+/// looks. One that takes longer does not show that the target was back.
+#[test]
+fn the_look_at_the_limit_has_a_limit_of_its_own() {
+    for (look_ms, status) in [
+        (240, ExperimentStatus::Completed),
+        (420, ExperimentStatus::Halted),
+    ] {
+        let mut exp = guarded(2_000, 1);
+        exp.guards[0].back_within_s = Some(1.2);
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(target(Some((0, 1_150)), look_ms));
+        let sampling = SamplingConfig {
+            interval: ms(200),
+            ..fast_sampling()
+        };
+        let controls = Arc::new(ControlRegistry::new());
+        let config = default_config();
+        let journal =
+            run_experiment_with_sampling(&exp, &executor, &controls, &config, &sampling).unwrap();
+        assert_eq!(journal.status, status, "{look_ms} ms: {:?}", journal.halt);
+    }
+}
+
 #[test]
 fn an_outage_that_no_look_saw_fails_the_run_and_its_first_step() {
     let journal = run(target(None, 1), 400, 1);

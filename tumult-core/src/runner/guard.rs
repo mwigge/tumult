@@ -94,15 +94,13 @@ struct Watch {
 /// The planned outage of a guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outage {
-    /// No look failed yet.
+    /// No look failed in its time. Past the limit it did not come: the guard is
+    /// then as any other, and what fails is not the planned outage.
     Awaited,
     /// The target is down, and has to be back by the limit.
     Down,
     /// A look found it healthy again. From then on the guard is as any other.
     Over,
-    /// The limit passed and no look had failed. The guard is as any other, and
-    /// what fails later is not the planned outage.
-    NotSeen,
 }
 
 impl Watch {
@@ -127,7 +125,7 @@ impl Watch {
 
     /// Whether no look saw the planned outage.
     fn missed_it(&self) -> bool {
-        matches!(self.outage, Some(Outage::Awaited | Outage::NotSeen))
+        self.outage == Some(Outage::Awaited)
     }
 
     /// Take in a look that lasted from `from` to `to` after the start of the
@@ -154,10 +152,8 @@ impl Watch {
                 return true;
             }
             self.in_a_row = 0;
-            match self.outage {
-                Some(Outage::Down) => self.outage = Some(Outage::Over),
-                Some(Outage::Awaited) if to >= limit => self.outage = Some(Outage::NotSeen),
-                _ => {}
+            if self.is_down() {
+                self.outage = Some(Outage::Over);
             }
             return false;
         }
@@ -169,10 +165,6 @@ impl Watch {
                 false
             }
             Some(Outage::Down) => true,
-            Some(Outage::Awaited) => {
-                self.outage = Some(Outage::NotSeen);
-                self.in_a_row >= self.guard.min_breaches
-            }
             _ => self.in_a_row >= self.guard.min_breaches,
         }
     }
@@ -383,6 +375,11 @@ mod tests {
             (&[(9, 10, DOWN), (100, 116, UP)], Some(116)),
             (&[(9, 10, DOWN), (99, 119, DOWN), (119, 120, UP)], Some(120)),
             (&[(9, 10, DOWN), (100, 101, DOWN)], Some(101)),
+            // It comes after a healthy look, in its time.
+            (
+                &[(9, 10, UP), (30, 31, DOWN), (41, 42, DOWN), (60, 61, UP)],
+                None,
+            ),
             // Back once, and then as any other guard: two in a row halt.
             (
                 &[(9, 10, DOWN), (30, 31, UP), (98, 99, DOWN), (109, 110, UP)],
