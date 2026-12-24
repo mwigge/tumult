@@ -486,13 +486,19 @@ pub fn run_completion_on_sql(root: &str, log: &str) -> String {
 /// [`run_telemetry_join_sql`] gives the environment its spans name.
 #[must_use]
 pub fn run_environment_sql(run: &str, telemetry: &str) -> String {
+    format!("COALESCE({}, {telemetry}.env)", asked_environments_sql(run))
+}
+
+/// Where the request of `run`, the alias of a row of `runs`, names its
+/// environment, the one that counts first: the sources of
+/// [`run_environment_sql`] before the telemetry.
+fn asked_environments_sql(run: &str) -> String {
     format!(
-        "COALESCE(\
-        (SELECT ar.env FROM approval_requests ar WHERE ar.run_id = {run}.id), \
+        "(SELECT ar.env FROM approval_requests ar WHERE ar.run_id = {run}.id), \
         (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra \
          WHERE ra.run_id = {run}.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), \
         (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = {run}.registry_id AND rg.kind = 'gameday') \
-         THEN json_extract_string({run}.params_json, '$.env') END), {telemetry}.env)"
+         THEN json_extract_string({run}.params_json, '$.env') END)"
     )
 }
 
@@ -528,7 +534,10 @@ pub fn run_telemetry_on_sql(run: &str, telemetry: &str) -> String {
 /// is. A run stored only as a journal (a plain `tumult run`, a journal
 /// import) left no span: its row is built from the journal, says
 /// `journal_only`, has no trace id, and takes its target from the run node
-/// of the graph, which holds what the definition declared. The hypothesis verdict follows
+/// of the graph, which holds what the definition declared. Does that name no
+/// environment, a run of the daemon has the one it was asked for in, by the
+/// rule of [`run_environment_sql`], and none when two runs of two
+/// environments name the same evidence. The hypothesis verdict follows
 /// `Journal::hypothesis_met`, by [`hypothesis_met_sql`]. Its recovery time
 /// is the time to recovery of the journal (`mttr_s`), also for a run that
 /// declares no objective; a row stored before v24 has the measured RTO.
@@ -591,7 +600,7 @@ SELECT
     NULL AS blast_radius,
     json_extract_string(g.attrs, '$.target_system') AS target_system,
     json_extract_string(g.attrs, '$.target_technology') AS target_technology,
-    json_extract_string(g.attrs, '$.target_environment') AS target_environment,
+    COALESCE(json_extract_string(g.attrs, '$.target_environment'), a.env) AS target_environment,
     NULL AS plugin_name,
     {hypothesis_met} AS hypothesis_met,
     {journal_recovery} AS recovery_time_s,
@@ -601,6 +610,19 @@ SELECT
     TRUE AS journal_only
 FROM experiments AS e
 LEFT JOIN graph_nodes AS g ON g.id = 'run:' || e.experiment_id
+LEFT JOIN (
+    SELECT
+        q.experiment_id,
+        CASE WHEN count(DISTINCT COALESCE(q.env, '')) = 1 THEN any_value(q.env) END AS env
+    FROM (
+        SELECT
+            r.experiment_id,
+            COALESCE({asked}) AS env
+        FROM runs AS r
+        WHERE r.experiment_id IS NOT NULL
+    ) AS q
+    GROUP BY q.experiment_id
+) AS a ON e.experiment_id = a.experiment_id
 WHERE NOT EXISTS (
     SELECT 1 FROM spans AS r
     WHERE
@@ -608,6 +630,7 @@ WHERE NOT EXISTS (
         AND r.experiment_id = e.experiment_id
 );
 ",
+        asked = asked_environments_sql("r"),
         hypothesis_met = hypothesis_met_sql("e"),
         span_recovery = measured_recovery_sql("s.recovery_time_s"),
         journal_recovery = measured_recovery_sql("coalesce(e.mttr_s, e.rto_measured_s)"),

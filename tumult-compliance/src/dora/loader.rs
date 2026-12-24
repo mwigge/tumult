@@ -75,7 +75,7 @@ use std::fmt;
 use serde_json::Value;
 use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, EntityProfile, Feed};
 use tumult_core::slo::WINDOW_DAYS_MAX;
-use tumult_core::types::{canonical_kind, RunPeople};
+use tumult_core::types::{canonical_kind, ApprovedBy, RunPeople};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, ChangeFilter, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader,
@@ -850,7 +850,7 @@ fn version_of(row: &Value) -> Option<String> {
 /// names its evidence holds, else from its approval request.
 fn approval_of(row: &Value) -> Option<&'static str> {
     if row["break_glass"] == true || !row["break_glass_by"].is_null() {
-        return None;
+        return ApprovedBy::Nobody.in_words();
     }
     let named = text(row, "approved_by");
     let asked = named.is_some() || !row["break_glass"].is_null();

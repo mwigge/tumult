@@ -418,8 +418,9 @@ whatever token it holds: the answer is a 403, and the trail gets
 
 | The records say of the approver | When |
 |---|---|
-| Nothing more than the two names | Another person approved it |
+| Nothing more than the names | Another person approved it, or it needed no approval |
 | `approved by the person who asked for it` | Nobody else approved it. While sign-in is off there is one user, who counts as the one who asked |
+| `an admin let it start without an approval (break-glass)` | An admin used break-glass, so nobody approved it |
 | `not known whether another person approved it` | A name is missing, or the run was asked for while sign-in was off and approved later by a user |
 
 The page of the run, its audit trail, the evidence pack, the DORA view and the
@@ -759,8 +760,8 @@ A user with no scopes sees the data of every environment.
   carry the `resilience.target.environment` of the run on each point.
   So a run from a CI host in `dev` against a target in `prod` is in
   `prod`. A run of the daemon whose definition names no environment is in
-  the one it was asked for in. A run of the CLI is then in the environment
-  of its process.
+  the one it was asked for in, also when only its journal was stored. A run
+  of the CLI is then in the environment of its process.
 - Set `deployment.environment.name` or `resilience.target.environment`
   on the resource of each service, so a user with scopes sees its
   metrics and logs. The CLI takes its own from `TUMULT_ENVIRONMENT`. The

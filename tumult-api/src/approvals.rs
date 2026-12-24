@@ -950,9 +950,10 @@ pub async fn break_glass(
 
     // The override and its audit event.
     let why = req.justification.clone();
+    let detail = format!("{}; note: {why}", RunPeople::BY_BREAK_GLASS);
     let release = Release {
         held,
-        ..bound.release(&id, shown, Some(why.clone()), principal.actor())
+        ..bound.release(&id, shown, Some(detail), principal.actor())
     };
     let username = principal.username.clone();
     let stored = exec_write(&state, move |writer| {
