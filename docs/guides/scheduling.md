@@ -81,6 +81,10 @@ The worker and the states of a run are in
   Missed fires do not pile up.
 - A full run queue tries again on the next tick. A definition that no longer
   resolves moves on to its next fire, so it does not fail every tick.
+- A plan that the daemon could not run gets no schedule: the request is a 422
+  with each step and its rule. When the tool policy changed later, the fire is
+  refused, no one is asked to approve it, and the daemon logs
+  `schedule.run.refused`.
 - `TUMULTD_SCHEDULE_TICK_S` sets the tick (default 30, at least 1).
 
 ## Without the daemon

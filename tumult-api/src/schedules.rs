@@ -116,7 +116,9 @@ fn default_env() -> String {
 /// the interval bounds, that the registry id resolves, and that the
 /// definition resolves with the supplied variables (the same pipeline the
 /// scheduler fires, so a bad schedule fails fast with 400 instead of
-/// erroring every tick). A GameDay is a 422: it does not run on a
+/// erroring every tick). A plan the daemon could not start, as the tool
+/// policy refuses a step or a program is missing, is a 422 with each
+/// refusal, as for a run. A GameDay is a 422: it does not run on a
 /// schedule. The first fire is one interval from creation.
 /// A scoped principal may only schedule into its own environments: any
 /// other `env` is a 403.
@@ -149,6 +151,17 @@ pub async fn create(
     let (experiment, injected) =
         crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
             .map_err(bad_request)?;
+    let refusals = crate::runs::refusals_of(
+        &state,
+        &def.definition_toon,
+        &req.vars,
+        &experiment,
+        Some(&req.env),
+    )
+    .await?;
+    if !refusals.is_empty() {
+        return Err(crate::runs::can_not_start(&refusals));
+    }
     tumult_ingest::execution_policy::classify_execution(
         &state.db_path,
         &experiment,

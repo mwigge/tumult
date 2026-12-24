@@ -358,3 +358,32 @@ async fn only_an_admin_of_every_environment_sees_the_fingerprint_of_a_dry_run() 
         assert_eq!(body["binding_hash"].is_string(), sees, "{body}");
     }
 }
+
+/// A schedule of a plan the daemon refuses would fail at each fire, where
+/// no one reads why.
+#[tokio::test]
+async fn a_schedule_of_a_plan_the_daemon_refuses_is_not_made() {
+    let tools = Tools::new();
+    let p = asked(&tools).await;
+    let registry_id = register_directly(&p, REFUSED_TOON).await;
+    let nightly = json!({
+        "name": "nightly", "registry_id": registry_id, "interval_s": 3_600, "env": "dev",
+    });
+
+    let (status, body) = post_auth(&p.srv.base, "/api/schedules", &p.olga, nightly).await;
+
+    assert_eq!(status, 422, "{body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.contains("activity 'free-step'"), "{body}");
+    assert!(
+        rules_of(&body).contains(&"tool.process_not_listed"),
+        "{body}"
+    );
+    let (_, list) = get_auth(&p.srv.base, "/api/schedules", &p.olga).await;
+    assert_eq!(list["count"], 0, "{list}");
+}
+
+fn rules_of(body: &Value) -> Vec<&str> {
+    let refusals = body["refusals"].as_array().expect("the refusals").iter();
+    refusals.filter_map(|one| one["rule"].as_str()).collect()
+}
