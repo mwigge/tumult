@@ -626,6 +626,15 @@ mod tests {
         assert!(!of("dr").is_empty() && of("dr").iter().all(|undone| *undone));
         assert_eq!(of("performance"), Vec::<bool>::new());
 
+        let fits_another = Generated {
+            not_offered: Vec::new(),
+            ..found.clone()
+        };
+        assert_eq!(
+            nothing_fits("cache", "performance", Some(&fits_another)),
+            "no performance test fits cache: what fits it is no performance test"
+        );
+
         let mut load = found.candidates[0].clone();
         load.kind = "load";
         assert!(tests_the("performance", &load));
