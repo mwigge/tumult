@@ -139,6 +139,8 @@ impl Daemon {
             .env_remove("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
             .env_remove("KRONIKA_BOOTSTRAP_TOKEN")
             .env_remove("TUMULTD_EXECUTION_BINDINGS")
+            .env_remove("TUMULT_ENVIRONMENT")
+            .env_remove("TUMULT_PRODUCTION_ENVIRONMENTS")
             .env_remove("TUMULT_TOOL_POLICY")
             .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
             .env_remove("RUST_LOG")
