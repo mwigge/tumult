@@ -1019,7 +1019,8 @@ def new_version(stack: Stack) -> None:
 
 def container_run(stack: Stack) -> str:
     """The run of the Tour that pauses demo-postgres. It waits for an
-    approval that no one gives, so nothing starts."""
+    approval that no one gives. Its page reads the plan again, so the policy
+    keeps its targets; stack.py gives no step of this daemon a Docker."""
     tools(stack, "allow-target", "demo-postgres")
     tools(stack, "allow-host", "demo-app:8080")
     toon = (ROOT / "demo/experiments/demo-container.toon").read_text(encoding="utf-8")

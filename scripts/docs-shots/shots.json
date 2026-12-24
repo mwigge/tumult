@@ -3459,41 +3459,104 @@
   {
    "name": "perf-art9",
    "group": "perf",
-   "by": "proof",
-   "script": "scripts/proof/perf-lab/browser.py"
+   "after": "perf-slo-check",
+   "steps": [
+    {
+     "click": "#next-step"
+    }
+   ],
+   "crop": "#read-detail",
+   "shows": [
+    "#read-lesson fieldset.question"
+   ]
   },
   {
    "name": "perf-art9-answers",
    "group": "perf",
-   "by": "proof",
-   "script": "scripts/proof/perf-lab/browser.py"
+   "after": "perf-art9",
+   "steps": [
+    {
+     "check": "fieldset.question:has-text(\"Which function in the panel holds your runs of the shop?\") label:has-text(\"lab-0001, Checkout: the shop\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"Which of your runs does the row list?\") label:has-text(\"Each run whose load ran its whole plan and judged a promise on latency, throughput or capacity\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"The runs of the tail, soak, capacity, fault and SLO lessons show the outcome failed. How much does each count for, in the column Counts for?\") label:has-text(\"0 %: a failed test is no evidence\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"For how long does a run count in full for this row?\") label:has-text(\"90 days\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"What part of Art. 9 can no run show?\") label:has-text(\"The capacity procedures, and the care for systems that are slow to buy or heavy to run\") input"
+    },
+    {
+     "click": "button:text-is(\"Check my answers\")"
+    }
+   ],
+   "crop": "#read-detail",
+   "shows": [
+    "#read-lesson .question-result.fail"
+   ]
   },
   {
    "name": "perf-art9-done",
    "group": "perf",
-   "by": "proof",
-   "script": "scripts/proof/perf-lab/browser.py"
-  },
-  {
-   "name": "kronika-art9-panel",
-   "group": "perf",
-   "old": "taken in the dark theme",
-   "by": "proof",
-   "script": "scripts/proof/perf-lab/browser.py"
-  },
-  {
-   "name": "kronika-art9-row",
-   "group": "perf",
-   "old": "taken in the dark theme",
-   "by": "proof",
-   "script": "scripts/proof/perf-lab/browser.py"
+   "after": "perf-art9-answers",
+   "steps": [
+    {
+     "check": "fieldset.question:has-text(\"The runs of the tail, soak, capacity, fault and SLO lessons show the outcome failed. How much does each count for, in the column Counts for?\") label:has-text(\"50 %: half of a run that passed\") input"
+    },
+    {
+     "click": "button:text-is(\"Check my answers\")"
+    }
+   ],
+   "crop": "#read-detail",
+   "shows": [
+    "#read-next"
+   ]
   },
   {
    "name": "kronika-art9-view",
    "group": "perf",
    "old": "taken in the dark theme",
-   "by": "proof",
-   "script": "scripts/proof/perf-lab/browser.py"
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "user": "learner",
+   "height": 1000,
+   "shows": [
+    "[data-testid=dora-header]"
+   ]
+  },
+  {
+   "name": "kronika-art9-row",
+   "group": "perf",
+   "old": "taken in the dark theme",
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "user": "learner",
+   "crop": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art9\"))",
+   "shows": [
+    "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art9\"))"
+   ]
+  },
+  {
+   "name": "kronika-art9-panel",
+   "group": "perf",
+   "old": "taken in the dark theme",
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "user": "learner",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art9\")) button.link"
+    },
+    {
+     "waitFor": "[data-testid=evidence-drawer]"
+    }
+   ],
+   "crop": "[data-testid=evidence-drawer]",
+   "shows": [
+    "[data-testid=evidence-drawer]"
+   ]
   },
   {
    "name": "kronika-lab-run",

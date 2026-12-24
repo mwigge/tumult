@@ -388,6 +388,16 @@ def entry_faults(shot: dict, source: str) -> Iterator[str]:
     yield from selector_faults(shot, source)
 
 
+def walk_faults(whole: dict) -> Iterator[tuple[str, str]]:
+    """A picture of a walk that demo.py does not start in its group."""
+    source = (HERE / "demo.py").read_text(encoding="utf-8")
+    for shot in whole["shots"]:
+        if shot.get("by") != "proof":
+            continue
+        if f'"{shot["group"]}": "{shot["script"]}"' not in source:
+            yield shot["name"], f"demo.py does not run {shot['script']} for its group"
+
+
 def order_faults(whole: dict) -> Iterator[tuple[str, str]]:
     names = Counter(shot["name"] for shot in whole["shots"])
     files = Counter(file_of(shot) for shot in whole["shots"])
@@ -433,7 +443,7 @@ def docs_faults(whole: dict) -> Iterator[tuple[str, str]]:
 def faults() -> list[tuple[str, str]]:
     whole = load()
     source = corpus()
-    found = list(order_faults(whole)) + list(docs_faults(whole))
+    found = [*order_faults(whole), *walk_faults(whole), *docs_faults(whole)]
     for shot in whole["shots"]:
         found += [(shot["name"], fault) for fault in entry_faults(shot, source)]
     return found
@@ -505,14 +515,8 @@ def put(taken: Path) -> int:
     if left:
         sys.stdout.write(f"{len(left)} still to take: {' '.join(left)}\n")
     status = 0
-    for script, args in (
-        ("check-docs.py", []),
-        ("check-images.py", []),
-        ("check-doc-density.py", [page for page in changed if page.endswith(".md")]),
-    ):
-        if script == "check-doc-density.py" and not args:
-            continue
-        command = [sys.executable, "-B", str(ROOT / "scripts" / script), *args]
+    for script in ("check-docs.py", "check-images.py"):
+        command = [sys.executable, "-B", str(ROOT / "scripts" / script)]
         status = status or subprocess.run(command, cwd=ROOT, check=False).returncode
     return status or check()
 

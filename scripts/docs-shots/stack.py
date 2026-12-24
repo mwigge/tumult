@@ -22,7 +22,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -107,7 +106,11 @@ class Daemon:
         """The org file, the tool policy and stack.json of the work dir."""
         org = (DEMO / "org.yaml").read_text(encoding="utf-8")
         (WORK / "org.yaml").write_text(org + PROVIDERS, encoding="utf-8")
-        shutil.copy(ROOT / "docker/policies/kronika.toon", self.policy)
+        # This daemon runs on the host, next to a demo that may be up. A step
+        # that asks for Docker gets a socket that is not there, so no run of
+        # the pictures reaches a container.
+        listed = (ROOT / "docker/policies/kronika.toon").read_text(encoding="utf-8")
+        self.policy.write_text(listed + "step_env[1]: DOCKER_HOST\n", encoding="utf-8")
         self.policy.chmod(0o644)
         stack = {
             "url": f"http://{self.http}",
@@ -129,6 +132,7 @@ class Daemon:
         return {
             "PATH": os.environ["PATH"],
             "HOME": str(WORK / "daemon-home"),
+            "DOCKER_HOST": f"unix://{WORK / 'no-docker.sock'}",
             "USER": "kronika",
             "TUMULT_LAKE_PATH": str(self.lake),
             "TUMULT_TOOL_POLICY": str(self.policy),

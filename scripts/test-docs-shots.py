@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "scripts/docs-shots"
 sys.path.insert(0, str(FOLDER))
 import cast  # noqa: E402
+import demo  # noqa: E402
 import shots  # noqa: E402
 import stack  # noqa: E402
 
@@ -184,6 +186,27 @@ class Seed(unittest.TestCase):
         self.assertNotIn("http://tumultd", script)
         for name in re.findall(r"^\s*sh (\S+)", script, re.M):
             self.assertTrue(Path(name).is_file(), name)
+
+
+class LostDatabase(unittest.TestCase):
+    def test_the_container_loses_its_name_while_paused_and_gets_it_back(self):
+        calls = []
+
+        def docker(*args):
+            calls.append(args)
+            return mock.Mock(returncode=0, stdout="true\n")
+
+        with mock.patch.object(demo, "docker", docker):
+            with demo.LostDatabase() as _:
+                for _ in range(100):
+                    if ("rename", demo.DATABASE, demo.AWAY) in calls:
+                        break
+                    time.sleep(0.01)
+        self.assertEqual(calls[1], ("rename", demo.DATABASE, demo.AWAY))
+        self.assertEqual(
+            calls[-2:],
+            [("rename", demo.AWAY, demo.DATABASE), ("unpause", demo.DATABASE)],
+        )
 
 
 class ThisRepository(unittest.TestCase):
