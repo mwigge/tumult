@@ -188,6 +188,12 @@ const NOT_ALIKE: &[(&str, &str, &str)] = &[
         "write \"100000000000000000000\" to keep the value",
     ),
     (
+        // Read alike, but 3.1.1 lost the space when it filled the plan in.
+        "size: \"very\u{a0} large\"",
+        "used \"very large\" for 'method[0].provider.arguments.size'",
+        "write \"very large\" to keep the value",
+    ),
+    (
         "#limit: 5",
         "used '#limit' as a key, and now the line is a comment",
         "Remove the line, or put a space after the # to keep it as a comment",
@@ -207,7 +213,7 @@ fn a_plan_with_a_value_that_3_1_1_used_otherwise_is_refused_with_what_to_write()
         assert!(error.contains(says), "{line:?}\n{error}");
         assert!(error.ends_with(write), "{line:?}\n{error}");
         let has_a_line = error.contains("line 11: Tumult 3.1.1 ");
-        assert_eq!(has_a_line, *line != "size: 1e20", "{line:?}\n{error}");
+        assert_eq!(has_a_line, !line.contains("1e20"), "{line:?}\n{error}");
     }
 }
 
@@ -333,6 +339,8 @@ fn a_row_with_a_colon_is_told_to_be_put_in_quotes() {
         ("http://h/x", 11, "has a colon in its first value"),
         ("a,1\n  12:30:00,2", 12, "has a colon in its first value"),
         ("#a,1", 11, "starts with #"),
+        ("#a,1\n  b,2", 11, "starts with #"),
+        ("a,1\n  b,2\n  c:d,3", 13, "has a colon in its first value"),
         ("\"a:b\",1\n  #c,2", 12, "starts with #"),
     ] {
         let count = rows.lines().count();

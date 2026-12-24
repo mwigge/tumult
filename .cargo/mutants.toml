@@ -28,6 +28,9 @@ exclude_re = [
     # not compiled on Linux. The line pins it, so the Linux one is still
     # mutated.
     "tumult-core/src/tool_policy/folder\\.rs:90:5: replace on_a_pseudo_file_system -> bool",
+    # `came_back` gives the same value with and without these checks: they only
+    # save the time to write and read a value that 0.5 reads back as it is.
+    "tumult-core/src/toon\\.rs.*(replace holds_a_change -> bool with true|replace match guard may_change\\(&value\\) with true in came_back|replace && with \\|\\| in may_change)",
     # Two equal values differ by exactly 0, and a change that shows as 0
     # returns "same as the period before" before the sign is read. So `>=`
     # gives the same text as `>` for every input.

@@ -259,8 +259,9 @@ pub fn stored_as_it_ran(definition: Value) -> Value {
 
 /// `value` after 0.5 wrote it and read it again. Two kinds of values came
 /// back as another one: a number of 2^63 or more as text, and a text without
-/// its outer spaces of other alphabets. Only those are written, one by one:
-/// 0.5 takes minutes for a whole large plan.
+/// an odd space, such as a no-break space, that stands before a plain one.
+/// Only those are written, one by one: 0.5 takes minutes for a whole large
+/// plan.
 fn came_back(value: Value) -> Value {
     match value {
         Value::Object(fields) => fields
@@ -292,7 +293,9 @@ fn may_change(value: &Value) -> bool {
         Value::Number(number) => {
             number.is_f64() && number.as_f64().is_some_and(|n| n.abs() >= TWO_POW_63)
         }
-        Value::String(text) => text.chars().any(|c| !c.is_ascii() && c.is_whitespace()),
+        Value::String(text) => text
+            .chars()
+            .any(|c| c.is_whitespace() && !matches!(c, ' ' | '\t' | '\r' | '\n')),
         _ => false,
     }
 }
@@ -357,14 +360,19 @@ fn advice_on(refused: &ToonError, text: &str) -> String {
     }
 }
 
-/// The row that the table on line `header` lost, when `message` says that it
-/// has too few: 0.7 takes a row that starts with `#` for a comment, and one
-/// with a colon for the next key.
-fn lost_row(message: &str, text: &str, header: usize) -> Option<String> {
+/// The row that a table lost, when `message` says that it has too few: 0.7
+/// takes a row that starts with `#` for a comment, and one with a colon for
+/// the next key. `line` is the header or the last row that was read.
+fn lost_row(message: &str, text: &str, line: usize) -> Option<String> {
     if !message.contains("tabular rows, but got") {
         return None;
     }
-    let rows = text.split('\n').enumerate().skip(header);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let header = lines
+        .get(..line)?
+        .iter()
+        .rposition(|line| line.trim_end().ends_with("}:"))?;
+    let rows = lines.iter().enumerate().skip(header + 1);
     let why = |row: &str| {
         let row = row.trim_start_matches(' ');
         let first = row.split(',').next().unwrap_or_default();
@@ -474,7 +482,7 @@ impl Difference {
 /// `line N: ` for the first line of `text` that holds `written` as a whole
 /// value or key; empty when none does.
 fn line_of(text: &str, written: &str) -> String {
-    let edge = |c: Option<char>| c.is_none_or(|c| matches!(c, ' ' | ',' | ':' | '|' | '\t'));
+    let edge = |c: Option<char>| c.is_none_or(|c| matches!(c, ' ' | ',' | ':' | '|' | '\t' | '"'));
     let holds = |line: &str| {
         line.match_indices(written).any(|(at, _)| {
             edge(line[..at].chars().next_back()) && edge(line[at + written.len()..].chars().next())
