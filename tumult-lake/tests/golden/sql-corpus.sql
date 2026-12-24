@@ -867,7 +867,7 @@ SELECT
     NULL AS blast_radius,
     json_extract_string(g.attrs, '$.target_system') AS target_system,
     json_extract_string(g.attrs, '$.target_technology') AS target_technology,
-    json_extract_string(g.attrs, '$.target_environment') AS target_environment,
+    COALESCE(json_extract_string(g.attrs, '$.target_environment'), a.env) AS target_environment,
     NULL AS plugin_name,
     coalesce(
         e.hypothesis_after_met,
@@ -880,6 +880,19 @@ SELECT
     TRUE AS journal_only
 FROM experiments AS e
 LEFT JOIN graph_nodes AS g ON g.id = 'run:' || e.experiment_id
+LEFT JOIN (
+    SELECT
+        q.experiment_id,
+        CASE WHEN count(DISTINCT COALESCE(q.env, '')) = 1 THEN any_value(q.env) END AS env
+    FROM (
+        SELECT
+            r.experiment_id,
+            COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END)) AS env
+        FROM runs AS r
+        WHERE r.experiment_id IS NOT NULL
+    ) AS q
+    GROUP BY q.experiment_id
+) AS a ON e.experiment_id = a.experiment_id
 WHERE NOT EXISTS (
     SELECT 1 FROM spans AS r
     WHERE
