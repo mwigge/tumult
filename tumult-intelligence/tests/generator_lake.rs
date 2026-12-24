@@ -272,6 +272,62 @@ fn a_draft_takes_the_user_its_server_is_reached_with_and_guesses_none() {
     }
 }
 
+/// The definition of the application takes its database down: that container
+/// is of the database, so no draft for the application acts on it.
+#[test]
+fn a_fault_on_another_system_makes_its_container_no_part_of_this_one() {
+    let pause = |title: &str, system: &str, container: &str| {
+        let mut experiment = redis(title, system, Some("staging"));
+        experiment.target.as_mut().unwrap().technology = Some("http".into());
+        experiment.method[0].provider = Provider::Script {
+            plugin: "tumult-containers".into(),
+            function: "pause-container".into(),
+            arguments: HashMap::from([("container_id".to_string(), container.into())]),
+            timeout_s: Some(10.0),
+        };
+        experiment
+    };
+    let of_the_app = pause("app without its database", "app", "orders-1");
+    let own = pause("app", "app", "app");
+    let database = postgres("orders drill", "orders-1", &[]);
+    let mut named_so = database.clone();
+    named_so.target.as_mut().unwrap().system = "orders-1".into();
+    let acts_on = |definitions: &[&Experiment]| -> Vec<(String, String)> {
+        let made = (1..)
+            .zip(definitions)
+            .fold(Made::new(), |made, (at, one)| made.registered(one, at));
+        let found = made.seen_by(&["staging"]).suggest(50).candidates;
+        let pauses = found
+            .into_iter()
+            .filter(|c| c.function.ends_with("pause-container"));
+        pauses
+            .map(|c| {
+                let arguments = &c.fault.arguments;
+                let container = arguments.iter().find(|a| a.name == "container_id").unwrap();
+                (c.target, container.value.clone())
+            })
+            .collect()
+    };
+    let pair = |target: &str, container: &str| (format!("def:{target}"), container.to_string());
+
+    assert_eq!(
+        acts_on(&[&of_the_app, &own, &named_so]),
+        [pair("app", "app"), pair("orders drill", "orders-1")]
+    );
+    // Where no definition says whose it is, the draft names the container.
+    let made = Made::new().registered(&of_the_app, 1);
+    let found = made.seen_by(&["staging"]).suggest(50).candidates;
+    let said = &found
+        .iter()
+        .find(|c| c.function.ends_with("pause-container"))
+        .unwrap();
+    assert!(
+        said.blast_radius.contains("app (the container orders-1)"),
+        "{}",
+        said.blast_radius
+    );
+}
+
 /// What a step takes from a secret or from the configuration stays there, and
 /// the reason says so.
 #[test]

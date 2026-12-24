@@ -190,6 +190,31 @@ fn learn_how_it_is_reached(
 /// The word that says that a value is one of two.
 const ANOTHER: &str = "and another";
 
+/// Take from each of `targets` the container or the host that is another system
+/// of `targets` in the same environment. The definition of an application can
+/// take its database down: a fault on the application must not act there.
+fn leave_out_other_systems(targets: &mut [Target]) {
+    let systems: BTreeSet<(String, Option<String>)> = targets
+        .iter()
+        .map(|target| (target.label.clone(), target.environment.clone()))
+        .collect();
+    for target in targets {
+        for property in [Property::Container, Property::Host, Property::HostPort] {
+            let is_another = target.properties.get(&property).is_some_and(|known| {
+                let server = server_of(&known.value).to_string();
+                server != target.label && systems.contains(&(server, target.environment.clone()))
+            });
+            if is_another {
+                target.properties.remove(&property);
+                // What the steps said is of that system.
+                target.reached_with.clear();
+                target.withheld.clear();
+                target.secrets.clear();
+            }
+        }
+    }
+}
+
 /// Tell each of `targets` what the other definitions of the same server in the
 /// same environment know of how it is reached. A value of its own stays, and
 /// its source says who names another one. Where the others disagree, the
@@ -309,6 +334,7 @@ fn targets_in(
             registered.targets.push(target);
         }
     }
+    leave_out_other_systems(&mut registered.targets);
     share_how_they_are_reached(&mut registered.targets);
     Ok(registered)
 }

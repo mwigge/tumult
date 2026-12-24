@@ -215,7 +215,11 @@ fn text_from_the_lake_reaches_no_output_raw_and_no_draft_carries_it() {
         .enumerate()
         .flat_map(|(i, name)| {
             [
-                (format!("sys-{i}"), redis_named(name, "redis-1")),
+                // A name of its own: the container of x-{i} is no other system.
+                (
+                    format!("sys-{i}"),
+                    redis_named(&format!("s{name}"), "redis-1"),
+                ),
                 (format!("x-{i}"), redis_named("redis", name)),
                 (format!("{name}-def"), "title: [".to_string()),
             ]
