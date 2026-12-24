@@ -208,7 +208,10 @@ services:
       - sh
       - -c
       - |
-        passed=0; notpassed=0
+        passed=0; notpassed=0; broken=""
+        # Note a part of the seed that did not end well, and go on: the pages
+        # fill as far as they can, and the seed ends with 1.
+        broke() { broken="$$broken $$1"; echo "=== seed: $$1 FAILED" >&2; }
         mkdir -p /tmp/journals
         for f in /experiments/*.toon; do
           n=$$(basename "$$f" .toon)
@@ -260,6 +263,7 @@ services:
           echo "=== seed: declared topology loaded"
         else
           echo "=== seed: declared topology NOT loaded: the Star Map shows no dependencies"
+          broke topology
         fi
         BOB_PW="demo-bob-one-time-pw"
         BOB_PW2="demo-bob-permanent-pw"
@@ -276,31 +280,37 @@ services:
           curl -sf -X POST "$$API/auth/change-password" -H "Authorization: Bearer $$BOB_TOKEN" -H "$$CT" -d "{\"current_password\":\"$$BOB_PW\",\"new_password\":\"$$BOB_PW2\"}" > /dev/null
         fi
         BOB_TOKEN=$$(curl -sf -X POST "$$API/tokens" -H "$$AUTH" -H "$$CT" -d "{\"name\":\"seed-bob\",\"user_id\":\"$$BOB_ID\"}" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+        [ -n "$$BOB_TOKEN" ] || broke user-bob
         BOB_AUTH="Authorization: Bearer $$BOB_TOKEN"
         echo "=== seed: manual evidence records (author: admin, reviewer: bob)"
         EXEC_NS="$$(( $$(date +%s) - 172800 ))000000000"
         VID=$$(curl -sf -X POST "$$API/manual/experiments" -H "$$AUTH" -H "$$CT" -d "{\"experiment_name\":\"cdn failover — edge PoP loss\",\"exercise_type\":\"gameday\",\"executed_at_ns\":$$EXEC_NS,\"hypothesis\":\"Edge PoP loss fails over within 60s\",\"method\":\"Disabled the primary PoP during a live game day; watched traffic shift and measured warm-up\",\"outcome_status\":\"passed\",\"hypothesis_met\":true,\"findings\":\"Failover worked; warm-up took 40s during which p95 spiked\",\"actions\":[{\"title\":\"Pre-warm the secondary PoP\",\"owner\":\"cdn team\"}],\"target_system\":\"cdn\",\"target_environment\":\"production\",\"blast_radius\":\"single-pop\",\"recovery_time_s\":40.0,\"duration_s\":3600.0,\"attestation\":\"I attest this record reflects the exercise as executed, and the findings are complete to the best of my knowledge.\",\"framework_refs\":[\"DORA Art. 24(6)\",\"ISO 27001 A.5.30\"]}" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
         curl -sf -X POST "$$API/manual/experiments/$$VID/submit" -H "$$AUTH" -H "$$CT" -d '{}' > /dev/null
-        curl -sf -X POST "$$API/manual/experiments/$$VID/verify" -H "$$BOB_AUTH" -H "$$CT" -d '{"note":"evidence reviewed on call"}' > /dev/null
+        curl -sf -X POST "$$API/manual/experiments/$$VID/verify" -H "$$BOB_AUTH" -H "$$CT" -d '{"note":"evidence reviewed on call"}' > /dev/null || broke manual-verified
         echo "=== seed: verified manual gameday $$VID (admin -> bob)"
         SID=$$(curl -sf -X POST "$$API/manual/experiments" -H "$$AUTH" -H "$$CT" -d "{\"experiment_name\":\"vpn concentrator tabletop\",\"exercise_type\":\"tabletop\",\"executed_at_ns\":$$EXEC_NS,\"hypothesis\":\"VPN concentrator loss reroutes within 5 minutes\",\"method\":\"Tabletop walkthrough of the runbook with the network team\",\"outcome_status\":\"partial\",\"hypothesis_met\":true,\"findings\":\"Runbook covers the path but two steps are outdated\",\"actions\":[{\"title\":\"Update the runbook\",\"owner\":\"network team\"},{\"title\":\"Re-run as a live drill\",\"owner\":\"network team\"}],\"target_system\":\"vpn\",\"target_environment\":\"production\",\"attestation\":\"I attest this record reflects the tabletop as executed.\",\"framework_refs\":[\"DORA Art. 11(6)\"]}" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-        curl -sf -X POST "$$API/manual/experiments/$$SID/submit" -H "$$AUTH" -H "$$CT" -d '{}' > /dev/null
+        curl -sf -X POST "$$API/manual/experiments/$$SID/submit" -H "$$AUTH" -H "$$CT" -d '{}' > /dev/null || broke manual-submitted
         echo "=== seed: submitted manual tabletop $$SID (awaiting verification)"
-        curl -sf -X POST "$$API/manual/experiments" -H "$$AUTH" -H "$$CT" -d "{\"experiment_name\":\"dns failover drill\",\"exercise_type\":\"drill\",\"executed_at_ns\":$$EXEC_NS,\"hypothesis\":\"Secondary DNS takes over transparently\",\"method\":\"Draft record — drill planned, not yet executed\",\"outcome_status\":\"inconclusive\",\"attestation\":\"I attest this record reflects the exercise as executed.\"}" > /dev/null
+        curl -sf -X POST "$$API/manual/experiments" -H "$$AUTH" -H "$$CT" -d "{\"experiment_name\":\"dns failover drill\",\"exercise_type\":\"drill\",\"executed_at_ns\":$$EXEC_NS,\"hypothesis\":\"Secondary DNS takes over transparently\",\"method\":\"Draft record — drill planned, not yet executed\",\"outcome_status\":\"inconclusive\",\"attestation\":\"I attest this record reflects the exercise as executed.\"}" > /dev/null || broke manual-draft
         echo "=== seed: draft manual drill (stays draft)"
         # Incidents: one made-up major incident of the demo entity, linked
         # to the api-worker freeze test that ran above, so it shows as
         # closed. See the header of the script.
-        sh /incidents/seed-incidents.sh "$$API" "$$AUTH" || exit 1
+        sh /incidents/seed-incidents.sh "$$API" "$$AUTH" || broke incidents
         # GameDay: register the platform campaign, bind its four reviewed
-        # experiments to env dev (unbound executions are T3, which an
-        # admin other than the launcher approves), then run one campaign that
-        # admin launches and bob approves step by step. See the script header.
-        sh /gamedays/seed-gameday.sh "$$API" "$$AUTH" "$$BOB_AUTH"
+        # experiments to env dev, then run one campaign that admin launches.
+        # bob approves its steps of tier T1 and T2, and admin those of T3.
+        # See the script header.
+        sh /gamedays/seed-gameday.sh "$$API" "$$AUTH" "$$BOB_AUTH" || broke gameday
         # SLOs: 14 days of made-up requests of api-worker and three SLOs on
         # them. admin saves them and bob activates two; the third stays a
         # draft. See the header of the script.
-        sh /slos/seed-slos.sh "$$API" "$$AUTH" "$$BOB_AUTH"
+        sh /slos/seed-slos.sh "$$API" "$$AUTH" "$$BOB_AUTH" || broke slos
+        if [ -n "$$broken" ]; then
+          echo "=== seed: NOT complete. These parts failed:$$broken. The reason is above each." >&2
+          exit 1
+        fi
+        echo "=== seed: complete"
     depends_on:
       tumultd:
         condition: service_healthy
