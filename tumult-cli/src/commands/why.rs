@@ -232,9 +232,13 @@ mod tests {
     }
 
     #[test]
-    fn two_failed_steps_are_counted_and_each_is_named() {
+    fn only_the_failed_steps_are_counted_and_named() {
         let said = told(ExperimentStatus::Failed, |journal| {
-            journal.method_results = vec![failed_step("a"), failed_step("b")];
+            let passed = ActivityResult {
+                status: ActivityStatus::Succeeded,
+                ..failed_step("fine")
+            };
+            journal.method_results = vec![failed_step("a"), passed, failed_step("b")];
         });
         assert!(
             said.starts_with(
