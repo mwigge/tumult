@@ -373,7 +373,6 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("the proxy does not answer", line)
 
-
     def test_a_socket_of_another_group_is_named_in_the_health_line(self):
         # Root opens every socket, so this holds for another user only.
         self.assertNotEqual(os.geteuid(), 0, "run this test as a user")
