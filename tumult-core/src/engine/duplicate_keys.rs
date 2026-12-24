@@ -105,6 +105,7 @@ fn record(scopes: &mut Vec<Scope>, indent: usize, key: &str, line: usize) -> Opt
 /// Anything else, a list value or a table row among them, is `None`.
 fn key_line(content: &str) -> Option<KeyLine<'_>> {
     let (key, rest) = split_key(content)?;
+    let rest = rest.trim_start_matches(' ');
     let (rest, has_length) = skip_group(rest, '[', ']');
     let (rest, has_fields) = skip_group(rest, '{', '}');
     let value = rest.strip_prefix(':')?;
@@ -129,7 +130,7 @@ fn split_key(content: &str) -> Option<(&str, &str)> {
         return None;
     }
     let end = content
-        .find([' ', '\t', ':', '[', ']', '{', '}', '"', ','])
+        .find([' ', '\t', ':', '[', ']', '{', '}'])
         .unwrap_or(content.len());
     (end > 0).then(|| content.split_at(end))
 }
@@ -187,6 +188,8 @@ mod tests {
             ("\"a\\\"b\": 1", "a\\\"b"),
             ("with-dash.and_dot: 1", "with-dash.and_dot"),
             ("app/tier: web", "app/tier"),
+            ("name : x", "name"),
+            ("a,b: 1", "a,b"),
         ] {
             assert_eq!(key_line(line).map(|k| k.key), Some(key), "{line}");
         }
@@ -194,7 +197,6 @@ mod tests {
             "plain value",
             "http://127.0.0.1:8080/health",
             "\"quoted: value\"",
-            "a,b,\"c: d\"",
             "[2]: a, b",
             ": no key",
             "#off: a comment",

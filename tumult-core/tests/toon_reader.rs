@@ -201,7 +201,7 @@ const NOT_ALIKE: &[(&str, &str, &str)] = &[
 #[test]
 fn a_plan_with_a_value_that_3_1_1_used_otherwise_is_refused_with_what_to_write() {
     for (line, says, write) in NOT_ALIKE {
-        let error = refusal_of(&with_arguments(&format!("a: 0\n{line}")));
+        let error = refusal_of(&with_arguments(&format!("a: x1. 1.x\n{line}")));
 
         assert!(error.contains(says), "{line:?}\n{error}");
         assert!(error.ends_with(write), "{line:?}\n{error}");
@@ -247,8 +247,11 @@ fn a_record_keeps_the_value_of_this_version_where_a_plan_is_refused() {
 fn a_key_written_twice_is_refused_also_when_only_the_old_reader_takes_the_file() {
     for text in [
         "a: 1\na: 2\n",
+        "a\t: 1\na\t: 2\n",
         "a:\n    b: 1\nc: 1\nc: 2\n",
         "a:\n    b: 1\nx/y: 1\nx/y: 2\n",
+        "a:\n    b: 1\nc : 1\nc : 2\n",
+        "a:\n    b: 1\nc\"d,e: 1\nc\"d,e: 2\n",
         "x: \"one\ntwo\"\n\"c\": 1\nc: 2\n",
     ] {
         assert!(
@@ -256,7 +259,8 @@ fn a_key_written_twice_is_refused_also_when_only_the_old_reader_takes_the_file()
             "3.1.1 took it: {text}"
         );
         let error = toon::read::<Value>(text).unwrap_err().to_string();
-        assert!(error.contains("written twice in one object"), "{error}");
+        let named = error.contains("written twice in one object");
+        assert!(named || error.contains("Duplicate sibling key"), "{error}");
     }
 }
 

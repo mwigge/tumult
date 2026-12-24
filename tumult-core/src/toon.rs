@@ -364,3 +364,25 @@ fn line_of(text: &str, written: &str) -> String {
         .position(|line| !written.is_empty() && holds(line.strip_suffix('\r').unwrap_or(line)));
     found.map_or_else(String::new, |at| format!("line {}: ", at + 1))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_of_another_length_and_keys_on_one_side_differ() {
+        let place = |old: Value, new: Value| difference("", &old, &new).map(|found| found.at);
+
+        assert_eq!(place(json!([1]), json!([1, 2])), Some(String::new()));
+        assert_eq!(
+            place(json!({"a": [1, 2]}), json!({"a": [1]})),
+            Some("a".into())
+        );
+        assert_eq!(
+            place(json!({"a": {"b": 1}}), json!({"a": {}})),
+            Some("a.b".into())
+        );
+        assert_eq!(place(json!({}), json!({"c": 1})), Some("c".into()));
+        assert_eq!(place(json!([{"d": 1}]), json!([{"d": 1}])), None);
+    }
+}
