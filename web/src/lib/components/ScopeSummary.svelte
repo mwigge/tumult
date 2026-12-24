@@ -56,7 +56,9 @@
                 <li>
                     <span class="mono">{g.name}</span>
                     <span class="meta">
-                        probe {g.probe} · {g.min_breaches} breach{g.min_breaches === 1 ? '' : 'es'}
+                        probe {g.probe} · {g.min_breaches} breach{g.min_breaches === 1 ? '' : 'es'}{g.back_within_s
+                            ? `, or not back within ${g.back_within_s} s`
+                            : ''}
                     </span>
                 </li>
             {/each}

@@ -871,3 +871,67 @@ async fn the_backlog_tells_a_user_nothing_of_another_environment() {
     assert_eq!(get_auth(base, "/api/backlog?limit=0", &sam).await.0, 400);
     assert_eq!(get_auth(base, "/api/backlog?limit=101", &sam).await.0, 400);
 }
+
+/// The approver reads the reasons of a draft, and they are of its target.
+#[tokio::test]
+async fn a_draft_runs_on_its_own_target_only() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let ask = |target: Value| {
+        json!({
+            "registry_id": made["registry_id"], "env": "staging", "target": target,
+        })
+    };
+    for path in ["/api/runs", "/api/runs/dry-run"] {
+        let (status, body) = post_auth(base, path, &p.olga, ask(json!("orders"))).await;
+        assert_eq!(status, 422, "{path}: {body}");
+        assert!(body.to_string().contains("target cache"), "{path}: {body}");
+    }
+    let (status, body) = post_auth(base, "/api/runs", &p.olga, ask(json!("cache"))).await;
+    assert_eq!(status, 202, "{body}");
+}
+
+/// The daemon keeps a run that a guard ended as `aborted`. Its evidence says
+/// `halted`: the target was not back in time, which is a finding.
+#[tokio::test]
+async fn a_run_that_a_guard_ended_tested_the_draft() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let ask = json!({ "registry_id": made["registry_id"], "env": "staging", "target": "cache" });
+    let (_, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    let run = run["run_id"].as_str().unwrap().to_string();
+    end_run(&p, &run, "aborted", "exp-of-a-halt").await;
+    let page = format!("/api/drafts/{}", made["id"].as_str().unwrap());
+    let says = async || {
+        let (_, page) = get_auth(base, &page, &p.olga).await;
+        page["came_of_it"].clone()
+    };
+    let stopped = says().await;
+    assert!(
+        stopped["says"]
+            .as_str()
+            .unwrap()
+            .starts_with("It is not tested"),
+        "{stopped}"
+    );
+    exec_write(&p.srv, |writer| {
+        writer
+            .execute(
+                "INSERT INTO experiments (experiment_id, title, status, started_at_ns, \
+                 ended_at_ns, duration_ms, method_step_count, rollback_count, test_kind) \
+                 VALUES ('exp-of-a-halt', 'x', 'halted', 1, 2, 1, 1, 0, 'chaos')",
+                (),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    let halted = says().await;
+    let said = halted["says"].as_str().unwrap();
+    assert!(said.contains("which ended halted"), "{halted}");
+    assert_eq!(halted["retest"]["state"], "due", "{halted}");
+}

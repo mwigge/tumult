@@ -61,6 +61,9 @@ pub(crate) struct RunOfADraft {
     id: String,
     version: i64,
     state: String,
+    /// Whether a guard ended it. The state of such a run is `aborted`, as that
+    /// of a run that a person stopped, and its evidence says `halted`.
+    halted: bool,
     experiment_id: Option<String>,
     queued_at_ns: i64,
     ended_at_ns: Option<i64>,
@@ -70,6 +73,10 @@ impl RunOfADraft {
     /// Whether the run held, or `None` while it goes on and when it proves
     /// nothing.
     fn held(&self) -> Option<bool> {
+        // The target did not stay healthy, or was not back in time.
+        if self.halted {
+            return Some(false);
+        }
         match self.state.as_str() {
             run_state::PASSED => Some(true),
             run_state::DEVIATED | run_state::FAILED => Some(false),
@@ -206,6 +213,7 @@ fn runs_of(reader: &Reader) -> Result<RunsByText, String> {
             id: text("id").unwrap_or_default(),
             version: 0,
             state: text("state").unwrap_or_default(),
+            halted: text("evidence").is_some_and(|status| status.eq_ignore_ascii_case("halted")),
             experiment_id: text("experiment_id"),
             queued_at_ns: row["queued_at_ns"].as_i64().unwrap_or_default(),
             ended_at_ns: row["ended_at_ns"].as_i64(),
@@ -223,6 +231,8 @@ fn runs_of(reader: &Reader) -> Result<RunsByText, String> {
 fn runs_sql() -> String {
     format!(
         "SELECT r.id, g.content_hash, {} AS environment, r.state, r.experiment_id, \
+             (SELECT any_value(x.status) FROM experiments x \
+                 WHERE x.experiment_id = r.experiment_id) AS evidence, \
              r.queued_at_ns, r.ended_at_ns \
          FROM runs r INNER JOIN run_registry g ON g.id = r.registry_id {} \
          WHERE EXISTS (SELECT 1 FROM experiment_drafts d \
@@ -333,15 +343,29 @@ fn in_a_sentence(runs: &[RunOfADraft]) -> String {
             last.state
         );
     };
-    let broke_before = runs.iter().any(|run| run.held() == Some(false));
+    // A failed run is one whose own steps did not work: it broke nothing.
+    let shows_nothing = |run: &RunOfADraft| run.state == "failed";
+    let broke_before = runs
+        .iter()
+        .any(|run| run.held() == Some(false) && !shows_nothing(run));
     match judged.held() {
         Some(true) if broke_before => {
             format!("It broke before, and held again in the run {}.", judged.id)
         }
         Some(true) => format!("Tested: it held in the run {}.", judged.id),
+        _ if shows_nothing(judged) => format!(
+            "The run {} shows nothing: a step of it did not do what the plan says. Look at the \
+             step on the page of the run, then run it again.",
+            judged.id
+        ),
         _ => format!(
             "Tested: it broke in the run {}, which ended {}. No run since shows a fix.",
-            judged.id, judged.state
+            judged.id,
+            if judged.halted {
+                "halted"
+            } else {
+                &judged.state
+            }
         ),
     }
 }
@@ -447,6 +471,7 @@ mod tests {
                 id: format!("r{n}"),
                 version: 1,
                 state: (*state).to_string(),
+                halted: *state == "halted",
                 experiment_id: Some(format!("e{n}")),
                 queued_at_ns: n,
                 ended_at_ns: Some(n + 1),
@@ -474,11 +499,20 @@ mod tests {
             ),
             (
                 &["passed", "failed", "aborted"],
-                "Tested: it broke in the run r1, which ended failed. No run since shows a fix.",
+                "The run r1 shows nothing: a step of it did not do what the plan says. Look at the \
+                 step on the page of the run, then run it again.",
+            ),
+            (
+                &["passed", "halted"],
+                "Tested: it broke in the run r1, which ended halted. No run since shows a fix.",
+            ),
+            (
+                &["deviated", "passed"],
+                "It broke before, and held again in the run r1.",
             ),
             (
                 &["failed", "passed"],
-                "It broke before, and held again in the run r1.",
+                "Tested: it held in the run r1.",
             ),
         ] {
             assert_eq!(in_a_sentence(&runs(states)), said, "{states:?}");

@@ -27,4 +27,4 @@ case "${NEW_VALUE}" in
 esac
 
 redis_target
-redis_at SET "${KEY}" "${NEW_VALUE}"
+redis_must SET "${KEY}" "${NEW_VALUE}"

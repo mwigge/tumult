@@ -1,8 +1,8 @@
 //! Static validation of experiment definitions before execution.
 
 use crate::types::{
-    Activity, Experiment, LoadConfig, LoadProfile, LoadTool, Provider, TestKind, Tolerance,
-    MAX_LOAD_RPS,
+    Activity, ActivityType, Experiment, Guard, LoadConfig, LoadProfile, LoadTool, Provider,
+    TestKind, Tolerance, MAX_LOAD_RPS,
 };
 
 use super::EngineError;
@@ -156,6 +156,12 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
         if guard.min_breaches == 0 {
             return Err(EngineError::GuardInvalidMinBreaches {
                 guard: guard.name.clone(),
+            });
+        }
+        if let Some(reason) = no_planned_outage(experiment, guard) {
+            return Err(EngineError::GuardInvalidBackWithin {
+                guard: guard.name.clone(),
+                reason,
             });
         }
         match &guard.probe.tolerance {
@@ -652,6 +658,23 @@ fn validate_thresholds(load: &LoadConfig) -> Result<(), EngineError> {
     Err(EngineError::LoadProfileInvalid {
         reason: format!("oha checks no threshold named '{unknown}'"),
     })
+}
+
+/// The most seconds that a planned outage takes: one hour.
+const MAX_BACK_WITHIN_S: f64 = 3_600.0;
+
+/// Why the `back_within_s` of `guard` can not hold in `experiment`. None when
+/// it can, or when the guard has none.
+fn no_planned_outage(experiment: &Experiment, guard: &Guard) -> Option<&'static str> {
+    let back_within_s = guard.back_within_s?;
+    if !(back_within_s > 0.0 && back_within_s <= MAX_BACK_WITHIN_S) {
+        return Some("it must be more than 0 and at most 3600");
+    }
+    let starts_the_outage = experiment
+        .method
+        .first()
+        .is_some_and(|step| step.activity_type == ActivityType::Action);
+    (!starts_the_outage).then_some("the first step of the method is no action")
 }
 
 #[cfg(test)]

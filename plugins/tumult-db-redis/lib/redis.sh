@@ -64,6 +64,28 @@ redis_cli_at() {
     fi
 }
 
+# Run redis-cli with the arguments that follow, as redis_at does, and fail
+# when the server refuses: redis-cli prints an error reply and exits 0.
+redis_must() {
+    REPLY=$(redis_at "$@") || {
+        echo "${REPLY}" >&2
+        exit 1
+    }
+    redis_took "${REPLY}"
+    echo "${REPLY}"
+}
+
+# Fail unless the reply $1 is one of a command that was done: OK, or a number.
+redis_took() {
+    case "$1" in
+        OK|'(integer) '[0-9]*) return 0 ;;
+        ''|*[!0-9]*)
+            echo "error: Redis did not do it. It says: $1" >&2
+            exit 1
+            ;;
+    esac
+}
+
 # Refuse a key that does not start with tumult: (a key a test writes or
 # removes), or that holds more than letters, digits and _ . : -.
 # Usage: validate_test_key "TUMULT_KEY" "$KEY"

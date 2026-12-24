@@ -49,7 +49,8 @@ guards[1]:
       pause_before_s: null
       pause_after_s: null
       background: false
-    min_breaches: 10
+    min_breaches: 2
+    back_within_s: 10
 blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 3 s, and unpause-container brings it back. The run stops when it is not back within 10 s, and a run that stops undoes the fault."
 max_concurrent_faults: 1
 method[2]:

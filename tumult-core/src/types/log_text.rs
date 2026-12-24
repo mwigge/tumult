@@ -26,6 +26,30 @@ pub fn bounded_log_text(text: &str) -> Cow<'_, str> {
     Cow::Owned(kept)
 }
 
+/// `address` as a log, a trace or the text of a plan shows it: a user, a query
+/// and a fragment can be a secret, so `***` stands for each. Any other text,
+/// such as the path of a load script, stays as it is.
+#[must_use]
+pub fn shown_address(address: &str) -> Cow<'_, str> {
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return Cow::Borrowed(address);
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(end);
+    let (user, host) = match authority.rsplit_once('@') {
+        Some((_, host)) => ("***@", host),
+        None => ("", authority),
+    };
+    let (path, more) = match path.find(['?', '#']) {
+        Some(at) => (&path[..=at], "***"),
+        None => (path, ""),
+    };
+    if user.is_empty() && more.is_empty() {
+        return Cow::Borrowed(address);
+    }
+    Cow::Owned(format!("{scheme}://{user}{host}{path}{more}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,6 +60,22 @@ mod tests {
             bounded_log_text("connection refused (os error 111)"),
             Cow::Borrowed("connection refused (os error 111)")
         ));
+    }
+
+    #[test]
+    fn an_address_is_shown_without_what_can_be_a_secret() {
+        for (address, shown) in [
+            ("http://shop.lab/health", "http://shop.lab/health"),
+            ("http://shop.lab/a?token=x&b=c", "http://shop.lab/a?***"),
+            ("http://shop.lab?x#y", "http://shop.lab?***"),
+            ("https://shop.lab/a#x?y", "https://shop.lab/a#***"),
+            ("http://u:p@shop.lab:80/a", "http://***@shop.lab:80/a"),
+            ("http://u:p@shop.lab", "http://***@shop.lab"),
+            ("http://shop.lab/a@b", "http://shop.lab/a@b"),
+            ("load/checkout.js", "load/checkout.js"),
+        ] {
+            assert_eq!(shown_address(address), shown);
+        }
     }
 
     #[test]

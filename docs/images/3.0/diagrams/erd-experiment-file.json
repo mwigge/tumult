@@ -324,6 +324,10 @@
         {
           "name": "min_breaches",
           "type": "number, 1"
+        },
+        {
+          "name": "back_within_s",
+          "type": "seconds"
         }
       ],
       "sources": [

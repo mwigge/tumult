@@ -142,8 +142,14 @@ pub async fn create(
             "interval_s must be between {MIN_INTERVAL_S} and {MAX_INTERVAL_S} seconds"
         )));
     }
-    let def =
-        crate::runs::registry_or_404(&state, &principal, &req.registry_id, Some(&*req.env)).await?;
+    let def = crate::runs::registry_or_404(
+        &state,
+        &principal,
+        &req.registry_id,
+        Some(&*req.env),
+        req.target.as_deref(),
+    )
+    .await?;
     crate::runs::require_runnable(&state, &def).await?;
     let (experiment, injected) = crate::runs::prepared(&state, &def.definition_toon, &req.vars)
         .await?

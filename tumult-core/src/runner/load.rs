@@ -5,7 +5,7 @@
 //! enriching the span with result metrics when the load test is stopped.
 
 use super::{LoadExecutor, LoadHandle, RunConfig, RunnerError, TRACER_NAME};
-use crate::types::{Experiment, LoadConfig, LoadResult};
+use crate::types::{shown_address, Experiment, LoadConfig, LoadResult};
 
 use opentelemetry::trace::{TraceContextExt, Tracer};
 use opentelemetry::KeyValue;
@@ -110,7 +110,7 @@ pub(super) fn start_load(
                 ),
                 KeyValue::new(
                     "resilience.load.script",
-                    load_config.script.display().to_string(),
+                    shown_address(&load_config.script.to_string_lossy()).into_owned(),
                 ),
             ])
             .start(&load_tracer);
@@ -127,7 +127,7 @@ pub(super) fn start_load(
             Ok(handle) => {
                 tracing::info!(
                     tool = %load_config.tool,
-                    script = %load_config.script.display(),
+                    script = %shown_address(&load_config.script.to_string_lossy()),
                     "load test started"
                 );
                 Some(handle)

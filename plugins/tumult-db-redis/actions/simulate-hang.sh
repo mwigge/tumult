@@ -9,6 +9,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../lib/redis.sh"
 
 HOST="${TUMULT_REDIS_HOST:-localhost}"
 PORT="${TUMULT_REDIS_PORT:-6379}"
@@ -26,10 +27,34 @@ fi
 
 export REDISCLI_AUTH="${TUMULT_REDIS_AUTH:-}"
 
-echo "simulating Redis hang for ${DURATION}s via DEBUG SLEEP"
-# NOTE: redis-cli is backgrounded so this action returns immediately. The
-# DEBUG SLEEP self-terminates after TUMULT_DURATION seconds, but the
-# background process is invisible to the runner — it cannot be tracked,
-# awaited, or rolled back early.
-redis-cli -h "${HOST}" -p "${PORT}" DEBUG SLEEP "${DURATION}" &
-echo "Redis hang initiated for ${DURATION}s"
+# redis-cli runs in the background, so this action returns while Redis hangs.
+# A server that refuses the command answers at once: Redis 7 takes DEBUG only
+# with enable-debug-command in its configuration. So the answer is awaited for
+# a second, and what comes back in that time says whether Redis hangs.
+# The hang ends by itself after TUMULT_DURATION seconds.
+ANSWER=$(mktemp -d)
+trap 'rm -rf "${ANSWER}"' EXIT
+
+echo "making Redis hang for ${DURATION}s with DEBUG SLEEP"
+(
+    CODE=0
+    redis-cli -h "${HOST}" -p "${PORT}" DEBUG SLEEP "${DURATION}" >"${ANSWER}/reply" 2>&1 || CODE=$?
+    echo "${CODE}" 2>/dev/null >"${ANSWER}/code"
+) >/dev/null 2>&1 </dev/null &
+
+i=0
+while [ "${i}" -lt 10 ] && [ ! -s "${ANSWER}/code" ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
+if [ ! -s "${ANSWER}/code" ]; then
+    echo "Redis hangs"
+    exit 0
+fi
+REPLY=$(cat "${ANSWER}/reply")
+if [ "$(cat "${ANSWER}/code")" != 0 ]; then
+    echo "error: redis-cli failed. It says: ${REPLY}" >&2
+    exit 1
+fi
+redis_took "${REPLY}"
+echo "Redis hung for ${DURATION}s and answers again"

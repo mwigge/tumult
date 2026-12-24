@@ -207,8 +207,14 @@ it still run, and so does the steady state after the method.
 | `name` | text | | `checkout-answers` |
 | `probe` | step | Read once a second while the method runs. It must have a tolerance: the safe range | |
 | `min_breaches` | number | How many reads in a row outside the tolerance stop the run. Default 1, at least 1 | `3` |
+| `back_within_s` | number | For a method whose first step takes the target down by design: the seconds from the start of the method in which it has to be healthy again. Above 0, at most 3600 | `10` |
 
 A breach stops the method, runs the rollbacks and ends the run `halted`.
+
+With `back_within_s`, a failed read before that time is the planned outage. A
+target that is not healthy again by then halts the run. When no read saw the
+outage, the run ends `failed`: it shows nothing. It is no recovery target, so
+the run does not become a DR test. For that, set `rto_target_s`.
 
 | Control field | Type | What it means |
 |---|---|---|

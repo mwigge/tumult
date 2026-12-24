@@ -123,7 +123,7 @@ actions[12]:
     description: Exhaust connection pool by opening idle connections
     fits[1]: postgres
     on_a_service: listed
-    programs[6]: date,dirname,mktemp,psql,rm,sed
+    programs[7]: date,dirname,head,mktemp,psql,rm,sed
     arguments[7]:
       - name: connection_count
         type: integer

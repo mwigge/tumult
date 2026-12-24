@@ -867,6 +867,7 @@ fn guarded_playbook() -> Experiment {
             name: "guard".into(),
             probe: echo_probe("guard-probe"),
             min_breaches: 1,
+            back_within_s: None,
         }],
         rollbacks: vec![rollback],
         ..Default::default()
@@ -1586,6 +1587,7 @@ fn write_playbook_with_guard(dir: &std::path::Path, probe: Activity) -> String {
             name: "guard".into(),
             probe,
             min_breaches: 1,
+            back_within_s: None,
         }],
         ..Default::default()
     };

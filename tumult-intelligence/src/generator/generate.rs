@@ -9,8 +9,8 @@ use tumult_core::tool_policy::{Rule, Seat, ToolPolicy, Verdict};
 use tumult_ingest::approvals::{classify, introspect, TierInput};
 use tumult_plugin::discovery::DiscoveryReport;
 
-use super::draft::{draft, planned, Draft, SetArgument, Step};
-use super::fit::{FitEntry, FitTable, MaySet, TargetClass};
+use super::draft::{draft, Draft, SetArgument, Step};
+use super::fit::{FitEntry, FitTable, MaySet, Property, TargetClass};
 use super::knowledge::{Knowledge, Peak};
 use super::load;
 use super::rules::{fire, peak_without_load_test, Facts, Fired};
@@ -282,7 +282,12 @@ fn ranked_of<'a>(
             .push(not_offered(target, String::new(), &reason));
         return;
     }
-    let classes = target.classes();
+    let mut classes = target.classes();
+    // A fault on a container that is not known to be its own is not offered,
+    // and the reason says so.
+    if target.left_out.contains_key(&Property::Container) {
+        classes.insert(TargetClass::Container);
+    }
     if classes.is_empty() {
         let reason = format!(
             "Tumult does not know what kind of system {} is. Add technology under target in its \
@@ -330,36 +335,16 @@ fn candidate(
     why: Vec<Fired>,
     values: &BTreeMap<String, String>,
 ) -> Result<Candidate, String> {
-    let hypothesis = match acts {
-        Acts::Fault(entry) => match planned(entry, values) {
-            Some(planned) => format!(
-                "{} is healthy again, back within {} seconds of the start of {}, which takes it \
-                 down for {} seconds.",
-                target.label,
-                planned.back_within_s,
-                entry.id(),
-                planned.down_s
-            ),
-            None => format!(
-                "{} stays healthy while {} acts on it, and is healthy again after.",
-                target.label,
-                entry.id()
-            ),
-        },
-        Acts::Load(_) => format!(
-            "{} answers its busiest minute again, in time and with few errors.",
-            target.label
-        ),
-    };
     let Draft {
         experiment,
         fault,
         probe,
         rollback,
     } = match acts {
-        Acts::Fault(entry) => draft(entry, target, table, plugins, &hypothesis, values)?,
-        Acts::Load(peak) => load::draft(target, peak, table, plugins, &hypothesis, values)?,
+        Acts::Fault(entry) => draft(entry, target, table, plugins, values)?,
+        Acts::Load(peak) => load::draft(target, peak, table, plugins, values)?,
     };
+    let hypothesis = experiment.description.clone().unwrap_or_default();
     let on_a_service = on_a_service(&experiment, plugins)?;
     let toon = tumult_authoring::encode_experiment(&experiment).map_err(|e| e.to_string())?;
     let environment = target.environment.clone().unwrap_or_default();

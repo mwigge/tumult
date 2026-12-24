@@ -113,6 +113,10 @@ const SIGNAL: &str = "tumult-containers::kill-container";
 /// 10, so a run stops within about 10 seconds of the target getting worse.
 pub const MAX_GUARD_BREACHES: u32 = 10;
 
+/// The longest outage that a guard may wait for when the method plans one, in
+/// seconds: the longest of the drafts that Tumult suggests.
+pub const MAX_PLANNED_OUTAGE_S: f64 = 30.0;
+
 /// The rule that a fault needs a guard.
 pub const RULE_GUARD: &str = "agent.guard";
 /// The rule that a fault that stays needs a rollback.
@@ -264,9 +268,13 @@ fn is_blank(text: Option<&str>) -> bool {
 }
 
 /// Whether `guard` can stop a run: its probe looks at something, and it does
-/// not wait longer than [`MAX_GUARD_BREACHES`].
+/// not wait longer than [`MAX_GUARD_BREACHES`] or [`MAX_PLANNED_OUTAGE_S`].
 fn is_a_real_guard(guard: &Guard) -> bool {
-    !only_waits(&guard.probe.provider) && guard.min_breaches <= MAX_GUARD_BREACHES
+    !only_waits(&guard.probe.provider)
+        && guard.min_breaches <= MAX_GUARD_BREACHES
+        && guard
+            .back_within_s
+            .is_none_or(|seconds| seconds <= MAX_PLANNED_OUTAGE_S)
 }
 
 fn only_waits(provider: &Provider) -> bool {

@@ -105,25 +105,46 @@ shows it under the rollbacks.
 Some faults make the probe of the target fail by design. Such a draft does not
 say that the target stays healthy. It says that the target is back in time:
 
-| Fault | The target is down | It gets to come back | The guard stops the run after |
-|---|---|---|---|
-| `pause-container` | 3 s, then the method runs `unpause-container` | 2 s | 10 failed looks |
-| `kill-container` | 2 s, then the method runs `start-container` | 3 s | 10 failed looks |
-| `simulate-hang`, `block-clients` | As long as `duration` says | 5 s | 5 failed looks for 5 s, 10 for 20 s |
+| Fault | The target is down | It has to be back within |
+|---|---|---|
+| `pause-container` | 3 s, then the method runs `unpause-container` | 10 s |
+| `kill-container` | 2 s, then the method runs `start-container` | 10 s |
+| `simulate-hang`, `block-clients` | As long as `duration` says | `duration` and 10 s |
 
 - **The same undo is in the rollbacks too.** A run that stops early undoes the
   fault there. When the method did it already, it does nothing.
-- **The guard stops the run when the outage lasts longer than planned.** Its
-  count follows from the planned time, 5 s of margin, and how often it looks:
-  each second, and each 3 seconds on a target that hangs. It is never more
-  than 10, so the run of an agent stops soon.
-- **A target that needs longer to start ends the run.** That is a finding: the
-  run says it was not back in time, and the rollback starts it. For a larger
+- **The time in the title is the limit.** The guard has it as
+  [`back_within_s`](../guides/experiment-format.md#guards-and-controls). A target that no
+  look saw healthy again by then halts the run, however long one look takes.
+- **An outage that no look saw is no pass.** The run ends `failed`, and its
+  first step says that the outage was not seen. The step did nothing, or the
+  target was back before the next look. The run shows nothing, and the fault
+  is offered again.
+- **A target that needs longer to start halts the run.** That is a finding: the
+  target was not back in time, and the rollback starts it. For a larger
   database, a person writes the test with the time it needs.
-- **The method lasts half as long again**, so the guard has the time to stop it.
+- **It is no DR test.** The limit is of the guard, not a recovery target, so
+  the run does not count for the DR tests that are due.
+
+Redis 7 refuses `DEBUG` unless its configuration has `enable-debug-command`.
+Then the step of `simulate-hang` fails and says so. `block-clients` works
+without it.
 
 For any other fault, such as latency or a connection kill, two failed looks in
 a row stop the run.
+
+## What a draft checks
+
+A draft says that the target is healthy only when something looks at that:
+
+| The target | The check of the draft |
+|---|---|
+| A database or a cache | A probe of its plugin that logs in or asks for an answer |
+| An application, and its definition has a `tumult-http::check` | That check, with its own rules for a good answer. In the guard it waits for 2 s at most |
+| An application without one | Only whether the container runs. The title and the text say so, and that the health of the application was not looked at |
+
+A check that sends a header or a body is not used: these can hold a secret. On
+the daemon, the tool policy has to list the host of the check.
 
 ## How a draft reaches the target
 
@@ -137,9 +158,25 @@ aims by the same argument takes them, a probe among them.
 | One definition names no user, another of the same server does | The user of the other one, and the draft names its source |
 | Two definitions name another user each | Each draft has the user of its own definition, and says who names another |
 | A definition names none, and the others disagree | No draft of a fault that needs it, with the reason |
-| A step on one system acts on the container of another, which has a definition of its own | No draft for the first system acts there |
 | They get in with a password | No draft of a fault that needs it: a person writes the file |
 | They take the value from the configuration or a secret | The same |
+
+### Whose a server is
+
+A definition can act on another system than its own. The one of an application
+can pause its database, and the drill of a database can look at a client. So a
+draft takes a container or a host only when it is known to be the target:
+
+| What the registered definitions say | What you get |
+|---|---|
+| Its name is the one of the system, or holds it: `shop-app-1` for `app` | A draft |
+| A tool made for the technology of the system works in it, as a query does in a database | A draft |
+| Another system of the same environment works in it | No draft here. The reason names the other system |
+| Two systems work in it | No draft for either: it is not clear whose it is |
+| A step only acts on it or looks at it, and the name says nothing | No draft. Register a definition whose target it is |
+
+A draft takes the host, the port, the database and the user from steps on one
+server. It never puts two servers together.
 
 ## Why a fault is worth a run
 
@@ -167,7 +204,7 @@ A minute in which a run of Tumult put a load on something does not count.
 
 | Part of the load | Where it comes from |
 |---|---|
-| Address | The URL a registered definition puts a load on, else the one it checks |
+| Address | The URL a registered definition puts a load on, else the one it checks. No draft when it holds a user, a query or a fragment: these can be a secret |
 | Rate | The requests a second of that minute, rounded up: `max_rps`. The load tool never sends more |
 | Users | The requests a second times the time one took on average, rounded up. 1 to 200 |
 | Length | 120 s, or what the caller sets with `duration_s`: 60 to 600 s |
@@ -186,7 +223,7 @@ so. The tool is `oha`, and the file passes the checks of any load profile.
 |---|---|
 | Fault | One step of the function, with only the arguments it declares |
 | Steady state | A probe that fits the target, with the answer of a healthy target. For PostgreSQL it logs in as the user of the fault |
-| Guard | The same probe; two misses in a row stop the run, or more for an [outage by design](#a-fault-that-takes-the-target-down) |
+| Guard | The same probe; two misses in a row stop the run. For an [outage by design](#a-fault-that-takes-the-target-down) it waits until the target has to be back |
 | Rollback | The undo of a fault that lasts until it runs, once more after the one in the method, run only once the method started |
 | Target | The system, technology and environment of the node |
 | Blast radius | One sentence on what the fault touches and how it ends |

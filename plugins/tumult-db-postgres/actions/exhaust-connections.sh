@@ -36,6 +36,8 @@ echo "opening ${COUNT} idle connections to ${DATABASE} for ${DURATION}s"
 
 set -f
 PIDS=""
+# What PostgreSQL says to the connections that it does not take.
+REFUSED=$(mktemp)
 # Trap to clean up background processes and pgpass file on signal/exit
 # PIDS holds the process ids that this script started, split on blanks on
 # purpose. No word of it is read as a file pattern (set -f above).
@@ -43,22 +45,33 @@ cleanup() {
     for PID in ${PIDS}; do
         kill "${PID}" 2>/dev/null || true
     done
-    rm -f "${PGPASS_FILE}"
+    rm -f "${PGPASS_FILE}" "${REFUSED}"
 }
 trap cleanup EXIT INT TERM
 
 i=0
 while [ "$i" -lt "${COUNT}" ]; do
     psql -h "${HOST}" -p "${PORT}" -U "${USER}" -d "${DATABASE}" -c \
-        "SELECT pg_sleep(${DURATION});" >/dev/null 2>&1 &
+        "SELECT pg_sleep(${DURATION});" >/dev/null 2>>"${REFUSED}" &
     PIDS="${PIDS} $!"
     i=$((i + 1))
 done
 
-echo "${COUNT} connections opened, holding for ${DURATION}s"
+echo "holding the connections for ${DURATION}s"
 
+HELD=0
 for PID in ${PIDS}; do
-    wait "${PID}" 2>/dev/null || true
+    if wait "${PID}" 2>/dev/null; then
+        HELD=$((HELD + 1))
+    fi
 done
 
-echo "all connections released"
+# Some are refused at the limit of the server, which is the fault. When it
+# took none, nothing was held.
+if [ "${HELD}" -eq 0 ] && [ "${COUNT}" -gt 0 ]; then
+    echo "error: PostgreSQL took none of the ${COUNT} connections. It says:" >&2
+    head -n 3 "${REFUSED}" >&2
+    exit 1
+fi
+
+echo "held ${HELD} of ${COUNT} connections, all released"

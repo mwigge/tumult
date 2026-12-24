@@ -454,14 +454,18 @@ impl TumultHandler {
             return (Outcome::Refused, Err(CallToolError::from_message(refusal)));
         }
         match self.dispatch(caller, params, &sender).await {
-            Ok(result) if result.is_error == Some(true) => {
+            Ok(result) => {
+                let outcome = if result.is_error == Some(true) {
+                    Outcome::Failed
+                } else {
+                    Outcome::Done
+                };
                 let result = match self.host_paths() {
                     Some(paths) => paths.hidden_in_result(result),
                     None => result,
                 };
-                (Outcome::Failed, Ok(result))
+                (outcome, Ok(result))
             }
-            Ok(result) => (Outcome::Done, Ok(result)),
             Err(error) => {
                 let error = error.of_the_tool(&params.name);
                 let error = match self.host_paths() {
