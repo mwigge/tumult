@@ -10,6 +10,7 @@ use tumult_test_utils::{capture_spans_async, EnvGuard};
 use super::{serve, serve_on, ServeOptions, Transport};
 
 mod identity;
+mod sessions;
 mod sources;
 
 const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
