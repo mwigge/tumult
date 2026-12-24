@@ -6,7 +6,7 @@ use super::exec_write;
 use crate::IngestWriter;
 
 /// The audit event that says which steps of a run are under an entry of
-/// the operator: its detail has one line for each, and [`NONE`] when the run
+/// the operator: its detail has one line for each, and `none` when the run
 /// has none. A run without the event keeps no record of them.
 pub const UNDER_OPERATOR_ENTRIES: &str = "under_operator_entries";
 

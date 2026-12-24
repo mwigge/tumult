@@ -437,7 +437,7 @@ pub fn write_process_experiment(dir: &Path, name: &str, path: &str, arguments: &
 /// [`write_process_experiment`], with what an agent has to give a fault: a
 /// guard, a rollback, an environment and a blast radius.
 pub fn write_whole_experiment(dir: &Path, name: &str, path: &str, arguments: &[&str]) {
-    use tumult_core::types::{Activity, ActivityType, ExperimentTarget, Guard, Provider};
+    use tumult_core::types::{Activity, ActivityType, ExperimentTarget, Guard};
     let mut experiment = process_experiment(path, arguments);
     experiment.rollbacks = vec![Activity {
         name: "undo".into(),
