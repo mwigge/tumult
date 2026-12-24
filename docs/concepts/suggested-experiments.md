@@ -202,6 +202,9 @@ A run of a draft is T3 until an admin binds it to an environment. The
 environment and the tier come from the definition, and the suggestion
 says so.
 
+A draft of `pause-container` or `kill-container` stays T3 when it is bound:
+the undo in its method is a second kind of action, and the tier counts kinds.
+
 ## Make a draft of a suggestion
 
 On the daemon, a suggestion becomes a draft that a person reads. Its page
