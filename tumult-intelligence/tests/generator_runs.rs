@@ -111,6 +111,7 @@ impl StandIn {
             Now::Hangs(until) => {
                 let left = until.saturating_duration_since(Instant::now());
                 let waits = seconds(timeout_s);
+                // sleep: the target hangs, and the probe waits for it
                 std::thread::sleep(left.min(waits));
                 answered(left < waits, healthy(function))
             }
