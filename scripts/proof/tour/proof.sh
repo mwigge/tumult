@@ -10,8 +10,8 @@
 #      the host no container named demo-control-panel; labs has the token
 #      tumult-mcp takes and no bootstrap token; the home page of the labs
 #      shell starts with the tour and links to Krönika; the tour reaches
-#      tumult-mcp with an operator token; tumultd has the Docker socket, and
-#      tumult-mcp and labs have none; the first lesson calls discover,
+#      tumult-mcp with an operator token; docker-proxy has the Docker socket,
+#      and tumultd, tumult-mcp and labs have none; the first lesson calls discover,
 #      validate, dry run and submit through tumult-mcp, the run waits, admin
 #      approves it through the API, it completes as planned, the lesson says
 #      "Saved in Krönika" with a link, and Krönika holds the run in the
@@ -61,7 +61,7 @@ clone="$work/clone-run$run"
 checklog="$work/check-run$run.log"
 # The names of the stack, and the name of the old panel: a container of it
 # left by an older stack would make the check of its absence meaningless.
-names=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
     demo-mcp demo-control-panel demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 

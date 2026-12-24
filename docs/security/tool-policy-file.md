@@ -439,7 +439,7 @@ allow_steps[1]:
 
 | File | Used by | What it lists |
 |---|---|---|
-| `docker/policies/demo.toon` | The MCP server of the demo, through `TUMULT_TOOL_POLICY` | The hosts and targets the demo steps call, the k6 folder of the examples, the marked functions of the demo (rehearsal, proxies, timewarp, and the backup, drop and restore of `orders`), and the three SSH commands of `demo-ssh.toon` on the throwaway host `demo-sshd` |
+| `docker/policies/demo.toon` | The daemon and the MCP server of the demo, through `TUMULT_TOOL_POLICY` | The hosts and targets the demo steps call, `DOCKER_HOST` for the steps, the k6 folder of the examples, the marked functions of the demo (rehearsal, proxies, timewarp, one CPU load, and the backup, drop and restore of `orders`), and the three SSH commands of `demo-ssh.toon` on the throwaway host `demo-sshd` |
 | `docker/policies/labs.toon` | The labs image, as its system file | The hosts the lessons call, the two lab Postgres servers, `PGPASSWORD` for the steps, the PostgreSQL 16 client on the path, and the backup, drop and restore of `orders` |
 | `docker/policies/kronika.toon` | The daemon of the Krönika stack, through `TUMULT_TOOL_POLICY` | Only the rehearsal functions that the Krönika experiments start |
 
@@ -449,7 +449,8 @@ allow_steps[1]:
 http_hosts[3]: "demo-app:8080", "demo-app:9999", "127.0.0.1:18080"
 targets[4]: "127.0.0.1:18080", demo-app, demo-postgres, demo-postgres-standby
 load_scripts[1]: /demo/examples/k6
-service_functions[13]: tumult-db-postgres/backup, "tumult-db-postgres/drop-database:orders", "tumult-db-postgres/restore:orders", tumult-net/inject_latency, tumult-net/stop_proxy, tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker, tumult-timewarp/rng-pressure, tumult-timewarp/token-ttl
+service_functions[14]: tumult-db-postgres/backup, "tumult-db-postgres/drop-database:orders", "tumult-db-postgres/restore:orders", tumult-net/inject_latency, tumult-net/stop_proxy, tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker, tumult-stress/cpu-stress, tumult-timewarp/rng-pressure, tumult-timewarp/token-ttl
+step_env[1]: DOCKER_HOST
 allow_remote[3]{host,user,port,command,key_file,accept_any_host_key}:
   demo-sshd,tumult,22,echo alive,/demo/ssh-key/id_ed25519,true
   demo-sshd,tumult,22,uname -a,/demo/ssh-key/id_ed25519,true

@@ -98,8 +98,8 @@ services:
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - copy .env.example to .env and set a value}
       # The authoring catalog (GET /api/authoring/catalog) lists the script
       # plugins of the binary. The image ships the Docker CLI, but this file
-      # mounts no Docker socket and gives no key of a target. In the demo
-      # stack docker-compose.labs.yml adds both.
+      # gives no Docker and no key of a target. In the demo stack
+      # docker-compose.labs.yml gives both, Docker through its docker-proxy.
       # Forecast provider for /api/forecast and /api/runs/{id}/impact. Empty
       # (the default) = the built-in Holt-Winters provider. To use the
       # Timestral sidecar below, start with the `forecast` profile:

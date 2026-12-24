@@ -55,7 +55,7 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=11712
+LIMITS_MIB=11776
 SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
@@ -463,8 +463,8 @@ build_images() {
 }
 
 # The group of the Docker socket, as a container that mounts it sees it:
-# the group docker of a Linux host, root on Docker Desktop. tumultd runs as
-# a user that is not root and joins this group to reach the socket.
+# the group docker of a Linux host, root on Docker Desktop. docker-proxy
+# runs as a user that is not root and joins this group to reach the socket.
 socket_group() {
     docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker.sock \
         tumult-mcp:demo -c %g /var/run/docker.sock

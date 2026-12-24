@@ -2434,14 +2434,24 @@ class OneStackTests(unittest.TestCase):
                 self.assertNotIn("control panel", text.lower())
                 self.assertNotIn("8087", text)
 
-    def test_the_stack_has_one_network_and_it_is_the_default_of_the_project(self):
-        # Krönika and the labs name no network: their services join the default one.
+    def test_the_stack_has_one_network_and_one_more_for_the_docker_proxy(self):
+        # Krönika and the labs name no network: their services join the default
+        # one. Only docker-proxy is off it, on a network it shares with tumultd.
         self.assertEqual(top_level(DEMO.read_text(), "networks"), DEFAULT_NETWORK)
         self.assertIsNone(top_level(KRONIKA.read_text(), "networks"))
-        self.assertIsNone(top_level(LABS.read_text(), "networks"))
-        for name, block in stack_services().items():
-            with self.subTest(service=name):
-                self.assertNotRegex(block, r"(?m)^    networks:")
+        self.assertEqual(
+            top_level(LABS.read_text(), "networks").strip(),
+            "docker-calls:\n    internal: true",
+        )
+        named = {
+            name: found[1]
+            for name, block in stack_services().items()
+            if (found := re.search(r"(?m)^    networks:(.*)$", block))
+        }
+        self.assertEqual(named, {"docker-proxy": " [docker-calls]"})
+        # What the labs file adds to tumultd of the Krönika file keeps it on
+        # the default network too.
+        self.assertIn("\n    networks: [default, docker-calls]\n", LABS.read_text())
 
     def test_every_port_of_the_stack_binds_loopback(self):
         for name, block in stack_services().items():

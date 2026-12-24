@@ -44,7 +44,8 @@
 # Each service of the labs has a name no other file of the stack has, since
 # compose merges services of the same name. tumultd is here on purpose: it
 # adds to the service of docker-compose.kronika.yml what the demo
-# experiments need. No service of the labs mounts the Docker socket.
+# experiments need: their files, their tool policy, and docker-proxy, the
+# one service that mounts the Docker socket. No service of the labs does.
 # Each keeps the hardening of the standalone chaos lab: user 10001, a
 # read-only root, no capabilities, no new privileges, and limits. The
 # standalone chaos lab (chaos-lab/docker-compose.yml, port 8089) is
@@ -56,21 +57,24 @@ services:
   # ── What tumultd needs to run the demo experiments ───────────────────
   # Compose adds these lines to tumultd of docker-compose.kronika.yml, which
   # keeps its user, its read-only root and its dropped rights. They are in
-  # this file, as Krönika alone runs no demo experiment: there tumultd has
-  # no socket. It is the one service of the stack with the Docker socket,
-  # and agents do not talk to it: they talk to tumult-mcp, which asks it.
-  #
-  # The socket gives it the Docker of the host, which is root there: the
-  # tool policy, not the user, keeps the steps in bounds. DOCKER_SOCKET_GID
-  # is the group of the socket, which make demo writes to .env.
+  # this file, as Krönika alone runs no demo experiment: there tumultd
+  # reaches no Docker. Here it reaches Docker through docker-proxy below,
+  # which passes only the calls of the demo steps. Agents do not talk to
+  # tumultd: they talk to tumult-mcp, which asks it.
   tumultd:
+    # The network of the stack, and the one it shares with docker-proxy.
+    networks: [default, docker-calls]
+    depends_on:
+      docker-proxy:
+        condition: service_started
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - ../demo/experiments:/demo/experiments:ro
       - ../examples:/demo/examples:ro
       - demo-ssh-key:/demo/ssh-key:ro
-    group_add: ["${DOCKER_SOCKET_GID:-0}"]
     environment:
+      # Docker as the steps reach it. The policy below passes it on to each
+      # step under step_env, and an experiment can not set it.
+      DOCKER_HOST: tcp://docker-proxy:2375
       # The tool policy of the demo (docker/policies/demo.toon, in the image
       # by docker/Dockerfile.tumultd). It holds all that kronika.toon lists,
       # for the seed and its GameDay. On a service a tumult-http step goes
@@ -89,7 +93,8 @@ services:
       # service_functions lists the marked functions the demo steps start,
       # which a service starts only for an entry of its operator: the
       # rehearsal functions of demo/kronika, the proxy steps of demo-net,
-      # rng-pressure and token-ttl of the timewarp demos, and the backup,
+      # rng-pressure and token-ttl of the timewarp demos, the CPU load of
+      # demo-stress, and the backup,
       # the drop and the restore of the example postgres-restore-rpo. The
       # drop and the restore name the one database they allow: orders.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
@@ -103,6 +108,46 @@ services:
       resources:
         limits:
           cpus: "4"
+
+  # ── The one service with the Docker socket ───────────────────────────
+  # docker/docker-proxy/proxy.py passes the calls of the demo steps: read,
+  # pause, unpause, kill, stop, start and restart of demo-app, demo-postgres
+  # and demo-postgres-standby, and psql and pg_isready in the two databases.
+  # It refuses every other call, such as one that makes a container. The
+  # socket is root on the host, so no other service gets it.
+  # DOCKER_SOCKET_GID is the group of the socket, which make demo writes to
+  # .env. The health check asks Docker through the socket, so it also finds
+  # a wrong group. For the calls and the SLO of this part:
+  #   docker exec demo-docker-proxy python -B /proxy.py --status
+  docker-proxy:
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    container_name: demo-docker-proxy
+    user: "10001:10001"
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    init: true
+    command: ["python", "-B", "/proxy.py"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker-proxy/proxy.py:/proxy.py:ro
+    networks: [docker-calls]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-B", "/proxy.py", "--health"]
+      interval: 10s
+      timeout: 10s
+      start_period: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          pids: 64
+          cpus: "0.5"
+          memory: 64M
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
 
   chaos-setup:
     image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
@@ -469,6 +514,11 @@ services:
     restart: unless-stopped
     logging:
       options: {max-size: "5m", max-file: "2"}
+
+# The network of tumultd and docker-proxy alone, with no way out.
+networks:
+  docker-calls:
+    internal: true
 
 volumes:
   lab-control:

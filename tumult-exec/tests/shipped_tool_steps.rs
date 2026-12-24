@@ -1210,9 +1210,9 @@ fn the_demo_daemon_may(plugin: &str, function: &str, argument: &str, target: &st
     matches!(judge(&policy, &plugins, &step), Verdict::Cleared { .. })
 }
 
-/// The daemon holds the Docker socket of the host, so the policy is what
-/// keeps a run off the other containers of that host: those of the stack
-/// itself, and those of other projects.
+/// The policy keeps a run off the other containers of the host: those of
+/// the stack itself, and those of other projects. The proxy before the
+/// Docker socket (docker/docker-proxy/proxy.py) keeps the same list.
 #[cfg(unix)]
 #[test]
 fn the_daemon_of_the_demo_reaches_the_demo_targets_and_no_other_container() {

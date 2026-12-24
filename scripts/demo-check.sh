@@ -76,7 +76,7 @@
 #
 # The warm-up of make demo approves nothing. The person who typed make demo
 # runs its experiments, with `tumult run` in the container of tumultd, the
-# one container that has the Docker socket. The CLI sends each journal to
+# one that reaches Docker, through docker-proxy. The CLI sends each journal to
 # Krönika and its spans to the collector, so the dashboards have data.
 #
 # The demo GameDay runs with the CLI in the container of tumult-mcp: its
@@ -172,7 +172,7 @@ MCP_URL="${MCP_URL:-http://127.0.0.1:$(host_port TUMULT_MCP_PORT 3100)}"
 # Containers that carry a healthcheck we wait on. demo-collector is excluded:
 # its image is distroless (no in-container probe possible), so its readiness is
 # instead proven by the span-throughput assertion at the end of the sweep.
-HEALTH_CONTAINERS=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-mcp)
+HEALTH_CONTAINERS=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-mcp demo-docker-proxy)
 # SigNoz runs unless SIGNOZ=0 left it out of the stack.
 SIGNOZ="${SIGNOZ:-$(env_value SIGNOZ)}"
 [[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz)
@@ -694,6 +694,19 @@ starmap_only() {
   assert_starmap
 }
 
+# The row of the Docker proxy: whether Docker answers through it, and the
+# share of the calls of this check that Docker answered, with its SLO.
+assert_docker_proxy() {
+  local out rc=0
+  out="$($COMPOSE exec -T docker-proxy python -B /proxy.py --status </dev/null 2>&1)" || rc=1
+  if [[ $rc -eq 0 ]]; then
+    pass "${out}"
+    return 0
+  fi
+  fail "${out:-docker-proxy: the check printed nothing}"
+  return 1
+}
+
 finish() {
   echo ""
   echo "------------------------------------------------------------------"
@@ -796,6 +809,9 @@ assert_slo_to_dora || record_fail
 echo ""
 echo "Asserting telemetry landed..."
 assert_telemetry || record_fail
+echo ""
+echo "Asking the Docker proxy for its health and its SLO..."
+assert_docker_proxy || record_fail
 echo ""
 echo "Asking Krönika for the incident its seed imported..."
 assert_incidents || record_fail

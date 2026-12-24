@@ -71,7 +71,8 @@ value here without updating every component that references it.
 - `dr-setup`: one-shot, writes the passwords of the DR pair to the volume `dr-secrets`, which the pair, `dr-orders` and `labs` read, no network
 - `lab-setup`: one-shot once tumultd is healthy, makes the lab users of Krönika and `demo-tour`, and writes the tokens of `lab-runner`, `learner` and `demo-tour` to the volume `lab-daemon`, which only `labs` reads, no host port
 - `demo-traffic` — lightweight traffic generator hitting demo-app (so there is baseline load to disrupt) — no host port
-- `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API). It runs the demo experiments. `docker/docker-compose.labs.yml` gives it the Docker socket, the SSH key, the k6 scripts and the policy `docker/policies/demo.toon`; no other service has the socket
+- `tumultd`: the daemon and web UI of Krönika → 14317:4317 (OTLP gRPC), 14318:4318 (OTLP HTTP, web UI and API). It runs the demo experiments. `docker/docker-compose.labs.yml` gives it the SSH key, the k6 scripts, the policy `docker/policies/demo.toon` and `docker-proxy`
+- `docker-proxy`: the one service with the Docker socket (`docker/docker-proxy/proxy.py`). It passes the Docker calls of the demo steps from tumultd and refuses every other call, on the network `docker-calls` of the two alone, with no host port
 - `seed`, `report`: one-shot services of Krönika: the demo suite and the reports, no host port
 - `forecastd`: the forecast sidecar of Krönika, profile `forecast` only, no host port
 
@@ -79,7 +80,7 @@ value here without updating every component that references it.
 | Service | Memory | CPUs |
 |---|---|---|
 | demo-postgres, demo-postgres-standby | 384M each | 1 each |
-| demo-app | 256M | 4 (Pumba loads it with two CPU workers) |
+| demo-app | 256M | 4 |
 | demo-sshd | 128M | 1 |
 | tumult-collector | 1G | 2 |
 | tumult-mcp | 1G | 4 |
@@ -94,10 +95,11 @@ value here without updating every component that references it.
 | shop | 128M | 1 |
 | lab-pg-primary, lab-pg-standby | 384M each | 1 each |
 | dr-orders | 128M | 0.5 |
+| docker-proxy | 64M | 0.5 |
 | chaos-setup, lab-setup, dr-setup | 64M each | 0.25 each |
 
-By default the limits add up to about 12 GB of memory (11.4 GiB), SigNoz 4
-of them; `SIGNOZ=0` leaves about 7.4 GB. They are limits, not what the stack
+By default the limits add up to about 12 GB of memory (11.5 GiB), SigNoz 4
+of them; `SIGNOZ=0` leaves about 7.5 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
 ## Auth / env
@@ -173,7 +175,7 @@ them. `make demo` warms the dashboards with one per domain, named
 - `demo-net.toon` — tumult-net userspace proxy: latency in front of demo-app
 - `demo-postgres.toon` — `pg_terminate_backend` through `docker exec`: kill connections
 - `demo-container.toon` — container pause (`docker pause`): pause demo-postgres briefly
-- `demo-stress.toon` — Pumba stress: CPU pressure on demo-app container
+- `demo-stress.toon`: `tumult-stress`, CPU load next to demo-app, from the container of tumultd
 - `demo-process.toon` — process fault against demo-app
 - `demo-ssh.toon` — tumult-ssh native execute against demo-sshd
 - `demo-agentic.toon` — an agentic scenario smoke (no external API — bundled fake adapter)

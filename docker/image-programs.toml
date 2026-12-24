@@ -116,8 +116,8 @@ dockerfile = "docker/Dockerfile.tumultd"
 plugins = [
     "tumult-containers",
     "tumult-db-postgres",
-    "tumult-pumba",
     "tumult-rehearsal",
+    "tumult-stress",
     "tumult-timewarp",
 ]
 experiments = [
