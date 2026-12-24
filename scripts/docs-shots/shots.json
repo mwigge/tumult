@@ -2114,6 +2114,9 @@
    ],
    "shows": [
     "h2:has-text(\"SLO budget\")"
+   ],
+   "may": [
+    "empty"
    ]
   },
   {
@@ -2184,13 +2187,7 @@
    "name": "labs-chaos-checks",
    "group": "chaos",
    "after": "labs-chaos-prediction",
-   "height": 900,
-   "steps": [
-    {
-     "scrollTo": "#checks-panel",
-     "offset": 24
-    }
-   ],
+   "crop": "#checks-panel",
    "shows": [
     "#run-checks li.pass"
    ]
@@ -2199,13 +2196,7 @@
    "name": "labs-chaos-saved",
    "group": "chaos",
    "after": "labs-chaos-checks",
-   "height": 900,
-   "steps": [
-    {
-     "scrollTo": "#kronika-panel",
-     "offset": 300
-    }
-   ],
+   "crop": "#kronika-panel",
    "shows": [
     "#kronika-link"
    ]
@@ -2982,6 +2973,12 @@
    "base": "labs",
    "route": "/perf/",
    "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "#page-title",
+     "offset": 300
+    }
+   ],
    "shows": [
     "#shop-status:has-text(\"Shop on build\")"
    ],
@@ -3508,6 +3505,9 @@
     {
      "click": "a.row-link"
     }
+   ],
+   "may": [
+    "empty"
    ],
    "shows": [
     "[data-testid=evidence-steps]"

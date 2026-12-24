@@ -23,7 +23,7 @@
 //   steps   what to do before the picture, in order; see step() below
 //   shows   selectors that must show on the picture; the first one tells a
 //           reader what the picture is about
-//   crop    take this element only
+//   crop    take this element only, with 12 pixels around it
 //   may     the states the picture may show: empty, error, loading
 //
 // Every picture is 1440 CSS pixels wide at device scale 2, in the light
@@ -44,6 +44,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
 const PLAYWRIGHT = join(ROOT, 'web', 'node_modules', 'playwright', 'index.mjs');
 const WIDTH = 1440;
+// How much of the page a cropped picture shows around its element.
+const PAD = 12;
 const SETTLE_MS = Number(process.env.DOCS_SHOTS_SETTLE_MS ?? 1800);
 // A step waits this long, unless it names its own time.
 const STEP_MS = Number(process.env.DOCS_SHOTS_STEP_MS ?? 30000);
@@ -71,7 +73,7 @@ const read = (file, none) => {
 const stack = read(join(work, 'stack.json'));
 const ids = read(join(work, 'ids.json'), {});
 // A terminal picture is the page that cast.py made of its commands.
-const terminal = (shot) => ({ name: shot.name, file: `terminal/${shot.name}.html`, crop: '.terminal' });
+const terminal = (shot) => ({ name: shot.name, file: `terminal/${shot.name}.html`, crop: '.terminal', pad: 0 });
 const shots = read(join(HERE, 'shots.json'))
   .shots.filter((shot) => ['page', 'terminal'].includes(shot.by ?? 'page'))
   .map((shot) => (shot.by === 'terminal' ? terminal(shot) : shot));
@@ -260,6 +262,26 @@ async function frame(page, shot) {
   return box;
 }
 
+// The box of a cropped element with some of the page around it. The window
+// grows when the element is higher, so all of it is in view at once.
+async function cropped(page, shot) {
+  const part = page.locator(fill(shot.crop)).first();
+  const pad = shot.pad ?? PAD;
+  const { height } = await frame(page, shot);
+  const window = Math.max(shot.height ?? 900, Math.ceil(height) + 2 * pad);
+  await page.setViewportSize({ width: WIDTH, height: window });
+  await part.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  const box = await frame(page, shot);
+  const [x, y] = [Math.max(0, box.x - pad), Math.max(0, box.y - pad)];
+  return {
+    x,
+    y,
+    width: Math.min(WIDTH, box.x + box.width + pad) - x,
+    height: Math.min(window, box.y + box.height + pad) - y,
+  };
+}
+
 const meets = (a, b) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -305,10 +327,8 @@ async function take(page, shot) {
   const wrong = await problem(page, shot);
   if (wrong) throw new Error(wrong);
   const file = join(out, `${shot.name}.png`);
-  const options = { path: file, type: 'png', animations: 'disabled' };
-  // A cropped element may be higher than the window: Playwright scrolls.
-  if (shot.crop) await page.locator(fill(shot.crop)).first().screenshot(options);
-  else await page.screenshot(options);
+  const clip = shot.crop ? await cropped(page, shot) : undefined;
+  await page.screenshot({ path: file, type: 'png', animations: 'disabled', clip });
   const extra = [...new Set(pngChunks(file))].filter((type) => !PNG_CHUNKS.has(type));
   if (extra.length) throw new Error(`the PNG holds ${extra.join(', ')}`);
   rmSync(join(out, `${shot.name}.failed.png`), { force: true });

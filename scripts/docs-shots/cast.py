@@ -235,7 +235,7 @@ def shell(stack: Stack, command: str, shot: dict) -> tuple[int, list[str]]:
         check=False,
     )
     lines = ANSI.sub("", done.stdout).rstrip("\n").split("\n")
-    if done.returncode != 0:
+    if done.returncode != shot.get("exit", 0):
         log(f"{command} ended with {done.returncode}: {lines[-1][-400:]}")
     return done.returncode, [line for line in lines if not LOG_LINE.match(line)]
 
