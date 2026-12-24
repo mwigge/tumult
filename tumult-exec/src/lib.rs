@@ -764,6 +764,11 @@ impl ActivityExecutor for ProviderExecutor {
             .collect()
     }
 
+    fn admin_steps_of(&self, experiment: &Experiment) -> Vec<tumult_core::tool_policy::AdminStep> {
+        check::admin_steps_with(experiment, &self.policy, self.plugins(), (self.today)())
+            .unwrap_or_default()
+    }
+
     fn tools_of(&self, experiment: &Experiment) -> Result<BTreeMap<String, String>, PlanRefusal> {
         let path = self.environment.path_of_programs();
         let mut tools = tools::tools_of(

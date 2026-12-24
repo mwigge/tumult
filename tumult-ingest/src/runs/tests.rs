@@ -5434,3 +5434,64 @@ async fn a_run_that_installed_nothing_gets_no_event() {
     assert!(audit_events(&fx, "no-such-run").is_empty());
     assert_eq!(super::packages::and_installed("why".into(), &[]), "why");
 }
+
+/// An executor with a step under an entry of the operator, which its record
+/// of the policy names as the filled plan does.
+struct UnderAnEntry(RecordingExecutor);
+
+impl ActivityExecutor for UnderAnEntry {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        self.0.execute(activity)
+    }
+
+    fn admin_steps_of(&self, _experiment: &Experiment) -> Vec<tumult_core::tool_policy::AdminStep> {
+        let entry = tumult_core::tool_policy::AdminEntry {
+            list: "allow_steps",
+            added_by: Some("ops-admin".into()),
+        };
+        let place = tumult_core::tool_policy::Place::Method(0);
+        vec![tumult_core::tool_policy::AdminStep { place, entry }]
+    }
+
+    fn clear_plan(
+        &self,
+        _experiment: &Experiment,
+    ) -> Result<
+        Option<tumult_core::tool_policy::ToolPolicyRecord>,
+        tumult_core::tool_policy::PlanRefusal,
+    > {
+        Ok(Some(tumult_core::tool_policy::ToolPolicyRecord {
+            admin_steps: vec!["activity 'filled s3cret' runs under an entry".into()],
+            ..Default::default()
+        }))
+    }
+}
+
+/// The trail names the step as the definition is written, not as it was
+/// filled in, and not who added the entry. The dry run says the same.
+#[tokio::test]
+async fn a_run_with_a_step_under_an_entry_of_the_operator_says_so_on_its_trail() {
+    let fx = fixture().await;
+    let executed = Arc::clone(&fx.executed);
+    let queue = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig::default(),
+        Arc::new(move |_| {
+            Arc::new(UnderAnEntry(RecordingExecutor {
+                executed: Arc::clone(&executed),
+                delay: Duration::ZERO,
+            }))
+        }),
+    );
+    let written = tumult_core::engine::parse_experiment(TEST_TOON).unwrap();
+    let name = &written.method[0].name;
+    let line = format!("activity '{name}' runs under an allow_steps entry of the tool policy");
+
+    let planned = queue.operator_steps(&written, &written, "dev");
+    let run_id = queue.enqueue(request(), None).await.unwrap();
+
+    assert_eq!(await_terminal(&fx, &run_id).await, run_state::PASSED);
+    assert_eq!(planned, [line.as_str()]);
+    assert_eq!(detail_of(&fx, &run_id, UNDER_OPERATOR_ENTRIES), line);
+}

@@ -463,6 +463,7 @@ and the answer.
 | `allowed` | Whether the daemon would run the plan |
 | `refusals` | Each rule that says no: its `rule`, the `reason`, and what it `stops`: `run`, or `approval` for a rule that holds the approval as things are now |
 | `warnings` | What a fault of the plan lacks, for a person. For an agent the same are `refusals`. See [What an agent has to give a fault](#what-an-agent-has-to-give-a-fault) |
+| `operator_steps` | A line for each step that runs under an entry of the operator, not as a tool Tumult provides |
 | `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. For `dev` when the request has no `env` |
 | `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan |
 | `plan` | The steps in order, with secret and configuration values masked. `plan.scope` is its [blast radius](#the-blast-radius-of-a-plan) |
@@ -521,6 +522,16 @@ asked.
 
 A person is warned of the same and may ask for the run: **New run** and
 `tumult validate` show it. A draft of the generator has all four.
+
+#### Steps the operator allowed
+
+A step under an entry of the [tool policy](../security/what-an-experiment-may-run.md)
+is no tool that Tumult provides. Krönika says which steps are:
+
+| When | Where | From |
+|---|---|---|
+| Before the run | **New run**, the page of the run, and an open row of **Approvals** | The dry run |
+| After the run | The page of the run | What the journal recorded, kept in the audit trail as `under_operator_entries` |
 
 #### The blast radius of a plan
 

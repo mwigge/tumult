@@ -312,6 +312,18 @@ pub trait ActivityExecutor: Send + Sync {
         Vec::new()
     }
 
+    /// Each step of the plan of `experiment`, its values filled in, that
+    /// runs under an entry of the admin; none for a plan that is refused. It
+    /// only reads. The default, for an executor that judges nothing, knows
+    /// none.
+    fn admin_steps_of(
+        &self,
+        experiment: &crate::types::Experiment,
+    ) -> Vec<crate::tool_policy::AdminStep> {
+        let _ = experiment;
+        Vec::new()
+    }
+
     /// The tools the plan of `experiment`, its values filled in, uses, each
     /// with the digest of its files or the version it is built in. An
     /// approval binds them. It only reads, and a run gets the tools this

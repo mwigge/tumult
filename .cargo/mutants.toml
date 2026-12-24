@@ -74,6 +74,9 @@ exclude_re = [
     # The default verdict of an executor on a plan is `Ok(None)`: the
     # mutant is the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::clear_plan -> .* with Ok\\(None\\)",
+    # The default of an executor that judges nothing knows no step of the
+    # admin: an empty `vec![]` is the same list.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::admin_steps_of -> .* with vec!\\[\\]",
     # The default of an executor that starts no program makes nothing ready
     # and does the same in every environment: the mutants are the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(prepare -> .* with Ok\\(\\(\\)\\)|installed -> .* with vec!\\[\\]|in_environment -> .* with None)",

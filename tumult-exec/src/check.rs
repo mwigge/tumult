@@ -9,7 +9,7 @@ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 use tumult_core::engine::{
     build_config_env, build_secret_env, check_definition, flatten_secrets, EngineError,
 };
-use tumult_core::tool_policy::{Place, PlanRefusal, RefusedStep, ToolPolicy, Verdict};
+use tumult_core::tool_policy::{AdminStep, Place, PlanRefusal, RefusedStep, ToolPolicy, Verdict};
 use tumult_core::types::{Experiment, Provider};
 use tumult_plugin::arguments::{check_arguments, refuse_operator_settings};
 use tumult_plugin::discovery::DiscoveryReport;
@@ -541,6 +541,18 @@ pub fn clear_plan_with(
     plugins: &DiscoveryReport,
     today: chrono::NaiveDate,
 ) -> Result<Vec<String>, CheckError> {
+    let admin = admin_steps_with(experiment, policy, plugins, today)?;
+    Ok(admin.iter().map(|step| step.line_in(experiment)).collect())
+}
+
+/// [`clear_plan_with`], with each step under an entry of the admin by its
+/// place.
+pub(crate) fn admin_steps_with(
+    experiment: &Experiment,
+    policy: &ToolPolicy,
+    plugins: &DiscoveryReport,
+    today: chrono::NaiveDate,
+) -> Result<Vec<AdminStep>, CheckError> {
     let steps = Place::providers_of(experiment)
         .into_iter()
         .map(|(place, provider)| {
@@ -558,9 +570,7 @@ pub fn clear_plan_with(
     for (place, verdict) in steps.chain(load) {
         match verdict {
             Verdict::Refused { rule } => refused.push(RefusedStep { place, rule }),
-            Verdict::Cleared { admin: Some(entry) } => {
-                admin.push(format!("{} runs under {entry}", place.owner_in(experiment)));
-            }
+            Verdict::Cleared { admin: Some(entry) } => admin.push(AdminStep { place, entry }),
             Verdict::Cleared { admin: None } => {}
         }
     }

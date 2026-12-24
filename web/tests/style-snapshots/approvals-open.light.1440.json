@@ -573,6 +573,34 @@
       "background-color": "rgb(255, 255, 255)",
       "padding": "8px 12px"
     },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid color(srgb 0.769412 0.57549 0.426863)",
+      "border-right": "1px solid color(srgb 0.769412 0.57549 0.426863)",
+      "border-bottom": "1px solid color(srgb 0.769412 0.57549 0.426863)",
+      "border-left": "1px solid color(srgb 0.769412 0.57549 0.426863)",
+      "border-radius": "6px",
+      "padding": "12px",
+      "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note > ul[list]": {
+      "color": "rgb(59, 71, 81)",
+      "display": "block",
+      "padding": "0px 0px 0px 16px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail": {
       "display": "grid",
       "grid-template-columns": "1fr 1fr",

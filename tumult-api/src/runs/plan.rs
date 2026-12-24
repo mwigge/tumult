@@ -44,6 +44,8 @@ pub struct DryRunRequest {
 ///   its `reason`: a guard, a rollback where it does not end by itself, an
 ///   environment or a note of its blast radius. For a run that an agent asks
 ///   for they are `refusals`, and for a person they stop nothing;
+/// - `operator_steps`: a line for each step that runs under an entry of the
+///   operator, not as a tool Tumult provides;
 /// - `tier`, `needs_approval` and `approver_role`, for the `env` of the
 ///   request, or `dev`;
 /// - `execution_hash`: what `POST /api/runs` takes to ask for the plan that
@@ -177,12 +179,15 @@ async fn answer_of(
         Tools::new()
     };
 
+    let operator_steps = super::operator_steps(state, toon, &resolved, &req.env).await?;
+
     let mut answer = json!({
         "valid": true,
         "registry_id": def.id,
         "allowed": !stopped,
         "refusals": refusals,
         "warnings": warnings,
+        "operator_steps": operator_steps,
         "tier": tier,
         "needs_approval": tier.as_ref().map(|_| approver.is_some()),
         "approver_role": approver.map(|role| role.as_str()),

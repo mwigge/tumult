@@ -88,6 +88,23 @@ impl RunQueue {
         (refusals, tools)
     }
 
+    /// Each step of the plan `filled` that a run in `env` starts under an
+    /// entry of the operator, one line each, with the step named as
+    /// `written` names it: none for a plan that is refused.
+    #[must_use]
+    pub fn operator_steps(
+        &self,
+        written: &Experiment,
+        filled: &Experiment,
+        env: &str,
+    ) -> Vec<String> {
+        let steps = self.shared.executor_in(Some(env)).admin_steps_of(filled);
+        steps
+            .iter()
+            .map(|step| step.public_line_in(written))
+            .collect()
+    }
+
     /// Judge the stored definition `definition_toon` as a run of it with the
     /// values `vars` would be when it starts: filled in, its steps judged
     /// and its programs looked for. A campaign asks it for each of its

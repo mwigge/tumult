@@ -5,7 +5,7 @@
 
 use crate::types::Experiment;
 
-use super::Rule;
+use super::{AdminEntry, Rule};
 
 /// How an admin allows one exact `process` step.
 pub const HOW_TO_ALLOW: &str =
@@ -147,6 +147,43 @@ pub struct RefusedStep {
     pub rule: Rule,
 }
 
+/// One step that runs under an entry of the admin, not as a tool Tumult
+/// provides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminStep {
+    /// Where the step stands in the plan.
+    pub place: Place,
+    /// The entry that lets it run.
+    pub entry: AdminEntry,
+}
+
+impl AdminStep {
+    /// The step, named as `experiment` names it, and its entry with who
+    /// added it.
+    #[must_use]
+    pub fn line_in(&self, experiment: &Experiment) -> String {
+        format!(
+            "{} runs under {}",
+            self.place.owner_in(experiment),
+            self.entry
+        )
+    }
+
+    /// [`Self::line_in`] for a page: one line, and not who added the entry,
+    /// which stands in the file of the admin.
+    #[must_use]
+    pub fn public_line_in(&self, experiment: &Experiment) -> String {
+        let nameless = Self {
+            entry: AdminEntry {
+                added_by: None,
+                ..self.entry.clone()
+            },
+            ..self.clone()
+        };
+        nameless.line_in(experiment).replace(char::is_control, " ")
+    }
+}
+
 /// Why the tool policy refuses a plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanRefusal {
@@ -250,6 +287,29 @@ mod tests {
         assert_eq!(
             not_taken.lines_in(&plan()),
             [("tool.not_ready", "no policy".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_step_under_an_entry_is_told_with_who_added_it_and_on_a_page_without() {
+        let step = AdminStep {
+            place: Place::Method(1),
+            entry: AdminEntry {
+                list: "allow_steps",
+                added_by: Some("ops-admin".into()),
+            },
+        };
+        let mut odd = plan();
+        odd.method[1].name = "two\nlines".into();
+
+        assert_eq!(
+            step.line_in(&plan()),
+            "activity 'second' runs under an allow_steps entry of the tool policy, added by \
+             ops-admin"
+        );
+        assert_eq!(
+            step.public_line_in(&odd),
+            "activity 'two lines' runs under an allow_steps entry of the tool policy"
         );
     }
 
