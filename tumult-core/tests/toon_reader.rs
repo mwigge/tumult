@@ -419,6 +419,19 @@ fn every_shape_of_a_value_is_written_with_its_keys_on_lines_and_read_again() {
     }
 }
 
+/// An error in a policy file names the line of its item: a comment between
+/// the rows is no item.
+#[test]
+fn a_comment_in_a_list_of_the_policy_file_does_not_move_the_line_of_an_error() {
+    let digest = "a".repeat(64);
+    let text =
+        format!("allow_plugins[2]{{folder,tree_sha256}}:\n  /a,{digest}\n  # why\n  /b,short\n");
+
+    let error = tumult_core::tool_policy::PolicyFile::from_bytes(text.as_bytes()).unwrap_err();
+
+    assert!(error.starts_with("line 4: "), "{error}");
+}
+
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

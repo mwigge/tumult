@@ -137,7 +137,7 @@ async fn answer_of(
     def: &RegisteredDefinition,
 ) -> Result<Value, ApiError> {
     let toon = &def.definition_toon;
-    let prepared = crate::runs::prepare_for_api(&state.server_sources(), toon, &req.vars);
+    let prepared = super::prepared(state, toon, &req.vars).await?;
     let (resolved, injected) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => return Ok(not_valid(rule_of(&error), &error)),
@@ -145,8 +145,9 @@ async fn answer_of(
     if let Some(refusal) = super::slo_refusal(state, &resolved, toon).await? {
         return Ok(not_valid("slo.not_in_use", &refusal));
     }
-    let experiment =
-        super::preview_experiment(toon, &req.vars).map_err(crate::error::bad_request)?;
+    let experiment = super::previewed(toon, &req.vars)
+        .await?
+        .map_err(crate::error::bad_request)?;
     let execution_hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
         .map_err(crate::error::bad_request)?;
 

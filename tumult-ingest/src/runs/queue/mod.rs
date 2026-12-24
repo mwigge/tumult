@@ -256,13 +256,13 @@ fn check_written(definition: &Experiment) -> Result<(), String> {
 /// left to run. Recovery starts no load, so the load is left out: one that
 /// can no longer run does not keep the run from its cleanup.
 pub(super) fn prepare_rollback(
-    definition_toon: &str,
+    definition: Experiment,
     vars: &HashMap<String, String>,
     sources: &ServerSources,
 ) -> Result<(Experiment, HashMap<String, String>), String> {
     let definition = Experiment {
         load: None,
-        ..parse_definition(definition_toon)?
+        ..definition
     };
     let policy = policy_for(&definition, sources)?;
     prepare_parsed(&definition, vars, &policy)

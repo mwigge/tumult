@@ -255,7 +255,9 @@ async fn find_registered(state: &ApiState, name: &str) -> Result<Registered, Api
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let experiment = crate::runs::preview_experiment(&toon, &HashMap::new()).map_err(internal)?;
+    let experiment = crate::runs::previewed(&toon, &HashMap::new())
+        .await?
+        .map_err(internal)?;
     Ok(Registered {
         id: row["id"].as_str().unwrap_or_default().to_string(),
         name: row["name"].as_str().unwrap_or_default().to_string(),

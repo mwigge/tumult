@@ -53,9 +53,42 @@ fn checked_gameday(toon: &str) -> Result<tumult_core::types::GameDay, ApiError> 
     Ok(gameday)
 }
 
+/// Refuse the experiment `toon` of a GameDay when it is longer than one that
+/// `POST /api/runs/validate` takes.
+fn refuse_a_long_experiment(path: &str, toon: &str) -> Result<(), ApiError> {
+    if toon.chars().count() > 256_000 {
+        return Err(bad_request(format!(
+            "experiment {path:?} is too large. An experiment may have 256,000 characters"
+        )));
+    }
+    Ok(())
+}
+
+/// What to write now in the files of `gameday` that are in a form that only
+/// the versions up to 3.1.1 read.
+fn old_forms(
+    gameday: &tumult_core::types::GameDay,
+    toon: &str,
+    experiments: &HashMap<String, String>,
+) -> Vec<Value> {
+    let warning = |said: String| json!({"rule": "definition.old_form", "reason": said});
+    let of_the_day = tumult_core::toon::old_form::<tumult_core::types::GameDay>(toon)
+        .map(|said| warning(format!("the GameDay is in {said}")));
+    let of_a_step = gameday.experiments.iter().filter_map(|step| {
+        let path = step.path.to_string_lossy();
+        let found = crate::runs::old_form(experiments.get(path.as_ref())?)?;
+        Some(warning(format!(
+            "the experiment {path:?} is in {}",
+            found.reason
+        )))
+    });
+    of_the_day.into_iter().chain(of_a_step).collect()
+}
+
 /// `POST /api/gamedays/validate` — parse the campaign, validate and register
 /// every referenced experiment (deduped), and register the campaign itself.
-/// Returns the gameday registry id and the ordered experiment steps.
+/// Returns the gameday registry id and the ordered experiment steps, and in
+/// `warnings` each file in a form that a later release will not read.
 pub async fn validate(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -72,9 +105,10 @@ pub async fn validate(
                 "experiment {path:?} referenced by the gameday was not supplied"
             )));
         };
-        let (experiment, _) =
-            crate::runs::prepare_for_api(&state.server_sources(), toon, &HashMap::new())
-                .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
+        refuse_a_long_experiment(&path, toon)?;
+        let (experiment, _) = crate::runs::prepared(&state, toon, &HashMap::new())
+            .await?
+            .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
         if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment, toon).await? {
             return Err(bad_request(format!("experiment {path:?}: {refusal}")));
         }
@@ -91,8 +125,9 @@ pub async fn validate(
     for step in &gameday.experiments {
         let path = step.path.to_string_lossy().into_owned();
         let toon = req.experiments[&path].clone();
-        let experiment =
-            crate::runs::preview_experiment(&toon, &HashMap::new()).map_err(bad_request)?;
+        let experiment = crate::runs::previewed(&toon, &HashMap::new())
+            .await?
+            .map_err(bad_request)?;
         let registration = crate::registry::register_definition(
             &state,
             &toon,
@@ -128,6 +163,7 @@ pub async fn validate(
         "valid": true,
         "gameday_registry_id": gameday_id.id,
         "experiments": steps,
+        "warnings": old_forms(&gameday, &req.toon, &req.experiments),
     })))
 }
 
@@ -186,6 +222,7 @@ pub async fn import(
                 "experiment {path:?} referenced by the gameday was not supplied"
             )));
         };
+        refuse_a_long_experiment(&path, toon)?;
         let experiment = tumult_core::engine::parse_experiment(toon)
             .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
         steps.push(tumult_lake::ImportStep {
@@ -355,12 +392,10 @@ pub async fn start_campaign(
         let step = step["registry_id"].as_str().unwrap_or_default();
         let definition =
             crate::runs::registry_or_404(&state, &principal, step, Some(&req.env)).await?;
-        let (experiment, injected) = crate::runs::prepare_for_api(
-            &state.server_sources(),
-            &definition.definition_toon,
-            &HashMap::new(),
-        )
-        .map_err(bad_request)?;
+        let (experiment, injected) =
+            crate::runs::prepared(&state, &definition.definition_toon, &HashMap::new())
+                .await?
+                .map_err(bad_request)?;
         // Every experiment is judged before the first one runs.
         let refusals = crate::runs::refusals_of(
             &state,

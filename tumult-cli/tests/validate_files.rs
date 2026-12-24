@@ -639,7 +639,7 @@ fn a_step_with(gap: &str, text: &str) -> String {
 #[test]
 fn a_file_in_an_old_form_passes_with_a_warning_of_what_to_write() {
     let lab = Lab::with_state("ok");
-    let warning = "warning: experiment.toon: an old form that a later release will not read: \
+    let warning = "warning: experiment.toon is in an old form that a later release will not read: \
                    line 8: remove the blank line";
     for (gap, warned) in [("\n", true), ("", false)] {
         std::fs::write(lab.path("experiment.toon"), a_step_with(gap, "nothing")).unwrap();
@@ -664,6 +664,7 @@ fn a_value_that_3_1_1_read_otherwise_is_refused_with_what_to_write() {
 
     assert!(!passed);
     let says = "line 10: Tumult 3.1.1 used 1 for 'method[0].provider.arguments.text', and this \
-                version reads \"1.\"; write 1 to keep the value, or \"1.\" for the value of now";
+                version reads \"1.\". A plan may not change with an upgrade, so say which one \
+                you mean: write 1 to keep the value, or \"1.\" for the value of now";
     assert!(error.contains(says), "{error}");
 }

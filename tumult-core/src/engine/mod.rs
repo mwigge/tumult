@@ -20,7 +20,7 @@ pub use sources::{
 };
 pub use template::{
     apply_template_vars, apply_vars, fill_in, is_a_plain_name, is_a_var_name, parse_experiment,
-    validate_filled, validate_placeholders,
+    parse_for_recovery, validate_filled, validate_placeholders,
 };
 pub(crate) use tolerance::reading;
 pub use tolerance::{conclude, determine_status, evaluate_tolerance, Conclusion, RunFacts};

@@ -250,6 +250,13 @@ fn as_3_1_1_ran_it<T: DeserializeOwned + Serialize>(text: &str) -> Result<Option
     Ok(Some(if ran { back } else { plan }))
 }
 
+/// The stored plan `definition` of a run of 3.1.1, with the values that its
+/// steps got.
+#[must_use]
+pub fn stored_as_it_ran(definition: Value) -> Value {
+    came_back(definition)
+}
+
 /// `value` after 0.5 wrote it and read it again. Two kinds of values came
 /// back as another one: a number of 2^63 or more as text, and a text without
 /// its outer spaces of other alphabets. Only those are written, one by one:

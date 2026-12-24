@@ -148,9 +148,9 @@ pub async fn create(
     let def =
         crate::runs::registry_or_404(&state, &principal, &req.registry_id, Some(&req.env)).await?;
     crate::runs::require_runnable(&state, &def).await?;
-    let (experiment, injected) =
-        crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
-            .map_err(bad_request)?;
+    let (experiment, injected) = crate::runs::prepared(&state, &def.definition_toon, &req.vars)
+        .await?
+        .map_err(bad_request)?;
     let refusals = crate::runs::refusals_of(
         &state,
         &def.definition_toon,

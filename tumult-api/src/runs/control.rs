@@ -174,9 +174,9 @@ async fn ask(
 ) -> Result<Response, ApiError> {
     let def = super::registry_or_404(state, principal, &req.registry_id, Some(&req.env)).await?;
     super::require_runnable(state, &def).await?;
-    let (experiment, injected) =
-        crate::runs::prepare_for_api(&state.server_sources(), &def.definition_toon, &req.vars)
-            .map_err(bad_request)?;
+    let (experiment, injected) = super::prepared(state, &def.definition_toon, &req.vars)
+        .await?
+        .map_err(bad_request)?;
     if let Some(refusal) = super::slo_refusal(state, &experiment, &def.definition_toon).await? {
         return Err(bad_request(refusal));
     }
@@ -189,8 +189,9 @@ async fn ask(
     )
     .await?;
     if principal.is_an_agent() {
-        let preview =
-            super::preview_experiment(&def.definition_toon, &req.vars).map_err(bad_request)?;
+        let preview = super::previewed(&def.definition_toon, &req.vars)
+            .await?
+            .map_err(bad_request)?;
         refusals.extend(super::lacks_for_an_agent(state, preview, &experiment, &req.env).await?);
     }
     if !refusals.is_empty() {

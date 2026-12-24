@@ -88,15 +88,15 @@ pub(crate) async fn slo_refusal(
     {
         return Ok(None);
     }
-    let experiment = experiment.clone();
-    let written = tumult_core::engine::parse_experiment(toon);
+    let (experiment, toon) = (experiment.clone(), toon.to_string());
     let refused = with_reader(&state.db_path, move |reader| {
         match slos_for_run(reader, &experiment) {
             Ok(_) => Ok(None),
             Err(SlosRefused::Read(error)) => Err(error.to_string()),
             Err(refused) => {
                 // The definition parsed before it was filled in.
-                let written = written.map_err(|_| "the definition can not be read".to_string())?;
+                let written = tumult_core::engine::parse_experiment(&toon)
+                    .map_err(|_| "the definition can not be read".to_string())?;
                 Ok(Some((refused.to_string(), refused.for_caller(&written))))
             }
         }
@@ -130,16 +130,17 @@ pub(crate) async fn judged(
     let Some(queue) = state.runs_handle().cloned() else {
         return Ok(None);
     };
-    let written = tumult_core::engine::parse_experiment(toon)
-        .map_err(|_| bad_request("the definition can not be read"))?;
     let (toon, vars, resolved) = (toon.to_string(), vars.clone(), resolved.clone());
     let env = env.map(str::to_string);
     // It reads the plugin folders of the admin.
-    let judge = move || queue.judge_plan(&toon, &vars, &written, &resolved, env.as_deref());
-    tokio::task::spawn_blocking(judge)
-        .await
+    let judge = move || {
+        let written = tumult_core::engine::parse_experiment(&toon).ok()?;
+        Some(queue.judge_plan(&toon, &vars, &written, &resolved, env.as_deref()))
+    };
+    off_the_server_threads(judge)
+        .await?
         .map(Some)
-        .map_err(|e| crate::sql_util::internal(format!("judge task failed: {e}")))
+        .ok_or_else(|| bad_request("the definition can not be read"))
 }
 
 /// The warning for the definition `toon` when it is in a form that only the
@@ -204,13 +205,51 @@ pub(crate) async fn operator_steps(
     let Some(queue) = state.runs_handle().cloned() else {
         return Ok(Vec::new());
     };
-    let written = tumult_core::engine::parse_experiment(toon)
-        .map_err(|_| bad_request("the definition can not be read"))?;
-    let (resolved, env) = (resolved.clone(), env.to_string());
+    let (toon, resolved, env) = (toon.to_string(), resolved.clone(), env.to_string());
     // It reads the plugin folders of the admin.
-    tokio::task::spawn_blocking(move || queue.operator_steps(&written, &resolved, &env))
+    let steps = move || {
+        let written = tumult_core::engine::parse_experiment(&toon).ok()?;
+        Some(queue.operator_steps(&written, &resolved, &env))
+    };
+    off_the_server_threads(steps)
+        .await?
+        .ok_or_else(|| bad_request("the definition can not be read"))
+}
+
+/// The answer of `work` from a thread that may take its time: a long
+/// definition or a slow file of the host holds up no other request.
+async fn off_the_server_threads<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work)
         .await
-        .map_err(|e| crate::sql_util::internal(format!("judge task failed: {e}")))
+        .map_err(|e| crate::sql_util::internal(format!("the check of the definition failed: {e}")))
+}
+
+/// A run as [`prepare_for_api`] prepares it: its experiment and the values it
+/// gives its steps.
+type Prepared = (
+    tumult_core::types::Experiment,
+    std::collections::HashMap<String, String>,
+);
+
+/// [`prepare_for_api`] for a handler.
+pub(crate) async fn prepared(
+    state: &ApiState,
+    toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+) -> Result<Result<Prepared, String>, ApiError> {
+    let (sources, toon, vars) = (state.server_sources(), toon.to_string(), vars.clone());
+    off_the_server_threads(move || prepare_for_api(&sources, &toon, &vars)).await
+}
+
+/// [`preview_experiment`] for a handler.
+pub(crate) async fn previewed(
+    toon: &str,
+    vars: &std::collections::HashMap<String, String>,
+) -> Result<Result<tumult_core::types::Experiment, String>, ApiError> {
+    let (toon, vars) = (toon.to_string(), vars.clone());
+    off_the_server_threads(move || preview_experiment(&toon, &vars)).await
 }
 
 /// The 422 of a run that could not start: every reason, and each refusal

@@ -547,6 +547,53 @@ async fn orphan_reconciliation_rolls_back_and_audits() {
     }
 }
 
+/// The daemon was upgraded while a run of 3.1.1 was under way, and this
+/// version refuses to start its text again. The fault is undone all the same.
+#[tokio::test]
+async fn an_orphan_whose_text_this_version_refuses_is_rolled_back() {
+    let fx = fixture().await;
+    let stored = TEST_TOON.replacen(
+        "      function: noop\n",
+        "      function: noop\n      arguments:\n        size: 1.\n",
+        1,
+    );
+    let refused = tumult_core::engine::parse_experiment(&stored).unwrap_err();
+    assert!(refused.to_string().contains("used 1 for"), "{refused}");
+    exec_write(&fx.ingest, move |writer| {
+        writer
+            .register_definition(&RegisteredDefinition {
+                id: "reg-old".into(),
+                name: "a plan of 3.1.1".into(),
+                definition_toon: stored,
+                content_hash: "hash-old".into(),
+                registered_at_ns: 1,
+                registered_by: None,
+            })
+            .and_then(|_| {
+                writer.insert_run(&NewRun {
+                    id: "run-old".into(),
+                    registry_id: "reg-old".into(),
+                    params_json: None,
+                    queued_at_ns: 1,
+                    actor: None,
+                })
+            })
+            .and_then(|()| writer.mark_run_started("run-old", None))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+
+    let factory = recording_factory(&fx.executed, Duration::from_millis(5));
+    reconcile_orphans(&fx.ingest, &fx.db_path, &factory, &no_server_sources())
+        .await
+        .unwrap();
+
+    assert_eq!(fx.executed.lock().unwrap().as_slice(), ["rollback-1"]);
+    let run = run_row(&fx, "run-old");
+    assert_eq!(run["rollback_status"], rollback_status::COMPLETED, "{run}");
+}
+
 #[tokio::test]
 async fn orphan_never_started_aborts_without_rollback() {
     let fx = fixture().await;

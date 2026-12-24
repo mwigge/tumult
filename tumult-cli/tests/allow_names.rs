@@ -52,6 +52,30 @@ fn allow_env_writes_one_exact_name_once() {
     assert_eq!(mode & 0o777, 0o600);
 }
 
+/// An admin writes why an entry is there. A command must not lose that.
+#[test]
+fn a_command_keeps_the_comments_of_the_policy_file() {
+    let lab = Lab::without_admin("up");
+    let path = lab.path(".tumult/tools.toon");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let was =
+        "# Ask the shop team before a change\nenv_names[1]: SHOP_ZONE\nhttp_hosts[1]:\n  # the \
+               shop\n  - \"127.0.0.1:8080\"\n";
+    std::fs::write(&path, was).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let output = tools(&lab, &["allow-env", "SHOP_NAME"]);
+
+    assert!(output.status.success(), "{output:?}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("# Ask the shop team before a change\nenv_names[2]: "),
+        "{text}"
+    );
+    assert!(text.contains("# the shop\nhttp_hosts[1]: "), "{text}");
+    assert_eq!(policy(&lab).env_names, ["SHOP_ZONE", "SHOP_NAME"]);
+}
+
 #[test]
 fn allow_env_refuses_a_variable_of_a_service_and_a_pattern() {
     let lab = Lab::without_admin("up");

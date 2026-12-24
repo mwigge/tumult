@@ -227,7 +227,7 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
 /// 3.1.1 read: `old_form` says what to write now.
 pub(crate) fn warn_of_an_old_form(path: &Path, old_form: Option<String>) {
     if let Some(said) = old_form {
-        crate::errln!("warning: {}: {said}", path.display());
+        crate::errln!("warning: {} is in {said}", path.display());
     }
 }
 

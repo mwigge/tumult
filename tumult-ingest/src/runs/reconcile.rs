@@ -626,8 +626,7 @@ async fn still_active(
 /// failures retain rollback_pending instead of dispatching unresolved targets.
 fn prepare_orphan(orphan: &serde_json::Value, toon: &str, sources: &ServerSources) -> Prepared {
     if !super::places::holds_no_plan(&orphan["recovery_plan_json"]) {
-        let plan: RecoveryPlan = serde_json::from_value(orphan["recovery_plan_json"].clone())
-            .map_err(|e| format!("invalid persisted recovery plan: {e}"))?;
+        let plan = plan_of(orphan["recovery_plan_json"].clone())?;
         let policy = super::queue::taken(sources)?;
         let plan = plan.without_load();
         let (experiment, _) = plan.prepare(&policy)?;
@@ -642,9 +641,77 @@ fn prepare_orphan(orphan: &serde_json::Value, toon: &str, sources: &ServerSource
         serde_json::from_value(orphan["params_json"].clone())
             .map_err(|e| format!("invalid saved parameters: {e}"))?
     };
-    let (experiment, _) = prepare_rollback(toon, &vars, sources)?;
+    let written =
+        tumult_core::engine::parse_for_recovery(toon).map_err(|e| format!("parse: {e}"))?;
+    let (experiment, _) = prepare_rollback(written.clone(), &vars, sources)?;
     Ok(Stored {
         experiment,
-        written: tumult_core::engine::parse_experiment(toon).map_err(|e| format!("parse: {e}"))?,
+        written,
     })
+}
+
+/// The recovery plan `stored` of a run. One without traces is of 3.1.1 or
+/// earlier, and its steps got the values that version made of the plan.
+fn plan_of(mut stored: serde_json::Value) -> Result<RecoveryPlan, String> {
+    if stored.get("traces").is_none() {
+        let ran = tumult_core::toon::stored_as_it_ran(stored["definition"].take());
+        stored["definition"] = ran;
+    }
+    serde_json::from_value(stored).map_err(|e| format!("invalid persisted recovery plan: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::prepare_orphan;
+    use crate::runs::no_server_sources;
+
+    /// The arguments of the rollback that is prepared for `orphan`.
+    fn arguments_of(orphan: &Value) -> Value {
+        let toon = orphan["definition_toon"].as_str().unwrap_or_default();
+        let prepared = prepare_orphan(orphan, toon, &no_server_sources()).unwrap();
+        serde_json::to_value(&prepared.experiment.rollbacks[0]).unwrap()["provider"]["arguments"]
+            .take()
+    }
+
+    fn definition(text: &str) -> String {
+        format!(
+            "title: t\nrollbacks[1]:\n  - name: undo\n    activity_type: action\n    provider:\n      \
+             type: native\n      plugin: tumult-hold\n      function: noop\n      arguments:\n        \
+             text: {text}\n"
+        )
+    }
+
+    /// The method ran with the values of 3.1.1, so its undo gets them too.
+    #[test]
+    fn a_run_of_3_1_1_without_a_stored_plan_is_undone_with_the_values_it_ran_with() {
+        for (text, value) in [
+            ("1.", json!(1)),
+            ("1e20", json!("100000000000000000000")),
+            ("on\t", json!("on")),
+            ("plain", json!("plain")),
+        ] {
+            let orphan = json!({"definition_toon": definition(text)});
+
+            assert_eq!(arguments_of(&orphan), json!({ "text": value }), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_stored_plan_of_3_1_1_is_undone_with_the_values_it_ran_with() {
+        let experiment = tumult_core::engine::parse_experiment(&definition("other")).unwrap();
+        let mut plan = json!({
+            "definition": experiment,
+            "vars": {},
+            // The digest of a configuration with no values.
+            "config_hash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        });
+        plan["definition"]["rollbacks"][0]["provider"]["arguments"]["text"] = json!(1e20);
+        let of = |plan: &Value| arguments_of(&json!({ "recovery_plan_json": plan }));
+
+        assert_eq!(of(&plan), json!({"text": "100000000000000000000"}));
+        plan["traces"] = Value::Null;
+        assert_eq!(of(&plan), json!({"text": 1e20}), "a plan of this version");
+    }
 }

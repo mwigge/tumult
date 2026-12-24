@@ -1,6 +1,7 @@
 <script lang="ts">
     import { api } from '#lib/api.js';
     import type { ValidateToonResponse } from '#lib/types.js';
+    import PlanNotes from './PlanNotes.svelte';
     import State from './State.svelte';
 
     let {
@@ -58,6 +59,7 @@
             ? ''
             : ' (identical TOON was already registered)'}.
     </div>
+    <PlanNotes warnings={result.warnings} />
 {/if}
 
 <style>

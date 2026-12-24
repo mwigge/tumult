@@ -30,6 +30,19 @@ pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
     Ok(experiment)
 }
 
+/// The experiment `toon` for what is left to do of a run of it that was cut
+/// off. An experiment that [`parse_experiment`] refuses, because Tumult 3.1.1
+/// read it otherwise, is read as that version ran it: the rollback has to undo
+/// what the method did, and a refusal would leave the fault in place.
+///
+/// # Errors
+///
+/// Returns the error of [`parse_experiment`] when 3.1.1 could not read `toon`
+/// either.
+pub fn parse_for_recovery(toon: &str) -> Result<Experiment, EngineError> {
+    parse_experiment(toon).or_else(|refused| crate::toon::read_as_it_ran(toon).map_err(|_| refused))
+}
+
 /// Why the experiment `toon` is not read, for the person who wrote it.
 fn in_words(toon: &str, error: crate::toon::Error) -> String {
     match error {

@@ -103,7 +103,7 @@ pub(crate) async fn checked(
     vars: &HashMap<String, String>,
 ) -> Result<Result<Experiment, Value>, ApiError> {
     let not_valid = |error: String| Ok(Err(json!({"valid": false, "error": error})));
-    let prepared = crate::runs::prepare_for_api(&state.server_sources(), toon, vars);
+    let prepared = super::prepared(state, toon, vars).await?;
     let (experiment, _injected) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => return not_valid(error),
@@ -113,7 +113,7 @@ pub(crate) async fn checked(
     }
     // A placeholder that no value fills ends here, so the judge gets a plan
     // with every value.
-    let preview = match super::preview_experiment(toon, vars) {
+    let preview = match super::previewed(toon, vars).await? {
         Ok(preview) => preview,
         Err(error) => return not_valid(error),
     };
