@@ -50,7 +50,7 @@ fn print_experiment_summary(store: &tumult_lake::AnalyticsStore, last_n: usize) 
         // Method timeline — the experiment id comes from the store itself,
         // but bind it as a parameter rather than interpolating it into SQL.
         let activities = store.query_with_param(
-            "SELECT name, activity_type, status, duration_ms, output, phase \
+            "SELECT name, activity_type, status, duration_ms, output, phase, error \
              FROM activity_results \
              WHERE experiment_id = ? \
              ORDER BY started_at_ns",
@@ -103,6 +103,13 @@ fn print_experiment_summary(store: &tumult_lake::AnalyticsStore, last_n: usize) 
                 crate::outln!(
                     "  {connector} {name} ({type_label}){phase_label}  {act_dur}ms{status_icon}{output_preview}"
                 );
+                if act_status != "succeeded" {
+                    let there = |text: &'_ String| (text != "NULL").then(|| text.clone());
+                    let reason =
+                        super::why::said(there(&act[6]).as_deref(), there(output).as_deref());
+                    let bar = if j == total - 1 { " " } else { "│" };
+                    crate::outln!("  {bar}    why: {reason}");
+                }
             }
         }
 
@@ -281,8 +288,7 @@ pub fn cmd_analyze(
         let mut count = 0;
 
         if path.is_file() {
-            let journal = read_journal(path)
-                .with_context(|| format!("failed to read journal: {}", path.display()))?;
+            let journal = super::files::read_journal(path)?;
             store.ingest_journal(&journal)?;
             count = 1;
         } else if path.is_dir() {
@@ -294,25 +300,19 @@ pub fn cmd_analyze(
                             store.ingest_journal(&journal)?;
                             count += 1;
                         }
+                        Err(_) if super::files::is_an_experiment(&entry_path) => {}
                         Err(e) => {
-                            // Experiments and journals share the `.toon` extension. A
-                            // file that parses as an experiment definition simply isn't
-                            // a journal — skip it silently instead of warning about a
-                            // "missing" journal field. Only genuinely malformed files
-                            // (neither a valid journal nor a valid experiment) warn.
-                            let is_experiment = std::fs::read_to_string(&entry_path)
-                                .ok()
-                                .and_then(|c| tumult_core::engine::parse_experiment(&c).ok())
-                                .is_some();
-                            if !is_experiment {
-                                crate::errln!("warning: skipping {}: {}", entry_path.display(), e);
-                            }
+                            crate::errln!("warning: skipping {}: {}", entry_path.display(), e);
                         }
                     }
                 }
             }
         } else {
-            bail!("path does not exist: {}", path.display());
+            bail!(
+                "there is no file or folder '{}'. {}",
+                path.display(),
+                super::files::NO_JOURNAL
+            );
         }
         (
             store,
@@ -324,7 +324,8 @@ pub fn cmd_analyze(
             AnalyticsStore::default_path().context("failed to determine analytics store path")?;
         if !db_path.exists() {
             bail!(
-                "no persistent store found at {}. Run experiments first or specify a journals path.",
+                "there are no runs yet. Run a first one: tumult init, then tumult run \
+                 experiment.toon\nTumult looked in {}",
                 db_path.display()
             );
         }
@@ -343,8 +344,10 @@ pub fn cmd_analyze(
         super::query_guard::check_query(sql)?;
         // The query reads the tables of the store and no file of the host.
         store.deny_external_access()?;
-        let columns = store.query_columns(sql)?;
-        let rows = store.query(sql)?;
+        let refused =
+            |error| anyhow::anyhow!("the database does not take this query. It says: {error}");
+        let columns = store.query_columns(sql).map_err(refused)?;
+        let rows = store.query(sql).map_err(refused)?;
         crate::outln!("{}", columns.join("\t"));
         crate::outln!(
             "{}",
@@ -759,7 +762,10 @@ mod tests {
     fn analyze_missing_path_errors() {
         let dir = tempfile::TempDir::new().unwrap();
         let err = cmd_analyze(Some(&dir.path().join("nope")), None, None, false).unwrap_err();
-        assert!(err.to_string().contains("path does not exist"), "{err}");
+        assert!(
+            err.to_string().contains("there is no file or folder '"),
+            "{err}"
+        );
     }
 
     #[test]

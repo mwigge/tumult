@@ -567,7 +567,7 @@ pub async fn cmd_gate(args: &GateArgs) -> Result<bool> {
         .clone()
         .or_else(|| std::env::var(DAEMON_URL_ENV).ok())
         .filter(|s| !s.is_empty())
-        .with_context(|| format!("no daemon URL: pass --daemon-url or set {DAEMON_URL_ENV}"))?;
+        .context(super::daemon_client::NO_DAEMON_URL)?;
     let url = format!(
         "{}/api/gate/{}",
         base.trim_end_matches('/'),
@@ -583,8 +583,7 @@ pub async fn cmd_gate(args: &GateArgs) -> Result<bool> {
     let resp = request
         .send()
         .await
-        .map_err(|e| anyhow::Error::msg(super::daemon_client::transport_error(e)))
-        .with_context(|| format!("gate request to {url} failed"))?;
+        .map_err(|e| anyhow::Error::msg(super::daemon_client::no_answer(&base, e)))?;
     let status = resp.status();
     let body: Value = resp
         .json()
@@ -595,7 +594,7 @@ pub async fn cmd_gate(args: &GateArgs) -> Result<bool> {
             .get("error")
             .and_then(Value::as_str)
             .unwrap_or("unknown error");
-        bail!("gate answered HTTP {status}: {msg}");
+        bail!(super::daemon_client::refused(status, msg));
     }
     let parsed = GateResponse::from_value(&body)?;
     match args.format {
@@ -915,6 +914,9 @@ mod tests {
             format: Format::Text,
         };
         let err = cmd_gate(&args).await.unwrap_err();
-        assert!(err.to_string().contains("no daemon URL"), "{err}");
+        assert!(
+            err.to_string().contains("does not know where it is"),
+            "{err}"
+        );
     }
 }

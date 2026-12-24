@@ -75,7 +75,7 @@ pub(super) fn not_stored(
 fn run_ways_out(experiment_path: &Path) -> String {
     let run = format!("tumult run {}", experiment_path.display());
     format!(
-        "to replace it: {run} --force; to keep it: {run} --journal-path runs/<name>.journal.toon"
+        "To replace it: {run} --force\nTo keep it: {run} --journal-path runs/<name>.journal.toon"
     )
 }
 
@@ -85,7 +85,10 @@ pub(super) fn existing_journal_error(error: JournalError, ways_out: &str) -> any
     let JournalError::Exists(path) = &error else {
         return error.into();
     };
-    anyhow::anyhow!("journal already exists: {} — {ways_out}", path.display())
+    anyhow::anyhow!(
+        "'{}' holds the result of an earlier run, and Tumult does not write over it.\n{ways_out}",
+        path.display()
+    )
 }
 
 // ── Run command ───────────────────────────────────────────────
@@ -349,6 +352,11 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     } else {
         None
     };
+
+    crate::out!(
+        "{}",
+        super::why::of_run(&experiment, &journal, journal_path)
+    );
 
     // Exit with non-zero if experiment did not complete successfully
     if journal.status != ExperimentStatus::Completed {

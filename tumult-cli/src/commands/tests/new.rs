@@ -15,10 +15,7 @@ fn templates_lists_every_curated_starter() {
     let out = printed.stdout;
     let templates = tumult_authoring::templates::all_templates();
     assert!(
-        out.starts_with(&format!(
-            "Curated starter templates ({}):\n",
-            templates.len()
-        )),
+        out.starts_with(&format!("Templates to start from ({}):\n", templates.len())),
         "{out}"
     );
     assert!(!templates.is_empty());
@@ -70,7 +67,7 @@ fn new_unknown_template_errors_listing_available() {
     .unwrap_err();
     assert!(
         err.to_string()
-            .contains("unknown template 'no-such-template'"),
+            .contains("there is no template 'no-such-template'"),
         "{err}"
     );
     assert!(err.to_string().contains("cpu-stress"), "{err}");
@@ -95,7 +92,11 @@ fn new_refuses_to_clobber_existing_output() {
     std::fs::write(&out, "precious").unwrap();
 
     let err = cmd_new(Some("cpu-stress"), &[], Some(&out)).unwrap_err();
-    assert!(err.to_string().contains("already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("is here already, and Tumult does not write over it"),
+        "{err}"
+    );
     // The pre-existing file is untouched.
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "precious");
 }

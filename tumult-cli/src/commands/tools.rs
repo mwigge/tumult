@@ -92,7 +92,7 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
     let made = match written {
         Written::Unchanged => {
             crate::outln!(
-                "The tool policy {} allows activity '{activity}' already.",
+                "The tool policy {} allows step '{activity}' already.",
                 path.display()
             );
             return Ok(());
@@ -100,7 +100,7 @@ pub fn cmd_tools_allow_step<S: BuildHasher>(
         Written::Changed { new_system_file } => new_system_file,
     };
     crate::outln!(
-        "The tool policy {} now allows activity '{activity}' of {}.",
+        "The tool policy {} now allows step '{activity}' of {}.",
         path.display(),
         experiment_path.display()
     );

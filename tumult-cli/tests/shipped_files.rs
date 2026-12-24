@@ -272,7 +272,7 @@ const NEEDS_AN_ENTRY: &[(&str, &str)] = &[
 ];
 
 /// What the policy says of an SSH command no entry lists.
-const NO_SSH_ENTRY: &str = "an SSH command runs only under an exact allow_remote entry";
+const NO_SSH_ENTRY: &str = "runs a command on another machine";
 
 /// Every experiment and `GameDay` file under `folder`, by its path from the
 /// root. A recorded journal is no file to run.

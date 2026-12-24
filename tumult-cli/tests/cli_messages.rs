@@ -307,7 +307,10 @@ fn new_without_a_terminal_points_to_a_template_and_writes_nothing() {
         .expect("run tumult");
     assert_eq!(output.status.code(), Some(1), "{}", printed(&output));
     let error = fatal_error(&output.stderr);
-    assert!(error.contains("needs a terminal"), "{error}");
+    assert!(
+        error.contains("asks you questions, and here is no terminal"),
+        "{error}"
+    );
     assert!(error.contains("tumult new --from <template>"), "{error}");
     assert!(!lab.path("picked.toon").exists());
 }

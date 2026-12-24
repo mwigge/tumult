@@ -76,6 +76,49 @@ pub(crate) fn transport_error(error: reqwest::Error) -> String {
     }
 }
 
+/// What to do when no setting says where the daemon is.
+pub(crate) const NO_DAEMON_URL: &str = "this command asks the Tumult daemon, the server behind \
+     Krönika, and does not know where it is. Give its address with --daemon-url, or once for \
+     every command: export TUMULT_DAEMON_URL=http://localhost:14318 (that is the address of the \
+     demo)";
+
+/// Why a request to the daemon at `base` got no answer, and what to do. The
+/// line of the network comes last.
+pub(crate) fn no_answer(base: &str, error: reqwest::Error) -> String {
+    let at = tumult_otel::logging::sanitize_url(base);
+    if failed_in_tls(&error) {
+        return format!(
+            "the connection to the Tumult daemon at {at} is not safe, so nothing was sent: {}",
+            transport_error(error)
+        );
+    }
+    let slow = error.is_timeout();
+    let reason = transport_error(error);
+    if slow {
+        return format!(
+            "the Tumult daemon at {at} did not answer in time. Try again, or look at its log. \
+             The network says: {reason}"
+        );
+    }
+    format!(
+        "the Tumult daemon does not answer at {at}. Check that it runs and that the address is \
+         right. The daemon of the demo starts with: make demo. The network says: {reason}"
+    )
+}
+
+/// An answer of the daemon that is not a success: what it `said`, and what
+/// to do when it does not know who asks.
+pub(crate) fn refused(status: reqwest::StatusCode, said: &str) -> String {
+    let said = said.trim_end_matches('.');
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return format!(
+            "the Tumult daemon does not know who you are: {said} (HTTP {status}). Set \
+             TUMULT_DAEMON_TOKEN to your token. An admin makes one on the page Users of Krönika"
+        );
+    }
+    format!("the Tumult daemon answered: {said} (HTTP {status})")
+}
+
 /// Whether TLS stopped the request: the daemon certificate was refused, or
 /// the handshake failed. A daemon is there, then: it was not trusted.
 pub(crate) fn failed_in_tls(error: &reqwest::Error) -> bool {

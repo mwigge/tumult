@@ -264,7 +264,7 @@ fn a_viewer_is_refused_by_the_daemon() {
 
     assert!(!output.status.success(), "{}", stdout(&output));
     assert!(
-        stderr(&output).contains("/api/topology/suggest answered HTTP 403"),
+        stderr(&output).contains("(HTTP 403 Forbidden)"),
         "{}",
         stderr(&output)
     );

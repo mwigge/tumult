@@ -389,8 +389,8 @@ fn every_way_in_refuses_a_command_that_deletes_or_installs_before_the_first_step
             match ask(&place) {
                 None => wrong.push(format!("{what}: not refused")),
                 Some(said) => {
-                    let names_the_step = said.contains(&format!("activity '{STEP}'"));
-                    let names_the_rule = said.contains("only under an exact allow_steps entry");
+                    let names_the_step = said.contains(&format!("step '{STEP}'"));
+                    let names_the_rule = said.contains("starts a program of its own");
                     if !names_the_step || !names_the_rule {
                         wrong.push(format!("{what}: {said}"));
                     }

@@ -28,7 +28,7 @@ use indexmap::IndexMap;
 #[must_use = "callers must handle the result"]
 pub fn cmd_templates() -> Result<()> {
     let templates = all_templates();
-    crate::outln!("Curated starter templates ({}):\n", templates.len());
+    crate::outln!("Templates to start from ({}):\n", templates.len());
     for t in templates {
         crate::outln!("  {}  [{}]", t.name, t.domain.label());
         crate::outln!("    {}", t.description);
@@ -38,11 +38,11 @@ pub fn cmd_templates() -> Result<()> {
             .map(|p| format!("{}={}", p.name, p.default))
             .collect();
         if !params.is_empty() {
-            crate::outln!("    params: {}", params.join(", "));
+            crate::outln!("    values you can set: {}", params.join(", "));
         }
         crate::outln!();
     }
-    crate::outln!("Instantiate one with:");
+    crate::outln!("Write a file from one:");
     crate::outln!("  tumult new --from <name> [--set key=value ...] [--out <path>]");
     Ok(())
 }
@@ -69,7 +69,7 @@ fn cmd_new_from_template(name: &str, sets: &[String], out: Option<&Path>) -> Res
     let Some(template) = find_template(name) else {
         let available: Vec<&str> = all_templates().iter().map(|t| t.name).collect();
         bail!(
-            "unknown template '{name}'. Available: {}\nRun `tumult templates` for details.",
+            "there is no template '{name}'. The templates: {}\nWhat each one does: tumult templates",
             available.join(", ")
         );
     };
@@ -90,12 +90,12 @@ fn cmd_new_interactive(out: Option<&Path>) -> Result<()> {
     let stdin = std::io::stdin();
     if !stdin.is_terminal() {
         bail!(
-            "`tumult new` is interactive and needs a terminal.\n\
-             In a non-interactive context, use a curated starter instead:\n\
+            "`tumult new` asks you questions, and here is no terminal to ask them on.\n\
+             Start from a template instead:\n\
              \n\
              \x20 tumult new --from <template> [--set key=value ...] [--out <path>]\n\
              \n\
-             List templates with `tumult templates`."
+             The templates there are: tumult templates"
         );
     }
 
@@ -207,7 +207,7 @@ pub(super) fn picked_toon(
 fn write_experiment(path: &Path, toon: &str) -> Result<()> {
     if path.exists() {
         bail!(
-            "{} already exists — choose a different --out path",
+            "'{}' is here already, and Tumult does not write over it. Choose another name with --out <name>.toon",
             path.display()
         );
     }
