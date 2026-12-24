@@ -447,3 +447,16 @@ fn the_undo_of_each_fault_of_the_fit_table_is_no_fault() {
         assert_eq!(effect(&fault), Effect::Stays, "{}", entry.id());
     }
 }
+
+/// A guard that waits for a planned outage stops the run no later than those of
+/// the drafts that Tumult suggests.
+#[test]
+fn a_guard_that_waits_too_long_for_a_planned_outage_is_no_guard() {
+    let with = |seconds| {
+        let mut plan = whole(stop());
+        plan.guards[0].back_within_s = Some(seconds);
+        rules(&plan)
+    };
+    assert_eq!(with(MAX_PLANNED_OUTAGE_S), Vec::<&str>::new());
+    assert_eq!(with(MAX_PLANNED_OUTAGE_S + 0.1), [RULE_GUARD]);
+}
