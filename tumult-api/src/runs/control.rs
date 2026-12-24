@@ -191,7 +191,7 @@ async fn ask(
     if principal.is_an_agent() {
         let preview =
             super::preview_experiment(&def.definition_toon, &req.vars).map_err(bad_request)?;
-        refusals.extend(super::lacks_for_an_agent(&preview));
+        refusals.extend(super::lacks_for_an_agent(state, preview, &experiment, &req.env).await?);
     }
     if !refusals.is_empty() {
         return Err(super::can_not_start(&refusals));

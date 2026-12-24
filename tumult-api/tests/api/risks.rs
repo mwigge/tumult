@@ -301,7 +301,10 @@ async fn recommend_drafts_a_fault_that_fits_the_target_and_proposes_a_candidate(
     let definition =
         tumult_core::engine::parse_experiment(toon).unwrap_or_else(|e| panic!("{e}:\n{toon}"));
     assert_eq!(definition.kind, tumult_core::types::TestKind::Robustness);
-    assert_eq!(tumult_intelligence::agent_policy::lacks(&definition), []);
+    assert_eq!(
+        tumult_intelligence::agent_policy::lacks(&definition, Default::default()),
+        []
+    );
     let target = definition.target.expect("the definition names its target");
     assert_eq!(target.system, "database");
     assert_eq!(target.environment.as_deref(), Some("demo"));

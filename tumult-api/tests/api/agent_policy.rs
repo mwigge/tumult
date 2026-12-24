@@ -28,7 +28,7 @@ target:
   environment: dev
 guards[1]:
   - name: healthy
-    min_breaches: 100
+    min_breaches: 2
     probe:
       name: look
       activity_type: probe
@@ -38,7 +38,7 @@ guards[1]:
         function: noop
       tolerance:
         type: regex
-        pattern: \".\"
+        pattern: \"^ok\"
 method[1]:
   - name: break-it
     activity_type: action
@@ -99,7 +99,7 @@ async fn an_agent_is_refused_a_fault_that_lacks_what_its_policy_asks_for() {
     assert_eq!(status, 422, "{asked}");
     assert_eq!(rules(&asked, "refusals"), ALL_FOUR, "{asked}");
     let error = asked["error"].as_str().unwrap();
-    assert!(error.contains("step 'break-it'"), "{asked}");
+    assert!(error.contains("activity 'break-it'"), "{asked}");
     assert_eq!(runs(&p).await, 0, "no one is asked to approve it");
 }
 
@@ -175,4 +175,66 @@ async fn an_agent_over_stdio_is_an_agent_whatever_its_token_is() {
             assert_eq!(rules(&answer, "refusals"), ALL_FOUR, "{answer}");
         }
     }
+}
+
+/// The plan is for dev, and the run is asked for in prod. A person is warned
+/// of it, and the answer does not name the environment of the plan.
+#[tokio::test]
+async fn a_fault_is_asked_for_in_the_environment_of_its_plan() {
+    let p = people(spawn_server().await).await;
+    let base = &p.srv.base;
+    let agent = agent_of_olga(&p).await;
+    let id = register(base, &p.olga, WHOLE_FAULT).await;
+    let ask = json!({"registry_id": id, "env": "production"});
+    let path = "/api/runs/dry-run";
+
+    let (_, seen) = post_auth(base, path, &agent, ask.clone()).await;
+    let (status, asked) = post_auth(base, "/api/runs", &agent, ask.clone()).await;
+    let (_, of_a_person) = post_auth(base, path, &p.olga, ask).await;
+
+    assert_eq!(seen["allowed"], false, "{seen}");
+    assert_eq!(rules(&seen, "refusals"), ["agent.environment"], "{seen}");
+    assert_eq!(status, 422, "{asked}");
+    assert_eq!(rules(&asked, "refusals"), ["agent.environment"], "{asked}");
+    let error = asked["error"].as_str().unwrap();
+    assert!(error.contains("'production'"), "{asked}");
+    assert_eq!(of_a_person["allowed"], true, "{of_a_person}");
+    assert_eq!(rules(&of_a_person, "warnings"), ["agent.environment"]);
+    assert_eq!(runs(&p).await, 0);
+}
+
+/// The one fault of the plan stands in its rollbacks.
+#[tokio::test]
+async fn an_agent_is_refused_a_fault_wherever_it_stands_in_the_plan() {
+    let p = people(spawn_server().await).await;
+    let base = &p.srv.base;
+    let agent = agent_of_olga(&p).await;
+    let hidden = "
+title: a fault in the rollbacks
+method[1]:
+  - name: wait
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: x
+rollbacks[1]:
+  - name: break-it
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-containers
+      function: kill-container
+      arguments:
+        container_id: db
+";
+    let id = register(base, &p.olga, hidden).await;
+    let ask = json!({"registry_id": id, "env": "dev"});
+
+    let (status, asked) = post_auth(base, "/api/runs", &agent, ask).await;
+
+    assert_eq!(status, 422, "{asked}");
+    assert_eq!(rules(&asked, "refusals"), ALL_FOUR, "{asked}");
 }

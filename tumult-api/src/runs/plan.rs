@@ -156,7 +156,8 @@ async fn answer_of(
     });
     let mut refusals: Vec<Value> = judged.iter().map(|one| stopping("run", one)).collect();
     // An agent has to give a fault all of it; a person is warned.
-    let mut warnings = super::lacks_for_an_agent(&experiment);
+    let mut warnings =
+        super::lacks_for_an_agent(state, experiment.clone(), &resolved, &req.env).await?;
     if principal.is_an_agent() {
         refusals.extend(warnings.drain(..).map(|one| stopping("run", &one)));
     }

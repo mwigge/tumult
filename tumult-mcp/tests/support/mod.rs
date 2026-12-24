@@ -448,13 +448,12 @@ pub fn write_whole_experiment(dir: &Path, name: &str, path: &str, arguments: &[&
         probe: Activity {
             name: "look".into(),
             activity_type: ActivityType::Probe,
-            provider: Provider::Native {
-                plugin: "tumult-hold".into(),
-                function: "noop".into(),
-                arguments: [("text".to_string(), json!("up"))].into(),
-            },
+            provider: process_experiment("echo", &["up"])
+                .method
+                .remove(0)
+                .provider,
             tolerance: Some(tumult_core::types::Tolerance::Regex {
-                pattern: ".".into(),
+                pattern: "^up".into(),
             }),
             ..Default::default()
         },

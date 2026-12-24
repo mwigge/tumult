@@ -34,7 +34,8 @@ pub fn validate_experiment(
         experiment.method.len(),
         experiment.rollbacks.len()
     );
-    for line in tumult_intelligence::agent_policy::warning_lines(&experiment) {
+    let policy = tool_policy.as_ref().ok().map(AsRef::as_ref);
+    for line in tumult_intelligence::agent_policy::warning_lines(&experiment, policy) {
         valid.push('\n');
         valid.push_str(&line);
     }
@@ -110,7 +111,13 @@ pub fn dry_run(
     // The plan as it is written: a value of the host is not shown.
     Ok(LookedAt {
         plan: tumult_exec::plan_text::dry_run(&written, &cleared.admin),
-        lacks: tumult_intelligence::agent_policy::lacks(&written),
+        lacks: tumult_intelligence::agent_policy::lacks(
+            &written,
+            tumult_intelligence::agent_policy::Asked {
+                environment: None,
+                policy: tool_policy.as_ref().ok().map(AsRef::as_ref),
+            },
+        ),
     })
 }
 

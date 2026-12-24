@@ -10,7 +10,9 @@ use crate::one_approver::{approve, detail, shown_with};
 /// A fault that an agent may ask for, bound as the other definitions of
 /// these tests are: its runs are of the tier of their environment.
 pub(crate) static AGENT_TOON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    crate::agent_policy::WHOLE_FAULT.replace("title: a whole fault", "title: a fault of an agent")
+    crate::agent_policy::WHOLE_FAULT
+        .replace("title: a whole fault", "title: a fault of an agent")
+        .replace("environment: dev", "environment: staging")
 });
 
 /// The server with the admin `root` and the operator olga of `staging`; the
@@ -241,10 +243,10 @@ async fn a_key_names_one_request_of_one_user() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_key_names_no_run_outside_the_environments_of_now() {
     let srv = spawn_server().await;
-    add_scoped_token(&srv, "root", "admin", &[]).await;
+    let root = add_scoped_token(&srv, "root", "admin", &[]).await;
     add_scoped_token(&srv, "olga", "operator", &["staging", "prod"]).await;
     let olga = token_for_mcp(&srv, "olga").await;
-    let id = registered(&srv, &olga).await;
+    let id = probe_only(&srv, &root).await;
     let body = |env: &str| json!({"registry_id": id, "env": env, "request_key": "k-1"});
     let (_, first) = ask(&srv, &olga, &body("prod")).await;
     let run_id = first["run_id"].as_str().unwrap();
@@ -270,7 +272,8 @@ async fn the_hash_of_a_dry_run_is_good_for_its_environment_and_target_only() {
     let root = add_scoped_token(&srv, "root", "admin", &[]).await;
     add_scoped_token(&srv, "olga", "operator", &[]).await;
     let olga = token_for_mcp(&srv, "olga").await;
-    for id in [registered(&srv, &olga).await, probe_only(&srv, &root).await] {
+    let fault = registered(&srv, &olga).await;
+    for id in [fault.clone(), probe_only(&srv, &root).await] {
         let run = |env: Option<&str>, target: Option<&str>| {
             let mut asked = json!({"registry_id": id, "target": target});
             if let Some(env) = env {
@@ -294,6 +297,11 @@ async fn the_hash_of_a_dry_run_is_good_for_its_environment_and_target_only() {
         ] {
             other["execution_hash"] = hash.clone();
             let (status, said) = ask(&srv, &olga, &other).await;
+            if other["env"] == "prod" && said["refusals"][0]["rule"] == "agent.environment" {
+                // The plan of the fault itself is for staging.
+                assert_eq!((status, &id), (422, &fault), "{other}: {said}");
+                continue;
+            }
             assert_eq!(status, 409, "{other}: {said}");
             let said = said["error"].as_str().unwrap();
             assert!(said.contains("environment and the target"), "{said}");
