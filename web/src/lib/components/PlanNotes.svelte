@@ -49,10 +49,7 @@
 {/if}
 {#if warnings.length > 0}
     <div class="note" role="status" data-testid="plan-warnings">
-        <b>
-            A fault of this plan lacks what keeps it in bounds. You may ask for the run; an agent
-            may not.
-        </b>
+        <b> You may ask for this run. An AI agent may not, because of its fault: </b>
         <ul>
             {#each warnings as warning (warning.rule)}
                 <li><span class="mono">{warning.rule}</span>: {warning.reason}</li>
