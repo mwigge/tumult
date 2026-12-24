@@ -1032,7 +1032,7 @@ class DistributionTests(unittest.TestCase):
         before, after = result.stdout.split("Tumult is ready!", 1)
         self.assertIn("Demo stack started", before)
         # This output is a pipe, so it holds no password.
-        self.assertEqual(after.count(NOT_SHOWN), 2)
+        self.assertEqual(after.count(NOT_SHOWN), 3)
         self.assertIn("Sign in to Krönika", after)
 
     def test_installer_leaves_the_web_ui_credentials_for_their_owner_only(self):
