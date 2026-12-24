@@ -904,8 +904,7 @@ async fn a_run_that_a_guard_ended_tested_the_draft() {
     let ask = json!({ "registry_id": made["registry_id"], "env": "staging", "target": "cache" });
     let (_, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
     let run = run["run_id"].as_str().unwrap().to_string();
-    // The lake of the test server has the evidence of this one.
-    end_run(&p, &run, "aborted", "exp-fail").await;
+    end_run(&p, &run, "aborted", "exp-of-a-halt").await;
     let page = format!("/api/drafts/{}", made["id"].as_str().unwrap());
     let says = async || {
         let (_, page) = get_auth(base, &page, &p.olga).await;
@@ -920,9 +919,15 @@ async fn a_run_that_a_guard_ended_tested_the_draft() {
         "{stopped}"
     );
     exec_write(&p.srv, |writer| {
-        let halted = "UPDATE experiments SET status = 'halted' WHERE experiment_id = 'exp-fail'";
-        writer.execute(halted, []).map_err(|e| e.to_string())?;
-        Ok(())
+        writer
+            .execute(
+                "INSERT INTO experiments (experiment_id, title, status, started_at_ns, \
+                 ended_at_ns, duration_ms, method_step_count, rollback_count, test_kind) \
+                 VALUES ('exp-of-a-halt', 'x', 'halted', 1, 2, 1, 1, 0, 'chaos')",
+                (),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     })
     .await;
     let halted = says().await;

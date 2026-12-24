@@ -231,7 +231,8 @@ fn runs_of(reader: &Reader) -> Result<RunsByText, String> {
 fn runs_sql() -> String {
     format!(
         "SELECT r.id, g.content_hash, {} AS environment, r.state, r.experiment_id, \
-             e.status AS evidence, \
+             (SELECT any_value(x.status) FROM experiments x \
+                 WHERE x.experiment_id = r.experiment_id) AS evidence, \
              r.queued_at_ns, r.ended_at_ns \
          FROM runs r INNER JOIN run_registry g ON g.id = r.registry_id {} \
          WHERE EXISTS (SELECT 1 FROM experiment_drafts d \
