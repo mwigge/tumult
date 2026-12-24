@@ -64,17 +64,6 @@ redis_cli_at() {
     fi
 }
 
-# Run redis-cli with the arguments that follow, as redis_at does, and fail
-# when the server refuses. A script that uses it sources reply.sh too.
-redis_must() {
-    REPLY=$(redis_at "$@") || {
-        echo "${REPLY}" >&2
-        exit 1
-    }
-    redis_took "${REPLY}"
-    echo "${REPLY}"
-}
-
 # Refuse a key that does not start with tumult: (a key a test writes or
 # removes), or that holds more than letters, digits and _ . : -.
 # Usage: validate_test_key "TUMULT_KEY" "$KEY"

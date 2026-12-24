@@ -28,4 +28,6 @@ case "${NEW_VALUE}" in
 esac
 
 redis_target
-redis_must SET "${KEY}" "${NEW_VALUE}"
+REPLY=$(redis_at SET "${KEY}" "${NEW_VALUE}")
+redis_took "${REPLY}"
+echo "${REPLY}"
