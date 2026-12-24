@@ -252,6 +252,8 @@ pub enum ApprovedBy {
     Requester,
     /// Another person: both names are there and differ.
     Another,
+    /// Nobody: an admin let the run start by break-glass.
+    Nobody,
     /// A name is missing, or is the one that everybody has while sign-in is
     /// off.
     NotKnown,
@@ -265,6 +267,7 @@ impl ApprovedBy {
         match self {
             Self::Requester => Some(RunPeople::APPROVED_BY_REQUESTER),
             Self::Another => None,
+            Self::Nobody => Some(RunPeople::BY_BREAK_GLASS),
             Self::NotKnown => Some("not known whether another person approved it"),
         }
     }
@@ -277,6 +280,11 @@ impl RunPeople {
     /// What a page, a record or a report says of a run that
     /// [`Self::approved_by_requester`].
     pub const APPROVED_BY_REQUESTER: &'static str = "approved by the person who asked for it";
+
+    /// What a page, a record or a report says of a run that an admin let
+    /// start by break-glass.
+    pub const BY_BREAK_GLASS: &'static str =
+        "an admin let it start without an approval (break-glass)";
 
     /// The one who approved a run while sign-in was off, before 3.1.2.
     const OPEN_APPROVER: &'static str = "anonymous";
@@ -323,14 +331,14 @@ impl RunPeople {
     }
 
     /// What a record says of the approver of this run. `None` for a run
-    /// that no one approved, one an admin started by break-glass, and one
-    /// that another person approved.
+    /// that needed no approval or has none yet, and for one that another
+    /// person approved.
     #[must_use]
     pub fn approval_in_words(&self) -> Option<&'static str> {
-        let approver = self.approved_by.as_deref()?;
         if self.break_glass_by.is_some() {
-            return None;
+            return ApprovedBy::Nobody.in_words();
         }
+        let approver = self.approved_by.as_deref()?;
         Self::who_approved(self.requested_by.as_deref(), Some(approver)).in_words()
     }
 
@@ -555,7 +563,16 @@ mod tests {
             approved_by: Some("olga".into()),
             break_glass_by: Some("root".into()),
         };
-        assert_eq!(glass.approval_in_words(), None);
+        for approved_by in [None, Some("olga".to_string())] {
+            let people = RunPeople {
+                approved_by,
+                ..glass.clone()
+            };
+            assert_eq!(
+                people.approval_in_words(),
+                Some("an admin let it start without an approval (break-glass)")
+            );
+        }
         for (requester, words) in [
             ("bob", None),
             ("olga", Some("approved by the person who asked for it")),

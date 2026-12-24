@@ -317,7 +317,8 @@ pub struct Evidence {
     /// record.
     pub slos: Vec<SloCost>,
     /// What is known of the approver when no other person is known to have
-    /// approved the run ([`RunPeople::approval_in_words`]). `None` when
+    /// approved the run, or that an admin let it start by break-glass
+    /// ([`RunPeople::approval_in_words`]). `None` when
     /// another person did, for a run that needed no approval, and for a
     /// manual record.
     ///

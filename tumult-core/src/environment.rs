@@ -95,7 +95,7 @@ fn is_negated(part: &str) -> bool {
 }
 
 /// The words that say that an environment is a place for tests.
-const TEST_WORDS: [&str; 27] = [
+const TEST_WORDS: [&str; 23] = [
     "dev",
     "develop",
     "development",
@@ -109,8 +109,6 @@ const TEST_WORDS: [&str; 27] = [
     "staging",
     "stage",
     "stg",
-    "preprod",
-    "nonprod",
     "uat",
     "qa",
     "local",
@@ -121,20 +119,26 @@ const TEST_WORDS: [&str; 27] = [
     "integration",
     "training",
     "playground",
-    "non",
-    "pre",
 ];
 
 /// Whether the name `env` does not say if it is production: it has neither
 /// a production word nor a word for a test place, and the operator does not
-/// list it. Such a name counts as not production, so an operator is told.
+/// list it. A production word after `non` or `pre` says that it is a test
+/// place, as in `non-prod`. Such a name counts as not production, so an operator is told.
 #[must_use]
 pub fn is_not_clear(env: &str) -> bool {
-    let says_test = env
-        .to_lowercase()
-        .split(['-', '_', '.', ' '])
-        .any(|part| TEST_WORDS.contains(&part.trim_end_matches(|c: char| c.is_ascii_digit())));
-    !says_test && !says_production(env)
+    let env_words = env.to_lowercase();
+    let mut before = "";
+    for part in env_words.split(['-', '_', '.', ' ']) {
+        let word = part.trim_end_matches(|c: char| c.is_ascii_digit());
+        // `non` and `pre` say nothing on their own, as in `non-eu`.
+        let negated = matches!(before, "non" | "pre") && PRODUCTION_WORDS.contains(&word);
+        if negated || is_negated(part) || TEST_WORDS.contains(&word) {
+            return false;
+        }
+        before = part;
+    }
+    !says_production(env)
 }
 
 /// What an operator is told of a name that [`is_not_clear`].
@@ -316,7 +320,17 @@ mod tests {
 
     #[test]
     fn a_name_is_clear_when_it_says_test_or_production() {
-        for name in ["eu-west-1", "customer-a", "blue", "latest", "contest"] {
+        for name in [
+            "eu-west-1",
+            "customer-a",
+            "blue",
+            "latest",
+            "contest",
+            "non-eu",
+            "non",
+            "eu-pre",
+            "pre-west-1",
+        ] {
             assert!(is_not_clear(name), "{name}");
             assert!(not_clear_in_words(name).contains(name), "{name}");
         }
@@ -331,7 +345,11 @@ mod tests {
             "sandbox",
             "non-prod",
             "pre-live",
+            "non_prod2",
+            "eu.pre.prod",
             "nonprod",
+            "preprod",
+            "nonlive",
             "prod",
             "eu-prod",
             "devprod",

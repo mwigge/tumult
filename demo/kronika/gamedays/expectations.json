@@ -2,7 +2,7 @@
   "experiments": {
     "api-worker-freeze.toon": {"proof": "demo-check", "within": "platform-resilience.gameday.toon", "expect": {"status": "completed", "hypothesis_before": true, "hypothesis_after": true, "rollbacks": 0, "objectives": {}}},
     "worker-process-kill.toon": {"proof": "demo-check", "within": "platform-resilience.gameday.toon", "expect": {"status": "completed", "hypothesis_before": true, "hypothesis_after": true, "rollbacks": 0, "objectives": {}}},
-    "queue-dependency-loss.toon": {"proof": "demo-check", "within": "platform-resilience.gameday.toon", "expect": {"status": "failed", "hypothesis_before": true, "hypothesis_after": false, "rollbacks": 1, "objectives": {"rto": "inconclusive"}}},
+    "queue-dependency-loss.toon": {"proof": "demo-check", "within": "platform-resilience.gameday.toon", "expect": {"status": "failed", "hypothesis_before": true, "hypothesis_after": false, "rollbacks": 1, "objectives": {"rto": "inconclusive"}}, "fault": {"lose-and-restart-dependency": "removed"}},
     "service-partition.toon": {"proof": "demo-check", "within": "platform-resilience.gameday.toon", "expect": {"status": "completed", "hypothesis_before": true, "hypothesis_after": true, "rollbacks": 0, "objectives": {}}}
   },
   "gamedays": {
