@@ -37,6 +37,9 @@
 //!    request over the bound waits up to 2 seconds for a place, then gets
 //!    429 with `Retry-After`.
 //!
+//! A request that would open a session over the bounds of
+//! [`super::sessions`] gets 429, or 503 when the server is full.
+//!
 //! A request refused with 401, 429 or 503 writes the log line
 //! `mcp.http.refused`, with no token, at most once a second.
 
@@ -65,7 +68,7 @@ use super::hashes::Hashes;
 use super::hosts::{AllowedHosts, ALLOWED_HOSTS_ENV};
 use super::identity::{DaemonUsers, Named};
 use super::lanes::{PerKey, Slot};
-use super::sessions::Sessions;
+use super::sessions::{of_caller, Full, Sessions, IDLE_SESSION};
 use super::sources::{Held, Sources};
 use crate::handler::{
     bearer_token, AtOnce, Caller, Held as Open, McpAuth, RateLimiter, TumultHandler,
@@ -79,9 +82,6 @@ const ALLOWED_ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
 const MCP_PATH: &str = "/mcp";
 /// The longest request body the server reads.
 const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
-/// How long a session without a request stays open: 24 hours. A client that
-/// waits for an answer or holds a stream keeps its session for longer.
-const IDLE_SESSION: Duration = Duration::from_secs(86_400);
 /// The code of a refusal in front of the endpoint, where there is no request
 /// id to answer yet.
 const REFUSED: i32 = -32015;
@@ -123,7 +123,9 @@ fn router(handler: Arc<TumultHandler>, gate: Gate) -> Router {
 
 /// The endpoint of the SDK. Every session and every request without one is
 /// served by the one `handler`.
-fn mcp_service(handler: Arc<TumultHandler>) -> StreamableHttpService<Arc<TumultHandler>, Sessions> {
+pub(super) fn mcp_service(
+    handler: Arc<TumultHandler>,
+) -> StreamableHttpService<Arc<TumultHandler>, Sessions> {
     let mut sessions = LocalSessionManager::default();
     sessions.session_config.keep_alive = Some(IDLE_SESSION);
     // No event without data at the start of a stream: the clients of the
@@ -144,6 +146,9 @@ const NAMES_NO_ONE: &str = "The access token is not valid";
 
 /// How long a caller waits when the daemon could not check its token.
 const DAEMON_RETRY_SECS: u64 = 5;
+
+/// How long a caller waits before it asks for one more session again.
+const SESSION_RETRY_SECS: u64 = 60;
 
 /// The setting that bounds the questions to the daemon at once.
 const LOOKUPS_AT_ONCE_ENV: &str = "TUMULT_MCP_LOOKUPS_AT_ONCE";
@@ -246,10 +251,7 @@ fn lookups_at_once() -> usize {
 /// The questions to the daemon at once for the setting `value`: a number
 /// over 0, or [`LOOKUPS_AT_ONCE`].
 fn lookups_from(value: Option<&str>) -> usize {
-    value
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .filter(|bound| *bound > 0)
-        .unwrap_or(LOOKUPS_AT_ONCE)
+    super::settings::bound_from(value, LOOKUPS_AT_ONCE)
 }
 
 /// Who may call: the old shared tokens and the daemon that checks the
@@ -328,9 +330,10 @@ impl Gate {
         // requests that carry a message count.
         let message = request.method() == axum::http::Method::POST;
         let (caller, taken) = self.caller(request.headers(), source, message).await?;
+        let key = limit_key(&caller);
         let held = match taken {
             Some(held) => held,
-            None => self.limits(&limit_key(&caller), message).await?,
+            None => self.limits(&key, message).await?,
         };
         // The place comes back when both the tool and the answer have ended.
         // The tool runs on when its caller hangs up: the SDK keeps the
@@ -339,7 +342,9 @@ impl Gate {
         let held = Arc::new(held);
         request.extensions_mut().insert(Arc::clone(&held));
         request.extensions_mut().insert(caller);
-        let response = next.run(request).await;
+        let response = of_caller(key, next.run(request))
+            .await
+            .map_err(no_session)?;
         if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
             return Err(too_large());
         }
@@ -643,6 +648,25 @@ fn too_many(retry_after_secs: u64) -> Response {
     response
         .headers_mut()
         .insert(RETRY_AFTER, HeaderValue::from(retry_after_secs));
+    response
+}
+
+/// The refusal of one more session: a 429 for a caller who has too many
+/// open, a 503 for a server that has.
+fn no_session(full: Full) -> Response {
+    let status = match full {
+        Full::Caller(_) => StatusCode::TOO_MANY_REQUESTS,
+        Full::Server(_) => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    let body = serde_json::json!({
+        "code": REFUSED,
+        "message": full.to_string(),
+        "data": null,
+    });
+    let mut response = (status, Json(body)).into_response();
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(SESSION_RETRY_SECS));
     response
 }
 

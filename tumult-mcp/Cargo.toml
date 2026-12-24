@@ -67,6 +67,8 @@ reqwest = { workspace = true }
 tempfile = { workspace = true }
 
 [dev-dependencies]
+# The clock of a test that waits for a session to end.
+tokio = { workspace = true, features = ["test-util"] }
 # The tests find their stand-in programs, never a real program of the machine.
 tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
 # Tests read no system tool policy file of the machine.

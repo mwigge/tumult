@@ -45,3 +45,17 @@ commits = [
 paths = [
   '''^tumultd/src/admin\.rs$''',
 ]
+
+# A row of a test of the file names of a GameDay: the name of a secret in a
+# plan, not a secret. The test is in the #[cfg(test)] module of the source
+# file, so the paths above miss it.
+[[allowlists]]
+description = "A name in a test of file names in the old commit of texts.rs"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = [
+  "dff51e302c2dd3de589b0e3282c44cc33e7fd35b",
+]
+paths = [
+  '''^tumult-mcp/src/facts/texts\.rs$''',
+]

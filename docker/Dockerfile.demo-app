@@ -14,12 +14,12 @@ WORKDIR /build
 COPY demo/app/Cargo.toml demo/app/Cargo.lock* ./
 RUN mkdir src \
     && echo 'fn main() {}' > src/main.rs \
-    && cargo build --release \
+    && cargo build --release --locked \
     && rm -rf src
 
 COPY demo/app/src ./src
 # Bust cargo's mtime-based cache for the real sources, then build for real.
-RUN touch src/main.rs && cargo build --release
+RUN touch src/main.rs && cargo build --release --locked
 
 # ---- Stage 2: runtime ----
 FROM debian:bookworm-slim AS runtime

@@ -99,6 +99,9 @@ class Stack:
         self.me = "admin"
         self.detail = evidence()
         self.calls = []
+        # The sessions the client opened, and those it ended.
+        self.opened = []
+        self.ended = []
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -107,6 +110,10 @@ class Stack:
                     ("GET", self.path, None, self.headers["Authorization"])
                 )
                 self.answer(*fake.get(self.path))
+
+            def do_DELETE(self):
+                fake.ended.append(self.headers["mcp-session-id"])
+                self.answer(202, {})
 
             def do_POST(self):
                 size = int(self.headers.get("Content-Length", "0"))
@@ -118,7 +125,8 @@ class Stack:
                     self.answer(*fake.approve())
                     return
                 if sent["method"] == "initialize":
-                    self.answer(200, {"id": 1, "result": {}}, "session-1")
+                    fake.opened.append(f"session-{len(fake.opened) + 1}")
+                    self.answer(200, {"id": 1, "result": {}}, fake.opened[-1])
                     return
                 if "id" not in sent:
                     self.answer(202, {})
@@ -227,6 +235,17 @@ class StackRunTests(unittest.TestCase):
         self.assertEqual(lines[-1], f"FAIL demo-net: {said}")
         self.assertFalse(self.journal.exists())
         return lines
+
+    def test_each_session_is_ended_also_after_a_refused_tool(self):
+        # tumult-mcp keeps at most 64 sessions of one user open.
+        self.ask()
+        self.assertEqual(len(self.stack.opened), 2)
+        self.assertEqual(self.stack.ended, self.stack.opened)
+
+        self.stack.refused_tool = "tumult_dry_run"
+        self.ask()
+        self.assertEqual(len(self.stack.opened), 3)
+        self.assertEqual(self.stack.ended, self.stack.opened)
 
     def test_one_user_asks_and_another_approves_and_both_are_named(self):
         code, lines = self.ask()

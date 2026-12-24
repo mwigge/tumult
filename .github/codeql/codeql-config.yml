@@ -6,8 +6,18 @@ name: Tumult code scan
 # - the asciinema player of the docs site, as its project ships it;
 # - the chart script of the HTML report, built from web/src (its source is
 #   scanned);
-# - test code, which holds made-up passwords and keys on purpose.
+# - test code, which holds made-up passwords and keys on purpose. The tools
+#   and the proofs in scripts/ run for real, so they are scanned.
+# scripts/test-distribution.py checks that each path names a file.
 paths-ignore:
   - '**/tests/**'
+  - '**/tests.rs'
+  - '**/*.test.ts'
+  - web/live-tests/**
+  - web/src/lib/components/dr-test-data.ts
+  - scripts/test-*.py
+  - tumult-ingest/src/otap/hostile.rs
+  - tumult-ingest/src/otap/hostile_ipc.rs
+  - tumult-ingest/src/otap/hostile_shares.rs
   - docs/demo/asciinema-player.min.js
   - tumult-cli/src/commands/report/html/report-charts.js

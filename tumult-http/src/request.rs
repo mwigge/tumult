@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
-use reqwest::header::LOCATION;
+use reqwest::header::{HeaderMap, AUTHORIZATION, COOKIE, LOCATION, PROXY_AUTHORIZATION};
 use reqwest::{Method, StatusCode};
 use tumult_core::tool_policy::{HttpRule, HttpRules, SERVICE_ONLY};
 use url::{Host, Url};
@@ -102,9 +102,19 @@ async fn follow(
     started: Instant,
 ) -> Result<Answer, Failure> {
     let mut method = call.method.clone();
+    let mut headers = call.headers.clone();
     let mut body = call.body.clone();
     for _ in 0..=MAX_REDIRECTS {
-        let response = send(call, &url, &method, body.as_ref(), rules, resolver).await?;
+        let response = send(
+            call,
+            &url,
+            &method,
+            &headers,
+            body.as_ref(),
+            rules,
+            resolver,
+        )
+        .await?;
         let status = response.status();
         if !(call.follow_redirects && status.is_redirection()) {
             return read(call, &url, response, started).await;
@@ -116,6 +126,7 @@ async fn follow(
             .and_then(|location| url.join(location).ok())
             .ok_or_else(|| Failure::Failed("a redirect has no valid location".into()))?;
         rules.judge_redirect(&url, &next, call.carries)?;
+        leave_credentials(&mut headers, &url, &next);
         if status == StatusCode::SEE_OTHER
             || (matches!(status, StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND)
                 && method == Method::POST)
@@ -130,11 +141,24 @@ async fn follow(
     )))
 }
 
+/// Take the credentials out of `headers` when a redirect from `from` to
+/// `to` changes the scheme, the host or the port: they were given for the
+/// first server only. They stay out for every later hop.
+fn leave_credentials(headers: &mut HeaderMap, from: &Url, to: &Url) {
+    if from.origin() == to.origin() {
+        return;
+    }
+    for name in [AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION] {
+        headers.remove(name);
+    }
+}
+
 /// Send one request to `url`, to an address the rules judged.
 async fn send(
     call: &Call,
     url: &Url,
     method: &Method,
+    headers: &HeaderMap,
     body: Option<&Body>,
     rules: &HttpRules,
     resolver: &dyn Resolve,
@@ -142,7 +166,7 @@ async fn send(
     let client = client_for(url, rules, resolver, call).await?;
     let mut request = client
         .request(method.clone(), url.clone())
-        .headers(call.headers.clone());
+        .headers(headers.clone());
     request = match body {
         Some(Body::Text(text)) => request.body(text.clone()),
         Some(Body::Json(json)) => request.body(json.to_string()),
@@ -293,5 +317,39 @@ impl reqwest::dns::Resolve for NoLookup {
         Box::pin(async {
             Err::<reqwest::dns::Addrs, _>("a name is looked up once, before the request".into())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{leave_credentials, HeaderMap, Url};
+
+    #[test]
+    fn credentials_stay_behind_when_the_scheme_the_host_or_the_port_changes() {
+        let credentials = ["authorization", "cookie", "proxy-authorization"];
+        let left = |to: &str| {
+            let mut headers = HeaderMap::new();
+            for name in credentials.into_iter().chain(["x-lab"]) {
+                headers.append(name, "one".parse().unwrap());
+                headers.append(name, "two".parse().unwrap());
+            }
+            let from = Url::parse("https://shop.test/a").unwrap();
+            leave_credentials(&mut headers, &from, &Url::parse(to).unwrap());
+            assert_eq!(headers.get_all("x-lab").iter().count(), 2, "{to}");
+            credentials.map(|name| headers.get_all(name).iter().count())
+        };
+
+        for same in ["https://shop.test/b", "https://SHOP.test:443/b?c=1"] {
+            assert_eq!(left(same), [2, 2, 2], "{same}");
+        }
+        for other in [
+            "http://shop.test/a",
+            "http://shop.test:443/a",
+            "https://shop.test:8443/a",
+            "https://www.shop.test/a",
+            "https://other.test/a",
+        ] {
+            assert_eq!(left(other), [0, 0, 0], "{other}");
+        }
     }
 }
