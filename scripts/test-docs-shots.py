@@ -16,9 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "scripts/docs-shots"
 sys.path.insert(0, str(FOLDER))
 import cast  # noqa: E402
-import demo  # noqa: E402
 import shots  # noqa: E402
 import stack  # noqa: E402
+
+import demo  # noqa: E402
 
 FILE = "docs/images/3.1.2/screenshots/a.png"
 COMMENT = f"<!-- Screenshot to come: {FILE}, the page\nof a run. -->"
