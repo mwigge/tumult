@@ -43,11 +43,11 @@ fn a_declared_argument_passes_and_an_undeclared_one_is_refused_by_name() {
     );
     assert_eq!(
         verdict(&declared, &[("host", "db"), ("hots", "db")]),
-        Err("invalid argument `hots`: p::f takes no such argument. It takes: host, port".into())
+        Err("argument `hots`: p::f has no such argument. It takes: host, port".into())
     );
     assert_eq!(
         verdict(&[], &[("host", "db")]),
-        Err("invalid argument `host`: p::f takes no argument".into())
+        Err("argument `host`: p::f takes no arguments. Remove it".into())
     );
 }
 
@@ -64,7 +64,7 @@ fn the_folder_of_the_run_is_given_only_by_tumult() {
         assert_eq!(
             verdict(&declared, &[(name, "/etc")]),
             Err(format!(
-                "invalid argument `{name}`: only Tumult gives it, to each step of a run"
+                "argument `{name}`: only Tumult gives it, to each step of a run"
             ))
         );
     }
@@ -96,7 +96,7 @@ fn a_required_argument_must_be_given_with_a_value() {
     let mut host = argument("host", ArgumentType::Text);
     host.required = true;
     let declared = [host];
-    let needs = Err("invalid argument `host`: p::f needs it".to_string());
+    let needs = Err("argument `host`: it is missing. Add it under arguments".to_string());
     assert_eq!(verdict(&declared, &[]), needs);
     assert_eq!(verdict(&declared, &[("host", "")]), needs);
     assert_eq!(verdict(&declared, &[("host", "db")]), Ok(()));

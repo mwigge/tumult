@@ -520,11 +520,11 @@ mod tests {
         assert_eq!(build_config(&args).unwrap().port, 12222);
         assert_eq!(
             error_with("port", serde_json::json!("22x")),
-            "invalid argument `port`: expected a whole number from 0 to 65535, got the text \"22x\""
+            "argument `port`: expected a whole number from 0 to 65535, got the text \"22x\""
         );
         assert_eq!(
             error_with("port", serde_json::json!("70000")),
-            "invalid argument `port`: expected a whole number from 0 to 65535, got the text \"70000\""
+            "argument `port`: expected a whole number from 0 to 65535, got the text \"70000\""
         );
     }
 
@@ -553,7 +553,7 @@ mod tests {
         ] {
             assert_eq!(
                 error_with(name, value.clone()),
-                format!("invalid argument `{name}`: expected a whole number of seconds from 1 to 3600, got {value}")
+                format!("argument `{name}`: expected a whole number of seconds from 1 to 3600, got {value}")
                     .replace("got \"0\"", "got the text \"0\""),
                 "{name} {value}"
             );
@@ -564,7 +564,7 @@ mod tests {
     fn a_port_out_of_range_is_refused_and_not_replaced_by_22() {
         assert_eq!(
             error_with("port", serde_json::json!(70_000)),
-            "invalid argument `port`: expected a whole number from 0 to 65535, got 70000"
+            "argument `port`: expected a whole number from 0 to 65535, got 70000"
         );
     }
 
@@ -572,7 +572,7 @@ mod tests {
     fn a_key_file_that_is_not_text_is_refused_and_not_replaced_by_the_agent() {
         assert_eq!(
             error_with("key_file", serde_json::json!(42)),
-            "invalid argument `key_file`: expected text, got 42"
+            "argument `key_file`: expected text, got 42"
         );
     }
 
@@ -580,7 +580,7 @@ mod tests {
     fn a_host_key_policy_that_is_not_text_names_the_value_given() {
         assert_eq!(
             error_with("host_key_policy", serde_json::json!(true)),
-            "invalid argument `host_key_policy`: expected text, got true"
+            "argument `host_key_policy`: expected text, got true"
         );
     }
 }

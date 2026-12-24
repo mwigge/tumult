@@ -595,7 +595,7 @@ impl ActivityExecutor for PolicyNotTaken {
             success: false,
             output: None,
             error: Some(format!(
-                "activity '{}' is refused: {}",
+                "step '{}' is refused: {}",
                 activity.name, self.reason
             )),
             duration_ms: 0,
@@ -658,7 +658,7 @@ fn refused(activity: &str, rule: &tumult_core::tool_policy::Rule) -> ActivityOut
     ActivityOutcome {
         success: false,
         output: None,
-        error: Some(format!("activity '{activity}' is refused: {rule}")),
+        error: Some(rule.words().of(&format!("step '{activity}'"))),
         duration_ms: 0,
     }
 }
@@ -984,7 +984,7 @@ mod tests {
         assert!(!outcome.success);
         assert_eq!(
             outcome.error.as_deref(),
-            Some(format!("activity 'touch-step' is refused: {cause}").as_str())
+            Some(format!("step 'touch-step' is refused: {cause}").as_str())
         );
         assert!(!mark.exists(), "the step ran");
     }
@@ -1379,8 +1379,10 @@ mod tests {
         assert_eq!(
             outcome.error.as_deref(),
             Some(
-                "activity 'write-a-file' is refused: a process step runs only under an exact \
-                 allow_steps entry of the tool policy"
+                "step 'write-a-file' starts a program of its own. Tumult runs only the tools it \
+                 provides and the programs an admin allowed. Use a tool of Tumult, such as \
+                 tumult-http for a health check. tumult discover lists them. Or ask an admin, who \
+                 can allow this step with: tumult tools allow-step <experiment file> <step name>"
             )
         );
         assert!(!mark.exists(), "the refused step ran");

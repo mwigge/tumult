@@ -128,7 +128,7 @@ Rollbacks (1 step):
 
 Regulatory: DORA, NIS2
 Tool policy: 1 step runs under an entry of the admin:
-  activity 'look' runs under an entry
+  step 'look' runs under an entry
 
 === END DRY RUN ===
 ";
@@ -136,7 +136,7 @@ Tool policy: 1 step runs under an entry of the admin:
 #[test]
 fn a_dry_run_says_every_part_of_the_plan_in_the_order_of_the_run() {
     let experiment = parse_experiment(EVERY_PART).expect("a definition");
-    let admin = ["activity 'look' runs under an entry".to_string()];
+    let admin = ["step 'look' runs under an entry".to_string()];
     assert_eq!(dry_run(&experiment, &admin), SAID);
 }
 

@@ -859,7 +859,7 @@ async fn run_tool_refuses_before_it_connects() {
             "tumult-process",
             "process-exists",
             vec![("command", "id")],
-            "takes no such argument",
+            "has no such argument",
         ),
         (
             checked(HostKeyPolicy::TrustOnFirstUse),
@@ -930,7 +930,7 @@ async fn native_run_tool_checks_the_host_key_and_the_arguments_before_it_connect
     assert!(
         refused(serde_json::json!({"arguments": {"name": "nginx", "x": "1"}}))
             .await
-            .contains("takes no such argument")
+            .contains("has no such argument")
     );
     assert!(refused(serde_json::json!({"arguments": "name=nginx"}))
         .await

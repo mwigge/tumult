@@ -88,16 +88,14 @@ pub fn check_arguments<S: BuildHasher>(
     check_declared(plugin, function, declared, arguments, filled).map_err(|r| r.to_string())?;
     for argument in names {
         if arguments[argument].contains('\0') {
-            return Err(format!(
-                "invalid argument `{argument}`: it holds a NUL byte"
-            ));
+            return Err(format!("argument `{argument}`: it holds a NUL byte"));
         }
         let path = declared
             .iter()
             .any(|d| d.name == *argument && d.kind == ArgumentType::Path);
         if path {
             return Err(format!(
-                "invalid argument `{argument}`: a file argument runs on this host only, as \
+                "argument `{argument}`: a file argument runs on this host only, as \
                  the folder for files is here"
             ));
         }
