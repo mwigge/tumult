@@ -107,15 +107,19 @@ say that the target stays healthy. It says that the target is back in time:
 
 | Fault | The target is down | It gets to come back | The guard stops the run after |
 |---|---|---|---|
-| `pause-container` | 5 s, then the method runs `unpause-container` | 5 s | 15 failed looks |
-| `kill-container` | 5 s, then the method runs `start-container` | 20 s | 30 failed looks |
-| `simulate-hang`, `block-clients` | As long as `duration` says | 5 s | 5 failed looks for 5 s, 24 for 60 s |
+| `pause-container` | 3 s, then the method runs `unpause-container` | 2 s | 10 failed looks |
+| `kill-container` | 2 s, then the method runs `start-container` | 3 s | 10 failed looks |
+| `simulate-hang`, `block-clients` | As long as `duration` says | 5 s | 5 failed looks for 5 s, 10 for 20 s |
 
 - **The same undo is in the rollbacks too.** A run that stops early undoes the
   fault there. When the method did it already, it does nothing.
 - **The guard stops the run when the outage lasts longer than planned.** Its
   count follows from the planned time, 5 s of margin, and how often it looks:
-  each second, and each 3 seconds on a target that hangs.
+  each second, and each 3 seconds on a target that hangs. It is never more
+  than 10, so the run of an agent stops soon.
+- **A target that needs longer to start ends the run.** That is a finding: the
+  run says it was not back in time, and the rollback starts it. For a larger
+  database, a person writes the test with the time it needs.
 - **The method lasts half as long again**, so the guard has the time to stop it.
 
 For any other fault, such as latency or a connection kill, two failed looks in
@@ -217,8 +221,8 @@ A caller may set how hard or how long a fault acts, and nothing else:
 | `tumult-db-postgres::exhaust-connections` | `connection_count` | 1 to 500 |
 | `tumult-db-postgres::exhaust-connections` | `duration` | 1 to 60 s |
 | `tumult-db-postgres::inject-latency` | `latency_ms` | 1 to 60000 ms |
-| `tumult-db-redis::block-clients` | `duration` | 1 to 60000 ms |
-| `tumult-db-redis::simulate-hang` | `duration` | 1 to 60 s |
+| `tumult-db-redis::block-clients` | `duration` | 1 to 20000 ms |
+| `tumult-db-redis::simulate-hang` | `duration` | 1 to 20 s |
 | `kill-connections` of PostgreSQL and MySQL | `only_idle` | `true` or `false` |
 
 ## What a user with environments gets
@@ -303,7 +307,7 @@ The probe checks that the server accepts connections, from inside its
 container. The draft it holds, in short (a test keeps the whole draft):
 
 ```yaml
-title: "pause-container on orders-db: back within 15 s"
+title: "pause-container on orders-db: back within 10 s"
 tags[2]: container,generated
 target:
   system: "orders-db"
@@ -311,22 +315,22 @@ target:
   environment: staging
 guards[1]:
   - name: "orders-db-guard"
-    min_breaches: 15
-blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 5 s, and unpause-container brings it back. The run stops when it is not back within 15 s, and a run that stops undoes the fault."
+    min_breaches: 10
+blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 3 s, and unpause-container brings it back. The run stops when it is not back within 10 s, and a run that stops undoes the fault."
 method[2]:
   - name: "pause-container"
     provider:
       function: "pause-container"
       arguments:
         container_id: "orders-db-1"
-    pause_after_s: 5
+    pause_after_s: 3
   - name: "unpause-container"
     provider:
       function: "unpause-container"
       arguments:
         container_id: "orders-db-1"
         if_not: "not-paused"
-    pause_after_s: 18
+    pause_after_s: 12
 rollbacks[1]:
   - name: "ensure-unpause-container"
 rollbacks_only_after_method: true

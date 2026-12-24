@@ -207,6 +207,7 @@ Runs and rollbacks:
 Tools:
 
 - A refused argument of an MCP call names the tool that was called.
+- Over HTTP an error of an MCP tool names no folder of the server. A path that leaves the workspace gets the same answer whether the file is there or not.
 - k6 sends its metrics over OTLP. Tumult set a variable that k6 does not read.
 - `k6-start` ends once k6 runs, and fails with the last lines of k6 when it does not. It lasted as long as the load, so the next step came too late.
 - `k6-stop` stops only the k6 of its own run.

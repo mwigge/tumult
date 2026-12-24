@@ -74,7 +74,13 @@ starts in. A path that is not a folder stops the start.
 
 Give the workspace a folder of its own, with your experiments in it. Do not
 take `/`: every file of the host is then in reach of the tools. Do not take
-the folder of the lake either. The deployments that Tumult ships do this:
+the folder of the lake either.
+
+A path that leaves the workspace is refused, and the answer is the same
+whether the file is there or not. Over HTTP an error names a file by its path
+in the workspace, and no folder of the server.
+
+The deployments that Tumult ships do this:
 
 | Deployment | Workspace | Lake |
 |---|---|---|
