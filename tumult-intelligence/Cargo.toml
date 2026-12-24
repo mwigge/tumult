@@ -28,7 +28,6 @@ tumult-ingest = { path = "../tumult-ingest" }
 tumult-risk = { path = "../tumult-risk" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-toon-format = { workspace = true }
 # OpenAI-compatible HTTP client + SQL guardrails (llm / sql_guard modules)
 async-trait = { workspace = true }
 reqwest = { workspace = true }

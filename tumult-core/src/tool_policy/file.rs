@@ -703,7 +703,7 @@ impl PolicyFile {
             return Ok(Self::default());
         }
         refuse_cloud_true(text)?;
-        let file: Self = toon_format::decode_default(text).map_err(|error| error.to_string())?;
+        let file: Self = crate::toon::read_current(text).map_err(|error| error.to_string())?;
         file.check(text)?;
         Ok(file)
     }
@@ -882,7 +882,7 @@ impl PolicyFile {
     ///
     /// Returns the reason when the encoder fails.
     pub fn to_toon(&self) -> Result<String, String> {
-        toon_format::encode_default(self).map_err(|error| error.to_string())
+        crate::toon::write(self).map_err(|error| error.to_string())
     }
 }
 

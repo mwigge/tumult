@@ -32,7 +32,7 @@ pub fn read_journal(
     }
 
     let raw = std::fs::read_to_string(journal_path).map_err(ToolError::Io)?;
-    let journal: Journal = toon_format::decode_default(&raw)
+    let journal: Journal = tumult_core::toon::read(&raw)
         .map_err(|e| ToolError::Parse(format!("not a valid journal file: {e}")))?;
 
     let summary = serde_json::json!({

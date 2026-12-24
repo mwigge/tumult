@@ -180,7 +180,10 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
     })?;
 
     match parse_experiment(&content) {
-        Ok(experiment) => Ok(experiment),
+        Ok(experiment) => {
+            warn_of_an_old_form::<Experiment>(experiment_path, &content);
+            Ok(experiment)
+        }
         Err(e) => {
             let hint = gameday_journal_hint(experiment_path, &content)
                 .or_else(|| gameday_file_hint(experiment_path, &content));
@@ -194,6 +197,14 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
                 format!("failed to parse experiment: {}", experiment_path.display())
             })
         }
+    }
+}
+
+/// Warn when `text`, the file at `path`, is a `T` in a form that only the
+/// versions up to 3.1.1 read, with what to write now.
+pub(crate) fn warn_of_an_old_form<T: serde::de::DeserializeOwned>(path: &Path, text: &str) {
+    if let Some(said) = tumult_core::toon::old_form::<T>(text) {
+        crate::errln!("warning: {}: {said}", path.display());
     }
 }
 

@@ -74,7 +74,12 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from JSON is the number that was written.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 toml = "1.1"
-toon-format = "0.5"
+# Only tumult-core reads TOON with these; see tumult-core/src/toon.rs. The
+# default features are a command line program and its terminal pages.
+toon-format = { version = "0.7", default-features = false }
+# The reader of the versions up to 3.1.1, for the files 0.7 refuses. It goes
+# with the old forms, in 3.3.0.
+toon-format-05 = { package = "toon-format", version = "0.5", default-features = false }
 
 # Async runtime — library crates should override with minimal features
 tokio = { version = "1", features = ["full"] }

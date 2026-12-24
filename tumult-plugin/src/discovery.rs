@@ -457,7 +457,7 @@ fn manifest_of(tree: &PluginTree) -> Result<ScriptPluginManifest, String> {
         .ok_or_else(|| "it has no plugin.toon".to_string())?;
     let text =
         std::str::from_utf8(&file.bytes).map_err(|_| "its plugin.toon is not UTF-8".to_string())?;
-    toon_format::decode_default(text)
+    tumult_core::toon::read(text)
         .map_err(|error| format!("its plugin.toon does not parse: {error}"))
 }
 

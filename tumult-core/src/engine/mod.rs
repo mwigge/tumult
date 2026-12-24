@@ -2,7 +2,7 @@
 
 mod check;
 mod config;
-mod duplicate_keys;
+pub(crate) mod duplicate_keys;
 mod error;
 mod sources;
 mod template;

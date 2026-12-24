@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use crate::types::{Experiment, Provider};
 
-use super::duplicate_keys::first_duplicate;
 use super::validation::validate_experiment;
 use super::EngineError;
 
@@ -13,16 +12,11 @@ use super::EngineError;
 /// # Errors
 ///
 /// Returns [`EngineError::ParseError`] if the TOON string is malformed or cannot be decoded,
-/// or if one object holds a key twice: the decoder would keep the last one and drop the first.
+/// if one object holds a key twice, or if Tumult 3.1.1 read a value of it otherwise
+/// (see [`crate::toon::read_plan`]).
 pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
-    let experiment =
-        toon_format::decode_default(toon).map_err(|e| EngineError::ParseError(e.to_string()))?;
-    if let Some(twice) = first_duplicate(toon) {
-        return Err(EngineError::ParseError(format!(
-            "key '{}' is written twice in one object (lines {} and {}); only the last one would be used",
-            twice.key, twice.first_line, twice.line
-        )));
-    }
+    let experiment: Experiment =
+        crate::toon::read_plan(toon).map_err(|e| EngineError::ParseError(e.to_string()))?;
     if let Some(odd) = first_odd_name(&experiment) {
         return Err(EngineError::ParseError(format!(
             "the {} {} on line {} is not a plain name: a name starts with a letter or `_` and \
@@ -180,12 +174,12 @@ where
             serde_json::to_string(odd.name).unwrap_or_default()
         )));
     }
-    let toon = toon_format::encode_default(experiment)
-        .map_err(|e| EngineError::ParseError(e.to_string()))?;
+    let toon =
+        crate::toon::write(experiment).map_err(|e| EngineError::ParseError(e.to_string()))?;
     let substituted = substitute_vars(&toon, vars, config, secrets)?;
     // A value could come back in the error of the decoder: its words are
     // fixed, and the reason is kept for the CLI and the log.
-    toon_format::decode_default(&substituted)
+    crate::toon::read_filled(&substituted)
         .map_err(|e| EngineError::filled_in(EngineError::ParseError(e.to_string())))
 }
 
@@ -489,7 +483,7 @@ where
                     // Escape the value for TOON string context (quotes,
                     // backslashes, newlines) so it can't break parsing or
                     // inject structure into the surrounding document.
-                    result.push_str(&toon_format::escape_string(value));
+                    result.push_str(&crate::toon::escape(value));
                 }
                 None => {
                     if !missing.contains(&name) {
@@ -552,9 +546,9 @@ pub fn validate_placeholders<S: ::std::hash::BuildHasher>(
         .collect();
     let fills = !(vars.is_empty() && config.is_empty() && secrets.is_empty());
     let encoded = if fills {
-        toon_format::encode_default(experiment)
+        crate::toon::write(experiment)
     } else {
-        toon_format::encode_default(&without_process_arguments(experiment))
+        crate::toon::write(&without_process_arguments(experiment))
     };
     let toon = encoded.map_err(|e| EngineError::ParseError(e.to_string()))?;
     substitute_vars(&toon, vars, &config, &secrets)

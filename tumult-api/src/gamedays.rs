@@ -47,7 +47,7 @@ fn checked_gameday(toon: &str) -> Result<tumult_core::types::GameDay, ApiError> 
     if toon.chars().count() > 256_000 {
         return Err(bad_request("gameday too large (max 256k chars)"));
     }
-    let gameday: tumult_core::types::GameDay = toon_format::decode_default(toon)
+    let gameday: tumult_core::types::GameDay = tumult_core::toon::read_plan(toon)
         .map_err(|e| bad_request(format!("gameday does not parse: {e}")))?;
     tumult_core::engine::check_gameday(&gameday).map_err(bad_request)?;
     Ok(gameday)
@@ -267,7 +267,7 @@ pub async fn detail(
     let envelope: Value = serde_json::from_str(row["definition_toon"].as_str().unwrap_or("{}"))
         .map_err(|e| internal(e.to_string()))?;
     let gameday: tumult_core::types::GameDay =
-        toon_format::decode_default(envelope["toon"].as_str().unwrap_or_default())
+        tumult_core::toon::read_plan(envelope["toon"].as_str().unwrap_or_default())
             .map_err(|e| internal(format!("stored gameday failed to re-parse: {e}")))?;
     // Resolve step names from the registry (the campaign TOON only has paths).
     let steps = envelope["experiments"].clone();
@@ -427,7 +427,7 @@ pub async fn start_campaign(
 fn plan_of(row: &Value) -> Result<tumult_core::types::GameDay, String> {
     let envelope: Value = serde_json::from_str(row["definition_toon"].as_str().unwrap_or("{}"))
         .map_err(|e| e.to_string())?;
-    toon_format::decode_default(envelope["toon"].as_str().unwrap_or_default())
+    tumult_core::toon::read_plan(envelope["toon"].as_str().unwrap_or_default())
         .map_err(|e| format!("stored gameday failed to re-parse: {e}"))
 }
 

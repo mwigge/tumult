@@ -1,9 +1,9 @@
 //! A key written twice in one object.
 //!
-//! The TOON decoder keeps the last of two equal keys and says nothing, so a
-//! block left behind by an edit silently replaces the one above it.
-//! [`first_duplicate`] reads the text of a document that decodes and names
-//! the first such key. It only counts the lines it is sure are `key:` lines:
+//! The TOON reader of the versions up to 3.1.1 keeps the last of two equal
+//! keys and says nothing, so a block left behind by an edit silently replaces
+//! the one above it. [`first_duplicate`] reads the text of a document and
+//! names the first such key, with both of its lines. It only counts the lines it is sure are `key:` lines:
 //! the rows of a table and plain list values are never keys.
 
 use std::collections::HashMap;
@@ -118,14 +118,18 @@ fn key_line(content: &str) -> Option<KeyLine<'_>> {
 }
 
 /// The key at the start of `content` and what follows it. A quoted key is
-/// returned without its quotes, so both spellings compare equal.
+/// returned without its quotes, so both spellings compare equal. A line that
+/// starts with `#` is a comment, and holds no key.
 fn split_key(content: &str) -> Option<(&str, &str)> {
     if let Some(quoted) = content.strip_prefix('"') {
         let end = closing_quote(quoted)?;
         return Some((&quoted[..end], &quoted[end + 1..]));
     }
+    if content.starts_with('#') {
+        return None;
+    }
     let end = content
-        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-')))
+        .find([' ', '\t', ':', '[', ']', '{', '}', '"', ','])
         .unwrap_or(content.len());
     (end > 0).then(|| content.split_at(end))
 }
@@ -182,6 +186,7 @@ mod tests {
             ("\"my key\": 1", "my key"),
             ("\"a\\\"b\": 1", "a\\\"b"),
             ("with-dash.and_dot: 1", "with-dash.and_dot"),
+            ("app/tier: web", "app/tier"),
         ] {
             assert_eq!(key_line(line).map(|k| k.key), Some(key), "{line}");
         }
@@ -192,6 +197,7 @@ mod tests {
             "a,b,\"c: d\"",
             "[2]: a, b",
             ": no key",
+            "#off: a comment",
             "",
         ] {
             assert!(key_line(line).is_none(), "{line}");

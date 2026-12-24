@@ -329,7 +329,7 @@ fn experiments_in(path: &Path) -> Vec<Experiment> {
     if let Ok(experiment) = tumult_core::engine::parse_experiment(&text) {
         return vec![experiment];
     }
-    let Ok(gameday) = toon_format::decode_default::<tumult_core::types::GameDay>(&text) else {
+    let Ok(gameday) = tumult_core::toon::read_plan::<tumult_core::types::GameDay>(&text) else {
         return Vec::new();
     };
     let folder = path.parent().unwrap_or(Path::new("."));

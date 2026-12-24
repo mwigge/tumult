@@ -1181,6 +1181,21 @@ async fn dispatch_is_refused_when_the_approval_request_is_missing() {
 
 #[tokio::test]
 async fn invalid_definition_fails_the_run_before_any_activity() {
+    fails_before_any_activity("{{{ not toon", "parse:").await;
+}
+
+/// A run that waited through the upgrade: the approval binds the text, and
+/// this version would give the step another value than 3.1.1.
+#[tokio::test]
+async fn a_stored_plan_that_3_1_1_read_otherwise_fails_before_any_activity() {
+    let stored = "title: t\nmethod[1]:\n  - name: step\n    activity_type: action\n    \
+                  provider:\n      type: native\n      plugin: tumult-hold\n      function: \
+                  noop\n      arguments:\n        text: 1.\n";
+    fails_before_any_activity(stored, "line 10: Tumult 3.1.1 used 1 for").await;
+}
+
+/// A run of `definition` ends as failed with `reason`, and no step starts.
+async fn fails_before_any_activity(definition: &str, reason: &str) {
     let fx = fixture().await;
     exec_write(&fx.ingest, move |writer| {
         writer
@@ -1200,7 +1215,7 @@ async fn invalid_definition_fails_the_run_before_any_activity() {
         run_id: "run-broken".into(),
         request: RunRequest {
             registry_id: "reg-1".into(),
-            definition_toon: "{{{ not toon".into(),
+            definition_toon: definition.into(),
             vars: HashMap::new(),
             env: "dev".into(),
             target: None,
@@ -1213,11 +1228,9 @@ async fn invalid_definition_fails_the_run_before_any_activity() {
 
     let run = run_row(&fx, "run-broken");
     assert_eq!(run["state"], serde_json::json!(run_state::FAILED));
-    assert!(
-        run["error"].as_str().unwrap().starts_with("parse:"),
-        "{}",
-        run["error"]
-    );
+    let error = run["error"].as_str().unwrap();
+    assert!(error.starts_with("parse:"), "{error}");
+    assert!(error.contains(reason), "{error}");
     assert!(fx.executed.lock().unwrap().is_empty());
 }
 

@@ -59,7 +59,7 @@ impl ExistingJournal {
 ///
 /// Returns [`JournalError::EncodeError`] if the journal cannot be serialized.
 pub fn encode_journal(journal: &Journal) -> Result<String, JournalError> {
-    toon_format::encode_default(journal).map_err(|e| JournalError::EncodeError(e.to_string()))
+    crate::toon::write(journal).map_err(|e| JournalError::EncodeError(e.to_string()))
 }
 
 /// Write a journal to a file in TOON format, in the place of a file that is
@@ -173,7 +173,7 @@ fn refused(error: std::io::Error, path: &Path) -> JournalError {
 /// Returns [`JournalError::DecodeError`] if the TOON content is malformed.
 pub fn read_journal(path: &Path) -> Result<Journal, JournalError> {
     let content = std::fs::read_to_string(path)?;
-    toon_format::decode_default(&content).map_err(|e| JournalError::DecodeError(e.to_string()))
+    crate::toon::read(&content).map_err(|e| JournalError::DecodeError(e.to_string()))
 }
 
 /// Which journals a view over many of them is about: the runs that started

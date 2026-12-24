@@ -317,7 +317,7 @@ pub fn encode_experiment(experiment: &Experiment) -> Result<String, AuthoringErr
     let mut value =
         serde_json::to_value(experiment).map_err(|e| AuthoringError::Encode(e.to_string()))?;
     sort_arguments(&mut value);
-    toon_format::encode_default(&value).map_err(|e| AuthoringError::Encode(e.to_string()))
+    tumult_core::toon::write(&value).map_err(|e| AuthoringError::Encode(e.to_string()))
 }
 
 /// Sort the keys of each `arguments` map of `value`. A provider keeps its

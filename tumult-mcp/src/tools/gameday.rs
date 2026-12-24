@@ -205,7 +205,7 @@ pub fn gameday_run(
     let path = Path::new(gameday_path);
     let content = std::fs::read_to_string(path)?;
 
-    let mut gameday: GameDay = toon_format::decode_default(&content)
+    let mut gameday: GameDay = tumult_core::toon::read_plan(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse gameday: {e}")))?;
     tumult_core::engine::check_gameday(&gameday)
         .map_err(|e| ToolError::Validation(format!("invalid gameday {}: {e}", path.display())))?;
@@ -350,7 +350,7 @@ pub fn gameday_run(
     }
 
     // Publish the journal to the preflighted destination.
-    let toon_out = toon_format::encode_default(&journal)
+    let toon_out = tumult_core::toon::write(&journal)
         .map_err(|e| ToolError::Execution(format!("failed to encode journal: {e}")))?;
     journal_output.write(&toon_out).map_err(|e| {
         super::experiment::journal_error(&e, "failed to write journal", GAMEDAY_WAYS_OUT)
@@ -436,7 +436,7 @@ pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
     let journal_path = path.with_extension("journal.toon");
     let content = std::fs::read_to_string(&journal_path)?;
 
-    let journal: GameDayJournal = toon_format::decode_default(&content)
+    let journal: GameDayJournal = tumult_core::toon::read(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse: {e}")))?;
 
     let mut output = String::new();

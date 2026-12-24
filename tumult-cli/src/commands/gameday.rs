@@ -129,7 +129,8 @@ pub async fn cmd_gameday_run(
         .with_context(|| format!("failed to read: {}", gameday_path.display()))?;
 
     let gameday: GameDay =
-        toon_format::decode_default(&content).with_context(|| "failed to parse gameday file")?;
+        tumult_core::toon::read_plan(&content).with_context(|| "failed to parse gameday file")?;
+    super::warn_of_an_old_form::<GameDay>(gameday_path, &content);
     tumult_core::engine::check_gameday(&gameday)
         .map_err(anyhow::Error::msg)
         .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
@@ -165,6 +166,7 @@ pub async fn cmd_gameday_run(
             .with_context(|| format!("failed to read experiment: {}", exp_path.display()))?;
         let experiment = parse_experiment(&exp_content)
             .with_context(|| format!("failed to parse: {}", exp_path.display()))?;
+        super::warn_of_an_old_form::<tumult_core::types::Experiment>(&exp_path, &exp_content);
         steps.push(tumult_lake::ImportStep {
             path: gd_exp.path.to_string_lossy().into_owned(),
             title: experiment.title.clone(),
@@ -334,8 +336,8 @@ pub async fn cmd_gameday_run(
     }
 
     // Publish the gameday journal at the reserved path.
-    let toon = toon_format::encode_default(&journal)
-        .with_context(|| "failed to encode gameday journal")?;
+    let toon =
+        tumult_core::toon::write(&journal).with_context(|| "failed to encode gameday journal")?;
     journal_output
         .write(&toon)
         .map_err(|error| super::run::existing_journal_error(error, GAMEDAY_WAYS_OUT))?;
@@ -522,7 +524,7 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
         .with_context(|| format!("failed to read: {}", journal_path.display()))?;
 
     let journal: GameDayJournal =
-        toon_format::decode_default(&content).with_context(|| "failed to parse gameday journal")?;
+        tumult_core::toon::read(&content).with_context(|| "failed to parse gameday journal")?;
 
     crate::outln!("GameDay: {}", journal.title);
     // A journal written before 3.0.9 also holds a verdict word. The score

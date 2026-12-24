@@ -82,7 +82,7 @@ fn body_of(file: &Path) -> Result<Map<String, Value>> {
         serde_json::from_str(&text)
             .with_context(|| format!("{} is not valid JSON", file.display()))?
     } else {
-        toon_format::decode_default(&text)
+        tumult_core::toon::read_plan(&text)
             .with_context(|| format!("{} is not valid TOON", file.display()))?
     };
     match value {
