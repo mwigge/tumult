@@ -5,8 +5,8 @@ import type { Page } from '@playwright/test';
 // The page of a run and the approvals say which steps are, before the run
 // (from the dry run) and after it (from the run). The API is mocked.
 
-const LINE = "activity 'check the ledger' runs under an allow_steps entry of the tool policy";
-const AFTER = "activity 'count the rows' runs under an allow_steps entry of the tool policy";
+const LINE = "step 'check the ledger' runs under an allow_steps entry of the tool policy";
+const AFTER = "step 'count the rows' runs under an allow_steps entry of the tool policy";
 
 const me = { auth_required: false, authenticated: true, username: null, role: null };
 

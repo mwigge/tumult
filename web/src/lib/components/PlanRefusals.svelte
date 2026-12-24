@@ -13,8 +13,8 @@
     <div class="refusals" role="status" data-testid="plan-refusals">
         <b>
             {stops
-                ? 'The daemon would not start this run.'
-                : 'The daemon would take this run, but hold its approval as things are now.'}
+                ? 'This run would not start.'
+                : 'You can ask for this run, but no one could approve it as things are now.'}
         </b>
         <ul>
             {#each refusals as refusal, i (i)}
@@ -22,9 +22,9 @@
                 <li>
                     {words.what}
                     {words.todo}
-                    <span class="reason"
-                        ><span class="mono">{refusal.rule}</span>: {refusal.reason}</span
-                    >
+                    <span class="reason">
+                        <span class="mono">{refusal.rule}</span>{#if words.detail}: {words.detail}{/if}
+                    </span>
                 </li>
             {/each}
         </ul>

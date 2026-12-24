@@ -225,7 +225,9 @@
     {:else if catalog === null || (filters.name && result === null)}
         <State kind="loading" height={320} />
     {:else if catalog.length === 0}
-        <State kind="empty">No raw metrics stored yet.</State>
+        <State kind="empty">
+            No metrics yet. Krönika shows them when your services send OpenTelemetry metrics to it.
+        </State>
     {:else if series.length === 0}
         <State kind="empty">No points for this metric in the selected window.</State>
     {:else}

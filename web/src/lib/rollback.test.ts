@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, api } from './api';
+import { ApiError, NoAnswer, api } from './api';
 import { settled, settleFailed } from './rollback';
 
 const stub = (status: number, body: unknown) => {
@@ -85,7 +85,7 @@ describe('an error of the daemon in plain words', () => {
     });
 
     it('says that a lost answer does not mean that nothing ran', () => {
-        expect(settleFailed(new TypeError('Failed to fetch'))).toBe(
+        expect(settleFailed(new NoAnswer(new TypeError('Failed to fetch')))).toBe(
             'The daemon did not answer. The rollback may still be running. Reload the page before you try again.',
         );
     });

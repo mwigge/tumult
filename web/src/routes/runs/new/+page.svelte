@@ -193,7 +193,11 @@
 
 <PageHeader title="New run" back={{ href: '/runs', label: 'runs' }}>
     {#if readOnlyNote}
-        <span class="sub">your role ({me?.role ?? 'viewer'}) is read-only here</span>
+        <span class="sub">
+            {me?.role
+                ? `Your role is ${me.role}: you can look, and not start a run. Ask an admin for the role operator.`
+                : 'Sign in to start a run.'}
+        </span>
     {/if}
 </PageHeader>
 
@@ -204,9 +208,8 @@
         <State kind="loading" height={120} />
     {:else if entries.length === 0}
         <State kind="empty">
-            No validated definitions yet — validate an experiment TOON first (POST
-            /api/runs/validate). Use <a href="/author/new">New experiment</a> to author and register a
-            definition, or POST its TOON to the validation API.
+            There is no experiment to run yet. Write your first one in
+            <a href="/author">Author</a>: pick a fault, and Tumult writes the file.
         </State>
     {:else}
         <table class="data">
@@ -294,7 +297,7 @@
                 {/each}
             </div>
             {#if !allFilled}
-                <div class="hint">All parameters are required before the plan can be dry-run.</div>
+                <div class="hint">Fill in every value, then you can make a dry run.</div>
             {/if}
         {/if}
     </Panel>
@@ -310,9 +313,9 @@
         {#if dryError}
             <State kind="error">Dry run failed: {dryError}</State>
         {:else if dry && !dry.valid}
-            <State kind="error">
-                Definition does not resolve with these parameters: {dry.error}
-            </State>
+            {#if !dry.refusals?.length}
+                <State kind="error">This experiment cannot run as it is: {dry.error}</State>
+            {/if}
             <PlanRefusals refusals={dry.refusals ?? []} />
         {:else if dry && dry.valid}
             {@const plan = dry.plan}

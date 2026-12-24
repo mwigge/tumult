@@ -212,7 +212,8 @@
 {:else if me && !isAdmin}
     <Panel>
         <State kind="empty">
-            User management requires the admin role{me.role ? ` (you are ${me.role})` : ''}.
+            Only an admin can manage users{me.role ? `, and your role is ${me.role}` : ''}. Ask an
+            admin to do it, or to change your role.
         </State>
     </Panel>
 {:else}
@@ -225,8 +226,8 @@
             {/if}
         {:else if users.length === 0}
             <State kind="empty">
-                No users yet — the daemon is in open local mode. Create the first admin below (or
-                with
+                No users yet, so everyone who can open this page can do everything. To make people
+                sign in, create the first admin below (or with
                 <span class="mono">tumultd create-admin</span>) to turn authentication on.
             </State>
         {:else}

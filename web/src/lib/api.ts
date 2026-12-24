@@ -135,6 +135,32 @@ export class ApiError extends Error {
     }
 }
 
+/** Krönika got no answer at all: it is off, or the network is. An answer with
+    an error status is an `ApiError`, which keeps its own reason. */
+export class NoAnswer extends Error {
+    constructor(cause: unknown) {
+        super(
+            'Krönika does not answer. Check that it runs and that you are online, then load the page again.',
+            { cause },
+        );
+        this.name = 'NoAnswer';
+    }
+
+    /** The text alone, as in `ApiError`. */
+    override toString(): string {
+        return this.message;
+    }
+}
+
+/** `fetch`, with a `NoAnswer` when nothing answers. */
+async function ask(path: string, init?: RequestInit): Promise<Response> {
+    try {
+        return await fetch(path, init);
+    } catch (e) {
+        throw new NoAnswer(e);
+    }
+}
+
 /** A file the API would not make, with each fault to fix before it does. */
 export class ExportRefused extends ApiError {
     readonly faults: string[];
@@ -171,19 +197,19 @@ async function failure(resp: Response, path: string): Promise<ApiError> {
 
 /** A request whose body or answer is not JSON: the answer, when it is ok. */
 async function raw(method: string, path: string, init: RequestInit = {}): Promise<Response> {
-    const resp = await fetch(path, { ...init, method });
+    const resp = await ask(path, { ...init, method });
     if (!resp.ok) throw await failure(resp, path);
     return resp;
 }
 
 async function get<T>(path: string): Promise<T> {
-    const resp = await fetch(path);
+    const resp = await ask(path);
     if (!resp.ok) throw await failure(resp, path);
     return (await resp.json().catch(() => ({}))) as T;
 }
 
 async function send<T>(method: string, path: string, payload: unknown): Promise<T> {
-    const resp = await fetch(path, {
+    const resp = await ask(path, {
         method,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
@@ -263,7 +289,7 @@ export const api = {
         `ExportRefused` with each fault to fix. */
     roiB0601: async (lei = '') => {
         const query = lei ? `?lei=${encodeURIComponent(lei)}` : '';
-        const resp = await fetch(`/api/roi/b_06.01.csv${query}`);
+        const resp = await ask(`/api/roi/b_06.01.csv${query}`);
         const path = `/api/roi/b_06.01.csv${query}`;
         if (resp.ok) return resp.blob();
         const body = await resp
@@ -460,7 +486,7 @@ export const api = {
     ask: async (question: string): Promise<AskResponse> => {
         // Deliberately not routed through send(): a non-ok response whose body
         // carries `configured` (LLM not set up) is a valid answer, not an error.
-        const resp = await fetch('/api/ask', {
+        const resp = await ask('/api/ask', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ question }),

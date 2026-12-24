@@ -45,7 +45,7 @@
     async function submitChange() {
         if (submitting) return;
         if (newPassword !== confirmPassword) {
-            error = 'Passwords do not match.';
+            error = 'The two new passwords are not the same. Type the new password twice.';
             return;
         }
         submitting = true;
@@ -117,9 +117,7 @@
                 </button>
             </form>
         {:else}
-            <p class="hint">
-                This account uses a one-time password. Set a new password to continue.
-            </p>
+            <p class="hint">This password was for one time only. Set a new password to continue.</p>
             <form
                 onsubmit={(e) => {
                     e.preventDefault();
@@ -150,7 +148,9 @@
                         required
                     />
                 </label>
-                <div class="hint">Minimum 12 characters.</div>
+                <div class="hint">
+                    At least 12 characters. Keep it: Tumult does not show it again.
+                </div>
                 {#if error}
                     <State kind="error" style="padding: var(--space-1) 0; text-align: left">
                         {error}

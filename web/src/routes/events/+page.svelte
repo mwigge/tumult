@@ -82,7 +82,9 @@
     {:else if !rows}
         <State kind="loading" height={240} />
     {:else if rows.length === 0}
-        <State kind="empty">No events yet — run something first.</State>
+        <State kind="empty">
+            No events yet. Start a run on the page Runs, and its events show here.
+        </State>
     {:else}
         <table class="data">
             <thead>

@@ -439,7 +439,7 @@ const allowedByTheOperator = {
     allowed: true,
     refusals: [],
     operator_steps: [
-        "activity 'check the ledger' runs under an allow_steps entry of the tool policy",
+        "step 'check the ledger' runs under an allow_steps entry of the tool policy",
     ],
     warnings: [{ rule: 'agent.guard', reason: 'a fault needs a guard: add one under guards' }],
     plan: { title: 'pg-failover', hypothesis: null, method: [], rollbacks: [], scope },
