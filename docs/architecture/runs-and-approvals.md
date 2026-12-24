@@ -490,6 +490,7 @@ and the answer.
 |---|---|
 | `definition` | A check of `tumult validate` |
 | `tool.not_ready` | A step or the load needs a program that is not on the machine of the daemon, or the tool policy could not be taken |
+| `tool.docker_socket_needed` | A step gives the Docker socket to a container, as a Pumba fault does, and the steps of the daemon reach Docker another way |
 | Any other `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
 | `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |
 | `execution.not_bound` | The [execution binding](../guides/execution-bindings.md) names another environment or target |

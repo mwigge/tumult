@@ -92,6 +92,7 @@ probes[1]:
 | `arguments` | Each argument it takes, as below | |
 | `programs` | Each program its script starts, by name | `programs[1]: date` |
 | `on_a_service` | `listed`: a daemon or MCP server starts it only under a `service_functions` entry. Leave it out for a function that works only on its own target or folder | `listed` |
+| `docker_socket` | `true` when the script gives the socket of Docker to a container, as with `docker run -v`. Where Docker is reached another way, such as over `tcp://`, a plan with the function is refused before anyone approves it. Leave it out for a script that only calls `docker` | `true` |
 | `entry_names` | For the bundled functions only: a plugin of your own with it is refused. The argument whose value a `service_functions` entry names, as `plugin/function:<value>` | `pg_database` |
 
 Mark a function `listed` when it drops data on purpose or loads the host

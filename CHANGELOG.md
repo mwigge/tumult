@@ -61,7 +61,7 @@ Images and compose files:
 - `tumult` and `tumult-mcp` run as user 10001, not as root. Mount the lake at `/home/tumult/.tumult`.
 - The `tumult` image has no compiler, and holds only the programs its tools start. Add k6, oha, Pumba or the Kafka tools in an image of your own.
 - `tumult-mcp` has no Docker socket and no key of a target. In the demo stack `tumultd` runs the steps, and reaches Docker through a proxy.
-- No Pumba step runs in the demo stack, since Pumba makes containers of its own. Run it with the CLI on your machine.
+- A Pumba fault needs the Docker socket. Where the steps reach Docker over TCP, as in the demo stack, its plan is refused before anyone approves it: run it with the CLI on your machine.
 - Every port of the compose files is on 127.0.0.1. `TUMULT_BIND_ADDRESS` changes that for the test targets, the MCP server, SigNoz and Grafana.
 - The test targets are the compose project `tumult-targets`, not `docker`. `make up-targets` stops the old project and keeps its data.
 - `make demo` and `install.sh` show the passwords on a terminal only. A log names the file and the key.
@@ -121,6 +121,7 @@ Tools and their policy:
 - `install_in` in the tool policy names the test environments in which a run installs those packages itself. A production name is refused, and the approval lists each package.
 - `tumult tools` writes each list of the policy: `allow-target`, `allow-host`, `allow-cloud`, `allow-function`, `allow-env`, `allow-secret-folder` and `allow-load-folder`. `check-host` says whether a host is listed.
 - `--tool-policy <file>`, else `TUMULT_TOOL_POLICY`, names the policy file of `tumultd` and of the MCP server.
+- A manifest marks a function that gives the Docker socket to a container with `docker_socket: true`.
 - The journal records the digest of the policy, the entries a run used, each plugin with its origin and digest, and the names of the values it read. It never holds a value.
 
 Suggestions without a model:

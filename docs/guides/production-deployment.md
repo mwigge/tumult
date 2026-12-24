@@ -379,8 +379,8 @@ What it does not stop:
 
 The tool policy still judges each step first. An experiment can not set
 `DOCKER_HOST`: the policy file passes it to the steps under `step_env`. Pumba
-makes containers of its own, so no Pumba step runs in the demo stack. Run
-those with the CLI on your machine.
+makes containers of its own, so the daemon refuses a plan with a Pumba fault
+before anyone approves it. Run those with the CLI on your machine.
 
 | Health of this part | Where |
 |---|---|

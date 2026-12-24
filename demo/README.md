@@ -331,7 +331,8 @@ socket, which `docker-proxy` alone has. Each service has a limit of memory and C
   `pg_restore` of the runner image, of PostgreSQL 16 as the server.
 - **stress**: `tumult-stress` loads its own machine, as a noisy neighbour of
   demo-app. Pumba loads one container, but it makes containers of its own,
-  and `docker-proxy` refuses that. So no Pumba step runs in the demo stack.
+  and `docker-proxy` refuses that. So the daemon refuses a Pumba fault at
+  the dry run.
 - **ssh**: the host key of demo-sshd changes with each build, so the step
   uses `host_key_policy: accept-any`.
 - **agentic**: the fake adapters need no external API.
