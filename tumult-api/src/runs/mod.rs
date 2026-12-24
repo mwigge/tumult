@@ -63,7 +63,8 @@ pub(crate) async fn registry_or_404(
 
 /// The 404 of a definition that is not there.
 pub(crate) fn unknown_definition(registry_id: &str) -> ApiError {
-    not_found(format!("unknown registry id {registry_id:?}"))
+    not_found(format!("unknown registry id {registry_id:?}. Check the text of the experiment once more: that gives it \
+         a new id"))
 }
 
 /// Why a run of `experiment` may not start: an objective names a retired

@@ -349,7 +349,10 @@ fn an_output_of_k6_to_a_host_the_policy_does_not_list_starts_no_k6() {
 
         assert!(!outcome.success, "{output}: {outcome:?}");
         let error = outcome.error.unwrap_or_default();
-        assert!(error.contains("http_hosts"), "{output}: {error}");
+        assert!(
+            error.contains("calls a host that is not listed"),
+            "{output}: {error}"
+        );
         assert!(bench.calls().is_empty(), "{output} started k6");
     }
 }

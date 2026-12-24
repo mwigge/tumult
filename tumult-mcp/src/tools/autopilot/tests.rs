@@ -1407,7 +1407,7 @@ fn a_playbook_that_does_not_parse_is_vetoed_as_unreadable_with_the_parse_error()
     std::fs::write(&bad, "title: \"unterminated").unwrap();
     let (db, policy_path, _env) = broken_store_with_policy(dir.path(), bad.to_str().unwrap(), true);
 
-    assert_unreadable_playbook_veto(&db, &policy_path, "experiment file parse error");
+    assert_unreadable_playbook_veto(&db, &policy_path, "The reader of the file says: ");
     assert!(!dir.path().join("autopilot-journals").exists());
 }
 
@@ -1535,7 +1535,7 @@ fn inspect_experiment_reports_structural_facts_or_why_the_file_cannot_be_read() 
     std::fs::write(&bad, "title: \"unterminated").unwrap();
     let error = engine::inspect_experiment(None, bad.to_str().unwrap())
         .expect_err("a file that does not parse has no facts");
-    assert!(error.contains("experiment file parse error"), "{error}");
+    assert!(error.contains("The reader of the file says: "), "{error}");
 
     // Plain experiment: one fault, no hypothesis, rollback, or guard.
     let plain = crate::tools::test_support::write_valid_experiment(dir.path());
@@ -2354,7 +2354,10 @@ fn a_pass_over_mcp_neither_probes_nor_runs_a_playbook_outside_the_workspace() {
 
         fenced.assert_untouched(&answer);
         assert!(answer.contains("[veto] svc:db"), "{name}: {answer}");
-        assert!(answer.contains("is outside base"), "{name}: {answer}");
+        assert!(
+            answer.contains("a path inside the workspace"),
+            "{name}: {answer}"
+        );
     }
 }
 

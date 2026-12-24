@@ -121,7 +121,7 @@ async fn a_gameday_that_names_an_experiment_outside_the_workspace_runs_nothing()
         let result = fenced.run_day(&day("", &["test.toon", named])).await;
         fenced.assert_nothing_ran(&result, &format!("experiment {named}"));
         assert!(
-            result_text(&result).contains("outside"),
+            result_text(&result).contains("a path inside the workspace"),
             "{named}: {}",
             result_text(&result)
         );

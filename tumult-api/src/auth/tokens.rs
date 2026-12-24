@@ -14,7 +14,7 @@ use tumult_lake::TokenRow;
 use crate::sql_util::{now_ns, with_reader};
 use crate::ApiState;
 
-use super::middleware::{bad_request, exec_auth_write, unauthorized};
+use super::middleware::{bad_request, exec_auth_write, unauthorized, NOT_SIGNED_IN};
 use super::users::user_or_404;
 use super::Principal;
 use crate::error::forbidden;
@@ -256,7 +256,7 @@ pub async fn mcp_principal(
     principal: Option<Extension<Principal>>,
 ) -> Result<Json<Value>, ApiError> {
     let Some(Extension(principal)) = principal.filter(|p| !p.synthetic) else {
-        return Err(unauthorized("authentication required"));
+        return Err(unauthorized(NOT_SIGNED_IN));
     };
     Ok(Json(json!({
         "user_id": principal.user_id,

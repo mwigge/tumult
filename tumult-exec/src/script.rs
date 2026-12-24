@@ -111,9 +111,9 @@ pub(super) fn execute_script_provider(
             success: false,
             output: None,
             error: Some(format!(
-                "unknown script plugin: {plugin} (available: {available}){warnings}; \
-                 a script plugin runs only if it is bundled in the binary or an admin allows \
-                 its folder with: {ALLOW_PLUGIN} <folder>"
+                "Tumult has no script plugin '{plugin}'. The script plugins: \
+                 {available}{warnings}. Is it a plugin of your own? An admin allows its folder \
+                 with: {ALLOW_PLUGIN} <folder>"
             )),
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
@@ -133,7 +133,7 @@ pub(super) fn execute_script_provider(
             success: false,
             output: None,
             error: Some(format!(
-                "unknown {plugin} action: {function} (available: {available}){warnings}"
+                "{plugin} has no function '{function}'. Its functions: {available}{warnings}"
             )),
             duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         };

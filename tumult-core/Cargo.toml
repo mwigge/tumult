@@ -15,6 +15,8 @@ serde_json = { workspace = true }
 serde_yaml = { workspace = true }
 toon-format = { workspace = true }
 toon-format-05 = { workspace = true }
+# The nearest known name of a mistyped one (`near`).
+strsim = { workspace = true }
 tracing = { workspace = true }
 opentelemetry = { workspace = true }
 thiserror = { workspace = true }

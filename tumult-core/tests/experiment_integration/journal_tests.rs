@@ -231,7 +231,7 @@ fn a_plan_the_executor_refuses_runs_no_step() {
         .expect_err("a refused plan must not run")
         .to_string();
     assert!(
-        error.contains("the step at method step 1: a process step"),
+        error.contains("method step 1 starts a program of its own"),
         "{error}"
     );
     assert!(

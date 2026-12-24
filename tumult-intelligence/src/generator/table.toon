@@ -13,6 +13,8 @@ native[2]:
         from: name
       - name: namespace
         from: namespace
+values[1]{plugin,function,argument,value}:
+  tumult-db-postgres,query-scalar,question,select-one
 healthy[13]:
   - plugin: tumult-containers
     function: container-status
@@ -28,10 +30,10 @@ healthy[13]:
     answer:
       type: number
   - plugin: tumult-db-postgres
-    function: ready
+    function: query-scalar
     answer:
       type: regex
-      pattern: accepting connections
+      pattern: "^1"
   - plugin: tumult-db-redis
     function: redis-ping
     answer:
@@ -86,6 +88,8 @@ ends[8]:
     set[1]:
       - name: if_not
         value: ok
+    down_for_s: 2
+    back_within_s: 3
   - plugin: tumult-containers
     function: pause-container
     by: rollback
@@ -93,6 +97,8 @@ ends[8]:
     set[1]:
       - name: if_not
         value: not-paused
+    down_for_s: 3
+    back_within_s: 2
   - plugin: tumult-db-mysql
     function: kill-connections
     by: itself
@@ -118,11 +124,17 @@ ends[8]:
     by: itself
     after: "after its duration, 5000 ms by default"
     killed: "the server lifts CLIENT PAUSE on its own timer"
+    hangs_for: duration
+    in_a_second: 1000
+    back_within_s: 5
   - plugin: tumult-db-redis
     function: simulate-hang
     by: itself
     after: "after its duration, 5 s by default"
     killed: "the server ends DEBUG SLEEP on its own timer"
+    hangs_for: duration
+    in_a_second: 1
+    back_within_s: 5
 may_set[7]:
   - plugin: tumult-db-mysql
     function: kill-connections
@@ -154,13 +166,13 @@ may_set[7]:
     function: block-clients
     argument: duration
     min: 1
-    max: 60000
+    max: 20000
     means: "how long clients wait, in milliseconds"
   - plugin: tumult-db-redis
     function: simulate-hang
     argument: duration
     min: 1
-    max: 60
+    max: 20
     means: "how long the server hangs, in seconds"
 never[160]:
   - plugin: tumult-agentic
@@ -234,13 +246,13 @@ never[160]:
     reason: "it reads the ledger of a recovery drill"
   - plugin: tumult-db-postgres
     function: pool-utilization
-    reason: "it reads a share with no healthy value of its own; ready reads the health"
+    reason: "it reads a share with no healthy value of its own; query-scalar reads the health"
   - plugin: tumult-db-postgres
     function: promote-replica
     reason: "it changes which server leads: a failover drill plans it after stop-primary"
   - plugin: tumult-db-postgres
-    function: query-scalar
-    reason: "it needs a question that a person picks for the test"
+    function: ready
+    reason: "it asks whether the server listens and does not log in, so a user the server refuses looks healthy; query-scalar logs in"
   - plugin: tumult-db-postgres
     function: replication-lag
     reason: "it reads a standby, and the node records no role"

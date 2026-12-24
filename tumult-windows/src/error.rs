@@ -11,7 +11,7 @@ use thiserror::Error;
 #[derive(Error, Debug)]
 pub enum WindowsError {
     /// An argument was missing, mistyped, or mutually exclusive with another.
-    #[error("invalid argument `{argument}`: {reason}")]
+    #[error("argument `{argument}`: {reason}")]
     InvalidArgument {
         /// The argument key that was invalid.
         argument: String,

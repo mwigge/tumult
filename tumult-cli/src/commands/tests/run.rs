@@ -175,7 +175,11 @@ async fn run_refuses_to_overwrite_existing_journal_without_force() {
     )
     .await
     .unwrap_err();
-    assert!(err.to_string().contains("journal already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("holds the result of an earlier run"),
+        "{err}"
+    );
     assert!(err.to_string().contains("--force"), "{err}");
 
     // With --force the rerun succeeds.
@@ -393,11 +397,11 @@ fn validate_http_provider_returns_unknown_variant_error() {
     let err = cmd_validate(&exp_path, &std::collections::HashMap::new()).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
-        msg.contains("unknown variant `http`"),
+        msg.contains("does not know: 'http' (line "),
         "error should name the unknown provider type: {msg}"
     );
     assert!(
-        msg.contains("expected"),
+        msg.contains("native, script, process"),
         "error should list the supported provider types: {msg}"
     );
 }

@@ -64,7 +64,7 @@ pub fn cmd_gameday_create(
     let filename = format!("{name}.gameday.toon");
     // A game day file of the name is kept, as the MCP tool keeps it.
     if std::path::Path::new(&filename).exists() {
-        bail!("{filename} already exists — remove it first or use a different name");
+        bail!("'{filename}' is here already, and Tumult does not write over it. Move it away, or give the GameDay another name");
     }
     std::fs::write(&filename, &content).with_context(|| format!("failed to write {filename}"))?;
 
@@ -90,7 +90,7 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> anyhow::Error 
 }
 
 /// What `tumult gameday run` can do about a journal that is already there.
-const GAMEDAY_WAYS_OUT: &str = "pass --force to overwrite";
+const GAMEDAY_WAYS_OUT: &str = "To replace it, add --force to the same command";
 
 /// Runs a `GameDay` — executes all experiments under shared load. The
 /// journal of an earlier run is replaced only when `force` is set. With
@@ -125,8 +125,13 @@ pub async fn cmd_gameday_run(
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
     use tumult_core::types::GameDay;
 
-    let content = std::fs::read_to_string(gameday_path)
-        .with_context(|| format!("failed to read: {}", gameday_path.display()))?;
+    let content = std::fs::read_to_string(gameday_path).map_err(|error| {
+        anyhow::anyhow!(super::files::cannot_read(
+            gameday_path,
+            &error,
+            super::files::NO_GAMEDAY
+        ))
+    })?;
 
     let gameday: GameDay =
         tumult_core::toon::read_plan(&content).with_context(|| "failed to parse gameday file")?;
@@ -165,8 +170,13 @@ pub async fn cmd_gameday_run(
         } else {
             gameday_dir.join(&gd_exp.path)
         };
-        let exp_content = std::fs::read_to_string(&exp_path)
-            .with_context(|| format!("failed to read experiment: {}", exp_path.display()))?;
+        let exp_content = std::fs::read_to_string(&exp_path).map_err(|error| {
+            anyhow::anyhow!(super::files::cannot_read(
+                &exp_path,
+                &error,
+                "The GameDay file names it: correct the path there, or make the file"
+            ))
+        })?;
         let experiment = parse_experiment(&exp_content)
             .with_context(|| format!("failed to parse: {}", exp_path.display()))?;
         super::warn_of_an_old_form(
@@ -526,8 +536,13 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
     use tumult_core::types::GameDayJournal;
 
     let journal_path = journal_of(gameday_path);
-    let content = std::fs::read_to_string(&journal_path)
-        .with_context(|| format!("failed to read: {}", journal_path.display()))?;
+    let content = std::fs::read_to_string(&journal_path).map_err(|error| {
+        anyhow::anyhow!(super::files::cannot_read(
+            &journal_path,
+            &error,
+            super::files::NO_JOURNAL
+        ))
+    })?;
 
     let journal: GameDayJournal =
         tumult_core::toon::read(&content).with_context(|| "failed to parse gameday journal")?;

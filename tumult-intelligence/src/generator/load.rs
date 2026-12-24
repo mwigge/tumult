@@ -12,7 +12,7 @@ use tumult_plugin::discovery::DiscoveryReport;
 
 use super::draft::{
     activity, declared, guard, names_this_machine, passes_every_check, probe_step, Draft,
-    SetArgument, Step, SET_BY_THE_CALLER,
+    SetArgument, Step, GUARD_BREACHES, SET_BY_THE_CALLER,
 };
 use super::fit::{FitTable, MaySet, Property};
 use super::knowledge::Peak;
@@ -168,7 +168,7 @@ pub(crate) fn draft(
             title: format!("{} answers", target.label),
             probes: vec![check.clone()],
         }),
-        guards: vec![guard(target, check)],
+        guards: vec![guard(target, check, GUARD_BREACHES)],
         blast_radius: Some(format!(
             "One service, {}, in {environment}: at most {users} users for {seconds} s and at most \
              {rate} requests a second, all to {}. In the minute it repeats they went to every \

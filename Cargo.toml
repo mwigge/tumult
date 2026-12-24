@@ -80,6 +80,9 @@ toon-format = { version = "0.7", default-features = false }
 # The reader of the versions up to 3.1.1, for the files 0.7 refuses. It goes
 # with the old forms, in 3.3.0.
 toon-format-05 = { package = "toon-format", version = "0.5", default-features = false }
+# The nearest known name of a mistyped one, for "Did you mean". Already in the
+# tree through clap.
+strsim = "0.11"
 
 # Async runtime — library crates should override with minimal features
 tokio = { version = "1", features = ["full"] }

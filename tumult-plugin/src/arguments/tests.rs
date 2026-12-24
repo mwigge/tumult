@@ -100,7 +100,7 @@ fn the_refusal_of_a_setting_names_the_argument_and_the_variable() {
 
     assert_eq!(
         refused.to_string(),
-        "invalid argument `Pumba_Image`: only the operator names what this plugin starts. Remove \
+        "argument `Pumba_Image`: only the operator names what this plugin starts. Remove \
          it from the experiment, and set TUMULT_PUMBA_IMAGE in the environment of Tumult"
     );
 }
@@ -164,7 +164,7 @@ fn the_folder_itself_is_no_file_for_a_step() {
         let refused = backup_path(value).unwrap_err();
         assert_eq!(
             refused.to_string(),
-            "invalid argument `backup_path`: it must name a file inside the folder for files. The \
+            "argument `backup_path`: it must name a file inside the folder for files. The \
              operator sets that folder in TUMULT_FILES_DIR (default: ~/.tumult/files)"
         );
     }
@@ -201,7 +201,7 @@ fn a_file_is_refused_when_no_variable_names_a_folder() {
 
     assert_eq!(
         refused.to_string(),
-        "invalid argument `backup_path`: there is no folder for files: the operator must set \
+        "argument `backup_path`: there is no folder for files: the operator must set \
          TUMULT_FILES_DIR or HOME"
     );
 }
@@ -262,7 +262,7 @@ fn an_output_that_can_write_another_file_is_refused() {
         let refused = k6_out(value).unwrap_err().to_string();
         assert_eq!(
             refused,
-            "invalid argument `k6_out`: it must be json= or csv= and a plain file name, influxdb \
+            "argument `k6_out`: it must be json= or csv= and a plain file name, influxdb \
              alone or with = and an address, or one of cloud, experimental-opentelemetry, \
              experimental-prometheus-rw, json, opentelemetry. The operator can name another \
              output in TUMULT_K6_OUT",
@@ -310,7 +310,7 @@ fn an_argument_that_its_function_does_not_declare_is_refused_before_the_run_and_
     let _home = Home::new();
     let given = arguments(&[("other", "x")]);
     let one = declared(&["name"]);
-    let reason = "invalid argument `other`: p::f takes no such argument. It takes: name";
+    let reason = "argument `other`: p::f has no such argument. It takes: name";
 
     let checked = check_arguments("p", "f", &one, &given).unwrap_err();
     let stepped = arguments_of_a_step("p", "f", &one, &given).unwrap_err();

@@ -26,14 +26,20 @@ let runPage = '';
 
 test.beforeAll(async () => {
     daemon = await startDaemon(undefined, { KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: ONE_TIME });
-    // The admin lists the container as a target. No step of the run starts.
-    const target = ['tools', 'allow-target', 'demo-postgres'];
-    const done = spawnSync(binary('TUMULT_BIN'), target, {
-        cwd: daemon.home,
-        env: daemon.env(),
-        encoding: 'utf8',
-    });
-    expect(done.status, done.stderr).toBe(0);
+    // The admin lists the container as a target and the host that the guard
+    // asks. No step of the run starts.
+    const entries = [
+        ['allow-target', 'demo-postgres'],
+        ['allow-host', 'demo-app:8080'],
+    ];
+    for (const entry of entries) {
+        const done = spawnSync(binary('TUMULT_BIN'), ['tools', ...entry], {
+            cwd: daemon.home,
+            env: daemon.env(),
+            encoding: 'utf8',
+        });
+        expect(done.status, done.stderr).toBe(0);
+    }
 });
 
 test.afterAll(() => {

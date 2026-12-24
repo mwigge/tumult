@@ -487,7 +487,7 @@ impl Place {
 }
 
 fn names_the_step_and_the_rule(said: &str) -> bool {
-    said.contains(&format!("'{STEP}'")) && said.contains("only under an exact allow_steps entry")
+    said.contains(&format!("'{STEP}'")) && said.contains("starts a program of its own")
 }
 
 /// What `command` says when it fails.

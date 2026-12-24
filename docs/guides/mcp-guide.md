@@ -56,7 +56,7 @@ over stdio and over HTTP. It is built on `rmcp`, the official Rust SDK.
 | Revision | How a client works |
 |---|---|
 | 2026-07-28 | Each request says by itself which revision it has. There is no handshake and no session. `server/discover` tells what the server offers. |
-| 2025-11-25 | `initialize` first. Over HTTP the server opens a session, which ends after 24 hours without a request. |
+| 2025-11-25 | `initialize` first. Over HTTP the server opens a session, which ends after 30 minutes [without use](#sessions). |
 | 2024-11-05 to 2025-06-18 | As 2025-11-25. |
 
 - A client that asks for another revision in `initialize` is offered
@@ -66,6 +66,22 @@ over stdio and over HTTP. It is built on `rmcp`, the official Rust SDK.
   `cacheScope` is always `private`, so a shared cache must not keep it.
 - The server does not take a batch, more than one request in one message.
 
+### Sessions
+
+A session over HTTP ends when the client sends `DELETE /mcp` with its
+`Mcp-Session-Id`, or by itself after 30 minutes with no request, no call that
+still runs and no open stream. A client that keeps the stream of
+`GET /mcp` open, as many do, keeps its session.
+
+The next request in a session that ended gets 404. The client then sends
+`initialize` again and goes on. Nothing is lost: drafts, runs and journals
+are not part of a session.
+
+One user can have 64 sessions open, and the server keeps 1024 in all. All who
+share one token count as one user. A script that opens a session for each call
+must end it, or it gets 429 after 64 calls. A client of revision 2026-07-28
+needs no session.
+
 ### The workspace
 
 The tools read and write files in one folder, the workspace. `--workspace`
@@ -74,7 +90,13 @@ starts in. A path that is not a folder stops the start.
 
 Give the workspace a folder of its own, with your experiments in it. Do not
 take `/`: every file of the host is then in reach of the tools. Do not take
-the folder of the lake either. The deployments that Tumult ships do this:
+the folder of the lake either.
+
+A path that leaves the workspace is refused, and the answer is the same
+whether the file is there or not. Over HTTP an error names a file by its path
+in the workspace, and no folder of the server.
+
+The deployments that Tumult ships do this:
 
 | Deployment | Workspace | Lake |
 |---|---|---|
@@ -292,8 +314,8 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
   gives the older version, and that is what the draft is from then on.
 - **A draft goes on by its id.** `tumult_dry_run` and `tumult_submit_run` take
   `draft`, on its own target, and the `version` you name, else the one asked
-  for last. The dry run says which version it judged. A draft runs in its own
-  environment only.
+  for last. The dry run says which version it judged. Leave `environment` out: a
+  draft brings its own, and both tools refuse another one.
 - **Without a daemon** there are suggestions from the local lake, and no draft.
 - **A load is a candidate too.** The busiest minute the telemetry shows of an
   HTTP service becomes a load of the same rate, and one address gets all of it.
@@ -441,7 +463,7 @@ answer has no `execution_hash`. For a `registry_id` it has one, and
 ```json
 { "facts": { "allowed": false, "refusals": [{
     "rule": "tool.process_not_listed",
-    "reason": "activity 'wait': a process step runs only under an exact allow_steps entry of the tool policy" }] } }
+    "reason": "step 'wait' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step <experiment file> wait" }] } }
 ```
 
 ## Ask what broke, what is due and what to test next
@@ -729,8 +751,8 @@ role and environments.
 | 401 with `WWW-Authenticate: Bearer realm="tumult-mcp"` | No token. |
 | 401 with `error="invalid_token"` | A token that names no one. The answer is the same for an unknown, expired, revoked or wrong kind of token. |
 | 413 | The request is larger than 2 MiB, with the JSON around an inline file. Put a large file in the workspace and give the tool its path. |
-| 429 with `Retry-After` | The user is over their rate, or waited 2 seconds for a place among their open calls. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. |
-| 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. |
+| 429 with `Retry-After` | The user is over their rate, or waited 2 seconds for a place among their open calls. Or a token that is not known yet comes from an address that sent too many tokens that name no one, or that has too many questions open. Or the user has too many [sessions](#sessions) open: the message says how to end one. |
+| 503 with `Retry-After` | The daemon could not check the token, or the request waited 2 seconds for a place in the questions to the daemon. Or the server has all its sessions open. |
 
 The limits make three promises, and no more:
 
@@ -754,6 +776,8 @@ limits of its address.
 |---|---|---|
 | Rate of one user, or of all who share one token | 20 a second, bursts of 60 | `TUMULT_MCP_RATE_LIMIT_RPS` (`0` turns it off), `TUMULT_MCP_RATE_LIMIT_BURST` |
 | Calls one user has open at once | 8, then the next waits up to 2 seconds, then 429 | `TUMULT_MCP_CALLS_AT_ONCE` (`0` for no bound) |
+| Sessions one user has open | 64, then 429 for one more | `TUMULT_MCP_SESSIONS_PER_USER` (a number over 0) |
+| Sessions open in all | 1024, then 503 for one more | `TUMULT_MCP_SESSIONS` (a number over 0) |
 | Tool calls that run at once for all users, but for those that ask the daemon | 10, then the next waits until one ends | |
 | Calls that read facts or ask for a run at once for all users | 10. One user holds at most 4 of them. A call that gets no place within its 30 seconds ends with an error | |
 | Questions to the daemon open in all | 32 | `TUMULT_MCP_LOOKUPS_AT_ONCE` |

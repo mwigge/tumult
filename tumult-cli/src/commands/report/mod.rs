@@ -30,10 +30,7 @@ pub fn cmd_report(
     format: ReportFormat,
     trace_ui_base_arg: Option<&str>,
 ) -> Result<()> {
-    use tumult_core::journal::read_journal;
-
-    let journal = read_journal(journal_path)
-        .with_context(|| format!("failed to read journal: {}", journal_path.display()))?;
+    let journal = super::files::read_journal(journal_path)?;
 
     let stem = journal_path
         .file_stem()

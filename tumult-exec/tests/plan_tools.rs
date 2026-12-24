@@ -310,7 +310,7 @@ fn a_plan_is_clear_to_start_only_where_its_programs_are() {
     let under = clear_to_start(&step, &policy).unwrap();
     assert_eq!(
         under,
-        ["activity 'one-step' runs under an allow_plugins entry of the tool policy"]
+        ["step 'one-step' runs under an allow_plugins entry of the tool policy"]
     );
     // Without a step_path the system folders are the place to look.
     let system = needing(dir.path(), "sh", &[]);

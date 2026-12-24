@@ -98,7 +98,7 @@ const OLD_FORMS: &[(&str, &str, &str)] = &[
     (
         "a[1]{b}:\n  #x",
         r##"{"a":[{"b":"#x"}]}"##,
-        "line 10: a row of this table starts with #",
+        "line 11 starts with #, so it is a comment now",
     ),
     (
         "a[1]:\n  - [1]{b}:\n    1",
@@ -168,7 +168,8 @@ fn a_quoted_key_with_a_dot_is_read_as_it_is_written() {
 const NOT_ALIKE: &[(&str, &str, &str)] = &[
     (
         "size: 1.",
-        "used 1 for 'method[0].provider.arguments.size', and this version reads \"1.\"",
+        "used 1 for 'method[0].provider.arguments.size', and this version reads \"1.\". A plan \
+         may not change with an upgrade, so say which one you mean: ",
         "write 1 to keep the value, or \"1.\" for the value of now",
     ),
     (
@@ -189,12 +190,12 @@ const NOT_ALIKE: &[(&str, &str, &str)] = &[
     (
         "#limit: 5",
         "used '#limit' as a key, and now the line is a comment",
-        "remove the line, or put a space after the # to keep it as a comment",
+        "Remove the line, or put a space after the # to keep it as a comment",
     ),
     (
         "size\t: 5",
         "used another key at 'method[0].provider.arguments.size'",
-        "write the key with no tab or other odd character in it",
+        "Write the key with no tab or other odd character in it",
     ),
 ];
 
@@ -259,9 +260,112 @@ fn a_key_written_twice_is_refused_also_when_only_the_old_reader_takes_the_file()
             "3.1.1 took it: {text}"
         );
         let error = toon::read::<Value>(text).unwrap_err().to_string();
-        let named = error.contains("written twice in one object");
+        let named = error.contains("is written twice in one part of the file, on lines ");
         assert!(named || error.contains("Duplicate sibling key"), "{error}");
     }
+}
+
+/// Other ways to write a key that 0.5 takes. After an older form of a file,
+/// 0.7 does not get to the second key, and 0.5 keeps it without a word.
+#[test]
+fn no_spelling_of_a_second_key_gets_past_an_older_form() {
+    let older = "text: \"one\ntwo\"\n";
+    for (first, second) in [
+        ("x: 1", "x:2"),
+        ("x:1", "x: 2"),
+        ("x: 1", "x:\"2\""),
+        ("x: 1", "x:\t2"),
+        ("x[1]:1", "x: 2"),
+        ("x[1] : 1", "x: 2"),
+        ("x[1]{\"}\"}:\n  1", "x: 2"),
+        ("x [1] {a}:\n  1", "x: 2"),
+        ("x[1|]: 1", "x: 2"),
+        ("\"x\":1", "x: 2"),
+        ("#x: 1", "#x: 2"),
+        ("x: \"p\nx: 3\"", "x: 2"),
+        ("x[2]: \"p\nq\",r", "x: 2"),
+        ("l[1]:\n  -   x: 1\n    x: 2", "y: 1"),
+        ("l[1]:\n  - x:1\n    x:2", "y: 1"),
+        ("m:\n  - y: 1", "m: 2"),
+    ] {
+        let text = format!("{older}{first}\n{second}\n");
+        assert!(toon::read::<Value>(&text).is_err(), "{text}");
+    }
+    // Which program runs.
+    let step = "  - name: s\n    activity_type: action\n    provider:\n      type: process\n";
+    let plan = format!(
+        "title: t\ndescription: \"a\nb\"\nmethod[1]:\n{step}      path: /bin/true\n      path:/bin/rm\n"
+    );
+    let error = refusal_of(&plan);
+    assert!(
+        error.contains(
+            "the field 'path' is written twice in one part of the file, on lines 9 and 10"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn each_way_to_write_a_key_once_is_read_after_an_older_form() {
+    let older = "text: \"one\ntwo\"\n";
+    for more in [
+        "x:2\ny:\"2\"\nz : 3\n",
+        "x[1]:1\ny[1] : 1\nz[1|]: 1\n",
+        "x[1]{\"}\"}:\n  1\ny: 2\n",
+        "x[2]{a,\"b,c\"}:\n  1,\"p\nq\"\n  \"#1\",2\ny: 2\n",
+        "x[1]:\n  - [2]{a}:\n    1\n    #2\ny: 2\n",
+        "x[3]:\n  - a:1\n    b: 2\n  - \"p: q\"\n  -\ny: 2\n",
+        "x[2]: \"-c\", \"one\n  two: 2\"\ny: 2\n",
+        "x:\n  a:\n    b: 1\n  c: 1\na: 2\n",
+        "x: 1\r\ny: 2\r\n",
+    ] {
+        let text = format!("{older}{more}");
+        let before: Value = toon_format_05::decode_default(&text).expect(&text);
+        assert!(toon::read_current::<Value>(&text).is_err(), "{text}");
+        assert_eq!(toon::read::<Value>(&text).expect(&text), before, "{text}");
+    }
+}
+
+#[test]
+fn a_row_with_a_colon_is_told_to_be_put_in_quotes() {
+    for (rows, line, why) in [
+        ("http://h/x", 11, "has a colon in its first value"),
+        ("a,1\n  12:30:00,2", 12, "has a colon in its first value"),
+        ("#a,1", 11, "starts with #"),
+        ("\"a:b\",1\n  #c,2", 12, "starts with #"),
+    ] {
+        let count = rows.lines().count();
+        let fields = if rows.contains(',') { "a,n" } else { "a" };
+        let text = with_arguments(&format!("r[{count}]{{{fields}}}:\n  {rows}"));
+        assert!(parse_experiment(&text).is_ok(), "{text}");
+
+        let said = toon::old_form::<Experiment>(&text).unwrap();
+
+        assert!(said.contains(&format!("line {line} {why}, ")), "{said}");
+        assert!(said.ends_with("; put that value in quotes"), "{said}");
+    }
+}
+
+/// A run of 3.1.1 that was cut off: its rollback undoes what its method did,
+/// so it takes the values of 3.1.1 and not a refusal.
+#[test]
+fn the_rest_of_a_run_of_3_1_1_reads_the_values_that_run_used() {
+    for (line, value) in [
+        ("size: 1.", json!({"size": 1})),
+        ("size: 1e20", json!({"size": "100000000000000000000"})),
+        ("size: 5", json!({"size": 5})),
+    ] {
+        let text = with_arguments(line);
+        let plan: Experiment = toon::read_as_it_ran(&text).unwrap();
+        let Provider::Native { arguments, .. } = &plan.method[0].provider else {
+            panic!("a native step");
+        };
+        assert_eq!(json!(arguments), value, "{line}");
+    }
+    let twice = "title: \"a\nb\"\ntitle:c\n";
+    let plan: Experiment = toon::read_as_it_ran(twice).unwrap();
+    assert_eq!(plan.title, "c", "3.1.1 used the last one");
+    assert!(toon::read_as_it_ran::<Experiment>("nothing").is_err());
 }
 
 #[test]
@@ -349,6 +453,12 @@ fn every_shipped_file_has_one_meaning_and_what_is_written_is_read_again_unchange
 
         let now: Value = toon::read_current(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(now, before, "{name}");
+
+        // After a form that only the old reader takes, it still is read.
+        let older = format!("an_old_form:\n    x: 1\n{text}");
+        let mut there: Value = toon::read(&older).unwrap_or_else(|e| panic!("{name}: {e}"));
+        there.as_object_mut().unwrap().remove("an_old_form");
+        assert_eq!(there, before, "{name}");
 
         let written = toon::write(&now).unwrap();
         // The layout of 3.1.1 stays, but for fewer quotes, and 3.1.1 reads it.

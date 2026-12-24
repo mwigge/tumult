@@ -334,7 +334,7 @@ fn a_time_out_of_its_bounds_is_refused_not_cut() {
             panic!("{key} {value} is taken");
         };
         assert!(
-            refused.starts_with(&format!("invalid argument `{key}`")),
+            refused.starts_with(&format!("argument `{key}`")),
             "{refused}"
         );
         assert!(refused.contains("at most"), "{refused}");
@@ -377,10 +377,7 @@ fn each_method_is_read_whatever_its_case_and_another_is_refused() {
         serde_json::json!({"url": "http://127.0.0.1:9/", "method": "TRACE"}),
     )
     .unwrap_err();
-    assert!(
-        refused.starts_with("invalid argument `method`"),
-        "{refused}"
-    );
+    assert!(refused.starts_with("argument `method`"), "{refused}");
 }
 
 #[test]
@@ -430,10 +427,7 @@ fn a_status_rule_outside_http_or_an_empty_list_is_refused() {
         )
         .err()
         .unwrap_or_else(|| panic!("{expect} is taken"));
-        assert!(
-            refused.starts_with("invalid argument `expect_status`"),
-            "{refused}"
-        );
+        assert!(refused.starts_with("argument `expect_status`"), "{refused}");
     }
     for expect in [
         serde_json::json!(100),
@@ -470,16 +464,13 @@ fn a_regex_is_at_most_its_cap_and_a_pointer_starts_with_a_slash() {
         serde_json::json!({"url": url, "body_regex": past_the_cap}),
     )
     .unwrap_err();
-    assert!(long.starts_with("invalid argument `body_regex`"), "{long}");
+    assert!(long.starts_with("argument `body_regex`"), "{long}");
     let pointer = parsed(
         "check",
         serde_json::json!({"url": url, "json_pointer": "status", "json_equals": "up"}),
     )
     .unwrap_err();
-    assert!(
-        pointer.starts_with("invalid argument `json_pointer`"),
-        "{pointer}"
-    );
+    assert!(pointer.starts_with("argument `json_pointer`"), "{pointer}");
     assert!(parsed(
         "check",
         serde_json::json!({"url": url, "json_pointer": "", "json_equals": "up"}),
@@ -507,7 +498,7 @@ async fn an_argument_the_function_does_not_declare_is_refused() {
         "the step gives 1 argument that check does not take; see tumult discover --plugin \
          tumult-http"
     );
-    assert_eq!(both, "invalid argument `json`: give body or json, not both");
+    assert_eq!(both, "argument `json`: give body or json, not both");
 }
 
 /// A name the step gives may hold a value filled in: no error names it.
@@ -560,10 +551,7 @@ fn wait_until_waits_at_least_half_a_second_between_two_checks() {
         )
         .err()
         .unwrap_or_else(|| panic!("{low} is taken"));
-        assert!(
-            refused.starts_with("invalid argument `interval_s`"),
-            "{refused}"
-        );
+        assert!(refused.starts_with("argument `interval_s`"), "{refused}");
         assert!(refused.contains("at least 0.5"), "{refused}");
     }
     let lowest = parsed(
@@ -597,7 +585,7 @@ fn a_header_that_the_client_sets_is_refused() {
         .err()
         .unwrap_or_else(|| panic!("{name} is taken"));
         assert!(
-            refused.starts_with("invalid argument `headers`"),
+            refused.starts_with("argument `headers`"),
             "{name}: {refused}"
         );
     }
@@ -883,6 +871,56 @@ async fn a_redirect_does_not_carry_a_server_value_to_another_host() {
     let followed = call_with("check", step(false), &rules, &Names::default()).await;
     assert!(followed.is_ok(), "{followed:?}");
     assert_eq!(other.requests().len(), 1);
+}
+
+/// The hop goes from one port to another and back. A credential typed into
+/// the step stays with the first server, also when the request comes back
+/// to it by way of the other one.
+#[tokio::test]
+async fn a_redirect_to_another_origin_leaves_typed_credentials_behind() {
+    let back = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+    let to_first = std::sync::Arc::clone(&back);
+    let other = HttpStub::start(move |_| {
+        Reply::text(302, "").with_header("location", to_first.get().unwrap())
+    });
+    let to_other = other.url("/other");
+    let first = HttpStub::start(move |line| {
+        if line.contains("/old") {
+            Reply::text(302, "").with_header("location", "/moved")
+        } else if line.contains("/moved") {
+            Reply::text(302, "").with_header("location", &to_other)
+        } else {
+            Reply::text(200, "back")
+        }
+    });
+    back.set(first.url("/back")).unwrap();
+
+    let output = call(
+        "check",
+        serde_json::json!({
+            "url": first.url("/old"),
+            "headers": {
+                "Authorization": "Bearer typed-token",
+                "Cookie": "session=typed-cookie",
+                "X-Lab": "one",
+            },
+            "follow_redirects": true,
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(output["body"], "back");
+    let at_first = first.requests();
+    let at_other = other.requests();
+    for same_origin in &at_first[..2] {
+        assert!(same_origin.contains("typed-token"), "{same_origin}");
+        assert!(same_origin.contains("typed-cookie"), "{same_origin}");
+    }
+    for after in [&at_other[0], &at_first[2]] {
+        assert!(!after.contains("typed-"), "{after}");
+        assert!(after.contains("x-lab: one"), "{after}");
+    }
 }
 
 #[tokio::test]
@@ -1249,7 +1287,7 @@ fn a_sample_out_of_its_bounds_or_with_a_body_rule_is_refused() {
             panic!("{key} out of its bounds was taken");
         };
         assert!(
-            refused.starts_with(&format!("invalid argument `{key}`")),
+            refused.starts_with(&format!("argument `{key}`")),
             "{refused}"
         );
     }

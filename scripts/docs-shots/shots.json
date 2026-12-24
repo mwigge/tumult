@@ -1,514 +1,3666 @@
-[
- {
-  "name": "login",
-  "route": "/login",
-  "login": false
- },
- {
-  "name": "overview",
-  "route": "/"
- },
- {
-  "name": "overview-dark",
-  "route": "/",
-  "theme": "dark"
- },
- {
-  "name": "posture",
-  "route": "/resilience"
- },
- {
-  "name": "posture-suppressed",
-  "route": "/resilience",
-  "steps": [
-   {
-    "click": "text=/\\d+ suppressed/"
-   },
-   {
-    "wait": 600
-   },
-   {
-    "scrollTo": "h2:has-text(\"Accepted for now\")",
-    "offset": 300
-   }
-  ]
- },
- {
-  "name": "posture-score",
-  "route": "/resilience",
-  "height": 1000,
-  "steps": [
-   {
-    "scrollTo": "h2:has-text(\"Objectives\")",
-    "offset": 40
-   }
-  ]
- },
- {
-  "name": "scores",
-  "route": "/scores"
- },
- {
-  "name": "scores-teams",
-  "route": "/scores?node=platform"
- },
- {
-  "name": "scores-dora",
-  "route": "/scores?view=dora",
-  "height": 1180
- },
- {
-  "name": "scores-dora-scenarios",
-  "route": "/scores?view=dora",
-  "height": 400,
-  "steps": [
-   {
-    "scrollTo": "h2:has-text(\"Plan scenarios per function\")",
-    "offset": 40
-   }
-  ]
- },
- {
-  "name": "scores-dora-test-types",
-  "route": "/scores?view=dora",
-  "height": 1000,
-  "steps": [
-   {
-    "scrollTo": "h2:has-text(\"Test types of Art. 25(1)\")",
-    "offset": 40
-   }
-  ]
- },
- {
-  "name": "scores-maturity",
-  "route": "/scores?view=dora",
-  "height": 1000,
-  "steps": [
-   {
-    "scrollTo": "h2:has-text(\"Maturity\")",
-    "offset": 40
-   }
-  ]
- },
- {
-  "name": "starmap",
-  "route": "/starmap",
-  "height": 1026
- },
- {
-  "name": "starmap-risk",
-  "route": "/starmap?lens=risk",
-  "height": 1026
- },
- {
-  "name": "starmap-focus",
-  "route": "/starmap?focus=sys%3Ademo%2Fmessage-queue&sel=sys%3Ademo%2Fmessage-queue",
-  "height": 1060,
-  "steps": [
-   {
-    "blur": true
-   }
-  ]
- },
- {
-  "name": "performance",
-  "route": "/performance?target=checkout",
-  "height": 990
- },
- {
-  "name": "performance-verdicts",
-  "route": "/performance?target=checkout",
-  "height": 700,
-  "steps": [
-   {
-    "scrollTo": "h2:has-text(\"Stored verdicts\")",
-    "offset": 420
-   }
-  ]
- },
- {
-  "name": "experiments",
-  "route": "/experiments",
-  "height": 914
- },
- {
-  "name": "run-detail",
-  "route": "/experiments/{experiment.cpu}",
-  "height": 610
- },
- {
-  "name": "experiment-evidence",
-  "route": "/experiments/{experiment.soak}",
-  "height": 1400
- },
- {
-  "name": "run-dr",
-  "route": "/experiments/{experiment.dr}",
-  "height": 816
- },
- {
-  "name": "author",
-  "route": "/author"
- },
- {
-  "name": "author-new",
-  "route": "/author/new?plugin=tumult-containers&action=pause-container",
-  "height": 1100,
-  "steps": [
-   {
-    "fill": [
-     "input[placeholder^=\"pause-container\"]",
-     "orders database pause, checkout retries"
-    ]
-   },
-   {
-    "fill": [
-     "input[placeholder=\"e.g. demo-postgres\"]",
-     "orders-db"
-    ]
-   },
-   {
-    "fill": [
-     "input[placeholder^=\"Container ID\"]",
-     "orders-db"
-    ]
-   },
-   {
-    "fill": [
-     "input[placeholder^=\"Container runtime\"]",
-     "docker"
-    ]
-   },
-   {
-    "fill": [
-     "input[placeholder^=\"pg_isready\"]",
-     "pg_isready -h orders-db"
-    ]
-   },
-   {
-    "fill": [
-     "input[placeholder=\"accepting connections\"]",
-     "accepting connections"
-    ]
-   },
-   {
-    "click": "button:has-text(\"Generate TOON\")"
-   },
-   {
-    "blur": true
-   }
-  ]
- },
- {
-  "name": "runs-new",
-  "route": "/runs/new?registry_id={registry.governed}",
-  "height": 1220,
-  "steps": [
-   {
-    "fill": [
-     "input[placeholder=\"staging or production\"]",
-     "dev"
-    ]
-   },
-   {
-    "fill": [
-     "label:has-text(\"hold_s\") input",
-     "30"
-    ]
-   },
-   {
-    "click": "button:has-text(\"Dry run\")"
-   },
-   {
-    "waitFor": "text=Blast radius"
-   },
-   {
-    "blur": true
-   }
-  ]
- },
- {
-  "name": "run-pending-approval",
-  "route": "/runs/{run.pending}",
-  "height": 1100
- },
- {
-  "name": "approvals",
-  "route": "/approvals"
- },
- {
-  "name": "runs",
-  "route": "/runs"
- },
- {
-  "name": "dr",
-  "route": "/dr",
-  "height": 1100
- },
- {
-  "name": "incident-detail",
-  "route": "/incidents/529900T8BM49AURSDO55/DEMO-INC-1",
-  "height": 1100
- },
- {
-  "name": "manual",
-  "route": "/manual",
-  "steps": [
-   {
-    "click": "button:has-text(\"All records\")"
-   },
-   {
-    "click": "tr[data-record]:has-text(\"config-db failover drill\")"
-   },
-   {
-    "waitFor": "h3:has-text(\"Audit trail\")"
-   }
-  ],
-  "height": 1200
- },
- {
-  "name": "gamedays",
-  "route": "/gamedays"
- },
- {
-  "name": "gameday-detail",
-  "route": "/gamedays/{gameday}"
- },
- {
-  "name": "schedules",
-  "route": "/schedules",
-  "height": 1000
- },
- {
-  "name": "reports",
-  "route": "/reports",
-  "steps": [
-   {
-    "wait": 500
-   }
-  ]
- },
- {
-  "name": "report-html",
-  "file": "report.html",
-  "height": 1400
- },
- {
-  "name": "report-dr-test",
-  "file": "report-dr-test.html",
-  "height": 1000,
-  "steps": [
-   {
-    "scrollTo": "h1:has-text(\"Scope\")"
-   }
-  ]
- },
- {
-  "name": "report-dr-exercise",
-  "file": "report-dr-exercise.html",
-  "height": 1050,
-  "steps": [
-   {
-    "scrollTo": "h2:has-text(\"Recovery objectives\")"
-   }
-  ]
- },
- {
-  "name": "report-testing-year",
-  "file": "report-testing-year.html",
-  "height": 1050,
-  "steps": [
-   {
-    "scrollTo": "h2:has-text(\"Tests by kind\")",
-    "offset": 340
-   }
-  ]
- },
- {
-  "name": "report-evidence-pack",
-  "file": "report-evidence-pack.html",
-  "height": 340,
-  "steps": [
-   {
-    "scrollTo": "h1:has-text(\"Scope and methodology\")"
-   }
-  ]
- },
- {
-  "name": "traces",
-  "route": "/traces"
- },
- {
-  "name": "logs",
-  "route": "/logs"
- },
- {
-  "name": "metrics",
-  "route": "/metrics"
- },
- {
-  "name": "events",
-  "route": "/events"
- },
- {
-  "name": "ask",
-  "route": "/ask",
-  "steps": [
-   {
-    "click": "button:has-text(\"What is the pass rate?\")"
-   },
-   {
-    "wait": 1500
-   }
-  ]
- },
- {
-  "name": "users",
-  "route": "/users",
-  "steps": [
-   {
-    "blur": true
-   }
-  ]
- },
- {
-  "name": "webhooks",
-  "route": "/webhooks"
- },
- {
-  "name": "run-stop-confirm",
-  "route": "/runs/{run.stop}",
-  "height": 1000,
-  "steps": [
-   {
-    "click": "button:has-text(\"Stop run\")"
-   }
-  ]
- },
- {
-  "name": "run-stopped",
-  "route": "/runs/{run.stop}",
-  "height": 1300,
-  "steps": [
-   {
-    "click": "button:has-text(\"Stop run\")"
-   },
-   {
-    "click": "button:has-text(\"Confirm stop\")"
-   },
-   {
-    "waitFor": "text=aborted"
-   },
-   {
-    "wait": 15000
-   },
-   {
-    "reload": true
-   },
-   {
-    "waitFor": "text=open the full experiment view"
-   }
-  ]
- },
- {
-  "name": "slos",
-  "route": "/slos",
-  "height": 900
- },
- {
-  "name": "tour-slo-page",
-  "demo": true,
-  "route": "/slos/api-worker-jobs-availability",
-  "height": 1100,
-  "steps": [
-   {
-    "waitFor": "[data-testid=slo-tests] a.row-link"
-   }
-  ]
- },
- {
-  "name": "run-slo-band",
-  "demo": true,
-  "route": "/slos/api-worker-jobs-availability",
-  "height": 900,
-  "steps": [
-   {
-    "click": "[data-testid=slo-tests] a.row-link"
-   },
-   {
-    "waitFor": "h2:has-text(\"SLO budget\")"
-   },
-   {
-    "scrollTo": "h2:has-text(\"SLO budget\")",
-    "offset": 40
-   }
-  ]
- },
- {
-  "name": "tour-slo-dora",
-  "demo": true,
-  "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
-  "height": 1000,
-  "steps": [
-   {
-    "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"dora.art25.1\")) button.link"
-   },
-   {
-    "waitFor": "[data-testid=slo-cost]"
-   }
-  ]
- },
- {
-  "name": "kronika-budget-slo",
-  "demo": true,
-  "route": "/slos/lab-checkout-availability",
-  "height": 1100,
-  "steps": [
-   {
-    "waitFor": "[data-testid=slo-test-advice]"
-   }
-  ]
- },
- {
-  "name": "kronika-budget-art25",
-  "demo": true,
-  "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
-  "height": 1000,
-  "steps": [
-   {
-    "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"dora.art25.1\")) button.link"
-   },
-   {
-    "waitFor": "[data-testid=slo-cost]"
-   }
-  ]
- },
- {
-  "name": "kronika-lab-run",
-  "demo": true,
-  "route": "/slos/lab-checkout-availability",
-  "height": 1000,
-  "steps": [
-   {
-    "click": "[data-testid=slo-tests] a.row-link"
-   },
-   {
-    "waitFor": "h2:has-text(\"SLO budget\")"
-   }
-  ]
- },
- {
-  "name": "labs-home",
-  "demo": true,
-  "base": "labs",
-  "route": "/",
-  "height": 1000
- },
- {
-  "name": "labs-chaos",
-  "demo": true,
-  "base": "labs",
-  "route": "/chaos/",
-  "height": 1000
- }
-]
+{
+ "groups": [
+  {
+   "name": "files",
+   "stack": "docs",
+   "data": "Nothing: the commands read files of the repository and need no daemon."
+  },
+  {
+   "name": "docs",
+   "stack": "docs",
+   "data": "The seed of the demo, then group_docs of data.py: soak runs, an accepted risk, DR tests, reports, a run that waits for an administrator and a run that goes on."
+  },
+  {
+   "name": "late",
+   "stack": "docs",
+   "data": "group_late of data.py: a run that names an SLO, a register of information, calls to external peers, a change that asks for a re-test, a plugin of an admin, runs the daemon refuses and a run whose rollback fails."
+  },
+  {
+   "name": "stopped",
+   "stack": "docs",
+   "data": "The daemon is down, so a command may open its lake."
+  },
+  {
+   "name": "mock",
+   "stack": "mock",
+   "data": "A mocked API: states that a fresh lake can not have."
+  },
+  {
+   "name": "reset",
+   "stack": "demo",
+   "data": "DELETES the data of the stack: make demo-reset, then the last lines of what it and make demo print."
+  },
+  {
+   "name": "start",
+   "stack": "demo",
+   "data": "A stack that no one used yet: no lesson ran."
+  },
+  {
+   "name": "journey",
+   "stack": "demo",
+   "data": "The first hour, walked by labs/journey/walk.py as a user of its own: the first lesson of the Tour with its approval, and the first lesson of the chaos lab."
+  },
+  {
+   "name": "tour",
+   "stack": "demo",
+   "data": "The lessons of the Tour, each run approved by admin."
+  },
+  {
+   "name": "chaos",
+   "stack": "demo",
+   "data": "The other lessons of the chaos lab, then make lab-reset LAB=chaos."
+  },
+  {
+   "name": "dr",
+   "stack": "demo",
+   "data": "The DR lab, walked by scripts/proof/dr-lab/browser.py: the five lessons, the drill by hand that the user reviewer verifies, and the plan. It needs a stack where learner and reviewer did not sign in yet."
+  },
+  {
+   "name": "resilience",
+   "stack": "demo",
+   "data": "The resilience lab, walked by scripts/proof/resilience-lab/browser.py."
+  },
+  {
+   "name": "perf",
+   "stack": "demo",
+   "data": "The performance lab, lesson by lesson, each with its right prediction."
+  },
+  {
+   "name": "evidence",
+   "stack": "demo",
+   "data": "The pages of Krönika once the labs ran."
+  },
+  {
+   "name": "topology",
+   "stack": "demo",
+   "data": "make demo-topology, with a store of its own."
+  },
+  {
+   "name": "rollback",
+   "stack": "demo",
+   "data": "A run of the Tour whose rollback fails: demo.py takes the name of the database container away while the run has it paused, and gives it back after the picture."
+  }
+ ],
+ "shots": [
+  {
+   "name": "terminal-validate",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-validate.png",
+   "by": "terminal",
+   "run": [
+    "tumult validate examples/container-pause-recovery.toon"
+   ],
+   "shows": [
+    "Validation passed"
+   ]
+  },
+  {
+   "name": "terminal-org-check",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-org-check.png",
+   "by": "terminal",
+   "run": [
+    "tumult org check demo/kronika/org.yaml"
+   ],
+   "shows": [
+    "org.yaml"
+   ]
+  },
+  {
+   "name": "terminal-roi-export",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-roi-export.png",
+   "by": "terminal",
+   "run": [
+    "tumult roi export demo/kronika/org.yaml --out b_06.01.csv",
+    "head -4 b_06.01.csv"
+   ],
+   "shows": [
+    "wrote B_06.01",
+    "c0010"
+   ]
+  },
+  {
+   "name": "terminal-roi-export-lei",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-roi-export-lei.png",
+   "by": "terminal",
+   "run": [
+    "tumult roi export demo/kronika/org.yaml --lei 529900T8BM49AURSDO55 --out b_06.01.csv",
+    "cat b_06.01.csv"
+   ],
+   "shows": [
+    "wrote B_06.01",
+    "F3,"
+   ]
+  },
+  {
+   "name": "terminal-slo-check",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-slo-check.png",
+   "by": "terminal",
+   "prepare": [
+    "cp perf-lab/tests/journals/slo.journal.toon ."
+   ],
+   "run": [
+    "tumult slo check perf-lab/perflab/slos/checkout.slo.yaml --journal slo.journal.toon; echo \"exit code $?\""
+   ],
+   "shows": [
+    "Target missed by this run",
+    "exit code 1"
+   ]
+  },
+  {
+   "name": "terminal-lake-tour",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-lake-tour.png",
+   "by": "terminal",
+   "alone": true,
+   "prepare": [
+    "tumult run lake-tour.toon --journal-path lake-tour.journal.toon --force"
+   ],
+   "run": [
+    "tumult analyze --query \"SELECT title, status, test_kind, duration_ms FROM experiments\"",
+    "tumult analyze --query \"SELECT name, phase, status, duration_ms FROM activity_results\""
+   ],
+   "shows": [
+    "Lake tour",
+    "hypothesis_after"
+   ]
+  },
+  {
+   "name": "terminal-analytics-dr-tests",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-analytics-dr-tests.png",
+   "by": "terminal",
+   "alone": true,
+   "prepare": [
+    "for file in restore-drill lake-tour restore-drill; do tumult run $file.toon --journal-path $file.journal.toon --force; done"
+   ],
+   "run": [
+    "tumult analyze --query \"SELECT experiment_name, target_system, rto_target_s, rto_measured_s, no_outage, verdict FROM dr_tests ORDER BY executed_at_ns\""
+   ],
+   "shows": [
+    "Restore drill",
+    "not_measured",
+    "met"
+   ]
+  },
+  {
+   "name": "report-html-regulatory",
+   "group": "files",
+   "file_in_docs": "docs/images/3.1.2/screenshots/report-html-regulatory.png",
+   "file": "report-failover.html",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Regulatory\")",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "h2:has-text(\"Regulatory\")"
+   ]
+  },
+  {
+   "name": "login",
+   "group": "docs",
+   "route": "/login",
+   "user": "none",
+   "shows": [
+    "h1:has-text(\"Tumult\")"
+   ]
+  },
+  {
+   "name": "overview",
+   "group": "docs",
+   "route": "/",
+   "shows": [
+    ".panel:has(h2:has-text(\"Runs per day\"))"
+   ]
+  },
+  {
+   "name": "overview-dark",
+   "group": "docs",
+   "route": "/",
+   "theme": "dark",
+   "shows": [
+    ".panel:has(h2:has-text(\"Runs per day\"))"
+   ]
+  },
+  {
+   "name": "posture",
+   "group": "docs",
+   "route": "/resilience",
+   "shows": [
+    ".panel:has(h2:has-text(\"Top risks\"))"
+   ]
+  },
+  {
+   "name": "posture-suppressed",
+   "group": "docs",
+   "route": "/resilience",
+   "steps": [
+    {
+     "click": "text=/\\d+ suppressed/"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "scrollTo": "h2:has-text(\"Accepted for now\")",
+     "offset": 300
+    }
+   ],
+   "shows": [
+    "h2:has-text(\"Accepted for now\")"
+   ]
+  },
+  {
+   "name": "posture-score",
+   "group": "docs",
+   "route": "/resilience",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Objectives\")",
+     "offset": 40
+    }
+   ],
+   "shows": [
+    "h2:has-text(\"Objectives\")"
+   ]
+  },
+  {
+   "name": "scores",
+   "group": "docs",
+   "route": "/scores",
+   "shows": [
+    "h1:has-text(\"Scores\")"
+   ]
+  },
+  {
+   "name": "scores-teams",
+   "group": "docs",
+   "route": "/scores?node=platform",
+   "shows": [
+    "[data-testid=score-number]"
+   ]
+  },
+  {
+   "name": "scores-dora",
+   "group": "docs",
+   "route": "/scores?view=dora",
+   "height": 1180,
+   "shows": [
+    "[data-testid=dora-header]"
+   ]
+  },
+  {
+   "name": "scores-dora-scenarios",
+   "group": "docs",
+   "route": "/scores?view=dora",
+   "height": 400,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Plan scenarios per function\")",
+     "offset": 40
+    }
+   ],
+   "shows": [
+    "[data-testid=dora-scenarios]"
+   ]
+  },
+  {
+   "name": "scores-dora-test-types",
+   "group": "docs",
+   "route": "/scores?view=dora",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Test types of Art. 25(1)\")",
+     "offset": 40
+    }
+   ],
+   "shows": [
+    "[data-testid=dora-test-types]"
+   ]
+  },
+  {
+   "name": "scores-maturity",
+   "group": "docs",
+   "route": "/scores?view=dora",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Maturity\")",
+     "offset": 40
+    }
+   ],
+   "shows": [
+    "[data-testid=dora-maturity]"
+   ]
+  },
+  {
+   "name": "starmap",
+   "group": "docs",
+   "route": "/starmap",
+   "height": 1026,
+   "shows": [
+    "[data-testid=starmap-legend]"
+   ]
+  },
+  {
+   "name": "starmap-risk",
+   "group": "docs",
+   "route": "/starmap?lens=risk",
+   "height": 1026,
+   "shows": [
+    "[data-testid=starmap-legend]"
+   ]
+  },
+  {
+   "name": "starmap-focus",
+   "group": "docs",
+   "route": "/starmap?focus=sys%3Ademo%2Fmessage-queue&sel=sys%3Ademo%2Fmessage-queue",
+   "height": 1060,
+   "steps": [
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "[data-testid=starmap-drawer]"
+   ]
+  },
+  {
+   "name": "performance",
+   "group": "docs",
+   "route": "/performance?target=checkout",
+   "height": 990,
+   "shows": [
+    "[data-testid=verdict-badge]"
+   ]
+  },
+  {
+   "name": "performance-verdicts",
+   "group": "docs",
+   "route": "/performance?target=checkout",
+   "height": 700,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Stored verdicts\")",
+     "offset": 420
+    }
+   ],
+   "shows": [
+    "h2:has-text(\"Stored verdicts\")"
+   ]
+  },
+  {
+   "name": "experiments",
+   "group": "docs",
+   "route": "/experiments",
+   "height": 914,
+   "shows": [
+    "a.row-link"
+   ]
+  },
+  {
+   "name": "run-detail",
+   "group": "docs",
+   "old": "its steps are functions of the bundled tools now",
+   "route": "/experiments/{experiment.cpu}",
+   "height": 610,
+   "shows": [
+    "[data-testid=evidence-steps]"
+   ],
+   "may": [
+    "empty"
+   ]
+  },
+  {
+   "name": "experiment-evidence",
+   "group": "docs",
+   "old": "its steps are functions of the bundled tools now",
+   "route": "/experiments/{experiment.soak}",
+   "height": 1400,
+   "shows": [
+    "[data-testid=evidence-load]"
+   ]
+  },
+  {
+   "name": "run-dr",
+   "group": "docs",
+   "old": "its steps are functions of the bundled tools now",
+   "route": "/experiments/{experiment.dr}",
+   "height": 816,
+   "shows": [
+    "[data-testid=evidence-objectives]"
+   ]
+  },
+  {
+   "name": "author",
+   "group": "docs",
+   "old": "the catalog has the new bundled plugins",
+   "route": "/author",
+   "shows": [
+    "td.mono:has-text(\"add-latency\")"
+   ]
+  },
+  {
+   "name": "author-new",
+   "group": "docs",
+   "old": "the form of an action changed",
+   "route": "/author/new?plugin=tumult-containers&action=pause-container",
+   "height": 1100,
+   "steps": [
+    {
+     "fill": [
+      "input[placeholder^=\"pause-container\"]",
+      "orders database pause, checkout retries"
+     ]
+    },
+    {
+     "fill": [
+      "input[placeholder=\"e.g. demo-postgres\"]",
+      "orders-db"
+     ]
+    },
+    {
+     "fill": [
+      "input[placeholder^=\"Container ID\"]",
+      "orders-db"
+     ]
+    },
+    {
+     "fill": [
+      "input[placeholder^=\"Container runtime\"]",
+      "docker"
+     ]
+    },
+    {
+     "fill": [
+      "input[placeholder=\"http://demo-app:8080/health\"]",
+      "http://orders-app:8080/health"
+     ]
+    },
+    {
+     "fill": [
+      "input[placeholder=\"ok\"]",
+      "ok"
+     ]
+    },
+    {
+     "click": "button:has-text(\"Generate TOON\")"
+    },
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "button:has-text(\"Generate TOON\")"
+   ]
+  },
+  {
+   "name": "runs-new",
+   "group": "docs",
+   "old": "New run says what refuses a run, its tools and what may feel it",
+   "route": "/runs/new?registry_id={registry.governed}",
+   "height": 1220,
+   "steps": [
+    {
+     "fill": [
+      "input[placeholder=\"staging or production\"]",
+      "dev"
+     ]
+    },
+    {
+     "fill": [
+      "label:has-text(\"hold_s\") input",
+      "30"
+     ]
+    },
+    {
+     "click": "button:has-text(\"Dry run\")"
+    },
+    {
+     "waitFor": "text=Blast radius"
+    },
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "h3:has-text(\"Blast radius\")"
+   ],
+   "depends": [
+    "self-approval",
+    "words"
+   ]
+  },
+  {
+   "name": "run-pending-approval",
+   "group": "docs",
+   "old": "the run page has one approver, the tools of the run and what may feel it",
+   "route": "/runs/{run.pending}",
+   "height": 1500,
+   "shows": [
+    "h2:has-text(\"Approval chain\")",
+    "button:text-is(\"Approve\")"
+   ],
+   "may": [
+    "empty"
+   ],
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "approvals",
+   "group": "docs",
+   "old": "the column Quorum is Approver now",
+   "route": "/approvals",
+   "shows": [
+    "th:text-is(\"Approver\")",
+    "button:text-is(\"Approve\")"
+   ],
+   "depends": [
+    "self-approval",
+    "words"
+   ]
+  },
+  {
+   "name": "runs",
+   "group": "docs",
+   "route": "/runs",
+   "shows": [
+    "a.row-link"
+   ]
+  },
+  {
+   "name": "dr",
+   "group": "docs",
+   "route": "/dr",
+   "height": 1100,
+   "shows": [
+    "h2:has-text(\"Due register\")"
+   ]
+  },
+  {
+   "name": "incident-detail",
+   "group": "docs",
+   "route": "/incidents/529900T8BM49AURSDO55/DEMO-INC-1",
+   "height": 1100,
+   "shows": [
+    "[data-testid=incident-loop]"
+   ]
+  },
+  {
+   "name": "manual",
+   "group": "docs",
+   "old": "the sign-off of a record changed with the one approver",
+   "route": "/manual",
+   "steps": [
+    {
+     "click": "button:has-text(\"All records\")"
+    },
+    {
+     "click": "tr[data-record]:has-text(\"config-db failover drill\")"
+    },
+    {
+     "waitFor": "h3:has-text(\"Audit trail\")"
+    }
+   ],
+   "height": 1200,
+   "shows": [
+    "h3:has-text(\"Audit trail\")",
+    "h3:has-text(\"Sign-off\")"
+   ],
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "gamedays",
+   "group": "docs",
+   "route": "/gamedays",
+   "shows": [
+    "a.row-link"
+   ]
+  },
+  {
+   "name": "gameday-detail",
+   "group": "docs",
+   "route": "/gamedays/{gameday}",
+   "shows": [
+    "[data-testid=gameday-score]"
+   ],
+   "depends": [
+    "self-approval",
+    "words"
+   ]
+  },
+  {
+   "name": "schedules",
+   "group": "docs",
+   "route": "/schedules",
+   "height": 1000,
+   "shows": [
+    "td:has-text(\"nightly consumer pause\")"
+   ],
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "reports",
+   "group": "docs",
+   "route": "/reports",
+   "steps": [
+    {
+     "wait": 500
+    }
+   ],
+   "shows": [
+    "button.row-button"
+   ]
+  },
+  {
+   "name": "report-html",
+   "group": "docs",
+   "old": "its steps are functions of the bundled tools now",
+   "file": "report.html",
+   "height": 1400,
+   "shows": [
+    "h1"
+   ]
+  },
+  {
+   "name": "report-dr-test",
+   "group": "docs",
+   "file": "report-dr-test.html",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "h1:has-text(\"Scope\")"
+    }
+   ],
+   "shows": [
+    "h1:has-text(\"Scope\")"
+   ]
+  },
+  {
+   "name": "report-dr-exercise",
+   "group": "docs",
+   "file": "report-dr-exercise.html",
+   "height": 1050,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Recovery objectives\")"
+    }
+   ],
+   "shows": [
+    "h2:has-text(\"Recovery objectives\")"
+   ]
+  },
+  {
+   "name": "report-testing-year",
+   "group": "docs",
+   "file": "report-testing-year.html",
+   "height": 1050,
+   "steps": [
+    {
+     "scrollTo": "h2:has-text(\"Tests by kind\")",
+     "offset": 340
+    }
+   ],
+   "shows": [
+    "h2:has-text(\"Tests by kind\")"
+   ]
+  },
+  {
+   "name": "report-evidence-pack",
+   "group": "docs",
+   "file": "report-evidence-pack.html",
+   "height": 340,
+   "steps": [
+    {
+     "scrollTo": "h1:has-text(\"Scope and methodology\")"
+    }
+   ],
+   "shows": [
+    "h1:has-text(\"Scope and methodology\")"
+   ]
+  },
+  {
+   "name": "traces",
+   "group": "docs",
+   "route": "/traces",
+   "shows": [
+    "a.row-link"
+   ]
+  },
+  {
+   "name": "logs",
+   "group": "docs",
+   "route": "/logs",
+   "shows": [
+    "h1:has-text(\"Logs\")"
+   ]
+  },
+  {
+   "name": "metrics",
+   "group": "docs",
+   "route": "/metrics",
+   "shows": [
+    "h1:has-text(\"Metrics\")"
+   ]
+  },
+  {
+   "name": "events",
+   "group": "docs",
+   "route": "/events",
+   "shows": [
+    "td"
+   ]
+  },
+  {
+   "name": "ask",
+   "group": "docs",
+   "route": "/ask",
+   "steps": [
+    {
+     "click": "button:has-text(\"What is the pass rate?\")"
+    },
+    {
+     "wait": 1500
+    }
+   ],
+   "shows": [
+    "h1"
+   ]
+  },
+  {
+   "name": "users",
+   "group": "docs",
+   "route": "/users",
+   "steps": [
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "td:has-text(\"erin\")"
+   ]
+  },
+  {
+   "name": "webhooks",
+   "group": "docs",
+   "route": "/webhooks",
+   "shows": [
+    "td:has-text(\"chat-ops\")"
+   ]
+  },
+  {
+   "name": "run-stop-confirm",
+   "group": "docs",
+   "old": "the run page has one approver, the tools of the run and what may feel it",
+   "route": "/runs/{run.stop}",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "button:has-text(\"Stop run\")"
+    }
+   ],
+   "shows": [
+    "button:has-text(\"Confirm stop\")"
+   ],
+   "may": [
+    "empty"
+   ]
+  },
+  {
+   "name": "run-stopped",
+   "group": "docs",
+   "old": "the run page has one approver, the tools of the run and what may feel it",
+   "route": "/runs/{run.stop}",
+   "height": 1300,
+   "steps": [
+    {
+     "click": "button:has-text(\"Stop run\")"
+    },
+    {
+     "click": "button:has-text(\"Confirm stop\")"
+    },
+    {
+     "waitFor": "text=aborted"
+    },
+    {
+     "wait": 15000
+    },
+    {
+     "reload": true
+    },
+    {
+     "waitFor": "text=open the full experiment view"
+    }
+   ],
+   "shows": [
+    "text=aborted",
+    ".wf button.row"
+   ],
+   "may": [
+    "empty"
+   ]
+  },
+  {
+   "name": "slos",
+   "group": "docs",
+   "route": "/slos",
+   "height": 900,
+   "shows": [
+    "a.row-link"
+   ]
+  },
+  {
+   "name": "run-pending-approval-prod",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/run-pending-approval-prod.png",
+   "route": "/runs/{run.pending.prod}",
+   "user": "second-admin",
+   "height": 1500,
+   "may": [
+    "empty"
+   ],
+   "shows": [
+    "h2:has-text(\"Approval chain\")",
+    "button:text-is(\"Approve\")"
+   ],
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "dora-exports",
+   "group": "docs",
+   "old": "one panel of 2400 px, with grey bands on the landing page; the whole page is asked for",
+   "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "[data-testid=dora-readiness]",
+     "offset": 40
+    }
+   ],
+   "shows": [
+    "[data-testid=dora-exports]",
+    "button:has-text(\"Download B_06.01\")"
+   ]
+  },
+  {
+   "name": "dora-register-readiness",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/dora-register-readiness.png",
+   "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+   "crop": "[data-testid=dora-readiness]",
+   "shows": [
+    "button:has-text(\"Download B_06.01\")",
+    "th:has-text(\"RoI code\")"
+   ]
+  },
+  {
+   "name": "dora-expectation-table",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/dora-expectation-table.png",
+   "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+   "crop": "[data-testid=dora-expectations]",
+   "shows": [
+    "th:text-is(\"Expected\")",
+    "th:text-is(\"Evidence\")"
+   ]
+  },
+  {
+   "name": "dora-test-types",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/dora-test-types.png",
+   "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+   "crop": "[data-testid=dora-test-types]",
+   "shows": [
+    "h2:has-text(\"Test types of Art. 25(1)\")"
+   ]
+  },
+  {
+   "name": "dora-row-drawer",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/dora-row-drawer.png",
+   "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art40\")) button.link"
+    },
+    {
+     "waitFor": "[data-testid=evidence-drawer]"
+    }
+   ],
+   "shows": [
+    "[data-testid=evidence-drawer] h3:has-text(\"cif-0001\")"
+   ],
+   "made": [
+    "cif-0001"
+   ]
+  },
+  {
+   "name": "incidents-list",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/incidents-list.png",
+   "route": "/incidents?lei=529900T8BM49AURSDO55",
+   "height": 560,
+   "shows": [
+    "[data-testid=incident-feed]",
+    "a:text-is(\"DEMO-INC-1\")"
+   ]
+  },
+  {
+   "name": "dr-tests-verdicts",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/dr-tests-verdicts.png",
+   "route": "/dr?target=config-service",
+   "crop": "section[aria-labelledby=dr-tests]",
+   "shows": [
+    "td:has-text(\"not recovered\")",
+    "td:has-text(\"met\")"
+   ]
+  },
+  {
+   "name": "manual-plans",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/manual-plans.png",
+   "route": "/manual?tab=plans",
+   "height": 820,
+   "shows": [
+    "td:has-text(\"config-db yearly failover\")",
+    "td:has-text(\"checkout database backup\")"
+   ]
+  },
+  {
+   "name": "starmap-broke-edge",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/starmap-broke-edge.png",
+   "route": "/starmap?focus=sys%3Ademo%2Fmessage-queue&sel=sys%3Ademo%2Fmessage-queue&depth=1",
+   "height": 1060,
+   "steps": [
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "[data-testid=starmap-drawer]"
+   ]
+  },
+  {
+   "name": "users-token-created",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/users-token-created.png",
+   "route": "/users",
+   "crop": ".panel:has(h2:has-text(\"API tokens\"))",
+   "steps": [
+    {
+     "fill": [
+      "input[placeholder=\"e.g. deploy script\"]",
+      "deploy script"
+     ]
+    },
+    {
+     "click": "button:has-text(\"Mint token\")"
+    },
+    {
+     "waitFor": "text=shown once, never stored"
+    },
+    {
+     "mask": ".onetime .pw"
+    }
+   ],
+   "shows": [
+    "text=shown once, never stored"
+   ]
+  },
+  {
+   "name": "reports-r6",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/reports-r6.png",
+   "route": "/reports",
+   "height": 900,
+   "steps": [
+    {
+     "scrollTo": ".panel:has(button.row-button)",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "tr:has-text(\"R6\") button.row-button"
+   ]
+  },
+  {
+   "name": "report-evidence-pack-dora",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/report-evidence-pack-dora.png",
+   "file": "report-evidence-pack.html",
+   "height": 900,
+   "steps": [
+    {
+     "scrollTo": "td:has-text(\"Art. 16(1)(f)\")",
+     "offset": 120
+    }
+   ],
+   "shows": [
+    "td:has-text(\"RTS 2024/1774 Art. 40\")"
+   ],
+   "made": [
+    "Art. 16(1)(f)",
+    "RTS 2024/1774 Art. 40"
+   ]
+  },
+  {
+   "name": "trace-run-root-span",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/trace-run-root-span.png",
+   "route": "/traces/{trace.dr}",
+   "height": 1000,
+   "steps": [
+    {
+     "click": ".wf button.row"
+    }
+   ],
+   "shows": [
+    "h3:has-text(\"Attributes\")"
+   ]
+  },
+  {
+   "name": "traces-root-span-attributes",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/traces-root-span-attributes.png",
+   "after": "trace-run-root-span",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollIn": "text=resilience.outcome."
+    }
+   ],
+   "shows": [
+    "text=resilience.outcome."
+   ]
+  },
+  {
+   "name": "trace-waterfall",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/trace-waterfall.png",
+   "route": "/traces/{trace.soak}",
+   "height": 1000,
+   "steps": [
+    {
+     "click": ".wf button.row >> nth=2"
+    }
+   ],
+   "shows": [
+    ".wf",
+    "h3:has-text(\"Attributes\")"
+   ]
+  },
+  {
+   "name": "slo-jobs-availability",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/slo-jobs-availability.png",
+   "route": "/slos/api-worker-jobs-availability",
+   "height": 2700,
+   "may": [
+    "empty"
+   ],
+   "shows": [
+    "h2:has-text(\"Days of the window\")",
+    ".panel:has(h2:has-text(\"Versions\"))"
+   ]
+  },
+  {
+   "name": "slo-activate-versions",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/slo-activate-versions.png",
+   "route": "/slos/api-worker-jobs-availability",
+   "crop": ".panel:has(h2:has-text(\"Versions\"))",
+   "shows": [
+    "td:has-text(\"bob\")"
+   ]
+  },
+  {
+   "name": "slos-advice",
+   "group": "docs",
+   "route": "/slos",
+   "height": 620,
+   "shows": [
+    "th:has-text(\"Test advice\")"
+   ]
+  },
+  {
+   "name": "slo-no-tests",
+   "group": "docs",
+   "route": "/slos/api-worker-jobs-latency",
+   "crop": "[data-testid=slo-tests]",
+   "may": [
+    "empty"
+   ],
+   "shows": [
+    "a:has-text(\"How to name an SLO\")"
+   ]
+  },
+  {
+   "name": "slo-activate",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/slo-activate.png",
+   "user": "bob",
+   "route": "/slos/api-worker-job-status-availability",
+   "height": 900,
+   "may": [
+    "empty"
+   ],
+   "shows": [
+    "button:has-text(\"Activate\")"
+   ]
+  },
+  {
+   "name": "slos-new-sli",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/slos-new-sli.png",
+   "route": "/slos/new",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "button:has-text(\"A proposal\")"
+    },
+    {
+     "fill": [
+      "input[placeholder=\"every service\"]",
+      "api-worker"
+     ]
+    },
+    {
+     "click": "button:has-text(\"Propose SLIs\")"
+    },
+    {
+     "waitFor": "button[aria-label^=\"Use \"]"
+    }
+   ],
+   "shows": [
+    "th:has-text(\"Proposed target\")"
+   ]
+  },
+  {
+   "name": "slos-new-target",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/slos-new-target.png",
+   "after": "slos-new-sli",
+   "steps": [
+    {
+     "click": "tr:has-text(\"availability\"):has-text(\"/jobs\") button[aria-label^=\"Use \"]"
+    }
+   ],
+   "crop": ".panel:has(h2:has-text(\"3 · Target and window\"))",
+   "shows": [
+    "[data-testid=slo-budget]"
+   ]
+  },
+  {
+   "name": "slo-new-review",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/slo-new-review.png",
+   "route": "/slos/new?from=api-worker-jobs-availability",
+   "crop": ".panel:has(h2:has-text(\"5 · Name and review\"))",
+   "steps": [
+    {
+     "click": "button:has-text(\"Check the SLO\")"
+    },
+    {
+     "waitFor": "[data-testid=slo-file]"
+    }
+   ],
+   "shows": [
+    "[data-testid=slo-file]"
+   ]
+  },
+  {
+   "name": "slo-suggest-terminal",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/slo-suggest-terminal.png",
+   "by": "terminal",
+   "run": [
+    "tumult slo suggest --service api-worker --range 14d"
+   ],
+   "shows": [
+    "/jobs"
+   ]
+  },
+  {
+   "name": "terminal-dora-export-results",
+   "group": "docs",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-dora-export-results.png",
+   "by": "terminal",
+   "run": [
+    "tumult dora export results --lei 529900T8BM49AURSDO55 --out results.json",
+    "ls -lh results.json | cut -d\" \" -f5-"
+   ],
+   "shows": [
+    "results.json"
+   ]
+  },
+  {
+   "name": "dora-slo-cost",
+   "group": "late",
+   "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"dora.art24.6\")) button.link"
+    },
+    {
+     "waitFor": "[data-testid=slo-cost]"
+    }
+   ],
+   "shows": [
+    "[data-testid=slo-cost]"
+   ]
+  },
+  {
+   "name": "oscal-results-observation",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/oscal-results-observation.png",
+   "by": "terminal",
+   "prepare": [
+    "tumult dora export results --lei 529900T8BM49AURSDO55 --out results.json"
+   ],
+   "run": [
+    "jq '.\"assessment-results\".results[0].observations[] | select(.title == \"Art. 25(1) for Order processing\") | {title, \"relevant-evidence\": .\"relevant-evidence\"[:2]} | del(.. | .ns?)' results.json"
+   ],
+   "shows": [
+    "band-at-start"
+   ]
+  },
+  {
+   "name": "roi-import",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/roi-import.png",
+   "by": "terminal",
+   "prepare": [
+    "rm -rf roi-package; cp -r tumult-compliance/tests/fixtures/roi/package roi-package"
+   ],
+   "run": [
+    "tumult roi import roi-package"
+   ],
+   "shows": [
+    "register in force",
+    "b_05.01"
+   ]
+  },
+  {
+   "name": "roi-reconcile",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/roi-reconcile.png",
+   "by": "terminal",
+   "run": [
+    "tumult roi reconcile --lei 529900T8BM49AURSDO55"
+   ],
+   "shows": [
+    "card-gateway",
+    "ledger-api"
+   ]
+  },
+  {
+   "name": "retest-finding",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/retest-finding.png",
+   "route": "/resilience",
+   "height": 700,
+   "steps": [
+    {
+     "scrollTo": "ol.risks li:has-text(\"lab-0001\")",
+     "offset": 160
+    }
+   ],
+   "shows": [
+    "ol.risks li:has-text(\"lab-0001\")"
+   ]
+  },
+  {
+   "name": "author-admin-plugin",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/author-admin-plugin.png",
+   "route": "/author",
+   "height": 700,
+   "steps": [
+    {
+     "fill": [
+      "input[type=search]",
+      "acme-spool"
+     ]
+    }
+   ],
+   "shows": [
+    "a:text-is(\"write-marker\")"
+   ]
+  },
+  {
+   "name": "run-refused-tool-policy",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/run-refused-tool-policy.png",
+   "route": "/runs/{run.refused.host}",
+   "height": 900,
+   "may": [
+    "empty",
+    "error"
+   ],
+   "shows": [
+    ".state.error"
+   ],
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "run-refused-service-function",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/run-refused-service-function.png",
+   "route": "/runs/{run.refused.function}",
+   "height": 900,
+   "may": [
+    "empty",
+    "error"
+   ],
+   "shows": [
+    ".state.error"
+   ],
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "run-blast-radius",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/run-blast-radius.png",
+   "route": "/runs/{run.container}",
+   "crop": "[data-testid=run-scope]",
+   "shows": [
+    "[data-testid=map-dependants]"
+   ]
+  },
+  {
+   "name": "starmap-blast-radius",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/starmap-blast-radius.png",
+   "after": "run-blast-radius",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=map-dependants] a"
+    }
+   ],
+   "shows": [
+    "[data-testid=starmap-blast]"
+   ]
+  },
+  {
+   "name": "run-rollback-close",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/run-rollback-close.png",
+   "route": "/runs/{run.rollback}",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "button:text-is(\"Close the run\")"
+    }
+   ],
+   "shows": [
+    "button:has-text(\"Confirm close\")"
+   ],
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "lake-archive-folder",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/lake-archive-folder.png",
+   "by": "terminal",
+   "prepare": [
+    "curl -sf -X POST -H \"Authorization: Bearer $TOKEN\" \"$TUMULT_DAEMON_URL/api/lake/export\""
+   ],
+   "run": [
+    "ls ../archive",
+    "ls ../archive/snapshots | head -12"
+   ],
+   "shows": [
+    "_meta.json",
+    "snapshots"
+   ]
+  },
+  {
+   "name": "terminal-store-backup-restore",
+   "group": "stopped",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-store-backup-restore.png",
+   "by": "terminal",
+   "prepare": [
+    "cp ../lake.duckdb lake.duckdb"
+   ],
+   "run": [
+    "TUMULT_LAKE_PATH=lake.duckdb tumult store backup --output tumult-backup",
+    "ls tumult-backup",
+    "tumult store restore --input tumult-backup --output restored.duckdb"
+   ],
+   "shows": [
+    "Complete operational backup",
+    "Restored database"
+   ]
+  },
+  {
+   "name": "terminal-chaosgraph-neighbors",
+   "group": "stopped",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png",
+   "by": "terminal",
+   "run": [
+    "TUMULT_LAKE_PATH=demo-lake.duckdb tumult chaosgraph neighbors --node \"exp:message-queue dependency loss — restart fails\" --depth 1"
+   ],
+   "prepare": [
+    "cp ../lake.duckdb demo-lake.duckdb"
+   ],
+   "shows": [
+    "injects",
+    "yielded"
+   ]
+  },
+  {
+   "name": "dora-history",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/safe-lake.spec.ts"
+  },
+  {
+   "name": "dr-retest",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/dora-exchange.spec.ts"
+  },
+  {
+   "name": "gameday-day",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/gamedays.spec.ts"
+  },
+  {
+   "name": "gameday-plan",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/gamedays.spec.ts"
+  },
+  {
+   "name": "gameday-scoreboard",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/gamedays.spec.ts"
+  },
+  {
+   "name": "gamedays-board",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/gamedays.spec.ts"
+  },
+  {
+   "name": "incidents",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/dora-exchange.spec.ts"
+  },
+  {
+   "name": "pass-rate",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/safe-lake.spec.ts"
+  },
+  {
+   "name": "slo-detail",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/slos.spec.ts"
+  },
+  {
+   "name": "slos-new",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/slos.spec.ts"
+  },
+  {
+   "name": "starmap-data-declared",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-data-drawer",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-data-edge",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-deployments",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-details-database",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-details-host",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-details-service",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-entities",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-ext-peer",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-host",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-possibly-same",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-register",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "demo-reset-terminal",
+   "group": "reset",
+   "by": "terminal",
+   "run": [
+    "make demo-reset"
+   ],
+   "kept": "demo-reset.log",
+   "tail": 14,
+   "shows": [
+    "Start here"
+   ]
+  },
+  {
+   "name": "terminal-make-demo",
+   "group": "reset",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-make-demo.png",
+   "by": "terminal",
+   "run": [
+    "make demo"
+   ],
+   "kept": "demo-hints.log",
+   "tail": 14,
+   "shows": [
+    "Start here"
+   ]
+  },
+  {
+   "name": "labs-home",
+   "group": "start",
+   "old": "the card of the Tour says that you approve the run in Krönika now",
+   "base": "labs",
+   "route": "/",
+   "height": 1000,
+   "shows": [
+    "h1",
+    "a:has-text(\"Chaos lab\")"
+   ]
+  },
+  {
+   "name": "labs-chaos",
+   "group": "start",
+   "old": "it says Tumult 3.1.0",
+   "base": "labs",
+   "route": "/chaos/",
+   "height": 1000,
+   "shows": [
+    "#engine-status:has-text(\"ready\")"
+   ]
+  },
+  {
+   "name": "labs-chaos-predict",
+   "group": "start",
+   "old": "one pixel for each CSS pixel, scrolled down, with older runs",
+   "base": "labs",
+   "route": "/chaos/",
+   "height": 1000,
+   "steps": [
+    {
+     "check": "label:has-text(\"It breaks while the fault is on.\") input"
+    },
+    {
+     "scrollTo": "#scenario-detail",
+     "offset": 24
+    },
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "#prediction"
+   ]
+  },
+  {
+   "name": "tour-lesson",
+   "group": "start",
+   "base": "labs",
+   "route": "/tour/",
+   "height": 900,
+   "steps": [
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#lesson-steps li",
+    "#experiments"
+   ],
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "tour-domains",
+   "group": "start",
+   "file_in_docs": "docs/images/3.1.2/screenshots/tour-domains.png",
+   "base": "labs",
+   "route": "/tour/",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-lesson=domains]"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#experiments label >> nth=8"
+   ]
+  },
+  {
+   "name": "tour-slo-lesson",
+   "group": "start",
+   "base": "labs",
+   "route": "/tour/",
+   "height": 1250,
+   "steps": [
+    {
+     "click": "[data-lesson=slo-to-dora]"
+    },
+    {
+     "waitFor": "#lesson-advice .tag"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#lesson-steps li",
+    "#experiments"
+   ],
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "tour-slo-advice",
+   "group": "start",
+   "after": "tour-slo-lesson",
+   "height": 1250,
+   "crop": "#lesson-advice-panel",
+   "shows": [
+    "#lesson-advice .tag:text-is(\"care\")",
+    "#lesson-advice .tag:text-is(\"protect\")"
+   ]
+  },
+  {
+   "name": "starmap-spine-checkout",
+   "group": "start",
+   "file_in_docs": "docs/images/3.1.2/screenshots/starmap-spine-checkout.png",
+   "route": "/starmap?focus=svc%3Acheckout&depth=2",
+   "height": 1026,
+   "steps": [
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "text=svc:checkout"
+   ]
+  },
+  {
+   "name": "terminal-starmap-edges",
+   "group": "start",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-starmap-edges.png",
+   "by": "terminal",
+   "run": [
+    "curl -s -H \"Authorization: Bearer $TOKEN\" \"$TUMULT_DAEMON_URL/api/starmap?focus=svc:checkout&depth=1\" | jq -c '.edges[] | {from, rel, to, source}'"
+   ],
+   "shows": [
+    "svc:checkout"
+   ]
+  },
+  {
+   "name": "light-1440-01-shell",
+   "group": "journey",
+   "old": "the card of the Tour says that you approve the run in Krönika now",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "shell"
+  },
+  {
+   "name": "light-1440-02-tour",
+   "group": "journey",
+   "old": "the box Your tour says where you approve a run now",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "tour",
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "light-1440-03-tour-run",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "tour-run",
+   "depends": [
+    "self-approval",
+    "words"
+   ]
+  },
+  {
+   "name": "light-1440-04-kronika-sign-in",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "kronika-sign-in"
+  },
+  {
+   "name": "light-1440-05-kronika-new-password",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "kronika-new-password"
+  },
+  {
+   "name": "light-1440-06-kronika-run",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "kronika-run",
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "light-1440-07-back-to-tour",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "back-to-tour",
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "light-1440-08-chaos",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "chaos"
+  },
+  {
+   "name": "light-1440-09-chaos-predict",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "chaos-predict"
+  },
+  {
+   "name": "light-1440-10-chaos-run",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "chaos-run"
+  },
+  {
+   "name": "light-1440-11-chaos-verdict",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "chaos-verdict"
+  },
+  {
+   "name": "light-1440-12-chaos-kronika",
+   "group": "journey",
+   "old": "its steps are functions of the bundled tools now",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "chaos-kronika"
+  },
+  {
+   "name": "light-1440-13-reset",
+   "group": "journey",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "reset"
+  },
+  {
+   "name": "light-1440-14-next",
+   "group": "journey",
+   "old": "the card of the Tour says that you approve the run in Krönika now",
+   "by": "proof",
+   "script": "labs/journey/walk.py",
+   "part": "next"
+  },
+  {
+   "name": "tour-asked",
+   "group": "tour",
+   "file_in_docs": "docs/images/3.1.2/screenshots/tour-asked.png",
+   "base": "labs",
+   "route": "/tour/",
+   "height": 900,
+   "steps": [
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#approval-link",
+     "timeout": 60000
+    },
+    {
+     "scrollTo": "#result-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "h4:has-text(\"A person approves this run\")",
+    "#result-steps li.pass"
+   ],
+   "depends": [
+    "self-approval",
+    "words"
+   ]
+  },
+  {
+   "name": "tour-saved",
+   "group": "tour",
+   "old": "a run of the Tour has four calls and an approval now",
+   "after": "tour-asked",
+   "height": 900,
+   "steps": [
+    {
+     "approve": "#approval-link"
+    },
+    {
+     "waitFor": "h4:text-is(\"Saved in Krönika\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#result-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "h4:text-is(\"Saved in Krönika\")"
+   ],
+   "made": [
+    "Saved in Krönika"
+   ],
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "tour-analyze",
+   "group": "tour",
+   "file_in_docs": "docs/images/3.1.2/screenshots/tour-analyze.png",
+   "after": "tour-saved",
+   "height": 900,
+   "steps": [
+    {
+     "click": "[data-lesson=analyze]"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#lesson-links a"
+   ]
+  },
+  {
+   "name": "tour-recommend",
+   "group": "tour",
+   "file_in_docs": "docs/images/3.1.2/screenshots/tour-recommend.png",
+   "after": "tour-analyze",
+   "height": 900,
+   "steps": [
+    {
+     "click": "[data-lesson=recommend]"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#lesson-links a"
+   ]
+  },
+  {
+   "name": "tour-guardrail",
+   "group": "tour",
+   "file_in_docs": "docs/images/3.1.2/screenshots/tour-guardrail.png",
+   "after": "tour-recommend",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-lesson=guardrail]"
+    },
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#approval-link",
+     "timeout": 60000
+    },
+    {
+     "approve": "#approval-link"
+    },
+    {
+     "waitFor": "#run-verdict:has-text(\"halted\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#result-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#run-verdict:has-text(\"The run went as planned\")"
+   ],
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "tour-slo-run",
+   "group": "tour",
+   "after": "tour-guardrail",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-lesson=slo-to-dora]"
+    },
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#approval-link",
+     "timeout": 60000
+    },
+    {
+     "approve": "#approval-link"
+    },
+    {
+     "waitFor": "#run-slos li",
+     "timeout": 600000
+    }
+   ],
+   "crop": "#result-steps",
+   "shows": [
+    "#result-steps li.pass"
+   ],
+   "depends": [
+    "self-approval",
+    "words"
+   ]
+  },
+  {
+   "name": "tour-slo-cost",
+   "group": "tour",
+   "after": "tour-slo-run",
+   "crop": "#run-slos",
+   "shows": [
+    "#run-slos:has-text(\"Budget burned\")"
+   ]
+  },
+  {
+   "name": "tour-slo-page",
+   "group": "tour",
+   "route": "/slos/api-worker-jobs-availability",
+   "height": 1100,
+   "steps": [
+    {
+     "waitFor": "[data-testid=slo-tests] a.row-link"
+    }
+   ],
+   "shows": [
+    "[data-testid=slo-tests] a.row-link"
+   ]
+  },
+  {
+   "name": "run-slo-band",
+   "group": "tour",
+   "route": "/slos/api-worker-jobs-availability",
+   "height": 900,
+   "steps": [
+    {
+     "click": "[data-testid=slo-tests] a.row-link"
+    },
+    {
+     "waitFor": "h2:has-text(\"SLO budget\")"
+    },
+    {
+     "scrollTo": "h2:has-text(\"SLO budget\")",
+     "offset": 40
+    }
+   ],
+   "shows": [
+    "h2:has-text(\"SLO budget\")"
+   ],
+   "may": [
+    "empty"
+   ]
+  },
+  {
+   "name": "tour-slo-dora",
+   "group": "tour",
+   "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"dora.art25.1\")) button.link"
+    },
+    {
+     "waitFor": "[data-testid=slo-cost]"
+    }
+   ],
+   "shows": [
+    "[data-testid=slo-cost]"
+   ]
+  },
+  {
+   "name": "labs-chaos-run",
+   "group": "chaos",
+   "base": "labs",
+   "route": "/chaos/",
+   "height": 640,
+   "steps": [
+    {
+     "click": "[data-lesson=latency]"
+    },
+    {
+     "check": "label:has-text(\"It breaks while the fault is on.\") input"
+    },
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#run-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#metrics .metric >> nth=2"
+   ]
+  },
+  {
+   "name": "labs-chaos-prediction",
+   "group": "chaos",
+   "after": "labs-chaos-run",
+   "height": 900,
+   "steps": [
+    {
+     "scrollTo": "#verdict-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#prediction-panel"
+   ]
+  },
+  {
+   "name": "labs-chaos-checks",
+   "group": "chaos",
+   "after": "labs-chaos-prediction",
+   "crop": "#checks-panel",
+   "shows": [
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "labs-chaos-saved",
+   "group": "chaos",
+   "after": "labs-chaos-checks",
+   "crop": "#kronika-panel",
+   "shows": [
+    "#kronika-link"
+   ]
+  },
+  {
+   "name": "chaos-http-errors-run",
+   "group": "chaos",
+   "file_in_docs": "docs/images/3.1.2/screenshots/chaos-http-errors-run.png",
+   "after": "labs-chaos-saved",
+   "height": 640,
+   "steps": [
+    {
+     "click": "[data-lesson=http-errors]"
+    },
+    {
+     "check": "label:has-text(\"It breaks while the fault is on.\") input"
+    },
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#run-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#metrics .metric >> nth=2"
+   ]
+  },
+  {
+   "name": "chaos-http-errors-verdict",
+   "group": "chaos",
+   "file_in_docs": "docs/images/3.1.2/screenshots/chaos-http-errors-verdict.png",
+   "after": "chaos-http-errors-run",
+   "height": 900,
+   "steps": [
+    {
+     "scrollTo": "#verdict-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#prediction-result",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "chaos-cache-run",
+   "group": "chaos",
+   "file_in_docs": "docs/images/3.1.2/screenshots/chaos-cache-run.png",
+   "after": "chaos-http-errors-verdict",
+   "height": 640,
+   "steps": [
+    {
+     "click": "[data-lesson=cache-outage]"
+    },
+    {
+     "check": "label:has-text(\"It breaks while the fault is on.\") input"
+    },
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#run-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#metrics .metric >> nth=2"
+   ]
+  },
+  {
+   "name": "chaos-cache-verdict",
+   "group": "chaos",
+   "file_in_docs": "docs/images/3.1.2/screenshots/chaos-cache-verdict.png",
+   "after": "chaos-cache-run",
+   "height": 900,
+   "steps": [
+    {
+     "scrollTo": "#verdict-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#prediction-result",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "chaos-db-timeout-run",
+   "group": "chaos",
+   "file_in_docs": "docs/images/3.1.2/screenshots/chaos-db-timeout-run.png",
+   "after": "chaos-cache-verdict",
+   "height": 640,
+   "steps": [
+    {
+     "click": "[data-lesson=db-timeout]"
+    },
+    {
+     "check": "label:has-text(\"It breaks while the fault is on.\") input"
+    },
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#run-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#metrics .metric >> nth=2"
+   ]
+  },
+  {
+   "name": "chaos-db-timeout-verdict",
+   "group": "chaos",
+   "file_in_docs": "docs/images/3.1.2/screenshots/chaos-db-timeout-verdict.png",
+   "after": "chaos-db-timeout-run",
+   "height": 900,
+   "steps": [
+    {
+     "scrollTo": "#verdict-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#prediction-result",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "labs-chaos-reset",
+   "group": "chaos",
+   "base": "labs",
+   "route": "/chaos/",
+   "height": 900,
+   "steps": [
+    {
+     "click": "#lab-reset"
+    },
+    {
+     "waitFor": "#reset-status:has-text(\"Reset done\")",
+     "timeout": 120000
+    }
+   ],
+   "shows": [
+    "#reset-status"
+   ],
+   "made": [
+    "Reset done"
+   ]
+  },
+  {
+   "name": "labs-home-tour",
+   "group": "chaos",
+   "old": "the card of the Tour says that you approve the run in Krönika now",
+   "base": "labs",
+   "route": "/",
+   "height": 900,
+   "shows": [
+    "a:has-text(\"Take the tour\")"
+   ],
+   "made": [
+    "Take the tour"
+   ]
+  },
+  {
+   "name": "lab-reset-terminal",
+   "group": "chaos",
+   "by": "terminal",
+   "run": [
+    "make lab-reset LAB=chaos"
+   ],
+   "shows": [
+    "Krönika keeps every run"
+   ]
+  },
+  {
+   "name": "dr-lab",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-drill",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-missed-auditor",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-switchover-after",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-failover-after",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor-done",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor-dora",
+   "group": "dr",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor-dr-page",
+   "group": "dr",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor-missed",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor-planned",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor-plans",
+   "group": "dr",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-auditor-sign-in",
+   "group": "dr",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-checks",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-drill-approve",
+   "group": "dr",
+   "old": "the sign-off of a record changed with the one approver",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py",
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "dr-drill-done",
+   "group": "dr",
+   "old": "the sign-off of a record changed with the one approver",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-drill-dora",
+   "group": "dr",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-drill-record",
+   "group": "dr",
+   "old": "the sign-off of a record changed with the one approver",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py",
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "dr-drill-restored",
+   "group": "dr",
+   "old": "the sign-off of a record changed with the one approver",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-drill-sign-in",
+   "group": "dr",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-drill-verified",
+   "group": "dr",
+   "old": "the sign-off of a record changed with the one approver",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py",
+   "depends": [
+    "self-approval"
+   ]
+  },
+  {
+   "name": "dr-failover",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-failover-checks",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-failover-numbers",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-failover-predict",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-failover-run",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-missed",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-missed-predict",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-missed-result",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-missed-run",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-missed-saved",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-numbers",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-predict",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-rto-rpo",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-rto-rpo-checks",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-rto-rpo-predict",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-rto-rpo-run",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-rto-rpo-steps",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-rto-rpo-timeline",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-run",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-saved",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-steps",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-switchover",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-switchover-checks",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-switchover-numbers",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-switchover-predict",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "dr-switchover-run",
+   "group": "dr",
+   "by": "proof",
+   "script": "scripts/proof/dr-lab/browser.py"
+  },
+  {
+   "name": "resilience-payday",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-payday-after",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-fallback-after",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-after",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-evidence-gameday",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-budget-refused",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "depends": [
+    "words"
+   ]
+  },
+  {
+   "name": "resilience-budget",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-budget-checks",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-budget-run",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-evidence",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-evidence-answers",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-evidence-done",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-fallback",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-fallback-windows",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-checks",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-forecast",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-kronika",
+   "group": "resilience",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-run",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-runs",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-score",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-sheet",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-gameday-windows",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-payday-checks",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-payday-predict",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-payday-run",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-payday-slo",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-payday-windows",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-slow",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-slow-checks",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-slow-predict",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-slow-run",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "resilience-slow-windows",
+   "group": "resilience",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-evidence-art9",
+   "group": "resilience",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-evidence-dr",
+   "group": "resilience",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-evidence-p95",
+   "group": "resilience",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-evidence-scenarios",
+   "group": "resilience",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-evidence-slo",
+   "group": "resilience",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-evidence-switchover",
+   "group": "resilience",
+   "old": "taken in the dark theme",
+   "by": "proof",
+   "script": "scripts/proof/resilience-lab/browser.py"
+  },
+  {
+   "name": "kronika-budget-slo",
+   "group": "resilience",
+   "route": "/slos/lab-checkout-availability",
+   "height": 1100,
+   "shows": [
+    "[data-testid=slo-test-advice]"
+   ]
+  },
+  {
+   "name": "kronika-budget-art25",
+   "group": "resilience",
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"dora.art25.1\")) button.link"
+    },
+    {
+     "waitFor": "[data-testid=slo-cost]"
+    }
+   ],
+   "shows": [
+    "[data-testid=slo-cost]"
+   ]
+  },
+  {
+   "name": "perf-lab",
+   "group": "perf",
+   "base": "labs",
+   "route": "/perf/",
+   "height": 1000,
+   "steps": [
+    {
+     "scrollTo": "#page-title",
+     "offset": 300
+    }
+   ],
+   "shows": [
+    "#shop-status:has-text(\"Shop on build\")"
+   ],
+   "made": [
+    "Shop on build"
+   ]
+  },
+  {
+   "name": "perf-predict",
+   "group": "perf",
+   "after": "perf-lab",
+   "steps": [
+    {
+     "check": "#prediction label:has-text(\"About 200\") input"
+    }
+   ],
+   "crop": "#lesson-detail",
+   "shows": [
+    "#run-start:enabled"
+   ]
+  },
+  {
+   "name": "perf-run",
+   "group": "perf",
+   "after": "perf-predict",
+   "steps": [
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"running\")"
+    }
+   ],
+   "crop": "#run-panel",
+   "shows": [
+    "#prediction-result"
+   ]
+  },
+  {
+   "name": "perf-numbers",
+   "group": "perf",
+   "after": "perf-run",
+   "steps": [
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    }
+   ],
+   "crop": "#metrics",
+   "shows": [
+    "#metrics .metric"
+   ]
+  },
+  {
+   "name": "perf-checks",
+   "group": "perf",
+   "after": "perf-numbers",
+   "crop": "#run-panel",
+   "shows": [
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "perf-tail",
+   "group": "perf",
+   "after": "perf-checks",
+   "height": 1000,
+   "shows": [
+    "#lesson-promises li"
+   ],
+   "steps": [
+    {
+     "click": "#next-step"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "name": "perf-tail-numbers",
+   "group": "perf",
+   "after": "perf-tail",
+   "steps": [
+    {
+     "check": "#prediction label:has-text(\"p99\") input"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"running\")"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    }
+   ],
+   "crop": "#metrics",
+   "shows": [
+    "#metrics .metric"
+   ]
+  },
+  {
+   "name": "perf-tail-checks",
+   "group": "perf",
+   "after": "perf-tail-numbers",
+   "height": 1100,
+   "steps": [
+    {
+     "scrollTo": "#objectives-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#run-objectives li",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "perf-soak",
+   "group": "perf",
+   "after": "perf-tail-checks",
+   "height": 1000,
+   "shows": [
+    "#lesson-promises li"
+   ],
+   "steps": [
+    {
+     "click": "#next-step"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "name": "perf-soak-windows",
+   "group": "perf",
+   "after": "perf-soak",
+   "height": 460,
+   "steps": [
+    {
+     "check": "#prediction label:has-text(\"p95 grows at most 10 % from the first windows to the last\") input"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"running\")"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#metrics",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#windows-chart .window-bar"
+   ]
+  },
+  {
+   "name": "perf-soak-checks",
+   "group": "perf",
+   "after": "perf-soak-windows",
+   "height": 1100,
+   "steps": [
+    {
+     "scrollTo": "#objectives-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#run-objectives li",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "perf-saturation",
+   "group": "perf",
+   "after": "perf-soak-checks",
+   "height": 1000,
+   "shows": [
+    "#lesson-promises li"
+   ],
+   "steps": [
+    {
+     "click": "#next-step"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "name": "perf-saturation-numbers",
+   "group": "perf",
+   "after": "perf-saturation",
+   "steps": [
+    {
+     "check": "#prediction label:has-text(\"About 400 checkouts a second, each about 4 times slower\") input"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"running\")"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    }
+   ],
+   "crop": "#metrics",
+   "shows": [
+    "#metrics .metric"
+   ]
+  },
+  {
+   "name": "perf-saturation-checks",
+   "group": "perf",
+   "after": "perf-saturation-numbers",
+   "height": 1200,
+   "steps": [
+    {
+     "scrollTo": "#windows-title",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#windows-chart .window-bar",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "perf-fault",
+   "group": "perf",
+   "after": "perf-saturation-checks",
+   "height": 1000,
+   "shows": [
+    "#lesson-promises li"
+   ],
+   "steps": [
+    {
+     "click": "#next-step"
+    },
+    {
+     "scrollTo": "#lesson-detail",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "name": "perf-fault-windows",
+   "group": "perf",
+   "after": "perf-fault",
+   "height": 460,
+   "steps": [
+    {
+     "check": "#prediction label:has-text(\"Checkouts take about twice as long, and none fails\") input"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"running\")"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#metrics",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#windows-chart .window-bar"
+   ]
+  },
+  {
+   "name": "perf-fault-checks",
+   "group": "perf",
+   "after": "perf-fault-windows",
+   "height": 1100,
+   "steps": [
+    {
+     "scrollTo": "#objectives-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#run-objectives li",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "perf-regression",
+   "group": "perf",
+   "after": "perf-fault-checks",
+   "crop": "#lesson-detail",
+   "shows": [
+    "#lesson-compare"
+   ],
+   "steps": [
+    {
+     "click": "#next-step"
+    }
+   ]
+  },
+  {
+   "name": "perf-regression-numbers",
+   "group": "perf",
+   "after": "perf-regression",
+   "steps": [
+    {
+     "check": "#prediction label:has-text(\"Regressed: its p95 is about 30 % higher\") input"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"running\")"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    }
+   ],
+   "crop": "#objectives-panel",
+   "shows": [
+    "#run-objectives li.pass"
+   ]
+  },
+  {
+   "name": "perf-regression-verdict",
+   "group": "perf",
+   "after": "perf-regression-numbers",
+   "crop": "#compare-panel",
+   "shows": [
+    "#compare-verdict .tag"
+   ]
+  },
+  {
+   "name": "perf-slo",
+   "group": "perf",
+   "after": "perf-regression-verdict",
+   "crop": "#lesson-detail",
+   "steps": [
+    {
+     "click": "#next-step"
+    }
+   ],
+   "shows": [
+    "#slo-steps"
+   ]
+  },
+  {
+   "name": "perf-slo-journey",
+   "group": "perf",
+   "after": "perf-slo",
+   "steps": [
+    {
+     "check": "#journey label:has-text(\"Buy in the shop: GET /checkout\") input"
+    }
+   ],
+   "crop": "#journey-step",
+   "shows": [
+    "#journey-result .tag:text-is(\"Right\")"
+   ]
+  },
+  {
+   "name": "perf-slo-red",
+   "group": "perf",
+   "after": "perf-slo-journey",
+   "crop": "#red-cards",
+   "shows": [
+    "#red-cards .metric >> nth=2"
+   ]
+  },
+  {
+   "name": "perf-slo-file",
+   "group": "perf",
+   "after": "perf-slo-red",
+   "crop": "#slo-text",
+   "shows": [
+    "#slo-text"
+   ]
+  },
+  {
+   "name": "perf-slo-run",
+   "group": "perf",
+   "after": "perf-slo-file",
+   "steps": [
+    {
+     "check": "#prediction label:has-text(\"It misses the SLO: the users past the queue get 503 at once\") input"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#run-status:text-is(\"running\")"
+    }
+   ],
+   "crop": "#run-panel",
+   "shows": [
+    "#slo-check .slo-result"
+   ]
+  },
+  {
+   "name": "perf-slo-check",
+   "group": "perf",
+   "after": "perf-slo-run",
+   "height": 1100,
+   "steps": [
+    {
+     "waitFor": "#run-status:text-is(\"completed\")",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#slo-check",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#slo-check .slo-result .tag:text-is(\"Missed\")",
+    "#run-checks li.pass"
+   ]
+  },
+  {
+   "name": "perf-slo-kronika",
+   "group": "perf",
+   "route": "/slos/lab-checkout-availability",
+   "height": 1000,
+   "shows": [
+    "[data-testid=slo-tests] a.row-link"
+   ]
+  },
+  {
+   "name": "run-slo-rts",
+   "group": "perf",
+   "file_in_docs": "docs/images/3.1.2/screenshots/run-slo-rts.png",
+   "route": "/slos/lab-checkout-availability",
+   "steps": [
+    {
+     "click": "[data-testid=slo-tests] a.row-link"
+    },
+    {
+     "waitFor": "[data-testid=rts-reading]"
+    }
+   ],
+   "crop": "[data-testid=evidence-slos]",
+   "shows": [
+    "[data-testid=rts-reading]"
+   ]
+  },
+  {
+   "name": "perf-slo-cli",
+   "group": "perf",
+   "by": "terminal",
+   "prepare": [
+    "cp perf-lab/tests/journals/slo.journal.toon tumult-slo.toon"
+   ],
+   "run": [
+    "tumult slo check perf-lab/perflab/slos/checkout.slo.yaml --journal tumult-slo.toon"
+   ],
+   "exit": 1,
+   "shows": [
+    "Target missed by this run"
+   ]
+  },
+  {
+   "name": "perf-art9",
+   "group": "perf",
+   "after": "perf-slo-check",
+   "steps": [
+    {
+     "click": "#next-step"
+    }
+   ],
+   "crop": "#read-detail",
+   "shows": [
+    "#read-lesson fieldset.question"
+   ]
+  },
+  {
+   "name": "perf-art9-answers",
+   "group": "perf",
+   "after": "perf-art9",
+   "steps": [
+    {
+     "check": "fieldset.question:has-text(\"Which function in the panel holds your runs of the shop?\") label:has-text(\"lab-0001, Checkout: the shop\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"Which of your runs does the row list?\") label:has-text(\"Each run whose load ran its whole plan and judged a promise on latency, throughput or capacity\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"The runs of the tail, soak, capacity, fault and SLO lessons show the outcome failed. How much does each count for, in the column Counts for?\") label:has-text(\"0 %: a failed test is no evidence\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"For how long does a run count in full for this row?\") label:has-text(\"90 days\") input"
+    },
+    {
+     "check": "fieldset.question:has-text(\"What part of Art. 9 can no run show?\") label:has-text(\"The capacity procedures, and the care for systems that are slow to buy or heavy to run\") input"
+    },
+    {
+     "click": "button:text-is(\"Check my answers\")"
+    }
+   ],
+   "crop": "#read-detail",
+   "shows": [
+    "#read-lesson .question-result.fail"
+   ]
+  },
+  {
+   "name": "perf-art9-done",
+   "group": "perf",
+   "after": "perf-art9-answers",
+   "steps": [
+    {
+     "check": "fieldset.question:has-text(\"The runs of the tail, soak, capacity, fault and SLO lessons show the outcome failed. How much does each count for, in the column Counts for?\") label:has-text(\"50 %: half of a run that passed\") input"
+    },
+    {
+     "click": "button:text-is(\"Check my answers\")"
+    }
+   ],
+   "crop": "#read-detail",
+   "shows": [
+    "#read-next"
+   ]
+  },
+  {
+   "name": "kronika-art9-view",
+   "group": "perf",
+   "old": "taken in the dark theme",
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "user": "learner",
+   "height": 1000,
+   "shows": [
+    "[data-testid=dora-header]"
+   ]
+  },
+  {
+   "name": "kronika-art9-row",
+   "group": "perf",
+   "old": "taken in the dark theme",
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "user": "learner",
+   "crop": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art9\"))",
+   "shows": [
+    "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art9\"))"
+   ]
+  },
+  {
+   "name": "kronika-art9-panel",
+   "group": "perf",
+   "old": "taken in the dark theme",
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "user": "learner",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art9\")) button.link"
+    },
+    {
+     "waitFor": "[data-testid=evidence-drawer]"
+    }
+   ],
+   "crop": "[data-testid=evidence-drawer]",
+   "shows": [
+    "[data-testid=evidence-drawer]"
+   ]
+  },
+  {
+   "name": "kronika-lab-run",
+   "group": "evidence",
+   "old": "its steps are functions of the bundled tools now",
+   "route": "/experiments?target=chaos-target",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "a.row-link"
+    }
+   ],
+   "may": [
+    "empty"
+   ],
+   "shows": [
+    "[data-testid=evidence-steps]"
+   ]
+  },
+  {
+   "name": "kronika-lab-dora",
+   "group": "evidence",
+   "old": "taken in the dark theme",
+   "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
+   "height": 1000,
+   "shows": [
+    "[data-testid=dora-header]"
+   ]
+  },
+  {
+   "name": "kronika-learner-login",
+   "group": "evidence",
+   "user": "none",
+   "route": "/login?next=%2F",
+   "height": 900,
+   "shows": [
+    "h1:has-text(\"Tumult\")"
+   ]
+  },
+  {
+   "name": "slo-tests",
+   "group": "evidence",
+   "old": "taken in the dark theme",
+   "route": "/slos/api-worker-jobs-availability",
+   "height": 1100,
+   "shows": [
+    "[data-testid=slo-tests] a.row-link"
+   ]
+  },
+  {
+   "name": "terminal-topology-map",
+   "group": "topology",
+   "file_in_docs": "docs/images/3.1.2/screenshots/terminal-topology-map.png",
+   "by": "terminal",
+   "run": [
+    "tumult topology map --framework dora"
+   ],
+   "shows": [
+    "demo-postgres"
+   ]
+  },
+  {
+   "name": "tour-rollback-failed",
+   "group": "rollback",
+   "file_in_docs": "docs/images/3.1.2/screenshots/tour-rollback-failed.png",
+   "base": "labs",
+   "route": "/tour/",
+   "height": 900,
+   "steps": [
+    {
+     "click": "[data-lesson=domains]"
+    },
+    {
+     "check": "#experiments input[value=\"container\"]"
+    },
+    {
+     "check": "#armed"
+    },
+    {
+     "click": "#run-start"
+    },
+    {
+     "waitFor": "#approval-link",
+     "timeout": 60000
+    },
+    {
+     "approve": "#approval-link"
+    },
+    {
+     "waitFor": "#rollback-link:visible",
+     "timeout": 600000
+    },
+    {
+     "scrollTo": "#result-panel",
+     "offset": 24
+    }
+   ],
+   "shows": [
+    "#rollback-link"
+   ],
+   "depends": [
+    "words"
+   ]
+  }
+ ]
+}

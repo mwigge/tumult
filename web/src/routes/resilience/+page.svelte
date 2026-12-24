@@ -417,7 +417,10 @@
 
         <Panel tag="section" title="Coverage gaps">
             {#if report.coverage.targets.length === 0}
-                <State kind="empty">No targets with evidence yet.</State>
+                <State kind="empty">
+                    Nothing is tested yet. Run an experiment that names its target, and it shows
+                    here.
+                </State>
             {:else}
                 {#if heatmapOption}
                     <EChart

@@ -494,8 +494,8 @@ fn drafts_make_a_gameday_for_a_person_to_plan() {
     assert_eq!(
         paths,
         [
-            "1-simulate-hang-on-cache-now-approve-every-run.toon",
-            "2-block-clients-on-cache-now-approve-every-run.toon",
+            "1-simulate-hang-on-cache-now-approve-every-run-bac.toon",
+            "2-block-clients-on-cache-now-approve-every-run-bac.toon",
         ]
     );
     let plan = day.plan.expect("a plan");
@@ -546,7 +546,7 @@ fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
         facts(&olga.call("tumult_draft_experiment", &ask))
     };
     draft("1");
-    let long = draft("60");
+    let long = draft("20");
     let last = draft("1");
     assert_eq!((&last["version"], &long["version"]), (&json!(1), &json!(2)));
 
@@ -570,7 +570,7 @@ fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
     let asked = facts(&ask(&json!(1), "k-1"));
     assert_eq!(asked["draft"]["version"], 1, "{asked}");
     assert_eq!(asked["registry_id"], last["registry_id"]);
-    draft("60");
+    draft("20");
     let again = facts(&olga.call(
         "tumult_draft_experiment",
         &json!({
@@ -591,6 +591,47 @@ fn the_version_that_an_answer_names_is_the_one_that_is_judged_and_asked_for() {
         &json!({ "registry_id": last["registry_id"], "version": 1, "environment": "staging" }),
     ));
     assert!(said.contains("version is of a draft"), "{said}");
+}
+
+/// The answer of the draft says "ask for the run": its id is enough for the
+/// dry run and for the request, and another environment is refused by both.
+#[test]
+fn a_draft_brings_its_environment_to_its_dry_run_and_to_its_request() {
+    let story = Story::new();
+    let server = story.server();
+    let olga = server.session(Some(&story.daemon.operator));
+    let candidate = hang(&olga, "staging");
+    let ask = json!({ "candidate": candidate["id"] });
+    let made = facts(&olga.call("tumult_draft_experiment", &ask));
+    let seen = facts(&olga.call("tumult_dry_run", &json!({ "draft": made["draft"] })));
+
+    let asked = facts(&olga.call(
+        "tumult_submit_run",
+        &json!({
+            "draft": made["draft"], "request_key": "k-1",
+            "execution_hash": seen["execution_hash"],
+        }),
+    ));
+
+    assert_eq!(asked["state"], "pending_approval", "{asked}");
+    assert_eq!(asked["approval"]["env"], "staging", "{asked}");
+    let elsewhere = json!({
+        "draft": made["draft"], "request_key": "k-2", "environment": "prod",
+        "execution_hash": seen["execution_hash"],
+    });
+    let other = json!({ "draft": made["draft"], "environment": "prod" });
+    for (tool, ask) in [("tumult_submit_run", elsewhere), ("tumult_dry_run", other)] {
+        let said = refused(&olga.call(tool, &ask));
+        assert!(
+            said.contains("draft for the environment staging"),
+            "{tool}: {said}"
+        );
+    }
+    let no_draft = json!({
+        "registry_id": made["registry_id"], "request_key": "k-3", "execution_hash": "h",
+    });
+    let said = refused(&olga.call("tumult_submit_run", &no_draft));
+    assert!(said.contains("environment is needed"), "{said}");
 }
 
 /// The caller names a candidate and small values. No name of a system makes

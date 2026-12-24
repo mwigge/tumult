@@ -92,9 +92,9 @@ Nothing runs:
 
 ```console
 $ tumult validate check-shop.toon
-error: 1 step is refused by the tool policy:
-  activity 'shop-health': a process step runs only under an exact allow_steps entry of the tool policy
-An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>
+error: Tumult starts nothing, because 1 step may not run:
+  step 'shop-health' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step check-shop.toon shop-health
+On a machine of your own, you are the admin.
 ```
 
 There are two fixes. The first is better.
@@ -131,7 +131,7 @@ A check of `tumult-http` passes on a 2xx answer. `curl -f` also passed a
 
 ```console
 $ tumult tools allow-step check-shop.toon shop-health --reason "shop health check until it moves to tumult-http"
-The tool policy ~/.tumult/tools.toon now allows activity 'shop-health' of check-shop.toon.
+The tool policy ~/.tumult/tools.toon now allows step 'shop-health' of check-shop.toon.
 ```
 
 The entry holds the whole command, so any change to the step needs a new
@@ -149,7 +149,7 @@ allow_steps[1]:
 $ tumult run --dry-run check-shop.toon
 ...
 Tool policy: 1 step runs under an entry of the admin:
-  activity 'shop-health' runs under an allow_steps entry of the tool policy, added by ops-admin
+  step 'shop-health' runs under an allow_steps entry of the tool policy, added by ops-admin
 ```
 
 A run that uses such an entry warns in its log, and its journal names the
@@ -224,7 +224,7 @@ See [When a run says that it is done](../architecture/runs-and-approvals.md#when
 | Field of `tool_policy` | What it holds | Example |
 |---|---|---|
 | `digest` | The SHA-256 of the policy file | `9b2f...` |
-| `admin_steps` | Each step that ran under an entry of the admin | `activity 'check-health' runs under an allow_steps entry of the tool policy` |
+| `admin_steps` | Each step that ran under an entry of the admin | `step 'check-health' runs under an allow_steps entry of the tool policy` |
 | `plugins` | Each script plugin: name, origin and digest of its files | `tumult-containers`, `bundled` |
 | `host_variables` | The variables of the host the run read | `CHAOS_DB_HOST` |
 | `secret_files` | The secret files the run read, as written | `/run/secrets/db/password` |

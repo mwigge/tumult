@@ -260,9 +260,11 @@ fn the_results_need_a_daemon_and_say_what_it_refused() {
 
     let output = lab.tumult(&["dora", "export", "results"]);
     assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        fatal_error(&output.stderr),
-        "no daemon URL: pass --daemon-url or set TUMULT_DAEMON_URL"
+    let error = fatal_error(&output.stderr);
+    assert!(
+        error.starts_with("this command asks the Tumult daemon, the server behind Krönika, ")
+            && error.contains("export TUMULT_DAEMON_URL="),
+        "{error}"
     );
 
     let (base, _runtime) = serve(&lab, &lake);
@@ -274,8 +276,8 @@ fn the_results_need_a_daemon_and_say_what_it_refused() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         fatal_error(&output.stderr),
-        "/api/dora/export/results answered HTTP 400 Bad Request: legal entity \
-         '506700GE1G29325QX363' is not registered"
+        "the Tumult daemon answered: legal entity '506700GE1G29325QX363' is not registered (HTTP \
+         400 Bad Request)"
     );
     assert!(output.stdout.is_empty());
 }

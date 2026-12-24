@@ -123,25 +123,32 @@ pub fn validate_action_name(name: &str) -> Result<(), ToolError> {
 ///
 /// # Errors
 ///
-/// Returns [`ToolError::Path`] if the path cannot be canonicalized or if the
-/// resolved path escapes the base directory.
+/// Returns [`ToolError::Outside`] if the path leaves the base directory,
+/// whether something is there or not, and [`ToolError::Path`] if it cannot
+/// be canonicalized inside it.
 pub fn safe_resolve_path(base: &Path, user_path: impl AsRef<Path>) -> Result<PathBuf, ToolError> {
-    let candidate = base.join(user_path);
-    let resolved = candidate
-        .canonicalize()
-        .map_err(|e| ToolError::Path(format!("path resolution error: {e}")))?;
-    let base_canonical = base
+    let user_path = user_path.as_ref();
+    contained(base, &base.join(user_path), user_path)
+}
+
+/// `candidate` with its links followed, when that is inside `base`. An error
+/// names it as `named`, the way the caller wrote it.
+fn contained(base: &Path, candidate: &Path, named: &Path) -> Result<PathBuf, ToolError> {
+    let base = base
         .canonicalize()
         .map_err(|e| ToolError::Path(format!("base path resolution error: {e}")))?;
-    if resolved.starts_with(&base_canonical) {
-        Ok(resolved)
-    } else {
-        Err(ToolError::Path(format!(
-            "path traversal detected: resolved path {} is outside base {}",
-            resolved.display(),
-            base_canonical.display()
-        )))
+    let named = named.display();
+    let resolved = candidate.canonicalize();
+    // Of what is not there, the nearest folder that is says where it would
+    // be, so the answer does not tell which files are outside.
+    let place = match &resolved {
+        Ok(resolved) => Some(resolved.clone()),
+        Err(_) => candidate.ancestors().find_map(|a| a.canonicalize().ok()),
+    };
+    if !place.is_some_and(|place| place.starts_with(&base)) {
+        return Err(ToolError::Outside(named.to_string()));
     }
+    resolved.map_err(|e| ToolError::Path(format!("{named}: {e}")))
 }
 
 /// Resolve a user-supplied *output* path safely within a base directory.
@@ -156,9 +163,9 @@ pub fn safe_resolve_path(base: &Path, user_path: impl AsRef<Path>) -> Result<Pat
 ///
 /// # Errors
 ///
-/// Returns [`ToolError::Path`] if the path contains a null byte, has no
-/// valid file name, its parent cannot be canonicalized, or the resolved
-/// parent escapes the base directory.
+/// Returns [`ToolError::Outside`] if the path leaves the base directory, and
+/// [`ToolError::Path`] if it contains a null byte, has no valid file name, or
+/// its parent cannot be canonicalized.
 pub fn safe_resolve_output_path(base: &Path, user_path: &str) -> Result<PathBuf, ToolError> {
     if user_path.contains('\0') {
         return Err(ToolError::Path("path contains a null byte".into()));
@@ -180,21 +187,8 @@ pub fn safe_resolve_output_path(base: &Path, user_path: &str) -> Result<PathBuf,
     let parent = candidate.parent().ok_or_else(|| {
         ToolError::Path(format!("output path has no parent directory: {user_path}"))
     })?;
-    let parent_canonical = parent
-        .canonicalize()
-        .map_err(|e| ToolError::Path(format!("output directory resolution error: {e}")))?;
-    let base_canonical = base
-        .canonicalize()
-        .map_err(|e| ToolError::Path(format!("base path resolution error: {e}")))?;
-    if parent_canonical.starts_with(&base_canonical) {
-        Ok(parent_canonical.join(file_name))
-    } else {
-        Err(ToolError::Path(format!(
-            "path traversal detected: output directory {} is outside base {}",
-            parent_canonical.display(),
-            base_canonical.display()
-        )))
-    }
+    let parent = contained(base, parent, Path::new(user_path))?;
+    Ok(parent.join(file_name))
 }
 
 /// Whether `path`, already resolved, is `lake` or a file `DuckDB` keeps next

@@ -224,9 +224,10 @@ image: /images/tumult-banner.png
     </div>
     <pre class="terminal-body" tabindex="0">
 <span class="prompt-sign">$</span> <span class="cmd">tumult validate check-shop.toon</span>
-<span class="output">error: 1 step is refused by the tool policy:
-  activity 'shop-health': a process step runs only
-  under an exact allow_steps entry of the tool policy</span></pre>
+<span class="output">error: Tumult starts nothing, because 1 step may not run:
+  step 'shop-health' starts a program of its own.
+  Tumult runs only the tools it provides
+  and the programs an admin allowed. ...</span></pre>
   </div>
   <p class="after-terminal">A step that no one listed is refused before anything runs.</p>
   <p class="more"><a href="/security/">Read how Tumult keeps runs safe</a></p>

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Record the terminal demo of tumult.rs from a real session.
+"""Record the terminal demo of tumult.rs from a real session, and make the
+terminal pictures of the docs.
 
-shoot.sh runs this after data.py, against the same docs daemon. Every
+`shoot.sh cast` records the demo against the docs daemon. Every
 command below runs for real with the tumult CLI of the work dir, and every
 line of output in the recording is what the command printed. Only the
 typing and the pauses are paced by this script. JSON log lines on stderr
@@ -10,21 +11,37 @@ are left out.
 The commands run in the work dir with relative paths, so no path of the
 machine shows in the recording.
 
-Writes an asciinema v2 file, the format the player of the site reads.
+record() writes an asciinema v2 file, the format the player of the site
+reads.
 
-Usage: cast.py <work dir> <out.cast>
+terminals() runs the commands of each entry of shots.json with `by`
+terminal, and writes the command lines and what they printed to
+<work>/terminal/<name>.html, one look for every terminal picture. shoot.mjs
+takes the picture of that page. An entry holds:
+
+  run      the command lines, each run by bash in <work>/clone, a folder with
+           the folders of this repository, so every path is a relative one
+  prepare  command lines that run first and that the picture leaves out
+  kept     read the output from this log of the work dir: the command ran
+           before
+  alone    true: with no daemon, and a new lake of its own
+  tail     keep the last lines of the output of each command only
+  exit     the exit code of the last command (default 0)
+  shows    texts the output must hold
 """
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from data import EXPERIMENTS, PROOF, Stack, wait_ready
+from data import EXPERIMENTS, PROOF, ROOT, Stack, log, wait_ready
 
 WIDTH, HEIGHT = 110, 35
 COPPER = "\x1b[38;5;173m"
@@ -140,12 +157,8 @@ def session(cast: Cast, port: int) -> None:
     cast.emit("", 2.5)
 
 
-def main() -> int:
-    if len(sys.argv) != 3:
-        sys.stderr.write(__doc__)
-        return 2
-    stack = Stack(Path(sys.argv[1]))
-    out = Path(sys.argv[2])
+def record(work: Path, out: Path) -> int:
+    stack = Stack(work)
     shutil.copy(EXPERIMENTS / "checkout-soak.toon", stack.work / "checkout-soak.toon")
     port = stack.target_port
     with (stack.work / "cast-service.log").open("w") as service_log:
@@ -168,5 +181,114 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+# --- The terminal pictures --------------------------------------------------
+
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# A line of the structured log, which goes to stderr next to the output.
+LOG_LINE = re.compile(r'\{"timestamp":|\d{4}-\d\d-\d\dT\S+Z\s+(INFO|WARN|DEBUG)\s')
+PAGE = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>{name}</title>
+<style>
+body {{ margin: 0; background: #ffffff; }}
+.terminal {{ width: 1160px; box-sizing: border-box; background: #14181f; color: #d8dee6;
+  padding: 24px 28px; font: 15px/1.55 "DejaVu Sans Mono", "Noto Sans Mono", monospace; }}
+.terminal pre {{ margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }}
+.command {{ color: #ffffff; font-weight: 600; }}
+.command::before {{ content: "$ "; color: #7bd88f; }}
+.command + .output {{ margin-bottom: 14px; }}
+.output:last-child {{ margin-bottom: 0; }}
+</style>
+<div class="terminal">{body}</div></html>
+"""
+
+
+def clone(stack: Stack) -> Path:
+    """A folder that looks like a clone: the folders of the repository, and
+    room for the files that the commands write."""
+    folder = stack.work / "clone"
+    folder.mkdir(exist_ok=True)
+    for entry in ROOT.iterdir():
+        link = folder / entry.name
+        if entry.is_dir() and not entry.name.startswith(".") and not link.exists():
+            link.symlink_to(entry)
+    return folder
+
+
+def shell(stack: Stack, command: str, shot: dict) -> tuple[int, list[str]]:
+    """Run one command line; its exit code and the lines it printed."""
+    env = stack.cli_env()
+    env["PATH"] = f"{Path(stack.tumult).parent}:{env['PATH']}"
+    env["TOKEN"] = env["TUMULT_DAEMON_TOKEN"]
+    if shot.get("alone"):
+        env["TUMULT_LAKE_PATH"] = str(stack.home / f"{shot['name']}.duckdb")
+        for key in ("TUMULT_DAEMON_URL", "TUMULT_DAEMON_TOKEN"):
+            del env[key]
+    # What the commands of the docs do not ask for stays out of the output.
+    env.update(TUMULT_OTEL_ENABLED="false", RUST_LOG="error", NO_COLOR="1")
+    done = subprocess.run(
+        ["bash", "-c", command],
+        cwd=clone(stack),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    lines = ANSI.sub("", done.stdout).rstrip("\n").split("\n")
+    if done.returncode != shot.get("exit", 0):
+        log(f"{command} ended with {done.returncode}: {lines[-1][-400:]}")
+    return done.returncode, [line for line in lines if not LOG_LINE.match(line)]
+
+
+def kept_lines(stack: Stack, name: str) -> list[str]:
+    """The output of a command that ran before, from its log in the work dir."""
+    text = (stack.work / name).read_text(encoding="utf-8", errors="replace")
+    return ANSI.sub("", text).rstrip("\n").split("\n")
+
+
+def terminal(stack: Stack, shot: dict) -> str | None:
+    """Write the page of one terminal picture. What is wrong, or None."""
+    for command in shot.get("prepare", []):
+        code, lines = shell(stack, command, shot)
+        if code != 0:
+            return f"{command} ended with {code}: {' '.join(lines)[-300:]}"
+    body, code, printed = "", 0, ""
+    for command in shot["run"]:
+        if "kept" in shot:
+            lines = kept_lines(stack, shot["kept"])
+        else:
+            code, lines = shell(stack, command, shot)
+        lines = lines[-shot["tail"] :] if "tail" in shot else lines
+        text = "\n".join(lines)
+        printed += text + "\n"
+        body += f'<pre class="command">{html.escape(command)}</pre>'
+        body += f'<pre class="output">{html.escape(text)}</pre>' if text else ""
+    folder = stack.work / "terminal"
+    folder.mkdir(exist_ok=True)
+    page = PAGE.format(name=html.escape(shot["name"]), body=body)
+    (folder / f"{shot['name']}.html").write_text(page, encoding="utf-8")
+    if code != shot.get("exit", 0):
+        return f"{shot['run'][-1]} ended with {code}: {printed[-300:]}"
+    for text in shot.get("shows", []):
+        if text not in printed:
+            return f"the output does not hold {text!r}: {printed[-600:]}"
+    return None
+
+
+def terminals(stack: Stack, entries: list[dict]) -> int:
+    """The page of each terminal picture of `entries`; how many failed. A
+    page that failed goes away, so no picture of it is taken."""
+    failed = 0
+    for shot in entries:
+        if shot.get("by") != "terminal":
+            continue
+        wrong = terminal(stack, shot)
+        if wrong is None:
+            log(f"ran {'; '.join(shot['run'])}")
+            continue
+        failed += 1
+        page = stack.work / "terminal" / f"{shot['name']}.html"
+        if page.is_file():
+            page.replace(page.with_suffix(".failed.html"))
+        sys.stdout.write(f"   FAIL: {shot['name']}: {wrong}\n")
+    return failed

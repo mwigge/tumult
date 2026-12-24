@@ -60,8 +60,8 @@ start_bundle() {
             ${AQE} up -d
             ;;
         *)
-            echo "Unknown bundle: $1"
-            echo "Available: infra, observe, tumult, aqe, all, status, down"
+            echo "There is no bundle '$1'."
+            echo "The bundles: infra, observe, tumult, aqe, all, status, down"
             exit 1
             ;;
     esac

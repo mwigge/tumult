@@ -11,11 +11,11 @@ use tumult_core::types::{Experiment, LoadTool, Provider};
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 use tumult_plugin::discovery::DiscoveryReport;
 
-use super::fit::{FitTable, Property};
+use super::fit::{script_sources, ArgumentSource, FitTable, Property};
 use super::generate::{draft_of, generate, Candidate, Generated, NotDrafted, MAX_LIMIT};
 use super::knowledge::Knowledge;
 use super::rules::Fired;
-use super::target::Target;
+use super::target::{server_of, Known, Secret, Target};
 
 /// Each version of each registered experiment definition, the newest of a
 /// name first. A `GameDay` is a campaign of definitions, not one experiment,
@@ -37,35 +37,24 @@ pub struct Registered {
     pub unreadable: Vec<String>,
 }
 
-/// The property each argument of `plugin::function` takes: from the fit
-/// table, else from the target kinds its manifest declares.
-fn properties_of(
+/// Where each argument of `plugin::function` takes its value from, by its
+/// name: from the fit table, else from the declarations of its manifest.
+fn arguments_declared(
     table: &FitTable,
     plugins: &DiscoveryReport,
     plugin: &str,
     function: &str,
-) -> BTreeMap<String, Property> {
-    if let Some(entry) = table.entry(plugin, function) {
-        return entry
-            .arguments
-            .iter()
-            .filter_map(|a| a.from.map(|p| (a.name.clone(), p)))
-            .collect();
-    }
-    let declared = plugins
-        .find(plugin)
-        .and_then(|found| found.manifest.function(function));
-    let Some(declared) = declared else {
-        return BTreeMap::new();
+) -> BTreeMap<String, ArgumentSource> {
+    let of_the_manifest = || {
+        let manifest = &plugins.find(plugin)?.manifest;
+        let declared = manifest.function(function)?;
+        Some(script_sources(manifest, declared.arguments))
     };
-    declared
-        .arguments
-        .iter()
-        .filter_map(|a| {
-            a.target
-                .map(|kind| (a.name.clone(), Property::of_target(kind)))
-        })
-        .collect()
+    let arguments = match table.entry(plugin, function) {
+        Some(entry) => entry.arguments.clone(),
+        None => of_the_manifest().unwrap_or_default(),
+    };
+    arguments.into_iter().map(|a| (a.name.clone(), a)).collect()
 }
 
 /// The arguments of a step, as text.
@@ -120,21 +109,162 @@ pub fn target_of_definition(
         .steady_state_hypothesis
         .iter()
         .flat_map(|h| h.probes.iter());
+    let mut steps = Vec::new();
     for step in experiment.method.iter().chain(probes) {
         let Some((plugin, function, arguments)) = arguments_of(&step.provider) else {
             continue;
         };
-        let properties = properties_of(table, plugins, plugin, function);
-        for (name, value) in arguments {
-            let Some(property) = properties.get(&name) else {
+        let declared = arguments_declared(table, plugins, plugin, function);
+        for (name, value) in &arguments {
+            let Some(property) = declared.get(name).and_then(|a| a.from) else {
                 continue;
             };
-            if !target.properties.contains_key(property) {
-                target = target.with(*property, &value, source);
+            if !target.properties.contains_key(&property) {
+                target = target.with(property, value, source);
+            }
+        }
+        steps.push((declared, arguments));
+    }
+    for (declared, arguments) in &steps {
+        learn_how_it_is_reached(&mut target, declared, arguments, source);
+    }
+    Some(target)
+}
+
+/// What a step says of how `target` is reached: the values of its arguments
+/// that reach a target, and whether it gives a secret to get in. A step that
+/// names another server says nothing of it.
+fn learn_how_it_is_reached(
+    target: &mut Target,
+    declared: &BTreeMap<String, ArgumentSource>,
+    arguments: &BTreeMap<String, String>,
+    source: &str,
+) {
+    let takes = |property: Property| {
+        declared
+            .values()
+            .filter(move |argument| argument.from == Some(property))
+            .filter_map(|argument| arguments.get(&argument.name))
+    };
+    let servers: BTreeSet<&str> = [Property::Container, Property::Host, Property::HostPort]
+        .into_iter()
+        .flat_map(takes)
+        .map(|value| server_of(value))
+        .collect();
+    if !servers.is_empty() && servers.is_disjoint(&target.names()) {
+        return;
+    }
+    let in_the_container = takes(Property::Container).next().is_some();
+    for argument in declared.values() {
+        let given = arguments.get(&argument.name);
+        if argument.secret {
+            target.secrets.insert(Secret {
+                argument: argument.name.clone(),
+                in_the_container,
+                given: given.is_some(),
+            });
+            continue;
+        }
+        let Some(value) = given.filter(|_| argument.reaches) else {
+            continue;
+        };
+        if value.contains("${") {
+            let reason = "the registered steps take it from the configuration or a secret, and a \
+                          draft holds no value of these";
+            target
+                .withheld
+                .insert(argument.name.clone(), reason.to_string());
+            continue;
+        }
+        let known = target.reached_with.entry(argument.name.clone());
+        let known = known.or_insert_with(|| Known {
+            value: value.clone(),
+            source: source.to_string(),
+        });
+        if known.value != *value && !known.source.contains(ANOTHER) {
+            known.source = format!("{}, {ANOTHER} step of it names another", known.source);
+        }
+    }
+}
+
+/// The word that says that a value is one of two.
+const ANOTHER: &str = "and another";
+
+/// Take from each of `targets` the container or the host that is another system
+/// of `targets` in the same environment. The definition of an application can
+/// take its database down: a fault on the application must not act there.
+fn leave_out_other_systems(targets: &mut [Target]) {
+    let systems: BTreeSet<(String, Option<String>)> = targets
+        .iter()
+        .map(|target| (target.label.clone(), target.environment.clone()))
+        .collect();
+    for target in targets {
+        for property in [Property::Container, Property::Host, Property::HostPort] {
+            let is_another = target.properties.get(&property).is_some_and(|known| {
+                let server = server_of(&known.value).to_string();
+                server != target.label && systems.contains(&(server, target.environment.clone()))
+            });
+            if is_another {
+                target.properties.remove(&property);
+                // What the steps said is of that system.
+                target.reached_with.clear();
+                target.withheld.clear();
+                target.secrets.clear();
             }
         }
     }
-    Some(target)
+}
+
+/// Tell each of `targets` what the other definitions of the same server in the
+/// same environment know of how it is reached. A value of its own stays, and
+/// its source says who names another one. Where the others disagree, the
+/// value is withheld: the generator does not pick one.
+fn share_how_they_are_reached(targets: &mut [Target]) {
+    let all = targets.to_vec();
+    for target in targets.iter_mut().filter(|t| t.environment.is_some()) {
+        let names = target.names();
+        let same = |other: &&Target| {
+            other.id != target.id
+                && other.environment == target.environment
+                && !names.is_disjoint(&other.names())
+        };
+        let others: Vec<&Target> = all.iter().filter(same).collect();
+        let mut told: BTreeMap<&String, BTreeMap<&String, &String>> = BTreeMap::new();
+        for other in &others {
+            for (argument, known) in &other.reached_with {
+                let values = told.entry(argument).or_default();
+                values.entry(&known.value).or_insert(&known.source);
+            }
+        }
+        let secrets = others.iter().flat_map(|other| other.secrets.clone());
+        target.secrets.extend(secrets);
+        for (argument, values) in told {
+            if let Some(own) = target.reached_with.get_mut(argument) {
+                let apart = values.iter().find(|(value, _)| ***value != own.value);
+                if let Some((_, source)) = apart.filter(|_| !own.source.contains(ANOTHER)) {
+                    own.source = format!("{}, {ANOTHER} is named by {source}", own.source);
+                }
+                continue;
+            }
+            let sources: Vec<&str> = values.values().map(|source| source.as_str()).collect();
+            match values.iter().next() {
+                Some((value, source)) if values.len() == 1 => {
+                    let known = Known {
+                        value: (*value).clone(),
+                        source: (*source).clone(),
+                    };
+                    target.reached_with.insert(argument.clone(), known);
+                }
+                _ => {
+                    let reason = format!(
+                        "the registered definitions disagree on it: {}",
+                        sources.join(" and ")
+                    );
+                    target.withheld.entry(argument.clone()).or_insert(reason);
+                }
+            }
+        }
+    }
 }
 
 /// The targets of the registered definitions in `store`.
@@ -204,6 +334,8 @@ fn targets_in(
             registered.targets.push(target);
         }
     }
+    leave_out_other_systems(&mut registered.targets);
+    share_how_they_are_reached(&mut registered.targets);
     Ok(registered)
 }
 

@@ -7,7 +7,7 @@ use crate::approval_binding::{Tools, PLUGIN_TOON};
 use crate::common::*;
 use crate::one_approver::{approve, ask_t3, detail, ended, people, register};
 
-const LINE: &str = "activity 'say-it' runs under an allow_plugins entry of the tool policy";
+const LINE: &str = "step 'say-it' runs under an allow_plugins entry of the tool policy";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_of_a_plugin_of_the_operator_is_named_before_the_run_and_after_it() {

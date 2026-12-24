@@ -453,6 +453,9 @@ jobs:
       # Every picture a page names exists, and every picture of docs/images
       # and docs/assets is named by a page or listed in images-allow.txt.
       - run: python3 scripts/test-check-images.py
+      # The list of the docs pictures: every picture a page asks for has an
+      # entry, and every address, id and text of an entry is in the source.
+      - run: python3 scripts/test-docs-shots.py
       - run: python3 scripts/test-check-docs.py
       # A docs page has a diagram, a table and no long run of prose.
       - run: python3 scripts/test-check-doc-density.py

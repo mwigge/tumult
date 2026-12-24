@@ -237,6 +237,9 @@ has two buttons for an admin. Each asks first and says what it does.
 The page then shows the new state and what the daemon answered. Any other
 user sees the state and that an admin can act.
 
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-rollback-close.png,
+the page of a run whose rollback failed, as admin, with Close the run open and what the button does. -->
+
 The worker takes the tool policy for each run it starts. When the file can
 not be taken, every run fails before its first step, and the log of the
 service says why.
@@ -341,6 +344,9 @@ When one part is production, the name is.
 
 ![A run waiting for approval](../images/3.0/screenshots/run-pending-approval.png)
 
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-pending-approval-prod.png,
+a run in production that admin asked for, on the page of second-admin, who can approve it. -->
+
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
 
 ### What an approval binds
@@ -378,7 +384,7 @@ page showed, and says when the request changed and what changed.
 
 ```json
 {
-  "error": "the request of this run is not the one you read, ...",
+  "error": "this request changed after you read it, ...",
   "reason": "read_again",
   "pin": "5b1c...",
   "binding": 2,
@@ -481,7 +487,7 @@ and the answer.
   "refusals": [
     {
       "rule": "tool.process_not_listed",
-      "reason": "activity 'free-step': ...",
+      "reason": "step 'free-step': ...",
       "stops": "run"
     }
   ]
@@ -565,6 +571,9 @@ who asks and the person who approves see the same.
 
 It is a plan, not a measure of what the run did. The Star Map part loads on
 its own: when the map is slow or fails, the rest of the page still works.
+
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-blast-radius.png,
+the planned blast radius of a run that pauses demo-postgres: the target, what depends on it and the link to the Star Map. -->
 
 The same refusals, with the same rules, end a validate, a request, an
 approval and a break-glass with the list `refusals`. The approval looks

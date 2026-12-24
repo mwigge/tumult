@@ -52,7 +52,11 @@ pub fn cmd_store_export(output_dir: &Path) -> Result<()> {
     let db_path =
         AnalyticsStore::default_path().context("failed to determine analytics store path")?;
     if !db_path.exists() {
-        bail!("no persistent store found at: {}", db_path.display());
+        bail!(
+            "there are no runs yet. Run a first one: tumult init, then tumult run \
+             experiment.toon\nTumult looked in {}",
+            db_path.display()
+        );
     }
     if output_dir.join(EXPERIMENTS).exists() {
         bail!(
@@ -183,7 +187,11 @@ pub fn cmd_store_stats() -> Result<()> {
 pub fn cmd_store_backup(output_dir: &Path) -> Result<()> {
     let db_path = tumult_lake::AnalyticsStore::default_path()?;
     if !db_path.exists() {
-        bail!("no persistent store found at: {}", db_path.display());
+        bail!(
+            "there are no runs yet. Run a first one: tumult init, then tumult run \
+             experiment.toon\nTumult looked in {}",
+            db_path.display()
+        );
     }
     if std::fs::symlink_metadata(output_dir).is_ok() {
         bail!(
@@ -231,7 +239,11 @@ pub fn cmd_store_purge(older_than_days: u32) -> Result<()> {
     let db_path =
         AnalyticsStore::default_path().context("failed to determine analytics store path")?;
     if !db_path.exists() {
-        bail!("no persistent store found at: {}", db_path.display());
+        bail!(
+            "there are no runs yet. Run a first one: tumult init, then tumult run \
+             experiment.toon\nTumult looked in {}",
+            db_path.display()
+        );
     }
 
     let store = AnalyticsStore::open_for_one_write(&db_path)?;

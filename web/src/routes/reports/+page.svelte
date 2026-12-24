@@ -303,8 +303,8 @@
     {:else if reportsV2.length === 0}
         <State kind="empty" style="text-align: left; margin-top: var(--space-3)">
             <b>No compliance reports yet.</b><br />
-            Pick a template above and generate one — PDF and print-HTML artifacts land in
-            <code>&lt;db dir&gt;/reports/v2/</code>.
+            Pick a template above, then select Generate. The report shows here, as a PDF and as a page
+            to print.
         </State>
     {:else}
         <table class="data" style="margin-top: var(--space-3)">

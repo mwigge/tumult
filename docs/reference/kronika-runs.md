@@ -161,7 +161,7 @@ failed:
 
 | Stage | Is the fault named? |
 |---|---|
-| `parse`, `validate`, `template` | Yes, as `tumult validate` names it, such as `validate: experiment has no method steps`, or a placeholder with no value |
+| `parse`, `validate`, `template` | Yes, as `tumult validate` names it, such as `validate: the experiment has no steps`, or a placeholder with no value |
 | `config`, `secrets` | No: the error says the definition could not be resolved |
 
 The API looks for a fault on a copy where every secret and every value read
@@ -284,7 +284,8 @@ showed, the pin and the binding of the request:
 - A rejection writes one `rejected` event to the audit trail of the run. It
   names the approver and holds the note.
 
-- **API:** `GET /api/approvals`, `POST /api/runs/{id}/approve`,
+- **API:** `GET /api/approvals`, `GET /api/runs/{id}`, `POST /api/runs/dry-run`,
+  `POST /api/runs/{id}/approve`,
   `POST /api/runs/{id}/reject`.
 
 ### Schedules

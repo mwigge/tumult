@@ -744,6 +744,42 @@ class DistributionTests(unittest.TestCase):
             thread.join(timeout=5)
             server.server_close()
 
+    def test_every_build_that_ships_takes_the_versions_of_the_lock_file(self):
+        # Without --locked, cargo picks new versions when a manifest and its
+        # lock file disagree, and no scan of the lock file read those.
+        listed = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True
+        ).stdout.decode()
+        files = {
+            name
+            for name in listed.split("\0")
+            if Path(name).name.startswith("Dockerfile")
+        }
+        files |= {".github/workflows/release.yml", "install.sh"}
+        builds = {}
+        for name in sorted(files):
+            text = (ROOT / name).read_text().replace("\\\n", " ")
+            for line in text.splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                for command in re.split(r"&&|\|\||;", line):
+                    if not re.search(
+                        r"\b(cargo|cross) (\S+ )*(build|install)\b", command
+                    ):
+                        continue
+                    builds[name] = builds.get(name, 0) + 1
+                    with self.subTest(file=name, command=command.strip()):
+                        self.assertRegex(command, r" --locked\b")
+        for name, least in {
+            ".github/workflows/release.yml": 3,
+            "install.sh": 1,
+            "docker/Dockerfile.demo-app": 2,
+            "docker/Dockerfile.demo-traffic": 2,
+            "docker/Dockerfile.tumult": 1,
+            "docker/Dockerfile.tumultd": 1,
+        }.items():
+            self.assertGreaterEqual(builds.get(name, 0), least, name)
+
     def test_release_archives_include_the_native_network_helper(self):
         release = (ROOT / ".github/workflows/release.yml").read_text()
         for command in ("cargo build --release", "cross build --release"):
@@ -1109,7 +1145,7 @@ class DistributionTests(unittest.TestCase):
     def test_installer_hints_name_the_clone_and_only_lab_examples(self):
         result, _ = self.run_installer("")
         self.assertEqual(result.returncode, 0, result.stderr)
-        hints = result.stdout.split("Quick start:", 1)[1]
+        hints = result.stdout.split("Your first run:", 1)[1]
         self.assertIn("  cd ", hints)
         self.assertNotIn("postgres-failover", hints)
         self.assertIn("https://tumult.rs", hints)
@@ -1605,7 +1641,7 @@ class DemoLauncherTests(unittest.TestCase):
     def test_a_daemon_that_never_answers_stops_the_start(self):
         result, env, calls = run_demo_up(SET_ENV, env={"STUB_DAEMON_DOWN": "1"})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("tumultd did not answer", result.stderr)
+        self.assertIn("Krönika did not start in", result.stderr)
         self.assertIn("logs tumultd", result.stderr)
         self.assertNotRegex(env, r"(?m)^TUMULT_MCP_DAEMON_TOKEN=.")
         self.assertNotIn("demo-check", calls)
@@ -1635,9 +1671,9 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, calls = run_demo_up(SET_ENV, env={"MOCK_DOCKER_FAILS": "buildx"})
         self.assertEqual(result.returncode, 1)
         self.assertIn(
-            "The demo stack builds its images with Docker Buildx, and this Docker "
-            "has no buildx. Install the Buildx plugin (Docker Desktop has it), "
-            "check it with: docker buildx version. Then run make demo again.",
+            "Your Docker has no Buildx, and the demo needs it to build its images. "
+            "Install the Buildx plugin (Docker Desktop has it), and check it with: "
+            "docker buildx version. Then run make demo again.",
             result.stderr,
         )
         # The check comes before any build or start.
@@ -1728,9 +1764,9 @@ class DemoLauncherTests(unittest.TestCase):
     def test_it_warns_when_docker_has_less_memory_than_the_limits(self):
         result, _, calls = run_demo_up(SET_ENV, env={"STUB_MEM": str(8 * GIB)})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Docker has 8.0 GB of memory", result.stderr)
+        self.assertIn("Docker has 8.0 GB", result.stderr)
         # The same number as the README gives.
-        self.assertIn(f"add up to {gb(default_limits())} GB", result.stderr)
+        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
         self.assertIn("SIGNOZ=0 make demo", result.stderr)
         # A warning: the stack still starts.
         self.assertIn(UP, calls)
@@ -1745,14 +1781,14 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough, "SIGNOZ": "0"})
         self.assertNotIn("Warning", result.stderr)
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough})
-        self.assertIn(f"add up to {gb(default_limits())} GB", result.stderr)
+        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
 
     def test_the_forecast_profile_adds_its_memory(self):
         result, _, _ = run_demo_up(
             SET_ENV, env={"STUB_MEM": str(10 * GIB), "COMPOSE_PROFILES": "forecast"}
         )
         forecast = default_limits() + stack_limits()["forecastd"][0]
-        self.assertIn(f"add up to {gb(forecast)} GB", result.stderr)
+        self.assertIn(f"up to {gb(forecast)} GB of memory", result.stderr)
 
     def test_the_memory_limits_of_the_launcher_are_those_of_the_compose_files(self):
         script = LAUNCHER.read_text()
@@ -2963,7 +2999,7 @@ class LabTests(unittest.TestCase):
     def test_start_names_every_command_it_takes(self):
         result, _ = run_start("nonsense")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("status", result.stdout.split("Available:", 1)[1])
+        self.assertIn("status", result.stdout.split("The bundles:", 1)[1])
         self.assertIn("./start.sh status", (ROOT / "start.sh").read_text())
 
     def test_lab_collector_has_no_health_check_its_image_cannot_run(self):
@@ -4177,9 +4213,54 @@ class WorkflowSecurityTests(unittest.TestCase):
                 self.assertIn("package-manager-cache: false", step)
 
     def test_the_code_scan_leaves_out_test_code(self):
-        # Tests hold made-up passwords and keys on purpose.
+        # Tests hold made-up passwords and keys on purpose. A path that names
+        # no file is out of date, and what it named is scanned again.
         config = (ROOT / ".github/codeql/codeql-config.yml").read_text()
-        self.assertIn("  - '**/tests/**'\n", config)
+        ignored = config.split("\npaths-ignore:\n")[1]
+        paths = [
+            line.strip()[2:].strip("'")
+            for line in ignored.splitlines()
+            if line.strip().startswith("- ")
+        ]
+        files = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        left_out = set()
+        for path in paths:
+            # `**/` is any folders or none, `**` anything, `*` part of a name.
+            parts = re.split(r"(\*\*/|\*\*|\*)", path)
+            signs = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
+            rule = "".join(signs.get(part, re.escape(part)) for part in parts)
+            named = {name for name in files if re.fullmatch(rule, name)}
+            left_out |= named
+            with self.subTest(path=path):
+                self.assertTrue(named, "names no file")
+        for test in (
+            "scripts/test-distribution.py",
+            "tumult-api/tests/api/drafts.rs",
+            "tumult-http/src/tests.rs",
+            "tumult-ingest/src/otap/hostile_ipc.rs",
+            "web/live-tests/daemon.ts",
+            "web/src/lib/components/dr-test-data.ts",
+            "web/src/lib/dr.test.ts",
+            "web/tests/charts.ts",
+        ):
+            with self.subTest(test=test):
+                self.assertIn(test, left_out)
+        # The tools and the proofs run for real, and `dr_test.rs` builds the
+        # evidence of a DR test.
+        for source in (
+            "scripts/check-images.py",
+            "scripts/proof/images/check.py",
+            "tumult-compliance/src/builders/dr_test.rs",
+            "web/src/lib/dr.ts",
+        ):
+            with self.subTest(source=source):
+                self.assertIn(source, files)
+                self.assertNotIn(source, left_out)
 
     def test_each_image_is_scanned_before_the_release_tags_it(self):
         for job in ("docker", "docker-daemon"):

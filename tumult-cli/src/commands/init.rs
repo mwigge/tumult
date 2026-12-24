@@ -20,7 +20,8 @@ pub fn cmd_init(plugin: Option<&str>) -> Result<()> {
 pub(crate) fn init_at(path: &Path, plugin: Option<&str>) -> Result<()> {
     if path.exists() {
         bail!(
-            "{} already exists — remove it first or use a different name",
+            "'{0}' is here already, and Tumult does not write over it. Run it: tumult run {0}\n\
+             For a new one with another name: tumult new --from starter --out <name>.toon",
             path.display()
         );
     }
@@ -31,12 +32,14 @@ pub(crate) fn init_at(path: &Path, plugin: Option<&str>) -> Result<()> {
     };
     std::fs::write(path, encode_experiment(&experiment)?)?;
 
-    crate::outln!("Created {} from the starter template", path.display());
+    crate::outln!("Created {}, your first experiment. It needs nothing but Tumult: it takes a file away, sees \
+         that it is gone, and puts it back", path.display());
     if let Some(p) = plugin {
         crate::outln!("{}", plugin_next_step(p, &experiment));
     }
-    crate::outln!("Edit the file to configure your experiment, then run:");
+    crate::outln!("Run it:");
     crate::outln!("  tumult run {}", path.display());
+    crate::outln!("Then change its steps to your own system. The tools there are: tumult discover");
 
     Ok(())
 }

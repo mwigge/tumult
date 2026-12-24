@@ -26,8 +26,8 @@ pub struct DryRunTool {
     pub draft: Option<String>,
     /// The version of the draft; left out, the one asked for last.
     pub version: Option<i64>,
-    /// Where the run would go, such as `staging`. A daemon needs it, and
-    /// without one it is refused.
+    /// Where the run would go, such as `staging`. A daemon needs it. A draft
+    /// has its own, and is refused for another. Without a daemon it is refused.
     pub environment: Option<String>,
     /// What the run aims at. Only with a daemon.
     pub target: Option<String>,
@@ -61,8 +61,9 @@ pub struct SubmitRunTool {
     /// The version of the draft that the dry run named; left out, the one
     /// asked for last.
     pub version: Option<i64>,
-    /// Where the run goes, such as `staging`.
-    pub environment: String,
+    /// Where the run goes, such as `staging`. A draft has its own, and is
+    /// refused for another.
+    pub environment: Option<String>,
     pub target: Option<String>,
     /// The values of the `${name}` placeholders.
     #[serde(default)]

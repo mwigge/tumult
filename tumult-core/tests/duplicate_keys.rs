@@ -24,7 +24,9 @@ fn a_top_level_key_written_twice_is_refused_with_both_lines() {
     let error = refusal("title: first\ndescription: d\ntitle: second\n");
 
     assert!(
-        error.contains("key 'title' is written twice in one object (lines 1 and 3)"),
+        error.contains(
+            "the field 'title' is written twice in one part of the file, on lines 1 and 3"
+        ),
         "{error}"
     );
 }
@@ -50,7 +52,9 @@ method[1]:
     );
 
     assert!(
-        error.contains("key 'tolerance' is written twice in one object (lines 9 and 12)"),
+        error.contains(
+            "the field 'tolerance' is written twice in one part of the file, on lines 9 and 12"
+        ),
         "{error}"
     );
 }
@@ -70,8 +74,11 @@ method[1]:
 ",
     );
 
-    assert!(error.contains("key 'name'"), "{error}");
-    assert!(error.contains("(lines 4 and 6)"), "{error}");
+    assert!(
+        error.contains("the field 'name' is written twice"),
+        "{error}"
+    );
+    assert!(error.contains("on lines 4 and 6."), "{error}");
 }
 
 #[test]
@@ -89,8 +96,11 @@ method[1]:
 ",
     );
 
-    assert!(error.contains("key 'path'"), "{error}");
-    assert!(error.contains("(lines 8 and 9)"), "{error}");
+    assert!(
+        error.contains("the field 'path' is written twice"),
+        "{error}"
+    );
+    assert!(error.contains("on lines 8 and 9."), "{error}");
 }
 
 #[test]
@@ -111,14 +121,20 @@ method[1]:
 ",
     );
 
-    assert!(error.contains("key 'REGION'"), "{error}");
+    assert!(
+        error.contains("the field 'REGION' is written twice"),
+        "{error}"
+    );
 }
 
 #[test]
 fn a_quoted_and_a_plain_spelling_are_the_same_key() {
     let error = refusal("title: first\n\"title\": second\n");
 
-    assert!(error.contains("key 'title'"), "{error}");
+    assert!(
+        error.contains("the field 'title' is written twice"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -139,8 +155,11 @@ method[1]:
 ",
     );
 
-    assert!(error.contains("key 'title'"), "{error}");
-    assert!(error.contains("(lines 1 and 5)"), "{error}");
+    assert!(
+        error.contains("the field 'title' is written twice"),
+        "{error}"
+    );
+    assert!(error.contains("on lines 1 and 5."), "{error}");
 }
 
 #[test]
@@ -306,8 +325,11 @@ title: again
 ",
     );
 
-    assert!(error.contains("key 'title'"), "{error}");
-    assert!(error.contains("(lines 1 and 9)"), "{error}");
+    assert!(
+        error.contains("the field 'title' is written twice"),
+        "{error}"
+    );
+    assert!(error.contains("on lines 1 and 9."), "{error}");
 }
 
 #[test]
@@ -334,8 +356,11 @@ method[1]:
 ",
     );
 
-    assert!(error.contains("key 'name'"), "{error}");
-    assert!(error.contains("(lines 6 and 8)"), "{error}");
+    assert!(
+        error.contains("the field 'name' is written twice"),
+        "{error}"
+    );
+    assert!(error.contains("on lines 6 and 8."), "{error}");
 }
 
 #[test]

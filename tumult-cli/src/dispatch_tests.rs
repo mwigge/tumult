@@ -173,10 +173,7 @@ async fn dispatch_validate_ok_and_missing_file_errors() {
     let err = run_argv(&["tumult", "validate", missing.to_str().unwrap()])
         .await
         .unwrap_err();
-    assert!(
-        err.to_string().contains("failed to read experiment file"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("there is no file '"), "{err}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -203,7 +200,11 @@ async fn dispatch_init_scaffolds_template_in_cwd() {
 
     // A second init refuses to clobber the scaffold.
     let err = run_argv(&["tumult", "init"]).await.unwrap_err();
-    assert!(err.to_string().contains("already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("is here already, and Tumult does not write over it"),
+        "{err}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -464,10 +465,7 @@ async fn dispatch_store_lifecycle() {
     ])
     .await
     .unwrap_err();
-    assert!(
-        err.to_string().contains("no persistent store found"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("there are no runs yet. "), "{err}");
 
     // Populated store: stats, path, backup, purge all succeed.
     populate_store(&db, &["s-1", "s-2"]);

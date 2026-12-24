@@ -120,7 +120,7 @@ fn a_run_refuses_a_store_path_outside_the_workspace_and_writes_no_lake_there() {
         is_error(&result) || answer.contains("store_path"),
         "{answer}"
     );
-    assert!(answer.contains("outside"), "{answer}");
+    assert!(answer.contains(REFUSED), "{answer}");
     assert!(
         !outside_lake.exists(),
         "a lake was made outside the workspace"
@@ -145,7 +145,7 @@ fn a_read_refuses_a_store_path_outside_the_workspace() {
         }
         let result = server.call(tool, args);
         let answer = format!("{result} {}", text(&result));
-        assert!(answer.contains("outside"), "{tool}: {answer}");
+        assert!(answer.contains(REFUSED), "{tool}: {answer}");
         assert!(!answer.contains("schema_version"), "{tool}: {answer}");
     }
 }
@@ -304,7 +304,7 @@ const TOPOLOGY: &str = "[[service]]\nname = \"api\"\n";
 const POLICY_OFF: &str = "[autopilot]\nenabled = false\n";
 
 /// The text the server gives when a path leaves the workspace.
-const REFUSED: &str = "is outside";
+const REFUSED: &str = "it has to be a path inside the workspace";
 
 /// The text and the raw answer of a result, for one assert message.
 fn answer(result: &Value) -> String {
@@ -1485,7 +1485,7 @@ fn a_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
 
     let answer = format!("{result} {}", text(&result));
     assert!(
-        answer.contains("names its host, its user and its port"),
+        answer.contains("signs in to another machine that this server may not sign in to"),
         "{answer}"
     );
     assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");

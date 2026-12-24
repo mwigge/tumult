@@ -60,8 +60,9 @@ fn endings(table: &FitTable) -> String {
                     (format!("by itself, {after}"), killed.clone())
                 }
                 Some(Ending::Rollback { undo, .. }) => (
-                    format!("by its rollback `{undo}`"),
-                    "its rollback runs after a halt or a stop, by the default strategy".to_string(),
+                    format!("by the undo of the method and the rollback, `{undo}`"),
+                    "the rollback undoes it after a halt or a stop, by the default strategy"
+                        .to_string(),
                 ),
                 None => ("not said".to_string(), "not said".to_string()),
             };

@@ -125,7 +125,7 @@ RETURN e.id, f.id, s.id
 On the run above: two rows, `fault:pause-container` and
 `fault:unpause-container`, each with `svc:docker-redis-1`.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png, tumult chaosgraph neighbors on the experiment node of a demo run, depth 1, with its faults, services and runs. -->
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png, tumult chaosgraph neighbors on the experiment node of a demo run, depth 1, with its fault and its runs. -->
 
 ### The fault catalog
 

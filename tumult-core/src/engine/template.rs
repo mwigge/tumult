@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use crate::types::{Experiment, Provider};
 
+use super::parse_words::plain_words;
 use super::validation::validate_experiment;
 use super::EngineError;
 
@@ -15,18 +16,26 @@ use super::EngineError;
 /// if one object holds a key twice, or if Tumult 3.1.1 read a value of it otherwise
 /// (see [`crate::toon::read_plan`]).
 pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
-    let experiment: Experiment =
-        crate::toon::read_plan(toon).map_err(|e| EngineError::ParseError(e.to_string()))?;
+    let experiment: Experiment = crate::toon::read_plan(toon)
+        .map_err(|error| EngineError::ParseError(in_words(toon, error)))?;
     if let Some(odd) = first_odd_name(&experiment) {
         return Err(EngineError::ParseError(format!(
-            "the {} {} on line {} is not a plain name: a name starts with a letter or `_` and \
-             holds only letters, digits, `_` and `-`",
+            "the {} {} on line {} is not a name that Tumult takes. A name starts with a letter \
+             or `_` and holds only letters, digits, `_` and `-`",
             odd.what,
             serde_json::to_string(odd.name).unwrap_or_default(),
             line_of(toon, odd.name)
         )));
     }
     Ok(experiment)
+}
+
+/// Why the experiment `toon` is not read, for the person who wrote it.
+fn in_words(toon: &str, error: crate::toon::Error) -> String {
+    match error {
+        crate::toon::Error::Library(said) => plain_words(toon, &said),
+        crate::toon::Error::Refused(said) => said,
+    }
 }
 
 /// Whether `name` is plain: a letter or `_`, then letters, digits, `_`

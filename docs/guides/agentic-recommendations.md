@@ -89,7 +89,7 @@ listed with its error:
 
 ```text
 Wrote out/experiments/redis-restart-under-load.toon
-Rejected experiment: experiment has no method steps
+Rejected experiment: the experiment has no steps. Add at least one step under method
 1 experiment(s) written, 1 rejected (validation failed)
 ```
 

@@ -49,7 +49,7 @@
 </div>
 
 {#if filtered.length === 0}
-    <State kind="empty">No catalog actions match.</State>
+    <State kind="empty">No fault matches. Pick another domain, or All domains.</State>
 {:else}
     {#each filtered as d (d.domain)}
         <Panel style="margin-bottom: var(--space-4)" scroll>

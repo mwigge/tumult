@@ -39,7 +39,7 @@ fn refused_files() -> [(&'static str, String, &'static str); 5] {
                  arguments:\n        text: nothing\n",
                 "      type: process\n      path: \"true\"\n",
             ),
-            "activity 'rest'",
+            "step 'rest'",
         ),
         (
             "a placeholder that nothing fills",
@@ -173,7 +173,10 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
             ("tumult_validate", file.clone()),
             ("tumult_dry_run", file.clone()),
         ]);
-        let checked = words(mcp[0]["content"][0]["text"].as_str().unwrap());
+        // The MCP server writes the angle brackets as escapes.
+        let checked = words(mcp[0]["content"][0]["text"].as_str().unwrap())
+            .replace("\\u003c", "<")
+            .replace("\\u003e", ">");
         let looked = &mcp[1]["structuredContent"]["facts"];
 
         let takes_it = named.is_empty();
@@ -205,7 +208,8 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
         let without_stage = stages.iter().find_map(|stage| reason.strip_prefix(stage));
         let reason = without_stage.unwrap_or(&reason);
         for (who, text) in [
-            ("cli", words(&cli)),
+            // The CLI knows the name of the file.
+            ("cli", words(&cli).replace("x.toon", "<experiment file>")),
             ("validate", checked),
             ("dry run", looked),
         ] {

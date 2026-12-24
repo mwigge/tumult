@@ -84,6 +84,16 @@ impl PerKey {
         })
     }
 
+    /// Take a place of `key` when one is free now.
+    pub(crate) fn try_take(self: &Arc<Self>, key: &str) -> Option<Slot> {
+        let permit = self.places(key).try_acquire_owned().ok()?;
+        Some(Slot {
+            permit: Some(permit),
+            key: key.to_string(),
+            per_key: Arc::clone(self),
+        })
+    }
+
     #[cfg(test)]
     fn len(&self) -> usize {
         self.map

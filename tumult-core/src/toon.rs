@@ -16,12 +16,26 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use toon_format::ToonError;
 
-use crate::engine::duplicate_keys::first_duplicate;
+use crate::engine::duplicate_keys::{keys_of, Keys};
+
+mod bounds;
 
 /// Why a TOON text is not read or not written.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct Error(String);
+pub enum Error {
+    /// The words of the library. It speaks of its own types.
+    #[error("{0}")]
+    Library(String),
+    /// Our own words: what is wrong, on which line, and what to write.
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl Error {
+    fn of(error: &ToonError) -> Self {
+        Self::Library(error.to_string())
+    }
+}
 
 /// Write `value` as TOON, in the layout Tumult always wrote: a list whose
 /// items hold only plain values is a row or a table, and any other object or
@@ -33,7 +47,7 @@ pub struct Error(String);
 ///
 /// Returns the reason when `value` has no form in TOON.
 pub fn write<T: Serialize>(value: &T) -> Result<String, Error> {
-    let value = serde_json::to_value(value).map_err(|error| Error(error.to_string()))?;
+    let value = serde_json::to_value(value).map_err(|error| Error::Library(error.to_string()))?;
     let lines = match &value {
         Value::Object(fields) => object_lines(fields)?,
         _ => library_lines(&value)?,
@@ -95,7 +109,7 @@ fn key_text(key: &str) -> Result<String, Error> {
 }
 
 fn library_lines(value: &Value) -> Result<Vec<String>, Error> {
-    let text = toon_format::encode_default(value).map_err(|error| Error(error.to_string()))?;
+    let text = toon_format::encode_default(value).map_err(|error| Error::of(&error))?;
     Ok(text.split('\n').map(str::to_string).collect())
 }
 
@@ -127,15 +141,17 @@ pub(crate) fn escape(value: &str) -> String {
 ///
 /// Returns the reason when `text` does not parse or is not a `T`.
 pub fn read_current<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
-    toon_format::decode_default(text).map_err(|error| Error(error.to_string()))
+    bounds::check(text).map_err(Error::Refused)?;
+    toon_format::decode_default(text).map_err(|error| Error::of(&error))
 }
 
 /// Read a text that [`write`] wrote and that then had its placeholders
 /// filled in. Two keys that are placeholders may be filled with one name:
 /// the last one counts, as in every version before.
 pub(crate) fn read_filled<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
+    bounds::check(text).map_err(Error::Refused)?;
     let options = toon_format::DecodeOptions::new().with_strict(false);
-    toon_format::decode(text, &options).map_err(|error| Error(error.to_string()))
+    toon_format::decode(text, &options).map_err(|error| Error::of(&error))
 }
 
 /// Read a record, such as a journal: a text of this version, or one that a
@@ -146,21 +162,34 @@ pub(crate) fn read_filled<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
 /// Returns the reason when neither reader takes `text`, or when one object
 /// holds a key twice: which of the two counts would be a guess.
 pub fn read<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
+    bounds::check(text).map_err(Error::Refused)?;
     let refused = match toon_format::decode_default(text) {
         Ok(value) => return Ok(value),
-        Err(refused) => refused,
+        Err(refused) => Error::of(&refused),
     };
-    if let Some(twice) = first_duplicate(text) {
-        return Err(Error(format!(
-            "key '{}' is written twice in one object (lines {} and {}); only the last one would be used",
+    match keys_of(text) {
+        Keys::Twice(twice) => Err(Error::Refused(format!(
+            "the field '{}' is written twice in one part of the file, on lines {} and {}. Only \
+             the last one would count, so remove one of them",
             twice.key, twice.first_line, twice.line
-        )));
+        ))),
+        // 0.5 keeps the last of two equal keys and says nothing. So it is
+        // asked only when every line is known, and it has to find as many
+        // keys as there are.
+        Keys::Each(count) if read_old(text).is_some_and(|found| members(&found) == count) => {
+            read_old(text).ok_or(refused)
+        }
+        Keys::Each(_) | Keys::Unsure => Err(refused),
     }
-    let refused_for_good = says(&refused, "Duplicate");
-    if refused_for_good {
-        return Err(Error(refused.to_string()));
+}
+
+/// How many keys the objects in `value` hold.
+fn members(value: &Value) -> usize {
+    match value {
+        Value::Object(fields) => fields.len() + fields.values().map(members).sum::<usize>(),
+        Value::Array(items) => items.iter().map(members).sum(),
+        _ => 0,
     }
-    read_old(text).ok_or_else(|| Error(refused.to_string()))
 }
 
 /// Read a text that says what to run: an experiment or a `GameDay`. As
@@ -174,15 +203,90 @@ pub fn read<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
 /// error names its line and what to write instead.
 pub fn read_plan<T: DeserializeOwned + Serialize>(text: &str) -> Result<T, Error> {
     let read: T = read(text)?;
-    let Some(before) = read_old::<T>(text).map(as_it_ran) else {
+    let Some(before) = as_3_1_1_ran_it::<T>(text)? else {
         return Ok(read);
     };
-    let as_json = |value: &T| {
-        serde_json::to_value(value).map_err(|error| Error(format!("not comparable: {error}")))
-    };
-    match difference("", &as_json(&before)?, &as_json(&read)?) {
-        Some(found) => Err(Error(found.in_words(text))),
+    match difference("", &before, &json_of::<T>(&read)?) {
+        Some(found) => Err(Error::Refused(found.in_words(text))),
         None => Ok(read),
+    }
+}
+
+/// The plan `text` as 3.1.1 ran it, for what is left to do of a run of that
+/// version: its rollback has to undo what its method did. Any other run
+/// reads its plan with [`read_plan`].
+///
+/// # Errors
+///
+/// Returns the reason of [`read_plan`] when 3.1.1 could not read it either.
+pub fn read_as_it_ran<T: DeserializeOwned + Serialize>(text: &str) -> Result<T, Error> {
+    let refused = match read_plan(text) {
+        Ok(plan) => return Ok(plan),
+        Err(refused) => refused,
+    };
+    bounds::check(text).map_err(Error::Refused)?;
+    let ran = as_3_1_1_ran_it::<T>(text)?.ok_or(refused)?;
+    serde_json::from_value(ran).map_err(|error| Error::Library(error.to_string()))
+}
+
+fn json_of<T: Serialize>(value: &T) -> Result<Value, Error> {
+    serde_json::to_value(value).map_err(|error| Error::Library(error.to_string()))
+}
+
+/// The `T` that 3.1.1 made of `text` in its run, or `None` when it could not
+/// read it. A run writes its plan as TOON to fill it in, and reads it back.
+/// A plan that did not come back as a `T` did not run, and stays as it was
+/// read.
+fn as_3_1_1_ran_it<T: DeserializeOwned + Serialize>(text: &str) -> Result<Option<Value>, Error> {
+    let Some(plan) = read_old::<T>(text) else {
+        return Ok(None);
+    };
+    let plan = json_of(&plan)?;
+    if !holds_a_change(&plan) {
+        return Ok(Some(plan));
+    }
+    let back = came_back(plan.clone());
+    let ran = T::deserialize(&back).is_ok();
+    Ok(Some(if ran { back } else { plan }))
+}
+
+/// `value` after 0.5 wrote it and read it again. Two kinds of values came
+/// back as another one: a number of 2^63 or more as text, and a text without
+/// its outer spaces of other alphabets. Only those are written, one by one:
+/// 0.5 takes minutes for a whole large plan.
+fn came_back(value: Value) -> Value {
+    match value {
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(key, value)| (key, came_back(value)))
+            .collect(),
+        Value::Array(items) => items.into_iter().map(came_back).collect(),
+        value if may_change(&value) => toon_format_05::encode_default(&json!({ "v": value }))
+            .ok()
+            .and_then(|text| read_old::<Value>(&text))
+            .map_or(value, |mut back| back["v"].take()),
+        value => value,
+    }
+}
+
+/// Whether a value in `value` may have come back as another one.
+fn holds_a_change(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.values().any(holds_a_change),
+        Value::Array(items) => items.iter().any(holds_a_change),
+        value => may_change(value),
+    }
+}
+
+/// Whether 0.5 may have read `value` back as another one.
+fn may_change(value: &Value) -> bool {
+    const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
+    match value {
+        Value::Number(number) => {
+            number.is_f64() && number.as_f64().is_some_and(|n| n.abs() >= TWO_POW_63)
+        }
+        Value::String(text) => text.chars().any(|c| !c.is_ascii() && c.is_whitespace()),
+        _ => false,
     }
 }
 
@@ -191,6 +295,7 @@ pub fn read_plan<T: DeserializeOwned + Serialize>(text: &str) -> Result<T, Error
 /// when neither does.
 #[must_use]
 pub fn old_form<T: DeserializeOwned>(text: &str) -> Option<String> {
+    bounds::check(text).ok()?;
     let refused = toon_format::decode_default::<T>(text).err()?;
     read::<T>(text).ok()?;
     let advice = advice_on(&refused, text);
@@ -202,21 +307,6 @@ pub fn old_form<T: DeserializeOwned>(text: &str) -> Option<String> {
 /// `text` to the reader of the versions up to 3.1.1.
 fn read_old<T: DeserializeOwned>(text: &str) -> Option<T> {
     toon_format_05::decode_default(text).ok()
-}
-
-/// `plan` as 3.1.1 ran it. A run writes its plan as TOON to fill it in, and
-/// reads it back, and 0.5 did not read back every value it wrote: a number
-/// of 2^64 or more came back as text. A plan that did not come back at all
-/// did not run, and stays as it is.
-fn as_it_ran<T: DeserializeOwned + Serialize>(plan: T) -> T {
-    toon_format_05::encode_default(&plan)
-        .ok()
-        .and_then(|text| read_old(&text))
-        .unwrap_or(plan)
-}
-
-fn says(error: &ToonError, words: &str) -> bool {
-    matches!(error, ToonError::ParseError { message, .. } if message.starts_with(words))
 }
 
 /// The old forms, each by words of what the library says of it, with what to
@@ -233,11 +323,6 @@ const NOW: &[(&str, &str)] = &[
     ("Indentation", "indent each level by two spaces"),
     ("Over-indented", "indent each level by two spaces"),
     (
-        "tabular rows, but got",
-        "a row of this table starts with #, which now makes it a comment; put its first value in \
-         quotes",
-    ),
-    (
         "Keyless header",
         "write each entry of the inner list as `- key: value` lines, not as a table",
     ),
@@ -252,11 +337,37 @@ fn advice_on(refused: &ToonError, text: &str) -> String {
             .and_then(|(old, new)| difference("", &old, &new))
             .map_or_else(|| refused.to_string(), |found| found.in_words(text));
     };
+    if let Some(row) = lost_row(message, text, *line) {
+        return row;
+    }
     let now = NOW.iter().find(|(words, _)| message.contains(words));
     match now {
         Some((_, now)) => format!("line {line}: {now}"),
         None => format!("line {line}: {message}"),
     }
+}
+
+/// The row that the table on line `header` lost, when `message` says that it
+/// has too few: 0.7 takes a row that starts with `#` for a comment, and one
+/// with a colon for the next key.
+fn lost_row(message: &str, text: &str, header: usize) -> Option<String> {
+    if !message.contains("tabular rows, but got") {
+        return None;
+    }
+    let rows = text.split('\n').enumerate().skip(header);
+    let why = |row: &str| {
+        let row = row.trim_start_matches(' ');
+        let first = row.split(',').next().unwrap_or_default();
+        if first.starts_with('#') {
+            return Some("starts with #, so it is a comment now");
+        }
+        let colon = !first.starts_with('"') && first.contains(':');
+        colon.then_some("has a colon in its first value, so it is read as a key now")
+    };
+    rows.map(|(at, row)| (at + 1, why(row)))
+        .find_map(|(line, why)| {
+            why.map(|why| format!("line {line} {why}; put that value in quotes"))
+        })
 }
 
 /// A value that the two readers do not read alike.
@@ -320,14 +431,14 @@ impl Difference {
         let name = self.at.rsplit('.').next().unwrap_or(&self.at);
         if self.new.is_none() && name.starts_with('#') {
             return format!(
-                "{}Tumult 3.1.1 used '{name}' as a key, and now the line is a comment; remove \
+                "{}Tumult 3.1.1 used '{name}' as a key, and now the line is a comment. Remove \
                  the line, or put a space after the # to keep it as a comment",
                 line_of(text, name)
             );
         }
         let (Some(old), Some(new)) = (&self.old, &self.new) else {
             return format!(
-                "{}Tumult 3.1.1 used another key at '{}'; write the key with no tab or other \
+                "{}Tumult 3.1.1 used another key at '{}'. Write the key with no tab or other \
                  odd character in it",
                 line_of(text, name),
                 self.at
@@ -335,15 +446,15 @@ impl Difference {
         };
         // The reader that keeps a value as text keeps it as it is written.
         let written = new.as_str().or_else(|| old.as_str()).unwrap_or_default();
-        let alike = |value: &Value| as_it_ran(json!({ "value": value }))["value"] == *value;
-        let or_new = if alike(new) {
+        let or_new = if came_back(new.clone()) == *new {
             format!(", or {new} for the value of now")
         } else {
             String::new()
         };
         format!(
-            "{}Tumult 3.1.1 used {old} for '{}', and this version reads {new}; write {old} to \
-             keep the value{or_new}",
+            "{}Tumult 3.1.1 used {old} for '{}', and this version reads {new}. A plan may not \
+             change with an upgrade, so say which one you mean: write {old} to keep the \
+             value{or_new}",
             line_of(text, written),
             self.at
         )

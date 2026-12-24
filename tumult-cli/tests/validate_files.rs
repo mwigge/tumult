@@ -117,8 +117,9 @@ fn a_function_the_plugin_does_not_have_is_named_with_the_ones_it_has() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         activity 'fault' uses unknown action 'lab-target::pause' (available: take-down, read)"
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         step 'fault' names the function 'pause', and lab-target has no function of that name. Its \
+         functions: take-down, read"
     );
 }
 
@@ -129,11 +130,12 @@ fn a_plugin_that_is_not_installed_is_named_with_the_ones_that_are() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         activity 'fault' uses unknown script plugin 'lab-cache' (available: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         step 'fault' names the plugin 'lab-cache', and Tumult has no script plugin of that name. \
+         The script plugins: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
          tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-rehearsal, tumult-stress, \
-         tumult-timewarp, lab-queue, lab-target); a script plugin runs only if it is bundled in the \
-         binary or an admin allows its folder with: tumult tools allow-plugin <folder>"
+         tumult-timewarp, lab-queue, lab-target. Is it a plugin of your own? An admin allows its folder \
+         with: tumult tools allow-plugin <folder>"
     );
 }
 
@@ -149,9 +151,8 @@ fn a_key_written_twice_in_a_step_is_named_with_both_lines() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "failed to parse experiment: experiment.toon: \
-         experiment file parse error: key 'name' is written twice in one object \
-         (lines 28 and 29); only the last one would be used"
+        "Tumult cannot read 'experiment.toon': the field 'name' is written twice in one part of \
+         the file, on lines 28 and 29. Only the last one would count, so remove one of them"
     );
 }
 
@@ -411,8 +412,9 @@ fn a_placeholder_that_nothing_fills_is_refused_and_named() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "nothing fills ${zone_a_node}: give a ${name} with --var name=value, and declare a \
-         ${config.name} or ${secrets.group.key} under configuration or secrets"
+        "nothing gives a value to ${zone_a_node}. Give a ${name} its value with --var name=value. \
+         A ${config.name} or a ${secrets.group.key} needs an entry under configuration or secrets \
+         in the file"
     );
 }
 
@@ -440,7 +442,7 @@ fn a_placeholder_of_a_declared_entry_passes_while_its_variable_is_not_set() {
 
     assert!(passed, "{stdout}{error}");
     assert!(
-        stdout.contains("references env var 'LAB_ZONE_A_NODE' which is not set"),
+        stdout.contains("reads the environment variable LAB_ZONE_A_NODE"),
         "{stdout}"
     );
 }
@@ -469,11 +471,12 @@ fn a_guard_of_a_script_plugin_that_is_not_installed_is_named() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         guard 'watch' uses unknown script plugin 'lab-cache' (available: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         guard 'watch' names the plugin 'lab-cache', and Tumult has no script plugin of that name. \
+         The script plugins: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
          tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-rehearsal, tumult-stress, \
-         tumult-timewarp, lab-queue, lab-target); a script plugin runs only if it is bundled in the \
-         binary or an admin allows its folder with: tumult tools allow-plugin <folder>"
+         tumult-timewarp, lab-queue, lab-target. Is it a plugin of your own? An admin allows its folder \
+         with: tumult tools allow-plugin <folder>"
     );
 }
 
@@ -486,8 +489,9 @@ fn a_control_of_a_function_its_script_plugin_does_not_have_is_named() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         control 'lifecycle' uses unknown action 'lab-queue::depth-of' (available: pause, depth)"
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         control 'lifecycle' names the function 'depth-of', and lab-queue has no function of that name. Its \
+         functions: pause, depth"
     );
 }
 
@@ -501,7 +505,7 @@ fn a_script_plugin_name_that_is_a_path_is_refused_for_a_guard_and_for_a_control(
 
     let refused = |owner: &str| {
         format!(
-            "invalid script provider in activity '{owner}': \
+            "'{owner}' names its script tool in a way that cannot be read: \
              plugin '../outside' must not contain path separators"
         )
     };

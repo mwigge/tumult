@@ -1286,7 +1286,8 @@ fn a_rule_says_what_runs_and_names_no_value_of_the_step() {
     .map(|rule| rule.to_string());
 
     for text in &words {
-        assert!(text.contains("tool policy"), "{text}");
+        assert!(text.contains(" Tumult "), "{text}");
+        assert!(text.starts_with("the step "), "{text}");
     }
     assert_eq!(
         AdminEntry {
@@ -1521,6 +1522,51 @@ fn the_policy_file_is_opened_without_waiting() {
     // SAFETY: F_GETFL on an open descriptor reads its flags only.
     let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
     assert_ne!(flags & libc::O_NONBLOCK, 0, "{flags:o}");
+}
+
+/// A link that takes the place of the policy file after its path was looked
+/// up is not followed. The path is looked up again, and the link is judged
+/// with the file and the folder it leads to.
+#[cfg(unix)]
+#[test]
+fn a_link_put_at_the_looked_up_path_is_not_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    let elsewhere = dir.path().join("elsewhere.toon");
+    write_policy(&path, TOUCH, 0o600);
+    write_policy(&elsewhere, TOUCH, 0o600);
+    let target = std::fs::canonicalize(&path).unwrap();
+    let stands = file::read_looked_up(&path, &target).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &path).unwrap();
+
+    let moved = file::read_looked_up(&path, &target).unwrap();
+    let again = file::read_policy_bytes(&path).unwrap();
+
+    assert!(matches!(stands, file::Found::Bytes(_)));
+    assert!(matches!(moved, file::Found::Replaced));
+    assert_eq!(again, Some(std::fs::read(&elsewhere).unwrap()));
+}
+
+/// Only a link is looked up again: a file the reader may not open is refused
+/// at once, with that reason.
+#[cfg(unix)]
+#[test]
+fn a_policy_the_reader_may_not_open_is_refused_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    write_policy(&path, TOUCH, 0o000);
+    if std::fs::File::open(&path).is_ok() {
+        return; // root opens every file
+    }
+
+    let refused = file::read_policy_bytes(&path);
+
+    assert!(
+        matches!(&refused, Err(PolicyError::Unreadable { reason, .. })
+            if reason.contains("denied")),
+        "{refused:?}"
+    );
 }
 
 /// A journal of 3.1.2 records each plugin its run used. A record of an

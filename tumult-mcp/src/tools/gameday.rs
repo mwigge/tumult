@@ -851,7 +851,7 @@ mod tests {
         let said = err.to_string();
         assert!(said.contains("refused experiment"), "{said}");
         assert!(said.contains("b/test.toon"), "{said}");
-        assert!(said.contains("activity 'mark'"), "{said}");
+        assert!(said.contains("step 'mark'"), "{said}");
         for mark in &marks {
             assert!(!mark.exists(), "{} ran", mark.display());
         }
@@ -1004,9 +1004,9 @@ mod tests {
         .to_string();
         let scanned = said.replace(dir.path().to_str().unwrap(), "");
 
-        assert!(said.contains("activity 'step-${config.pre}'"), "{said}");
+        assert!(said.contains("step 'step-${config.pre}'"), "{said}");
         assert!(!said.contains(WRITTEN), "{said}");
-        assert!(said.contains("activity 'call-shop'"), "{said}");
+        assert!(said.contains("step 'call-shop'"), "{said}");
         assert_eq!(
             tumult_test_utils::parts_beyond(SERVER, &scanned, &toon),
             Vec::<String>::new(),
@@ -1190,8 +1190,9 @@ mod tests {
         // The workspace check resolves links: on macOS the temp folder is a link.
         let second = dir.path().canonicalize().unwrap().join("second.toon");
         let expected = format!(
-            "validation error: invalid experiment {}: 1 step names something this binary \
-             cannot run:\n  activity 'step' uses unknown native plugin 'tumult-nope' (available: ",
+            "validation error: invalid experiment {}: Tumult starts nothing, \
+             because 1 step has a mistake:\n  step 'step' names the plugin 'tumult-nope', and \
+             Tumult has no native plugin",
             second.display()
         );
         assert!(msg.starts_with(&expected), "got: {msg}");

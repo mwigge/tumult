@@ -3,7 +3,7 @@
 
 use crate::error::ApiError;
 pub(crate) use crate::error::{bad_request, forbidden, not_found, unavailable};
-use crate::handlers::entities::{purge_refused_for_role, INSUFFICIENT_ROLE};
+use crate::handlers::entities::purge_refused_for_role;
 use std::sync::{Arc, Mutex, Once};
 
 use axum::extract::{Request, State};
@@ -25,6 +25,19 @@ use super::{Principal, SESSION_COOKIE};
 
 // ---------------------------------------------------------------------------
 // Middleware
+
+/// What a caller with no session and no token that counts reads. It does
+/// not say which of the two is wrong.
+pub(crate) const NOT_SIGNED_IN: &str = "you are not signed in, or your token is not valid. Sign \
+     in again, or send another token";
+
+/// What a person with the role `role` reads where `needed` is the least.
+fn role_refusal(role: Role, needed: Role) -> String {
+    format!(
+        "your role is {role}, and this needs the role {needed}. Ask an admin of Tumult to do it, or \
+         to change your role"
+    )
+}
 
 /// 401 JSON response.
 pub(crate) fn unauthorized(msg: &str) -> ApiError {
@@ -250,7 +263,7 @@ pub async fn auth_middleware(
         }
         Resolve::Rejected => {
             if !is_login && !is_me {
-                return unauthorized("authentication required").into_response();
+                return unauthorized(NOT_SIGNED_IN).into_response();
             }
             // login / me pass through without a principal.
         }
@@ -326,13 +339,14 @@ pub async fn auth_middleware(
                         ["", "api", "tokens", _, "revoke"]
                     ));
             if global_resource && !own_token && !principal.env_scopes.is_empty() {
-                return forbidden("this global operation requires an unscoped principal")
+                return forbidden("you may act only in some environments, and this belongs to all of them. Ask an \
+                     admin who may act in every environment")
                     .into_response();
             }
             let required = required_role(&method, &path);
             if principal.role < required {
                 purge_refused_for_role(&method, req.uri(), &principal);
-                return forbidden(INSUFFICIENT_ROLE).into_response();
+                return forbidden(role_refusal(principal.role, required)).into_response();
             }
             req.extensions_mut().insert(principal);
         }

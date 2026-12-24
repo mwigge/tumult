@@ -15,7 +15,7 @@ fn validate_rejects_unsupported_version() {
         ..Default::default()
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("unsupported experiment version"));
+    assert!(err.to_string().contains("this Tumult reads only v1"));
 }
 
 #[test]
@@ -108,7 +108,9 @@ fn validate_rejects_empty_hypothesis_probes() {
         recovery: None,
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("no probes"));
+    assert!(err
+        .to_string()
+        .contains("checks nothing. Add at least one probe"));
 }
 
 #[test]
@@ -245,7 +247,11 @@ fn validate_rejects_guard_with_bad_regex() {
         ..Default::default()
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid regex"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("'slo' is not a regular expression"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -265,7 +271,10 @@ fn validate_rejects_guard_with_inverted_range() {
         ..Default::default()
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid tolerance range"), "{err}");
+    assert!(
+        err.to_string().contains("'slo' starts at 1 and ends at 0"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -340,7 +349,8 @@ fn validate_rejects_script_provider_bad_names() {
     for (plugin, function) in cases {
         let err = validate_experiment(&script_experiment(plugin, function)).unwrap_err();
         assert!(
-            err.to_string().contains("invalid script provider"),
+            err.to_string()
+                .contains("names its script tool in a way that cannot be read"),
             "plugin={plugin:?} function={function:?} should be rejected, got: {err}"
         );
     }
@@ -370,7 +380,11 @@ fn validate_checks_script_provider_in_rollbacks_and_hypothesis() {
         ..Default::default()
     });
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid script provider"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("names its script tool in a way that cannot be read"),
+        "{err}"
+    );
 
     let mut exp = script_experiment("tumult-network", "redirect-dns");
     exp.steady_state_hypothesis = Some(Hypothesis {
@@ -1144,7 +1158,11 @@ fn validate_checks_the_script_provider_of_a_guard() {
         ..Default::default()
     });
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid script provider"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("names its script tool in a way that cannot be read"),
+        "{err}"
+    );
     assert!(err.to_string().contains("watch"), "{err}");
 }
 
@@ -1158,7 +1176,11 @@ fn validate_checks_the_script_provider_of_a_control() {
         ..Default::default()
     });
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid script provider"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("names its script tool in a way that cannot be read"),
+        "{err}"
+    );
     assert!(err.to_string().contains("audit"), "{err}");
 }
 
@@ -1257,17 +1279,17 @@ fn seconds_error(exp: &Experiment) -> String {
 #[test]
 fn a_negative_timeout_is_refused_with_the_step_and_the_value_in_every_place() {
     for (place, owner) in [
-        ("method", "activity 'inject'"),
-        ("background", "activity 'load-in-background'"),
-        ("rollback", "activity 'heal'"),
-        ("probe", "activity 'answers'"),
+        ("method", "step 'inject'"),
+        ("background", "step 'load-in-background'"),
+        ("rollback", "step 'heal'"),
+        ("probe", "step 'answers'"),
         ("guard", "guard 'safety'"),
         ("control", "control 'logging'"),
     ] {
         assert_eq!(
             seconds_error(&file_with(place, "-1", "5")),
             format!(
-                "invalid timeout_s in {owner}: -1 is not a number of seconds from 0 up to 2^64"
+                "the timeout_s of {owner} is -1, and it must be a number of seconds from 0 up to 2^64"
             ),
             "{place}"
         );
@@ -1277,15 +1299,15 @@ fn a_negative_timeout_is_refused_with_the_step_and_the_value_in_every_place() {
 #[test]
 fn a_negative_pause_is_refused_with_the_step_and_the_value_in_every_place() {
     for (place, owner, field) in [
-        ("pause_before", "activity 'inject'", "pause_before_s"),
-        ("pause_after", "activity 'inject'", "pause_after_s"),
-        ("probe_pause", "activity 'answers'", "pause_before_s"),
+        ("pause_before", "step 'inject'", "pause_before_s"),
+        ("pause_after", "step 'inject'", "pause_after_s"),
+        ("probe_pause", "step 'answers'", "pause_before_s"),
         ("guard_pause", "guard 'safety'", "pause_after_s"),
     ] {
         assert_eq!(
             seconds_error(&file_with(place, "-0.5", "5")),
             format!(
-                "invalid {field} in {owner}: -0.5 is not a number of seconds from 0 up to 2^64"
+                "the {field} of {owner} is -0.5, and it must be a number of seconds from 0 up to 2^64"
             ),
             "{place}"
         );
@@ -1296,7 +1318,7 @@ fn a_negative_pause_is_refused_with_the_step_and_the_value_in_every_place() {
 fn a_timeout_too_large_to_wait_on_is_refused() {
     let error = seconds_error(&file_with("method", "1e20", "5"));
     assert!(
-        error.starts_with("invalid timeout_s in activity 'inject': 100000000000000000000 is not"),
+        error.starts_with("the timeout_s of step 'inject' is 100000000000000000000, and it must"),
         "{error}"
     );
 }
@@ -1319,7 +1341,7 @@ fn a_timeout_that_is_not_a_number_or_is_infinite_is_refused() {
         };
         assert_eq!(
             seconds_error(&exp),
-            format!("invalid timeout_s in activity 'inject': {shown} is not a number of seconds from 0 up to 2^64")
+            format!("the timeout_s of step 'inject' is {shown}, and it must be a number of seconds from 0 up to 2^64")
         );
     }
 }
@@ -1341,7 +1363,7 @@ fn a_flat_load_with_a_duration_that_is_not_a_number_of_seconds_is_refused() {
         assert_eq!(
             seconds_error(&with_load(None, None, Some(seconds))),
             format!(
-                "invalid duration_s in load: {shown} is not a number of seconds from 0 up to 2^64"
+                "the duration_s of load is {shown}, and it must be a number of seconds from 0 up to 2^64"
             )
         );
     }
@@ -1523,7 +1545,7 @@ fn a_script_step_waits_at_most_an_hour() {
         assert_eq!(
             seconds_error(&file_with(place, "3601", "5")),
             format!(
-                "invalid timeout_s in {owner}: a script step runs at most 3600 seconds, got 3601"
+                "the timeout_s of {owner} is 3601, and a script step runs at most 3600 seconds"
             ),
             "{place}"
         );

@@ -99,7 +99,7 @@ async fn an_agent_is_refused_a_fault_that_lacks_what_its_policy_asks_for() {
     assert_eq!(status, 422, "{asked}");
     assert_eq!(rules(&asked, "refusals"), ALL_FOUR, "{asked}");
     let error = asked["error"].as_str().unwrap();
-    assert!(error.contains("activity 'break-it'"), "{asked}");
+    assert!(error.contains("step 'break-it'"), "{asked}");
     assert_eq!(runs(&p).await, 0, "no one is asked to approve it");
 }
 

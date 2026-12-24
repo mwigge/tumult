@@ -438,7 +438,8 @@ fn a_second_game_day_run_keeps_the_journal_of_the_first_and_runs_nothing() {
     assert_eq!(output.status.code(), Some(1), "{printed}");
     assert_eq!(
         fatal_error(&output.stderr),
-        "journal already exists: lab.gameday.journal.toon — pass --force to overwrite"
+        "'lab.gameday.journal.toon' holds the result of an earlier run, and Tumult does not write \
+         over it.\nTo replace it, add --force to the same command"
     );
     assert_eq!(
         std::fs::read(lab.path("lab.gameday.journal.toon")).expect("journal"),

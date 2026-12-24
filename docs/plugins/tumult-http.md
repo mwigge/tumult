@@ -262,7 +262,11 @@ A refusal for a host that is not listed ends with how an admin allows it:
 
 A redirect is not followed unless the step sets `follow_redirects`. Then
 each hop is judged as a request of its own, and a request that carries a
-secret never follows a redirect to another host, port or scheme.
+secret never follows a redirect to another host, port or scheme. When such
+a redirect is followed, the headers `Authorization`, `Cookie` and
+`Proxy-Authorization` that you typed into the step stay behind. The other
+headers and the body go along, so give a key in another header, such as
+`X-Api-Key`, as a [secret](../guides/experiment-format.md).
 
 An admin adds a host to `http_hosts` of the tool policy:
 

@@ -15,7 +15,7 @@ use tumult_core::types::{Activity, Experiment, Provider};
 use tumult_exec::{check, ProviderExecutor};
 use tumult_test_utils::write_executable;
 
-const WHY: &str = "needs the Docker socket; this server reaches Docker over tcp";
+const WHY: &str = "needs the Docker socket. This machine reaches Docker over tcp";
 
 /// The policy of the bench, with the variables of `step_env` for the steps.
 fn policy(bench: &Bench, step_env: &[&str]) -> Arc<ToolPolicy> {
@@ -96,8 +96,8 @@ fn over_tcp_a_step_that_needs_the_socket_is_refused_before_the_run_and_named() {
 
     assert_eq!(found.len(), 2, "{found:?}");
     for ((rule, line), owner) in found.iter().zip([
-        "activity 'freeze-it': the function tumult-pumba/pause-container",
-        "activity 'kill-it': the function tumult-pumba/kill-container",
+        "step 'freeze-it' uses tumult-pumba/pause-container, which",
+        "step 'kill-it' uses tumult-pumba/kill-container, which",
     ]) {
         assert_eq!(*rule, "tool.docker_socket_needed");
         assert!(line.starts_with(&format!("{owner} {WHY}")), "{line}");
@@ -107,7 +107,7 @@ fn over_tcp_a_step_that_needs_the_socket_is_refused_before_the_run_and_named() {
         );
     }
     for said in [to_start.to_string(), at_the_start.named_in(&plan)] {
-        assert!(said.contains("activity 'freeze-it'"), "{said}");
+        assert!(said.contains("step 'freeze-it'"), "{said}");
         assert!(said.contains(WHY), "{said}");
     }
     assert!(warned.contains(WHY), "{warned}");
@@ -245,8 +245,8 @@ fn a_docker_context_of_the_steps_is_judged_as_the_docker_cli_reads_it() {
         let said = format!("{found:?}");
         assert!(!said.contains("10.0.0.7"), "it names an address: {said}");
         if let (Some("tool.docker_context_unknown"), Some((_, line))) = (rule, found.first()) {
-            assert!(line.contains("activity 'freeze-it'"), "{line}");
-            assert!(line.contains("can not be judged"), "{line}");
+            assert!(line.contains("step 'freeze-it'"), "{line}");
+            assert!(line.contains("cannot read the Docker context"), "{line}");
         }
     }
 }

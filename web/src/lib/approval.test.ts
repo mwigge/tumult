@@ -103,34 +103,41 @@ describe('what the daemon holds against a plan', () => {
     const refusal = (rule: string, stops: 'run' | 'approval' = 'run') => ({
         rule,
         stops,
-        reason: "activity 'a-step': the text of the daemon",
+        reason: "step 'a-step': the text of the daemon",
     });
 
-    it('has words of its own for each rule of the tool policy', () => {
+    it('shows the text of the daemon for each rule of the tool policy, and no copy of it', () => {
         const judge = readFileSync(
             new URL('../../../tumult-core/src/tool_policy/judge.rs', import.meta.url),
             'utf8',
         );
         const rules = [...judge.matchAll(/=> "(tool\.[a-z_]+)"/g)].map((found) => found[1] ?? '');
         expect(rules.length).toBeGreaterThan(20);
-        const general = refusalWords(refusal('tool.a_rule_of_a_later_version'));
         for (const rule of rules) {
-            expect(refusalWords(refusal(rule)), rule).not.toEqual(general);
+            expect(refusalWords(refusal(rule)), rule).toEqual({
+                what: "Step 'a-step': the text of the daemon",
+                todo: '',
+            });
         }
+        const page = render(PlanRefusals, {
+            props: { refusals: [refusal('tool.http')] },
+        }).body;
+        expect(page.match(/the text of the daemon/g)).toHaveLength(1);
+        expect(page).toContain('tool.http');
     });
 
     it('says what is wrong, what to do and the reason, and which of the two it stops', () => {
         const run = render(PlanRefusals, {
             props: { refusals: [refusal('tool.not_ready'), refusal('policy.enabled', 'approval')] },
         }).body;
-        expect(run).toContain('The daemon would not start this run.');
+        expect(run).toContain('This run would not start.');
         expect(run).toContain('Ask an administrator to install the program');
         expect(run).toContain('tool.not_ready');
         expect(run).toContain('the text of the daemon');
         const held = render(PlanRefusals, {
             props: { refusals: [refusal('policy.enabled', 'approval')] },
         }).body;
-        expect(held).toContain('hold its approval as things are now');
+        expect(held).toContain('no one could approve it as things are now');
         expect(render(PlanRefusals, { props: { refusals: [] } }).body).not.toContain('daemon');
         expect(refusalWords(refusal('a.new.rule')).what).toContain('A rule of the daemon');
     });

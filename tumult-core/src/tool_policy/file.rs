@@ -949,11 +949,29 @@ pub(super) fn read_until_it_stands(
     })
 }
 
-/// One read of the policy file at `path`. A link is judged by the file it leads to. What is there is judged
-/// before it is opened, and the open does not wait on a FIFO or a device
-/// nor take a terminal. The checks read the open file; then the file at
-/// the path must still be the open file, and its bytes come from it.
+/// One read of the policy file at `path`. A link is judged by the file it
+/// leads to. What is there is judged before it is opened, and the open does
+/// not wait on a FIFO or a device nor take a terminal. The checks read the
+/// open file; then the file at the path must still be the open file, and its
+/// bytes come from it.
 fn read_once(path: &Path) -> Result<Found, PolicyError> {
+    let unreadable = |error: std::io::Error| PolicyError::Unreadable {
+        path: path.to_path_buf(),
+        reason: error.to_string(),
+    };
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Found::Nothing),
+        Err(error) => return Err(unreadable(error)),
+    }
+    let target = std::fs::canonicalize(path).map_err(unreadable)?;
+    read_looked_up(path, &target)
+}
+
+/// One read of the policy file at `path`, which was looked up as `target`.
+/// A link that took the place of `target` since then is not followed: the
+/// next read looks the path up again and judges where the link leads.
+pub(super) fn read_looked_up(path: &Path, target: &Path) -> Result<Found, PolicyError> {
     use std::io::Read as _;
     let unreadable = |error: std::io::Error| PolicyError::Unreadable {
         path: path.to_path_buf(),
@@ -962,24 +980,21 @@ fn read_once(path: &Path) -> Result<Found, PolicyError> {
     let not_a_file = || PolicyError::NotAFile {
         path: path.to_path_buf(),
     };
-    match std::fs::symlink_metadata(path) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Found::Nothing),
-        Err(error) => return Err(unreadable(error)),
-    }
-    let target = std::fs::canonicalize(path).map_err(unreadable)?;
-    if !std::fs::metadata(&target).map_err(unreadable)?.is_file() {
+    if !std::fs::metadata(target).map_err(unreadable)?.is_file() {
         return Err(not_a_file());
     }
-    let mut file = open_without_waiting(&target).map_err(unreadable)?;
+    let mut file = match open_without_waiting(target) {
+        Err(error) if is_a_link(&error) => return Ok(Found::Replaced),
+        opened => opened.map_err(unreadable)?,
+    };
     let metadata = file.metadata().map_err(unreadable)?;
     if !metadata.is_file() {
         return Err(not_a_file());
     }
     guard_file(path, &metadata)?;
     guard_read_place(path)?;
-    guard_read_place(&target)?;
-    for at in [path, target.as_path()] {
+    guard_read_place(target)?;
+    for at in [path, target] {
         if !same_file(&metadata, &std::fs::metadata(at).map_err(unreadable)?) {
             return Ok(Found::Replaced);
         }
@@ -1000,16 +1015,30 @@ pub fn read_policy_bytes(path: &Path) -> Result<Option<Vec<u8>>, PolicyError> {
 }
 
 /// Open `path` to read. On unix the open does not wait for a writer of a
-/// FIFO and takes no terminal; a regular file reads as ever.
+/// FIFO, takes no terminal and does not follow a link at `path`; a regular
+/// file reads as ever.
 pub(super) fn open_without_waiting(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(
         &mut options,
-        libc::O_NONBLOCK | libc::O_NOCTTY,
+        libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY,
     );
     options.open(path)
+}
+
+/// Whether [`open_without_waiting`] failed on a link.
+fn is_a_link(error: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        error.raw_os_error() == Some(libc::ELOOP)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = error;
+        false
+    }
 }
 
 /// Whether `open` and `at` are the same file: the same device and inode.

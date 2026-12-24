@@ -495,7 +495,7 @@ mod tests {
             );
             assert_eq!(
                 err.to_string(),
-                format!("invalid argument `{key}`: expected text, got 42"),
+                format!("argument `{key}`: expected text, got 42"),
                 "{function}"
             );
         }
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn a_region_that_is_not_text_is_refused_and_not_read_from_the_environment() {
         let args = NativeArgs::from([("region".into(), serde_json::json!(["eu-north-1"]))]);
-        let expected = "invalid argument `region`: expected text, got a list";
+        let expected = "argument `region`: expected text, got a list";
         let Err(fis) = fis_client(&args) else {
             panic!("a region of the wrong type must be refused");
         };

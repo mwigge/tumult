@@ -322,7 +322,10 @@ fn the_refusal_names_no_value_of_the_step() {
         HttpRule::RedirectCarries,
     ] {
         let text = Rule::Http(rule).to_string();
-        assert!(text.starts_with("an HTTP step"), "{text}");
+        assert!(text.starts_with("the step "), "{text}");
+        // The one address is the example of a url.
+        let text = text.replace("http://localhost:8080/health", "");
+        let text = text.replace("http:// or https://", "");
         assert!(!text.contains("://"), "{text}");
     }
 }
@@ -349,7 +352,7 @@ fn a_service_sends_every_request_only_to_a_listed_host() {
     ] {
         let refused = refusal(&service, url, false).unwrap_or_else(|| panic!("{url} is taken"));
         assert!(
-            refused.contains("on a server goes only to a host in http_hosts"),
+            refused.contains("This server calls only the hosts that an admin listed"),
             "{url}: {refused}"
         );
     }
@@ -584,9 +587,8 @@ fn a_refusal_of_an_unlisted_host_says_how_an_admin_allows_it() {
         }]);
         let text = refusal.to_string();
         assert!(
-            text.ends_with(
-                "\nAn admin allows HTTP steps to one host with: tumult tools allow-host <host>"
-            ),
+            text.contains("sk an admin, who can list ")
+                && text.ends_with(" with: tumult tools allow-host <host>"),
             "{text}"
         );
     }

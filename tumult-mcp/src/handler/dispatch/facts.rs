@@ -133,13 +133,11 @@ impl Question {
 fn limit_of(limit: Option<u64>, default: u64, most: u64) -> Result<usize, CallToolError> {
     let limit = limit.unwrap_or(default);
     if !(1..=most).contains(&limit) {
-        return Err(CallToolError::invalid_arguments(
-            "limit",
-            Some(format!("limit is 1 to {most}")),
-        ));
+        return Err(CallToolError::invalid_arguments(format!(
+            "limit is 1 to {most}"
+        )));
     }
-    usize::try_from(limit)
-        .map_err(|e| CallToolError::invalid_arguments("limit", Some(e.to_string())))
+    usize::try_from(limit).map_err(|e| CallToolError::invalid_arguments(e.to_string()))
 }
 
 /// `args`, when it names what its kind needs and nothing of another kind.
@@ -159,14 +157,14 @@ fn text_asked(args: DraftTextTool) -> Result<DraftTextTool, CallToolError> {
     for (name, is_there) in given {
         if name == needs && !is_there {
             let said = format!("{name} is needed for this kind");
-            return Err(CallToolError::invalid_arguments(name, Some(said)));
+            return Err(CallToolError::invalid_arguments(said));
         }
         if is_there && !takes.contains(&name) {
             let said = format!(
                 "{name} is not for this kind, which takes {}",
                 takes.join(", ")
             );
-            return Err(CallToolError::invalid_arguments(name, Some(said)));
+            return Err(CallToolError::invalid_arguments(said));
         }
     }
     Ok(args)
@@ -200,8 +198,7 @@ fn runs_asked(args: RunFindingsTool) -> Result<Question, CallToolError> {
     let filters = [&args.outcome, &args.target, &args.environment];
     if args.run_id.is_some() && filters.iter().any(|filter| filter.is_some()) {
         return Err(CallToolError::invalid_arguments(
-            "run_id",
-            Some("run_id names one run; outcome, target and environment filter the list".into()),
+            "run_id names one run; outcome, target and environment filter the list",
         ));
     }
     Ok(match args.run_id {
