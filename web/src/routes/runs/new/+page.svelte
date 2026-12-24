@@ -6,6 +6,7 @@
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
     import { dryRunBlocked } from '#lib/approval.js';
     import Badge from '#lib/components/Badge.svelte';
+    import PlanNotes from '#lib/components/PlanNotes.svelte';
     import PlanRefusals from '#lib/components/PlanRefusals.svelte';
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import type {
@@ -326,6 +327,7 @@
                     </State>{/if}
             {/if}
             <PlanRefusals refusals={dry.refusals} />
+            <PlanNotes operatorSteps={dry.operator_steps} warnings={dry.warnings} />
             {#if dry.binding_hash}<details>
                     <summary>Execution fingerprint for administrator review</summary><code>
                         {dry.binding_hash}

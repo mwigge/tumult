@@ -377,17 +377,16 @@ tour_token() {
 }
 
 # Ask for one experiment as the Tour does, approve it as admin, and keep its
-# evidence. $2 is the directory of the experiment in tumult-mcp, $3 the one
-# in this repository, and $4 the directory of this check that takes the
 # evidence. A run that gives none leaves no file, so the journal check fails
 # it; the reason is printed here.
 ask_for_run() {
-  local name="$1" from="${2:-/demo/experiments}" here="${3:-demo/experiments}" into="${4:-sweep}"
-  local out="${WORK}/${into}/${name}" rc=0 line status
+  local name="$1" rc=0 line status
+  local out="${WORK}/sweep/${name}"
   rm -f "${out}.journal.toon"
   TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" MCP_TOKEN="$MCP_TOKEN" \
     python3 "$STACK_RUN" "$KRONIKA_URL" --mcp "$MCP_URL" \
-    --experiment "${from}/${name}.toon" --definition "${REPO_ROOT}/${here}/${name}.toon" \
+    --experiment "/demo/experiments/${name}.toon" \
+    --definition "${REPO_ROOT}/demo/experiments/${name}.toon" \
     --journal "${out}.journal.toon" --wait "$RUN_WAIT" \
     </dev/null >"${out}.log" 2>&1 || rc=$?
   while IFS= read -r line; do info "${line#ok   }"; done \
@@ -408,23 +407,25 @@ give_the_cli_the_demo_policy() {
     sh "$CLI_HOME" </dev/null >"${WORK}/cli-policy.log" 2>&1
 }
 
-# Run one experiment of the warm-up with the CLI in the container of
-# tumultd, and bring its journal out. The journal of an earlier run is
+# Run one experiment with the CLI in the container of tumultd, as a person
+# there does, and bring its journal out. $2 is the directory of the
+# experiment in the container, and $3 the directory of this check that takes
+# the evidence. The journal of an earlier run is
 # removed first, so a run that writes none leaves none. The CLI sends the
 # journal to the daemon with the bootstrap token that its container has.
 # -T: no TTY (safe under make / CI); stdin is not the caller's.
-warm_up_run() {
-  local name="$1" rc=0 status
+run_with_the_cli() {
+  local name="$1" from="${2:-/demo/experiments}" into="${3:-sweep}" rc=0 status
   local journal="${CLI_HOME}/${name}.journal.toon"
-  local out="${WORK}/sweep/${name}"
+  local out="${WORK}/${into}/${name}"
   $COMPOSE exec -T tumultd rm -f "$journal" </dev/null >/dev/null 2>&1 || true
   # shellcheck disable=SC2016 # the shell of the container fills these in
   $COMPOSE exec -T \
     -e "HOME=${CLI_HOME}" -e TUMULT_DAEMON_URL=http://localhost:4318 \
     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://tumult-collector:4317 \
     -e OTEL_SERVICE_NAME=tumult -e TUMULT_OTEL_ENABLED=true \
-    tumultd sh -c 'TUMULT_DAEMON_TOKEN="$KRONIKA_BOOTSTRAP_TOKEN" exec "$@"' sh \
-    tumult run "/demo/experiments/${name}.toon" --journal-path "$journal" --force \
+    tumultd sh -c 'mkdir -p "$HOME" && cd "$HOME" && TUMULT_DAEMON_TOKEN="$KRONIKA_BOOTSTRAP_TOKEN" exec "$@"' sh \
+    tumult run "${from}/${name}.toon" --journal-path "$journal" --force \
     </dev/null >"${out}.log" 2>&1 || rc=$?
   if ! $COMPOSE exec -T tumultd cat "$journal" </dev/null >"${out}.journal.toon" 2>/dev/null; then
     rm -f "${out}.journal.toon"
@@ -461,7 +462,7 @@ sweep() {
       warn "sweep: the CLI in tumultd could not get the demo policy: $(tail -1 "${WORK}/cli-policy.log")"
     fi
     for name in "${SWEEP[@]}"; do
-      warm_up_run "$name"
+      run_with_the_cli "$name"
     done
     $COMPOSE exec -T tumultd rm -rf "$CLI_HOME" </dev/null >/dev/null 2>&1 || true
     return 0
@@ -508,8 +509,9 @@ recovery_line() {
 }
 
 # Run the examples of the full check, each on a fresh PostgreSQL pair, and
-# make the pair again after the last one. The check asks for each as for an
-# experiment of the sweep.
+# make the pair again after the last one. Each is a recovery drill: its method
+# recovers, and nothing undoes its fault, so the daemon refuses it from an
+# agent. The check runs it with the CLI, as a person does.
 sweep_examples() {
   local listed name
   if ! listed="$(python3 "$JOURNAL_CHECK" --proof demo-check --list "$EXAMPLES" 2>&1)"; then
@@ -522,13 +524,17 @@ sweep_examples() {
     fail "examples: cannot make a directory for the journals"
     return 1
   fi
-  tour_token || return 1
+  if ! give_the_cli_the_demo_policy; then
+    fail "examples: the CLI in tumultd could not get the demo policy: $(tail -1 "${WORK}/cli-policy.log")"
+    return 1
+  fi
   echo "Running the examples in the demo (${#EXAMPLE_SWEEP[@]})..."
   for name in "${EXAMPLE_SWEEP[@]}"; do
     reset_postgres_pair || return 1
-    ask_for_run "$name" /demo/examples examples examples
+    run_with_the_cli "$name" /demo/examples examples
     recovery_line "${WORK}/examples/${name}.journal.toon"
   done
+  $COMPOSE exec -T tumultd rm -rf "$CLI_HOME" </dev/null >/dev/null 2>&1 || true
   reset_postgres_pair
 }
 

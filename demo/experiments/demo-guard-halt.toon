@@ -6,6 +6,7 @@ target:
   system: demo-app
   technology: http
   environment: demo
+blast_radius: "One container, demo-postgres, until the guard halts the run. demo-app is unhealthy for that time"
 
 regulatory:
   frameworks[1]: DORA

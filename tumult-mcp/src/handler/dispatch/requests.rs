@@ -211,7 +211,7 @@ impl Named<'_> {
 fn check_here(
     handler: &TumultHandler,
     args: &DryRunTool,
-) -> Result<Result<String, String>, Refused> {
+) -> Result<Result<tools::LookedAt, String>, Refused> {
     let Some(path) = args.experiment_path.as_deref() else {
         return Err(refused(
             "experiment_path is needed: this server has no daemon that has a registry_id or a \

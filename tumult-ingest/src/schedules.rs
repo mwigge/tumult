@@ -18,6 +18,10 @@
 //! that SLO sets `freeze_holds`: no run starts, the schedule moves to its
 //! next fire, and the event `schedule.run.held` names the SLO and its error
 //! budget left.
+//!
+//! A fire whose plan the daemon could not run now is refused in the same way,
+//! and no one is asked to approve it: the event `schedule.run.refused` names
+//! each step and its rule.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -93,14 +97,14 @@ pub async fn fire_due_schedules(
             // alone so the fire is retried next tick.
             continue;
         }
-        // Fired, held by an SLO in freeze, or a broken definition (advanced
+        // Fired, held by an SLO in freeze, refused, or a broken definition (advanced
         // anyway, so a bad schedule does not error every tick — fire
         // attempts resume once the operator fixes the definition). A crash
         // between fire and advance refires on the next tick: at-least-once,
         // like the run queue itself.
         let fired_run = match fire {
             Fire::Started(run_id) => Some(run_id),
-            Fire::Held | Fire::NotStarted => None,
+            Fire::Held | Fire::Refused | Fire::NotStarted => None,
         };
         fired += usize::from(fired_run.is_some());
         if fired_run.is_some() {
@@ -148,6 +152,9 @@ enum Fire {
     /// Held: an SLO the run names is in freeze and its policy holds a
     /// scheduled run.
     Held,
+    /// The daemon could not run the plan now: the tool policy refuses a step
+    /// or a program is missing. No one is asked to approve it.
+    Refused,
     /// Nothing was enqueued: a broken definition, a full queue or an error.
     NotStarted,
 }
@@ -223,6 +230,18 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
             tracing::warn!(schedule = %schedule.id, %error, "schedule hold check failed; retrying next tick");
             return Fire::NotStarted;
         }
+    }
+    // The plan was judged when the schedule was made; the policy of the
+    // operator may have changed since.
+    if let Err(reason) =
+        runs.judge_stored(&request.definition_toon, &request.vars, Some(&request.env))
+    {
+        tracing::warn!(
+            name: "schedule.run.refused",
+            { schedule.id = %schedule.id, error.message = %reason },
+            "a scheduled run is refused: the daemon can not run its plan"
+        );
+        return Fire::Refused;
     }
     let tier = match classify_execution(
         db_path,

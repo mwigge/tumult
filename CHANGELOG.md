@@ -78,6 +78,7 @@ Labs of your own:
 Agents over MCP:
 
 - An agent asks the daemon for a run with `tumult_dry_run`, `tumult_submit_run` and `tumult_run_status`. No tool approves, rejects or stops a run. See [Ask for a run](docs/guides/mcp-guide.md#ask-for-a-run).
+- An agent has to give a fault a guard, a rollback when the fault does not end by itself, an environment and a blast radius. `tumult_dry_run` and `tumult_submit_run` name what is missing. A person gets the same as warnings, in **New run** and in `tumult validate`.
 - Each user makes tokens for MCP in the daemon. An agent with such a token acts as that user, and can not approve what it asked for.
 - Five tools answer from the facts in your lake: `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs` and `tumult_evidence`.
 - `tumult_suggest_experiments` gives candidates with their reasons, and `tumult_draft_experiment` keeps a draft of one. A draft runs nothing until a person approves its run. See [Work with AI agents](docs/guides/ai-agents.md).
@@ -150,6 +151,9 @@ Docs:
 - The lake moves from schema v34 to v37, for tokens for MCP, the tools an approval binds, who asked and approved, and drafts. The first open copies the lake, then upgrades it.
 - A run judges its whole plan before the first step, with its values filled in: method, rollbacks, steady state, guards, controls and load. It judges each step again when it starts.
 - `tumult validate`, the dry runs, GameDays, the daemon and the MCP tools use one check and give the same answer.
+- `POST /api/risks/{id}/recommend` gives a draft of a fault that fits the target of the risk, or a 422 that says why nothing fits. It took one fixed fault for each discipline before.
+- `POST /api/schedules` refuses a plan the daemon can not run. A schedule whose plan is refused later asks no one for an approval.
+- Krönika shows which steps run under an entry of an admin: in **New run**, in **Approvals** and on the page of the run.
 - The bundled script plugins are in the binary. A run uses a private copy of each plugin it needs, and checks the copy before each step.
 - k6 runs from a private copy of its folder, so what runs is what was approved. The folder holds at most 2000 files and 64 MiB.
 - Shipped examples, GameDays, demo experiments, labs and templates use tools of Tumult in place of a shell. Only those that run commands over SSH need an entry.

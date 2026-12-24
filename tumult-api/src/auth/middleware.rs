@@ -185,6 +185,7 @@ fn resolve(
             must_change: user.must_change,
             synthetic: false,
             through_agent: None,
+            for_a_client: false,
         },
         token_hash,
     ))
@@ -243,7 +244,9 @@ pub async fn auth_middleware(
         Resolve::Open => {
             // Zero users: the API behaves exactly as before auth existed.
             warn_open_auth_once();
-            req.extensions_mut().insert(Principal::synthetic());
+            let mut principal = Principal::synthetic();
+            principal.for_a_client = req.headers().contains_key(AGENT_CLIENT_HEADER);
+            req.extensions_mut().insert(principal);
         }
         Resolve::Rejected => {
             if !is_login && !is_me {
@@ -252,6 +255,7 @@ pub async fn auth_middleware(
             // login / me pass through without a principal.
         }
         Resolve::Authenticated(for_mcp, mut principal, token_hash) => {
+            principal.for_a_client = req.headers().contains_key(AGENT_CLIENT_HEADER);
             if let Some(token_id) = for_mcp {
                 principal.through_agent = Some(crate::auth::Agent {
                     client: agent_client(req.headers()),

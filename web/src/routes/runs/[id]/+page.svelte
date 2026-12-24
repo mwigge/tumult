@@ -12,6 +12,7 @@
     import AuditTimeline from '#lib/components/AuditTimeline.svelte';
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import RunImpactPanel from '#lib/components/RunImpactPanel.svelte';
+    import PlanNotes from '#lib/components/PlanNotes.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -29,6 +30,11 @@
     // had. It is not what the run did: a run can end before its method.
     let scope = $state<DryRunScope | null>(null);
     let scopeFailed = $state(false);
+    // The steps under an entry of the operator: what the dry run says until
+    // the run ended, then what its journal recorded.
+    let plannedSteps = $state<string[]>([]);
+    const ended = $derived(detail !== null && detail.run.ended_at_ns !== null);
+    const operatorSteps = $derived(ended ? (detail?.operator_steps ?? []) : plannedSteps);
 
     // Approvers and admins may decide; only admins may break glass. The server
     // enforces both regardless — these only hide what the role cannot use.
@@ -96,6 +102,7 @@
         error = null;
         scope = null;
         scopeFailed = false;
+        plannedSteps = [];
 
         async function poll() {
             const mine = ++latest;
@@ -112,8 +119,10 @@
                         const vars = planVars(d.run.params_json);
                         const r = await api.dryRun(d.run.registry_id, vars, env, target);
                         if (stale()) return;
-                        if (r.valid) scope = r.plan.scope;
-                        else scopeFailed = true;
+                        if (r.valid) {
+                            scope = r.plan.scope;
+                            plannedSteps = r.operator_steps ?? [];
+                        } else scopeFailed = true;
                     } catch {
                         if (!stale()) scopeFailed = true;
                     }
@@ -184,6 +193,8 @@
     {#key id}
         <RollbackActions runId={id} runState={run.state} {isAdmin} onsettled={() => readAgain()} />
     {/key}
+
+    <PlanNotes {operatorSteps} {ended} />
 
     {#if scope}
         <Panel

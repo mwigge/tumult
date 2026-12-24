@@ -63,6 +63,8 @@ export interface SnapshotPage {
     /** For a state of a page: what it shows, and the clicks that open it. */
     shows?: string;
     open?: (page: Page) => Promise<void>;
+    /** A state that is read on a phone too. */
+    phoneToo?: boolean;
 }
 
 const DAY_NS = 24 * HOUR_NS;
@@ -428,6 +430,19 @@ const approval: ApprovalRequest = {
     break_glass_by: null,
     break_glass_justification: null,
     approved_count: 0,
+};
+
+/** A dry run of a plan with a step under an entry of the operator. */
+const allowedByTheOperator = {
+    valid: true,
+    registry_id: 'reg-1',
+    allowed: true,
+    refusals: [],
+    operator_steps: [
+        "activity 'check the ledger' runs under an allow_steps entry of the tool policy",
+    ],
+    warnings: [{ rule: 'agent.guard', reason: 'a fault needs a guard: add one under guards' }],
+    plan: { title: 'pg-failover', hypothesis: null, method: [], rollbacks: [], scope },
 };
 
 /** Why no approval can release a request, as the API says it. */
@@ -1057,6 +1072,40 @@ export const STATES: SnapshotPage[] = [
         },
     }),
     stateOf('run', {
+        name: 'run-operator-steps',
+        path: '/runs/run-1',
+        shows: 'a waiting run with a step the operator allowed',
+        phoneToo: true,
+        api: {
+            '/api/runs/run-1': {
+                ...runDetail({
+                    ...runs[0],
+                    state: 'pending_approval',
+                    started_at_ns: null,
+                    ended_at_ns: null,
+                }),
+                operator_steps: [],
+            },
+            '/api/runs/dry-run': allowedByTheOperator,
+        },
+    }),
+    stateOf('runs-new', {
+        name: 'runs-new-notes',
+        path: '/runs/new?registry_id=reg-demo',
+        shows: 'a dry run with a step the operator allowed and a fault that lacks a guard',
+        phoneToo: true,
+        api: {
+            '/api/runs/dry-run': allowedByTheOperator,
+            '/api/starmap/dependants': dependants,
+        },
+        open: async (page) => {
+            await page.getByRole('textbox', { name: 'host' }).fill('ledger');
+            await page.getByRole('textbox', { name: 'Environment' }).fill('staging');
+            await page.getByRole('button', { name: 'Dry run' }).click();
+            await expect(page.getByTestId('plan-warnings')).toBeVisible();
+        },
+    }),
+    stateOf('run', {
         name: 'run-blocked',
         path: '/runs/run-1?awaiting=T3',
         shows: 'a run no approval can release',
@@ -1106,7 +1155,12 @@ export const STATES: SnapshotPage[] = [
     stateOf('approvals', {
         name: 'approvals-open',
         path: '/approvals',
-        shows: 'an open row',
+        shows: 'an open row with a step the operator allowed',
+        phoneToo: true,
+        api: {
+            '/api/runs/run-9': runDetail(runs[0]),
+            '/api/runs/dry-run': allowedByTheOperator,
+        },
         open: opens('tr.clickable', 'tr.detail-row'),
     }),
     stateOf('approvals', {

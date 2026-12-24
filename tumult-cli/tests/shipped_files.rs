@@ -198,6 +198,57 @@ fn every_template_passes_validate_and_a_dry_run() {
     assert!(templates.len() > 10, "only {} templates", templates.len());
 }
 
+/// The experiments whose fault lacks a guard, a rollback, an environment or
+/// a blast radius, so a person runs them and the daemon refuses them from an
+/// agent. No file of the demo is here: its checks and the Tour ask for those
+/// runs as an agent. Add no file: give it what it lacks.
+const ONLY_A_PERSON_RUNS: &[&str] = &[
+    "examples/api-saturation.toon",
+    "examples/aws-fis-experiment.toon",
+    "examples/azure-chaos.toon",
+    "examples/checkout-ramp-k6.toon",
+    "examples/container-pause-recovery.toon",
+    "examples/cpu-stress.toon",
+    "examples/dns-redirect-chaos.toon",
+    "examples/k8s-pod-chaos.toon",
+    "examples/k8s-pod-latency.toon",
+    "examples/k8s-pod-stress.toon",
+    "examples/k8s-zone-failover.toon",
+    "examples/kafka-broker-chaos.toon",
+    "examples/mysql-chaos.toon",
+    "examples/net-chaos.toon",
+    "examples/network-latency.toon",
+    "examples/pg-load-chaos.toon",
+    "examples/pg-under-load.toon",
+    "examples/postgres-failover.toon",
+    "examples/postgres-restore-rpo.toon",
+    "examples/pumba-latency.toon",
+    "examples/redis-chaos.toon",
+    "examples/ssh-remote.toon",
+    "gamedays/pg-connection-kill.toon",
+    "gamedays/pg-container-pause.toon",
+    "gamedays/pg-cpu-stress.toon",
+    "gamedays/pg-mem-stress.toon",
+    "tumult-test-utils/recorded/experiments/billing-export-restart.toon",
+    "tumult-test-utils/recorded/experiments/checkout-cache-restart.toon",
+    "tumult-test-utils/recorded/experiments/payments-slow-ledger.toon",
+    "tumult-test-utils/recorded/experiments/search-node-loss.toon",
+];
+
+#[test]
+fn an_agent_may_ask_for_every_shipped_experiment_but_the_listed_ones() {
+    let lacking: Vec<String> = experiment_files()
+        .into_iter()
+        .filter(|file| {
+            let text = std::fs::read_to_string(workspace_root().join(file)).expect("the file");
+            let experiment = tumult_core::engine::parse_experiment(&text).expect("an experiment");
+            !tumult_intelligence::agent_policy::lacks(&experiment).is_empty()
+        })
+        .collect();
+
+    assert_eq!(lacking, ONLY_A_PERSON_RUNS);
+}
+
 /// The folders a new user runs files from, read to any depth, so a file
 /// added later is judged too.
 const RUN_BY_A_USER: &[&str] = &["demo", "examples", "gamedays"];

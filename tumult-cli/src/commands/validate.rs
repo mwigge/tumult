@@ -110,6 +110,10 @@ pub fn cmd_validate<S: BuildHasher>(
         Err(warning) => crate::outln!("{warning}"),
     }
 
+    for line in tumult_intelligence::agent_policy::warning_lines(&experiment) {
+        crate::outln!("{line}");
+    }
+
     // This machine may not be the one that runs the file.
     if let Some(missing) = tumult_exec::check::missing_programs(&experiment, &policy) {
         crate::outln!("Programs: WARNING, a run on this machine is refused: {missing}");

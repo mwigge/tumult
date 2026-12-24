@@ -1,0 +1,308 @@
+//! The policy for an experiment that an agent asks for: a fault needs a
+//! guard, a rollback where it does not end by itself, the environment it is
+//! for and a note of its blast radius.
+//!
+//! One rule set, [`lacks`]. The daemon refuses a run that an agent asks for
+//! with a lack, and warns a person of the same in its dry run. `tumult
+//! validate` warns too: a file of a person that runs today runs on.
+
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
+use serde::Serialize;
+use tumult_core::types::{Activity, ActivityType, Experiment, Provider};
+
+use crate::generator::{Ending, FitTable};
+
+/// Actions that inject no fault: they wait, undo a fault, repair, or write
+/// what a test itself reads.
+const NO_FAULT: [&str; 25] = [
+    "tumult-cloud::aws_fis_stop_experiment",
+    "tumult-cloud::azure_chaos_cancel",
+    "tumult-containers::start-container",
+    "tumult-containers::unpause-container",
+    "tumult-db-postgres::backup",
+    "tumult-db-postgres::restart-if-down",
+    "tumult-db-postgres::start-primary",
+    "tumult-db-postgres::write-markers",
+    "tumult-db-redis::set-key",
+    "tumult-hold::hold",
+    "tumult-hold::noop",
+    "tumult-kafka::create-topic",
+    "tumult-kafka::partition-broker-rollback",
+    "tumult-kubernetes::delete_network_policy",
+    "tumult-kubernetes::uncordon_node",
+    "tumult-loadtest::k6-start",
+    "tumult-loadtest::k6-stop",
+    "tumult-net::start_proxy",
+    "tumult-net::stop_proxy",
+    "tumult-network::block-dns-rollback",
+    "tumult-network::partition-host-rollback",
+    "tumult-network::redirect-dns-rollback",
+    "tumult-network::reset-tc",
+    "tumult-process::resume-process",
+    "tumult-windows::network_blackhole_rollback",
+];
+
+/// The clock actions that test a certificate, a token or a command of their
+/// own and leave every clock as it is, and the undo of the others.
+const OWN_CLOCK: [&str; 5] = [
+    "tumult-timewarp::advance-clock-past-cert-expiry",
+    "tumult-timewarp::restore-clock",
+    "tumult-timewarp::skew-clock",
+    "tumult-timewarp::stop-entropy-drain",
+    "tumult-timewarp::token-ttl",
+];
+
+/// The plugin whose steps only wait.
+const HOLD: &str = "tumult-hold";
+
+/// The plugin whose actions stay in the folder of the run.
+const REHEARSAL: &str = "tumult-rehearsal";
+
+/// Faults that end by themselves and that the fit table does not hold, as
+/// the generator never offers them: each takes a duration, or runs a pack
+/// to its end. Pumba ends its faults too, unless its step is killed midway.
+const ENDS_BY_ITSELF: [&str; 21] = [
+    "tumult-agentic::smoke",
+    "tumult-agentic::trajectory",
+    "tumult-db-mysql::lock-table",
+    "tumult-db-postgres::lock-table",
+    "tumult-db-redis::simulate-failover",
+    "tumult-kubernetes::pod_network_latency",
+    "tumult-kubernetes::pod_stress",
+    "tumult-pumba::iptables-loss",
+    "tumult-pumba::netem-corrupt",
+    "tumult-pumba::netem-delay",
+    "tumult-pumba::netem-duplicate",
+    "tumult-pumba::netem-loss",
+    "tumult-pumba::netem-rate",
+    "tumult-pumba::pause-container",
+    "tumult-pumba::stress-container",
+    "tumult-stress::combined-stress",
+    "tumult-stress::cpu-stress",
+    "tumult-stress::io-stress",
+    "tumult-stress::memory-stress",
+    "tumult-timewarp::rng-pressure",
+    "tumult-timewarp::entropy-drain",
+];
+
+/// Functions that do what their step says, so the type of the step tells
+/// whether it is a fault: a request, or a command on another machine.
+const AS_THE_STEP_SAYS: [&str; 3] = [
+    "tumult-http::send",
+    "tumult-ssh::execute",
+    "tumult-ssh::run_tool",
+];
+
+/// The rule that a fault needs a guard.
+pub const RULE_GUARD: &str = "agent.guard";
+/// The rule that a fault that stays needs a rollback.
+pub const RULE_ROLLBACK: &str = "agent.rollback";
+/// The rule that a fault names its environment.
+pub const RULE_ENVIRONMENT: &str = "agent.environment";
+/// The rule that a fault says what it reaches.
+pub const RULE_BLAST_RADIUS: &str = "agent.blast_radius";
+
+/// One thing that an experiment with a fault lacks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Lack {
+    /// The name of the rule, such as [`RULE_GUARD`].
+    pub rule: &'static str,
+    /// What is missing and how to add it. It names steps as the experiment
+    /// it was read from does.
+    pub reason: String,
+}
+
+/// What a step does to its target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    NoFault,
+    /// A fault that is over without an undo.
+    Ends,
+    /// A fault that stays until something undoes it.
+    Stays,
+}
+
+/// What `experiment` lacks for a run that an agent asks for, in a fixed
+/// order. None when it injects no fault, or when it has all of it.
+#[must_use]
+pub fn lacks(experiment: &Experiment) -> Vec<Lack> {
+    let faults = faults_of(experiment);
+    if faults.is_empty() {
+        return Vec::new();
+    }
+    let staying: Vec<&str> = faults
+        .iter()
+        .filter(|(_, effect)| *effect == Effect::Stays)
+        .map(|(step, _)| step.name.as_str())
+        .collect();
+    let target = experiment.target.as_ref();
+    let environment = target.and_then(|target| target.environment.as_deref());
+    [
+        experiment.guards.is_empty().then(no_guard),
+        (!staying.is_empty() && !has_an_undo(experiment)).then(|| no_rollback(&staying)),
+        is_blank(environment).then(no_environment),
+        is_blank(experiment.blast_radius.as_deref()).then(no_blast_radius),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The warning of a check of `experiment` for the person who made it: a head
+/// line and one line for each of its [`lacks`]. Nothing when it has none.
+#[must_use]
+pub fn warning_lines(experiment: &Experiment) -> Vec<String> {
+    let lacks = lacks(experiment);
+    if lacks.is_empty() {
+        return Vec::new();
+    }
+    let head = "Agent policy: WARNING, the daemon refuses this run when an agent asks for it:";
+    let each = lacks.iter().map(|lack| format!("  {}", lack.reason));
+    std::iter::once(head.to_string()).chain(each).collect()
+}
+
+fn no_guard() -> Lack {
+    Lack {
+        rule: RULE_GUARD,
+        reason: "a fault needs a guard, the probe that stops the run when the target gets worse \
+                 than planned: add one under guards"
+            .into(),
+    }
+}
+
+fn no_rollback(staying: &[&str]) -> Lack {
+    let said = match staying {
+        [one] => format!("the fault of step '{one}' does not end by itself"),
+        more => format!(
+            "the faults of steps '{}' do not end by themselves",
+            more.join("', '")
+        ),
+    };
+    Lack {
+        rule: RULE_ROLLBACK,
+        reason: format!("{said}: add what undoes it under rollbacks"),
+    }
+}
+
+fn no_environment() -> Lack {
+    Lack {
+        rule: RULE_ENVIRONMENT,
+        reason: "a fault needs the environment it is for: add environment under target".into(),
+    }
+}
+
+fn no_blast_radius() -> Lack {
+    Lack {
+        rule: RULE_BLAST_RADIUS,
+        reason: "a fault needs a note of what it can reach: add blast_radius".into(),
+    }
+}
+
+fn is_blank(text: Option<&str>) -> bool {
+    text.is_none_or(|text| text.trim().is_empty())
+}
+
+/// Whether a rollback does something: a step that only waits undoes
+/// nothing.
+fn has_an_undo(experiment: &Experiment) -> bool {
+    experiment.rollbacks.iter().any(|step| {
+        !matches!(&step.provider, Provider::Native { plugin, .. }
+            if plugin == HOLD)
+    })
+}
+
+/// The steps of the method, the steady state and the guards that inject a
+/// fault. A fault that a step calls a probe is a fault.
+fn faults_of(experiment: &Experiment) -> Vec<(&Activity, Effect)> {
+    let probes = experiment
+        .steady_state_hypothesis
+        .iter()
+        .flat_map(|hypothesis| &hypothesis.probes);
+    let guards = experiment.guards.iter().map(|guard| &guard.probe);
+    experiment
+        .method
+        .iter()
+        .chain(probes)
+        .chain(guards)
+        .map(|step| (step, effect_of(step)))
+        .filter(|(_, effect)| *effect != Effect::NoFault)
+        .collect()
+}
+
+fn effect_of(step: &Activity) -> Effect {
+    let as_the_step_says = match step.activity_type {
+        ActivityType::Probe => Effect::NoFault,
+        ActivityType::Action => Effect::Stays,
+    };
+    let (Provider::Native {
+        plugin, function, ..
+    }
+    | Provider::Script {
+        plugin, function, ..
+    }) = &step.provider
+    else {
+        return as_the_step_says;
+    };
+    let id = format!("{plugin}::{function}");
+    let is_in = |list: &[&str]| list.contains(&id.as_str());
+    let known = known();
+    if plugin == REHEARSAL || is_in(&NO_FAULT) || is_in(&OWN_CLOCK) || known.probes.contains(&id) {
+        return Effect::NoFault;
+    }
+    if is_in(&ENDS_BY_ITSELF) || known.ends_by_itself.contains(&id) {
+        return Effect::Ends;
+    }
+    if known.actions.contains(&id) && !is_in(&AS_THE_STEP_SAYS) {
+        return Effect::Stays;
+    }
+    as_the_step_says
+}
+
+/// The functions of the bundled plugins, each `plugin::function`.
+struct Known {
+    actions: BTreeSet<String>,
+    probes: BTreeSet<String>,
+    /// The faults of the fit table that end by themselves.
+    ends_by_itself: BTreeSet<String>,
+}
+
+fn known() -> &'static Known {
+    static KNOWN: OnceLock<Known> = OnceLock::new();
+    KNOWN.get_or_init(|| {
+        let native = tumult_exec::native_registry();
+        let mut actions: BTreeSet<String> = native.qualified_actions().into_iter().collect();
+        let mut probes: BTreeSet<String> = native.qualified_probes().into_iter().collect();
+        for plugin in tumult_plugin::discovery::bundled().plugins {
+            let manifest = &plugin.manifest;
+            let id = |name: &String| format!("{}::{name}", manifest.name);
+            actions.extend(manifest.actions.iter().map(|action| id(&action.name)));
+            probes.extend(manifest.probes.iter().map(|probe| id(&probe.name)));
+        }
+        // A table that can not be read names no ending: every fault then
+        // needs a rollback.
+        let table = FitTable::bundled().unwrap_or_else(|error| {
+            tracing::error!(
+                name: "agent_policy.fit_table.not_read",
+                { error.message = %error },
+                "the fit table can not be read, so no fault is known to end by itself"
+            );
+            FitTable::default()
+        });
+        let ends_by_itself = table
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry.ending, Some(Ending::Itself { .. })))
+            .map(crate::generator::FitEntry::id)
+            .collect();
+        Known {
+            actions,
+            probes,
+            ends_by_itself,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

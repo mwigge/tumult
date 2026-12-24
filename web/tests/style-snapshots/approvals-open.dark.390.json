@@ -1,0 +1,435 @@
+{
+  "page": "approvals-open",
+  "path": "/approvals",
+  "theme": "dark",
+  "width": 390,
+  "height": 844,
+  "elements": {
+    "html": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "block",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > header[banner].topbar": {
+      "display": "flex",
+      "background-color": "rgb(17, 22, 27)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 16px"
+    },
+    "div.shell > header[banner].topbar > span.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > header[banner].topbar > button[button].btn \"Menu\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 16px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading] \"Approvals\"": {
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > span.sub": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DEFINITION\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"RUN\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"TIER\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ENV\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"REQUESTED\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"EXPIRES\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"APPROVER\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"NOTE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable": {
+      "display": "table-row",
+      "background-color": "rgb(28, 36, 44)"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"▾\"": {
+      "color": "rgb(127, 140, 151)",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"pg-failover\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"pg-failover\" > button[button].row-button \"pg-failover\"": {
+      "display": "inline-block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"run-9\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"run-9\" > a[link] \"run-9\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"T2\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"T2\" > span.badge.warn": {
+      "color": "rgb(245, 158, 11)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.205333 0.177804 0.117333)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"production\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"operator · 1h ago\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"24h 0m\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"one approver\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Decision note\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Decision note\" > input[textbox] \"Decision note\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Approve Reject\"": {
+      "display": "flex",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Approve Reject\" > button[button].btn \"Approve\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].actions \"Approve Reject\" > button[button].btn.danger \"Reject\"": {
+      "color": "rgb(251, 80, 78)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(251, 80, 78)",
+      "border-right": "1px solid rgb(251, 80, 78)",
+      "border-bottom": "1px solid rgb(251, 80, 78)",
+      "border-left": "1px solid rgb(251, 80, 78)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\"": {
+      "display": "table-cell",
+      "background-color": "rgb(17, 22, 27)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-right": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-bottom": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-left": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-radius": "6px",
+      "padding": "12px",
+      "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note > ul[list]": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block",
+      "padding": "0px 0px 0px 16px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.in-view > div[status].note > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail": {
+      "display": "grid",
+      "grid-template-columns": "1fr 1fr",
+      "padding": "8px 4px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > h2[heading] \"PARAMETERS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > pre.mono.params": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > div #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > h2[heading] \"PIN HASH\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > div.mono.dim.hash": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > h2[heading] \"TOOLS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "padding": "0px 0px 0px 16px",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\" > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\" > li[listitem] > span": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > ul[list].tools \"Tools the approval binds\" > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > h2[heading] \"TARGET\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].detail-row > td[cell] \"PARAMETERS { \"region\": \"eu-north\" } PIN …\" > div.detail > div.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}

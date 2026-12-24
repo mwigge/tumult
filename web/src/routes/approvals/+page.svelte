@@ -2,10 +2,11 @@
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
     import { offersApprove } from '#lib/approval.js';
-    import { paramsText } from '#lib/run-params.js';
+    import { paramsText, planVars } from '#lib/run-params.js';
     import type { ApprovalQueueRow, MeResponse } from '#lib/types.js';
     import BoundTools from '#lib/components/BoundTools.svelte';
     import Badge from '#lib/components/Badge.svelte';
+    import PlanNotes from '#lib/components/PlanNotes.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -103,8 +104,24 @@
         }
     }
 
-    function toggle(runId: string) {
-        openId = openId === runId ? null : runId;
+    // The steps of each opened request under an entry of the operator, from
+    // the dry run of its plan. `null` when the daemon did not say.
+    let operatorSteps: Record<string, string[] | null> = $state({});
+
+    async function readSteps(row: ApprovalQueueRow) {
+        try {
+            const { run } = await api.run(row.run_id);
+            const vars = planVars(run.params_json);
+            const seen = await api.dryRun(run.registry_id, vars, row.env, row.target ?? undefined);
+            operatorSteps[row.run_id] = seen.valid ? (seen.operator_steps ?? []) : null;
+        } catch {
+            operatorSteps[row.run_id] = null;
+        }
+    }
+
+    function toggle(row: ApprovalQueueRow) {
+        openId = openId === row.run_id ? null : row.run_id;
+        if (openId) void readSteps(row);
     }
 
     /** Remaining TTL; `soon` (under 1h left, or lapsed) gets the warn tone, and says so. */
@@ -150,7 +167,7 @@
             <tbody>
                 {#each rows as row (row.run_id)}
                     {@const ttl = remaining(row.expires_at_ns)}
-                    <tr class="clickable" onclick={onRow(() => toggle(row.run_id))}>
+                    <tr class="clickable" onclick={onRow(() => toggle(row))}>
                         <td style="color: var(--text-faint)">
                             {openId === row.run_id ? '▾' : '▸'}
                         </td>
@@ -158,7 +175,7 @@
                             <button
                                 class="row-button"
                                 aria-expanded={openId === row.run_id}
-                                onclick={() => toggle(row.run_id)}
+                                onclick={() => toggle(row)}
                             >
                                 {row.definition_name ?? '—'}
                             </button>
@@ -250,6 +267,16 @@
                     {#if openId === row.run_id}
                         <tr class="detail-row">
                             <td colspan={canDecide ? 10 : 8}>
+                                <div class="in-view">
+                                    {#if operatorSteps[row.run_id] === null}
+                                        <span class="blocked-text">
+                                            The plan could not be read, so this page does not say
+                                            which steps the operator allowed.
+                                            <a href="/runs/{row.run_id}">Open the run</a>
+                                        </span>
+                                    {/if}
+                                    <PlanNotes operatorSteps={operatorSteps[row.run_id] ?? []} />
+                                </div>
                                 <div class="detail">
                                     <div>
                                         <h2>Parameters</h2>
@@ -292,6 +319,12 @@
     .blocked-text {
         color: var(--warn);
         font-size: var(--font-size-xs);
+    }
+    /* On a phone the table is wider than the screen: a note stays in view. */
+    .in-view {
+        position: sticky;
+        left: 0;
+        max-width: calc(100vw - 3 * var(--space-5));
     }
     .detail {
         display: grid;

@@ -495,9 +495,11 @@ impl Daemon {
             );
             Refused::Source("the daemon gave no answer; try again later".to_string())
         };
-        if let Ok(client) = reqwest::header::HeaderValue::from_bytes(client.as_bytes()) {
-            request = request.header(AGENT_CLIENT_HEADER, client);
-        }
+        // Always there: it tells the daemon that an agent asks. A name that
+        // no header can hold is left out.
+        let client = reqwest::header::HeaderValue::from_bytes(client.as_bytes())
+            .unwrap_or_else(|_| reqwest::header::HeaderValue::from_static(""));
+        request = request.header(AGENT_CLIENT_HEADER, client);
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }

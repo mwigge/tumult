@@ -7,6 +7,7 @@ target:
   system: demo-postgres
   technology: postgresql
   environment: demo
+blast_radius: "The open connections of demo-postgres end once. Its clients connect again"
 
 regulatory:
   frameworks[1]: NIS2

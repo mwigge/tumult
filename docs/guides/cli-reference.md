@@ -210,6 +210,10 @@ the experiment. So do the MCP tools and the daemon, see
 `configuration` or `secrets` value that is not set is only a warning here,
 as it may be set when the run starts. A run stops on it.
 
+A fault with no guard, no rollback, no environment or no blast radius is a
+warning: you may run the file, and the daemon refuses it
+[from an agent](../architecture/runs-and-approvals.md#what-an-agent-has-to-give-a-fault).
+
 A program that a step or the load needs and that is not on this machine is
 a warning too, as another machine may run the file:
 

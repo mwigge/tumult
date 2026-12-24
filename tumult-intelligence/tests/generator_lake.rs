@@ -455,3 +455,26 @@ fn what_a_caller_may_set_is_a_number_or_a_yes_or_no_for_every_fault() {
         ]
     );
 }
+
+/// A finding names one system: the suggestions for it are of that system
+/// alone, in whatever case it is written, and an unknown one is told apart
+/// from one that nothing fits.
+#[test]
+fn the_suggestions_for_one_system_are_of_that_system_alone() {
+    let made = Made::new()
+        .registered(&redis("cache", "cache", Some("staging")), 1)
+        .registered(&redis("queue", "queue", Some("staging")), 2);
+    let lake = made.seen_by(&["staging"]);
+
+    let of_the_cache = lake.suggest_for("Cache").expect("the lake knows the cache");
+
+    assert!(!of_the_cache.candidates.is_empty());
+    let every = lake.suggest(50).candidates;
+    let of_the_queue = every.iter().find(|c| c.draft.contains("system: queue"));
+    assert!(of_the_queue.is_some(), "{every:#?}");
+    for candidate in &of_the_cache.candidates {
+        assert!(candidate.draft.contains("system: cache"), "{candidate:?}");
+    }
+    assert_eq!(lake.suggest_for("no-such-system"), None);
+    assert_eq!(made.seen_by(&["prod"]).suggest_for("cache"), None);
+}

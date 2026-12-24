@@ -1654,6 +1654,12 @@ export interface DryRunRefusal {
     stops: 'run' | 'approval';
 }
 
+/** What a fault of a plan lacks: a person is warned, an agent is refused. */
+export interface PlanWarning {
+    rule: string;
+    reason: string;
+}
+
 export type DryRunResponse =
     | {
           valid: true;
@@ -1661,6 +1667,10 @@ export type DryRunResponse =
           plan: DryRunPlan;
           allowed: boolean;
           refusals: DryRunRefusal[];
+          /** Missing from a daemon before 3.1.2. */
+          warnings?: PlanWarning[];
+          /** A line for each step under an entry of the operator. */
+          operator_steps?: string[];
           execution_hash?: string;
           binding_hash?: string;
           execution_context?: {
@@ -1773,6 +1783,8 @@ export interface ApprovalDecision {
 
 export interface RunDetail {
     run: RunRow;
+    /** A line for each step that was under an entry of the operator, once the run ended. */
+    operator_steps?: string[];
     audit: RunAuditEntry[];
     /** T10: always present; `request` is null when the run never gated. */
     approval: {

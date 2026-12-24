@@ -431,7 +431,54 @@ pub fn token(role: &str) -> String {
 /// Write, as `name` in `dir`, an experiment whose one action runs `path`
 /// with `arguments`.
 pub fn write_process_experiment(dir: &Path, name: &str, path: &str, arguments: &[&str]) {
-    let experiment = tumult_core::types::Experiment {
+    write_experiment(dir, name, &process_experiment(path, arguments));
+}
+
+/// [`write_process_experiment`], with what an agent has to give a fault: a
+/// guard, a rollback, an environment and a blast radius.
+pub fn write_whole_experiment(dir: &Path, name: &str, path: &str, arguments: &[&str]) {
+    use tumult_core::types::{Activity, ActivityType, ExperimentTarget, Guard, Provider};
+    let mut experiment = process_experiment(path, arguments);
+    experiment.rollbacks = vec![Activity {
+        name: "undo".into(),
+        ..process_experiment("true", &[]).method.remove(0)
+    }];
+    experiment.guards = vec![Guard {
+        name: "healthy".into(),
+        probe: Activity {
+            name: "look".into(),
+            activity_type: ActivityType::Probe,
+            provider: Provider::Native {
+                plugin: "tumult-hold".into(),
+                function: "noop".into(),
+                arguments: [("text".to_string(), json!("up"))].into(),
+            },
+            tolerance: Some(tumult_core::types::Tolerance::Regex {
+                pattern: ".".into(),
+            }),
+            ..Default::default()
+        },
+        min_breaches: 1,
+    }];
+    experiment.target = Some(ExperimentTarget {
+        system: "shop".into(),
+        technology: None,
+        environment: Some("staging".into()),
+        criticality: None,
+        namespace: None,
+        version: None,
+    });
+    experiment.blast_radius = Some("One file".into());
+    write_experiment(dir, name, &experiment);
+}
+
+fn write_experiment(dir: &Path, name: &str, experiment: &tumult_core::types::Experiment) {
+    let toon = toon_format::encode_default(experiment).expect("encode the experiment");
+    std::fs::write(dir.join(name), toon).expect("write the experiment");
+}
+
+fn process_experiment(path: &str, arguments: &[&str]) -> tumult_core::types::Experiment {
+    tumult_core::types::Experiment {
         title: "Stdio test experiment".into(),
         method: vec![tumult_core::types::Activity {
             name: "echo-action".into(),
@@ -445,9 +492,7 @@ pub fn write_process_experiment(dir: &Path, name: &str, path: &str, arguments: &
             ..Default::default()
         }],
         ..Default::default()
-    };
-    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
-    std::fs::write(dir.join(name), toon).expect("write the experiment");
+    }
 }
 
 /// The settings that make a server write each of its start lines as JSON.

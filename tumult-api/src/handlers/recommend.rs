@@ -1,9 +1,13 @@
 //! `POST /api/risks/{id}/recommend` — risk → experiment → autopilot
 //! candidate. A passive finding names what is missing; this turns it into
-//! a registered experiment definition (scaffolded from the live fault
-//! catalog, or the existing experiment the finding is about) and an
-//! autopilot [`Candidate`] with a [`Trigger::Risk`] that the policy gate
+//! an experiment and an autopilot [`Candidate`] with a [`Trigger::Risk`] that the policy gate
 //! evaluates and records when a policy is loaded. Operators only.
+//!
+//! The experiment is the one the finding is about, or a draft of the
+//! generator ([`tumult_intelligence::generator`]) that fits the target of
+//! the finding. A target that no fault or load fits gets a 422 that says
+//! why, and nothing is kept. The draft is kept as `POST /api/drafts` keeps
+//! one, so only who sees its environment finds it.
 
 use std::collections::HashMap;
 
@@ -11,25 +15,25 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde::Serialize;
-use serde_json::{json, Map, Value};
-use tumult_autopilot::{AmbientContext, Candidate, ConfidenceTier, Trigger};
+use serde_json::{json, Value};
+use tumult_autopilot::{AmbientContext, ConfidenceTier, Trigger};
 use tumult_core::engine::parse_experiment;
-use tumult_core::types::ExperimentTarget;
+use tumult_intelligence::generator::{Candidate, Generated, NotDrafted};
 use tumult_risk::{Risk, Severity};
 
 use crate::auth::Principal;
-use crate::error::{not_found, unavailable, ApiError};
+use crate::error::{not_found, unavailable, unprocessable, ApiError};
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
 
-/// What the finding asks for: a new scaffolded fault, or a rerun of the
-/// experiment the finding is about.
+/// What the answer recommends: a draft that fits the target, or a rerun of
+/// the experiment the finding is about.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Recommendation {
     Scaffold {
-        plugin: &'static str,
-        action: &'static str,
+        plugin: String,
+        action: String,
         target: String,
         kind: String,
         rationale: String,
@@ -40,89 +44,102 @@ pub(crate) enum Recommendation {
     },
 }
 
-/// The fault that covers a discipline nobody has run against the target.
-fn fault_for_kind(kind: &str) -> Option<(&'static str, &'static str)> {
-    match kind {
-        "chaos" => Some(("tumult-process", "kill-process")),
-        "dr" => Some(("tumult-containers", "stop-container")),
-        "robustness" => Some(("tumult-stress", "cpu-stress")),
-        "performance" => Some(("tumult-network", "add-latency")),
-        _ => None,
-    }
+/// What a finding asks for, before a fault is looked for.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Wanted {
+    /// A test of the discipline `kind` that fits `target`.
+    Fitting {
+        target: String,
+        kind: String,
+        rationale: String,
+    },
+    Rerun {
+        experiment: String,
+        rationale: String,
+    },
 }
+
+/// The disciplines the generator has a fault or a load for.
+const DRAFTED_KINDS: [&str; 4] = ["chaos", "dr", "robustness", "performance"];
 
 /// Map one finding to the experiment that would retire it. `None` means no
 /// automated experiment fits (security findings, for one).
-pub(crate) fn recommendation_for(risk: &Risk) -> Option<Recommendation> {
+pub(crate) fn wanted_for(risk: &Risk) -> Option<Wanted> {
     let target = risk.target.clone().unwrap_or_else(|| risk.subject.clone());
     let kind = risk
         .recommended_kind
         .clone()
         .unwrap_or_else(|| "chaos".into());
-    let scaffold = |plugin, action, rationale: String| {
-        Some(Recommendation::Scaffold {
-            plugin,
-            action,
-            target: target.clone(),
-            kind: kind.clone(),
-            rationale,
-        })
+    let fitting = |rationale: String| {
+        DRAFTED_KINDS
+            .contains(&kind.as_str())
+            .then(|| Wanted::Fitting {
+                target: target.clone(),
+                kind: kind.clone(),
+                rationale,
+            })
     };
-    let rerun = |rationale: String| {
+    let rerun = |rationale: &str| {
         let experiment = risk.subject.split('/').next().unwrap_or("").to_string();
-        if experiment.is_empty() {
-            return None;
-        }
-        Some(Recommendation::Rerun {
+        (!experiment.is_empty()).then(|| Wanted::Rerun {
             experiment,
-            rationale,
+            rationale: rationale.to_string(),
         })
     };
     match risk.rule.as_str() {
-        "discipline_gap" => {
-            let (plugin, action) = fault_for_kind(&kind)?;
-            scaffold(
-                plugin,
-                action,
-                format!("no {kind} evidence for {target}; start with one bounded fault"),
-            )
-        }
-        "stale_evidence" => {
-            rerun("evidence is stale; rerun the latest experiment".into()).or_else(|| {
-                let (plugin, action) = fault_for_kind(&kind)?;
-                scaffold(
-                    plugin,
-                    action,
-                    format!("{kind} evidence for {target} is stale"),
-                )
-            })
-        }
+        "discipline_gap" => fitting(format!(
+            "no {kind} evidence for {target}; start with one bounded test"
+        )),
+        "stale_evidence" => rerun("evidence is stale; rerun the latest experiment")
+            .or_else(|| fitting(format!("{kind} evidence for {target} is stale"))),
         "latest_run_failed" | "objective_breached" | "recovery_target_missed" => {
-            rerun("the latest run deviated; rerun after the fix to close the finding".into())
+            rerun("the latest run deviated; rerun after the fix to close the finding")
         }
-        "never_run_definition" => rerun("a registered definition that never ran".into()),
-        "untested_dependency" => scaffold(
-            "tumult-network",
-            "partition-host",
-            format!("{target} is called but nothing has ever partitioned it"),
-        ),
-        "single_replica" | "no_pod_disruption_budget" => scaffold(
-            "tumult-containers",
-            "stop-container",
-            format!("{target} cannot lose an instance; prove what happens when it does"),
-        ),
-        "no_resource_limits" => scaffold(
-            "tumult-stress",
-            "memory-stress",
-            format!("{target} has no limits; find out what saturation does"),
-        ),
-        "no_readiness_probe" => scaffold(
-            "tumult-process",
-            "suspend-process",
-            format!("{target} has no readiness probe; a frozen process keeps receiving traffic"),
-        ),
+        "never_run_definition" => rerun("a registered definition that never ran"),
+        "untested_dependency" => fitting(format!("{target} is called but nothing ever tested it")),
+        "single_replica" | "no_pod_disruption_budget" => fitting(format!(
+            "{target} cannot lose an instance; prove what happens when it does"
+        )),
+        "no_resource_limits" => fitting(format!(
+            "{target} has no limits; find out what a fault does to it"
+        )),
+        "no_readiness_probe" => fitting(format!(
+            "{target} has no readiness probe; it keeps receiving traffic while it is down"
+        )),
         _ => None,
     }
+}
+
+/// Whether `candidate` tests the discipline `kind`: a load for performance,
+/// a fault that a rollback recovers from for recovery, else any fault.
+fn tests_the(kind: &str, candidate: &Candidate) -> bool {
+    match kind {
+        "performance" => candidate.kind == "load",
+        "dr" => candidate.kind == "fault" && candidate.rollback.is_some(),
+        _ => candidate.kind == "fault",
+    }
+}
+
+/// Why nothing the generator has fits `target` for a test of `kind`.
+fn nothing_fits(target: &str, kind: &str, found: Option<&Generated>) -> String {
+    let because = match found {
+        None => "no registered experiment names it as its target, so its kind of system and its \
+             address are not known"
+            .to_string(),
+        Some(found) if !found.not_offered.is_empty() => {
+            let reasons: std::collections::BTreeSet<&str> = found
+                .not_offered
+                .iter()
+                .map(|not| not.reason.as_str())
+                .collect();
+            reasons.into_iter().collect::<Vec<_>>().join("; ")
+        }
+        Some(found) if found.candidates.is_empty() => {
+            "no fault that fits it is due: each ran not long ago".to_string()
+        }
+        Some(_) => format!("what fits it is no {kind} test"),
+    };
+    format!("no {kind} test fits {target}: {because}")
 }
 
 fn confidence(risk: &Risk) -> ConfidenceTier {
@@ -133,25 +150,12 @@ fn confidence(risk: &Risk) -> ConfidenceTier {
     }
 }
 
-/// Set the discipline and the target block the scaffolder does not know
-/// about, so the registered definition scores and gates by target.
-fn with_kind_and_target(
-    toon: &str,
-    kind: &str,
-    target: &str,
-    env: Option<&str>,
-) -> Result<String, String> {
+/// The draft `toon` as a test of the discipline `kind`, so its run scores
+/// there.
+fn with_kind(toon: &str, kind: &str) -> Result<String, String> {
     let mut experiment = parse_experiment(toon).map_err(|e| e.to_string())?;
     experiment.kind =
         serde_json::from_value(json!(kind)).map_err(|e| format!("unknown kind '{kind}': {e}"))?;
-    experiment.target = Some(ExperimentTarget {
-        system: target.to_string(),
-        technology: None,
-        environment: env.map(str::to_string),
-        criticality: None,
-        namespace: None,
-        version: None,
-    });
     tumult_authoring::encode_experiment(&experiment).map_err(|e| e.to_string())
 }
 
@@ -160,64 +164,79 @@ struct Registered {
     name: String,
     registered: bool,
     toon: Option<String>,
+    /// The draft it is, for one the generator made.
+    draft: Option<Value>,
     introspection: tumult_ingest::approvals::Introspection,
 }
 
-async fn register_scaffold(
+/// Keep the draft of the first candidate that fits `target` for a test of
+/// `kind` and that the daemon would run: its fault, and the definition.
+///
+/// The generator reads only what `principal` sees, and in the environment
+/// of the finding when it names one.
+async fn draft_what_fits(
     state: &ApiState,
     principal: &Principal,
     risk: &Risk,
-    plugin: &str,
-    action: &str,
     target: &str,
     kind: &str,
-) -> Result<Registered, ApiError> {
-    let body: crate::authoring::ScaffoldBody = serde_json::from_value(json!({
-        "plugin": plugin,
-        "action": action,
-        "args": Map::<String, Value>::new(),
-        "target": target,
-        "title": format!("{} — {}", risk.title, target),
-    }))
-    .map_err(|e| internal(e.to_string()))?;
-    let scaffolded = tokio::task::spawn_blocking(move || {
-        crate::authoring::scaffold_json(&crate::authoring::load_catalog(), &body)
+) -> Result<(String, Registered), ApiError> {
+    let envs = match &risk.environment {
+        Some(environment) => vec![environment.clone()],
+        None => principal.env_scopes.clone(),
+    };
+    let lake = crate::drafts::read_lake(state, envs).await?;
+    let (system, discipline) = (target.to_string(), kind.to_string());
+    let (found, drafted) = tokio::task::spawn_blocking(move || {
+        let found = lake.suggest_for(&system);
+        let fitting = found.iter().flat_map(|found| &found.candidates);
+        let drafted: Vec<Result<Candidate, NotDrafted>> = fitting
+            .filter(|candidate| tests_the(&discipline, candidate))
+            .map(|candidate| lake.draft(&candidate.id, &std::collections::BTreeMap::new()))
+            .collect();
+        (found, drafted)
     })
     .await
-    .map_err(|e| internal(format!("scaffold task failed: {e}")))?
-    .map_err(|e| ApiError::from(axum::response::IntoResponse::into_response(e)))?;
-    if scaffolded["valid"] != true {
-        return Err(internal(format!(
-            "scaffold did not validate: {}",
-            scaffolded["validation_error"]
-        )));
+    .map_err(|e| internal(format!("the generator failed: {e}")))?;
+    if drafted.is_empty() {
+        return Err(unprocessable(nothing_fits(target, kind, found.as_ref())));
     }
-    let toon = with_kind_and_target(
-        scaffolded["toon"].as_str().unwrap_or_default(),
-        kind,
-        target,
-        risk.environment.as_deref(),
-    )
-    .map_err(internal)?;
-    let vars = HashMap::new();
-    let experiment = crate::runs::preview_experiment(&toon, &vars).map_err(internal)?;
-    let introspection = tumult_ingest::approvals::introspect(&experiment);
-    let registration = crate::registry::register_definition(
-        state,
-        &toon,
-        &experiment.title,
-        principal.actor().or_else(|| Some("api".into())),
-        false,
-        "run registration is not wired (no ingest handle)",
-    )
-    .await?;
-    Ok(Registered {
-        id: registration.id,
-        name: registration.name,
-        registered: registration.registered,
-        toon: Some(toon),
-        introspection,
-    })
+    let mut refused = Vec::new();
+    for candidate in drafted {
+        let candidate = match candidate {
+            Ok(candidate) => candidate,
+            Err(NotDrafted::NoSuchCandidate) => continue,
+            Err(NotDrafted::Refused(reason)) => {
+                refused.push(reason);
+                continue;
+            }
+        };
+        let toon = with_kind(&candidate.draft, kind).map_err(internal)?;
+        let preview = match crate::runs::checked(state, &toon, &HashMap::new()).await? {
+            Ok(preview) => preview,
+            Err(answer) => {
+                let why = answer["error"].as_str().unwrap_or_default();
+                refused.push(format!("{}: {why}", candidate.function));
+                continue;
+            }
+        };
+        let (draft, kept) =
+            crate::drafts::keep_candidate(state, principal, &candidate, &toon, &preview.title)
+                .await?;
+        let definition = Registered {
+            id: tumult_lake::draft_definition_id(&tumult_lake::definition_hash(&toon)),
+            name: preview.title.clone(),
+            registered: kept.made,
+            toon: Some(toon),
+            draft: Some(json!({"id": draft.id, "version": kept.version})),
+            introspection: tumult_ingest::approvals::introspect(&preview),
+        };
+        return Ok((candidate.function, definition));
+    }
+    Err(unprocessable(format!(
+        "no {kind} test that fits {target} can run here: {}",
+        refused.join("; ")
+    )))
 }
 
 async fn find_registered(state: &ApiState, name: &str) -> Result<Registered, ApiError> {
@@ -242,15 +261,18 @@ async fn find_registered(state: &ApiState, name: &str) -> Result<Registered, Api
         name: row["name"].as_str().unwrap_or_default().to_string(),
         registered: false,
         toon: None,
+        draft: None,
         introspection: tumult_ingest::approvals::introspect(&experiment),
     })
 }
 
-fn candidate_for(risk: &Risk, rec: &Recommendation, reg: &Registered) -> Candidate {
+fn candidate_for(
+    risk: &Risk,
+    rec: &Recommendation,
+    reg: &Registered,
+) -> tumult_autopilot::Candidate {
     let (plugin, action) = match rec {
-        Recommendation::Scaffold { plugin, action, .. } => {
-            ((*plugin).to_string(), (*action).to_string())
-        }
+        Recommendation::Scaffold { plugin, action, .. } => (plugin.clone(), action.clone()),
         Recommendation::Rerun { .. } => reg
             .introspection
             .first_fault
@@ -262,7 +284,7 @@ fn candidate_for(risk: &Risk, rec: &Recommendation, reg: &Registered) -> Candida
             rationale.clone()
         }
     };
-    Candidate {
+    tumult_autopilot::Candidate {
         id: uuid::Uuid::new_v4().to_string(),
         service_id: risk.target.clone().unwrap_or_else(|| risk.subject.clone()),
         tier: risk.environment.clone(),
@@ -290,7 +312,7 @@ fn candidate_for(risk: &Risk, rec: &Recommendation, reg: &Registered) -> Candida
 async fn decide(
     state: &ApiState,
     risk: &Risk,
-    candidate: &Candidate,
+    candidate: &tumult_autopilot::Candidate,
     open_deviation: bool,
 ) -> Result<(Value, Option<Value>), ApiError> {
     let validator = tumult_autopilot::validate(candidate);
@@ -381,7 +403,7 @@ pub(crate) async fn recommend(
     else {
         return Err(not_found(format!("no current risk with id {id}")));
     };
-    let Some(rec) = recommendation_for(&risk) else {
+    let Some(wanted) = wanted_for(&risk) else {
         return Err(ApiError::from(axum::response::IntoResponse::into_response(
             (
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -396,15 +418,35 @@ pub(crate) async fn recommend(
             "recommendations are not wired (no ingest handle)",
         ));
     }
-    let registered = match &rec {
-        Recommendation::Scaffold {
-            plugin,
-            action,
+    let (rec, registered) = match wanted {
+        Wanted::Fitting {
             target,
             kind,
-            ..
-        } => register_scaffold(&state, &principal, &risk, plugin, action, target, kind).await?,
-        Recommendation::Rerun { experiment, .. } => find_registered(&state, experiment).await?,
+            rationale,
+        } => {
+            let (function, registered) =
+                draft_what_fits(&state, &principal, &risk, &target, &kind).await?;
+            let (plugin, action) = function.split_once("::").unwrap_or((&function, ""));
+            let rec = Recommendation::Scaffold {
+                plugin: plugin.to_string(),
+                action: action.to_string(),
+                target,
+                kind,
+                rationale,
+            };
+            (rec, registered)
+        }
+        Wanted::Rerun {
+            experiment,
+            rationale,
+        } => {
+            let registered = find_registered(&state, &experiment).await?;
+            let rec = Recommendation::Rerun {
+                experiment,
+                rationale,
+            };
+            (rec, registered)
+        }
     };
     let candidate = candidate_for(&risk, &rec, &registered);
     let open_deviation = report.risks.iter().any(|r| {
@@ -424,6 +466,7 @@ pub(crate) async fn recommend(
                 "name": registered.name,
                 "registered": registered.registered,
                 "toon": registered.toon,
+                "draft": registered.draft,
             },
             "candidate": candidate,
             "validator": validator,
@@ -472,67 +515,134 @@ mod tests {
     }
 
     #[test]
-    fn discipline_gaps_scaffold_a_fault_for_the_kind() {
-        let rec = recommendation_for(&risk("discipline_gap", Some("dr"), "dr")).unwrap();
-        match rec {
-            Recommendation::Scaffold {
-                plugin,
-                action,
-                target,
-                kind,
-                ..
-            } => {
-                assert_eq!((plugin, action), ("tumult-containers", "stop-container"));
-                assert_eq!((target.as_str(), kind.as_str()), ("database", "dr"));
-            }
-            Recommendation::Rerun { .. } => panic!("expected a scaffold"),
+    fn a_discipline_gap_wants_a_fitting_test_of_the_kind() {
+        let gap = |kind| wanted_for(&risk("discipline_gap", Some(kind), kind));
+        for named in ["chaos", "dr", "robustness", "performance"] {
+            assert!(
+                matches!(
+                    gap(named),
+                    Some(Wanted::Fitting { ref target, ref kind, .. })
+                        if target == "database" && kind == named
+                ),
+                "{named}"
+            );
         }
-        assert!(
-            recommendation_for(&risk("discipline_gap", Some("security"), "security")).is_none()
-        );
+        assert_eq!(gap("security"), None);
     }
 
     #[test]
     fn evidence_findings_rerun_the_experiment_they_are_about() {
-        let rec = recommendation_for(&risk("objective_breached", None, "pg-failover/p99")).unwrap();
-        assert_eq!(
-            rec,
-            match rec {
-                Recommendation::Rerun { ref experiment, .. } => {
-                    assert_eq!(experiment, "pg-failover");
-                    rec.clone()
-                }
-                Recommendation::Scaffold { .. } => panic!("expected a rerun"),
-            }
-        );
+        for (rule, subject, named) in [
+            ("objective_breached", "pg-failover/p99", "pg-failover"),
+            ("never_run_definition", "reg-1", "reg-1"),
+            ("stale_evidence", "nightly", "nightly"),
+        ] {
+            assert!(
+                matches!(
+                    wanted_for(&risk(rule, None, subject)),
+                    Some(Wanted::Rerun { ref experiment, .. }) if experiment == named
+                ),
+                "{rule}"
+            );
+        }
+        assert_eq!(wanted_for(&risk("latest_run_failed", None, "")), None);
         assert!(matches!(
-            recommendation_for(&risk("never_run_definition", None, "reg-1")).unwrap(),
-            Recommendation::Rerun { ref experiment, .. } if experiment == "reg-1"
+            wanted_for(&risk("stale_evidence", Some("dr"), "")),
+            Some(Wanted::Fitting { .. })
         ));
     }
 
     #[test]
-    fn manifest_and_dependency_findings_pick_the_matching_fault() {
-        let dep = risk("untested_dependency", Some("chaos"), "payments");
-        let mut dep = dep;
-        dep.target = None;
+    fn manifest_and_dependency_findings_want_a_test_of_their_target() {
+        let mut dependency = risk("untested_dependency", Some("chaos"), "payments");
+        dependency.target = None;
         assert!(matches!(
-            recommendation_for(&dep).unwrap(),
-            Recommendation::Scaffold { action: "partition-host", ref target, .. } if target == "payments"
+            wanted_for(&dependency),
+            Some(Wanted::Fitting { ref target, .. }) if target == "payments"
         ));
-        assert!(matches!(
-            recommendation_for(&risk("no_resource_limits", None, "demo/api")).unwrap(),
-            Recommendation::Scaffold {
-                action: "memory-stress",
-                ..
-            }
-        ));
-        assert!(recommendation_for(&risk("unknown_rule", None, "x")).is_none());
+        for rule in [
+            "single_replica",
+            "no_pod_disruption_budget",
+            "no_resource_limits",
+            "no_readiness_probe",
+        ] {
+            assert!(
+                matches!(
+                    wanted_for(&risk(rule, None, "demo/api")),
+                    Some(Wanted::Fitting { ref kind, .. }) if kind == "chaos"
+                ),
+                "{rule}"
+            );
+        }
+        assert_eq!(wanted_for(&risk("unknown_rule", None, "x")), None);
     }
 
-    /// What the scaffolder hands over: encoder output, which already
-    /// names the default kind.
-    fn scaffolded() -> String {
+    #[test]
+    fn why_nothing_fits_says_what_is_known_of_the_target() {
+        let not = |reason: &str| tumult_intelligence::generator::NotOffered {
+            target: "def:database".into(),
+            function: String::new(),
+            reason: reason.into(),
+        };
+        let mut found = Generated::default();
+        let unknown = nothing_fits("database", "dr", None);
+        let nothing_due = nothing_fits("database", "dr", Some(&found));
+        found.not_offered = vec![not("of no class"), not("of no class"), not("no host")];
+        let not_offered = nothing_fits("database", "dr", Some(&found));
+
+        assert!(unknown.starts_with("no dr test fits database: no registered"));
+        assert!(nothing_due.contains("is due"), "{nothing_due}");
+        assert_eq!(
+            not_offered,
+            "no dr test fits database: no host; of no class"
+        );
+    }
+
+    /// The faults of a Redis server in a container: some end by themselves,
+    /// and the pause of the container ends by its rollback.
+    #[test]
+    fn a_recovery_test_has_a_rollback_and_a_performance_test_is_a_load() {
+        use tumult_intelligence::generator::{generate, FitTable, Knowledge, Property, Target};
+        let mut cache = Target::new("def:cache", "cache", "ext")
+            .with(Property::Container, "cache-1", "a test")
+            .with(Property::Host, "cache.shop", "a test")
+            .with(Property::Port, "6379", "a test");
+        cache.technology = Some("redis".into());
+        cache.environment = Some("staging".into());
+        let found = generate(
+            &[cache],
+            &FitTable::bundled().unwrap(),
+            &Knowledge::default(),
+            &tumult_plugin::discovery::bundled(),
+            50,
+        );
+        let of = |kind: &str| -> Vec<bool> {
+            let fitting = found.candidates.iter().filter(|c| tests_the(kind, c));
+            fitting.map(|c| c.rollback.is_some()).collect()
+        };
+
+        assert!(of("chaos").contains(&true) && of("chaos").contains(&false));
+        assert_eq!(of("robustness"), of("chaos"));
+        assert!(!of("dr").is_empty() && of("dr").iter().all(|undone| *undone));
+        assert_eq!(of("performance"), Vec::<bool>::new());
+
+        let fits_another = Generated {
+            not_offered: Vec::new(),
+            ..found.clone()
+        };
+        assert_eq!(
+            nothing_fits("cache", "performance", Some(&fits_another)),
+            "no performance test fits cache: what fits it is no performance test"
+        );
+
+        let mut load = found.candidates[0].clone();
+        load.kind = "load";
+        assert!(tests_the("performance", &load));
+        assert!(!tests_the("dr", &load) && !tests_the("chaos", &load));
+    }
+
+    /// The text of a draft, which names the default kind.
+    fn drafted() -> String {
         let toon = toon_format::encode_default(&Experiment {
             title: "t".into(),
             ..Default::default()
@@ -543,29 +653,16 @@ mod tests {
     }
 
     #[test]
-    fn kind_and_target_are_set_on_the_definition() {
-        let toon = with_kind_and_target(&scaffolded(), "dr", "db", Some("demo")).unwrap();
+    fn the_kind_is_set_once_on_the_draft() {
+        let toon = with_kind(&drafted(), "dr").unwrap();
 
-        let read = parse_experiment(&toon).unwrap();
-        assert_eq!(read.kind, TestKind::Dr);
-        let target = read.target.unwrap();
-        assert_eq!(target.system, "db");
-        assert_eq!(target.environment.as_deref(), Some("demo"));
+        assert_eq!(parse_experiment(&toon).unwrap().kind, TestKind::Dr);
         assert_eq!(toon.matches("kind:").count(), 1, "{toon}");
     }
 
     #[test]
-    fn a_target_without_an_environment_names_only_the_system() {
-        let toon = with_kind_and_target(&scaffolded(), "chaos", "db", None).unwrap();
-
-        let target = parse_experiment(&toon).unwrap().target.unwrap();
-        assert_eq!(target.system, "db");
-        assert_eq!(target.environment, None);
-    }
-
-    #[test]
     fn a_kind_that_does_not_exist_is_an_error() {
-        let error = with_kind_and_target(&scaffolded(), "mayhem", "db", None).unwrap_err();
+        let error = with_kind(&drafted(), "mayhem").unwrap_err();
 
         assert!(error.contains("unknown kind 'mayhem'"), "{error}");
     }

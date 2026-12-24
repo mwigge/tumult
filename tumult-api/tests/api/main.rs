@@ -6,6 +6,7 @@
 //! port, every endpoint exercised over HTTP.
 
 #[cfg(unix)]
+mod agent_policy;
 mod approval_binding;
 mod approval_hints;
 #[cfg(unix)]
@@ -56,6 +57,7 @@ mod mcp_tokens;
 mod metrics_query;
 mod old_journals;
 mod one_approver;
+mod operator_steps;
 mod org;
 mod overview_answers;
 mod perf;

@@ -232,3 +232,48 @@ async fn a_scheduled_run_of_a_draft_slo_in_freeze_that_holds_starts() {
     assert_eq!(fired, 1, "only an active SLO holds a run");
     assert_eq!(run_count(&fx), 1);
 }
+
+/// An executor whose policy refuses each plan.
+struct RefusingExecutor;
+
+impl ActivityExecutor for RefusingExecutor {
+    fn execute(&self, _activity: &Activity) -> ActivityOutcome {
+        unreachable!("a refused plan runs no step")
+    }
+
+    fn refusals_of(
+        &self,
+        _experiment: &tumult_core::types::Experiment,
+    ) -> Vec<tumult_core::tool_policy::PlanRefusal> {
+        vec![tumult_core::tool_policy::PlanRefusal::NotTaken(
+            "the entry expired".into(),
+        )]
+    }
+}
+
+/// The operator took back what lets a step run after the schedule was made.
+#[tokio::test]
+async fn a_schedule_of_a_plan_that_is_refused_now_asks_no_one_and_moves_on() {
+    let fx = fixture("").await;
+    let refusing = RunQueue::spawn(
+        fx.ingest.clone(),
+        fx.db_path.clone(),
+        RunQueueConfig::default(),
+        Arc::new(|_| Arc::new(RefusingExecutor) as Arc<dyn ActivityExecutor>),
+    );
+    let (logs, _guard) = crate::test_logs::capture();
+
+    let fired = super::fire_due_schedules(&fx.db_path, &fx.ingest, &refusing)
+        .await
+        .unwrap();
+
+    assert_eq!(fired, 0);
+    assert_eq!(run_count(&fx), 0, "no one is asked to approve it");
+    assert!(
+        the_schedule(&fx).next_run_at_ns > 1,
+        "it does not try again at each tick"
+    );
+    let text = logs.text();
+    assert!(text.contains("the entry expired"), "{text}");
+    assert!(text.contains("schedule.id=nightly"), "{text}");
+}

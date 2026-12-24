@@ -462,6 +462,8 @@ and the answer.
 |---|---|
 | `allowed` | Whether the daemon would run the plan |
 | `refusals` | Each rule that says no: its `rule`, the `reason`, and what it `stops`: `run`, or `approval` for a rule that holds the approval as things are now |
+| `warnings` | What a fault of the plan lacks, for a person. For an agent the same are `refusals`. See [What an agent has to give a fault](#what-an-agent-has-to-give-a-fault) |
+| `operator_steps` | A line for each step that runs under an entry of the operator, not as a tool Tumult provides |
 | `tier`, `needs_approval`, `approver_role` | The risk tier, and who has to approve the run. For `dev` when the request has no `env` |
 | `tools` | Each tool of the plan with its digest. Empty when a rule refuses or holds the plan |
 | `plan` | The steps in order, with secret and configuration values masked. `plan.scope` is its [blast radius](#the-blast-radius-of-a-plan) |
@@ -492,11 +494,45 @@ and the answer.
 | `tool.not_ready` | A step or the load needs a program that is not on the machine of the daemon, or the tool policy could not be taken |
 | `tool.docker_socket_needed` | A step gives the Docker socket to a container, as a Pumba fault does, and the steps of the daemon reach Docker another way |
 | Any other `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
+| `agent.guard`, `agent.rollback`, `agent.environment`, `agent.blast_radius` | An agent asks, and the fault [lacks it](#what-an-agent-has-to-give-a-fault) |
 | `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |
 | `execution.not_bound` | The [execution binding](../guides/execution-bindings.md) names another environment or target |
 | `autopilot_policy` and the names of its rules | [What can still hold a T3 approval](#what-can-still-hold-a-t3-approval) |
 
 No answer holds a secret value or a folder of the host.
+
+#### What an agent has to give a fault
+
+An agent may not ask for a fault without what keeps it in bounds. The daemon
+refuses the run and names each part that is missing, before a person is
+asked.
+
+| Rule | The plan has |
+|---|---|
+| `agent.guard` | A guard: the probe that stops the run when the target gets worse than planned |
+| `agent.rollback` | A rollback, when the fault does not end by itself. A step of `tumult-hold` is no rollback: it only waits |
+| `agent.environment` | `target.environment` |
+| `agent.blast_radius` | A `blast_radius` note |
+
+- A fault that ends by itself, such as `cpu-stress` with its duration, needs
+  no rollback.
+- A plan that only measures, waits or undoes something has no fault and
+  needs none of the four.
+- Tumult knows its own tools. A program, a request and a plugin of the
+  operator count as a fault that stays when their step is an `action`.
+
+A person is warned of the same and may ask for the run: **New run** and
+`tumult validate` show it. A draft of the generator has all four.
+
+#### Steps the operator allowed
+
+A step under an entry of the [tool policy](../security/what-an-experiment-may-run.md)
+is no tool that Tumult provides. Krönika says which steps are:
+
+| When | Where | From |
+|---|---|---|
+| Before the run | **New run**, the page of the run, and an open row of **Approvals** | The dry run |
+| After the run | The page of the run | What the journal recorded, kept in the audit trail as `under_operator_entries` |
 
 #### The blast radius of a plan
 

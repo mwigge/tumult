@@ -7,6 +7,7 @@ target:
   system: demo-agent
   technology: agent
   environment: demo
+blast_radius: "None outside the run: the scenario talks to an adapter of its own"
 
 steady_state_hypothesis:
   title: demo-app is healthy before the agentic scenario
@@ -21,6 +22,24 @@ steady_state_hypothesis:
           url: "http://demo-app:8080/health"
           body_contains: ok
           timeout_s: 5
+
+guards[1]:
+  - name: app-health-guard
+    probe:
+      name: app-health-watch
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/health"
+          body_contains: ok
+          timeout_s: 3
+      tolerance:
+        type: regex
+        pattern: "\"status\":2[0-9][0-9]"
+    min_breaches: 3
 
 method[1]:
   - name: agentic-smoke

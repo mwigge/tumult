@@ -153,6 +153,36 @@ pub(crate) async fn refusals_of(
     Ok(judged.map(|(refusals, _)| refusals).unwrap_or_default())
 }
 
+/// What the plan `preview`, as a page shows it, lacks for a run that an
+/// agent asks for ([`tumult_intelligence::agent_policy`]).
+pub(crate) fn lacks_for_an_agent(preview: &tumult_core::types::Experiment) -> Vec<Refusal> {
+    tumult_intelligence::agent_policy::lacks(preview)
+        .into_iter()
+        .map(|lack| Refusal::new(lack.rule, lack.reason))
+        .collect()
+}
+
+/// Each step of the plan `resolved` that a run in `env` starts under an
+/// entry of the operator, as the definition `toon` names it: none when the
+/// daemon has no run queue.
+pub(crate) async fn operator_steps(
+    state: &ApiState,
+    toon: &str,
+    resolved: &tumult_core::types::Experiment,
+    env: &str,
+) -> Result<Vec<String>, ApiError> {
+    let Some(queue) = state.runs_handle().cloned() else {
+        return Ok(Vec::new());
+    };
+    let written = tumult_core::engine::parse_experiment(toon)
+        .map_err(|_| bad_request("the definition can not be read"))?;
+    let (resolved, env) = (resolved.clone(), env.to_string());
+    // It reads the plugin folders of the admin.
+    tokio::task::spawn_blocking(move || queue.operator_steps(&written, &resolved, &env))
+        .await
+        .map_err(|e| crate::sql_util::internal(format!("judge task failed: {e}")))
+}
+
 /// The 422 of a run that could not start: every reason, and each refusal
 /// with its rule.
 pub(crate) fn can_not_start(refusals: &[Refusal]) -> ApiError {

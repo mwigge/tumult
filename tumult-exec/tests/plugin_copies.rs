@@ -205,7 +205,8 @@ fn a_private_copy_changed_during_a_run_is_refused_before_the_step() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap_or_default();
     assert!(
-        error.starts_with("the private copy of the plugin 'admin-plugin' changed during the run"),
+        error.starts_with("the private copy of the plugin 'admin-plugin' changed during the run")
+            && error.ends_with("Changed: actions/say.sh"),
         "{error}"
     );
     assert!(!marker.exists(), "the changed copy ran");
@@ -554,4 +555,33 @@ fn a_copy_broken_during_a_run_is_named_without_its_path_in_the_journal() {
             "{event}"
         );
     }
+}
+
+/// A dry run asks which steps are under an entry of the admin: each by its
+/// place, and none for a plan that is refused.
+#[test]
+fn a_step_of_an_admin_plugin_is_named_by_its_place_and_its_list() {
+    let (dir, _temp, _env) = own_temp();
+    let folder = dir.path().join("admin-plugin");
+    write_plugin(&folder, "checked");
+    let executor = policy::executor_with_plugins(&[&folder], &[]);
+    let bundled = Activity {
+        provider: Provider::Native {
+            plugin: "tumult-hold".into(),
+            function: "noop".into(),
+            arguments: HashMap::from([("text".to_string(), "x".into())]),
+        },
+        ..say("tumult-hold", None)
+    };
+
+    let steps = executor.admin_steps_of(&plan(vec![bundled, say("admin-plugin", None)]));
+    let refused = executor.admin_steps_of(&plan(vec![
+        say("admin-plugin", None),
+        say("no-such-plugin", None),
+    ]));
+
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert_eq!(steps[0].place, tumult_core::tool_policy::Place::Method(1));
+    assert_eq!(steps[0].entry.list, "allow_plugins");
+    assert_eq!(refused, []);
 }
