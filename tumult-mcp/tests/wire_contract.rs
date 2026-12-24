@@ -215,13 +215,17 @@ fn a_tool_result_has_text_structured_content_and_resource_links() {
 
     let journal = setup.workspace.join("journal.toon");
     let journal = journal.canonicalize().expect("the journal of the run");
-    let listed = json!({
-        "content": [{ "type": "text", "text": journal }, ran["content"][1]],
-        "structuredContent": { "items": [journal], "total": 1, "offset": 0, "limit": 100 },
-    });
+    let listed = |journal: Value| {
+        json!({
+            "content": [{ "type": "text", "text": journal }, ran["content"][1]],
+            "structuredContent": { "items": [journal], "total": 1, "offset": 0, "limit": 100 },
+        })
+    };
     let journals = json!({ "path": "." });
-    assert_eq!(stdio.call("tumult_list_journals", journals.clone()), listed);
-    assert_eq!(session.call("tumult_list_journals", &journals), listed);
+    let own = stdio.call("tumult_list_journals", journals.clone());
+    assert_eq!(own, listed(json!(journal)));
+    let remote = session.call("tumult_list_journals", &journals);
+    assert_eq!(remote, listed(json!("journal.toon")));
 }
 
 /// Whatever is wrong with the arguments, the refusal names the tool: one that

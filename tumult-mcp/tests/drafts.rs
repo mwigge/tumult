@@ -140,15 +140,29 @@ impl Story {
     }
 
     /// The daemon may aim at the caches, and finds a `redis-cli` that notes
-    /// each call and answers as a healthy server.
+    /// each call, hangs when it is told to, and answers as a healthy server.
     fn policy(setup: &Setup) -> PathBuf {
         let bin = setup.outside.join("bin");
         std::fs::create_dir(&bin).expect("a folder");
         let program = bin.join("redis-cli");
         let calls = setup.outside.join("calls");
         let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\necho PONG\n",
-            calls.display()
+            r#"#!/bin/sh
+echo "$*" >> '{calls}'
+now=$(/usr/bin/date +%s)
+case "$*" in
+  *"DEBUG SLEEP"*)
+    for seconds in "$@"; do :; done
+    echo $((now + seconds)) > '{calls}.until'
+    /usr/bin/sleep "$seconds"
+    echo OK ;;
+  *)
+    until=$(/usr/bin/cat '{calls}.until' 2>/dev/null || echo 0)
+    [ "$until" -le "$now" ] || /usr/bin/sleep $((until - now))
+    echo PONG ;;
+esac
+"#,
+            calls = calls.display()
         );
         std::fs::write(&program, script).expect("a program");
         let load = bin.join("oha");
@@ -640,7 +654,7 @@ fn a_draft_brings_its_environment_to_its_dry_run_and_to_its_request() {
             "{tool}: {said}"
         );
     }
-    let its_own = json!({ "draft": made["draft"], "target": "cache" });
+    let its_own = json!({ "draft": made["draft"], "target": TOLD });
     facts(&olga.call("tumult_dry_run", &its_own));
 
     let no_draft = json!({

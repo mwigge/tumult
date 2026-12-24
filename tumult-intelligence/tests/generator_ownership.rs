@@ -240,6 +240,32 @@ fn a_target_is_never_put_together_from_two_servers() {
     assert!(found.contains("db-a.shop"), "{found}");
 }
 
+/// A container and a host that both have the name of the system are one
+/// server. Two containers with its name are not.
+#[test]
+fn a_container_and_a_host_with_the_name_of_the_system_are_one_server() {
+    let hang = |arguments: &[(&str, &str)]| step("tumult-db-redis", "simulate-hang", arguments, A);
+    let pause = |container| in_container("tumult-containers", "pause-container", container, A);
+    let drill = |steps| def("cache drill", "cache", "redis", steps, vec![]);
+    let both = drill(vec![
+        hang(&[("redis_host", "cache.shop")]),
+        pause("cache-1"),
+    ]);
+    let (found, _) = offered(&[both]);
+    assert_eq!(aimed_at(&found, "cache-1").len(), 2);
+    assert_eq!(aimed_at(&found, "cache.shop").len(), 2);
+
+    let (found, _) = offered(&[drill(vec![pause("cache-1"), pause("cache-2")])]);
+    assert_eq!(aimed_at(&found, "cache-1").len(), 2);
+    assert_eq!(aimed_at(&found, "cache-2"), []);
+
+    let apart = drill(vec![hang(&[("redis_host", "10.0.0.7")]), pause("cache-1")]);
+    let (found, not) = offered(&[apart]);
+    assert_eq!(aimed_at(&found, "cache-1"), []);
+    let why = no_pause(&not, "def:cache drill");
+    assert!(why.contains("two servers, 10.0.0.7 and cache-1"), "{why}");
+}
+
 fn check(url: &str, more: &[(&str, serde_json::Value)]) -> Activity {
     let mut arguments = HashMap::from([("url".to_string(), url.into())]);
     arguments.extend(more.iter().map(|(n, v)| ((*n).to_string(), v.clone())));

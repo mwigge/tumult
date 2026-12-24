@@ -143,13 +143,29 @@ pub(super) fn take_its_server<'s>(
         .filter(|step| strongest(step).is_some())
         .max_by_key(strongest);
     let mut on_it: BTreeSet<&str> = main.map(StepRead::servers).unwrap_or_default();
+    let mut chosen: BTreeMap<Property, &str> =
+        main.iter().flat_map(|step| step.given(&SERVERS)).collect();
+    let by_name = |servers: &BTreeSet<&str>| {
+        servers
+            .iter()
+            .all(|server| named_as(server, &target.label).is_some())
+    };
     // A step that names a container and a host says that they are one server.
-    while let Some(more) = steps
-        .iter()
-        .map(StepRead::servers)
-        .find(|servers| !servers.is_disjoint(&on_it) && !servers.is_subset(&on_it))
-    {
-        on_it.extend(more);
+    // So do a container and a host that both have the name of the system,
+    // unless another step named a different one.
+    while let Some(more) = steps.iter().find(|step| {
+        let servers = step.servers();
+        let is_one = !servers.is_disjoint(&on_it)
+            || (by_name(&servers) && by_name(&on_it) && !on_it.is_empty());
+        let agrees = step
+            .given(&SERVERS)
+            .all(|(property, value)| chosen.get(&property).is_none_or(|known| *known == value));
+        !servers.is_subset(&on_it) && is_one && agrees
+    }) {
+        on_it.extend(more.servers());
+        for (property, value) in more.given(&SERVERS) {
+            chosen.entry(property).or_insert(value);
+        }
     }
     let of_the_server: Vec<&StepRead> = steps
         .iter()
@@ -179,7 +195,13 @@ pub(super) fn take_its_server<'s>(
     if let Some(container) =
         container.filter(|_| !target.properties.contains_key(&Property::Container))
     {
-        let reason = not_known_to_be(container, &label, ties[container]);
+        let reason = match (ties[container], on_it.first()) {
+            (Tie::Named | Tie::Works, Some(server)) => format!(
+                "the experiment of {label} names two servers, {server} and {container}, and a \
+                 draft keeps to {server}. Register an experiment for {container} alone"
+            ),
+            (tie, _) => not_known_to_be(container, &label, tie),
+        };
         target.left_out.entry(Property::Container).or_insert(reason);
     }
     target.works_in = ties;
