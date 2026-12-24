@@ -177,7 +177,7 @@ Docs:
 - The README and the landing page tell three stories: the labs, from an SLI to DORA, and how Tumult stays safe.
 - The release checks run before the tag. A release goes out with Linux alone after three failed macOS builds.
 - The libraries, the images and the test tools are at newer versions: Python 3.13 in the labs, and `russh` 0.66 for SSH.
-- The TOON library moves from 0.5 to 0.7. A file may hold comments, on lines that start with `#`. An empty list is written as `rollbacks: []`.
+- The TOON library moves from 0.5 to 0.7. A file may hold comments, on lines that start with `#`. What Tumult writes keeps its layout.
 
 ### Deprecated
 

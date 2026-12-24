@@ -86,10 +86,7 @@ files are refused.
 | A value that 3.1.1 read otherwise: `1.` as a number, a tab at the end of a value, a number of 20 digits or more, or a key that starts with `#` | Refuses the experiment or GameDay, so an approved run never gets another value | The value the error shows |
 | A key written twice in a GameDay, a journal or a plugin manifest | Refuses the file. 3.1.1 used the last one | Keep one of the two |
 
-A journal that Tumult wrote gives no warning. Tumult now writes an empty
-list as `rollbacks: []`, which 3.1.1 can not read: it says
-`Expected array length, found RightBracket`. So upgrade the daemon first,
-and then every machine with the CLI.
+A journal that Tumult wrote gives no warning.
 
 ### A plugin of your own
 
