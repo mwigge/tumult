@@ -99,7 +99,7 @@ fn has_an_open_name(mut names: &str, by: char) -> bool {
             let Some(end) = closing_quote(quoted) else {
                 return true;
             };
-            names = &quoted[end + 1..];
+            names = &quoted[end..];
         }
         // What 0.5 ends a name at. Only a delimiter has another name after it.
         let ends = |c: char| c == by || matches!(c, ' ' | ':' | '[' | ']' | '{' | '}');
