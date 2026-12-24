@@ -53,7 +53,7 @@ ALTER TABLE run_audit ADD COLUMN IF NOT EXISTS actor VARCHAR;
 -- approver decision (T3's quorum 2 = two approved rows from distinct
 -- approvers). T0 runs never gate and appear in neither table. Same
 -- index-free rule as the v5 run tables: sequential scans are free at this
--- scale; one-decision-per-approver and who may decide are enforced in
+-- scale; one-decision-per-approver and approver≠requester are enforced in
 -- code (`Writer::insert_approval_decision`).
 CREATE TABLE IF NOT EXISTS approval_requests (
     run_id VARCHAR NOT NULL,
