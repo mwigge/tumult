@@ -1,140 +1,168 @@
 #!/usr/bin/env bash
-# Take every Krönika screenshot of the docs again, and record the terminal
-# demo of the site. See README.md next to this file.
+# Take the pictures of the docs and put them in the docs. See README.md next
+# to this file. The list of every picture is shots.json.
 #
-# Usage: scripts/docs-shots/shoot.sh [out dir [cast file]]
-#        scripts/docs-shots/shoot.sh --down   (after DOCS_SHOTS_KEEP=1)
+# Usage: scripts/docs-shots/shoot.sh check            the list, with no stack
+#        scripts/docs-shots/shoot.sh docs [name ...]  Krönika with data of its own
+#        scripts/docs-shots/shoot.sh mock             the pages with a mocked API
+#        scripts/docs-shots/shoot.sh demo [--reset] [group ...]
+#                                                    the stack of make demo
+#        scripts/docs-shots/shoot.sh put              the pictures into the docs
+#        scripts/docs-shots/shoot.sh all              all of them, in this order
+#        scripts/docs-shots/shoot.sh cast [file]      the terminal recording
 #
-# Builds the daemon image from this checkout, starts it as a compose project
-# of its own on loopback ports, runs the demo seed, adds the data of
-# data.py, writes one PNG per entry of shots.json into the out dir
-# (default docs/images/3.0/screenshots) and records cast.py into the cast
-# file (default docs/demo/tumult-demo.cast). At the end the stack goes down
-# with its volumes; the image stays as a build cache.
+# The pictures go to DOCS_SHOTS_OUT; nothing changes in docs/ before put.
+# A picture that fails its check is there as <name>.failed.png, and put
+# leaves its place in the docs alone.
+#
+# `docs` starts tumultd on loopback ports with a lake, a tool policy and
+# tokens of its own, seeds it as make demo does, adds the data of data.py
+# and stops it. It starts no container.
+#
+# `demo` asks the running stack of make demo for runs and approves them, so
+# start from a stack that no one used: `demo --reset` makes one, and DELETES
+# ALL THE DATA of the stack.
 #
 # Env:
-#   DOCS_SHOTS_PROJECT      compose project, container prefix and image name
-#                           (default tumult-docs-shots)
+#   DOCS_SHOTS_OUT          where the pictures go (default docs-shots-out)
+#   DOCS_SHOTS_ALL=1        take the pictures that are still right too
+#   DOCS_SHOTS_WAITING      skip or only: the pictures that depend on a change
+#                           still under way (`depends` in shots.json)
+#   DOCS_SHOTS_BIN          a folder with tumultd and tumult (default: both
+#                           from the image DOCS_SHOTS_IMAGE)
+#   DOCS_SHOTS_IMAGE        default tumult-kronika:latest, as make demo builds
 #   DOCS_SHOTS_GRPC_PORT    loopback OTLP gRPC port (default 34317)
 #   DOCS_SHOTS_HTTP_PORT    loopback API and web UI port (default 34318)
 #   DOCS_SHOTS_TARGET_PORT  loopback port of the checkout service (default 34380)
-#   DOCS_SHOTS_NO_BUILD=1   use the image as it is, without a build
-#   DOCS_SHOTS_BUILD_MEMORY memory cap of the image build (default 12G)
-#   DOCS_SHOTS_BUILD_CPUS   CPUs the image build may use (default 0-7)
-#   DOCS_SHOTS_KEEP=1       leave the stack and the work dir in place, to
-#                           take single pictures again with shoot.mjs
+#   DOCS_SHOTS_CACHE        where the work dir goes (default ~/.cache)
+#   DOCS_SHOTS_KEEP=1       keep the daemon of `docs` up until Ctrl-C, to take
+#                           single pictures again with shoot.mjs
+#   LAB_BROWSER_PYTHON      a Python with playwright, for `demo`
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
-PROJECT=${DOCS_SHOTS_PROJECT:-tumult-docs-shots}
+OUT=$(realpath -m "${DOCS_SHOTS_OUT:-$ROOT/docs-shots-out}")
 GRPC_PORT=${DOCS_SHOTS_GRPC_PORT:-34317}
 HTTP_PORT=${DOCS_SHOTS_HTTP_PORT:-34318}
 TARGET_PORT=${DOCS_SHOTS_TARGET_PORT:-34380}
-KEEP=${DOCS_SHOTS_KEEP:-0}
-NO_BUILD=${DOCS_SHOTS_NO_BUILD:-0}
-BUILD_MEMORY=${DOCS_SHOTS_BUILD_MEMORY:-12G}
-BUILD_CPUS=${DOCS_SHOTS_BUILD_CPUS:-0-7}
+IMAGE=${DOCS_SHOTS_IMAGE:-tumult-kronika:latest}
 
-dc() { docker compose -p "$PROJECT" -f "$ROOT/docker/docker-compose.kronika.yml" "$@"; }
 step() { printf '== docs-shots: %s\n' "$*"; }
 fail() {
   printf 'docs-shots: %s\n' "$*" >&2
   exit 1
 }
-# The image build with a cap on memory and CPUs, so a Rust build cannot take
-# the host down: the classic builder honours --memory, and a user scope of
-# systemd caps the docker client too where there is one.
-build() {
-  local scope=()
-  if systemd-run --user --scope -q true 2>/dev/null; then
-    scope=(systemd-run --user --scope -q -p "MemoryMax=$BUILD_MEMORY")
-  fi
-  DOCKER_BUILDKIT=0 "${scope[@]}" docker build --memory "$BUILD_MEMORY" \
-    --memory-swap "$BUILD_MEMORY" --cpuset-cpus "$BUILD_CPUS" \
-    -f "$ROOT/docker/Dockerfile.tumultd" -t "$KRONIKA_IMAGE" "$ROOT"
+need() {
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null || fail "$tool is not installed"
+  done
+}
+need_browser() {
+  [ -f "$ROOT/web/node_modules/playwright/index.mjs" ] ||
+    fail "no Playwright: run npm ci and npx playwright install chromium in web"
+}
+shots() { python3 -B "$HERE/shots.py" "$@"; }
+
+# A work dir of its own for the tokens, the binaries and the lake of one
+# command. It goes with the command. tumultd takes no tool policy from below a
+# folder that others may write, such as /tmp, so it is in the cache of the user.
+work_dir() {
+  local cache=${DOCS_SHOTS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}}
+  mkdir -p "$cache"
+  WORK=$(mktemp -d "$cache/docs-shots.XXXXXX")
+  chmod 700 "$WORK"
+  trap 'rm -rf "$WORK"' EXIT
 }
 
-if [ "${1:-}" = --down ]; then
-  # The compose file needs the three values to parse; down uses none of them.
-  export KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=- KRONIKA_BOOTSTRAP_TOKEN=- KRONIKA_INGEST_TOKEN=-
-  dc down -v --remove-orphans
-  exit
-fi
-OUT=$(mkdir -p "${1:-$ROOT/docs/images/3.0/screenshots}" && cd "${1:-$ROOT/docs/images/3.0/screenshots}" && pwd)
-CAST=$(realpath -m "${2:-$ROOT/docs/demo/tumult-demo.cast}")
-
-for tool in docker node python3 curl oha; do
-  command -v "$tool" >/dev/null || fail "$tool is not installed"
-done
-[ -f "$ROOT/web/node_modules/playwright/index.mjs" ] ||
-  fail "no Playwright: run npm ci and npx playwright install chromium in web"
-for port in "$GRPC_PORT" "$HTTP_PORT" "$TARGET_PORT"; do
-  if curl -s -o /dev/null "http://127.0.0.1:$port/"; then
-    fail "port $port answers already; set DOCS_SHOTS_*_PORT"
+# tumultd and tumult of the run, in $WORK/bin.
+binaries() {
+  mkdir -p "$WORK/bin"
+  if [ -n "${DOCS_SHOTS_BIN:-}" ]; then
+    cp "$DOCS_SHOTS_BIN/tumultd" "$DOCS_SHOTS_BIN/tumult" "$WORK/bin/"
+    return
   fi
-done
+  need docker
+  local container
+  container=$(docker create "$IMAGE") || fail "no image $IMAGE: run make demo, or set DOCS_SHOTS_BIN"
+  docker cp -q "$container:/usr/local/bin/tumultd" "$WORK/bin/tumultd"
+  docker cp -q "$container:/usr/local/bin/tumult" "$WORK/bin/tumult"
+  docker rm "$container" >/dev/null
+}
 
-# The work dir holds the tokens of this run, the CLI and its private HOME.
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/docs-shots.XXXXXX")
-chmod 700 "$WORK"
-secret() { python3 -c 'import secrets; print(secrets.token_hex(24))'; }
+docs_stack() {
+  local then=$1
+  shift
+  need node python3 curl jq oha
+  need_browser
+  local port
+  for port in "$GRPC_PORT" "$HTTP_PORT" "$TARGET_PORT"; do
+    if curl -s -o /dev/null "http://127.0.0.1:$port/"; then
+      fail "port $port answers already; set DOCS_SHOTS_*_PORT"
+    fi
+  done
+  work_dir
+  binaries
+  mkdir -p "$OUT"
+  DOCS_SHOTS_WORK=$WORK DOCS_SHOTS_GRPC_PORT=$GRPC_PORT DOCS_SHOTS_HTTP_PORT=$HTTP_PORT \
+    DOCS_SHOTS_TARGET_PORT=$TARGET_PORT DOCS_SHOTS_OUT=$OUT \
+    python3 -B "$HERE/stack.py" "$then" "$@"
+}
 
-# Tokens are made for this run and live only in the environment and the
-# work dir; the compose file reads them from the environment.
-export KRONIKA_NAME_PREFIX=$PROJECT KRONIKA_IMAGE=$PROJECT:latest
-export KRONIKA_HOST_GRPC_PORT=$GRPC_PORT KRONIKA_HOST_HTTP_PORT=$HTTP_PORT
-KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=$(secret)
-KRONIKA_BOOTSTRAP_TOKEN=kro_docs_seed_$(secret)
-KRONIKA_INGEST_TOKEN=kro_docs_ingest_$(secret)
-export KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN
+mocked() {
+  need node
+  need_browser
+  local specs
+  mapfile -t specs < <(shots specs)
+  if [ "${#specs[@]}" -eq 0 ]; then
+    step "no mocked picture to take"
+    return
+  fi
+  local raw="$OUT/mock"
+  mkdir -p "$raw"
+  # A spec takes every picture of its file; only the ones of the list count.
+  (cd "$ROOT/web" && SHOTS_OUT="$raw/" npx playwright test \
+    --config playwright.docs-shots.config.ts "${specs[@]}")
+  shots pick "$raw" "$OUT"
+}
 
-finish() {
-  local status=$?
-  if [ "$KEEP" = 1 ]; then
-    step "the stack stays up; work dir $WORK"
+command=${1:-}
+[ "$#" -gt 0 ] && shift
+case "$command" in
+  check) shots check ;;
+  docs)
+    step "Krönika with data of its own, on 127.0.0.1:$HTTP_PORT"
+    docs_stack pictures "$@"
+    ;;
+  cast)
+    docs_stack cast "$(realpath -m "${1:-$ROOT/docs/demo/tumult-demo.cast}")"
+    ;;
+  mock)
+    step "the pages with a mocked API"
+    mocked
+    ;;
+  demo)
+    need docker node python3 curl jq
+    need_browser
+    work_dir
+    mkdir -p "$OUT"
+    DOCS_SHOTS_OUT=$OUT DOCS_SHOTS_WORK=$WORK python3 -B "$HERE/demo.py" "$@"
+    ;;
+  put) shots put "$OUT" ;;
+  all)
+    # Each part runs even when one before it failed, so one pass gives as
+    # many pictures as it can. The pass then ends with an error.
+    status=0
+    shots check || exit 1
+    "$0" docs || status=1
+    "$0" mock || status=1
+    "$0" demo --reset "$@" || status=1
+    "$0" put || status=1
     exit "$status"
-  fi
-  step "take the stack down"
-  dc down -v --remove-orphans || status=1
-  rm -rf "$WORK"
-  exit "$status"
-}
-trap finish EXIT
-
-if [ "$NO_BUILD" != 1 ]; then
-  step "build the image $KRONIKA_IMAGE from this checkout"
-  build
-fi
-step "start the daemon on 127.0.0.1:$HTTP_PORT"
-dc up -d --wait tumultd
-step "run the demo seed"
-dc run --rm seed
-
-step "copy the tumult CLI out of the image"
-mkdir -p "$WORK/bin"
-dc cp tumultd:/usr/local/bin/tumult "$WORK/bin/tumult"
-
-python3 - "$WORK/stack.json" <<EOF
-import json, os, sys
-stack = {
-    "url": "http://127.0.0.1:$HTTP_PORT",
-    "grpc": "http://127.0.0.1:$GRPC_PORT",
-    "container": "$PROJECT-tumultd",
-    "target_port": $TARGET_PORT,
-    "tumult": "$WORK/bin/tumult",
-    "admin_password": os.environ["KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"],
-    "token": os.environ["KRONIKA_BOOTSTRAP_TOKEN"],
-    "ingest_token": os.environ["KRONIKA_INGEST_TOKEN"],
-}
-with open(os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT, 0o600), "w") as out:
-    json.dump(stack, out)
-EOF
-
-step "add the data the pictures show"
-python3 "$HERE/data.py" "$WORK"
-step "take the pictures into $OUT"
-node "$HERE/shoot.mjs" "$WORK" "$OUT"
-step "record the terminal demo into $CAST"
-python3 "$HERE/cast.py" "$WORK" "$CAST"
-step "done"
+    ;;
+  *)
+    sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//; $d'
+    exit 2
+    ;;
+esac

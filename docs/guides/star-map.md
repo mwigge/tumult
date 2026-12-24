@@ -313,6 +313,9 @@ feel it" stands alone.
   map** leaves it.
 - The list below the map has the same words, nearest first.
 
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/starmap-blast-radius.png,
+the blast radius of demo-postgres on the Star Map: the target, and what depends on it with the steps away. -->
+
 ## The API
 
 `GET /api/starmap` needs the Viewer role.

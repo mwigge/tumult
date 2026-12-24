@@ -84,3 +84,6 @@ labs/journey/shots/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Pictures of scripts/docs-shots before they go in the docs
+docs-shots-out/
