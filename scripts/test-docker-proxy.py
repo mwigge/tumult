@@ -227,7 +227,9 @@ class ProxyTests(unittest.TestCase):
             ("POST", "/v1.41/plugins/pull"),
             ("POST", "/v1.41/secrets/create"),
         ]:
-            self.refused(method, path, {} if method == "POST" else None)
+            self.refused(method, path)
+            if method == "POST":
+                self.refused(method, path, {})
 
     def test_reads_of_other_things_are_refused_too(self):
         self.refused("GET", "/v1.41/containers/json")
