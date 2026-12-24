@@ -465,6 +465,71 @@ fn this_machine_in_a_container_is_not_the_one_that_runs_tumult() {
     assert_eq!(aimed_at(&found, "me"), []);
 }
 
+/// A step on this machine says nothing of the container beside it, also when it
+/// comes first.
+#[test]
+fn a_step_on_this_machine_is_not_the_target_when_another_server_is_named() {
+    let local = [("pg_host", "localhost"), ("pg_database", "local")];
+    let kill = step("tumult-db-postgres", "kill-connections", &local, A);
+    let look = in_container("tumult-db-postgres", "ready", "orders-db-1", P);
+    let drill = def(
+        "drill",
+        "orders-db",
+        "postgresql",
+        vec![kill.clone()],
+        vec![look],
+    );
+    let (found, _) = offered(&[drill]);
+    assert_eq!(aimed_at(&found, "orders-db-1").len(), 3, "{found:#?}");
+    assert_eq!(aimed_at(&found, "local"), []);
+
+    let alone = def("drill", "orders-db", "postgresql", vec![kill], vec![]);
+    let (found, not) = offered(&[alone]);
+    assert_eq!(found, []);
+    let said = format!("{not:?}");
+    assert!(said.contains("the machine that runs Tumult"), "{said}");
+}
+
+/// Two systems on two ports of one host are two servers. A container answers on
+/// every port, so a host with its name can be it.
+#[test]
+fn two_systems_on_two_ports_of_a_host_keep_their_own() {
+    let on = |port: &str| {
+        let arguments = [("pg_host", "db.shop"), ("pg_port", port)];
+        step("tumult-db-postgres", "kill-connections", &arguments, A)
+    };
+    let cache = step(
+        "tumult-db-redis",
+        "simulate-hang",
+        &[("redis_host", "db.shop")],
+        A,
+    );
+    let orders = |port| {
+        def(
+            "orders drill",
+            "orders",
+            "postgresql",
+            vec![on(port)],
+            vec![],
+        )
+    };
+    let sessions = def("sessions drill", "sessions", "redis", vec![cache], vec![]);
+    let (found, _) = offered(&[orders("5433"), sessions]);
+    let aimed = aimed_at(&found, "db.shop");
+    for target in ["def:orders drill", "def:sessions drill"] {
+        assert!(
+            aimed.iter().any(|(t, _)| t == target),
+            "{target}: {aimed:?}"
+        );
+    }
+
+    let ping = in_container("tumult-db-redis", "redis-ping", "db.shop", P);
+    let inside = def("sessions drill", "sessions", "redis", vec![ping], vec![]);
+    let (found, not) = offered(&[orders("5433"), inside]);
+    assert_eq!(aimed_at(&found, "db.shop"), [], "{found:#?}");
+    assert!(no_pause(&not, "def:sessions drill").contains("not clear whose"));
+}
+
 /// A container and a host with one name are one server. A part of a name does
 /// not join them.
 #[test]
