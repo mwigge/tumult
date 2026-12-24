@@ -438,9 +438,7 @@ const allowedByTheOperator = {
     registry_id: 'reg-1',
     allowed: true,
     refusals: [],
-    operator_steps: [
-        "step 'check the ledger' runs under an allow_steps entry of the tool policy",
-    ],
+    operator_steps: ["step 'check the ledger' runs under an allow_steps entry of the tool policy"],
     warnings: [{ rule: 'agent.guard', reason: 'a fault needs a guard: add one under guards' }],
     plan: { title: 'pg-failover', hypothesis: null, method: [], rollbacks: [], scope },
 };
