@@ -48,7 +48,7 @@ fn object_lines(fields: &Map<String, Value>) -> Result<Vec<String>, Error> {
         match value {
             Value::Object(inner) => {
                 lines.push(format!("{}:", key_text(key)?));
-                lines.extend(object_lines(inner)?.into_iter().map(indented));
+                lines.extend(object_lines(inner)?.iter().map(indented));
             }
             Value::Array(items) if items.is_empty() => {
                 lines.push(format!("{}[0]:", key_text(key)?));
@@ -99,7 +99,7 @@ fn library_lines(value: &Value) -> Result<Vec<String>, Error> {
     Ok(text.split('\n').map(str::to_string).collect())
 }
 
-fn indented(line: String) -> String {
+fn indented(line: &String) -> String {
     format!("  {line}")
 }
 

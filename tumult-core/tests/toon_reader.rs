@@ -15,8 +15,8 @@ const HEAD: &str = "title: t\nmethod[1]:\n  - name: step\n    activity_type: act
 
 /// An experiment whose one step has `lines` as its arguments.
 fn with_arguments(lines: &str) -> String {
-    let lines: String = lines.lines().map(|l| format!("        {l}\n")).collect();
-    format!("{HEAD}{lines}")
+    let lines: Vec<String> = lines.lines().map(|l| format!("        {l}\n")).collect();
+    format!("{HEAD}{}", lines.concat())
 }
 
 fn arguments_of(text: &str) -> Value {
@@ -364,7 +364,8 @@ fn hostile_text_is_answered_without_a_crash_or_a_large_answer() {
     let deep = |open: &str, times: usize| {
         (0..times)
             .map(|i| format!("{}{open}\n", "  ".repeat(i)))
-            .collect::<String>()
+            .collect::<Vec<String>>()
+            .concat()
     };
     let huge = "9".repeat(30);
     for text in [
