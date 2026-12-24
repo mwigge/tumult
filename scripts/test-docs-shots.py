@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Tests for scripts/docs-shots: the list of the docs pictures, the step that
+puts them in the docs, and the seed that stack.py reads. The last class
+checks the list of this repository."""
+
+import json
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+FOLDER = ROOT / "scripts/docs-shots"
+sys.path.insert(0, str(FOLDER))
+import cast  # noqa: E402
+import shots  # noqa: E402
+import stack  # noqa: E402
+
+FILE = "docs/images/3.1.2/screenshots/a.png"
+COMMENT = f"<!-- Screenshot to come: {FILE}, the page\nof a run. -->"
+
+
+def page_shot(**keys):
+    return {"name": "a", "group": "docs", "route": "/runs", "shows": ["h1"], **keys}
+
+
+def faults_of(shot, source='<h1 id="x"> data-testid="run-scope" Approve'):
+    return list(shots.entry_faults(shot, source))
+
+
+class Docs(unittest.TestCase):
+    def test_a_comment_gives_the_file_and_what_it_shows(self):
+        self.assertEqual(shots.asked(COMMENT), [(FILE, "the page of a run")])
+
+    def test_a_comment_with_no_file_is_found(self):
+        text = "<!-- Screenshot to come: the last lines of make demo. -->"
+        self.assertEqual(shots.asked(text), [("", "the last lines of make demo")])
+
+    def test_a_comment_becomes_the_image_with_its_words_and_its_indent(self):
+        text = f"1. Open it.\n\n   {COMMENT}\n"
+        put = shots.put_page("docs/guides/runs.md", text, {FILE})
+        image = "![The page of a run](../images/3.1.2/screenshots/a.png)"
+        self.assertEqual(put, f"1. Open it.\n\n   {image}\n")
+
+    def test_a_comment_whose_picture_is_not_there_stays(self):
+        self.assertEqual(shots.put_page("docs/a.md", COMMENT, set()), COMMENT)
+
+    def test_a_command_keeps_its_first_letter(self):
+        self.assertEqual(shots.alt_text("tumult org check"), "tumult org check")
+
+    def test_a_picture_in_a_comment_is_not_shown(self):
+        text = "<!-- Screenshot to come: ![x](b.png) -->![y](images/c.png)"
+        self.assertEqual(shots.shown("docs/a.md", text), [("docs/images/c.png", "y")])
+
+
+class Entries(unittest.TestCase):
+    def test_a_good_entry_has_no_fault(self):
+        good = page_shot(
+            shows=["#x", "[data-testid=run-scope]", 'b:text-is("Approve")']
+        )
+        self.assertEqual(faults_of(good), [])
+
+    def test_a_selector_that_no_source_has_is_a_fault(self):
+        bad = page_shot(shows=["#gone", "[data-testid=gone]", 'b:has-text("Gone")'])
+        self.assertEqual(
+            faults_of(bad),
+            [
+                "no page has the id gone",
+                "no page has the test id gone",
+                "no source has the text 'Gone'",
+            ],
+        )
+
+    def test_a_text_that_the_page_makes_is_no_fault(self):
+        self.assertEqual(faults_of(page_shot(shows=["text=Run 3"], made=["Run 3"])), [])
+
+    def test_a_route_with_no_page_is_a_fault(self):
+        self.assertEqual(faults_of(page_shot(route="/slos/an-id")), [])
+        self.assertEqual(faults_of(page_shot(route="/tour/", base="labs")), [])
+        self.assertEqual(len(faults_of(page_shot(route="/gone"))), 1)
+        self.assertEqual(len(faults_of(page_shot(route="/gone/", base="labs"))), 1)
+
+    def test_an_id_that_no_data_step_sets_is_a_fault(self):
+        self.assertEqual(faults_of(page_shot(route="/runs/{run.pending}")), [])
+        self.assertEqual(
+            faults_of(page_shot(route="/runs/{run.gone}")),
+            ["no data step sets the id run.gone"],
+        )
+
+    def test_an_entry_that_checks_nothing_is_a_fault(self):
+        self.assertEqual(len(faults_of(page_shot(shows=[]))), 1)
+
+    def test_a_walk_that_takes_no_such_picture_is_a_fault(self):
+        walk = {"group": "dr", "by": "proof"}
+        walk["script"] = "scripts/proof/dr-lab/browser.py"
+        self.assertEqual(faults_of({**walk, "name": "dr-failover-after"}), [])
+        self.assertEqual(len(faults_of({**walk, "name": "slos"})), 1)
+
+    def test_two_entries_with_one_file_and_a_late_after_are_faults(self):
+        groups = [{"name": "docs", "stack": "docs"}]
+        pair = [page_shot(after="b"), page_shot(name="b"), page_shot(name="b")]
+        found = list(shots.order_faults({"groups": groups, "shots": pair}))
+        self.assertIn(("b", "two entries have this name"), found)
+        self.assertIn(("a", "b is not before it in its group"), found)
+
+
+class Wanted(unittest.TestCase):
+    """What a pass takes, on a list where no file is there."""
+
+    def setUp(self):
+        whole = {
+            "groups": [{"name": "docs", "stack": "docs"}],
+            "shots": [
+                page_shot(name="first"),
+                page_shot(name="second", after="first", depends=["words"]),
+                page_shot(name="third"),
+            ],
+        }
+        for patch in (
+            mock.patch.object(shots, "load", return_value=whole),
+            mock.patch.object(shots, "state", return_value="to come"),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def names(self, *named, **env):
+        with mock.patch.dict("os.environ", env):
+            return [shot["name"] for shot in shots.wanted("docs", list(named))]
+
+    def test_a_pass_takes_what_is_not_right(self):
+        self.assertEqual(self.names(), ["first", "second", "third"])
+
+    def test_a_named_picture_brings_the_one_it_comes_after(self):
+        self.assertEqual(self.names("second"), ["first", "second"])
+
+    def test_the_pictures_that_wait_for_a_change_can_be_left_or_taken_alone(self):
+        skip = self.names(DOCS_SHOTS_WAITING="skip")
+        only = self.names(DOCS_SHOTS_WAITING="only")
+        self.assertEqual((skip, only), (["first", "third"], ["first", "second"]))
+
+
+class Private(unittest.TestCase):
+    def test_what_no_picture_may_show_is_found(self):
+        rules = json.loads((FOLDER / "private.json").read_text(encoding="utf-8"))
+        held = ["kro_" + "0" * 24, "a.person@example.com", "/home/someone/tumult"]
+        for text in held:
+            self.assertTrue(any(re.search(r["pattern"], text) for r in rules), text)
+        for text in ("kro_••••••••", "Sign in as admin", "docs/home/index"):
+            self.assertFalse(any(re.search(r["pattern"], text) for r in rules), text)
+
+
+class Terminal(unittest.TestCase):
+    def run_shot(self, **keys):
+        with tempfile.TemporaryDirectory() as folder:
+            asked = mock.Mock(work=Path(folder), home=Path(folder), tumult="/bin/true")
+            asked.cli_env.return_value = {
+                "PATH": "/usr/bin:/bin",
+                "TUMULT_DAEMON_URL": "x",
+                "TUMULT_DAEMON_TOKEN": "x",
+            }
+            shot = {"name": "a", "by": "terminal", **keys}
+            wrong = cast.terminal(asked, shot)
+            page = Path(folder) / "terminal/a.html"
+            return wrong, page.read_text(encoding="utf-8")
+
+    def test_the_page_holds_the_command_and_what_it_printed(self):
+        wrong, page = self.run_shot(run=["echo '<b>'; echo two"], shows=["two"])
+        self.assertIsNone(wrong)
+        self.assertIn("&lt;b&gt;\ntwo", page)
+
+    def test_an_output_without_its_text_or_with_another_exit_code_fails(self):
+        self.assertIn("does not hold", self.run_shot(run=["echo a"], shows=["b"])[0])
+        self.assertIn("ended with 3", self.run_shot(run=["exit 3"])[0])
+        self.assertIsNone(self.run_shot(run=["exit 3"], exit=3)[0])
+
+
+class Seed(unittest.TestCase):
+    def test_the_seed_of_the_demo_runs_with_the_paths_of_this_checkout(self):
+        compose = stack.COMPOSE.read_text(encoding="utf-8")
+        script = stack.on_this_host(stack.seed_script(compose), "http://127.0.0.1:9")
+        self.assertNotIn("$$", script)
+        self.assertNotIn("http://tumultd", script)
+        for name in re.findall(r"^\s*sh (\S+)", script, re.M):
+            self.assertTrue(Path(name).is_file(), name)
+
+
+class ThisRepository(unittest.TestCase):
+    def test_the_list_of_the_pictures_has_no_fault(self):
+        self.assertEqual(shots.faults(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

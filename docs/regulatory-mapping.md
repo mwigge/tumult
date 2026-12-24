@@ -334,7 +334,7 @@ are from `examples/recorded/postgres-failover.journal.toon`.
 without telemetry has an empty `trace_id`; with it, an auditor can go
 from a report to the journal and on to the trace.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/report-html-regulatory.png, the HTML report of a DR lab run from tumult report, with its section Regulatory mapping: the frameworks, the tester and each requirement with its registry id. -->
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/report-html-regulatory.png, the HTML report of a DR lab run from tumult report, with its section Regulatory mapping: the framework and each requirement with its registry id and its evidence. -->
 
 Tumult deletes no evidence on its own: automatic retention must stay at
 zero. Keep journals and the lake as long as your regulator or auditor

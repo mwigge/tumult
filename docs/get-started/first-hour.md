@@ -47,8 +47,8 @@ Start here: open http://localhost:8088/ and select Take the tour.
 Above them are the addresses and the password of `admin` for Krönika. Keep
 the terminal open: you need the password in step 5.
 
-<!-- Screenshot to come: the last lines of make demo in a terminal, with
-"Start here". -->
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-make-demo.png,
+the last lines of make demo in a terminal, with "Start here". -->
 
 ## 2. Open the labs shell
 
@@ -74,8 +74,8 @@ ready and that each run is saved in Krönika.
 last one asks for the run. Nothing broke yet: the page says **A person
 approves this run**.
 
-<!-- Screenshot to come: light-1440-03-tour-run.png of the walk-through, the
-four calls and the panel A person approves this run. -->
+<!-- Screenshot to come: docs/images/3.0/screenshots/light-1440-03-tour-run.png,
+the four calls and the panel A person approves this run. -->
 
 ## 5. Approve the run in Krönika
 
@@ -84,8 +84,8 @@ four calls and the panel A person approves this run. -->
 2. Sign in as `admin` with the password that `make demo` showed. It is
    also in `.env`, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
-<!-- Screenshot to come: light-1440-04-kronika-sign-in.png of the
-walk-through, the sign-in page of Krönika. -->
+<!-- Screenshot to come: docs/images/3.0/screenshots/light-1440-04-kronika-sign-in.png,
+the sign-in page of Krönika. -->
 
 3. The first sign-in asks for a new password of 12 characters or more. Set
    it, and keep it: it is not stored anywhere else.
@@ -96,7 +96,7 @@ walk-through, the sign-in page of Krönika. -->
    what the run does, and that `demo-tour` asked for it.
 5. Select **Approve**. The run starts.
 
-<!-- Screenshot to come: light-1440-06-kronika-run.png of the walk-through,
+<!-- Screenshot to come: docs/images/3.0/screenshots/light-1440-06-kronika-run.png,
 the run after its approval. -->
 
 The tour asked as the user `demo-tour`, and you approve as `admin`: one
@@ -110,7 +110,7 @@ Then it says that the run went as planned, and **Saved in Krönika** has the
 link to its evidence. **Back to the lab** at the top of that page opens the
 tour again.
 
-<!-- Screenshot to come: light-1440-07-back-to-tour.png of the walk-through,
+<!-- Screenshot to come: docs/images/3.0/screenshots/light-1440-07-back-to-tour.png,
 the tour with Saved in Krönika. -->
 
 ## 7. Open the chaos lab
@@ -142,7 +142,7 @@ and the recovery. A run takes less than a minute.
 One experiment runs at a time, in any lab. While this one runs, the labs
 shell says **The chaos lab is running an experiment**, and the tour waits.
 
-<!-- Screenshot to come: light-1440-10-chaos-run.png of the walk-through,
+<!-- Screenshot to come: docs/images/3.0/screenshots/light-1440-10-chaos-run.png,
 the run while the fault is on. -->
 
 ## 10. Read the verdict

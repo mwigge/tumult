@@ -52,8 +52,8 @@
 # project name (`-p`) and other ports: container names and the image tag are
 # global to the Docker host. KRONIKA_NAME_PREFIX (default `tumult-kronika`)
 # names the containers and KRONIKA_IMAGE (default `tumult-kronika:latest`)
-# the image `--build` tags. scripts/docs-shots/shoot.sh sets both, so it
-# neither replaces the containers nor retags the image of a stack already up. With
+# the image `--build` tags. Set both, and the copy neither replaces the
+# containers nor retags the image of a stack already up. With
 # its own project name (`-p`) and this file alone, the copy is on a network
 # of its own.
 

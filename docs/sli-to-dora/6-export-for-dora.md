@@ -105,9 +105,8 @@ curl -X POST "$TUMULT_DAEMON_URL/api/reports/v2/generate" \
   -d '{"type": "testing-year", "function": "cif-0001"}'
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/reports-r6.png, the
-call that makes the testing year report in a terminal, and the report in
-the list of the page Reports. -->
+<!-- Screenshot to come: docs/images/3.1.2/screenshots/reports-r6.png,
+the testing year report in the list of the page Reports. -->
 
 Without `year`, it covers this year. Then open **Reports**: the report is
 in the list. Its section on the SLO **Jobs are accepted** lists your run,
