@@ -292,7 +292,7 @@ breaks the glass.
 | `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. The answer lists in `changed` the files that changed since the request, which the run takes as they are. A run that an approval on record can start already is a 409. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
 | `GET /api/schedules` | viewer | The schedules. |
-| `POST /api/schedules` | operator | Make a schedule. |
+| `POST /api/schedules` | operator | Make a schedule. A plan the daemon could not run is a 422 with each refusal. |
 | `POST /api/schedules/{id}/enable` | operator | Turn a schedule on or off. |
 | `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |
 | `GET /api/gamedays` | viewer | The GameDays, newest first. |
@@ -406,7 +406,7 @@ flowchart LR
 | `GET /api/gate/{target}` | viewer | The gate of a target: `pass`, `warn` or `fail`, with reasons. Query: `min_score`, `max_age_days`, `env`, `retest` (`off`, `warn` or `fail`, default `warn`: what an open re-test after a change does to the verdict), `version` (a new version of the target: whether it would ask for a re-test). Blocks `functions`, `dora` (the evidence status of the DORA rows of those functions) and `retest` (`setting`, `state`, `open`, `unknown`, `preview`). See [`tumult gate`](../guides/cli-reference.md#tumult-gate). |
 | `GET /api/risks` | viewer | The risk scan: findings, ranked. A re-test after a change that no test answered yet is the finding `retest_after_change`. Query: `env`. |
 | `POST /api/risks/{id}/suppress` | operator | Accept a finding for a while. |
-| `POST /api/risks/{id}/recommend` | operator | Turn a finding into a registered experiment and an autopilot candidate. |
+| `POST /api/risks/{id}/recommend` | operator | Turn a finding into a draft that fits its target, or the experiment to run again, and an autopilot candidate. |
 | `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
 | `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-recovery.md#disaster-recovery). |
 | `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
@@ -633,7 +633,7 @@ The CLI does the same with `tumult rollback retry <RUN_ID>`, and with
 | `POST /api/incidents/import` | The file as `application/octet-stream`, at most 4 MiB. A larger one is a 413. Query: `format` (`tumult`, `fi-se-v2` or `cssf-dictir-v1`) and `link=<kind>=<target>`, once per link. For a report to an authority also `lei` (once per affected entity, one import each), `reference` (field 2.1) and `submitted_at` (RFC 3339). |
 | `POST /api/incidents/{lei}/{ref}/links` | `{"kind", "target"}`. The kind is `function`, `service`, `workload` or `test`. Any other field is a 422. |
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
-| `POST /api/risks/{id}/recommend` | none. The answer holds the experiment it registered and, when the daemon has an autopilot policy, the decision of the gate. A finding no experiment fits is a 422. |
+| `POST /api/risks/{id}/recommend` | none. The answer holds the experiment and, when the daemon has an autopilot policy, the decision of the gate. A new experiment is a [draft](../concepts/suggested-experiments.md) of a fault or a load that fits the target: `experiment.draft` has its id. When nothing fits, the answer is a 422 that says why, and nothing is kept. |
 | `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
 | `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slo-define.md#the-slo-file). Any other key is a 400. |
 | `POST /api/slos/{id}/activate`, `POST /api/slos/{id}/retire` | none. The answer is `{"id", "version", "status", "added"}`. |

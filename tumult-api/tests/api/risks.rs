@@ -218,33 +218,90 @@ fn risk_id(report: &Value, rule: &str, kind: Option<&str>) -> String {
         .to_string()
 }
 
-/// A discipline gap becomes a registered, scaffolded experiment carrying
-/// the discipline and the target, plus an autopilot candidate with a
-/// `risk` trigger. Asking again dedupes on the content hash.
+/// Register a definition with the Redis server `system` of `environment` as
+/// its target, and with steps that name its address and its container.
+async fn register_a_redis(srv: &TestServer, system: &str, environment: &str) {
+    let toon = format!(
+        "title: {system} drill of {environment}
+target:
+  system: {system}
+  technology: redis
+  environment: {environment}
+method[2]:
+  - name: ping
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-redis
+      function: simulate-hang
+      arguments:
+        redis_host: cache.{environment}.example.org
+        redis_port: 6379
+  - name: pause
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: {system}-1
+"
+    );
+    let hash = tumult_lake::definition_hash(&toon);
+    let definition = tumult_lake::RegisteredDefinition {
+        id: tumult_lake::definition_id(&hash),
+        name: format!("{system} drill of {environment}"),
+        definition_toon: toon,
+        content_hash: hash,
+        registered_at_ns: 1,
+        registered_by: None,
+    };
+    exec_write(srv, move |writer| {
+        writer
+            .register_definition(&definition)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+/// The rows of the registry and of the drafts.
+fn kept(srv: &TestServer) -> Vec<Value> {
+    let sql = "SELECT (SELECT count(*) FROM run_registry) AS registry, \
+               (SELECT count(*) FROM experiment_drafts) AS drafts";
+    let reader = tumult_lake::Store::at(&srv.db_path).read_only().unwrap();
+    reader.query_json_rows(sql).unwrap()
+}
+
+/// A discipline gap becomes the draft of a fault that fits the target, with
+/// the discipline of the gap, plus an autopilot candidate with a `risk`
+/// trigger. Asking again gives the same draft.
 #[tokio::test]
-async fn recommend_scaffolds_registers_and_proposes_a_candidate() {
-    let _env = point_discovery_at_workspace_plugins();
+async fn recommend_drafts_a_fault_that_fits_the_target_and_proposes_a_candidate() {
     let srv = spawn_server().await;
+    register_a_redis(&srv, "database", "demo").await;
     let (_, report) = get(&srv.base, "/api/risks").await;
     let id = risk_id(&report, "discipline_gap", Some("robustness"));
-    let (status, body) = post(&srv.base, &format!("/api/risks/{id}/recommend"), json!({})).await;
+    let path = format!("/api/risks/{id}/recommend");
+
+    let (status, body) = post(&srv.base, &path, json!({})).await;
+
     assert_eq!(status, 201, "{body}");
     assert_eq!(body["risk_id"], id);
     assert_eq!(body["recommendation"]["type"], "scaffold");
     assert_eq!(body["recommendation"]["kind"], "robustness");
     assert_eq!(body["recommendation"]["target"], "database");
-    let exp = &body["experiment"];
+    let plugin = body["recommendation"]["plugin"].as_str().unwrap();
     assert!(
-        exp["registry_id"].as_str().is_some_and(|s| !s.is_empty()),
-        "{body}"
+        ["tumult-db-redis", "tumult-containers"].contains(&plugin),
+        "a fault of a Redis server in a container: {body}"
     );
+    let exp = &body["experiment"];
     assert_eq!(exp["registered"], true);
-    // The registered definition is one a run can read: it names the kind
-    // once, and the target of the finding.
     let toon = exp["toon"].as_str().unwrap();
     let definition =
         tumult_core::engine::parse_experiment(toon).unwrap_or_else(|e| panic!("{e}:\n{toon}"));
     assert_eq!(definition.kind, tumult_core::types::TestKind::Robustness);
+    assert_eq!(tumult_intelligence::agent_policy::lacks(&definition), []);
     let target = definition.target.expect("the definition names its target");
     assert_eq!(target.system, "database");
     assert_eq!(target.environment.as_deref(), Some("demo"));
@@ -252,29 +309,87 @@ async fn recommend_scaffolds_registers_and_proposes_a_candidate() {
     assert_eq!(cand["trigger"]["type"], "risk");
     assert_eq!(cand["trigger"]["risk_id"], id);
     assert_eq!(cand["playbook_experiment"], exp["name"]);
-    assert_eq!(cand["plugin"], "tumult-stress");
-    assert_eq!(cand["action"], "cpu-stress");
+    assert_eq!(cand["plugin"], plugin);
     assert!(body["validator"]["enactable"].is_boolean(), "{body}");
     // No autopilot policy on the test server: validated, not gated.
     assert!(body["decision"].is_null(), "{body}");
 
-    let (_, registry) = get(&srv.base, "/api/registry").await;
-    let listed = registry["definitions"]
-        .as_array()
-        .or_else(|| registry.as_array())
-        .cloned()
-        .unwrap_or_default();
-    assert!(
-        listed.iter().any(|d| d["id"] == exp["registry_id"]),
-        "{registry}"
-    );
-    let (status, again) = post(&srv.base, &format!("/api/risks/{id}/recommend"), json!({})).await;
+    let draft = format!("/api/drafts/{}", exp["draft"]["id"].as_str().unwrap());
+    let (status, read) = get(&srv.base, &draft).await;
+    assert_eq!((status, &read["definition_toon"]), (200, &json!(toon)));
+    assert_eq!(read["registry_id"], exp["registry_id"], "{read}");
+    let (status, again) = post(&srv.base, &path, json!({})).await;
     assert_eq!(status, 201, "{again}");
     assert_eq!(again["experiment"]["registry_id"], exp["registry_id"]);
-    assert_eq!(
-        again["experiment"]["registered"], false,
-        "dedup by content hash"
+    assert_eq!(again["experiment"]["registered"], false, "the same draft");
+}
+
+/// Nothing says what kind of system the target is, or nothing fits a test
+/// of the discipline: the answer says so and nothing is kept.
+#[tokio::test]
+async fn recommend_keeps_nothing_when_no_test_fits_the_target() {
+    let srv = spawn_server().await;
+    let (_, report) = get(&srv.base, "/api/risks").await;
+    let ask = |kind: &str| {
+        let id = risk_id(&report, "discipline_gap", Some(kind));
+        format!("/api/risks/{id}/recommend")
+    };
+    let before = kept(&srv);
+
+    let (status, body) = post(&srv.base, &ask("robustness"), json!({})).await;
+
+    assert_eq!(status, 422, "{body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("no robustness test fits database: no registered experiment"),
+        "{body}"
     );
+    assert_eq!(kept(&srv), before);
+
+    register_a_redis(&srv, "database", "demo").await;
+    let before = kept(&srv);
+    let (status, body) = post(&srv.base, &ask("performance"), json!({})).await;
+    assert_eq!(status, 422, "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("no performance test"),
+        "{body}"
+    );
+    assert_eq!(kept(&srv), before);
+}
+
+/// The target has the same name in an environment that the caller does not
+/// see: the answer tells nothing of it.
+#[tokio::test]
+async fn recommend_tells_nothing_of_an_environment_the_caller_does_not_see() {
+    let srv = spawn_server().await;
+    register_a_redis(&srv, "database", "hidden-env").await;
+    let operator = add_scoped_token(&srv, "rec-operator", "operator", &["demo"]).await;
+    let (_, report) = get_auth(&srv.base, "/api/risks", &operator).await;
+    let id = risk_id(&report, "discipline_gap", Some("robustness"));
+    let path = format!("/api/risks/{id}/recommend");
+
+    let (status, body) = post_auth(&srv.base, &path, &operator, json!({})).await;
+
+    assert_eq!(status, 422, "{body}");
+    assert!(!body.to_string().contains("hidden-env"), "{body}");
+    assert!(
+        body.to_string().contains("no registered experiment"),
+        "{body}"
+    );
+
+    // With one in its own environment the draft is of that one alone.
+    register_a_redis(&srv, "database", "demo").await;
+    let (status, body) = post_auth(&srv.base, &path, &operator, json!({})).await;
+    assert_eq!(status, 201, "{body}");
+    assert!(!body.to_string().contains("hidden-env"), "{body}");
+    let draft = body["experiment"]["draft"]["id"].as_str().unwrap();
+    let other = add_scoped_token(&srv, "rec-other", "viewer", &["hidden-env"]).await;
+    let path = format!("/api/drafts/{draft}");
+    assert_eq!(get_auth(&srv.base, &path, &operator).await.0, 200);
+    assert_eq!(get_auth(&srv.base, &path, &other).await.0, 404);
 }
 
 /// A failed-run finding asks for a rerun of an experiment that was never

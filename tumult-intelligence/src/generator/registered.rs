@@ -12,7 +12,7 @@ use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::fit::{FitTable, Property};
-use super::generate::{draft_of, generate, Candidate, Generated, NotDrafted};
+use super::generate::{draft_of, generate, Candidate, Generated, NotDrafted, MAX_LIMIT};
 use super::knowledge::Knowledge;
 use super::rules::Fired;
 use super::target::Target;
@@ -288,6 +288,30 @@ impl Lake {
             &self.plugins,
             limit,
         )
+    }
+
+    /// The candidates for the target system `system` alone, in any case, the
+    /// most urgent first, and the faults that fit it and are not offered.
+    /// `None` when no definition names the system.
+    #[must_use]
+    pub fn suggest_for(&self, system: &str) -> Option<Generated> {
+        let targets: Vec<Target> = self
+            .registered
+            .targets
+            .iter()
+            .filter(|target| target.label.eq_ignore_ascii_case(system))
+            .cloned()
+            .collect();
+        if targets.is_empty() {
+            return None;
+        }
+        Some(generate(
+            &targets,
+            &self.table,
+            &self.knowledge,
+            &self.plugins,
+            MAX_LIMIT,
+        ))
     }
 
     /// The candidate `id` with `values` set in its fault step, for a draft.

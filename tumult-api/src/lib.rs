@@ -147,10 +147,10 @@
 //!   dependencies, workload manifests) with the coverage matrix;
 //!   `POST /api/risks/{id}/suppress {reason, expires_in_days?}` accepts a
 //!   finding for a while (hash-chained, Operator);
-//!   `POST /api/risks/{id}/recommend` turns a finding into a registered
-//!   experiment (scaffolded from the fault catalog, or the experiment the
-//!   finding is about) and an autopilot candidate with a `risk` trigger,
-//!   gated and recorded when a policy is loaded (Operator);
+//!   `POST /api/risks/{id}/recommend` turns a finding into a draft that
+//!   fits its target (or the experiment the finding is about) and an
+//!   autopilot candidate with a `risk` trigger, gated and recorded when a
+//!   policy is loaded; a 422 when nothing fits (Operator);
 //!   `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary and the top findings.
 //! * `GET /api/dr?target=&environment=&from=&to=&limit=&cursor=`: the DR

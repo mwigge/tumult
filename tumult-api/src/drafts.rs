@@ -27,7 +27,7 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tumult_intelligence::generator::{Lake, NotDrafted, DEFAULT_LIMIT, MAX_LIMIT};
+use tumult_intelligence::generator::{Candidate, Lake, NotDrafted, DEFAULT_LIMIT, MAX_LIMIT};
 use tumult_lake::{DraftOf, KeptDraft, NewDraft, RegisteredDefinition, StoreError, StoredDraft};
 
 use crate::auth::Principal;
@@ -56,7 +56,7 @@ pub(crate) struct DraftRequest {
 }
 
 /// The lake as the generator reads it for the environments `envs`.
-async fn read_lake(state: &ApiState, envs: Vec<String>) -> Result<Lake, ApiError> {
+pub(crate) async fn read_lake(state: &ApiState, envs: Vec<String>) -> Result<Lake, ApiError> {
     let path = state.db_path.as_ref().clone();
     tokio::task::spawn_blocking(move || Lake::read(&path, &envs))
         .await
@@ -130,27 +130,7 @@ pub(crate) async fn create(
         Ok(preview) => preview.title,
         Err(refused) => return Ok((StatusCode::OK, Json(refused))),
     };
-    let mut reasons = serde_json::to_value(&candidate).map_err(|e| internal(e.to_string()))?;
-    if let Some(reasons) = reasons.as_object_mut() {
-        // The text and the id have places of their own.
-        reasons.remove("draft");
-        reasons.remove("id");
-    }
-    let draft = NewDraft {
-        id: draft_id(&principal, &candidate.id),
-        kind: "experiment".to_string(),
-        environment: candidate.environment.value,
-        candidate: candidate.id,
-        drafted_by: principal.username.clone(),
-        drafted_by_id: principal.user_id.clone(),
-        client: principal
-            .through_agent
-            .as_ref()
-            .map(|agent| agent.client.clone()),
-        reasons_json: reasons.to_string(),
-    };
-    let kept = keep(&state, &draft, toon, &name).await?;
-    log_the_draft(&principal, &draft, &kept);
+    let (draft, kept) = keep_candidate(&state, &principal, &candidate, toon, &name).await?;
     let stored = versions_of(&state, &principal, &draft.id).await?;
     let mut answer = shown(&state, &principal, &stored, Some(kept.version))?;
     answer["valid"] = json!(true);
@@ -161,6 +141,39 @@ pub(crate) async fn create(
         StatusCode::OK
     };
     Ok((status, Json(answer)))
+}
+
+/// Keep `toon`, the text of `candidate` with the title `name`, as a draft of
+/// `principal`, and write the line of it in the log.
+pub(crate) async fn keep_candidate(
+    state: &ApiState,
+    principal: &Principal,
+    candidate: &Candidate,
+    toon: &str,
+    name: &str,
+) -> Result<(NewDraft, KeptDraft), ApiError> {
+    let mut reasons = serde_json::to_value(candidate).map_err(|e| internal(e.to_string()))?;
+    if let Some(reasons) = reasons.as_object_mut() {
+        // The text and the id have places of their own.
+        reasons.remove("draft");
+        reasons.remove("id");
+    }
+    let draft = NewDraft {
+        id: draft_id(principal, &candidate.id),
+        kind: "experiment".to_string(),
+        environment: candidate.environment.value.clone(),
+        candidate: candidate.id.clone(),
+        drafted_by: principal.username.clone(),
+        drafted_by_id: principal.user_id.clone(),
+        client: principal
+            .through_agent
+            .as_ref()
+            .map(|agent| agent.client.clone()),
+        reasons_json: reasons.to_string(),
+    };
+    let kept = keep(state, &draft, toon, name).await?;
+    log_the_draft(principal, &draft, &kept);
+    Ok((draft, kept))
 }
 
 /// Keep the text `toon` as a version of `draft`, on the single writer.
