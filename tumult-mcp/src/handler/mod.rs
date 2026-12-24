@@ -150,17 +150,14 @@ impl TumultHandler {
     /// the resolved path contains non-UTF-8 characters.
     fn resolve_path(&self, user_path: &str) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_path(&self.workspace_root, user_path)
-            .map_err(|e| CallToolError::invalid_arguments("path", Some(e.to_string())))?;
+            .map_err(|e| CallToolError::invalid_argument("path", e.to_string()))?;
         resolved
             .to_str()
             .map(std::string::ToString::to_string)
             .ok_or_else(|| {
-                CallToolError::invalid_arguments(
+                CallToolError::invalid_argument(
                     "path",
-                    Some(format!(
-                        "path contains non-UTF-8 characters: {}",
-                        resolved.display()
-                    )),
+                    format!("path contains non-UTF-8 characters: {}", resolved.display()),
                 )
             })
     }
@@ -186,12 +183,12 @@ impl TumultHandler {
             .to_str()
             .map(std::string::ToString::to_string)
             .ok_or_else(|| {
-                CallToolError::invalid_arguments(
+                CallToolError::invalid_argument(
                     "workspace_root",
-                    Some(format!(
+                    format!(
                         "workspace root path contains non-UTF-8 characters: {}",
                         self.workspace_root.display()
-                    )),
+                    ),
                 )
             })
     }

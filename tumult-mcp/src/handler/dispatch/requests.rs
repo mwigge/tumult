@@ -76,12 +76,18 @@ impl Request {
                     draft: args.draft.as_deref(),
                     version: args.version,
                 };
+                if named.draft.is_none() && args.environment.is_none() {
+                    return Err(refused(NEEDS_AN_ENVIRONMENT));
+                }
                 let (definition, drafted) = named.definition(handler, facts).await?;
-                let (draft, its_target) =
-                    drafted.map_or((None, None), |run| (Some(run.draft), run.target));
+                let (draft, its_environment, its_target) = of_a_draft(drafted);
                 let run = Wanted {
                     definition,
-                    environment: args.environment.clone(),
+                    environment: args
+                        .environment
+                        .clone()
+                        .or(its_environment)
+                        .unwrap_or_default(),
                     target: args.target.clone().or(its_target),
                     vars: args.vars.clone(),
                     draft,
@@ -103,14 +109,28 @@ fn check_key(key: &str) -> Result<(), CallToolError> {
     if (1..=MAX_KEY_CHARS).contains(&key.trim().chars().count()) {
         return Ok(());
     }
-    Err(CallToolError::invalid_arguments(
-        "request_key",
-        Some(format!("request_key has 1 to {MAX_KEY_CHARS} characters")),
-    ))
+    Err(CallToolError::invalid_arguments(format!(
+        "request_key has 1 to {MAX_KEY_CHARS} characters"
+    )))
 }
 
 fn refused(reason: &str) -> Refused {
     Refused::Request(reason.to_string())
+}
+
+/// Why a run of a file or a registered definition is not judged without one.
+const NEEDS_AN_ENVIRONMENT: &str =
+    "environment is needed: the daemon says the risk tier and the approver for it. Only a draft \
+     has one of its own";
+
+/// The draft that `drafted` is, with the one environment it is for and its
+/// target. The daemon refuses it for another environment.
+fn of_a_draft(
+    drafted: Option<DraftedRun>,
+) -> (Option<facts::OfADraft>, Option<String>, Option<String>) {
+    drafted.map_or((None, None, None), |run| {
+        (Some(run.draft), Some(run.environment), run.target)
+    })
 }
 
 /// The run the dry run `args` asks about, for a daemon.
@@ -131,15 +151,11 @@ async fn wanted(
         version: args.version,
     };
     if named.draft.is_none() && args.environment.is_none() {
-        return Err(refused(
-            "environment is needed: the daemon says the risk tier and the approver for it",
-        ));
+        return Err(refused(NEEDS_AN_ENVIRONMENT));
     }
     let (definition, drafted) = named.definition(handler, facts).await?;
     // A draft is for one environment and one target.
-    let (draft, its_environment, its_target) = drafted.map_or((None, None, None), |run| {
-        (Some(run.draft), Some(run.environment), run.target)
-    });
+    let (draft, its_environment, its_target) = of_a_draft(drafted);
     Ok(Wanted {
         definition,
         environment: args

@@ -292,8 +292,8 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
   gives the older version, and that is what the draft is from then on.
 - **A draft goes on by its id.** `tumult_dry_run` and `tumult_submit_run` take
   `draft`, on its own target, and the `version` you name, else the one asked
-  for last. The dry run says which version it judged. A draft runs in its own
-  environment only.
+  for last. The dry run says which version it judged. Leave `environment` out: a
+  draft brings its own, and both tools refuse another one.
 - **Without a daemon** there are suggestions from the local lake, and no draft.
 - **A load is a candidate too.** The busiest minute the telemetry shows of an
   HTTP service becomes a load of the same rate, and one address gets all of it.

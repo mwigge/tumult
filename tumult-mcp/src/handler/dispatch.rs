@@ -110,17 +110,14 @@ impl From<tools::StructuredReport> for ToolOutput {
 /// to `usize` (limit defaults to 100 via serde, max [`LIST_LIMIT_MAX`]).
 fn validate_page(limit: u64, offset: u64) -> std::result::Result<(usize, usize), CallToolError> {
     if limit > LIST_LIMIT_MAX {
-        return Err(CallToolError::invalid_arguments(
-            "limit",
-            Some(format!(
-                "limit {limit} exceeds the maximum of {LIST_LIMIT_MAX}"
-            )),
-        ));
+        return Err(CallToolError::invalid_arguments(format!(
+            "limit {limit} exceeds the maximum of {LIST_LIMIT_MAX}"
+        )));
     }
-    let limit = usize::try_from(limit)
-        .map_err(|_| CallToolError::invalid_arguments("limit", Some("limit too large".into())))?;
+    let limit =
+        usize::try_from(limit).map_err(|_| CallToolError::invalid_arguments("limit too large"))?;
     let offset = usize::try_from(offset)
-        .map_err(|_| CallToolError::invalid_arguments("offset", Some("offset too large".into())))?;
+        .map_err(|_| CallToolError::invalid_arguments("offset too large"))?;
     Ok((limit, offset))
 }
 
@@ -165,15 +162,15 @@ impl TumultHandler {
         written: Written,
     ) -> std::result::Result<String, CallToolError> {
         let resolved = tools::safe_resolve_output_path(&self.workspace_root, user_path)
-            .map_err(|e| CallToolError::invalid_arguments("path", Some(e.to_string())))?;
+            .map_err(|e| CallToolError::invalid_argument("path", e.to_string()))?;
         let lake = super::schema::default_store_path();
         if tools::is_file_of_lake(&resolved, std::path::Path::new(&lake)) {
-            return Err(CallToolError::invalid_arguments(
+            return Err(CallToolError::invalid_argument(
                 "path",
-                Some(format!(
+                format!(
                     "{} is a file of the lake of the server; choose another path",
                     resolved.display()
-                )),
+                ),
             ));
         }
         self.refuse_a_kept_place("path", user_path, &resolved, written)?;
@@ -181,12 +178,9 @@ impl TumultHandler {
             .to_str()
             .map(std::string::ToString::to_string)
             .ok_or_else(|| {
-                CallToolError::invalid_arguments(
+                CallToolError::invalid_argument(
                     "path",
-                    Some(format!(
-                        "path contains non-UTF-8 characters: {}",
-                        resolved.display()
-                    )),
+                    format!("path contains non-UTF-8 characters: {}", resolved.display()),
                 )
             })
     }
@@ -212,9 +206,9 @@ impl TumultHandler {
         written: Written,
     ) -> std::result::Result<(), CallToolError> {
         let refused = |why: &str| {
-            Err(CallToolError::invalid_arguments(
+            Err(CallToolError::invalid_argument(
                 argument,
-                Some(format!("{user_path} is refused: {why}")),
+                format!("{user_path} is refused: {why}"),
             ))
         };
         match self.tool_policy() {
@@ -299,7 +293,7 @@ impl TumultHandler {
         if std::path::Path::new(requested) == std::path::Path::new(&configured) {
             return Ok(configured);
         }
-        let refused = |reason: String| CallToolError::invalid_arguments("store_path", Some(reason));
+        let refused = |reason: String| CallToolError::invalid_argument("store_path", reason);
         let resolved =
             tools::safe_resolve_output_path(&self.workspace_root, requested).map_err(|e| {
                 refused(format!(
@@ -466,7 +460,7 @@ impl TumultHandler {
         match self.dispatch(caller, params, &sender).await {
             Ok(result) if result.is_error == Some(true) => (Outcome::Failed, Ok(result)),
             Ok(result) => (Outcome::Done, Ok(result)),
-            Err(error) => (Outcome::Invalid, Err(error)),
+            Err(error) => (Outcome::Invalid, Err(error.of_the_tool(&params.name))),
         }
     }
 
@@ -895,7 +889,7 @@ fn parse_args<T: serde::de::DeserializeOwned>(
 ) -> std::result::Result<T, CallToolError> {
     let arguments = params.arguments.clone().unwrap_or_default();
     serde_json::from_value(serde_json::Value::Object(arguments))
-        .map_err(|e| CallToolError::invalid_arguments("parse_args", Some(e.to_string())))
+        .map_err(|e| CallToolError::invalid_arguments(e.to_string()))
 }
 
 #[cfg(test)]

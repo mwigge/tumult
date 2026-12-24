@@ -38,7 +38,7 @@ pub(crate) use answer::{from_the_definition, Answer};
 pub(crate) use backlog::{backlog, Tested};
 pub(crate) use catalog::{fault_catalog, faults_of, tool_policy};
 pub(crate) use clean::clean_text;
-pub(crate) use drafts::{draft, run_of, stored_draft, suggestions, DraftedRun};
+pub(crate) use drafts::{draft, run_of, stored_draft, suggestions, DraftedRun, OfADraft};
 pub(crate) use due::{dr_due, due};
 pub(crate) use evidence::{evidence, Asked};
 pub(crate) use gamedays::{gameday_board, gameday_scoreboard};

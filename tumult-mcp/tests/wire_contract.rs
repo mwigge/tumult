@@ -98,7 +98,9 @@ fn every_tool_refuses_an_unknown_argument_by_name_over_both_transports() {
     let arguments = json!({ "no_such_argument": true });
     for tool in stdio.tools() {
         let name = tool["name"].as_str().expect("a name");
-        let unknown = "Invalid arguments for tool 'parse_args': unknown field `no_such_argument`";
+        let unknown =
+            format!("Invalid arguments for tool '{name}': unknown field `no_such_argument`");
+        let unknown = unknown.as_str();
         // Over HTTP a tool that runs steps is off, whatever its arguments.
         let off = format!("{name} runs steps on the machine of the server");
         let runs_steps = [
@@ -222,6 +224,78 @@ fn a_tool_result_has_text_structured_content_and_resource_links() {
     assert_eq!(session.call("tumult_list_journals", &journals), listed);
 }
 
+/// Whatever is wrong with the arguments, the refusal names the tool: one that
+/// lacks an argument, one with an argument of a wrong kind, and one whose
+/// arguments do not go together.
+#[test]
+fn every_refusal_of_an_argument_names_the_tool_that_was_called() {
+    let setup = Setup::new();
+    let mut server = setup.server_with(&[NO_RATE_LIMIT]);
+    let mut calls: Vec<(String, Value)> = Vec::new();
+    for tool in server.tools() {
+        let name = tool["name"].as_str().expect("a name").to_string();
+        let schema = &tool["inputSchema"];
+        if schema["required"].as_array().is_some_and(|r| !r.is_empty()) {
+            calls.push((name.clone(), json!({})));
+        }
+        for (argument, declared) in schema["properties"].as_object().into_iter().flatten() {
+            // An optional one is of the type string or null.
+            if declared["type"].to_string().contains("\"string\"") {
+                calls.push((name.clone(), json!({ argument: { "no": "text" } })));
+            }
+        }
+    }
+    let one_tool = |name: &str| calls.iter().filter(|(tool, _)| tool == name).count();
+    assert!(
+        one_tool("tumult_dry_run") >= 3 && calls.len() > 60,
+        "{calls:#?}"
+    );
+    for (name, arguments) in [
+        ("tumult_draft_text", json!({ "kind": "dr_test" })),
+        (
+            "tumult_draft_text",
+            json!({ "kind": "gameday", "article": "25" }),
+        ),
+        ("tumult_risks", json!({ "limit": 0 })),
+        ("tumult_backlog", json!({ "limit": 1_000_000 })),
+        (
+            "tumult_run_findings",
+            json!({ "run_id": "a", "target": "b" }),
+        ),
+        (
+            "tumult_list_journals",
+            json!({ "path": ".", "limit": 1001 }),
+        ),
+        (
+            "tumult_submit_run",
+            json!({ "draft": "d", "execution_hash": "h", "request_key": " " }),
+        ),
+        (
+            "tumult_validate",
+            json!({ "experiment_path": "../../etc/passwd" }),
+        ),
+        (
+            "tumult_store_stats",
+            json!({ "store_path": "../../etc/passwd" }),
+        ),
+    ] {
+        calls.push((name.to_string(), arguments));
+    }
+    for (name, arguments) in calls {
+        let result = server.call(&name, arguments.clone());
+        let said = text(&result);
+        assert!(is_error(&result), "{name} {arguments}: {result}");
+        if said.starts_with("Invalid arguments") {
+            let start = format!("Invalid arguments for tool '{name}': ");
+            assert!(said.starts_with(&start), "{name} {arguments}: {said}");
+            assert!(!said.contains("parse_args"), "{said}");
+        } else {
+            // Another refusal than that of an argument names no wrong tool.
+            assert!(!said.contains("for tool '"), "{name} {arguments}: {said}");
+        }
+    }
+}
+
 #[test]
 fn what_goes_wrong_in_a_tool_is_a_result_and_not_a_protocol_error() {
     let setup = Setup::new();
@@ -238,12 +312,12 @@ fn what_goes_wrong_in_a_tool_is_a_result_and_not_a_protocol_error() {
         (
             "tumult_validate",
             json!({}),
-            "Invalid arguments for tool 'parse_args': missing field `experiment_path`",
+            "Invalid arguments for tool 'tumult_validate': missing field `experiment_path`",
         ),
         (
             "tumult_list_journals",
             json!({ "path": ".", "limit": 1001 }),
-            "Invalid arguments for tool 'limit': limit 1001 exceeds the maximum of 1000",
+            "Invalid arguments for tool 'tumult_list_journals': limit 1001 exceeds the maximum of 1000",
         ),
     ] {
         let refused = json!({ "content": [{ "type": "text", "text": said }], "isError": true });
