@@ -25,6 +25,14 @@ describe('the notes of a plan', () => {
         expect(said).not.toContain('no tool');
     });
 
+    it('says why the steps are not known, and lists none', () => {
+        const plan = render(PlanNotes, { props: { unknown: 'plan' } }).body;
+        expect(plan).toContain('The plan could not be read');
+        const run = render(PlanNotes, { props: { operatorSteps: [line('a')], unknown: 'run' } });
+        expect(run.body).toContain('keeps no record');
+        expect(run.body).not.toContain(line('a'));
+    });
+
     it('says nothing of a plan with neither', () => {
         expect(render(PlanNotes, { props: {} }).body).not.toContain('role="status"');
     });

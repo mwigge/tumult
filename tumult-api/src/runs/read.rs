@@ -99,18 +99,6 @@ fn with_approved_count(request: Option<Value>, decisions: &[Value]) -> Option<Va
     Some(request)
 }
 
-/// The steps under an entry of the operator that the trail `audit` of a run
-/// names, one line each.
-fn operator_steps_in(audit: &[Value]) -> Vec<String> {
-    audit
-        .iter()
-        .filter(|event| event["event"] == tumult_ingest::runs::UNDER_OPERATOR_ENTRIES)
-        .filter_map(|event| event["detail"].as_str())
-        .flat_map(str::lines)
-        .map(str::to_string)
-        .collect()
-}
-
 /// `GET /api/runs/{id}` — one run with who asked for it (`requested_by`),
 /// who approved it (`approved_by`) and the admin who started it without an
 /// approval (`break_glass_by`), the `draft` it is a run of or `null`, plus
@@ -121,8 +109,9 @@ fn operator_steps_in(audit: &[Value]) -> Vec<String> {
 /// no approval can release the waiting run, or `null` (the rule of
 /// `crate::release`).
 /// `operator_steps` has a line for each step of the run that is under an
-/// entry of the operator, as its journal records them, and is empty until
-/// the run ended. Runs in an environment outside the principal's scopes 404 (same rule as
+/// entry of the operator, written before its first step, and is `null` for a
+/// run that keeps no record of them: it started no step, or is of an earlier
+/// version. Runs in an environment outside the principal's scopes 404 (same rule as
 /// the list, including runs that have not produced telemetry yet).
 pub async fn detail(
     State(state): State<ApiState>,
@@ -149,7 +138,7 @@ pub async fn detail(
         let request = reader
             .approval_request(&lookup)
             .map_err(|e| e.to_string())?;
-        let operator_steps = operator_steps_in(&audit);
+        let operator_steps = tumult_ingest::runs::operator_steps_in(&audit);
         let decisions = reader
             .approval_decisions(&lookup)
             .map_err(|e| e.to_string())?;

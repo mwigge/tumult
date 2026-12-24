@@ -234,7 +234,7 @@ See [When a run says that it is done](../architecture/runs-and-approvals.md#when
 It holds names only, never a value.
 
 Krönika shows the steps of `admin_steps` on the page of the run and in
-**Approvals**, before the run and after it. See
+**Approvals**, before the run and once it started. See
 [Steps the operator allowed](../architecture/runs-and-approvals.md#steps-the-operator-allowed).
 
 ## Limits

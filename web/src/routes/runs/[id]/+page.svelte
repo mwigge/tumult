@@ -30,11 +30,17 @@
     // had. It is not what the run did: a run can end before its method.
     let scope = $state<DryRunScope | null>(null);
     let scopeFailed = $state(false);
-    // The steps under an entry of the operator: what the dry run says until
-    // the run ended, then what its journal recorded.
+    // The steps under an entry of the operator: what the run keeps from before
+    // its first step, and until then what the dry run says.
     let plannedSteps = $state<string[]>([]);
     const ended = $derived(detail !== null && detail.run.ended_at_ns !== null);
-    const operatorSteps = $derived(ended ? (detail?.operator_steps ?? []) : plannedSteps);
+    const operatorSteps = $derived(detail?.operator_steps ?? (ended ? [] : plannedSteps));
+    const stepsUnknown = $derived.by(() => {
+        if (!detail || detail.operator_steps) return null;
+        // A run that never started ran no step.
+        if (ended) return detail.run.started_at_ns && detail.run.experiment_id ? 'run' : null;
+        return scopeFailed ? 'plan' : null;
+    });
 
     // Approvers and admins may decide; only admins may break glass. The server
     // enforces both regardless — these only hide what the role cannot use.
@@ -194,7 +200,7 @@
         <RollbackActions runId={id} runState={run.state} {isAdmin} onsettled={() => readAgain()} />
     {/key}
 
-    <PlanNotes {operatorSteps} {ended} />
+    <PlanNotes {operatorSteps} {ended} unknown={stepsUnknown} />
 
     {#if scope}
         <Panel

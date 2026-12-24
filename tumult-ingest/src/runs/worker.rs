@@ -263,12 +263,12 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         // step with.
         ..RunConfig::new(executor.tool_policy())
     };
-    // Read now, as an entry may expire while the run goes on.
     let under_entries: Vec<String> = executor
         .admin_steps_of(&experiment)
         .iter()
         .map(|step| step.public_line_in(written))
         .collect();
+    super::operator_steps::note(ingest, &run_id, &under_entries).await;
     let run_experiment = {
         let experiment = experiment.clone();
         let executor = executor.clone();
@@ -283,7 +283,6 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         Ok(Ok(mut journal)) => {
             note_advice_at_start(&mut journal.slo_impacts, &advice);
             journal.people = Some(people);
-            super::operator_steps::note(ingest, &run_id, &journal, &under_entries).await;
             journal
         }
         Ok(Err(e)) => {
