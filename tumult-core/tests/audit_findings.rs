@@ -35,7 +35,8 @@ fn validate_rejects_invalid_regex_pattern() {
     assert!(result.is_err());
     let err = result.unwrap_err();
     assert!(
-        err.to_string().contains("invalid regex"),
+        err.to_string()
+            .contains("'probe-with-bad-regex' is not a regular expression"),
         "expected regex error, got: {err}",
     );
 }

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::types::{Experiment, Provider};
 
 use super::duplicate_keys::first_duplicate;
+use super::parse_words::plain_words;
 use super::validation::validate_experiment;
 use super::EngineError;
 
@@ -15,18 +16,19 @@ use super::EngineError;
 /// Returns [`EngineError::ParseError`] if the TOON string is malformed or cannot be decoded,
 /// or if one object holds a key twice: the decoder would keep the last one and drop the first.
 pub fn parse_experiment(toon: &str) -> Result<Experiment, EngineError> {
-    let experiment =
-        toon_format::decode_default(toon).map_err(|e| EngineError::ParseError(e.to_string()))?;
+    let experiment = toon_format::decode_default(toon)
+        .map_err(|e| EngineError::ParseError(plain_words(toon, &e.to_string())))?;
     if let Some(twice) = first_duplicate(toon) {
         return Err(EngineError::ParseError(format!(
-            "key '{}' is written twice in one object (lines {} and {}); only the last one would be used",
+            "the field '{}' is written twice in one part of the experiment, on lines {} and {}. Only \
+             the last one would count, so remove one of them",
             twice.key, twice.first_line, twice.line
         )));
     }
     if let Some(odd) = first_odd_name(&experiment) {
         return Err(EngineError::ParseError(format!(
-            "the {} {} on line {} is not a plain name: a name starts with a letter or `_` and \
-             holds only letters, digits, `_` and `-`",
+            "the {} {} on line {} is not a name that Tumult takes. A name starts with a letter \
+             or `_` and holds only letters, digits, `_` and `-`",
             odd.what,
             serde_json::to_string(odd.name).unwrap_or_default(),
             line_of(toon, odd.name)

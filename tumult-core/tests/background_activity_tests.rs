@@ -113,7 +113,7 @@ impl ActivityExecutor for PanicOnNameExecutor {
     fn execute(&self, activity: &Activity) -> ActivityOutcome {
         assert!(
             activity.name != self.panic_name,
-            "deliberate panic in background activity '{}'",
+            "deliberate panic in background step '{}'",
             activity.name
         );
         ActivityOutcome {

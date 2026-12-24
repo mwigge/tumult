@@ -9,11 +9,11 @@ use super::{AdminEntry, Rule};
 
 /// How an admin allows one exact `process` step.
 pub const HOW_TO_ALLOW: &str =
-    "An admin allows one exact process step with: tumult tools allow-step <experiment file> <activity name>";
+    "An admin allows one exact process step with: tumult tools allow-step <experiment file> <step name>";
 
-/// How an admin lets HTTP steps reach one host.
-pub const HOW_TO_ALLOW_HOST: &str =
-    "An admin allows HTTP steps to one host with: tumult tools allow-host <host>";
+/// The command of [`HOW_TO_ALLOW`], after `tumult tools`, in the next step
+/// of a rule. [`PlanRefusal`] puts the name of the step in it.
+pub(super) const HOW_TO_ALLOW_STEP: &str = "allow-step <experiment file> <step name>";
 
 /// The rule of [`PlanRefusal::NotTaken`] in [`PlanRefusal::lines_in`].
 pub const NOT_TAKEN: &str = "tool.not_ready";
@@ -102,25 +102,25 @@ impl Place {
     }
 
     /// The provider at this place, named as `experiment` names it, such as
-    /// `activity 'name'`. A place `experiment` does not have is named by
+    /// `step 'name'`. A place `experiment` does not have is named by
     /// its position.
     #[must_use]
     pub fn owner_in(self, experiment: &Experiment) -> String {
         let name = match self {
-            Self::Method(at) => experiment.method.get(at).map(|a| ("activity", &a.name)),
-            Self::Rollback(at) => experiment.rollbacks.get(at).map(|a| ("activity", &a.name)),
+            Self::Method(at) => experiment.method.get(at).map(|a| ("step", &a.name)),
+            Self::Rollback(at) => experiment.rollbacks.get(at).map(|a| ("step", &a.name)),
             Self::SteadyStateProbe(at) => experiment
                 .steady_state_hypothesis
                 .as_ref()
                 .and_then(|h| h.probes.get(at))
-                .map(|a| ("activity", &a.name)),
+                .map(|a| ("step", &a.name)),
             Self::Guard(at) => experiment.guards.get(at).map(|g| ("guard", &g.name)),
             Self::Control(at) => experiment.controls.get(at).map(|c| ("control", &c.name)),
             Self::Load => return "the load".to_string(),
         };
         match name {
             Some((kind, name)) => format!("{kind} '{name}'"),
-            None => format!("the step at {self}"),
+            None => self.to_string(),
         }
     }
 }
@@ -214,7 +214,7 @@ impl PlanRefusal {
                 .iter()
                 .map(|step| {
                     let owner = step.place.owner_in(experiment);
-                    (step.rule.id(), format!("{owner}: {}", step.rule))
+                    (step.rule.id(), line_of(&owner, &step.rule))
                 })
                 .collect(),
         }
@@ -227,39 +227,39 @@ impl PlanRefusal {
         };
         let lines: Vec<String> = steps
             .iter()
-            .map(|step| format!("{}: {}", owner(step.place), step.rule))
+            .map(|step| line_of(&owner(step.place), &step.rule))
             .collect();
         let head = if lines.len() == 1 {
-            "1 step is".to_string()
+            "1 step may not run".to_string()
         } else {
-            format!("{} steps are", lines.len())
+            format!("{} steps may not run", lines.len())
         };
-        let mut text = format!(
-            "{head} refused by the tool policy:\n  {}",
+        format!(
+            "Tumult starts nothing, because {head}:\n  {}",
             lines.join("\n  ")
-        );
-        if steps.iter().any(|step| step.rule == Rule::ProcessNotListed) {
-            text.push('\n');
-            text.push_str(HOW_TO_ALLOW);
-        }
-        let unlisted_host = |step: &RefusedStep| {
-            matches!(
-                step.rule,
-                Rule::Http(super::HttpRule::HostNotListed | super::HttpRule::ServiceHostNotListed)
-            )
-        };
-        if steps.iter().any(unlisted_host) {
-            text.push('\n');
-            text.push_str(HOW_TO_ALLOW_HOST);
-        }
-        text
+        )
+    }
+}
+
+/// The refusal of `owner` by `rule`, with the name of the step in a command
+/// that asks for it. A name that is not plain could carry more than a name
+/// into the shell of an admin, so it is left out.
+fn line_of(owner: &str, rule: &Rule) -> String {
+    let line = rule.words().of(owner);
+    let name = owner
+        .split_once(" '")
+        .and_then(|(_, rest)| rest.strip_suffix('\''))
+        .filter(|name| crate::engine::is_a_plain_name(name));
+    match name {
+        Some(name) => line.replace("<step name>", name),
+        None => line,
     }
 }
 
 /// The refusal with each step named by its place only.
 impl std::fmt::Display for PlanRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.render(|place| format!("the step at {place}")))
+        f.write_str(&self.render(|place| place.to_string()))
     }
 }
 
@@ -281,7 +281,13 @@ mod tests {
         let owner = Place::Method(0).owner_in(&plan());
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].0, "tool.process_not_listed");
-        assert_eq!(lines[0].1, format!("{owner}: {}", Rule::ProcessNotListed));
+        assert_eq!(
+            lines[0].1,
+            Rule::ProcessNotListed
+                .words()
+                .of(&owner)
+                .replace("<step name>", "first")
+        );
         assert_eq!(lines[1].0, "tool.cluster_wide");
         let not_taken = PlanRefusal::NotTaken("no policy".into());
         assert_eq!(
@@ -304,12 +310,12 @@ mod tests {
 
         assert_eq!(
             step.line_in(&plan()),
-            "activity 'second' runs under an allow_steps entry of the tool policy, added by \
+            "step 'second' runs under an allow_steps entry of the tool policy, added by \
              ops-admin"
         );
         assert_eq!(
             step.public_line_in(&odd),
-            "activity 'two lines' runs under an allow_steps entry of the tool policy"
+            "step 'two lines' runs under an allow_steps entry of the tool policy"
         );
     }
 
@@ -344,11 +350,8 @@ mod tests {
 
     #[test]
     fn a_place_is_named_as_the_experiment_names_it_or_by_its_position() {
-        assert_eq!(Place::Method(1).owner_in(&plan()), "activity 'second'");
-        assert_eq!(
-            Place::Method(4).owner_in(&plan()),
-            "the step at method step 5"
-        );
+        assert_eq!(Place::Method(1).owner_in(&plan()), "step 'second'");
+        assert_eq!(Place::Method(4).owner_in(&plan()), "method step 5");
         assert_eq!(Place::Load.owner_in(&plan()), "the load");
     }
 
@@ -357,27 +360,50 @@ mod tests {
         let refusal = PlanRefusal::Steps(vec![step(0, Rule::ProcessNotListed)]);
         assert_eq!(
             refusal.named_in(&plan()),
-            format!(
-                "1 step is refused by the tool policy:\n  activity 'first': {}\n{HOW_TO_ALLOW}",
-                Rule::ProcessNotListed
-            )
+            "Tumult starts nothing, because 1 step may not run:\n  step 'first' starts a program \
+             of its own. Tumult runs only the tools it provides and the programs an admin \
+             allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult \
+             discover lists them. Or ask an admin, who can allow this step with: tumult tools \
+             allow-step <experiment file> first"
         );
     }
 
     #[test]
-    fn steps_refused_for_another_rule_get_no_way_to_allow() {
+    fn a_step_name_that_is_not_plain_stays_out_of_the_command_of_the_admin() {
+        let refusal = PlanRefusal::Steps(vec![step(0, Rule::ProcessNotListed)]);
+        for name in ["x; echo hi", "$(id)", "a b", "it's", "-h"] {
+            let mut odd = plan();
+            odd.method[0].name = name.into();
+            let said = refusal.named_in(&odd);
+            assert!(
+                said.ends_with("allow-step <experiment file> <step name>"),
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn many_refused_steps_are_each_told_on_a_line_of_their_own() {
         let expired = Rule::EntryExpired {
             on: "2026-12-19".into(),
         };
-        let refusal = PlanRefusal::Steps(vec![step(0, expired.clone()), step(1, expired.clone())]);
+        let refusal = PlanRefusal::Steps(vec![step(0, expired.clone()), step(1, expired)]);
+
+        let said = refusal.named_in(&plan());
+
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 3, "{said}");
         assert_eq!(
-            refusal.named_in(&plan()),
-            format!(
-                "2 steps are refused by the tool policy:\n  activity 'first': {expired}\n  \
-                 activity 'second': {expired}"
-            )
+            lines[0],
+            "Tumult starts nothing, because 2 steps may not run:"
         );
-        assert!(refusal.to_string().contains("the step at method step 2"));
+        assert!(lines[1].starts_with(
+            "  step 'first' may not run any more: its permission ended on 2026-12-19. "
+        ));
+        assert!(lines[2].starts_with("  step 'second' may not run any more: "));
+        assert!(refusal
+            .to_string()
+            .contains("\n  method step 2 may not run"));
     }
 
     #[test]
@@ -393,7 +419,7 @@ mod tests {
         assert_eq!(named.len(), 2);
         assert_eq!(
             named[&Place::Method(0).file_argument(1)],
-            "the file of the argument '${log}' of activity 'look'"
+            "the file of the argument '${log}' of step 'look'"
         );
         assert!(named.contains_key("file 1 of method step 1"), "{named:?}");
     }
