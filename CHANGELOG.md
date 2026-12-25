@@ -44,6 +44,7 @@ The daemon and the MCP server:
 - Outside production, a run of a test that an admin allowed starts without an approval when its fault can be undone, also from a schedule or a GameDay. The run, its audit trail, the DORA view and the evidence pack say who allowed it, where and when. Production, a test that nobody allowed, a fault without a rollback and a fault that an agent asks for still wait for a person. A line in your bindings file counts too: see [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md#the-daemon).
 - A run of the daemon is filed under the environment of its plan, else under the one it was asked for in. `TUMULT_ENVIRONMENT` and `OTEL_RESOURCE_ATTRIBUTES` of the daemon no longer give its runs, metrics and logs in the lake an environment.
 - A client that says it is an agent approves, rejects and breaks the glass for no run, whatever token it holds.
+- Such a client also makes no schedule of a test with a fault, and turns no schedule on.
 - The records and the DORA view say of a run that started by break-glass that an admin let it start without an approval. A run of the daemon that left only its journal shows to the readers of the environment it was asked for in.
 - Only a plan that measures and nothing more is tier T0. A bound plan of probes with an acting rollback, a control or a load needs one approval now.
 - More environment names count as production or staging, such as `eu-prod`, `prd` and `eu-staging`. Runs there get a higher tier.
@@ -104,10 +105,10 @@ Krönika and the API:
 - A dry run says whether the daemon would run the plan, its tier, who approves it, its tools, and each refusal with its reason.
 - New run says in plain words what refuses a plan, and what to do.
 - An admin allows a test in one environment with one click, on New run, on the page of a GameDay and before a schedule is made. Each page says what a run then waits for. The page Approvals lists the allowed tests, with **Remove**. No one copies a fingerprint into a file any more, and old bindings files still work. See [Execution bindings](docs/guides/execution-bindings.md).
+- `GET /api/bindings`, `POST /api/bindings` and `POST /api/bindings/{id}/delete` do the same.
 - A test that is allowed in one environment can be asked for in another one, where an admin approves the run. 3.1.1 refused it.
 - A schedule asks for no second run while its last one waits for an approval. The page Schedules says so and links it, Approvals names the schedule, and the form says what each run will do before you save.
 - New run and the page of a GameDay fill in the environment.
-- `GET /api/bindings`, `POST /api/bindings` and `POST /api/bindings/{id}/delete` do the same.
 - Set `TUMULT_ENVIRONMENT=dev` on a test server, and a run of an allowed test starts at once. A click alone does not say that a server is a test server. The page names the setting when it is missing.
 - The page of a draft shows its text, who drafted it and why, its versions and its runs.
 - The blast radius of a plan names the systems that depend on its target. The Star Map has a view for it, `view=blast`.
