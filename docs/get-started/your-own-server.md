@@ -192,7 +192,7 @@ runs on your machine, as you.
 | It says | What to do |
 |---|---|
 | `the lake at ... is in use by another Tumult process` | The server runs already. For `create-admin`, stop it first |
-| `address already in use` | Take two other ports: see [step 3](#3-start-the-server) |
+| `Address already in use` | Take two other ports: see [step 3](#3-start-the-server) |
 | No one can approve this run | Start the server with `TUMULT_ENVIRONMENT=dev`. The run still waits, and you can approve it then |
 | `may not run`, or a host is not listed | An admin allows it: see [step 7](#7-test-your-own-service) |
 | You lost the password of `admin` | Stop the server. Make another admin with `tumultd create-admin --username admin2`, and reset the password on the page **Users** |
