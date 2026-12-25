@@ -4980,6 +4980,31 @@ async fn a_request_that_is_bound_again_never_gets_a_lower_tier() {
     assert_eq!(request["tier"], "T3");
 }
 
+/// An approver released the run in its low tier. Its binding is gone when it
+/// would start, so an admin has to approve it: it does not start.
+#[tokio::test]
+async fn an_approval_of_a_low_tier_starts_no_run_that_needs_a_higher_one() {
+    for (removed, ends) in [(false, "passed"), (true, "failed")] {
+        let fx = fixture().await;
+        let tools = Arc::new(Mutex::new(one_tool("1")));
+        let (queue, _) = waiting_with_tools(&fx, &tools).await;
+        let tier = crate::approvals::Tier::T1;
+        let asked = queue.request_gated(request(), tier, Some("alice".into()));
+        let run_id = asked.await.unwrap();
+        approve(&fx, &run_id, "bob").await;
+        if removed {
+            let file = fx.db_path.with_extension("execution-bindings.json");
+            std::fs::write(file, "[]").unwrap();
+        }
+        queue.dispatch_approved(&run_id).await.unwrap();
+        await_event(&fx, &run_id, ends).await;
+        let reader = Store::at(&fx.db_path).read_only().unwrap();
+        let run = reader.run_get(&run_id).unwrap().unwrap();
+        let error = run["error"].as_str().unwrap_or_default();
+        assert_eq!(error.contains("a higher approval tier"), removed, "{run}");
+    }
+}
+
 /// A [`ToolsExecutor`] whose policy refuses the plan once `refuses` is set,
 /// and then knows no tool of it.
 struct RefusingExecutor {

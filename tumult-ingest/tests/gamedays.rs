@@ -266,7 +266,10 @@ async fn a_queued_run_starts_only_while_its_test_is_allowed_as_its_trail_says() 
         let busy = RunQueueConfig::default().concurrency;
         for _ in 0..busy {
             fx.runs.enqueue(ask(), Some("olga".into())).await.unwrap();
-            started.notified().await;
+            let one_more = started.notified();
+            tokio::time::timeout(Duration::from_secs(20), one_more)
+                .await
+                .expect("the run holds a worker");
         }
         let id = fx.runs.enqueue(ask(), actor.map(Into::into)).await.unwrap();
         tumult_ingest::bindings::remove(&fx.db_path, "b-root").unwrap();

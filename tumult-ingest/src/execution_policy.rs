@@ -574,6 +574,22 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_is_bound_where_a_line_says_so_and_nowhere_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        crate::bindings::add(&lake, clicked(&fault(), "dev")).unwrap();
+        let none = Default::default();
+        for (env, target, expected) in [
+            ("dev", None, true),
+            ("dev", Some("db"), false),
+            ("staging", None, false),
+        ] {
+            let found = is_bound(&lake, &fault(), &none, env, target);
+            assert_eq!(found, Ok(expected), "{env} {target:?}");
+        }
+    }
+
+    #[test]
     fn what_a_click_would_change_is_told_before_it() {
         let dir = tempfile::tempdir().unwrap();
         let lake = dir.path().join("lake.duckdb");
