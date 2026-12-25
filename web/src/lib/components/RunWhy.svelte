@@ -25,6 +25,9 @@
 
 <style>
     ul {
+        /* The panel centres its text; the marks stay with their lines. */
+        display: inline-block;
+        text-align: left;
         margin: var(--space-2) 0 0;
         padding-left: var(--space-4);
         overflow-wrap: anywhere;
