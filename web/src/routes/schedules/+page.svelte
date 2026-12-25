@@ -1,7 +1,15 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtIn, fmtInterval, fmtTs } from '#lib/api.js';
-    import type { MeResponse, RegistryEntry, Schedule } from '#lib/types.js';
+    import { eachRunNow } from '#lib/allowed.js';
+    import type {
+        DryRunResponse,
+        MeResponse,
+        PlannedRun,
+        RegistryEntry,
+        Schedule,
+    } from '#lib/types.js';
+    import AllowTest from '#lib/components/AllowTest.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -28,6 +36,11 @@
     let newVars = $state('');
     let createError = $state<string | null>(null);
     let creating = $state(false);
+    // What the first click on Create found: each run would wait. The second
+    // click makes the schedule. Another input asks again.
+    let waits = $state<{ dry: DryRunResponse; run: PlannedRun; key: string } | null>(null);
+    const formKey = $derived(JSON.stringify([newRegistryId, newEnv.trim(), newVars.trim()]));
+    const told = $derived(waits?.key === formKey ? waits : null);
 
     // Row actions: enable/disable is safe; delete uses the per-row arm/confirm
     // pattern (first click arms, second within 5s deletes).
@@ -74,6 +87,17 @@
         }
     }
 
+    /** Read what each run of the form would wait for; nothing when it would not. */
+    async function look(run: PlannedRun) {
+        const key = formKey;
+        const dry = await api.dryRun(run.registry_id, run.vars, run.env);
+        // The daemon says itself why it makes no schedule of a plan it refuses.
+        const context = dry?.valid ? dry.execution_context : null;
+        const stops =
+            dry?.valid && (dry.needs_approval || context?.binding?.allowed_here === false);
+        waits = stops ? { dry, run, key } : null;
+    }
+
     async function create() {
         if (creating) return;
         const vars = parseVars();
@@ -85,13 +109,13 @@
         creating = true;
         createError = null;
         try {
-            await api.createSchedule({
-                name: newName.trim(),
-                registry_id: newRegistryId,
-                interval_s: newInterval,
-                vars,
-                env: newEnv.trim() || 'dev',
-            });
+            const run = { registry_id: newRegistryId, vars, env: newEnv.trim() || 'dev' };
+            if (!told) {
+                await look(run);
+                if (waits) return;
+            }
+            await api.createSchedule({ ...run, name: newName.trim(), interval_s: newInterval });
+            waits = null;
             newName = '';
             newVars = '';
             await refresh();
@@ -262,16 +286,31 @@
                     <button
                         class="primary"
                         type="submit"
-                        disabled={creating || !newName.trim() || !newRegistryId}
+                        disabled={creating ||
+                            !newName.trim() ||
+                            !newRegistryId ||
+                            (told?.dry.valid && !told.dry.allowed)}
                     >
-                        {creating ? 'Creating…' : 'Create schedule'}
+                        {creating
+                            ? 'Creating…'
+                            : told
+                              ? 'Create it, its runs may wait'
+                              : 'Create schedule'}
                     </button>
                 </div>
             </form>
-            <div class="hint">
-                Scheduled runs go through the normal run path — production-classified environments
-                still park for approval.
-            </div>
+            {#if told}
+                {@const seen = told}
+                <div data-testid="schedule-waits">
+                    <p>No schedule was made yet. {eachRunNow(seen.dry)}</p>
+                    <AllowTest dry={seen.dry} run={seen.run} onallowed={() => look(seen.run)} />
+                </div>
+            {:else}
+                <div class="hint">
+                    Each run of a schedule follows the same rules as a run you start yourself. When
+                    its runs would wait for an approval, this page says so first.
+                </div>
+            {/if}
             {#if createError}<State kind="error" style="margin-top: var(--space-3)">
                     {createError}
                 </State>{/if}

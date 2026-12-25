@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { ALLOWED_TESTS } from '#lib/allowed.js';
     import { page } from '$app/state';
     import { onMount } from 'svelte';
     import { ACTIVE_RUN_STATES, api } from '#lib/api.js';
@@ -254,6 +255,12 @@
         <RunImpactPanel runId={id} />
     {/if}
 
+    {#if !detail.approval.request && detail.approval.note}
+        <p data-testid="run-allowed">
+            This run {detail.approval.note}.
+            <a href={ALLOWED_TESTS}>See all allowed tests</a>
+        </p>
+    {/if}
     <ApprovalActions
         runId={id}
         runState={run.state}

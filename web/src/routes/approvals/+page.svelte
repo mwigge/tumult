@@ -4,6 +4,7 @@
     import { daemonPlace, offersApprove, OWN_RUN, ownRunBlocked } from '#lib/approval.js';
     import { paramsText, planVars } from '#lib/run-params.js';
     import type { ApprovalQueue, ApprovalQueueRow, MeResponse } from '#lib/types.js';
+    import AllowedTests from '#lib/components/AllowedTests.svelte';
     import BoundTools from '#lib/components/BoundTools.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
@@ -333,6 +334,8 @@
         </table>
     {/if}
 </Panel>
+
+<AllowedTests />
 
 <style>
     .warn-text {

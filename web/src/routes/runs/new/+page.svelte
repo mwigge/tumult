@@ -5,6 +5,7 @@
     import { page } from '$app/state';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
     import { dryRunBlocked, whoApproves } from '#lib/approval.js';
+    import AllowTest from '#lib/components/AllowTest.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
     import PlanRefusals from '#lib/components/PlanRefusals.svelte';
@@ -13,6 +14,7 @@
         DryRunResponse,
         DryRunStep,
         MeResponse,
+        PlannedRun,
         RegistryDefinition,
         RegistryEntry,
     } from '#lib/types.js';
@@ -36,6 +38,8 @@
     // Identity of the definition+vars the last dry-run validated; the start
     // button is armed only while the current inputs still match it.
     let dryKey = $state<string | null>(null);
+    // The run that the dry run is of.
+    let dryRun = $state<PlannedRun | null>(null);
     let dryRunning = $state(false);
     let dryError = $state<string | null>(null);
     let starting = $state(false);
@@ -144,15 +148,16 @@
         dryError = null;
         startError = null;
         try {
-            const payload = Object.fromEntries(placeholders.map((p) => [p, vars[p] ?? '']));
-            const result = await api.dryRun(
-                requestId,
-                payload,
-                environment.trim(),
-                target.trim() || undefined,
-            );
+            const asked: PlannedRun = {
+                registry_id: requestId,
+                vars: Object.fromEntries(placeholders.map((p) => [p, vars[p] ?? ''])),
+                env: environment.trim(),
+                target: target.trim() || undefined,
+            };
+            const result = await api.dryRun(requestId, asked.vars, asked.env, asked.target);
             if (currentKey !== requestKey) return;
             dry = result;
+            dryRun = asked;
             dryKey = requestKey;
         } catch (e) {
             dry = null;
@@ -272,11 +277,6 @@
                 />
             </label>
         </div>
-        <p class="hint">
-            An administrator can bind the reviewed execution fingerprint to its environment and
-            target. A run without a binding waits at tier T3 for one administrator, and that
-            approval binds the plan to this environment and target for that run.
-        </p>
         {#if defError}
             <State kind="error">Failed to load the definition: {defError}</State>
         {:else if !def}
@@ -324,7 +324,7 @@
                 <p>
                     Environment: <b>{dry.execution_context.env}</b> · Target: {dry.execution_context
                         .target ?? 'unspecified'} · Approval tier: {dry.execution_context.tier ??
-                        'binding required'}
+                        'none, it may not run here yet'}
                 </p>
                 {#if blocked}<State kind="error" data-testid="dry-run-blocked">
                         {blocked.hint}
@@ -332,8 +332,12 @@
             {/if}
             <PlanRefusals refusals={dry.refusals} />
             <PlanNotes operatorSteps={dry.operator_steps} warnings={dry.warnings} />
+            {#if dryRun}
+                <AllowTest {dry} run={dryRun} onallowed={runDry} />
+            {/if}
             {#if dry.binding_hash}<details>
-                    <summary>Execution fingerprint for administrator review</summary><code>
+                    <summary>For an operator who keeps the bindings file: the fingerprint</summary>
+                    <code>
                         {dry.binding_hash}
                     </code>
                 </details>{/if}

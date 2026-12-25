@@ -8,6 +8,7 @@
         MeResponse,
         RunRow,
     } from '#lib/types.js';
+    import AllowGameDay from '#lib/components/AllowGameDay.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import GameDayDay from '#lib/components/GameDayDay.svelte';
     import GameDayScoreboard from '#lib/components/GameDayScoreboard.svelte';
@@ -240,12 +241,7 @@
                     />
                 </label>
             </div>
-            <p class="hint">
-                An administrator can bind the reviewed execution fingerprint of each step to this
-                environment. A step without a binding waits at tier T3 until one administrator
-                approves it. Ask for the bindings before you run the GameDay, so that its steps do
-                not wait.
-            </p>
+            <AllowGameDay steps={day.experiments} env={environment.trim()} />
             <button
                 class="primary"
                 onclick={launch}

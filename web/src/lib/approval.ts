@@ -76,6 +76,7 @@ export function whoApproves(dry: DryRunResponse | null): string | null {
     const context = dry?.valid ? dry.execution_context : null;
     if (!context?.tier || context.tier === 'T0' || context.needs_another_person === undefined)
         return null;
+    if (context.starts_alone) return null;
     const role = context.tier === 'T3' ? 'admin' : 'approver or admin';
     return context.needs_another_person
         ? `Another person has to approve this run, with the role ${role}. It is for production, or Tumult does not know what kind of server this is.`
@@ -120,10 +121,6 @@ const RULES: Record<string, RuleWords> = {
     'slo.not_in_use': {
         what: 'An objective names an SLO that is not in use.',
         todo: 'Save the SLO again, or name another one.',
-    },
-    'execution.not_bound': {
-        what: 'This plan is bound to another environment or target.',
-        todo: 'Pick the environment and target of its binding, or ask an administrator for one.',
     },
     'run_queue.off': {
         what: 'This daemon runs nothing.',
@@ -171,12 +168,14 @@ const RULES: Record<string, RuleWords> = {
  * The refusal `refusal` in plain words, with what to do about it. A rule of
  * the tool policy says all of it in its reason, the text that the CLI and an
  * agent read too (tumult-core/src/tool_policy/words.rs), so it has no words
- * here.
+ * here. Nor has a test that is not allowed where it would run
+ * (tumult-ingest/src/execution_policy.rs).
  */
 export function refusalWords(refusal: DryRunRefusal): RuleWords {
     const known = RULES[refusal.rule];
     if (known) return { ...known, detail: refusal.reason };
-    if (refusal.rule.startsWith('tool.')) return { what: sentence(refusal.reason), todo: '' };
+    if (refusal.rule.startsWith('tool.') || refusal.rule === 'execution.not_bound')
+        return { what: sentence(refusal.reason), todo: '' };
     return {
         what: 'A rule of the daemon holds this plan.',
         todo: 'Read the reason below.',

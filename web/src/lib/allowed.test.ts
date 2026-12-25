@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+    allowanceOf,
+    beforeText,
+    eachRun,
+    eachRunNow,
+    forLimitedUsers,
+    placeName,
+    whomToAsk,
+} from './allowed';
+import type { DryRunResponse, PlanAllowance } from './types';
+
+const allowance: PlanAllowance = {
+    allowed_here: false,
+    tier: 'T1',
+    needs_approval: true,
+    approver_role: 'approver',
+    needs_another_person: null,
+    how_to_start_alone: null,
+    kept_by_operator: false,
+    you_may_change: true,
+};
+const dry = (fields: object) => ({ valid: true, allowed: true, ...fields }) as DryRunResponse;
+
+describe('the words on an allowed test', () => {
+    it('promise that a run starts at once only when the daemon says that none waits', () => {
+        const alone = { ...allowance, needs_approval: false, approver_role: null };
+        expect(eachRun({ ...alone, tier: 'T0' })).toContain('only measures');
+        expect(eachRun(alone)).toContain('starts at once. This is no production');
+        expect(eachRun(allowance)).toBe('Each run still waits for an approver.');
+    });
+
+    it('say why an admin still approves each run', () => {
+        const t3 = { ...allowance, tier: 'T3' as const, approver_role: 'admin' as const };
+        expect(eachRun(t3)).toContain('can not be undone');
+        const production = { ...t3, needs_another_person: 'It is for production.' };
+        expect(eachRun(production)).toContain('another person');
+        const how = 'The admin adds TUMULT_ENVIRONMENT=dev.';
+        expect(eachRun({ ...production, how_to_start_alone: how })).toBe(how);
+    });
+
+    it('say what a run waits for now, or that it may not run', () => {
+        expect(beforeText(dry({}), 'dev')).toContain('an admin has to approve each run');
+        expect(beforeText(dry({ allowed: false }), 'dev on db')).toBe(
+            'This test may not run in dev on db yet.',
+        );
+    });
+
+    it('say what the runs of a schedule would do now', () => {
+        expect(eachRunNow(dry({ needs_approval: true }))).toContain('would wait');
+        expect(eachRunNow(dry({ needs_approval: false }))).toContain('start at once');
+        expect(eachRunNow(dry({ allowed: false }))).toContain('None');
+    });
+
+    it('name whom to ask: the operator for a file, else an admin', () => {
+        expect(whomToAsk(allowance)).toContain('Ask an admin');
+        expect(whomToAsk({ ...allowance, kept_by_operator: true })).toContain('The operator');
+    });
+
+    it('name the place with its target', () => {
+        expect(placeName('dev')).toBe('dev');
+        expect(placeName('dev', 'db')).toBe('dev on db');
+        expect(forLimitedUsers('dev')).toContain('start it in dev');
+    });
+
+    it('are for a dry run that says it, and no other', () => {
+        expect(allowanceOf(null)).toBeNull();
+        expect(allowanceOf(dry({ execution_context: null }))).toBeNull();
+        expect(allowanceOf(dry({ execution_context: { env: 'dev' } }))).toBeNull();
+        expect(allowanceOf(dry({ execution_context: { env: 'dev', binding: allowance } }))).toBe(
+            allowance,
+        );
+    });
+});

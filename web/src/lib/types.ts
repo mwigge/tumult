@@ -1675,6 +1675,8 @@ export type DryRunResponse =
           plan: DryRunPlan;
           allowed: boolean;
           refusals: DryRunRefusal[];
+          /** Whether a run waits for an approval; null when it would not start. */
+          needs_approval?: boolean | null;
           /** Missing from a daemon before 3.1.2. */
           warnings?: PlanWarning[];
           /** A line for each step under an entry of the operator. */
@@ -1691,9 +1693,62 @@ export type DryRunResponse =
               /** Why the one who asks could not approve the run themselves; null when they could. */
               needs_another_person?: string | null;
               daemon_environment?: string | null;
+              /** Who allowed the test of a run that needs no approval; null for any other. */
+              starts_alone?: string | null;
+              /** Missing from a daemon before 3.1.2; null when its list can not be read. */
+              binding?: PlanAllowance | null;
           } | null;
       }
     | { valid: false; error: string; refusals?: DryRunRefusal[] };
+
+/** Whether an admin allowed a plan in an environment and on a target, and what that changes. */
+export interface PlanAllowance {
+    allowed_here: boolean;
+    /** The tier of a run once an admin allowed the plan here. */
+    tier: 'T0' | ApprovalTier;
+    /** Whether a person still approves each run then. */
+    needs_approval: boolean;
+    /** Who then approves each run; null when none waits. */
+    approver_role: Role | null;
+    /** Why the one who asks could not approve such a run; null when they could. */
+    needs_another_person: string | null;
+    /** The setting that is missing when nobody said what kind of server this is. */
+    how_to_start_alone: string | null;
+    /** The list is a file that only the operator of the server changes. */
+    kept_by_operator: boolean;
+    you_may_change: boolean;
+}
+
+/** The run that a person means: a test, its values, and where it goes. */
+export interface PlannedRun {
+    registry_id: string;
+    vars: Record<string, string>;
+    env: string;
+    target?: string;
+}
+
+/** One allowed test of `GET /api/bindings`. */
+export interface AllowedTest {
+    /** Null for a line that the operator wrote: nobody can remove it here. */
+    id: string | null;
+    name: string | null;
+    registry_id: string | null;
+    version: string | null;
+    env: string;
+    target: string | null;
+    bound_by: string | null;
+    bound_at_ns: number | null;
+}
+
+/** `GET /api/bindings`. */
+export interface AllowedTests {
+    count: number;
+    bindings: AllowedTest[];
+    kept_by_operator: boolean;
+    you_may_change: boolean;
+    daemon_environment: string | null;
+    how_to_start_alone: string | null;
+}
 
 /** `GET /api/runs` / `GET /api/runs/{id}` run row. */
 export interface RunRow {
