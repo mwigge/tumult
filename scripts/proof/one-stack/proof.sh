@@ -155,6 +155,10 @@ if ! docker build -f "$repo/docker/Dockerfile.tumult" -t tumult "$repo" >"$work/
     echo "the images did not build; see $work/build-run$run.log"
     exit 2
 fi
+# The group of the Docker socket, as make demo writes it: docker-proxy joins it.
+gid="$(docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker.sock \
+    tumult-mcp:demo -c %g /var/run/docker.sock)"
+echo "DOCKER_SOCKET_GID=$gid" >>"$envfile"
 echo "starting the stack (it waits for the seed of Krönika)"
 if ! "${compose[@]}" up -d >"$work/up-run$run.log" 2>&1; then
     echo "the stack did not start; see $work/up-run$run.log"
