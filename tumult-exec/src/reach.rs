@@ -333,18 +333,32 @@ enum Environment {
 /// The environment of the process `pid`. The main thread of a program can end
 /// while others work on: it then has none, and theirs is the one.
 fn environment_of(pid: i32) -> Environment {
-    let of_the_program = environment_at(&format!("/proc/{pid}/environ"));
-    if of_the_program.tells() {
-        return of_the_program;
-    }
     let threads = std::fs::read_dir(format!("/proc/{pid}/task"));
-    threads
+    let of_a_thread = threads
         .into_iter()
         .flatten()
         .flatten()
-        .map(|thread| environment_at(&thread.path().join("environ").display().to_string()))
-        .find(Environment::tells)
-        .unwrap_or(of_the_program)
+        .map(|thread| environment_at(&thread.path().join("environ").display().to_string()));
+    first_that_tells(environment_at(&format!("/proc/{pid}/environ")), of_a_thread)
+}
+
+/// `of_the_program` when it was read and holds something, else the first of a
+/// thread that does. A kernel can refuse the environment of a main thread
+/// that ended, as if the program hid itself: the threads are asked then too.
+fn first_that_tells(
+    of_the_program: Environment,
+    of_the_threads: impl Iterator<Item = Environment>,
+) -> Environment {
+    let mut told = of_the_program;
+    for of_a_thread in of_the_threads {
+        if matches!(&told, Environment::Read(read) if !read.is_empty()) {
+            break;
+        }
+        if of_a_thread.tells() {
+            told = of_a_thread;
+        }
+    }
+    told
 }
 
 fn environment_at(path: &str) -> Environment {
@@ -556,6 +570,35 @@ fn names_in(folder: &File) -> (Vec<Vec<u8>>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_main_thread_that_may_not_be_read_leaves_the_word_to_the_other_threads() {
+        let read = |text: &str| Environment::Read(text.into());
+        let told = |program, threads: Vec<Environment>| match first_that_tells(
+            program,
+            threads.into_iter(),
+        ) {
+            Environment::Read(read) => String::from_utf8(read).unwrap(),
+            Environment::Hidden => "hidden".into(),
+            Environment::Gone => "gone".into(),
+        };
+        // The first thread is the main one: a kernel answers the same for it.
+        assert_eq!(
+            told(Environment::Hidden, vec![Environment::Hidden, read("A=1")]),
+            "A=1"
+        );
+        assert_eq!(told(read(""), vec![read(""), read("A=1")]), "A=1");
+        assert_eq!(told(read("A=1"), vec![Environment::Hidden]), "A=1");
+        assert_eq!(
+            told(Environment::Hidden, vec![Environment::Hidden]),
+            "hidden"
+        );
+        assert_eq!(
+            told(read(""), vec![Environment::Hidden, read("")]),
+            "hidden"
+        );
+        assert_eq!(told(Environment::Gone, vec![]), "gone");
+    }
 
     #[test]
     fn an_environment_names_a_folder_by_its_whole_name_only() {

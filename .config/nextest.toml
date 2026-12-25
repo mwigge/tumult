@@ -3,3 +3,10 @@
 [[profile.default.overrides]]
 filter = "binary(hidden_processes) | binary(hidden_process)"
 threads-required = "num-test-threads"
+
+# Each of these tests starts a daemon and one or more servers on a lake, and
+# the product gives a call 30 seconds. With one such test on each core of a
+# small machine the calls ran out of time.
+[[profile.default.overrides]]
+filter = "package(tumult-mcp) & binary(/^(facts|facts_limits|drafts|requests)$/) | binary(starmap_entities)"
+threads-required = 2
