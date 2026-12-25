@@ -7757,7 +7757,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "tracing",
  "tumult-core",
  "tumult-plugin",
 ]
@@ -8058,7 +8057,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "toon-format 0.7.0",
  "tracing",
  "tumult-agent-cli",
  "tumult-authoring",
