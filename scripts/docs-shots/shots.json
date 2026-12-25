@@ -851,7 +851,8 @@
     ".wf button.row"
    ],
    "may": [
-    "empty"
+    "empty",
+    "error"
    ]
   },
   {
@@ -1419,6 +1420,9 @@
    ],
    "shows": [
     "button:has-text(\"Confirm close\")"
+   ],
+   "may": [
+    "error"
    ],
    "depends": [
     "words"

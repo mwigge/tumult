@@ -144,6 +144,7 @@ class Daemon:
             "KRONIKA_LAKE_DIR": str(WORK / "archive"),
             "KRONIKA_RETENTION_DAYS": "0",
             "KRONIKA_ENTITY_EVENTS": "on",
+            "TUMULT_ENVIRONMENT": "demo",
             "KRONIKA_OTLP_GRPC_ADDR": self.grpc,
             "KRONIKA_OTLP_HTTP_ADDR": self.http,
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD": self.password,
