@@ -261,12 +261,6 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel #2 > p[paragraph].hint": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "display": "block",
-      "margin": "8px 0px 12px"
-    },
     "div.shell > main[main].main > div.panel #2 > div.params #2": {
       "display": "grid",
       "grid-template-columns": "repeat(auto-fill, minmax(260px, 1fr))",

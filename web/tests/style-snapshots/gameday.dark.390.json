@@ -282,11 +282,25 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel #2 > p[paragraph].hint": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
+    "div.shell > main[main].main > div.panel #2 > div.allow": {
       "display": "block",
-      "margin": "8px 0px 12px"
+      "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.allow > p[paragraph]": {
+      "display": "block",
+      "margin": "13px 0px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.allow > button[button].btn \"Look at the steps in staging\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
     },
     "div.shell > main[main].main > div.panel #2 > button[button].primary \"Campaign running\"": {
       "color": "rgb(255, 255, 255)",

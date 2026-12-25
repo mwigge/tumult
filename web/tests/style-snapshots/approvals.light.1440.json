@@ -557,6 +557,184 @@
       "border-radius": "6px",
       "padding": "8px 16px"
     },
+    "div.shell > main[main].main > div": {
+      "display": "block",
+      "margin": "16px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #2": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.panel #2 > h2[heading] \"ALLOWED TESTS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > p[paragraph].hint": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"TEST\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ENVIRONMENT\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"TARGET\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ALLOWED BY\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"WHEN\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader]": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"Pause the cache\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"Pause the cache\" > a[link] \"Pause the cache\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"dev\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"—\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"root\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"1h ago\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"Remove Pause the cache in dev\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] > td[cell] \"Remove Pause the cache in dev\" > button[button].btn.danger \"Remove Pause the cache in dev\"": {
+      "color": "rgb(190, 55, 41)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(190, 55, 41)",
+      "border-right": "1px solid rgb(190, 55, 41)",
+      "border-bottom": "1px solid rgb(190, 55, 41)",
+      "border-left": "1px solid rgb(190, 55, 41)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell] \"not named in the file\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell] \"staging\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell] \"cache\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell] \"the operator of the server\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell] \"—\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row] #2 > td[cell]": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
     "div": {
       "display": "block"
     }
