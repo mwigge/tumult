@@ -10,7 +10,9 @@ OURS=/tmp/signoz.conf
 
 if [ "${1:-}" = after-the-tables ]; then
   shift
-  until supervisorctl -c "$OURS" status schema-migrator-sync | grep -q EXITED; do
+  # supervisorctl ends with an error for a job that is done, so only its words
+  # count.
+  until [[ "$(supervisorctl -c "$OURS" status schema-migrator-sync || true)" == *EXITED* ]]; do
     sleep 1
   done
   exec "$@"
