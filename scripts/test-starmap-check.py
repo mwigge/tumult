@@ -84,6 +84,9 @@ if args[-3:] == ["labs", "cat", "/lab-daemon/demo-tour.token"]:
 if args[-5:] == ["docker-proxy", "python", "-B", "/proxy.py", "--status"]:
     print(os.environ.get("FAKE_PROXY_ROW", "docker-proxy: up"))
     sys.exit(int(os.environ.get("FAKE_PROXY_EXIT", "0")))
+if "exec" in args and "clickhouse" in args:
+    print(os.environ.get("FAKE_SIGNOZ_SPANS", "42"))
+    sys.exit(0)
 if "exec" in args and "cat" in args:
     path = Path(args[-1])
     if str(path.parent) not in in_container:
@@ -945,6 +948,7 @@ class Checkout:
         env["FAKE_JOURNALS"] = str(self.journals)
         env["FAKE_SEED_ID"] = SEED_ID
         env["STARMAP_WAIT"] = "0"
+        env["SIGNOZ_WAIT"] = "0"
         env["TMPDIR"] = str(self.tmp)
         return {**env, **over}
 
@@ -1669,6 +1673,28 @@ class DemoCheckSeedGameDayTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertRegex(output, r"FAIL.*gameday: the stand-in does not hold")
         self.assertIn("1 check(s) failed", output)
+
+
+class DemoCheckSigNozTests(unittest.TestCase):
+    def full(self, **over):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            return Checkout(directory).full(daemon, **over)
+
+    def test_the_spans_that_signoz_holds_are_shown(self):
+        code, output = self.full()
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r"PASS.*SigNoz holds 42 spans of demo-app")
+
+    def test_an_empty_signoz_fails_the_check(self):
+        for spans in ("0", ""):
+            code, output = self.full(FAKE_SIGNOZ_SPANS=spans)
+            self.assertEqual(code, 1, output)
+            self.assertRegex(output, r"FAIL.*SigNoz holds no span of demo-app")
+
+    def test_a_stack_without_signoz_is_not_asked(self):
+        code, output = self.full(SIGNOZ="0", FAKE_SIGNOZ_SPANS="0")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("SigNoz holds", output)
 
 
 class DemoCheckDockerProxyTests(unittest.TestCase):

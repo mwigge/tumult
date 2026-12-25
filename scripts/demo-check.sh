@@ -119,7 +119,7 @@ JOURNAL_CHECK="${REPO_ROOT}/scripts/check-proof-journals.py"
 STACK_RUN="${REPO_ROOT}/scripts/stack_run.py"
 RUN_WAIT="${RUN_WAIT:-300}"
 # Not in the warm-up of `make demo`, which runs the ten domains only.
-FULL_ONLY=" demo-guard-halt demo-topo-recommended demo-topo-blind "
+FULL_ONLY=" demo-guard-halt demo-topo-lock demo-topo-recommended demo-topo-blind "
 SWEEP=()
 # The examples the full check runs in the demo, and what their journals
 # must hold.
@@ -143,6 +143,7 @@ INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
 # The GameDay campaign the seed ran, which must have ended.
 SEED_CHECK="${REPO_ROOT}/scripts/seed-check.py"
 SEED_WAIT="${SEED_WAIT:-30}"
+SIGNOZ_WAIT="${SIGNOZ_WAIT:-60}"
 # What the journal of each experiment of the Krönika seed must hold.
 SEED_EXPECTATIONS="${REPO_ROOT}/demo/kronika/experiments/expectations.json"
 # The Tour step From SLO to DORA: the check asks for its example through
@@ -624,6 +625,26 @@ assert_telemetry() {
   return 1
 }
 
+# SigNoz holds traces of demo-app: its own collector took them. The traces
+# reach tumult-collector also when SigNoz takes none.
+assert_signoz() {
+  [[ "${SIGNOZ:-1}" != 0 ]] || return 0
+  local spans="" deadline=$((SECONDS + SIGNOZ_WAIT))
+  while :; do
+    spans="$($COMPOSE exec -T signoz clickhouse client -q \
+      "SELECT count() FROM signoz_traces.distributed_signoz_index_v3 WHERE serviceName = 'demo-app'" \
+      </dev/null 2>/dev/null)" || spans=""
+    if [[ "$spans" =~ ^[1-9][0-9]*$ ]]; then
+      pass "telemetry — SigNoz holds ${spans} spans of demo-app"
+      return 0
+    fi
+    [[ $SECONDS -lt $deadline ]] || break
+    sleep 2
+  done
+  fail "telemetry — SigNoz holds no span of demo-app. See: docker logs demo-signoz"
+  return 1
+}
+
 # ── Krönika assertions ────────────────────────────────────────────
 # Print each line of a check script as a PASS, a FAIL or a skipped line of
 # this script. Fails if any line is not an `ok` or a `skip`.
@@ -844,6 +865,7 @@ assert_slo_to_dora || record_fail
 echo ""
 echo "Asserting telemetry landed..."
 assert_telemetry || record_fail
+assert_signoz || record_fail
 echo ""
 echo "Asking the Docker proxy for its health and its SLO..."
 assert_docker_proxy || record_fail

@@ -161,7 +161,7 @@ the steady state, injects a real fault and checks recovery.
 | timewarp-entropy | `demo-timewarp-entropy.toon` | Load on the random number generator; crypto still completes |
 
 Outside the sweep: `demo-guard-halt.toon` (the guardrail lesson of the tour), and
-`demo-topo-blind.toon` with `demo-topo-recommended.toon`, which belong to
+`demo-topo-lock.toon`, `demo-topo-blind.toon` and `demo-topo-recommended.toon`, which belong to
 [`scripts/demo-topology.sh`](../scripts/demo-topology.sh).
 `make demo-check` runs all of them.
 

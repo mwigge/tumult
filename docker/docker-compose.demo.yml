@@ -210,11 +210,15 @@ services:
     ports:
       # SigNoz UI
       - "127.0.0.1:${SIGNOZ_PORT:-3301}:8080"
+    # Its collector starts when the tables are there. See the script.
+    command: ["/bin/bash", "/opt/tumult/start.sh"]
     volumes:
       - signoz-clickhouse-data:/var/lib/clickhouse
       - signoz-data:/var/lib/signoz
+      - ./signoz/start.sh:/opt/tumult/start.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
+      # The UI, and the port that takes the traces and metrics.
+      test: ["CMD", "/bin/bash", "-c", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 && exec 3<>/dev/tcp/127.0.0.1/4317"]
       interval: 15s
       timeout: 10s
       retries: 20

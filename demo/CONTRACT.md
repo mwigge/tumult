@@ -184,9 +184,10 @@ them. `make demo` warms the dashboards with one per domain, named
 - `demo-timewarp-clock.toon` — tumult-timewarp clock skew past a short-TTL token's expiry
 - `demo-timewarp-entropy.toon` — tumult-timewarp sustained RNG/crypto pressure
 
-Three experiments run in `make demo-check` only, not in the warm-up:
+Four experiments run in `make demo-check` only, not in the warm-up:
 - `demo-guard-halt.toon`: auto-halt guardrail; expected outcome is `Halted`, not `Completed` (the guardrail lesson of the Tour)
 - `demo-topo-blind.toon` — recovery validation with a blind guard, wired as the autopilot playbook in `demo/topology/autopilot-blind.toml`
+- `demo-topo-lock.toon`: a lock on the table orders breaks a control of demo-postgres on the map; expected outcome is `Halted` (`scripts/demo-topology.sh`)
 - `demo-topo-recommended.toon` — the recommender loop's closing run (`scripts/demo-topology.sh`)
 
 Each experiment must `validate` clean and run against the live demo stack.

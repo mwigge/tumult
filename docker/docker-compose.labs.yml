@@ -82,7 +82,7 @@ services:
       # that call them:
       # demo-app:8080: demo-agentic, demo-agentic-trajectory, demo-container,
       #   demo-guard-halt, demo-net, demo-postgres, demo-process, demo-stress,
-      #   demo-timewarp-clock, demo-topo-recommended, and the examples
+      #   demo-timewarp-clock, demo-topo-lock, demo-topo-recommended, and the examples
       #   postgres-failover and postgres-restore-rpo that demo-check runs
       # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
       # 127.0.0.1:18080: demo-net, through the proxy it starts

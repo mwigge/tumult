@@ -28,6 +28,9 @@ if args[0] == "run":
     journal.write_text("status: " + os.environ.get("FAKE_STATUS", "Completed"))
     with open(Path(__file__).with_name("runs.log"), "a") as log:
         log.write(os.environ.get("TUMULT_LAKE_PATH", "") + "\n")
+    store = os.environ.get("TUMULT_LAKE_PATH")
+    if store:
+        Path(store).touch()
     print("Status: " + os.environ.get("FAKE_STATUS", "Completed"))
     sys.exit(int(os.environ.get("FAKE_RUN_EXIT", "0")))
 if len(args) > 1 and args[1] in said:
@@ -116,25 +119,33 @@ class DemoTopologyTests(unittest.TestCase):
 
     def test_a_halt_a_break_and_its_cause_pass_proof_2(self):
         done = self.checkout.run(
-            "2", FAKE_MAP=BROKEN, FAKE_LINEAGE="pause-database", **HALTED
+            "2",
+            FAKE_MAP=BROKEN,
+            FAKE_LINEAGE="tumult-db-postgres::lock-table",
+            **HALTED,
         )
 
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         for proof in (
             "the guard halted the run",
             "break visible on map",
-            "cause attributed to pause-database",
+            "cause attributed to lock-table",
         ):
             self.assertIn(f"PROOF 2 OK: {proof}", done.stdout)
 
     def test_a_run_that_does_not_halt_fails_proof_2(self):
-        done = self.checkout.run("2", FAKE_MAP=BROKEN, FAKE_LINEAGE="pause-database")
+        done = self.checkout.run(
+            "2", FAKE_MAP=BROKEN, FAKE_LINEAGE="tumult-db-postgres::lock-table"
+        )
 
         self.assert_fails(done, "the guard halted the run")
 
     def test_a_map_without_the_break_fails_proof_2(self):
         done = self.checkout.run(
-            "2", FAKE_MAP=LEGEND, FAKE_LINEAGE="pause-database", **HALTED
+            "2",
+            FAKE_MAP=LEGEND,
+            FAKE_LINEAGE="tumult-db-postgres::lock-table",
+            **HALTED,
         )
 
         self.assert_fails(done, "break visible on map")
@@ -142,14 +153,17 @@ class DemoTopologyTests(unittest.TestCase):
     def test_a_lineage_without_the_cause_fails_proof_2(self):
         done = self.checkout.run("2", FAKE_MAP=BROKEN, FAKE_LINEAGE="{}", **HALTED)
 
-        self.assert_fails(done, "cause attributed to pause-database")
+        self.assert_fails(done, "cause attributed to lock-table")
 
     def test_a_demo_after_another_demo_still_gets_its_run(self):
         # The CLI does not write over the journal of the run before.
         self.checkout.run("1", FAKE_MAP=EVIDENCED)
 
         done = self.checkout.run(
-            "2", FAKE_MAP=BROKEN, FAKE_LINEAGE="pause-database", **HALTED
+            "2",
+            FAKE_MAP=BROKEN,
+            FAKE_LINEAGE="tumult-db-postgres::lock-table",
+            **HALTED,
         )
 
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -160,6 +174,20 @@ class DemoTopologyTests(unittest.TestCase):
         done = self.checkout.run("1", FAKE_MAP=EVIDENCED)
 
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_proof_4_starts_from_the_store_that_proof_2_left(self):
+        store = self.checkout.root / "store.duckdb"
+        self.checkout.run(
+            "2",
+            FAKE_MAP=BROKEN,
+            FAKE_LINEAGE="tumult-db-postgres::lock-table",
+            **HALTED,
+        )
+        store.write_text("what proof 3 added")
+
+        self.checkout.run("4", FAKE_AUTOPILOT="[veto] every candidate")
+
+        self.assertEqual(store.read_text(), "")
 
     def test_a_gate_that_enacts_nothing_fails_proof_4(self):
         done = self.checkout.run("4", FAKE_AUTOPILOT="[veto] every candidate")

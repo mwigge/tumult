@@ -99,11 +99,11 @@ run(
     grep=r"Running|Status|Method|Ingested",
 )
 comment(
-    "pause the database behind a safety guard watching demo-app — the guard halts the run"
+    "lock the orders table behind a safety guard watching demo-app — the guard halts the run"
 )
 run(
-    "tumult run demo/experiments/demo-guard-halt.toon --force",
-    [T, "run", "demo/experiments/demo-guard-halt.toon", "--force"],
+    "tumult run demo/experiments/demo-topo-lock.toon --force",
+    [T, "run", "demo/experiments/demo-topo-lock.toon", "--force"],
     grep=r"Running|Status|Rollbacks|Ingested|halt",
 )
 
