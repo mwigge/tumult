@@ -17,7 +17,8 @@
 //! the live store — this works while the daemon holds the write lock, unlike
 //! the `report` subcommand which needs the daemon stopped.
 //!
-//! Both listeners default to `0.0.0.0`; on a non-loopback bind the daemon
+//! Both listeners default to `127.0.0.1`, or to `0.0.0.0` with
+//! `KRONIKA_INGEST_TOKEN`; on a non-loopback bind the daemon
 //! fails closed without `KRONIKA_INGEST_TOKEN` (unauthenticated ingest would
 //! accept telemetry from anywhere) and without API users (see
 //! `enforce_bind_guard`). TLS is optional via `KRONIKA_TLS_CERT` /

@@ -385,6 +385,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     warn_if_plaintext_on_network(&config, tls.is_some());
     let environment = tumult_core::environment::of_this_process();
     crate::events::starting(&config, tls.is_some(), environment.as_deref());
+    crate::events::warn_of_no_environment(environment.as_deref());
     crate::events::warn_of_unclear_names(&config.db_path, environment.as_deref());
 
     // With gRPC TLS enabled, the daemon's own exporter does not dial its
@@ -771,6 +772,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         run_queue,
         writer: writer_task,
     };
+    crate::events::ready(&config, tls.is_some());
     // Both servers are down once this returns; their channel clones
     // (moved into the tasks) are dropped.
     let served = until_both_stop(grpc_server, http_server, &telemetry).await;
