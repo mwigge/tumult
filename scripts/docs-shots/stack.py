@@ -184,8 +184,7 @@ class Daemon:
         self.process.wait(timeout=60)
 
     def seed(self) -> None:
-        """The seed of the demo, against this daemon. The bindings of its
-        GameDay go next to the lake, where the daemon reads them."""
+        """The seed of the demo, against this daemon."""
         script = on_this_host(
             seed_script(COMPOSE.read_text(encoding="utf-8")), f"http://{self.http}"
         )
@@ -206,13 +205,6 @@ class Daemon:
             "EXPERIMENTS_DIR": str(DEMO / "experiments"),
         }
         (WORK / "seed-home").mkdir(exist_ok=True)
-        # `tumult run` keeps a lake of its own; the bindings path of the
-        # GameDay seed follows the same setting, so the lake of the daemon is
-        # named only for that script.
-        script = script.replace(
-            "sh " + str(DEMO / "gamedays"),
-            f"TUMULT_LAKE_PATH={self.lake} sh " + str(DEMO / "gamedays"),
-        )
         with (WORK / "seed.log").open("w") as log:
             done = subprocess.run(
                 ["sh", "-c", script], cwd=WORK, env=env, stdout=log, stderr=log

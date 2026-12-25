@@ -153,7 +153,6 @@ class Stack:
         self.url = stack["url"]
         self.grpc = stack["grpc"]
         # Only the docs daemon has these: see stack.py.
-        self.lake = Path(stack.get("lake", ""))
         self.policy = Path(stack.get("policy", ""))
         self.target_port = stack.get("target_port")
         self.token = stack["token"]
@@ -307,20 +306,13 @@ def accept_risk(stack: Stack) -> None:
 
 
 def bind(stack: Stack, registry_id: str, holds: list[str]) -> None:
-    """Bind the definition to env dev for each value of hold_s, the way an
-    administrator reviews an execution (see seed-gameday.sh of the demo)."""
-    path = stack.lake.with_name("lake.execution-bindings.json")
-    bindings = json.loads(path.read_text(encoding="utf-8"))
+    """Allow the definition in env dev for each value of hold_s, as an admin
+    does with one click (see seed-gameday.sh of the demo)."""
     for hold in holds:
-        dry = stack.admin.post(
-            "/api/runs/dry-run",
+        stack.admin.post(
+            "/api/bindings",
             {"registry_id": registry_id, "env": "dev", "vars": {"hold_s": hold}},
         )
-        bindings.append({"sha256": dry["binding_hash"], "env": "dev", "target": None})
-    # The daemon reads the file at each request: it sees all of it, or none.
-    fresh = path.with_suffix(".new")
-    fresh.write_text(json.dumps(bindings), encoding="utf-8")
-    fresh.replace(path)
     log(f"bound {registry_id} to env dev for hold_s {', '.join(holds)}")
 
 
