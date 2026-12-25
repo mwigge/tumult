@@ -255,6 +255,21 @@ fn a_project_in_front_is_not_believed_when_another_one_is_there() {
     assert!(why.contains("Ask for a draft for shop-app"), "{why}");
 }
 
+/// Two systems of one technology fit the name of a container by its end alone,
+/// and no tool works in it: they are not known to be one system.
+#[test]
+fn a_container_that_two_systems_of_one_technology_fit_by_its_end_gets_no_draft() {
+    let mut other = app_takes_down("eu-shop-app-1");
+    other.title = "shop-app drill".into();
+    other.target.as_mut().unwrap().system = "shop-app".into();
+    let (found, not) = offered(&[app_takes_down("eu-shop-app-1"), other]);
+    assert_eq!(aimed_at(&found, "eu-shop-app-1"), []);
+    for target in ["def:app without its database", "def:shop-app drill"] {
+        let why = no_pause(&not, target);
+        assert!(why.contains("not clear whose eu-shop-app-1 is"), "{why}");
+    }
+}
+
 /// The drill of a database that pauses its replica.
 #[test]
 fn a_replica_is_not_the_database_and_never_joined_with_it() {
