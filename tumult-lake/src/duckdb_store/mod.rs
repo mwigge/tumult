@@ -45,7 +45,7 @@ use std::time::Duration;
 use duckdb::{params, Connection};
 
 use crate::error::AnalyticsError;
-use crate::instance::{self, Access};
+use crate::instance;
 use crate::lake_lock::{write_deadline, Hold};
 use crate::sql;
 use crate::write_open::{self, NotOpened};
@@ -288,7 +288,7 @@ impl AnalyticsStore {
     /// does not exist yet).
     #[must_use = "callers must handle file open errors"]
     pub fn open_read_only(path: &Path) -> Result<Self, AnalyticsError> {
-        let (conn, share) = open_with_retry(path, || instance::connect(path, Access::ReadOnly))?;
+        let (conn, share) = open_with_retry(path, || instance::connect_to_read(path))?;
         Ok(Self {
             conn,
             _share: Some(share),

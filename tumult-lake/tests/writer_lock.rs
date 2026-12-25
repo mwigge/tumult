@@ -15,8 +15,8 @@ use tumult_lake::{
     lock_path, AnalyticsError, AnalyticsStore, Hold, LakeLock, LockError, Store, StoreError,
 };
 
-/// Env var carrying the child's mode: `hold`, `hold-for-one-write`, `write`, `write-analytics`
-/// or `read`.
+/// Env var carrying the child's mode: `hold`, `hold-for-one-write`, `write`, `write-analytics`,
+/// `read` or `read-on-and-on`.
 const CHILD_MODE: &str = "TUMULT_WRITER_LOCK_MODE";
 /// Env var carrying the lake path the child opens.
 const CHILD_LAKE: &str = "TUMULT_WRITER_LOCK_LAKE";
@@ -89,6 +89,23 @@ fn writer_lock_child() {
             }
             Err(e) => format!("READ_ERR::{e}"),
         },
+        "read-on-and-on" => {
+            let (stop, stopped) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || {
+                std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).expect("read stdin");
+                drop(stop);
+            });
+            let mut reader = Store::at(lake).read_only().expect("the lake opens");
+            println!("{MARK}HELD");
+            // Each read is over in less than a second, and the next one starts at once.
+            while stopped.recv_timeout(std::time::Duration::from_millis(700))
+                == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                drop(reader);
+                reader = Store::at(lake).read_only().expect("the lake opens again");
+            }
+            "RELEASED".to_string()
+        }
         other => panic!("unknown child mode: {other}"),
     };
     println!("{MARK}{outcome}");
@@ -328,4 +345,85 @@ fn the_word_of_a_killed_writer_blocks_nothing_and_hides_no_daemon() {
     assert_refused(&run_child("write", &lake), &lake);
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
     daemon.release();
+}
+
+/// A program that reads on and on leaves the lake for a moment only, between
+/// two reads. A writer that waits gets its turn all the same.
+#[test]
+fn a_writer_gets_its_turn_beside_a_process_that_reads_on_and_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    drop(Store::open(&lake).unwrap());
+    let reader = Holder::start_as("read-on-and-on", &lake);
+
+    for mode in ["write", "write-analytics"] {
+        let started = std::time::Instant::now();
+        assert_eq!(run_child(mode, &lake), "WRITE_OK", "{mode}");
+        // One read, and the time to start the process.
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{mode}: {:?}",
+            started.elapsed()
+        );
+    }
+    reader.release();
+}
+
+/// The file in which a waiting writer asks for its turn.
+fn turn_file(lake: &Path) -> std::path::PathBuf {
+    lake.with_extension("duckdb.turn")
+}
+
+/// How long it takes to open the lake to read it.
+fn time_to_read(lake: &Path) -> std::time::Duration {
+    let started = std::time::Instant::now();
+    drop(Store::at(lake).read_only().expect("the lake opens"));
+    started.elapsed()
+}
+
+/// A writer that waits holds a reader up for a short time only, and one that
+/// was killed not at all: the system took its lock.
+#[test]
+fn a_reader_lets_a_writer_go_first_for_a_short_time_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    drop(Store::open(&lake).unwrap());
+    let second = std::time::Duration::from_secs(1);
+
+    let waits = std::fs::File::create(turn_file(&lake)).unwrap();
+    assert!(time_to_read(&lake) < second, "no one waits");
+    waits.try_lock_shared().unwrap();
+    let held_up = time_to_read(&lake);
+    assert!(held_up >= 2 * second && held_up < 6 * second, "{held_up:?}");
+
+    // A process that reads already does not stop itself.
+    let reads = Store::at(&lake);
+    waits.unlock().unwrap();
+    let first = reads.read_only().unwrap();
+    waits.try_lock_shared().unwrap();
+    assert!(time_to_read(&lake) < second);
+    drop((first, waits));
+}
+
+/// A pipe in the place of that file holds no reader up.
+#[cfg(unix)]
+#[test]
+fn a_reader_does_not_wait_at_a_pipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    drop(Store::open(&lake).unwrap());
+    let made = Command::new("mkfifo").arg(turn_file(&lake)).status();
+    assert!(made.unwrap().success());
+
+    // In a child: a reader that waits at the pipe waits for good.
+    let mut reader = child("read", &lake).stdout(Stdio::null()).spawn().unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while reader.try_wait().unwrap().is_none() {
+        if std::time::Instant::now() > end {
+            reader.kill().unwrap();
+            reader.wait().unwrap();
+            panic!("the reader waits at the pipe");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }

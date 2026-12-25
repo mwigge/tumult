@@ -210,6 +210,9 @@ Docs:
 
 Runs and rollbacks:
 
+- A run that ended while another program read the lake without a pause could
+  lose the wait for its turn, and was not stored. New reads now let a writer
+  that waits go first.
 - The approval of a T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
 - A run says it is done only when nothing of it is left. A stop, a timeout, a guard, a recovery and a retry all look for its processes.
 - A stop that comes while a run ends gets its rollback. The run ended `aborted` with the fault still active.

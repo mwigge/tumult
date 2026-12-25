@@ -13,7 +13,8 @@
 //! The run whose journal is stored here has happened already, so the open
 //! waits for the last two. The writer lock is free between two tries: writers
 //! that wait do not refuse each other, and neither does a tumultd that
-//! starts meanwhile.
+//! starts meanwhile. A writer behind a reader asks the next readers to let it
+//! go first.
 
 use std::path::Path;
 use std::time::Instant;
@@ -21,7 +22,7 @@ use std::time::Instant;
 use duckdb::Connection;
 
 use crate::instance::{self, Access, Share};
-use crate::lake_lock::{until_done, Hold};
+use crate::lake_lock::{ask_for_the_turn, until_done, Hold};
 use crate::{LakeLock, LockError, StoreErrorKind};
 
 /// Why the lake was not opened for writing.
@@ -43,11 +44,15 @@ pub(crate) fn open_to_write(
     hold: Hold,
     end: Instant,
 ) -> Result<(LakeLock, Connection, Share), NotOpened> {
+    let mut turn = None;
     until_done(
         end,
         || try_once(path, hold),
         |refused, patience| match refused {
-            NotOpened::Held => patience.lasts_for_a_reader(),
+            NotOpened::Held => {
+                turn = turn.take().or_else(|| ask_for_the_turn(path));
+                patience.lasts_for_a_reader()
+            }
             NotOpened::Lock(LockError::InUse(_)) => patience.lasts_for_a_writer(path),
             NotOpened::Lock(LockError::Io { .. }) | NotOpened::DuckDb(_) => false,
         },

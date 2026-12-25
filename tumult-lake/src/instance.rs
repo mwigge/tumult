@@ -168,6 +168,17 @@ pub(crate) struct Share {
     key: PathBuf,
 }
 
+/// [`connect`] to read the lake at `path`. A process that has it closed lets
+/// a writer that waits go first. One that has it open does not: the writer
+/// waits for what is open already.
+pub(crate) fn connect_to_read(path: &Path) -> duckdb::Result<(Connection, Share)> {
+    let is_open = lakes().contains_key(&key(path));
+    if !is_open {
+        crate::lake_lock::let_a_writer_go_first(path);
+    }
+    connect(path, Access::ReadOnly)
+}
+
 /// A connection to the database of the lake at `path`, and a share of
 /// it. The database of the lake is opened when this process has none
 /// that serves `access`.

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use duckdb::{params, Connection};
 
 use crate::error::StoreError;
-use crate::instance::{self, Access};
+use crate::instance;
 use crate::lake_lock::{write_deadline, Hold};
 use crate::reader::Reader;
 use crate::schema;
@@ -201,9 +201,7 @@ impl Store {
     /// Returns [`StoreError::StoreLocked`] if the open is blocked, or another
     /// error if the file does not exist yet.
     pub fn read_only(&self) -> Result<Reader, StoreError> {
-        let (conn, share) = open_with_retry(&self.path, || {
-            instance::connect(&self.path, Access::ReadOnly)
-        })?;
+        let (conn, share) = open_with_retry(&self.path, || instance::connect_to_read(&self.path))?;
         Ok(Reader {
             conn,
             _share: share,

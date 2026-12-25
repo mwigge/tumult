@@ -35,6 +35,13 @@
 //! shares it: the daemon holds it as long as it runs, and each writer it
 //! opens takes a share. A writer in another process gets [`LakeInUse`].
 //! A reader takes no share, so readers still work beside the daemon.
+//!
+//! A writer that waits for a reader of another process has a shared lock on
+//! `<lake>.turn` meanwhile. Who opens the lake to read it looks there first
+//! and lets that writer go before it, for a short time at most: a program
+//! that reads on and on leaves the lake for a moment only, and the writer
+//! would miss each of them. The system drops this lock too when its process
+//! ends.
 
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -89,6 +96,10 @@ const SILENCE: Duration = Duration::from_secs(3);
 /// The pause between two tries.
 const PAUSE: Duration = Duration::from_millis(50);
 
+/// How long an open for reading lets a writer that waits go first. The reads
+/// that are open already may take longer, and this one waits for none.
+const GIVE_WAY: Duration = Duration::from_secs(2);
+
 /// When an open for writing that starts now stops waiting.
 #[must_use]
 pub fn write_deadline() -> Instant {
@@ -98,9 +109,54 @@ pub fn write_deadline() -> Instant {
 /// The lock file of the lake at `lake`: its path with `.lock` added.
 #[must_use]
 pub fn lock_path(lake: &Path) -> PathBuf {
+    beside(lake, ".lock")
+}
+
+/// The file that says that a writer of the lake at `lake` waits for a reader.
+fn turn_path(lake: &Path) -> PathBuf {
+    beside(lake, ".turn")
+}
+
+fn beside(lake: &Path, ending: &str) -> PathBuf {
     let mut path = lake.as_os_str().to_owned();
-    path.push(".lock");
+    path.push(ending);
     PathBuf::from(path)
+}
+
+/// Ask those who open the lake at `lake` to read it to let this writer go
+/// first, until the file is dropped. `None` when that can not be said now:
+/// the writer waits all the same.
+pub(crate) fn ask_for_the_turn(lake: &Path) -> Option<File> {
+    let asked = open_lock_file(&turn_path(lake)).and_then(|file| {
+        file.try_lock_shared()?;
+        Ok(file)
+    });
+    match asked {
+        Ok(file) => Some(file),
+        Err(error) => {
+            tracing::debug!(
+                name: "lake.turn.not_asked",
+                { error.message = %error },
+                "a writer waits for a reader and can not ask for its turn"
+            );
+            None
+        }
+    }
+}
+
+/// Let the writers go first that wait for the lake at `lake`, for
+/// [`GIVE_WAY`] at most. No file means that no writer ever waited.
+pub(crate) fn let_a_writer_go_first(lake: &Path) {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    let Ok(file) = open_regular(&turn_path(lake), options) else {
+        return;
+    };
+    let end = Instant::now() + GIVE_WAY;
+    // Only a writer that waits, or another reader that looks, refuses it.
+    while matches!(file.try_lock(), Err(TryLockError::WouldBlock)) && Instant::now() < end {
+        std::thread::sleep(PAUSE / 10);
+    }
 }
 
 /// Another process holds the writer lock of the lake.
@@ -410,9 +466,17 @@ fn open_lock_file(path: &Path) -> std::io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        options.mode(0o600);
+    }
+    open_regular(path, options)
+}
+
+/// Open `path` with `options` when it is a regular file.
+fn open_regular(path: &Path, mut options: OpenOptions) -> std::io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(not(unix))]
     if std::fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {

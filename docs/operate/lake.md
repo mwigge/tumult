@@ -16,6 +16,7 @@ new build upgrades it, and why only one process writes it.
 |---|---|
 | The lake | `TUMULT_LAKE_PATH`, by default `~/.tumult/lake.duckdb` |
 | The writer lock | The lake path with `.lock` added: `lake.duckdb.lock` |
+| The turn of a writer | The lake path with `.turn` added. It is there once a writer had to wait for a reader. It holds no data |
 | The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v34-to-v37.bak` |
 | Files of manual records | The `attachments` folder next to the lake |
 
