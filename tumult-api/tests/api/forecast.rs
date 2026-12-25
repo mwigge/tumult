@@ -708,18 +708,46 @@ async fn a_run_with_no_evaluable_probe_is_not_measurable() {
     assert_eq!(probe["error"], why, "{probe}");
 }
 
-/// A probe that was read only while the fault was there has nothing to
-/// forecast from: the page says so in words a new user knows.
+/// The page says in plain words why a probe was not compared: the samples
+/// of a run of less than a second, and a probe that was read only while the
+/// fault was there, have nothing to compare with.
 #[tokio::test]
-async fn a_probe_with_no_number_outside_the_fault_says_so_in_plain_words() {
+async fn a_probe_that_was_not_compared_says_why_in_plain_words() {
     let srv = spawn_server().await;
-    seed_bare_run(&srv, "run-short", "exp-short").await;
-    seed_probe(&srv, "exp-short", "short", &[("during", 100.0, 3)]).await;
-    let (status, body) = get(&srv.base, "/api/runs/run-short/impact").await;
+    seed_bare_run(&srv, "run-quick", "exp-quick").await;
+    let base = now_ns() - 600 * NS;
+    exec_write(&srv, move |w| {
+        for (tenth, phase) in [(0, "before"), (3, "during"), (6, "after")] {
+            let at = base + tenth * NS / 10;
+            w.execute(
+                &format!(
+                    "INSERT INTO probe_samples (experiment_id, probe_name, phase, ts_ns, value, ok) \
+                     VALUES ('exp-quick', 'quick', '{phase}', {at}, 5.0, true)"
+                ),
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await;
+    seed_probe(&srv, "exp-quick", "short", &[("during", 100.0, 3)]).await;
+    let (status, body) = get(&srv.base, "/api/runs/run-quick/impact").await;
     assert_eq!(status, 200, "{body}");
-    let why = "it gave no number outside the time of the fault, so what it would have shown \
-               without the fault is not known";
-    assert_eq!(body["probes"][0]["error"], why, "{body}");
+    let why: Vec<(&str, &str)> = body["probes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["probe"].as_str().unwrap(), p["error"].as_str().unwrap()))
+        .collect();
+    let too_close = "its samples before and after the fault are too few or too close to it to \
+                     compare. Sample it for longer";
+    let only_during = "no samples before or after the fault to forecast from";
+    assert_eq!(
+        why,
+        [("quick", too_close), ("short", only_during)],
+        "{body}"
+    );
 }
 
 /// Still outside the band at the first sample after the fault and back at

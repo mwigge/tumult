@@ -592,22 +592,161 @@
     "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\"": {
       "display": "table-cell",
       "background-color": "rgb(17, 22, 27)",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line > b #2": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line > b #3": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line > b #4": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > h3[heading] \"HYPOTHESIS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].text": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > h3[heading] \"METHOD\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].text #2": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > h3[heading] \"OUTCOME\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #2": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #2 > span.badge.ok": {
+      "color": "rgb(52, 211, 153)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.0993726 0.206902 0.195294)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #3": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #3 > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > h3[heading] \"FINDINGS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].text #3": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #4": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #4 > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #5": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #5 > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #6": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #6 > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #7": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].line #7 > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > h3[heading] \"ATTESTATION\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.entered > p[paragraph].text #4": {
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise": {
       "display": "grid",
       "grid-template-columns": "1fr 1fr",
       "margin": "0px 0px 12px",
       "gap": "16px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > div": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > div": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > h3[heading] \"RECOVERY\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > h3[heading] \"RECOVERY\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -616,16 +755,16 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact": {
       "display": "table"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > thead[rowgroup]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > thead[rowgroup]": {
       "display": "table-header-group"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -635,7 +774,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader] \"PLANNED\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader] \"PLANNED\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -645,7 +784,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader] \"ACTUAL\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader] \"ACTUAL\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -655,7 +794,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader] #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > thead[rowgroup] > tr[row] > th[columnheader] #2": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -665,37 +804,37 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tbody": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tbody": {
       "display": "table-row-group"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] > td[cell] \"RTO\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] > td[cell] \"RTO\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] > td[cell].mono \"600 s\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] > td[cell].mono \"600 s\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] > td[cell].mono \"420 s\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] > td[cell].mono \"420 s\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] > td[cell] \"met\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] > td[cell] \"met\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] > td[cell] \"met\" > span.badge.ok": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] > td[cell] \"met\" > span.badge.ok": {
       "color": "rgb(52, 211, 153)",
       "font-size": "12px",
       "font-weight": "600",
@@ -705,30 +844,30 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] #2": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell] \"RPO\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell] \"RPO\"": {
       "display": "table-cell",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell].mono \"60 s\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell].mono \"60 s\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell].mono \"30 s\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell].mono \"30 s\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell] \"met\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell] \"met\"": {
       "display": "table-cell",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell] \"met\" > span.badge.ok": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > table[table].data.compact > tr[row] #2 > td[cell] \"met\" > span.badge.ok": {
       "color": "rgb(52, 211, 153)",
       "font-size": "12px",
       "font-weight": "600",
@@ -738,19 +877,19 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line": {
       "display": "block",
       "margin": "8px 0px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line > b": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line > b": {
       "font-weight": "700",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #2": {
       "display": "block",
       "margin": "8px 0px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #2 > span.badge.neutral": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #2 > span.badge.neutral": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -760,37 +899,37 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #3": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #3": {
       "display": "block",
       "margin": "8px 0px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #3 > b": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #3 > b": {
       "font-weight": "700",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #3 > span.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #3 > span.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #4": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #4": {
       "display": "block",
       "margin": "8px 0px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #4 > b": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #4 > b": {
       "font-weight": "700",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #5": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #5": {
       "display": "block",
       "margin": "8px 0px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > p[paragraph].line #5 > span.mono": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > p[paragraph].line #5 > span.mono": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > h3[heading] \"PARTICIPANTS\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > h3[heading] \"PARTICIPANTS\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -799,20 +938,20 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain": {
       "display": "block",
       "padding": "0px 0px 0px 20px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain > li[listitem]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain > li[listitem]": {
       "display": "list-item",
       "margin": "0px 0px 4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain > li[listitem] > span.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain > li[listitem] > span.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > h3[heading] \"TESTED\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > h3[heading] \"TESTED\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -821,15 +960,15 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #2": {
       "display": "block",
       "padding": "0px 0px 0px 20px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #2 > li[listitem]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #2 > li[listitem]": {
       "display": "list-item",
       "margin": "0px 0px 4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #2 > li[listitem] > span.badge.neutral": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #2 > li[listitem] > span.badge.neutral": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -839,20 +978,20 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #2 > li[listitem] > span.mono": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #2 > li[listitem] > span.mono": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #2 > li[listitem] > span.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #2 > li[listitem] > span.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > div #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > div #2": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > h3[heading] \"STEPS\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > h3[heading] \"STEPS\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -861,15 +1000,15 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps": {
       "display": "block",
       "padding": "0px 0px 0px 20px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem]": {
       "display": "list-item",
       "margin": "0px 0px 4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem] > span.badge.ok": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem] > span.badge.ok": {
       "color": "rgb(52, 211, 153)",
       "font-size": "12px",
       "font-weight": "600",
@@ -879,27 +1018,27 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem] > span.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem] > span.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem] > div.dim.mono": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem] > div.dim.mono": {
       "color": "rgb(127, 140, 151)",
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem] > div.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem] > div.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem] #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem] #2": {
       "display": "list-item",
       "margin": "0px 0px 4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem] #2 > span.badge.fail": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem] #2 > span.badge.fail": {
       "color": "rgb(251, 80, 78)",
       "font-size": "12px",
       "font-weight": "600",
@@ -909,13 +1048,13 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ol[list].steps > li[listitem] #2 > div.dim.mono": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ol[list].steps > li[listitem] #2 > div.dim.mono": {
       "color": "rgb(127, 140, 151)",
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > h3[heading] \"ACTIONS\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > h3[heading] \"ACTIONS\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -924,30 +1063,30 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3": {
       "display": "block",
       "padding": "0px 0px 0px 20px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem]": {
       "display": "list-item",
       "margin": "0px 0px 4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.dim #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.dim #2": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.dim #3": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.dim #3": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.badge.neutral": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.badge.neutral": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -957,7 +1096,7 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.badge.neutral #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem] > span.badge.neutral #2": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -967,26 +1106,26 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem] > div.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem] > div.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.exercise > ul[list].plain #3 > li[listitem] > div.dim > span.mono": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.exercise > ul[list].plain #3 > li[listitem] > div.dim > span.mono": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.04px",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail": {
       "display": "grid",
       "grid-template-columns": "1fr 1fr",
       "padding": "8px 4px",
       "gap": "16px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > h3[heading] \"SIGN-OFF\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > h3[heading] \"EVIDENCE\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -995,221 +1134,16 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > p[paragraph].summary": {
-      "display": "block",
-      "margin": "0px 0px 8px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].signoffs": {
-      "display": "block",
-      "padding": "0px 0px 0px 20px",
-      "margin": "0px 0px 8px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].signoffs > li[listitem]": {
-      "display": "list-item"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].signoffs > li[listitem] > span.badge.ok": {
-      "color": "rgb(52, 211, 153)",
-      "font-size": "12px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "display": "inline-block",
-      "background-color": "color(srgb 0.0993726 0.206902 0.195294)",
-      "border-radius": "999px",
-      "padding": "2px 8px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].signoffs > li[listitem] > span.dim": {
-      "color": "rgb(127, 140, 151)",
-      "font-size": "12px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].signoffs > li[listitem] > span.dim #2": {
-      "color": "rgb(127, 140, 151)",
-      "font-size": "12px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.sign": {
-      "display": "flex",
-      "gap": "8px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.sign > label[LabelText].grow": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "display": "flex",
-      "gap": "4px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.sign > label[LabelText].grow > input[textbox] \"Sign-off note\"": {
-      "color": "rgb(216, 222, 228)",
-      "font-family": "Arial",
-      "font-size": "13px",
-      "line-height": "normal",
-      "display": "block",
-      "background-color": "rgb(17, 22, 27)",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-right": "1px solid rgb(97, 109, 121)",
-      "border-bottom": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "border-radius": "6px",
-      "padding": "8px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.sign > button[button].btn.primary \"Approve\"": {
-      "color": "rgb(255, 255, 255)",
-      "font-family": "Arial",
-      "line-height": "normal",
-      "display": "block",
-      "background-color": "rgb(58, 106, 145)",
-      "border-top": "1px solid rgb(58, 106, 145)",
-      "border-right": "1px solid rgb(58, 106, 145)",
-      "border-bottom": "1px solid rgb(58, 106, 145)",
-      "border-left": "1px solid rgb(58, 106, 145)",
-      "border-radius": "6px",
-      "padding": "8px 16px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.sign > button[button].btn.danger \"Reject\"": {
-      "color": "rgb(251, 80, 78)",
-      "font-family": "Arial",
-      "line-height": "normal",
-      "display": "block",
-      "background-color": "rgb(28, 36, 44)",
-      "border-top": "1px solid rgb(251, 80, 78)",
-      "border-right": "1px solid rgb(251, 80, 78)",
-      "border-bottom": "1px solid rgb(251, 80, 78)",
-      "border-left": "1px solid rgb(251, 80, 78)",
-      "border-radius": "6px",
-      "padding": "8px 16px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > p[paragraph].dim": {
-      "color": "rgb(127, 140, 151)",
-      "font-size": "12px",
-      "display": "block",
-      "margin": "12px 0px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > h3[heading] \"AUDIT TRAIL\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "block",
-      "margin": "12px 0px 8px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].audit": {
-      "display": "block",
-      "padding": "0px 0px 0px 20px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].audit > li[listitem]": {
-      "display": "list-item",
-      "margin": "0px 0px 4px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].audit > li[listitem] > span.mono": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].audit > li[listitem] > span.dim": {
-      "color": "rgb(127, 140, 151)",
-      "font-size": "12px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].audit > li[listitem] #2": {
-      "display": "list-item",
-      "margin": "0px 0px 4px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].audit > li[listitem] #2 > span.mono": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > ol[list].audit > li[listitem] #2 > span.dim": {
-      "color": "rgb(127, 140, 151)",
-      "font-size": "12px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.dim.hash": {
-      "color": "rgb(127, 140, 151)",
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "12px",
-      "display": "block",
-      "margin": "8px 0px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify": {
-      "display": "block"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > button[button].btn \"Verify audit trail\"": {
-      "font-family": "Arial",
-      "line-height": "normal",
-      "display": "inline-block",
-      "background-color": "rgb(28, 36, 44)",
-      "border-top": "1px solid rgb(58, 106, 145)",
-      "border-right": "1px solid rgb(58, 106, 145)",
-      "border-bottom": "1px solid rgb(58, 106, 145)",
-      "border-left": "1px solid rgb(58, 106, 145)",
-      "border-radius": "6px",
-      "padding": "8px 16px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad": {
-      "display": "block",
-      "background-color": "color(srgb 0.984314 0.313726 0.305882 / 0.08)",
-      "border-top": "1px solid rgb(251, 80, 78)",
-      "border-right": "1px solid rgb(251, 80, 78)",
-      "border-bottom": "1px solid rgb(251, 80, 78)",
-      "border-left": "1px solid rgb(251, 80, 78)",
-      "border-radius": "6px",
-      "padding": "8px 12px",
-      "margin": "8px 0px 0px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad > p[paragraph]": {
-      "display": "block",
-      "margin": "0px 0px 4px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad > p[paragraph] > span.dim": {
-      "color": "rgb(127, 140, 151)",
-      "font-size": "12px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems": {
-      "display": "block",
-      "padding": "0px 0px 0px 20px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem]": {
-      "display": "list-item"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem] > code[code]": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem] > code[code] #2": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem] > code[code] #3": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div #2": {
-      "display": "block"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > h3[heading] \"EVIDENCE\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "block",
-      "margin": "12px 0px 8px"
-    },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence": {
       "display": "table"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > thead[rowgroup]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > thead[rowgroup]": {
       "display": "table-header-group"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"EVIDENCE\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"EVIDENCE\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -1219,7 +1153,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"TYPE\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"TYPE\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -1229,7 +1163,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"SIZE\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"SIZE\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -1239,7 +1173,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"SHA-256\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader] \"SHA-256\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -1249,7 +1183,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > thead[rowgroup] > tr[row] > th[columnheader]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -1259,18 +1193,18 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tbody": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tbody": {
       "display": "table-row-group"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"file report added by alice · Nov 13, 08:…\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"file report added by alice · Nov 13, 08:…\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"file report added by alice · Nov 13, 08:…\" > span.badge.neutral": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"file report added by alice · Nov 13, 08:…\" > span.badge.neutral": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -1280,38 +1214,38 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"file report added by alice · Nov 13, 08:…\" > div.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"file report added by alice · Nov 13, 08:…\" > div.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell].mono.nowrap \"application/pdf\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell].mono.nowrap \"application/pdf\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell].mono.nowrap \"2.0 KB\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell].mono.nowrap \"2.0 KB\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell].mono.nowrap \"ff00…\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell].mono.nowrap \"ff00…\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"Download report\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"Download report\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"Download report\" > button[button].btn \"Download report\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] > td[cell] \"Download report\" > button[button].btn \"Download report\"": {
       "font-family": "Arial",
       "line-height": "normal",
       "display": "inline-block",
@@ -1323,14 +1257,14 @@
       "border-radius": "6px",
       "padding": "8px 16px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\" > span.badge.neutral": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\" > span.badge.neutral": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -1340,49 +1274,49 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\" > a[link] \"ticket\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\" > a[link] \"ticket\"": {
       "color": "rgb(94, 177, 239)",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\" > div.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell] \"link ticket added by bob · Nov 13, 09:00…\" > div.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell].mono.nowrap": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell].mono.nowrap": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell].mono.nowrap #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell].mono.nowrap #2": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell].mono.nowrap #3": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell].mono.nowrap #3": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > table[table].data.evidence > tr[row] #2 > td[cell]": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach": {
       "display": "flex",
       "margin": "12px 0px 0px",
       "gap": "12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach > label[LabelText]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach > label[LabelText]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach > label[LabelText] > input[button] \"File to attach\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach > label[LabelText] > input[button] \"File to attach\"": {
       "color": "rgb(216, 222, 228)",
       "font-size": "13px",
       "line-height": "normal",
@@ -1395,7 +1329,7 @@
       "border-radius": "6px",
       "padding": "4px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach > button[button].btn \"Upload file\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach > button[button].btn \"Upload file\"": {
       "font-family": "Arial",
       "line-height": "normal",
       "display": "block",
@@ -1408,23 +1342,23 @@
       "border-radius": "6px",
       "padding": "8px 16px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach > span.dim": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach > span.dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2": {
       "display": "flex",
       "margin": "12px 0px 0px",
       "gap": "12px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2 > label[LabelText]": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2 > label[LabelText]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2 > label[LabelText] > select[combobox] \"Link kind\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2 > label[LabelText] > select[combobox] \"Link kind\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "Arial",
       "font-size": "13px",
@@ -1438,13 +1372,13 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2 > label[LabelText].grow": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2 > label[LabelText].grow": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2 > label[LabelText].grow > input[textbox] \"Link address\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2 > label[LabelText].grow > input[textbox] \"Link address\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "Arial",
       "font-size": "13px",
@@ -1458,13 +1392,13 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2 > label[LabelText] #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2 > label[LabelText] #2": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2 > label[LabelText] #2 > input[textbox] \"Link label\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2 > label[LabelText] #2 > input[textbox] \"Link label\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "Arial",
       "font-size": "13px",
@@ -1478,7 +1412,7 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > div.attach #2 > button[button].btn \"Add link\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.attach #2 > button[button].btn \"Add link\"": {
       "font-family": "Arial",
       "line-height": "normal",
       "display": "block",
@@ -1490,7 +1424,10 @@
       "border-radius": "6px",
       "padding": "8px 16px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > h3[heading] \"ATTESTATION\"": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > h3[heading] \"SIGN-OFF\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -1499,11 +1436,198 @@
       "display": "block",
       "margin": "12px 0px 8px"
     },
-    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"RECOVERY Data verified: complete Finding…\" > div.detail > p[paragraph].dim #2": {
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > p[paragraph].summary": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].signoffs": {
+      "display": "block",
+      "padding": "0px 0px 0px 20px",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].signoffs > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].signoffs > li[listitem] > span.badge.ok": {
+      "color": "rgb(52, 211, 153)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.0993726 0.206902 0.195294)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].signoffs > li[listitem] > span.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].signoffs > li[listitem] > span.dim #2": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.sign": {
+      "display": "flex",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.sign > label[LabelText].grow": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.sign > label[LabelText].grow > input[textbox] \"Sign-off note\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.sign > button[button].btn.primary \"Approve\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(58, 106, 145)",
+      "border-right": "1px solid rgb(58, 106, 145)",
+      "border-bottom": "1px solid rgb(58, 106, 145)",
+      "border-left": "1px solid rgb(58, 106, 145)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.sign > button[button].btn.danger \"Reject\"": {
+      "color": "rgb(251, 80, 78)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(251, 80, 78)",
+      "border-right": "1px solid rgb(251, 80, 78)",
+      "border-bottom": "1px solid rgb(251, 80, 78)",
+      "border-left": "1px solid rgb(251, 80, 78)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > p[paragraph].dim": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
       "display": "block",
       "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > h3[heading] \"AUDIT TRAIL\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 8px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].audit": {
+      "display": "block",
+      "padding": "0px 0px 0px 20px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].audit > li[listitem]": {
+      "display": "list-item",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].audit > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].audit > li[listitem] > span.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].audit > li[listitem] #2": {
+      "display": "list-item",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].audit > li[listitem] #2 > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > ol[list].audit > li[listitem] #2 > span.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.dim.hash": {
+      "color": "rgb(127, 140, 151)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > button[button].btn \"Verify audit trail\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(58, 106, 145)",
+      "border-right": "1px solid rgb(58, 106, 145)",
+      "border-bottom": "1px solid rgb(58, 106, 145)",
+      "border-left": "1px solid rgb(58, 106, 145)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad": {
+      "display": "block",
+      "background-color": "color(srgb 0.984314 0.313726 0.305882 / 0.08)",
+      "border-top": "1px solid rgb(251, 80, 78)",
+      "border-right": "1px solid rgb(251, 80, 78)",
+      "border-bottom": "1px solid rgb(251, 80, 78)",
+      "border-left": "1px solid rgb(251, 80, 78)",
+      "border-radius": "6px",
+      "padding": "8px 12px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad > p[paragraph]": {
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad > p[paragraph] > span.dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems": {
+      "display": "block",
+      "padding": "0px 0px 0px 20px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem] > code[code]": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem] > code[code] #2": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].detail-row > td[cell] \"Executed Nov 13, 06:00:00 AM on payments…\" > div.detail > div.verify > div[status].verdict.bad > ul[list].problems > li[listitem] > code[code] #3": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
     },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"Verification queue\" > div.panel > table[table].data > tr[row].clickable #2": {
       "display": "table-row"

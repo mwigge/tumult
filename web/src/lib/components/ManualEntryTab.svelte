@@ -261,16 +261,18 @@
                         Save &amp; submit
                     </button>
                 </div>
-                {#if entryMsg}
+                {#if entryMsg?.problems}
+                    <State kind="error">
+                        {entryMsg.text}
+                        <ul class="problems">
+                            {#each entryMsg.problems as problem (problem)}
+                                <li>{problem}</li>
+                            {/each}
+                        </ul>
+                    </State>
+                {:else if entryMsg}
                     <State kind={entryMsg.ok ? 'empty' : 'error'} role="status">
                         {entryMsg.text}
-                        {#if entryMsg.problems}
-                            <ul class="problems">
-                                {#each entryMsg.problems as problem (problem)}
-                                    <li>{problem}</li>
-                                {/each}
-                            </ul>
-                        {/if}
                     </State>
                 {/if}
             </div>

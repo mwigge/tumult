@@ -444,11 +444,20 @@
       "display": "flex",
       "gap": "12px"
     },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > p[paragraph].note": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px"
+    },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > label[LabelText]": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > label[LabelText] > span.must": {
+      "display": "block"
     },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > label[LabelText] > input[textbox] \"Experiment name\"": {
       "color": "rgb(216, 222, 228)",
@@ -495,6 +504,9 @@
       "display": "flex",
       "gap": "4px"
     },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > div.row2 > label[LabelText] #2 > span.must": {
+      "display": "block"
+    },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > div.row2 > label[LabelText] #2 > input[DateTime] \"Executed at\"": {
       "color": "rgb(216, 222, 228)",
       "font-size": "13px",
@@ -539,6 +551,9 @@
       "display": "flex",
       "gap": "4px"
     },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > div.row2 #2 > label[LabelText] #2 > span": {
+      "display": "block"
+    },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > div.row2 #2 > label[LabelText] #2 > input[textbox] \"Target environment\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "Arial",
@@ -579,6 +594,9 @@
       "display": "flex",
       "gap": "4px"
     },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > label[LabelText] #3 > span.must": {
+      "display": "block"
+    },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > label[LabelText] #3 > textarea[textbox] \"Hypothesis\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "monospace",
@@ -598,6 +616,9 @@
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > label[LabelText] #4 > span.must": {
+      "display": "block"
     },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > label[LabelText] #4 > textarea[textbox] \"Method\"": {
       "color": "rgb(216, 222, 228)",
@@ -623,6 +644,9 @@
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > div.row2 #3 > label[LabelText] > span.must": {
+      "display": "block"
     },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 > div.panel > div.form > div.row2 #3 > label[LabelText] > select[combobox] \"Outcome\"": {
       "color": "rgb(216, 222, 228)",
@@ -1500,6 +1524,9 @@
       "font-size": "12px",
       "display": "flex",
       "gap": "4px"
+    },
+    "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 #2 > div.panel > div.form > label[LabelText] #2 > span.must": {
+      "display": "block"
     },
     "div.shell > main[main].main > div.manual > div[tabpanel] \"New entry\" > div.entry > div.grid.cols-2 #2 > div.panel > div.form > label[LabelText] #2 > textarea[textbox] \"Attestation text\"": {
       "color": "rgb(216, 222, 228)",

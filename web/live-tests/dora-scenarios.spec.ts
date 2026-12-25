@@ -116,6 +116,7 @@ async function fillTabletop(page: Page, scenarios: string) {
     await page.getByLabel('Target environment').fill('live');
     await page.getByLabel('Hypothesis', { exact: true }).fill('The backup restores the ledger');
     await page.getByLabel('Method', { exact: true }).fill('Walk through the restore runbook');
+    await page.getByLabel('Outcome').selectOption('passed');
     await page.getByLabel('Plan scenarios (comma-sep)').fill(scenarios);
     await page.getByLabel('Attestation text').fill('I attest this is the tabletop as run.');
 }

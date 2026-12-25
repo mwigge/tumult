@@ -175,16 +175,19 @@ struct ProbeImpact {
 }
 
 /// A probe with no sample while the fault was there.
-const NOT_DURING: &str = "it has no sample from the time of the fault, so there is nothing to compare";
+const NOT_DURING: &str =
+    "it has no sample from the time of the fault, so there is nothing to compare";
 
 /// Why a probe was not compared, for a person to read.
 fn in_words(error: ForecastError) -> String {
-    if error == ForecastError::EmptyContext {
-        return "it gave no number outside the time of the fault, so what it would have shown \
-                without the fault is not known"
-            .to_string();
+    match error {
+        // Samples of less than a second fall into one step, the one of the fault.
+        ForecastError::EmptyContext => "its samples before and after the fault are too few or too \
+                                        close to it to compare. Sample it for longer"
+            .to_string(),
+        ForecastError::InvalidWindow(why) => why,
+        other => other.to_string(),
     }
-    error.to_string()
 }
 
 /// The counterfactual for one probe. The error is the probe's own: the
@@ -202,7 +205,7 @@ async fn probe_impact(
     let covariates = Some(&plan.covariates);
     let produced = produce(state, &held_as, &plan.context, plan.horizon, covariates)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(in_words)?;
     let forecast = produced.forecast;
     let (series, impact) = tokio::task::spawn_blocking(move || {
         let impact = plan.evaluate(forecast, &series.values, STABLE_STEPS)?;
@@ -210,7 +213,7 @@ async fn probe_impact(
     })
     .await
     .map_err(|e| format!("the evaluation did not finish: {e}"))?
-    .map_err(|e| e.to_string())?;
+    .map_err(in_words)?;
     let peak = impact.summary.during_peak;
     Ok(ProbeImpact {
         json: impact_json(name, &series, &impact, produced.fallback_reason),
