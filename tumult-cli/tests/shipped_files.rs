@@ -398,3 +398,25 @@ fn the_starter_of_tumult_init_runs_to_its_end_in_a_new_home_and_sees_its_fault()
         "the method puts the file back itself"
     );
 }
+
+/// Someone who picks a template reads which values it takes; one that takes
+/// none has no line for them.
+#[test]
+fn the_list_of_templates_names_the_values_each_one_takes() {
+    let ran = Lab::with_state("ok").tumult(&["templates"]);
+    assert!(ran.status.success());
+    let said = String::from_utf8(ran.stdout).unwrap();
+
+    let templates = tumult_authoring::templates::all_templates();
+    for template in &templates {
+        for value in template.params {
+            let shown = format!("{}={}", value.name, value.default);
+            assert!(said.contains(&shown), "{}: {shown}", template.name);
+        }
+    }
+    let with_values = templates.iter().filter(|one| !one.params.is_empty());
+    assert_eq!(
+        said.matches("values you can set: ").count(),
+        with_values.count()
+    );
+}
