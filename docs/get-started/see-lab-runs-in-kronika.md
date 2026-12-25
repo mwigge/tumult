@@ -97,7 +97,7 @@ the firm of the demo, stays as it is.
 |---|---|---|
 | `admin` | admin | Every run, of the demo and of the labs |
 | `second-admin` | admin | Every run too. The other person of the example for production: approves a run in `prod` that `admin` asked for |
-| `learner` | operator | The environment `lab` only |
+| `learner` | operator | The environment `lab` only. Starts a run in Krönika only once an admin [allowed the test](../guides/execution-bindings.md) in `lab` |
 | `reviewer` | approver | The environment `lab` only; verifies a record that `learner` submits |
 
 The labs send their runs with the token of the user `lab-runner`,

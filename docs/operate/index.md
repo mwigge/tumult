@@ -18,7 +18,7 @@ Run Tumult for real.
 | Tune the daemon, and watch its health, metrics and alerts | [Daemon settings and health](daemon-settings.md) |
 | Upgrade the lake, or fix an upgrade that failed | [The lake and its upgrades](lake.md) |
 | Know what is in the lake before you query it | [What the lake holds](lake-tables.md) |
-| Decide which targets a run may touch without an approval of an admin each time | [Execution bindings](../guides/execution-bindings.md) |
+| Allow a test in an environment, so that its runs start at once outside production | [Execution bindings](../guides/execution-bindings.md) |
 | Back up, restore, export or move the lake | [Data portability and recovery](../guides/data-portability.md) |
 | Read the logs | [Logging](../guides/logging.md) |
 | Upgrade from 3.1.1 | [Upgrade from 3.1.1 to 3.1.2](../security/upgrade-to-3-1-2.md) |

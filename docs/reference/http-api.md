@@ -294,7 +294,7 @@ breaks the glass.
 | `POST /api/bindings` | admin | Allow a test in one environment and on one target: a 201 with the `binding`. A plan that could not start is a 422 with its `refusals`. A list that the operator keeps is a 409. An admin with environment scopes and an agent get a 403. |
 | `POST /api/bindings/{id}/delete` | admin | Take it back. A line that the operator wrote is a 409. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
-| `GET /api/schedules` | viewer | The schedules. |
+| `GET /api/schedules` | viewer | The schedules, each with the state of its last run in `last_run_state`. |
 | `POST /api/schedules` | operator | Make a schedule. A plan the daemon could not run is a 422 with each refusal. |
 | `POST /api/schedules/{id}/enable` | operator | Turn a schedule on or off. |
 | `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |

@@ -96,6 +96,9 @@ The worker and the states of a run are in
   one is asked to approve it. **Last run** on the Schedules page leads to it,
   and the daemon logs `schedule.run.refused`.
 - A fire that an SLO holds makes no run, so **Last run** stays the one before.
+- While the last run of a schedule waits for an approval, its next fires ask for
+  no other one. **Last run** says `waits for approval` and leads to it, and the
+  page **Approvals** names the schedule.
 - `TUMULTD_SCHEDULE_TICK_S` sets the tick (default 30, at least 1).
 
 ## Without the daemon

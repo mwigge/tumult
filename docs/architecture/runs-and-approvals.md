@@ -601,7 +601,7 @@ and the answer.
 | Any other `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
 | `agent.guard`, `agent.rollback`, `agent.environment`, `agent.blast_radius` | An agent asks, and the fault [lacks it](#what-an-agent-has-to-give-a-fault) |
 | `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |
-| `execution.not_bound` | An admin [allowed the test](../guides/execution-bindings.md) in another place only, or you may use only some environments and nobody allowed it there |
+| `execution.not_bound` | You may use only some environments, and no admin [allowed the test](../guides/execution-bindings.md) there |
 | `autopilot_policy` and the names of its rules | [What can still hold a T3 approval](#what-can-still-hold-a-t3-approval) |
 
 No answer holds a secret value or a folder of the host.

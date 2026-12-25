@@ -581,7 +581,7 @@ Try in Krönika:
   Overview, Star Map, Scores, DORA   what the evidence of the demo says
   Runs > New run                     pick 'worker-process kill', env dev: dry run, then start
   Approvals                          approve that run yourself: the demo is not production
-  GameDays                           launch 'Q4 Platform Resilience Programme' again
+  GameDays                           launch 'Q4 Platform Resilience Programme' again, env dev
   SLOs                               three SLOs of api-worker: one met, one with its budget nearly
                                      spent, one draft. Another person activates it: sign in
                                      as bob, password demo-bob-permanent-pw

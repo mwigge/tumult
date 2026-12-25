@@ -85,7 +85,7 @@ controls, and no load. A control always counts as an action. See
 | The request | Answer |
 |---|---|
 | The same test, values, environment and target | Allowed |
-| Another environment or target | Refused: it is allowed in another place only. An admin can allow it there too |
+| Another environment or target | Nobody allowed it there, so an admin approves each run. An admin can allow it there too |
 | Another value, or a changed test, configuration or secret | Another plan, so nobody allowed it yet. Make a dry run and allow it again |
 
 When you remove a test, its next run waits for an admin again. A run that still
