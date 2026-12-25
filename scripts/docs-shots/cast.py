@@ -230,6 +230,7 @@ def shell(stack: Stack, command: str, shot: dict) -> tuple[int, list[str]]:
         env["TUMULT_LAKE_PATH"] = str(stack.home / shot["lake"])
     # What the commands of the docs do not ask for stays out of the output.
     env.update(TUMULT_OTEL_ENABLED="false", RUST_LOG="error", NO_COLOR="1")
+    env["LC_ALL"] = "C.UTF-8"
     done = subprocess.run(
         ["bash", "-c", command],
         cwd=clone(stack),

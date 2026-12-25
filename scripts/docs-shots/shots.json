@@ -1451,16 +1451,16 @@
    "file_in_docs": "docs/images/3.1.2/screenshots/terminal-store-backup-restore.png",
    "by": "terminal",
    "prepare": [
-    "cp ../lake.duckdb lake.duckdb; cp -r ../attachments attachments"
+    "cp ../lake.duckdb lake.duckdb; cp -r ../attachments attachments; mkdir restored"
    ],
    "run": [
     "TUMULT_LAKE_PATH=lake.duckdb tumult store backup --output tumult-backup",
     "ls tumult-backup",
-    "tumult store restore --input tumult-backup --output restored.duckdb"
+    "tumult store restore --input tumult-backup --output restored/lake.duckdb"
    ],
    "shows": [
     "Complete operational backup",
-    "Restored database"
+    "Attachment files restored: 1"
    ]
   },
   {
@@ -3620,7 +3620,7 @@
    "by": "terminal",
    "lake": "topology.duckdb",
    "run": [
-    "tumult topology map --framework dora"
+    "tumult topology map --framework dora | grep -v ' untested$'"
    ],
    "shows": [
     "demo-postgres"
