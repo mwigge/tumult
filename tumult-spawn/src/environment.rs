@@ -554,6 +554,18 @@ pub fn listed_path(folders: &[std::path::PathBuf]) -> OsString {
     std::env::join_paths(kept).unwrap_or_default()
 }
 
+/// The folders of `folders` that are there and that a step never gets on
+/// its `PATH`, because someone else than root or the user that runs could
+/// put a program in them.
+#[must_use]
+pub fn left_out(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    folders
+        .iter()
+        .filter(|folder| folder.is_dir() && !safe_folder(folder))
+        .cloned()
+        .collect()
+}
+
 /// Whether `folder` is a folder that neither its group nor others may
 /// write.
 fn safe_folder(folder: &Path) -> bool {
@@ -700,6 +712,27 @@ mod tests {
 
         assert!(safe_folder_for(dir.path(), owner));
         assert!(!safe_folder_for(dir.path(), owner + 1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_folder_that_is_there_and_that_others_may_write_is_left_out() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = |name: &str, mode: u32| {
+            let path = dir.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            path
+        };
+        let open = folder("open", 0o777);
+        let of_the_group = folder("group", 0o775);
+        let closed = folder("closed", 0o755);
+        let missing = dir.path().join("missing");
+        let all = [open.clone(), closed.clone(), missing, of_the_group.clone()];
+
+        assert_eq!(left_out(&all), [open, of_the_group]);
+        assert_eq!(listed_path(&all), closed);
     }
 
     #[test]

@@ -214,21 +214,24 @@ fn on_a_service_a_missing_program_names_no_folder_of_the_host() {
 }
 
 /// With a `step_path`, the refusal names the folders the operator lists,
-/// where Tumult looked, and not the system folders.
+/// where Tumult looked, and the one it left out, and not the system folders.
 #[test]
 fn a_missing_program_names_the_step_path_folders_where_tumult_looked() {
     let bench = bench(&["cat", "not-in-the-listed-folders"]);
     let listed = bench.temp.path().join("listed");
     let more = bench.temp.path().join("more");
-    for folder in [&listed, &more] {
+    let open = bench.temp.path().join("open");
+    for (folder, mode) in [(&listed, 0o755), (&more, 0o755), (&open, 0o777)] {
         std::fs::create_dir_all(folder).unwrap();
-        std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(mode))
             .unwrap();
     }
     let folder = bench.temp.path().join("tool-user");
     let policy = on_the_cli(policy::of_file(&tumult_core::tool_policy::PolicyFile {
         allow_plugins: vec![policy::plugin_entry(&folder)],
-        step_path: vec![listed.display().to_string(), more.display().to_string()],
+        step_path: [&listed, &open, &more]
+            .map(|folder| folder.display().to_string())
+            .into(),
         ..tumult_core::tool_policy::PolicyFile::default()
     }));
     let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
@@ -244,9 +247,11 @@ fn a_missing_program_names_the_step_path_folders_where_tumult_looked() {
          Tumult did not find them in the step_path folders of the tool policy. The plugin is one \
          of an admin folder, so Tumult installs nothing for it: ask the admin to install them. A \
          program in another folder needs that folder under step_path in the tool policy. Tumult \
-         looked in: {}, {}",
+         looked in: {}, {}. It did not look in {}, because someone else than root or you may \
+         write there",
         listed.display(),
-        more.display()
+        more.display(),
+        open.display()
     );
     assert_eq!(refused.to_string(), said);
     assert!(!outcome.success);

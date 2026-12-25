@@ -662,11 +662,22 @@ fn on_the_cli_a_missing_load_tool_names_its_setting_and_where_tumult_looks() {
     ] {
         let system = tumult_plugin::programs::system_path();
         let folders = system.to_string_lossy().replace(':', ", ");
+        // Some machines let others write a system folder.
+        let left_out = tumult_plugin::programs::left_out_of_the_path(None);
+        let left_out: Vec<String> = left_out.iter().map(|f| f.display().to_string()).collect();
+        let but = if left_out.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ". It did not look in {}, because someone else than root or you may write there",
+                left_out.join(", ")
+            )
+        };
         assert_eq!(
             missing_load(&tool, &on_the_cli(ToolPolicy::without_file())),
             format!(
                 "the load needs the program {name}, {LOAD_LACKS}. Or set {setting} to the full \
-                 path of the program. Tumult looked in: {folders}"
+                 path of the program. Tumult looked in: {folders}{but}"
             )
         );
     }
