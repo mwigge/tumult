@@ -27,6 +27,7 @@ JOURNAL_CHECK = Path(__file__).with_name("check-proof-journals.py")
 JOURNAL_READER = Path(__file__).parent.parent / "labs/kit/labkit/journal_reader.py"
 DR_CHECK = Path(__file__).with_name("dr-check.py")
 INCIDENT_CHECK = Path(__file__).with_name("incident-check.py")
+SEED_CHECK = Path(__file__).with_name("seed-check.py")
 SLO_DORA_CHECK = Path(__file__).with_name("slo-dora-check.py")
 STACK_RUN = Path(__file__).with_name("stack_run.py")
 COMPOSE_FILE = Path(__file__).parent.parent / "docker" / "docker-compose.kronika.yml"
@@ -153,6 +154,18 @@ asked = {"args": sys.argv[1:], "token": os.environ.get("TUMULT_DAEMON_TOKEN")}
 with open(os.environ["FAKE_INCIDENT_RECORD"], "a") as out:
     out.write(json.dumps(asked) + "\n")
 line = os.environ.get("FAKE_INCIDENT_LINE", "ok   incidents: the stand-in holds")
+print(line)
+sys.exit(0 if line.startswith("ok") else 1)
+"""
+
+# Stands in for scripts/seed-check.py: keeps its arguments and the token it
+# was given in FAKE_SEED_CHECK_RECORD, and prints FAKE_SEED_CHECK_LINE.
+FAKE_SEED_CHECK = r"""
+import json, os, sys
+asked = {"args": sys.argv[1:], "token": os.environ.get("TUMULT_DAEMON_TOKEN")}
+with open(os.environ["FAKE_SEED_CHECK_RECORD"], "a") as out:
+    out.write(json.dumps(asked) + "\n")
+line = os.environ.get("FAKE_SEED_CHECK_LINE", "ok   gameday: the stand-in holds")
 print(line)
 sys.exit(0 if line.startswith("ok") else 1)
 """
@@ -855,6 +868,10 @@ class Checkout:
         (self.root / "scripts" / INCIDENT_CHECK.name).write_text(FAKE_INCIDENT_CHECK)
         self.incident_record = Path(directory) / "incident-calls"
         self.incident_record.write_text("")
+        # scripts/test-demo-seed.py checks the check of the seed itself.
+        (self.root / "scripts" / SEED_CHECK.name).write_text(FAKE_SEED_CHECK)
+        self.seed_check_record = Path(directory) / "seed-check-calls"
+        self.seed_check_record.write_text("")
         # scripts/test-slo-dora-check.py checks the SLO walk itself.
         (self.root / "scripts" / SLO_DORA_CHECK.name).write_text(FAKE_SLO_DORA_CHECK)
         self.slo_dora_record = Path(directory) / "slo-dora-calls"
@@ -923,6 +940,7 @@ class Checkout:
         env["FAKE_DOCKER_RECORD"] = str(self.record)
         env["FAKE_DR_RECORD"] = str(self.dr_record)
         env["FAKE_INCIDENT_RECORD"] = str(self.incident_record)
+        env["FAKE_SEED_CHECK_RECORD"] = str(self.seed_check_record)
         env["FAKE_SLO_DORA_RECORD"] = str(self.slo_dora_record)
         env["FAKE_JOURNALS"] = str(self.journals)
         env["FAKE_SEED_ID"] = SEED_ID
@@ -980,6 +998,11 @@ class Checkout:
     def incident_calls(self):
         """Each call of the incident check: its arguments and its token."""
         lines = self.incident_record.read_text().splitlines()
+        return [json.loads(line) for line in lines]
+
+    def seed_check_calls(self):
+        """Each call of the check of the seed: its arguments and its token."""
+        lines = self.seed_check_record.read_text().splitlines()
         return [json.loads(line) for line in lines]
 
     def slo_dora_calls(self):
@@ -1617,6 +1640,34 @@ class DemoCheckIncidentTests(unittest.TestCase):
             status, output = checkout.full(daemon, FAKE_INCIDENT_LINE=line)
         self.assertEqual(status, 1, output)
         self.assertRegex(output, r"FAIL.*incidents: the stand-in does not hold")
+        self.assertIn("1 check(s) failed", output)
+
+
+class DemoCheckSeedGameDayTests(unittest.TestCase):
+    def test_the_full_check_asks_the_stack_for_the_gameday_of_the_seed(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, SEED_WAIT="7")
+            asked = checkout.seed_check_calls()
+        self.assertEqual(status, 0, output)
+        self.assertEqual(len(asked), 1, output)
+        self.assertEqual(asked[0]["args"][0], f"http://127.0.0.1:{port_of(daemon)}")
+        given = flags(asked[0]["args"])
+        self.assertEqual(
+            given["--expectations"],
+            str(checkout.root / "demo" / "kronika" / "gamedays" / "expectations.json"),
+        )
+        self.assertEqual(given["--wait"], "7")
+        self.assertEqual(asked[0]["token"], ENV_TOKEN)
+        self.assertRegex(output, r"PASS.*gameday: the stand-in holds")
+
+    def test_a_failed_line_of_the_gameday_of_the_seed_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            line = "FAIL gameday: the stand-in does not hold"
+            status, output = checkout.full(daemon, FAKE_SEED_CHECK_LINE=line)
+        self.assertEqual(status, 1, output)
+        self.assertRegex(output, r"FAIL.*gameday: the stand-in does not hold")
         self.assertIn("1 check(s) failed", output)
 
 
