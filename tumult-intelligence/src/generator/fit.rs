@@ -222,6 +222,21 @@ pub struct FitEntry {
     pub outage: Option<Outage>,
 }
 
+/// The seconds that a look of the guard waits for an answer of a target that
+/// is to be down, so it looks more often than a probe that waits.
+pub(super) const LOOK_S: f64 = 2.0;
+
+/// The seconds of the shortest outage that a look sees for sure. A look fails
+/// when the target is down for all the time it waits, the one before it can
+/// have started just before the outage, and a second is for the steps.
+pub(super) fn shortest_outage_s() -> i64 {
+    const FOR_THE_STEPS_S: f64 = 1.0;
+    let interval = tumult_core::runner::SamplingConfig::default().interval;
+    #[allow(clippy::cast_possible_truncation)] // some seconds
+    let seconds = (LOOK_S + interval.as_secs_f64() + FOR_THE_STEPS_S).ceil() as i64;
+    seconds
+}
+
 /// The planned outage of a fault that makes the probe of its target fail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outage {
@@ -657,9 +672,12 @@ impl FitTable {
     /// Let a caller set the argument that `row` names.
     fn let_set(&mut self, row: MaySetRow) -> Result<(), TableError> {
         let function = format!("{}::{}", row.plugin, row.function);
+        let least = self.shortest_hang(&row);
         let argument = self.argument_of(&row.plugin, &row.function, &row.argument)?;
         let kind = argument.declared.as_ref().map(|declared| declared.kind);
-        let ranged = row.min.is_some() && row.max.is_some();
+        let min = least.or(row.min);
+        // The table gives no lower bound of its own for a hang.
+        let ranged = min.is_some() && row.max.is_some() && (least.is_none() || row.min.is_none());
         let settable = match kind {
             Some(ArgumentType::Integer | ArgumentType::Number) => ranged,
             Some(ArgumentType::Boolean) => !ranged,
@@ -675,11 +693,25 @@ impl FitTable {
             name: row.argument,
             kind: kind.map_or("", ArgumentType::words),
             default: argument.default.clone(),
-            min: row.min,
+            min,
             max: row.max,
             means: row.means,
         });
         Ok(())
+    }
+
+    /// The shortest hang that a look sees, in the unit of the argument that
+    /// `row` lets a caller set. `None` for an argument that is no hang.
+    fn shortest_hang(&self, row: &MaySetRow) -> Option<i64> {
+        let outage = self.entry(&row.plugin, &row.function)?.outage.as_ref()?;
+        let Lasts::Hangs {
+            argument,
+            in_a_second,
+        } = &outage.lasts
+        else {
+            return None;
+        };
+        (*argument == row.argument).then(|| shortest_outage_s() * in_a_second)
     }
 
     /// Add the functions of the script plugin `found`.
@@ -1127,9 +1159,13 @@ healthy[0]:
     fn a_caller_sets_no_argument_that_names_the_target_and_no_number_without_a_range() {
         let mut table = FitTable::bundled().unwrap();
         let mut set = |argument: &str, min, max| {
+            let (plugin, function) = match argument {
+                "latency_ms" => ("tumult-db-postgres", "inject-latency"),
+                _ => ("tumult-db-redis", "simulate-hang"),
+            };
             table.let_set(MaySetRow {
-                plugin: "tumult-db-redis".into(),
-                function: "simulate-hang".into(),
+                plugin: plugin.into(),
+                function: function.into(),
                 argument: argument.into(),
                 min,
                 max,
@@ -1139,8 +1175,11 @@ healthy[0]:
         for (argument, min, max) in [
             ("redis_port", Some(1), Some(9)),
             ("redis_host", None, None),
-            ("duration", Some(1), None),
-            ("duration", None, Some(9)),
+            ("latency_ms", Some(1), None),
+            ("latency_ms", None, Some(9)),
+            ("latency_ms", None, None),
+            // The table names no lower bound of a hang: a look sets it.
+            ("duration", Some(1), Some(9)),
             ("duration", None, None),
         ] {
             let refused = set(argument, min, max).unwrap_err();
@@ -1149,7 +1188,17 @@ healthy[0]:
                 "{argument} {min:?} {max:?}: {refused}"
             );
         }
-        set("duration", Some(1), Some(9)).unwrap();
+        set("latency_ms", Some(1), Some(9)).unwrap();
+        set("duration", None, Some(9)).unwrap();
+        let hang = table.entry("tumult-db-redis", "simulate-hang").unwrap();
+        let least = hang.may_set().next().unwrap().min;
+        assert_eq!(least, Some(shortest_outage_s()));
+        let block = table.entry("tumult-db-redis", "block-clients").unwrap();
+        let least_ms = block.may_set().next().unwrap().min;
+        assert_eq!((least, least_ms), (Some(4), Some(4_000)));
+        #[allow(clippy::cast_precision_loss)] // some seconds
+        let least = shortest_outage_s() as f64;
+        assert!(least > LOOK_S, "a look waits for a shorter one to end");
     }
 
     #[test]

@@ -211,9 +211,12 @@ it still run, and so does the steady state after the method.
 
 A breach stops the method, runs the rollbacks and ends the run `halted`.
 
-With `back_within_s`, a failed read before that time is the planned outage. A
-target that is not healthy again by then halts the run. When no read saw the
-outage, the run ends `failed`: it shows nothing. It is no recovery target, so
+With `back_within_s`, a failed read before that time is the planned outage. At
+that time the guard reads once more, and a target that is still not healthy
+halts the run. Such a read may take one and a half times the pause between two
+reads. The outage is over with the first healthy read: from then on
+`min_breaches` counts as in any other guard. When no read saw the outage, the
+run ends `failed`: it shows nothing. It is no recovery target, so
 the run does not become a DR test. For that, set `rto_target_s`.
 
 | Control field | Type | What it means |

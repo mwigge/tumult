@@ -14,9 +14,12 @@ set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
 . "$(dirname "$0")/../lib/redis.sh"
+. "$(dirname "$0")/../lib/reply.sh"
 
 KEY="${TUMULT_KEY:?TUMULT_KEY is required}"
 validate_test_key "TUMULT_KEY" "${KEY}"
 
 redis_target
-redis_must DEL "${KEY}"
+REPLY=$(redis_at DEL "${KEY}")
+redis_took "${REPLY}"
+echo "${REPLY}"

@@ -7,16 +7,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tumult_core::types::{ActivityType, Experiment, LoadTool, Provider};
+use tumult_core::types::{holds_a_key, ActivityType, Experiment, LoadTool, Provider};
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
 use tumult_plugin::discovery::DiscoveryReport;
 
+use super::draft::names_this_machine;
 use super::fit::{script_sources, ArgumentSource, FitTable, Property};
 use super::generate::{draft_of, generate, Candidate, Generated, NotDrafted, MAX_LIMIT};
 use super::knowledge::Knowledge;
-use super::ownership::{leave_out_other_systems, take_its_server, StepRead, OF_A_SERVER};
+use super::ownership::{
+    is_its_address, leave_out_other_systems, share_how_they_are_reached, take_its_server, StepRead,
+    OF_NO_SERVER,
+};
 use super::rules::Fired;
-use super::target::{secret_in_address, Check, Known, Secret, Target};
+use super::target::{secret_in_address, Check, Target};
 
 /// Each version of each registered experiment definition, the newest of a
 /// name first. A `GameDay` is a campaign of definitions, not one experiment,
@@ -87,9 +91,8 @@ fn arguments_of(provider: &Provider) -> Option<(&str, &str, BTreeMap<String, Str
 }
 
 /// The target `experiment` names, with the address its load goes to and the
-/// values its steps aim at: those of the one server that the target is (see
-/// `take_its_server`), the first step that names a value first. `None` when
-/// it names no target.
+/// values its steps aim at: those of the one server that the target is, from one
+/// step. `None` when it names no target.
 #[must_use]
 pub fn target_of_definition(
     id: &str,
@@ -103,23 +106,14 @@ pub fn target_of_definition(
     target.technology.clone_from(&declared.technology);
     target.environment.clone_from(&declared.environment);
     target.source = source.to_string();
-    // The address a person put a load on comes before one a probe looks at.
-    if let Some(load) = experiment.load.as_ref().filter(|l| l.tool == LoadTool::Oha) {
-        let url = load.script.to_string_lossy();
-        target = target.with(Property::Url, &url, source);
-    }
-    let probes = experiment
-        .steady_state_hypothesis
-        .iter()
-        .flat_map(|h| h.probes.iter());
-    target.check = probes
-        .clone()
-        .chain(&experiment.method)
-        .find_map(|step| check_of(&step.provider, source));
+    let looks = || {
+        let steady_state = experiment.steady_state_hypothesis.iter();
+        steady_state.flat_map(|hypothesis| &hypothesis.probes)
+    };
     let steps: Vec<StepRead> = experiment
         .method
         .iter()
-        .chain(probes)
+        .chain(looks())
         .filter_map(|step| {
             let (plugin, function, arguments) = arguments_of(&step.provider)?;
             Some(StepRead {
@@ -130,19 +124,36 @@ pub fn target_of_definition(
             })
         })
         .collect();
-    for step in take_its_server(&mut target, &steps, table, source) {
-        for (name, value) in &step.arguments {
-            let from = step.declared.get(name).and_then(|argument| argument.from);
-            let Some(property) = from.filter(|from| !OF_A_SERVER.contains(from)) else {
-                continue;
-            };
-            if !target.properties.contains_key(&property) {
-                target.set(property, value, source);
-            }
-        }
-        if !target.names().is_empty() {
-            learn_how_it_is_reached(&mut target, &step.declared, &step.arguments, source);
-        }
+    take_its_server(&mut target, &steps, table, source);
+    // The address a person put a load on comes before one a step looks at,
+    // and of these only one of the target itself.
+    let load = experiment.load.as_ref().filter(|l| l.tool == LoadTool::Oha);
+    let of_a_load = load.map(|load| load.script.to_string_lossy().into_owned());
+    let looked_at: Vec<String> = steps
+        .iter()
+        .flat_map(|step| step.given(&[Property::Url]).collect::<Vec<_>>())
+        .map(|(_, url)| url.to_string())
+        .collect();
+    // One of this machine gives no load, and the reason says that it is one.
+    let own = looked_at.iter().find(|url| is_its_address(&target, url));
+    let here = || looked_at.iter().find(|url| names_this_machine(url));
+    let url = of_a_load.or_else(|| own.or_else(here).cloned());
+    if let Some(url) = url {
+        target.set(Property::Url, &url, source);
+    }
+    // The health of the target is what its steady state reads of it. A check of
+    // the method can wait for a failure, and one of another host is of another
+    // system.
+    target.check = looks()
+        .filter_map(|step| check_of(&step.provider, source))
+        .find(|check| is_its_address(&target, &check.url));
+    // What names no server, such as the name and the namespace of a
+    // deployment, comes from one step too.
+    let named = steps
+        .iter()
+        .find(|step| step.given(&OF_NO_SERVER).next().is_some());
+    for (property, value) in named.iter().flat_map(|step| step.given(&OF_NO_SERVER)) {
+        target.set(property, value, source);
     }
     target.leave_out_secret_addresses();
     Some(target)
@@ -160,6 +171,15 @@ const OF_A_CHECK: [&str; 8] = [
     "json_equals",
     "timeout_s",
 ];
+
+/// Whether `value`, a part of the answer that a check waits for, looks like a
+/// secret: it names one, such as a token, or holds a long run of letters and
+/// digits. A short password reads as any other word, so no rule finds it.
+fn looks_like_a_secret(value: &serde_json::Value) -> bool {
+    const WORDS: [&str; 3] = ["password", "secret", "token"];
+    let text = value.to_string().to_lowercase();
+    WORDS.iter().any(|word| text.contains(word)) || holds_a_key(&text)
+}
 
 /// The health check that `provider` is, when a draft can hold it: with no
 /// header or body, no value of the configuration, and an address without a
@@ -182,115 +202,16 @@ fn check_of(provider: &Provider, source: &str) -> Option<Check> {
             .keys()
             .all(|name| OF_A_CHECK.contains(&name.as_str()))
         && !text.contains("${")
-        && secret_in_address(url, "").is_none();
+        && secret_in_address(url, "").is_none()
+        && !held
+            .iter()
+            .filter(|(name, _)| **name != "url")
+            .any(|(_, value)| looks_like_a_secret(value));
     is_a_check.then(|| Check {
         url: url.to_string(),
         arguments: text,
         source: source.to_string(),
     })
-}
-
-/// What a step says of how `target` is reached: the values of its arguments
-/// that reach a target, and whether it gives a secret to get in. Every step
-/// that comes here is on the server of the target.
-fn learn_how_it_is_reached(
-    target: &mut Target,
-    declared: &BTreeMap<String, ArgumentSource>,
-    arguments: &BTreeMap<String, String>,
-    source: &str,
-) {
-    let takes = |property: Property| {
-        declared
-            .values()
-            .filter(move |argument| argument.from == Some(property))
-            .filter_map(|argument| arguments.get(&argument.name))
-    };
-    let in_the_container = takes(Property::Container).next().is_some();
-    for argument in declared.values() {
-        let given = arguments.get(&argument.name);
-        if argument.secret {
-            target.secrets.insert(Secret {
-                argument: argument.name.clone(),
-                in_the_container,
-                given: given.is_some(),
-            });
-            continue;
-        }
-        let Some(value) = given.filter(|_| argument.reaches) else {
-            continue;
-        };
-        if value.contains("${") {
-            let reason = "the registered steps take it from the configuration or a secret, and a \
-                          draft holds no value of these";
-            target
-                .withheld
-                .insert(argument.name.clone(), reason.to_string());
-            continue;
-        }
-        let known = target.reached_with.entry(argument.name.clone());
-        let known = known.or_insert_with(|| Known {
-            value: value.clone(),
-            source: source.to_string(),
-        });
-        if known.value != *value && !known.source.contains(ANOTHER) {
-            known.source = format!("{}, {ANOTHER} step of it names another", known.source);
-        }
-    }
-}
-
-/// The word that says that a value is one of two.
-const ANOTHER: &str = "and another";
-
-/// Tell each of `targets` what the other definitions of the same server in the
-/// same environment know of how it is reached. A value of its own stays, and
-/// its source says who names another one. Where the others disagree, the
-/// value is withheld: the generator does not pick one.
-fn share_how_they_are_reached(targets: &mut [Target]) {
-    let all = targets.to_vec();
-    for target in targets.iter_mut().filter(|t| t.environment.is_some()) {
-        let names = target.names();
-        let same = |other: &&Target| {
-            other.id != target.id
-                && other.environment == target.environment
-                && !names.is_disjoint(&other.names())
-        };
-        let others: Vec<&Target> = all.iter().filter(same).collect();
-        let mut told: BTreeMap<&String, BTreeMap<&String, &String>> = BTreeMap::new();
-        for other in &others {
-            for (argument, known) in &other.reached_with {
-                let values = told.entry(argument).or_default();
-                values.entry(&known.value).or_insert(&known.source);
-            }
-        }
-        let secrets = others.iter().flat_map(|other| other.secrets.clone());
-        target.secrets.extend(secrets);
-        for (argument, values) in told {
-            if let Some(own) = target.reached_with.get_mut(argument) {
-                let apart = values.iter().find(|(value, _)| ***value != own.value);
-                if let Some((_, source)) = apart.filter(|_| !own.source.contains(ANOTHER)) {
-                    own.source = format!("{}, {ANOTHER} is named by {source}", own.source);
-                }
-                continue;
-            }
-            let sources: Vec<&str> = values.values().map(|source| source.as_str()).collect();
-            match values.iter().next() {
-                Some((value, source)) if values.len() == 1 => {
-                    let known = Known {
-                        value: (*value).clone(),
-                        source: (*source).clone(),
-                    };
-                    target.reached_with.insert(argument.clone(), known);
-                }
-                _ => {
-                    let reason = format!(
-                        "the registered definitions disagree on it: {}",
-                        sources.join(" and ")
-                    );
-                    target.withheld.entry(argument.clone()).or_insert(reason);
-                }
-            }
-        }
-    }
 }
 
 /// The targets of the registered definitions in `store`.

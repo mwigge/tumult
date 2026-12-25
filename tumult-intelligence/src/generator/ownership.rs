@@ -1,24 +1,32 @@
 //! Whose a container, a host or an address is. A definition can act on
 //! another system than its own: the database of an application, the client of
 //! a database. The generator takes from a definition only the one server that
-//! its system is known to be, and none that another system works in.
+//! its system is known to be, and none that another system works in. What it
+//! takes to connect there comes from one step, never from two.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::draft::names_this_machine;
 use super::fit::{ArgumentSource, FitTable, Property, TargetClass};
+use super::target::{address_host, server_of, Known, Secret, Target, Tie};
 use crate::sanitise::lake_value;
-
-use super::target::{address_host, server_of, Target, Tie};
 
 /// The properties that name a server, and those that only mean something
 /// with it: a port or a database of one server says nothing of another.
-pub(super) const OF_A_SERVER: [Property; 5] = [
+const OF_A_SERVER: [Property; 5] = [
     Property::Container,
     Property::Host,
     Property::HostPort,
     Property::Port,
     Property::Database,
+];
+
+/// The properties that name something and no server.
+pub(super) const OF_NO_SERVER: [Property; 4] = [
+    Property::Address,
+    Property::AddressList,
+    Property::Namespace,
+    Property::Name,
 ];
 
 /// The properties that name a server.
@@ -27,13 +35,171 @@ const SERVERS: [Property; 3] = [Property::Container, Property::Host, Property::H
 /// The machine that runs Tumult, where a step acts that names no server.
 const HERE: &str = "localhost";
 
-/// `server`, or [`HERE`] for any name of the machine that runs Tumult.
-fn or_here(server: &str) -> &str {
-    if names_this_machine(server) {
-        HERE
-    } else {
-        server
+/// A server as a step names it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Server {
+    name: String,
+    at: Port,
+}
+
+/// Where on its host a server answers.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Port {
+    /// It is a container.
+    Container,
+    /// The default port of the tool, which a step reaches that names none.
+    Usual(Option<String>),
+    /// Another one, that the step names.
+    Named(String),
+}
+
+impl Port {
+    fn number(&self) -> Option<&str> {
+        match self {
+            Self::Container | Self::Usual(None) => None,
+            Self::Usual(Some(port)) | Self::Named(port) => Some(port),
+        }
     }
+}
+
+impl Server {
+    fn here() -> Self {
+        Self::host(HERE, Port::Usual(None))
+    }
+
+    fn host(name: &str, at: Port) -> Self {
+        let name = if names_this_machine(name) { HERE } else { name };
+        Self {
+            name: name.to_string(),
+            at,
+        }
+    }
+
+    fn container(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            at: Port::Container,
+        }
+    }
+
+    fn is_container(&self) -> bool {
+        self.at == Port::Container
+    }
+
+    fn is_here(&self) -> bool {
+        !self.is_container() && self.name == HERE
+    }
+
+    /// Whether `other` is this server. A container and a host are one when
+    /// they have the same name, and never by a part of it, and the step
+    /// reaches the usual port of the tool there.
+    fn is(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && match (&self.at, &other.at) {
+                (Port::Container, Port::Named(_)) | (Port::Named(_), Port::Container) => false,
+                (Port::Container, _) | (_, Port::Container) => true,
+                (own, theirs) => own.number() == theirs.number(),
+            }
+    }
+
+    /// Whether `other` can be this server: a container answers on every port.
+    fn can_be(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && (self.is_container()
+                || other.is_container()
+                || self.at.number() == other.at.number())
+    }
+
+    /// The server as a reason shows it.
+    fn shown(&self) -> String {
+        match &self.at {
+            Port::Named(port) => lake_value(&format!("{}:{port}", self.name)),
+            Port::Container | Port::Usual(_) => lake_value(&self.name),
+        }
+    }
+
+    /// How much the name says that this is the system `label`: see [`named_as`].
+    fn tie_to(&self, label: &str) -> Option<Tie> {
+        named_as(&self.name, self.is_container(), label)
+    }
+}
+
+/// How much the name `server` says that it is the system `label`.
+///
+/// It is the system by the same name, also with the number of a replica
+/// behind: `app`, `app-1` and `app_1` are `app`. The name of a host ends at its
+/// first dot: `app.lab` is `app`. A name in front, as Docker Compose puts the
+/// one of the project there, says less: `shop-app-1` is `app` when nothing says
+/// otherwise. A name with anything else is another service: `app-db-1` and
+/// `app-replica` are not `app`.
+fn named_as(server: &str, is_container: bool, label: &str) -> Option<Tie> {
+    let (server, label) = (server.to_lowercase(), label.to_lowercase());
+    if label.is_empty() {
+        return None;
+    }
+    if server == label {
+        return Some(Tie::Works);
+    }
+    let is_an_address = server.parse::<std::net::IpAddr>().is_ok();
+    let name = match server.split_once('.') {
+        Some((host, _)) if !is_container && !is_an_address => host,
+        _ => &server,
+    };
+    let service = without_replica(name);
+    if service == label || name == label {
+        return Some(Tie::Works);
+    }
+    let project = service.strip_suffix(label.as_str())?;
+    let is_a_project = project.len() > 1 && project.ends_with(['-', '_']);
+    is_a_project.then_some(Tie::Named)
+}
+
+/// `name` without the number of a replica at its end.
+fn without_replica(name: &str) -> &str {
+    match name.rsplit_once(['-', '_']) {
+        Some((service, number))
+            if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            service
+        }
+        _ => name,
+    }
+}
+
+/// One value that it takes to connect to a server.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Part {
+    /// The server itself, its port or its database.
+    Of(Property),
+    /// An argument that reaches it, such as a user.
+    Argument(String),
+}
+
+/// What one step gives to connect to its server.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Connection {
+    parts: BTreeMap<Part, String>,
+    /// The definition it comes from.
+    source: String,
+}
+
+impl Connection {
+    /// Whether `other` gives every value of this one too. The server is known
+    /// to be the same, so a default port in words is no other value.
+    fn is_in(&self, other: &Self) -> bool {
+        self.parts
+            .iter()
+            .filter(|(part, _)| **part != Part::Of(Property::Port))
+            .all(|(part, value)| other.parts.get(part) == Some(value))
+    }
+}
+
+/// The server of a target, and what the steps on it give to connect to it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Reached {
+    server: Server,
+    /// That of the step the target was found by comes first.
+    connections: Vec<Connection>,
 }
 
 /// One step of a definition, as the generator reads it.
@@ -47,7 +213,10 @@ pub(super) struct StepRead {
 
 impl StepRead {
     /// The value the step gives for each argument that takes one of `of`.
-    fn given<'s>(&'s self, of: &'s [Property]) -> impl Iterator<Item = (Property, &'s str)> {
+    pub(super) fn given<'s>(
+        &'s self,
+        of: &'s [Property],
+    ) -> impl Iterator<Item = (Property, &'s str)> {
         self.declared.values().filter_map(move |argument| {
             let property = argument.from.filter(|property| of.contains(property))?;
             let value = self.arguments.get(&argument.name)?;
@@ -55,44 +224,75 @@ impl StepRead {
         })
     }
 
+    /// The server that `argument` names with `value`.
+    fn server_in(&self, argument: &ArgumentSource, value: &str) -> Server {
+        if argument.from == Some(Property::Container) {
+            return Server::container(value);
+        }
+        if argument.from == Some(Property::HostPort) {
+            let port = |value: &str| {
+                let port = value.strip_prefix(server_of(value))?.strip_prefix(':')?;
+                Some(port.to_string())
+            };
+            let usual = argument.default.as_deref().and_then(port);
+            return Server::host(server_of(value), port_of(port(value), usual));
+        }
+        let is_its_port = |other: &&ArgumentSource| {
+            let declared = other.declared.as_ref();
+            declared.is_some_and(|d| d.port_of.as_ref() == Some(&argument.name))
+        };
+        let port = self.declared.values().find(is_its_port);
+        let given = port.and_then(|port| self.arguments.get(&port.name).cloned());
+        let usual = port.and_then(|port| port.default.clone());
+        Server::host(value, port_of(given, usual))
+    }
+
     /// The servers the step reaches: those it names, else this machine for a
     /// step that takes one. None for a step that takes no server.
-    pub(super) fn servers(&self) -> BTreeSet<&str> {
-        let mut named: BTreeSet<&str> = self
-            .given(&SERVERS)
-            .map(|(_, value)| or_here(server_of(value)))
-            .collect();
-        let takes_one = self
+    fn servers(&self) -> BTreeSet<Server> {
+        let takes_one =
+            |argument: &&ArgumentSource| argument.from.is_some_and(|from| SERVERS.contains(&from));
+        let named: BTreeSet<Server> = self
             .declared
             .values()
-            .any(|a| a.from.is_some_and(|from| SERVERS.contains(&from)));
-        if named.is_empty() && takes_one {
-            return BTreeSet::from([HERE]);
-        }
-        // Inside a container this machine is the container.
-        if named.len() > 1 {
-            named.remove(HERE);
+            .filter(takes_one)
+            .filter_map(|a| Some(self.server_in(a, self.arguments.get(&a.name)?)))
+            .collect();
+        if named.is_empty() && self.declared.values().any(|a| takes_one(&a)) {
+            return BTreeSet::from([Server::here()]);
         }
         named
     }
+
+    fn is_on(&self, server: &Server) -> bool {
+        self.servers().iter().any(|own| own.is(server))
+    }
+
+    fn connection(&self, source: &str) -> Connection {
+        let of_the_server = self
+            .given(&OF_A_SERVER)
+            .map(|(property, value)| (Part::Of(property), value.to_string()));
+        let reaching = self
+            .declared
+            .values()
+            .filter(|argument| argument.reaches && !argument.secret)
+            .filter_map(|argument| {
+                let value = self.arguments.get(&argument.name)?;
+                Some((Part::Argument(argument.name.clone()), value.clone()))
+            });
+        Connection {
+            parts: of_the_server.chain(reaching).collect(),
+            source: source.to_string(),
+        }
+    }
 }
 
-/// How much the name `server` says that it is the system `label`: the same
-/// name, or one that holds it as a whole part, as `shop-app-1` holds `app`.
-fn named_as(server: &str, label: &str) -> Option<Tie> {
-    let parts = |name: &str| -> Vec<String> {
-        name.split(['-', '_', '.', '/'])
-            .map(str::to_ascii_lowercase)
-            .collect()
-    };
-    if server.eq_ignore_ascii_case(label) {
-        return Some(Tie::Works);
+/// The port that a step reaches: the one it gives, else the `usual` one.
+fn port_of(given: Option<String>, usual: Option<String>) -> Port {
+    match given {
+        Some(given) if Some(&given) != usual.as_ref() => Port::Named(given),
+        _ => Port::Usual(usual),
     }
-    let (server, label) = (parts(server), parts(label));
-    server
-        .windows(label.len())
-        .any(|some| some == label)
-        .then_some(Tie::Named)
 }
 
 /// Whether a function of `plugin` is made for a class of `technology`: a step
@@ -104,119 +304,223 @@ fn is_made_for(table: &FitTable, plugin: &str, technology: &BTreeSet<TargetClass
         .any(|entry| entry.plugin == plugin && !entry.fits.is_disjoint(technology))
 }
 
-/// Take from `steps` the server that `target` is, with the values of the
-/// steps on that server alone, and keep how the definition is tied to every
-/// server it names. Gives the steps on that server.
+/// Take from `steps` the server that `target` is, with what one step gives to
+/// connect to it, and keep how the definition is tied to every server it
+/// names.
 ///
 /// The server is the one with the strongest tie, the first of them. A server
 /// that the definition only acts on or looks at, with a name that says nothing
 /// of the system, is not known to be the target: it is left out, with the
 /// reason.
-pub(super) fn take_its_server<'s>(
+pub(super) fn take_its_server(
     target: &mut Target,
-    steps: &'s [StepRead],
+    steps: &[StepRead],
     table: &FitTable,
     source: &str,
-) -> Vec<&'s StepRead> {
-    let technology = target.classes();
-    let tie_of = |step: &StepRead, server: &str| {
-        let by_name = named_as(server, &target.label);
+) {
+    let technology = target.technology_classes();
+    let label = target.label.clone();
+    let mut ties: BTreeMap<Server, Tie> = BTreeMap::new();
+    for step in steps {
         let by_tool = is_made_for(table, &step.plugin, &technology).then_some(Tie::Works);
         let by_use = if step.acts { Tie::Acts } else { Tie::Looks };
-        by_name.max(by_tool).unwrap_or(by_use)
-    };
-    let mut ties: BTreeMap<String, Tie> = BTreeMap::new();
-    for step in steps {
         for server in step.servers() {
-            let tie = tie_of(step, server);
-            let known = ties.entry(server.to_string()).or_insert(tie);
+            let tie = server.tie_to(&label).max(by_tool).unwrap_or(by_use);
+            let known = ties.entry(server).or_insert(tie);
             *known = tie.max(*known);
         }
     }
-    let strongest = |step: &&StepRead| {
-        let servers = step.servers();
-        let named = servers.iter().filter(|server| **server != HERE);
-        named.map(|server| ties[*server]).max()
-    };
+    let named = steps.iter().flat_map(StepRead::servers);
+    let elsewhere: Vec<Server> = named.filter(|server| !server.is_here()).collect();
     // The last of the equal ones of a reversed list is the first.
-    let main = steps
-        .iter()
-        .rev()
-        .filter(|step| strongest(step).is_some())
-        .max_by_key(strongest);
-    let mut on_it: BTreeSet<&str> = main.map(StepRead::servers).unwrap_or_default();
-    let mut chosen: BTreeMap<Property, &str> =
-        main.iter().flat_map(|step| step.given(&SERVERS)).collect();
-    let by_name = |servers: &BTreeSet<&str>| {
-        servers
+    let strongest = elsewhere.iter().rev().max_by_key(|server| ties[*server]);
+    let here = || {
+        steps
             .iter()
-            .all(|server| named_as(server, &target.label).is_some())
+            .flat_map(StepRead::servers)
+            .find(Server::is_here)
     };
-    // A step that names a container and a host says that they are one server.
-    // So do a container and a host that both have the name of the system,
-    // unless another step named a different one.
-    while let Some(more) = steps.iter().find(|step| {
-        let servers = step.servers();
-        let is_one = !servers.is_disjoint(&on_it)
-            || (by_name(&servers) && by_name(&on_it) && !on_it.is_empty());
-        let agrees = step
-            .given(&SERVERS)
-            .all(|(property, value)| chosen.get(&property).is_none_or(|known| *known == value));
-        !servers.is_subset(&on_it) && is_one && agrees
-    }) {
-        on_it.extend(more.servers());
-        for (property, value) in more.given(&SERVERS) {
-            chosen.entry(property).or_insert(value);
+    let Some(server) = strongest.cloned().or_else(here) else {
+        return;
+    };
+    let on_it: Vec<&StepRead> = steps.iter().filter(|step| step.is_on(&server)).collect();
+    let mut connections: Vec<Connection> =
+        on_it.iter().map(|step| step.connection(source)).collect();
+    share_the_container(&mut connections);
+    for step in &on_it {
+        let in_the_container = step.given(&[Property::Container]).next().is_some();
+        for argument in step.declared.values().filter(|argument| argument.secret) {
+            target.secrets.insert(Secret {
+                argument: argument.name.clone(),
+                in_the_container,
+                given: step.arguments.contains_key(&argument.name),
+            });
         }
     }
-    let of_the_server: Vec<&StepRead> = steps
-        .iter()
-        .filter(|step| {
-            let servers = step.servers();
-            servers.is_empty() || !servers.is_disjoint(&on_it) || (on_it.is_empty())
-        })
-        .collect();
-    for step in &of_the_server {
-        for (property, value) in step.given(&OF_A_SERVER) {
-            if !target.properties.contains_key(&property) {
-                target.set(property, value, source);
-            }
-        }
-    }
-    let tie = on_it.iter().map(|server| ties[*server]).max();
-    let label = target.label.clone();
-    if let (Some(tie @ (Tie::Acts | Tie::Looks)), Some(server)) = (tie, on_it.first()) {
-        let reason = not_known_to_be(server, &label, tie);
+    let tie = ties[&server];
+    target.works_in = ties;
+    target.reached = Some(Reached {
+        server: server.clone(),
+        connections,
+    });
+    connect(target, &[]);
+    if !server.is_here() && tie < Tie::Named {
+        let reason = not_known_to_be(&server, &label, tie);
         leave_out_its_server(target, &reason);
     }
-    let container = steps
+    let other = elsewhere
         .iter()
-        .flat_map(|step| step.given(&[Property::Container]).collect::<Vec<_>>())
-        .map(|(_, container)| container)
-        .find(|container| !on_it.contains(container));
-    if let Some(container) =
-        container.filter(|_| !target.properties.contains_key(&Property::Container))
-    {
-        let reason = match (ties[container], on_it.first()) {
-            (Tie::Named | Tie::Works, Some(server)) => {
-                let named = [&label, *server, container].map(lake_value);
-                let [label, server, container] = named;
-                format!(
-                    "the experiment of {label} names two servers, {server} and {container}, and a \
-                 draft keeps to {server}. Register an experiment for {container} alone"
-                )
-            }
-            (tie, _) => not_known_to_be(container, &label, tie),
+        .find(|s| s.is_container() && !s.is(&server));
+    let has_one = target.properties.contains_key(&Property::Container);
+    if let Some(container) = other.filter(|_| !has_one) {
+        let tie = target.works_in[container];
+        let reason = if tie < Tie::Named {
+            not_known_to_be(container, &label, tie)
+        } else {
+            format!(
+                "the experiment of {} names two servers, {} and {}, and a draft keeps to one. \
+                 Register an experiment for {} alone",
+                lake_value(&label),
+                server.shown(),
+                container.shown(),
+                container.shown()
+            )
         };
         target.left_out.entry(Property::Container).or_insert(reason);
     }
-    target.works_in = ties;
-    of_the_server
+}
+
+/// Give each of `connections`, which are to one server, the container that one
+/// of them names: a host with the name of the container is that container.
+fn share_the_container(connections: &mut [Connection]) {
+    let container = Part::Of(Property::Container);
+    let known = connections.iter().find_map(|c| c.parts.get(&container));
+    let Some(name) = known.cloned() else {
+        return;
+    };
+    for connection in connections {
+        let known = connection.parts.entry(container.clone());
+        known.or_insert_with(|| name.clone());
+    }
+}
+
+/// The word that says that a value is one of two.
+const ANOTHER: &str = "and another";
+
+/// Set what `target` takes to connect to its server: the values of its first
+/// step, or all those of one step that gives the same ones and more, of its own
+/// definition or of `others`. Where such steps disagree, the value is withheld:
+/// the generator does not pick one.
+fn connect(target: &mut Target, others: &[&Connection]) {
+    let Some(reached) = target.reached.clone() else {
+        return;
+    };
+    let Some((first, own)) = reached.connections.split_first() else {
+        return;
+    };
+    let more: Vec<&Connection> = own
+        .iter()
+        .chain(others.iter().copied())
+        .filter(|other| first.is_in(other))
+        .collect();
+    let mut told: BTreeMap<&Part, BTreeMap<&String, &String>> = BTreeMap::new();
+    for connection in &more {
+        for (part, value) in &connection.parts {
+            if !first.parts.contains_key(part) {
+                let values = told.entry(part).or_default();
+                values.entry(value).or_insert(&connection.source);
+            }
+        }
+    }
+    let apart: Vec<(&Part, Vec<&str>)> = told
+        .iter()
+        .filter(|(part, values)| values.len() > 1 && **part != &Part::Of(Property::Port))
+        .map(|(part, values)| {
+            (
+                *part,
+                values.values().map(|source| source.as_str()).collect(),
+            )
+        })
+        .collect();
+    // The last of the equal ones of a reversed list is the first.
+    let fullest = more.iter().rev().max_by_key(|c| c.parts.len());
+    let taken = match fullest {
+        Some(fullest) if apart.is_empty() => *fullest,
+        _ => first,
+    };
+    for property in OF_A_SERVER {
+        target.properties.remove(&property);
+    }
+    target.reached_with.clear();
+    target.withheld.clear();
+    for (part, value) in &taken.parts {
+        let is_own = first.parts.contains_key(part);
+        let mut source = if is_own { first } else { taken }.source.clone();
+        match part {
+            Part::Of(property) => target.set(*property, value, &source),
+            Part::Argument(name) if value.contains("${") => {
+                let reason = "the registered steps take it from the configuration or a secret, \
+                              and a draft holds no value of these";
+                target.withheld.insert(name.clone(), reason.to_string());
+            }
+            Part::Argument(name) => {
+                let names_another =
+                    |c: &&Connection| c.parts.get(part).is_some_and(|other| other != value);
+                if own.iter().any(|c| names_another(&c)) {
+                    source = format!("{source}, {ANOTHER} step of it names another");
+                } else if let Some(other) = others.iter().find(|c| names_another(c)) {
+                    source = format!("{source}, {ANOTHER} is named by {}", other.source);
+                }
+                let known = Known {
+                    value: value.clone(),
+                    source,
+                };
+                target.reached_with.insert(name.clone(), known);
+            }
+        }
+    }
+    for (part, sources) in apart {
+        if let Part::Argument(name) = part {
+            let reason = format!(
+                "the registered definitions disagree on it: {}",
+                sources.join(" and ")
+            );
+            target.withheld.insert(name.clone(), reason);
+        }
+    }
+}
+
+/// Tell each of `targets` what the other definitions of the same server in the
+/// same environment know of how it is reached: see [`connect`].
+pub(super) fn share_how_they_are_reached(targets: &mut [Target]) {
+    let all = targets.to_vec();
+    for target in targets.iter_mut().filter(|t| t.environment.is_some()) {
+        let Some(reached) = target.reached.clone() else {
+            continue;
+        };
+        let others: Vec<&Target> = all
+            .iter()
+            .filter(|other| {
+                let same = |theirs: &Reached| theirs.server.is(&reached.server);
+                other.id != target.id
+                    && other.environment == target.environment
+                    && other.reached.as_ref().is_some_and(same)
+            })
+            .collect();
+        let secrets = others.iter().flat_map(|other| other.secrets.clone());
+        target.secrets.extend(secrets);
+        let connections: Vec<&Connection> = others
+            .iter()
+            .filter_map(|other| other.reached.as_ref())
+            .flat_map(|theirs| &theirs.connections)
+            .collect();
+        connect(target, &connections);
+    }
 }
 
 /// Why `server` is no target of a draft for `label`.
-fn not_known_to_be(server: &str, label: &str, tie: Tie) -> String {
-    let (server, label) = (lake_value(server), lake_value(label));
+fn not_known_to_be(server: &Server, label: &str, tie: Tie) -> String {
+    let (server, label) = (server.shown(), lake_value(label));
     let does = if tie == Tie::Acts {
         "acts on"
     } else {
@@ -236,93 +540,163 @@ fn leave_out_its_server(target: &mut Target, reason: &str) {
         }
     }
     // What the steps said is of that server.
+    target.reached = None;
     target.reached_with.clear();
     target.withheld.clear();
     target.secrets.clear();
 }
 
 /// Take from each of `targets` the server and the address that another system
-/// of `targets` in the same environment works in. When both do, it is not
-/// clear whose it is, and neither gets it.
+/// of the same environment works in, or can as well be. A definition with no
+/// environment can be of this one.
 pub(super) fn leave_out_other_systems(targets: &mut [Target]) {
     let all = targets.to_vec();
     for target in targets {
-        let others: Vec<&Target> = all
+        let near: Vec<&Target> = all
             .iter()
-            .filter(|other| {
-                other.environment == target.environment
-                    && !other.label.eq_ignore_ascii_case(&target.label)
-            })
+            .filter(|other| other.environment == target.environment || other.environment.is_none())
             .collect();
-        let servers = target.names().into_iter().filter(|s| or_here(s) != HERE);
-        let servers: Vec<String> = servers.map(ToString::to_string).collect();
-        let taken = servers
+        let others: Vec<&Target> = near
             .iter()
-            .find_map(|server| whose(target, server, &others));
-        if let Some(reason) = taken {
-            leave_out_its_server(target, &reason);
+            .copied()
+            .filter(|other| !other.label.eq_ignore_ascii_case(&target.label))
+            .collect();
+        let server = target
+            .reached
+            .as_ref()
+            .map(|reached| reached.server.clone());
+        if let Some(server) = server.filter(|server| !server.is_here()) {
+            let taken = whose(target, &server, &others);
+            let reason = taken.or_else(|| which_of_two(target, &server, &near));
+            if let Some(reason) = reason {
+                leave_out_its_server(target, &reason);
+            }
         }
-        let url = target
-            .properties
-            .get(&Property::Url)
-            .map(|k| k.value.clone());
+        let url = target.properties.get(&Property::Url);
+        let url = url.map(|known| known.value.clone());
         if let Some(reason) = url.and_then(|url| whose_address(target, &url, &others)) {
             target.properties.remove(&Property::Url);
             target.left_out.insert(Property::Url, reason);
         }
-        let looks_elsewhere = target
-            .check
-            .as_ref()
-            .and_then(|check| whose_address(target, &check.url, &others))
-            .is_some();
-        if looks_elsewhere {
+        let check = target.check.as_ref().map(|check| check.url.clone());
+        if check.is_some_and(|url| whose_address(target, &url, &others).is_some()) {
             target.check = None;
         }
     }
 }
 
+/// How `other` is tied to `server`: by its own steps, or by its name.
+fn tie_of(other: &Target, server: &Server) -> Option<Tie> {
+    let by_a_step = other.works_in.iter().filter(|(own, _)| own.can_be(server));
+    let by_a_step = by_a_step.map(|(_, tie)| *tie).max();
+    by_a_step.max(server.tie_to(&other.label))
+}
+
 /// Why `server` is not known to be `target` alone, by the other systems of
 /// its environment. Two definitions of one technology that work in one server
 /// are two names of one system.
-fn whose(target: &Target, at: &str, others: &[&Target]) -> Option<String> {
-    let own = target.works_in.get(at).copied();
+fn whose(target: &Target, server: &Server, others: &[&Target]) -> Option<String> {
+    let own = tie_of(target, server);
     let technology = target.technology_classes();
     let other = others
         .iter()
         .filter(|other| {
-            let tie = other.works_in.get(at).copied();
+            let tie = tie_of(other, server);
             let same = own == Some(Tie::Works)
                 && tie == own
                 && !other.technology_classes().is_disjoint(&technology);
             tie >= Some(Tie::Named) && tie >= own && !same
         })
-        .max_by_key(|other| other.works_in.get(at).copied())?;
-    let [server, label, source] = [at, &target.label, &target.source].map(lake_value);
+        .max_by_key(|other| tie_of(other, server))?;
+    let name = server.shown();
+    let [label, source] = [&target.label, &target.source].map(|text| lake_value(text));
     let [their_label, their_source] = [&other.label, &other.source].map(|text| lake_value(text));
-    if other.works_in.get(at).copied() == own {
+    if tie_of(other, server) == own {
         return Some(format!(
-            "it is not clear whose {server} is: {source} works in it, and {their_source} too. Write \
+            "it is not clear whose {name} is: {source} works in it, and {their_source} too. Write \
              this experiment yourself"
         ));
     }
     Some(format!(
-        "{server} is not {label}: it is where {their_label} works, by {their_source}. Ask for a \
+        "{name} is not {label}: it is where {their_label} works, by {their_source}. Ask for a \
          draft for {their_label} instead"
     ))
 }
 
+/// Why it is not clear that `server` is `target`: it is by a name in front
+/// only, and the definitions `near` name another server with the same end.
+fn which_of_two(target: &Target, server: &Server, near: &[&Target]) -> Option<String> {
+    if tie_of(target, server) != Some(Tie::Named) {
+        return None;
+    }
+    let label = &target.label;
+    let named = near.iter().flat_map(|other| other.works_in.keys());
+    let another = named
+        .filter(|other| !other.can_be(server))
+        .find(|other| other.tie_to(label).is_some())?;
+    Some(format!(
+        "it is not clear which one is {}: {} or {}. Register an experiment whose target is {}, or \
+         write this one yourself",
+        lake_value(label),
+        server.shown(),
+        another.shown(),
+        server.shown()
+    ))
+}
+
+/// Whether the host of the address `url` is `target`: by its whole name, or as
+/// the server that the target is.
+pub(super) fn is_its_address(target: &Target, url: &str) -> bool {
+    let host = Server::host(address_host(url), Port::Usual(None));
+    let own = target.reached.as_ref();
+    let is_its_server = |own: &Reached| own.server.name.eq_ignore_ascii_case(&host.name);
+    !host.is_here()
+        && (host.tie_to(&target.label) == Some(Tie::Works) || own.is_some_and(is_its_server))
+}
+
 /// Why the address `url` is not of `target`: its host is another system.
 fn whose_address(target: &Target, url: &str, others: &[&Target]) -> Option<String> {
-    let host = address_host(url);
-    let own = named_as(host, &target.label);
-    let other = others.iter().find(|other| {
-        let works = other.works_in.get(host).copied();
-        named_as(host, &other.label).max(works.filter(|tie| *tie >= Tie::Named)) > own
-    })?;
+    let host = Server::host(address_host(url), Port::Usual(None));
+    let name_is = |label: &str| host.tie_to(label);
+    // By the name of the host, or by a step that works there on any port.
+    let tie = |of: &Target| {
+        let there = of.works_in.iter().filter(|(server, tie)| {
+            server.name.eq_ignore_ascii_case(&host.name) && **tie >= Tie::Named
+        });
+        let works = there.map(|(_, tie)| *tie).max();
+        works.max(name_is(&of.label))
+    };
+    let own = tie(target);
+    let other = others.iter().find(|other| tie(other) > own)?;
     Some(format!(
         "its address is one of {}, by {}: a draft for {} would act on another system",
         lake_value(&other.label),
         lake_value(&other.source),
         lake_value(&target.label)
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_ends_at_its_first_dot_and_a_container_does_not() {
+        for (server, is_container, tie) in [
+            ("app.lab", false, Some(Tie::Works)),
+            ("app-1.lab", false, Some(Tie::Works)),
+            ("shop-app-1.lab", false, Some(Tie::Named)),
+            ("app.lab", true, None),
+            ("lab.app", false, None),
+            ("app-db.lab", false, None),
+            ("-app", true, None),
+            ("app-", true, None),
+        ] {
+            assert_eq!(named_as(server, is_container, "app"), tie, "{server}");
+        }
+        assert_eq!(named_as("10.0.0.7", false, "10"), None);
+        assert_eq!(named_as("10.0.0.7", false, "10.0.0.7"), Some(Tie::Works));
+        assert_eq!(named_as("app", true, ""), None);
+        assert_eq!(named_as("app-1", true, "app-1"), Some(Tie::Works));
+    }
 }

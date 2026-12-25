@@ -9,7 +9,7 @@
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
-. "$(dirname "$0")/../lib/redis.sh"
+. "$(dirname "$0")/../lib/reply.sh"
 
 HOST="${TUMULT_REDIS_HOST:-localhost}"
 PORT="${TUMULT_REDIS_PORT:-6379}"

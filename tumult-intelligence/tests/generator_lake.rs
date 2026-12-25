@@ -365,6 +365,7 @@ fn a_server_that_asks_for_a_password_or_a_value_of_the_configuration_gets_no_dra
     for value in ["${secrets.db.user}", "${config.db_user}"] {
         let of_config = reason(&[("pg_user", value)]);
         assert!(of_config.contains("pg_user"), "{of_config}");
+        assert!(of_config.contains("from the configuration"), "{of_config}");
         assert!(!of_config.contains("db_user") && !of_config.contains("db.user"));
     }
 
@@ -556,6 +557,7 @@ fn a_draft_sets_only_how_hard_and_how_long_the_fault_acts() {
 
     for (name, value) in [
         ("duration", "0"),
+        ("duration", "3"),
         ("duration", "61"),
         ("duration", "1e1"),
         ("duration", "-5"),
@@ -575,7 +577,7 @@ fn a_draft_sets_only_how_hard_and_how_long_the_fault_acts() {
         assert!(why.contains("duration"), "it says what to set: {why}");
         assert!(value.len() < 3 || !why.contains(value), "{why}");
     }
-    for value in ["1", "20"] {
+    for value in ["4", "20"] {
         let kept = lake.draft(&candidate.id, &values(&[("duration", value)]));
         assert!(kept.is_ok(), "{value}: {kept:?}");
     }

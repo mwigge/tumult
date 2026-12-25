@@ -68,7 +68,8 @@ use std::time::{Duration, Instant};
 use super::driver_environment::{self, DriverEnvironment};
 use super::{load_profile, LoadExecutor, LoadHandle};
 use crate::types::{
-    bounded_log_text, LoadConfig, LoadExecution, LoadResult, LoadSample, LoadTool, RequestCounts,
+    bounded_log_text, shown_text, LoadConfig, LoadExecution, LoadResult, LoadSample, LoadTool,
+    RequestCounts,
 };
 
 /// Slack added to a window's length plus the request timeout before its
@@ -800,7 +801,7 @@ fn summary_of(output: &std::process::Output, connections: u32) -> Result<OhaSumm
         return Err(format!(
             "oha exited with {}: {}",
             output.status,
-            stderr.trim()
+            shown_text(stderr.trim())
         ));
     }
     parse_oha_summary(&String::from_utf8_lossy(&output.stdout), connections)

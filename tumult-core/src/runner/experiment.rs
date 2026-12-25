@@ -329,6 +329,7 @@ fn run_cleared(
     // interval and cancels `method_token` the moment a guard breaches its
     // safe-condition tolerance `min_breaches` times in a row.
     let method_started = Instant::now();
+    let method_started_ns = epoch_nanos_now();
     let guard_monitor = spawn_guard_monitor(
         experiment,
         executor,
@@ -353,12 +354,20 @@ fn run_cleared(
         .unwrap_or_default();
 
     // Stop the guard monitor and learn whether a guard pulled the plug.
-    let Watched { halt, not_seen_by } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
+    let Watched { halt, not_seen } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
 
     // A planned outage that no look saw is no evidence of anything: the step
-    // that was to make it did not do what it says.
-    if let Some(guard) = not_seen_by.filter(|_| probe_samples.iter().all(|look| look.ok)) {
-        outage_not_seen(&mut method_results, &guard);
+    // that was to make it did not do what it says. The samples of the steady
+    // state are looks too, those in the time of the outage.
+    if let Some(not_seen) = not_seen {
+        let until = i64::try_from(not_seen.until.as_nanos()).unwrap_or(i64::MAX);
+        let until = method_started_ns.saturating_add(until);
+        if !probe_samples
+            .iter()
+            .any(|look| !look.ok && look.ts_ns < until)
+        {
+            outage_not_seen(&mut method_results, &not_seen.guard);
+        }
     }
 
     // An action that failed means the fault was not applied as written. A

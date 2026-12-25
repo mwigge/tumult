@@ -97,8 +97,8 @@ ends[8]:
     set[1]:
       - name: if_not
         value: not-paused
-    down_for_s: 3
-    back_within_s: 2
+    down_for_s: 4
+    back_within_s: 1
   - plugin: tumult-db-mysql
     function: kill-connections
     by: itself
@@ -165,13 +165,11 @@ may_set[7]:
   - plugin: tumult-db-redis
     function: block-clients
     argument: duration
-    min: 1
     max: 20000
     means: "how long clients wait, in milliseconds"
   - plugin: tumult-db-redis
     function: simulate-hang
     argument: duration
-    min: 1
     max: 20
     means: "how long the server hangs, in seconds"
 never[160]:
