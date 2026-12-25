@@ -313,7 +313,7 @@ def bind(stack: Stack, registry_id: str, holds: list[str]) -> None:
             "/api/bindings",
             {"registry_id": registry_id, "env": "dev", "vars": {"hold_s": hold}},
         )
-    log(f"bound {registry_id} to env dev for hold_s {', '.join(holds)}")
+    log(f"allowed {registry_id} in env dev for hold_s {', '.join(holds)}")
 
 
 def user_id(stack: Stack, name: str) -> str:
@@ -386,9 +386,9 @@ def governed(stack: Stack) -> dict:
 
 
 def running(stack: Stack, registry_id: str) -> str:
-    """A run that bob approved and that holds its fault until it is stopped."""
+    """A run that holds its fault until it is stopped. Its test is allowed in
+    dev, so it starts without an approval."""
     run_id = request_run(stack.admin, registry_id, "dev", {"hold_s": STOP_HOLD_S})
-    approve(approver(stack), run_id, "reviewed the pause window with the team")
     wait_state(stack, run_id, "running")
     log(f"run {run_id} is running")
     return run_id
@@ -1042,8 +1042,8 @@ def refused_runs(stack: Stack, registry_id: str) -> tuple[str, str]:
     before = stack.policy.read_text(encoding="utf-8")
     second = second_admin(stack)
     for _ in range(2):
-        busy = request_run(stack.admin, registry_id, "dev", {"hold_s": "30"})
-        approve(second, busy, "keeps a worker busy")
+        # Allowed in dev, so it starts without an approval.
+        request_run(stack.admin, registry_id, "dev", {"hold_s": "30"})
     tools(stack, "allow-host", "shop.internal:8080")
     runs = []
     for toon in (CHECK_SHOP, FILL_DISK):

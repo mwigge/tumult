@@ -5,14 +5,14 @@
 # Why it allows them: the daemon treats every test that nobody allowed as
 # tier T3, and an admin must approve each run. So the seed allows the four
 # experiments first: they are the shipped files in demo/kronika/experiments,
-# reviewed with this repository. That only restores normal tiering: a step
-# with one kind of fault is then T1 or T2, and one with two kinds stays T3.
+# reviewed with this repository. The demo is not production, so a step with
+# one kind of fault and a rollback then starts without an approval, and its
+# run says who allowed it. A step with two kinds of fault stays T3.
 #
 # Who approves: admin launches the campaign, so admin asked for each step.
-# bob, an approver and another person, approves the steps of tier T1 and T2,
-# as it goes in production. A step of tier T3 needs an admin, and the demo is
-# not production, so admin approves it alone: the run then says "approved by
-# the person who asked for it". With TUMULT_ENVIRONMENT set to a production
+# A step of tier T3 needs an admin, and the demo is not production, so admin
+# approves it alone: the run then says "approved by the person who asked for
+# it". When a step of a lower tier waits, bob, an approver, approves it. With TUMULT_ENVIRONMENT set to a production
 # name in .env that is refused, and this script fails and says why.
 #
 # Usage: seed-gameday.sh <api-base> <admin-auth-header> <approver-auth-header>
