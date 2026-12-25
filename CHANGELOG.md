@@ -192,6 +192,7 @@ Docs:
 - The release checks run before the tag. A release goes out with Linux alone after three failed macOS builds.
 - The libraries, the images and the test tools are at newer versions: Python 3.13 in the labs, MySQL 8.4 in the test targets, and `russh` 0.66 for SSH.
 - The TOON library moves from 0.5 to 0.7. A file may hold comments, on lines that start with `#`. What Tumult writes keeps its layout.
+- The standalone chaos lab of a release runs the Tumult of that release. It ran the release before it.
 
 ### Deprecated
 
