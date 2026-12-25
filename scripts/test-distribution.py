@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Regression checks for deployment contracts and installer failure handling."""
 
-import hashlib
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
