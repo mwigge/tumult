@@ -74,7 +74,8 @@ RUN pip install --require-hashes --no-deps -r /tmp/requirements.lock
 RUN pip install --no-deps --no-build-isolation \
       "timestral @ git+https://github.com/mistralai/timestral.git@${TIMESTRAL_COMMIT}" \
     && pip check \
-    && python -c "import timestral, torch; print('timestral', timestral.__version__, 'torch', torch.__version__)"
+    && python -c "import timestral, torch; print('timestral', timestral.__version__, 'torch', torch.__version__)" \
+    && python -m pip uninstall -y pip
 
 FROM ${PYTHON_IMAGE}
 
@@ -89,7 +90,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     FORECASTD_THREADS=4 \
     HF_HOME=/cache/hf
 
-RUN useradd --create-home --user-group --uid 10002 forecastd \
+RUN python -m pip uninstall -y pip \
+    && useradd --create-home --user-group --uid 10002 forecastd \
     && mkdir -p /cache/hf /weights \
     && chown -R forecastd:forecastd /cache /weights
 

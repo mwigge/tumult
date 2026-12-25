@@ -25,6 +25,14 @@ CLI_IMAGE = ROOT / "docker/Dockerfile.tumult"
 MCP_IMAGE = ROOT / "docker/Dockerfile.tumult-mcp"
 DAEMON_IMAGE = ROOT / "docker/Dockerfile.tumultd"
 LABS_IMAGE = ROOT / "labs/engine/Dockerfile"
+PYTHON_IMAGES = (
+    "chaos-lab/agent/Dockerfile",
+    "chaos-lab/targets/api/Dockerfile",
+    "dr-lab/targets/orders/Dockerfile",
+    "forecastd/Dockerfile",
+    "labs/engine/Dockerfile",
+    "perf-lab/targets/shop/Dockerfile",
+)
 SYSTEM_POLICY = "/etc/tumult/tools.toon"
 DEMO = ROOT / "docker/docker-compose.demo.yml"
 KRONIKA = ROOT / "docker/docker-compose.kronika.yml"
@@ -457,6 +465,13 @@ class ProgramTableTests(unittest.TestCase):
         copies = " ".join(line for line in lines if line.startswith("COPY --from="))
         self.assertNotIn("cargo", copies.replace("/build/target", ""))
         self.assertNotIn("rustup", copies)
+
+    def test_a_python_image_leaves_its_installer_behind(self):
+        # A service never installs a package, and pip has flaws of its own.
+        for name in PYTHON_IMAGES:
+            with self.subTest(image=name):
+                _, lines = runtime(ROOT / name)
+                self.assertIn("python -m pip uninstall -y pip", " ".join(lines))
 
     def test_the_mysql_client_takes_a_server_with_a_certificate_of_its_own(self):
         _, lines = runtime(CLI_IMAGE)
