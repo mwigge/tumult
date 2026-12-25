@@ -14,6 +14,8 @@ name: Security
 # - Workflow scan: zizmor over the workflows and the Dependabot settings.
 # - Published images: trivy over the newest images, each week and on
 #   demand, so a finding shows before the next release scans its images.
+#   The same job checks that each image of the repository is on the newest
+#   stable distribution, with its patches.
 #
 # Each tool is pinned: an action by its commit, a binary by its version
 # and its SHA-256. Every job reads the repository and nothing else. Only
@@ -181,6 +183,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that each image is on the newest distribution
+        run: python3 scripts/check-distributions.py
       - name: Install trivy
         run: |
           curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \

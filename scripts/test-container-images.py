@@ -452,11 +452,19 @@ class ProgramTableTests(unittest.TestCase):
 
     def test_the_tumult_image_runs_on_debian_slim_with_no_build_tools(self):
         base, lines = runtime(CLI_IMAGE)
-        self.assertEqual(base, "FROM debian:bookworm-slim AS runtime")
+        self.assertEqual(base, "FROM debian:trixie-slim AS runtime")
         self.assertEqual(sorted(installed(lines) & set(BUILD_TOOLS)), [])
         copies = " ".join(line for line in lines if line.startswith("COPY --from="))
         self.assertNotIn("cargo", copies.replace("/build/target", ""))
         self.assertNotIn("rustup", copies)
+
+    def test_the_mysql_client_takes_a_server_with_a_certificate_of_its_own(self):
+        _, lines = runtime(CLI_IMAGE)
+        self.assertIn(
+            "printf '%s\\n' '[client]' 'ssl-verify-server-cert=0'"
+            " > /etc/mysql/conf.d/tumult.cnf",
+            " ".join(lines),
+        )
 
     def test_the_tumult_image_keeps_no_package_lists(self):
         _, lines = runtime(CLI_IMAGE)

@@ -16,7 +16,7 @@
 # The companion Dockerfile.tumult-mcp image selects the MCP binary and binds
 # its authenticated Streamable HTTP endpoint for container use.
 
-FROM rust:1.92.0-bookworm AS builder
+FROM rust:1.92.0-trixie AS builder
 
 WORKDIR /build
 # Copy the whole build context (heavy dirs are excluded via .dockerignore) so
@@ -41,31 +41,37 @@ RUN cargo build --release --locked -p tumult-cli -p tumult-mcp -p tumult-net && 
 # a database over and restores it from a backup with them. pg_dump refuses a
 # server of a newer major, and a newer pg_dump writes settings an older
 # server refuses on restore, so the client is the major of the demo server
-# (PostgreSQL 16). Debian bookworm has 15 only: the client comes from the
+# (PostgreSQL 16). Debian 13 has 17 only: the client comes from the
 # PostgreSQL apt repository, which postgresql-common adds with the key it
-# ships. curl and wget are for the health checks and the proofs of the
+# ships. curl is for the health checks and the proofs of the
 # demo, openssh-client for a step that names ssh.
 # apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
 # on port 80 does not stop the build. This base has no CA certificates, so
 # the bundle of the Rust image (the same Debian) comes first; the package
-# ca-certificates then writes it again. A download that fails, or stalls
+# ca-certificates then writes it again. CAInfo names the bundle: apt of
+# Debian 13 does not find it alone. A download that fails, or stalls
 # for 30 seconds, is tried again, up to 5 times.
+# The mysql client of Debian 13 refuses a server whose certificate it can not
+# check, and a new MySQL makes its own. The connection stays encrypted; an
+# operator who wants the check mounts a file of their own over tumult.cnf.
 # apt-get upgrade takes the Debian security updates of the build day: the
 # release scans the image and stops on a flaw that has a fix.
-FROM debian:bookworm-slim AS runtime
+FROM debian:trixie-slim AS runtime
 
-COPY --from=rust:1.92.0-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
-        'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network && \
+        'Acquire::https::Timeout "30";' \
+        'Acquire::https::CAInfo "/etc/ssl/certs/ca-certificates.crt";' > /etc/apt/apt.conf.d/80-network && \
     sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
     apt-get update -qq && apt-get upgrade -y && \
     apt-get install -y --no-install-recommends ca-certificates postgresql-common && \
     /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && \
     apt-get install -y --no-install-recommends \
-    docker.io openssh-client curl wget psmisc procps tini postgresql-client-16 \
+    docker-cli openssh-client curl psmisc procps tini postgresql-client-16 \
     bind9-dnsutils bind9-host default-mysql-client iproute2 iptables \
     iputils-ping openssl redis-tools stress-ng && \
     rm -rf /var/lib/apt/lists/* && \
+    printf '%s\n' '[client]' 'ssl-verify-server-cert=0' > /etc/mysql/conf.d/tumult.cnf && \
     useradd --create-home --user-group --uid 10001 tumult && \
     install -d -o 10001 -g 10001 /workspace && \
     install -d -m 0755 /etc/tumult /etc/tumult/policies

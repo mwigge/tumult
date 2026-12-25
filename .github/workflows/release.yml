@@ -18,8 +18,21 @@ env:
   TRIVY_SHA256_ARM64: ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 
 jobs:
+  # Before anything is built: each image of the repository is on the newest
+  # stable distribution, with the patches it has today.
+  distributions:
+    name: Check the distributions of the images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-distributions.py
+
   build:
     name: Build ${{ matrix.target }}
+    needs: distributions
     runs-on: ${{ matrix.os }}
     # The full test gate of a major release starts from a cold cache.
     timeout-minutes: 180

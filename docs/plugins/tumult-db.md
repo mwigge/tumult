@@ -382,6 +382,19 @@ of `mysql_host` and `mysql_port`: they run the `mysql` client inside that
 container, so the machine that runs Tumult needs none. `runtime` is `docker`
 (the default) or `podman`.
 
+A newer MariaDB client, such as the one of Debian 13, Fedora or Arch Linux,
+refuses a server whose certificate it can not check: `TLS/SSL error:
+self-signed certificate`. The machine that runs Tumult decides that in a file
+of the client, such as `/etc/mysql/conf.d/tumult.cnf`:
+
+| You want | Put under `[client]` |
+|---|---|
+| The check, with the certificate of your own authority | `ssl-ca=/etc/ssl/my-ca.pem` |
+| An encrypted connection with no check, as before | `ssl-verify-server-cert=0` |
+
+The `tumult` image has the second one. Mount a file of your own over it for
+the first.
+
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
 | `kill-connections` | action | Kills the connections to a database and prints how many it killed | `mysql_database` (required), `only_idle` (false) |

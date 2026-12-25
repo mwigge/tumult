@@ -3579,7 +3579,7 @@ APT_SETTINGS = (
     'Acquire::https::Timeout "30";',
 )
 # The official Rust and Python images have the CA certificates that HTTPS
-# needs. debian:bookworm-slim has none.
+# needs. debian:trixie-slim has none, and its apt wants the bundle named.
 CA_BASES = ("rust:", "python:", "python@")
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 
@@ -3637,6 +3637,7 @@ class AptTests(unittest.TestCase):
                 ]
                 self.assertEqual(len(copies), 1, f"{base} has no CA bundle")
                 self.assertTrue(copies[0].startswith(CA_BASES), copies)
+                self.assertIn(f'Acquire::https::CAInfo "{CA_BUNDLE}";', " ".join(lines))
 
 
 def workflow_job(workflow, job):

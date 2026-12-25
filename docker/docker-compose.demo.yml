@@ -353,7 +353,7 @@ services:
       # lab-setup makes the one of the Tour, and make mcp-token one for you.
       TUMULT_DAEMON_INSECURE: "1"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3101/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3101/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 6

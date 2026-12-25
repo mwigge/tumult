@@ -58,10 +58,10 @@ services:
     networks:
       - tumult-e2e
 
-  # ── MySQL 8 ──────────────────────────────────────────────────
+  # ── MySQL 8.4 ──────────────────────────────────────────────────
   mysql:
     container_name: docker-mysql-1
-    image: mysql:8.0
+    image: mysql:8.4
     ports:
       - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13306:3306"
     environment:

@@ -66,6 +66,7 @@ MCP:
 Images and compose files:
 
 - `tumult` and `tumult-mcp` run as user 10001, not as root. Mount the lake at `/home/tumult/.tumult`.
+- The images run on Debian 13, and hold the Docker client without the Docker server. `wget` is gone: use `curl`.
 - The `tumult` image has no compiler, and holds only the programs its tools start. Add k6, oha, Pumba or the Kafka tools in an image of your own.
 - `tumult-mcp` has no Docker socket and no key of a target. In the demo stack `tumultd` runs the steps, and reaches Docker through a proxy.
 - A Pumba fault needs the Docker socket. Where the steps reach Docker over TCP, also through a Docker context, its plan is refused before anyone approves it. In the demo stack, run it with the CLI on your machine.
@@ -189,7 +190,7 @@ Docs:
 - The labs run only tools of Tumult too. A lab lesson can check a value of a JSON answer, as `step.<name>.body.<key>`.
 - The README and the landing page tell three stories: the labs, from an SLI to DORA, and how Tumult stays safe.
 - The release checks run before the tag. A release goes out with Linux alone after three failed macOS builds.
-- The libraries, the images and the test tools are at newer versions: Python 3.13 in the labs, and `russh` 0.66 for SSH.
+- The libraries, the images and the test tools are at newer versions: Python 3.13 in the labs, MySQL 8.4 in the test targets, and `russh` 0.66 for SSH.
 - The TOON library moves from 0.5 to 0.7. A file may hold comments, on lines that start with `#`. What Tumult writes keeps its layout.
 
 ### Deprecated
@@ -266,6 +267,7 @@ The demo and the servers:
 - A redirect to another host, port or scheme leaves the `Authorization` and `Cookie` headers of an HTTP step behind, also those typed into the file.
 - A link that takes the place of the tool policy file while it is read is not followed: the file is looked up and checked again.
 - Every build of a release or an image takes the exact versions of the lock file.
+- Each release checks before it builds that every image is on the newest stable distribution with its patches. The security scan does the same each week.
 - An agent CLI that the MCP server starts gets no token or password of the server.
 - The daemon and the MCP server take a policy file only when root or their own user owns it, and nobody else may write it.
 - `tumult-mcp` of the demo never gets the token of `admin`.

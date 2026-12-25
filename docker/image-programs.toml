@@ -6,7 +6,7 @@
 # Tumult itself installs are in tumult-plugin/packages.csv; the same script
 # checks that both tables name the same package.
 
-# The packages that each base has already: debian:bookworm-slim, and the
+# The packages that each base has already: debian:trixie-slim, and the
 # Debian 13 slim base of python:3.13-slim.
 base = [
     "coreutils",
@@ -35,7 +35,7 @@ dd = "coreutils"
 df = "coreutils"
 dig = "bind9-dnsutils"
 dirname = "coreutils"
-docker = "docker.io"
+docker = "docker-cli"
 du = "coreutils"
 find = "findutils"
 flock = "util-linux"
@@ -90,7 +90,7 @@ kafka-consumer-groups = "Not in Debian. Run the consumer lag probe on a host tha
 "kafka-consumer-groups.sh" = "Not in Debian. Run the consumer lag probe on a host that has the Kafka tools."
 kafka-topics = "Not in Debian. Some topic steps use docker when the Kafka tools are not there."
 "kafka-topics.sh" = "Not in Debian. Some topic steps use docker when the Kafka tools are not there."
-oha = "Not in Debian bookworm. Give the image an oha binary, or run oha steps on a host that has oha."
+oha = "Not in Debian. Give the image an oha binary, or run oha steps on a host that has oha."
 podman = "The image has docker, the other program of each such step."
 pumba = "Not in Debian. The Pumba steps run Pumba in a container with docker."
 python3 = "Optional. Without it the k6 summary step counts the lines of the output."

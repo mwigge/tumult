@@ -24,11 +24,11 @@
 # linear stand-in that needs no weights and names itself `stub` in every
 # response.
 
-# python:3.12-slim-bookworm (Python 3.12.16), pinned by digest. CI runs the
+# Python 3.12 on Debian 13, pinned by digest. CI runs the
 # stub suites on the runner's Python 3.12 with the packages of
 # requirements.lock, not on this image; the suites that need the model run
 # against the built image by hand (see README.md, "Tests").
-ARG PYTHON_IMAGE=python@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 FROM ${PYTHON_IMAGE} AS build
 

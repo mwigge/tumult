@@ -421,6 +421,7 @@ jobs:
       # (chaos-lab/scripts/install_tumult.py), so a release can not leave
       # the pin behind.
       - run: python3 scripts/test-check-lab-pin.py
+      - run: python3 scripts/test-check-distributions.py
       - run: python3 scripts/check-lab-pin.py
       # Free process steps per group and place must not go up; the groups
       # that moved to tumult-http, tumult-hold or a bundled script stay at zero.

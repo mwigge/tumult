@@ -138,6 +138,7 @@ so.
 | Workflow scan | `.github/workflows/security.yml` | zizmor over the workflows and the Dependabot settings | A finding that `.github/zizmor.yml` does not accept |
 | Lab Python | `.github/workflows/labs.yml` | bandit over each lab package | Medium severity or more |
 | Images | `.github/workflows/release.yml` | trivy over each image before its tag, for each platform | A known flaw of high or critical severity that has a fix |
+| Distributions | `.github/workflows/release.yml`, `.github/workflows/security.yml` | `scripts/check-distributions.py` reads the base of each image, before a release builds and each week | A Debian or Alpine that is not the newest stable one, a pinned image whose tag has newer patches, or a version that gets no security fixes |
 | Published images | `.github/workflows/security.yml` | trivy over the newest images, each week and on demand | The same |
 
 CodeQL and not Semgrep: one tool follows data through the calls of all
@@ -211,9 +212,9 @@ and `tumult-test-utils`. No crate forbids unsafe code.
 
 | Pin | Images |
 |---|---|
-| By digest | `python:3.13-slim` of the labs and their targets, `alpine:3.25.0` of the SSH test server, the Python base of forecastd |
-| To a version | `rust:1.92.0-bookworm`, the OpenTelemetry Collector, Jaeger, Grafana, Tempo, Mimir, Loki, Prometheus, Kafka, curl |
-| A tag that moves | `debian:bookworm-slim`, `node:22-bookworm-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.0`, `python:3.13-slim` of the OTel example |
+| By digest | `python:3.13-slim` of the labs and their targets, `alpine:3.25.1` of the SSH test server, `postgres:16-alpine` of the DR lab, `python:3.12-slim-trixie` of forecastd |
+| To a version | `rust:1.92.0-trixie`, the OpenTelemetry Collector, Jaeger, Grafana, Tempo, Mimir, Loki, Prometheus, Kafka, curl |
+| A tag that moves | `debian:trixie-slim`, `node:22-trixie-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.4`, `python:3.13-slim` of the OTel example |
 | `latest` | SigNoz in `docker/docker-compose.demo.yml` and `docker/docker-compose.observability.yml`, the Collector in `docker/docker-compose.kronika-collector.yml`, `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
 
 ### Who the images run as

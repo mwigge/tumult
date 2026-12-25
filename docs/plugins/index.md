@@ -376,7 +376,7 @@ Tumult itself.
 | `coreutils` | `cat`, `cp`, `cut`, `date`, `dd`, `df`, `dirname`, `du`, `head`, `mkdir`, `mktemp`, `mv`, `rm`, `rmdir`, `sha256sum`, `sleep`, `tail`, `timeout`, `touch`, `tr`, `uname`, `wc` |
 | `dash` | `sh` |
 | `default-mysql-client` | `mysql` |
-| `docker.io` | `docker` |
+| `docker-cli` | `docker` |
 | `findutils` | `find` |
 | `grep` | `grep` |
 | `iproute2` | `ip`, `tc` |
@@ -406,7 +406,7 @@ The image does not hold these programs:
 | `kafka-consumer-groups.sh` | Not in Debian. Run the consumer lag probe on a host that has the Kafka tools. |
 | `kafka-topics` | Not in Debian. Some topic steps use docker when the Kafka tools are not there. |
 | `kafka-topics.sh` | Not in Debian. Some topic steps use docker when the Kafka tools are not there. |
-| `oha` | Not in Debian bookworm. Give the image an oha binary, or run oha steps on a host that has oha. |
+| `oha` | Not in Debian. Give the image an oha binary, or run oha steps on a host that has oha. |
 | `podman` | The image has docker, the other program of each such step. |
 | `pumba` | Not in Debian. The Pumba steps run Pumba in a container with docker. |
 | `python3` | Optional. Without it the k6 summary step counts the lines of the output. |

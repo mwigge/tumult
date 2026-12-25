@@ -120,7 +120,7 @@ services:
   # a wrong group. For the calls and the SLO of this part:
   #   docker exec demo-docker-proxy python -B /proxy.py --status
   docker-proxy:
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
     container_name: demo-docker-proxy
     user: "10001:10001"
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
@@ -150,7 +150,7 @@ services:
       options: {max-size: "5m", max-file: "2"}
 
   chaos-setup:
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
     user: "0:0"
     command: ["python", "/setup.py"]
     volumes:
@@ -186,7 +186,7 @@ services:
   # with a token that lives five minutes and is never written. An SLO
   # tumultd holds already is kept, and an active one stays active.
   lab-setup:
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
     user: "0:0"
     command: ["python", "/lab_setup.py"]
     environment:
@@ -384,7 +384,7 @@ services:
   # the role orders_app of the orders app, each in a file of dr-secrets that
   # only user 10001 reads. A second start keeps them.
   dr-setup:
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
     user: "0:0"
     command: ["python", "/setup.py"]
     volumes:
