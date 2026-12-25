@@ -293,7 +293,10 @@ pub(crate) fn prepare_for_api(
 > {
     tumult_ingest::prepare_run(toon, vars, sources).map_err(|diagnostic| {
         if diagnostic.starts_with("sources:") {
-            return diagnostic;
+            return match sources() {
+                Ok(policy) => tumult_core::tool_policy::for_the_service(&diagnostic, &policy),
+                Err(_) => diagnostic,
+            };
         }
         let stage = ["parse", "config", "secrets", "template", "validate"]
             .into_iter()

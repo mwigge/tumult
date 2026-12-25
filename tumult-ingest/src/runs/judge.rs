@@ -81,11 +81,26 @@ impl RunQueue {
             }
         }
         if !refusals.is_empty() {
-            return (refusals, Tools::new());
+            return (self.for_this_server(refusals), Tools::new());
         }
         // Tools that can not be known are refused above.
         let tools = executor.tools_of(filled).unwrap_or_default();
         (refusals, tools)
+    }
+
+    /// `refusals` with the tool policy file of this server in the commands
+    /// of the admin. A policy that can not be read has no command.
+    fn for_this_server(&self, refusals: Vec<Refusal>) -> Vec<Refusal> {
+        let Ok(policy) = (self.shared.sources)() else {
+            return refusals;
+        };
+        refusals
+            .into_iter()
+            .map(|refusal| {
+                let reason = tumult_core::tool_policy::for_the_service(&refusal.reason, &policy);
+                Refusal::new(refusal.rule, reason)
+            })
+            .collect()
     }
 
     /// Each step of the plan `filled` that a run in `env` starts under an
