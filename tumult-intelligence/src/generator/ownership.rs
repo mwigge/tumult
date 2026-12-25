@@ -110,6 +110,13 @@ impl Server {
                 || self.at.number() == other.at.number())
     }
 
+    /// Whether both are containers of one service, by all but their number.
+    fn is_a_replica_of(&self, other: &Self) -> bool {
+        self.is_container()
+            && other.is_container()
+            && without_replica(&self.name).eq_ignore_ascii_case(without_replica(&other.name))
+    }
+
     /// The server as a reason shows it.
     fn shown(&self) -> String {
         match &self.at {
@@ -130,7 +137,8 @@ impl Server {
 /// behind: `app`, `app-1` and `app_1` are `app`. The name of a host ends at its
 /// first dot: `app.lab` is `app`. A name in front, as Docker Compose puts the
 /// one of the project there, says less: `shop-app-1` is `app` when nothing says
-/// otherwise. A name with anything else is another service: `app-db-1` and
+/// otherwise. Compose gives a number too, so `payments-app` without one is
+/// another service, and so is a name with anything else: `app-db-1` and
 /// `app-replica` are not `app`.
 fn named_as(server: &str, is_container: bool, label: &str) -> Option<Tie> {
     let (server, label) = (server.to_lowercase(), label.to_lowercase());
@@ -138,7 +146,7 @@ fn named_as(server: &str, is_container: bool, label: &str) -> Option<Tie> {
         return None;
     }
     if server == label {
-        return Some(Tie::Works);
+        return Some(Tie::Is);
     }
     let is_an_address = server.parse::<std::net::IpAddr>().is_ok();
     let name = match server.split_once('.') {
@@ -147,11 +155,12 @@ fn named_as(server: &str, is_container: bool, label: &str) -> Option<Tie> {
     };
     let service = without_replica(name);
     if service == label || name == label {
-        return Some(Tie::Works);
+        return Some(Tie::Is);
     }
     let project = service.strip_suffix(label.as_str())?;
     let is_a_project = project.len() > 1 && project.ends_with(['-', '_']);
-    is_a_project.then_some(Tie::Named)
+    let has_a_number = service != name;
+    (is_a_project && has_a_number).then_some(Tie::Named)
 }
 
 /// `name` without the number of a replica at its end.
@@ -368,25 +377,38 @@ pub(super) fn take_its_server(
         let reason = not_known_to_be(&server, &label, tie);
         leave_out_its_server(target, &reason);
     }
-    let other = elsewhere
-        .iter()
-        .find(|s| s.is_container() && !s.is(&server));
-    let has_one = target.properties.contains_key(&Property::Container);
-    if let Some(container) = other.filter(|_| !has_one) {
-        let tie = target.works_in[container];
+    leave_out_the_second(target, &server, &elsewhere);
+}
+
+/// Say of the servers `named` beside `server` why no draft is aimed at them.
+fn leave_out_the_second(target: &mut Target, server: &Server, named: &[Server]) {
+    let label = target.label.clone();
+    for (property, is_container) in [
+        (Property::Container, true),
+        (Property::Host, false),
+        (Property::HostPort, false),
+    ] {
+        let mut others = named.iter().filter(|other| !other.is(server));
+        let Some(other) = others.find(|other| other.is_container() == is_container) else {
+            continue;
+        };
+        if target.properties.contains_key(&property) {
+            continue;
+        }
+        let tie = target.works_in[other];
         let reason = if tie < Tie::Named {
-            not_known_to_be(container, &label, tie)
+            not_known_to_be(other, &label, tie)
         } else {
             format!(
                 "the experiment of {} names two servers, {} and {}, and a draft keeps to one. \
                  Register an experiment for {} alone",
                 lake_value(&label),
                 server.shown(),
-                container.shown(),
-                container.shown()
+                other.shown(),
+                other.shown()
             )
         };
-        target.left_out.entry(Property::Container).or_insert(reason);
+        target.left_out.entry(property).or_insert(reason);
     }
 }
 
@@ -594,7 +616,7 @@ fn tie_of(other: &Target, server: &Server) -> Option<Tie> {
 
 /// Why `server` is not known to be `target` alone, by the other systems of
 /// its environment. Two definitions of one technology that work in one server
-/// are two names of one system.
+/// are two names of one system, unless the server has the name of one of them.
 fn whose(target: &Target, server: &Server, others: &[&Target]) -> Option<String> {
     let own = tie_of(target, server);
     let technology = target.technology_classes();
@@ -602,7 +624,7 @@ fn whose(target: &Target, server: &Server, others: &[&Target]) -> Option<String>
         .iter()
         .filter(|other| {
             let tie = tie_of(other, server);
-            let same = own == Some(Tie::Works)
+            let same = own >= Some(Tie::Works)
                 && tie == own
                 && !other.technology_classes().is_disjoint(&technology);
             tie >= Some(Tie::Named) && tie >= own && !same
@@ -624,7 +646,8 @@ fn whose(target: &Target, server: &Server, others: &[&Target]) -> Option<String>
 }
 
 /// Why it is not clear that `server` is `target`: it is by a name in front
-/// only, and the definitions `near` name another server with the same end.
+/// only, and the definitions `near` name another server with the same end. Two
+/// replicas of one service are no two servers here.
 fn which_of_two(target: &Target, server: &Server, near: &[&Target]) -> Option<String> {
     if tie_of(target, server) != Some(Tie::Named) {
         return None;
@@ -632,7 +655,7 @@ fn which_of_two(target: &Target, server: &Server, near: &[&Target]) -> Option<St
     let label = &target.label;
     let named = near.iter().flat_map(|other| other.works_in.keys());
     let another = named
-        .filter(|other| !other.can_be(server))
+        .filter(|other| !other.can_be(server) && !other.is_a_replica_of(server))
         .find(|other| other.tie_to(label).is_some())?;
     Some(format!(
         "it is not clear which one is {}: {} or {}. Register an experiment whose target is {}, or \
@@ -651,7 +674,7 @@ pub(super) fn is_its_address(target: &Target, url: &str) -> bool {
     let own = target.reached.as_ref();
     let is_its_server = |own: &Reached| own.server.name.eq_ignore_ascii_case(&host.name);
     !host.is_here()
-        && (host.tie_to(&target.label) == Some(Tie::Works) || own.is_some_and(is_its_server))
+        && (host.tie_to(&target.label) == Some(Tie::Is) || own.is_some_and(is_its_server))
 }
 
 /// Why the address `url` is not of `target`: its host is another system.
@@ -683,9 +706,11 @@ mod tests {
     #[test]
     fn a_host_ends_at_its_first_dot_and_a_container_does_not() {
         for (server, is_container, tie) in [
-            ("app.lab", false, Some(Tie::Works)),
-            ("app-1.lab", false, Some(Tie::Works)),
+            ("app.lab", false, Some(Tie::Is)),
+            ("app-1.lab", false, Some(Tie::Is)),
             ("shop-app-1.lab", false, Some(Tie::Named)),
+            ("shop-app.lab", false, None),
+            ("shop-app", true, None),
             ("app.lab", true, None),
             ("lab.app", false, None),
             ("app-db.lab", false, None),
@@ -695,8 +720,8 @@ mod tests {
             assert_eq!(named_as(server, is_container, "app"), tie, "{server}");
         }
         assert_eq!(named_as("10.0.0.7", false, "10"), None);
-        assert_eq!(named_as("10.0.0.7", false, "10.0.0.7"), Some(Tie::Works));
+        assert_eq!(named_as("10.0.0.7", false, "10.0.0.7"), Some(Tie::Is));
         assert_eq!(named_as("app", true, ""), None);
-        assert_eq!(named_as("app-1", true, "app-1"), Some(Tie::Works));
+        assert_eq!(named_as("app-1", true, "app-1"), Some(Tie::Is));
     }
 }

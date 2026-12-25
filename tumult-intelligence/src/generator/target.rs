@@ -88,12 +88,13 @@ pub(super) enum Tie {
     Looks,
     /// A step acts on it.
     Acts,
-    /// Its name is the one of the system with another in front, as Docker
-    /// Compose puts the project there.
+    /// Its name is the one of the system with another in front and the number
+    /// of a replica behind, as Docker Compose puts them there.
     Named,
-    /// It has the name of the system, or a tool made for the technology of the
-    /// system works in it.
+    /// A tool made for the technology of the system works in it.
     Works,
+    /// It has the name of the system.
+    Is,
 }
 
 /// A `tumult-http::check` of a registered definition: its address and all its

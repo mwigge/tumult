@@ -183,11 +183,13 @@ draft takes a container or a host only when it is known to be the target:
 | What the registered definitions say | What you get |
 |---|---|
 | It has the name of the system, also with the number of a replica: `app`, `app-1` or `app_1` for `app`. The name of a host ends at its first dot: `app.lab` | A draft |
-| A Docker Compose project is in front of that name: `shop-app-1` for `app` | A draft, when nothing else can be meant |
-| Two servers have that name behind another one: `shop-app-1` and `pay-app-1` | No draft: it is not clear which one is `app` |
+| A Docker Compose project is in front of that name, and a number behind: `shop-app-1` for `app` | A draft, when nothing else can be meant |
+| Two projects have that name: `shop-app-1` and `pay-app-1` | No draft: it is not clear which one is `app` |
+| Two replicas of one service: `shop-app-1` and `shop-app-2` | A draft for the first one that the experiment names |
+| Another name is in front and no number behind: `payments-app` | It can be another service. No draft for `app` |
 | The name has anything else behind it: `app-db-1` or `app-replica` | It is another service. No draft for `app` |
-| A tool made for the technology of the system works in it, as a query does in a database | A draft |
-| Another system of the same environment works in it | No draft here. The reason names the other system |
+| A tool made for the technology of the system works in it, as a query does in a database | A draft, unless the experiment also names a server with the name of the system: then that one |
+| Another system of the same environment has its name or works in it | No draft here. The reason names the other system |
 | Two systems work in it | No draft for either: it is not clear whose it is |
 | A step only acts on it or looks at it, and the name says nothing | No draft. Register an experiment whose target it is |
 

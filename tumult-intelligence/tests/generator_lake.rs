@@ -690,6 +690,16 @@ fn what_a_caller_may_set_is_a_number_or_a_yes_or_no_for_every_fault() {
     );
 }
 
+/// The definition of the redis `system`, on the host of that name.
+fn of_its_own(system: &str) -> Experiment {
+    let mut definition = redis(system, system, Some("staging"));
+    let Provider::Script { arguments, .. } = &mut definition.method[0].provider else {
+        panic!("the step is a script");
+    };
+    arguments.insert("redis_host".into(), format!("{system}.shop").into());
+    definition
+}
+
 /// A finding names one system: the suggestions for it are of that system
 /// alone, in whatever case it is written, and an unknown one is told apart
 /// from one that nothing fits.
@@ -697,7 +707,7 @@ fn what_a_caller_may_set_is_a_number_or_a_yes_or_no_for_every_fault() {
 fn the_suggestions_for_one_system_are_of_that_system_alone() {
     let made = Made::new()
         .registered(&redis("cache", "cache", Some("staging")), 1)
-        .registered(&redis("queue", "queue", Some("staging")), 2);
+        .registered(&of_its_own("queue"), 2);
     let lake = made.seen_by(&["staging"]);
 
     let of_the_cache = lake.suggest_for("Cache").expect("the lake knows the cache");

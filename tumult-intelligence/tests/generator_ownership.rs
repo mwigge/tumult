@@ -164,6 +164,9 @@ fn a_container_is_the_system_by_its_whole_name_or_its_name_in_a_project() {
         ("shop-app-1", true),
         ("shop_app_1", true),
         ("my-shop-app-1", true),
+        // Without the number that Compose gives, it can be any service.
+        ("payments-app", false),
+        ("shop_app", false),
         // Another service, whose name begins as the one of the system.
         ("app-db-1", false),
         ("app-replica", false),
@@ -273,6 +276,79 @@ fn a_replica_is_not_the_database_and_never_joined_with_it() {
         let (found, not) = offered(&[drill]);
         assert_eq!(aimed_at(&found, "db-replica"), [], "{found:#?}");
         assert!(no_pause(&not, "def:replication drill").contains("db-replica"));
+    }
+}
+
+/// The drill of `db` cuts its replica with a tool of the database first, and
+/// looks at `db` after: the exact name says more than the tool.
+#[test]
+fn a_tool_that_works_in_a_replica_does_not_make_it_the_database() {
+    for argument in ["pg_host", "container_id"] {
+        let on = |function: &str, server: &str, kind| {
+            let mut arguments = vec![(argument, server)];
+            if function == "query-scalar" {
+                arguments.push(("question", "select-one"));
+            }
+            step("tumult-db-postgres", function, &arguments, kind)
+        };
+        let drill = def(
+            "replication drill",
+            "db",
+            "postgresql",
+            vec![on("kill-connections", "db-replica", A)],
+            vec![on("query-scalar", "db", P)],
+        );
+        let of_replica = def(
+            "replica drill",
+            "db-replica",
+            "postgresql",
+            vec![on("kill-connections", "db-replica", A)],
+            vec![],
+        );
+        for defs in [vec![drill.clone()], vec![drill, of_replica]] {
+            let (found, _) = offered(&defs);
+            for (target, function) in aimed_at(&found, "db-replica") {
+                assert_eq!(target, "def:replica drill", "{function}");
+            }
+            let own = aimed_at(&found, "db");
+            assert!(
+                own.iter()
+                    .any(|(target, function)| target == "def:replication drill"
+                        && function.ends_with("kill-connections")),
+                "{found:#?}"
+            );
+        }
+    }
+}
+
+/// A server with the exact name of another system is of that one, also when
+/// a tool of the same technology works in it.
+#[test]
+fn a_server_is_of_the_system_that_has_its_name() {
+    let defs = [
+        database("report drill", "reports", "db"),
+        database("db drill", "db", "db"),
+    ];
+    let (found, not) = offered(&defs);
+    let aimed = aimed_at(&found, "db");
+    assert_eq!(aimed.len(), 3, "{aimed:?}");
+    assert!(aimed.iter().all(|(target, _)| target == "def:db drill"));
+    let why = no_pause(&not, "def:report drill");
+    assert!(why.contains("Ask for a draft for db"), "{why}");
+}
+
+/// Two replicas of one Compose service are one system, and the draft takes the
+/// first. The same service of two projects is not.
+#[test]
+fn the_replicas_of_one_service_are_one_system() {
+    let mut both = app_takes_down("shop-app-1");
+    both.method.extend(app_takes_down("shop-app-2").method);
+    let mut second = app_takes_down("shop-app-2");
+    second.title = "app drill 2".into();
+    for defs in [vec![both], vec![app_takes_down("shop-app-1"), second]] {
+        let (found, not) = offered(&defs);
+        let first = aimed_at(&found, "shop-app-1");
+        assert_eq!(first.len(), 2, "{not:#?}");
     }
 }
 
@@ -667,11 +743,7 @@ fn a_container_and_a_host_are_one_server_only_by_the_same_name() {
     let why = no_pause(&offered(&[two]).1, "def:cache drill");
     assert!(why.contains("two servers"), "{why}");
 
-    for (host, port) in [
-        ("cache.shop", "6379"),
-        ("10.0.0.7", "6379"),
-        ("cache-1", "6380"),
-    ] {
+    for (host, port) in [("cache.shop", "6379"), ("cache-1", "6380")] {
         let apart = drill(vec![
             hang(&[("redis_host", host), ("redis_port", port)]),
             pause("cache-1"),
@@ -685,6 +757,14 @@ fn a_container_and_a_host_are_one_server_only_by_the_same_name() {
         let why = no_pause(&not, "def:cache drill");
         assert!(why.contains("two servers"), "{why}");
     }
+    // The container has the name of the system and the address has not.
+    let apart = drill(vec![hang(&[("redis_host", "10.0.0.7")]), pause("cache-1")]);
+    let (found, not) = offered(&[apart]);
+    assert_eq!(aimed_at(&found, "cache-1").len(), 2, "{found:#?}");
+    assert_eq!(aimed_at(&found, "10.0.0.7"), []);
+    let hang = not.iter().find(|n| n.function.ends_with("simulate-hang"));
+    let why = &hang.expect("a reason for the fault by address").reason;
+    assert!(why.contains("two servers, cache-1 and 10.0.0.7"), "{why}");
 }
 
 fn check(url: &str, more: &[(&str, serde_json::Value)]) -> Activity {
