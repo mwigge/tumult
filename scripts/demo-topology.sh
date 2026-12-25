@@ -14,24 +14,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The demo experiments address services by container name (demo-app,
-# demo-postgres). When running the CLI on the host, re-exec inside a user
-# namespace with a private /etc/hosts + nsswitch.conf mapping those names to
-# the compose stack's published localhost ports — no sudo, no system change.
-if [ -z "${TUMULT_DEMO_NS:-}" ]; then
-  ALIAS_DIR=demo/topology
-  printf '127.0.0.1 localhost\n::1 localhost\n127.0.0.1 demo-app\n127.0.0.1 demo-postgres\n' > "$ALIAS_DIR/hosts"
-  sed 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf > "$ALIAS_DIR/nsswitch.conf"
-  export TUMULT_DEMO_NS=1
-  exec unshare -r -m sh -c "mount --bind '$PWD/$ALIAS_DIR/hosts' /etc/hosts && mount --bind '$PWD/$ALIAS_DIR/nsswitch.conf' /etc/nsswitch.conf && exec bash '$0' $*"
-fi
-
 STORE="${TUMULT_TOPOLOGY_DEMO_STORE:-$PWD/demo/proof/topology/store.duckdb}"
 # `tumult run` writes each run to the store the maps below read.
 export TUMULT_LAKE_PATH="$STORE"
 PROOF=demo/proof/topology
-BIN="${TUMULT_BIN:-./target/debug/tumult}"
-export TUMULT_NET_PROXYD="${TUMULT_NET_PROXYD:-$PWD/target/debug/tumult-net-proxyd}"
+# The CLI of the stack: the experiments name the services of the demo, which
+# only a container of the stack finds.
+BIN="${TUMULT_BIN:-$PWD/scripts/tumult-in-demo.sh}"
 JOURNALS="$PROOF/journals"
 mkdir -p "$PROOF" "$JOURNALS"
 

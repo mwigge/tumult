@@ -56,8 +56,8 @@ demo/proof/topology/autopilot-journals/
 demo/proof/topology/journals/
 demo/proof/topology/cast-store.duckdb
 demo/proof/topology/store.duckdb
-demo/topology/hosts
-demo/topology/nsswitch.conf
+demo/proof/topology/cast-criticality.json
+demo/proof/topology/cast-archive/
 
 # Analytics platform / web UI artifacts
 node_modules/

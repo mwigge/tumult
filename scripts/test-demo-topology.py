@@ -62,10 +62,9 @@ class Checkout:
         return (self.root / "runs.log").read_text().splitlines()
 
     def run(self, demo, **said):
-        """Run one demo of the script. TUMULT_DEMO_NS skips the namespace."""
+        """Run one demo of the script."""
         env = {
             **os.environ,
-            "TUMULT_DEMO_NS": "1",
             "TUMULT_BIN": str(self.tumult),
             "TUMULT_TOPOLOGY_DEMO_STORE": str(self.root / "store.duckdb"),
             **said,
@@ -166,6 +165,51 @@ class DemoTopologyTests(unittest.TestCase):
         done = self.checkout.run("4", FAKE_AUTOPILOT="[veto] every candidate")
 
         self.assert_fails(done, "gate enacted the pretrusted class")
+
+    def test_without_a_tumult_of_the_caller_the_one_of_the_stack_runs(self):
+        # In a user namespace of the host Tumult starts no program: it can not
+        # see who owns the system folders.
+        for name in ("demo-topology.sh", "record-demo-cast.sh"):
+            text = SCRIPT.with_name(name).read_text()
+            self.assertIn("/scripts/tumult-in-demo.sh", text, name)
+            self.assertNotIn("unshare", text, name)
+
+    def test_the_cli_of_the_stack_gets_the_checkout_and_the_lake(self):
+        fake = self.checkout.root / "compose"
+        fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+        fake.chmod(0o755)
+        shutil.copy(
+            SCRIPT.with_name("tumult-in-demo.sh"), self.checkout.root / "scripts"
+        )
+        with tempfile.TemporaryDirectory() as lakes:
+            done = subprocess.run(
+                [
+                    str(self.checkout.root / "scripts/tumult-in-demo.sh"),
+                    "run",
+                    "a b.toon",
+                ],
+                env={
+                    **os.environ,
+                    "COMPOSE_DEMO": str(fake),
+                    "TUMULT_LAKE_PATH": f"{lakes}/lake.duckdb",
+                },
+                cwd=self.checkout.root,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        said = done.stdout.splitlines()
+
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(said[-3:], ["tumult", "run", "a b.toon"])
+        self.assertIn(
+            'cp "$TUMULT_TOOL_POLICY" "$HOME/.tumult/tools.toon"', done.stdout
+        )
+        root = self.checkout.root.resolve()
+        self.assertIn(f"{root}:{root}", said)
+        self.assertIn(f"{lakes}:{lakes}", said)
+        self.assertIn(f"TUMULT_LAKE_PATH={lakes}/lake.duckdb", said)
+        self.assertIn(f"{os.getuid()}:{os.getgid()}", said)
 
     def test_no_proof_line_is_printed_without_its_check(self):
         # `set -e` does not see a failing `check && echo` line.
