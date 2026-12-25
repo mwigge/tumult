@@ -21,6 +21,11 @@ interval (every 15 minutes up to weekly), an environment, and variables if the
 experiment needs them. The page lists each schedule with its next fire, last
 run and status, and can disable or delete it.
 
+When the runs would wait for an approval, the page says so before it makes the
+schedule, and an admin can [allow the test](execution-bindings.md) there.
+Outside production its runs then start by themselves, when the fault can be
+undone.
+
 The same through the API:
 
 ```bash
@@ -52,7 +57,7 @@ up, and the recovery ends the runs that a previous process left active.
 ```mermaid
 flowchart TD
     accTitle: Runs the daemon starts by itself
-    accDescr: When tumultd starts, it marks the runs a previous process left active as orphaned and runs their rollbacks. Then three timers run. Every 30 seconds the schedule tick fires each schedule that is due and on, as the person who made it, and stores its next fire. Every 15 seconds the GameDay supervisor starts the next experiment of each campaign whose child has ended, or ends the parent run when every child has ended. Every 60 seconds the approval sweep marks the requests whose time is up as expired. A fired schedule and a GameDay child get a risk tier as any run does. A T0 run goes to the queue, and any other run waits for approval. The worker then runs it as any daemon run and writes the run rows.
+    accDescr: When tumultd starts, it marks the runs a previous process left active as orphaned and runs their rollbacks. Then three timers run. Every 30 seconds the schedule tick fires each schedule that is due and on, as the person who made it, and stores its next fire. Every 15 seconds the GameDay supervisor starts the next experiment of each campaign whose child has ended, or ends the parent run when every child has ended. Every 60 seconds the approval sweep marks the requests whose time is up as expired. A fired schedule and a GameDay child get a risk tier as any run does. A T0 run and an allowed test outside production go to the queue, and any other run waits for approval. The worker then runs it as any daemon run and writes the run rows.
     start["tumultd starts"] --> orphans["Runs left active: orphaned,<br/>their rollbacks run"]
     orphans --> tick["Schedule tick, every 30 s"]
     orphans --> sup["GameDay supervisor, every 15 s"]
@@ -61,8 +66,8 @@ flowchart TD
     sup -->|"the next experiment<br/>of a campaign"| tier
     sup -->|"every child ended"| parent["Parent run: passed,<br/>deviated or failed"]
     sweep --> expired["Requests whose time is up:<br/>expired"]
-    tier -->|T0| queue["Run queue"]
-    tier -->|"T1 to T3"| wait["pending_approval"]
+    tier -->|"T0, or allowed<br/>outside production"| queue["Run queue"]
+    tier -->|"any other"| wait["pending_approval"]
     wait -->|"approved"| queue
     queue --> worker["Worker: a run in the daemon"]
     worker -->|"run rows"| lake[("Lake")]
@@ -75,7 +80,8 @@ The worker and the states of a run are in
 
 - The first fire is one interval after creation.
 - A scheduled run goes through the same tier check and approval as any run,
-  so a production run still waits for approval. Its actor is the person who
+  so a production run still waits for approval. Outside production a run of an
+  [allowed test](execution-bindings.md) does not. Its actor is the person who
   made the schedule, and it shows in the audit trail. In production that
   person can not approve it: see
   [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).

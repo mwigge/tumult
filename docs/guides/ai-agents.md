@@ -35,7 +35,8 @@ Over HTTP an agent asks for a run as its user, and the daemon judges it.
 - **A run that only measures** starts at once, with no approval, when an admin
   has [bound](execution-bindings.md) its plan to that environment and target:
   tier T0. [Nothing in such a plan can act](../architecture/runs-and-approvals.md#risk-tiers).
-- **Every other run** waits until a person approves it in Krönika. In
+- **Every other run** waits until a person approves it in Krönika, also for a
+  test that an admin allowed. In
   production that is another person than the user of the agent. Elsewhere it
   may be the same one: see
   [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).

@@ -63,8 +63,8 @@ app, then checks that the database takes new ones.
 
 **What happened** lists each call with **Pass** or **Fail** and what it
 said, such as `Tier T3. One person with the role admin approves it`. Every
-experiment of the demo is tier T3, as no
-[execution binding](../guides/execution-bindings.md) lowers it.
+experiment of the demo is tier T3, as no admin
+[allowed it](../guides/execution-bindings.md) there.
 
 ![The four calls of the lesson and the panel A person approves this run](../images/3.1.2/screenshots/tour-asked.png)
 

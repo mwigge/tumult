@@ -85,9 +85,9 @@ SHA-256.
 ```mermaid
 stateDiagram-v2
   accTitle: The states of a run
-  accDescr: A T0 run is queued at once. Any other tier waits in pending_approval until one approval queues it, a rejection ends it rejected, the request expires, or a stop aborts it. A queued run is validated and runs. A run ends passed, deviated, failed or aborted, by the status of its journal. A stop aborts a run that has not started, and moves a running run to stopping.
-  [*] --> queued: tier T0
-  [*] --> pending_approval: tier T1 to T3
+  accDescr: A T0 run, and outside production a run of an allowed test, is queued at once. Any other run waits in pending_approval until one approval queues it, a rejection ends it rejected, the request expires, or a stop aborts it. A queued run is validated and runs. A run ends passed, deviated, failed or aborted, by the status of its journal. A stop aborts a run that has not started, and moves a running run to stopping.
+  [*] --> queued: T0, or allowed outside production
+  [*] --> pending_approval: any other run
   pending_approval --> queued: approved
   pending_approval --> rejected
   pending_approval --> expired
@@ -278,7 +278,7 @@ breaks the glass.
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`, and `warnings` when the file is in a form that a later release will not read. |
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. `plan.scope` is its [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan). |
-| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
+| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, and so does a run of an [allowed test](../guides/execution-bindings.md) outside production. Any other run waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval, `cannot_approve` and the `draft` it is a run of. `run.approved_by_requester` is `true` when one person asked for it and approved it. `approval.note` says so in words, or that an admin used break-glass, or that it is not known; it is `null` when another person approved it. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
@@ -290,6 +290,9 @@ breaks the glass.
 | `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. In production you cannot approve your own run: see [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). A plan or a tool that changed since the request, or since you read it, is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
 | `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. The answer lists in `changed` the files that changed since the request, which the run takes as they are. A run that an approval on record can start already is a 409. |
+| `GET /api/bindings` | viewer | The [allowed tests](../guides/execution-bindings.md) of your environments, without fingerprints. `kept_by_operator` says that the list is a file only the operator changes. `you_may_change` is for you. A line with no `id` is one the operator wrote. |
+| `POST /api/bindings` | admin | Allow a test in one environment and on one target: a 201 with the `binding`. A plan that could not start is a 422 with its `refusals`. A list that the operator keeps is a 409. An admin with environment scopes and an agent get a 403. |
+| `POST /api/bindings/{id}/delete` | admin | Take it back. A line that the operator wrote is a 409. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
 | `GET /api/schedules` | viewer | The schedules. |
 | `POST /api/schedules` | operator | Make a schedule. A plan the daemon could not run is a 422 with each refusal. |
@@ -561,6 +564,8 @@ Scopes are `env_scopes` or `environments`.
 | `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
 | `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
 | `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run, for its plan, `env` and `target`: when one of them changed, or the daemon restarted, the run is a 409. A dry run without an `env` gives a token that no run takes. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409 that names the first run and its state. The key names that run for good: choose a new one to ask again. |
+| `POST /api/bindings` | `{"registry_id", "vars"?, "env", "target"?, "execution_hash"?}`. With the `execution_hash` of a dry run, another plan than the one you saw is a 409. Any other field, such as a fingerprint, is a 422. |
+| `POST /api/bindings/{id}/delete` | `{}` |
 | `POST /api/runs/{id}/approve` | `{"note"?, "pin", "binding"}`: `pin_hash` and `binding` of the request you read, in `approval.request` of `GET /api/runs/{id}`. Any other field is a 422. |
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
 | `POST /api/runs/{id}/break-glass` | `{"justification", "pin", "binding"}`: 10 characters or more, and what `approve` takes |

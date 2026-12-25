@@ -14,7 +14,7 @@ says how.
 ```mermaid
 sequenceDiagram
     accTitle: A run in the daemon
-    accDescr: An operator in Krönika, or a script with a token, dry-runs a registered definition and gets the plan, the risk tier and a hash. POST /api/runs checks the environment scope, the definition, the hash and the tier. A T0 run is queued. A T1 to T3 run waits for approval. A worker checks that the approval is unused and in time, and marks the run validating. It checks the plugins, then what the approval binds: the plan, the environment, the target and the tools. When one of them changed, the run waits for a new approval. It checks the binding, the hash and the tier again. When an objective names an SLO, it reads the SLOs in use from the lake, a draft or active, and a run that names any other SLO fails. It marks the run running with its recovery plan, and runs the engine with those SLOs. The run rows go into the lake first, then the final state, in a second commit. No journal file is written. The spans and logs of the run go to the daemon's own ingest.
+    accDescr: An operator in Krönika, or a script with a token, dry-runs a registered definition and gets the plan, the risk tier and a hash. POST /api/runs checks the environment scope, the definition, the hash and the tier. A T0 run, and outside production a run of an allowed test, is queued. Any other run waits for approval. A worker checks that the approval is unused and in time, and marks the run validating. It checks the plugins, then what the approval binds: the plan, the environment, the target and the tools. When one of them changed, the run waits for a new approval. It checks the binding, the hash and the tier again. When an objective names an SLO, it reads the SLOs in use from the lake, a draft or active, and a run that names any other SLO fails. It marks the run running with its recovery plan, and runs the engine with those SLOs. The run rows go into the lake first, then the final state, in a second commit. No journal file is written. The spans and logs of the run go to the daemon's own ingest.
     actor P as Operator in Krönika, or a script
     participant A as tumultd API
     participant W as Queue and worker
@@ -24,10 +24,10 @@ sequenceDiagram
     A-->>P: plan, risk tier, hash
     P->>A: POST /api/runs, with the hash
     A->>A: scope, definition, check, hash, tier
-    alt T0
+    alt T0, or an allowed test outside production
         A->>L: runs row, queued, and its audit
         A-->>P: 202 queued
-    else T1 to T3
+    else Any other run
         A->>L: runs row, pending_approval, and the approval request
         A-->>P: 202 pending_approval
         Note over P,L: One person decides, in production another one. See the states of a run below.
@@ -65,7 +65,8 @@ Every way to start a run is in
    approves the run and each rule that would refuse it. See
    [what a dry run tells you](#what-a-dry-run-tells-you).
 3. **Ask.** `POST /api/runs` gives the run a risk tier. A T0 run goes to the
-   queue; any other run waits for approval. A run that could not start gets
+   queue, and so does an [allowed test](#risk-tiers) outside production. Any
+   other run waits for approval. A run that could not start gets
    HTTP 422 with each refusal, so nobody is asked to approve it. A GameDay is not one run: a run,
    a dry run or a schedule of it gets HTTP 422, and it starts on its own
    page (`POST /api/gamedays/{id}/runs`), once each of its experiments
@@ -250,9 +251,9 @@ The state is in `runs.state`, and each change is in the audit trail.
 ```mermaid
 stateDiagram-v2
     accTitle: The states of a daemon run
-    accDescr: A T0 run starts queued. A T1 to T3 run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose approval was used or ran out, or that the worker cannot claim, fails. A run in validating whose plan or tool changed after the approval goes back to pending_approval. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails or a process of the run may be left. A run that had not started ends aborted. A retry by an admin ends a run in rollback_pending as aborted when it completes, and closes it when asked to.
-    [*] --> queued: T0
-    [*] --> pending_approval: T1 to T3
+    accDescr: A T0 run, and outside production a run of an allowed test, starts queued. Any other run starts in pending_approval. It goes to queued when one person approves it or an admin uses break-glass. A reject makes it rejected, the end of its approval time makes it expired, and a stop makes it aborted. A worker takes a queued run to validating, then to running. A queued run whose approval was used or ran out, or that the worker cannot claim, fails. A run in validating whose plan or tool changed after the approval goes back to pending_approval. A check that fails makes it failed. A run ends passed, deviated, failed or aborted, as its journal says. A stop moves a running run to stopping, then to aborted. A run that ended before it saw the stop keeps the end its journal says. A rollback or a runner that fails leaves rollback_pending. When the daemon starts, a run that was queued, validating, running or stopping becomes orphaned. The rollbacks of a run that started run again, and it ends aborted, or rollback_pending when a rollback fails or a process of the run may be left. A run that had not started ends aborted. A retry by an admin ends a run in rollback_pending as aborted when it completes, and closes it when asked to.
+    [*] --> queued: T0, or allowed outside production
+    [*] --> pending_approval: any other
     pending_approval --> queued: approved, or break-glass
     pending_approval --> rejected: reject
     pending_approval --> expired: approval time ends
@@ -301,9 +302,17 @@ The highest rule that matches sets the tier.
 | Tier | When | Who approves | Approval ends after |
 |---|---|---|---|
 | T0 | The run only measures: see below. | no one | |
-| T1 | Any other run. | one approver | 72 hours |
-| T2 | A staging environment, or a fault with a destructive name. | one approver | 24 hours |
+| T1 | Any other run. | one approver. Outside production no one, see below | 72 hours |
+| T2 | A staging environment, or a fault with a destructive name. | one approver. Outside production no one, see below | 24 hours |
 | T3 | A production environment, a fault without a rollback, more than one kind of fault, or no [execution binding](../guides/execution-bindings.md). | one admin | 4 hours |
+
+**Outside production an allowed test starts without an approval.** A run of tier
+T1 or T2 is a test that an admin
+[allowed](../guides/execution-bindings.md) in the environment. When the
+operator says that the place is
+[not production](#who-may-approve-a-run), it starts at once, also from a
+schedule or a GameDay. When an agent asks for it, a person approves it. A plan
+that no admin allowed is tier T3, and so is a fault that can not be undone.
 
 A run only measures when nothing in its plan can act: no action in the method,
 the rollbacks, the steady state or the guards, no control, and no load. A plan
@@ -333,7 +342,7 @@ neither. When one part is production, the name is. A name in
 - An approval is used once, and it binds what the approver saw. See
   [what an approval binds](#what-an-approval-binds).
 - The approval of a run with no binding binds that plan to the environment
-  and the target, [for that run only](../guides/execution-bindings.md#an-approval-is-a-binding-for-one-run).
+  and the target, [for that run only](#what-an-approval-binds).
 - Break-glass lets an admin start a run without an approval, their own
   request too. It needs a reason, still starts only the plan and the tools
   of the request, and opens a manual evidence record to fill in afterwards.
@@ -364,10 +373,10 @@ the person who asked.
 ```mermaid
 flowchart TD
   accTitle: May the person who asked approve the run?
-  accDescr: The daemon looks at five things. When the environment of the request, the environment in the plan, a binding of the plan or the environment of the daemon says production, or the operator lists the name as production, another person approves. Else, when a binding or the environment of the daemon says where the run goes, the person who asked may approve. When neither says it, another person approves.
+  accDescr: The daemon looks at five things. When the environment of the request, the environment in the plan, a binding of the plan or the environment of the daemon says production, or the operator lists the name as production, another person approves. Else, when a binding or the environment of the daemon says where the run goes, the person who asked may approve. When neither says it, another person approves. A binding that an admin made in Krönika does not say it.
   ask["You asked for the run"] --> prod{"Does anything<br/>say production?"}
   prod -->|yes| other["Another person approves"]
-  prod -->|no| word{"Does a binding or<br/>TUMULT_ENVIRONMENT<br/>say where it runs?"}
+  prod -->|no| word{"Does the bindings file or<br/>TUMULT_ENVIRONMENT<br/>say where it runs?"}
   word -->|no| other
   word -->|yes| own["You may approve it"]
 ```
@@ -381,7 +390,11 @@ flowchart TD
 
 What you type proves nothing, so a request for `dev` is not enough. The
 operator has to say that the place is no production: with
-`TUMULT_ENVIRONMENT`, or with a binding of the plan. A request that names no
+`TUMULT_ENVIRONMENT`, or with a line for the plan in the
+[bindings file](../guides/execution-bindings.md#for-operators-keep-the-list-in-a-file).
+A binding that an admin made in Krönika does not say it: that admin may be the
+one who asks. Until the operator says it, a run of such a plan stays tier T3.
+A request that names no
 environment goes to `dev`, and its page says `not stated`.
 
 This rule is stricter than the one for the tiers. A part that holds `prod`,
@@ -419,6 +432,7 @@ whatever token it holds: the answer is a 403, and the trail gets
 | Nothing more than the names | Another person approved it, or it needed no approval |
 | `approved by the person who asked for it` | Nobody else approved it. While sign-in is off there is one user, who counts as the one who asked |
 | `an admin let it start without an approval (break-glass)` | An admin used break-glass, so nobody approved it |
+| `started without an approval: root allowed this test in dev, on 2026-12-25` | It needed no approval: the test is [allowed](../guides/execution-bindings.md) there. For a line in the bindings file it names `the operator of the server` |
 | `not known whether another person approved it` | A name is missing, or the run was asked for while sign-in was off and approved later by a user |
 
 The page of the run, its audit trail, the evidence pack, the DORA view and the
@@ -536,6 +550,7 @@ evidence, in [`experiments`](../reference/lake/runs.md#experiments):
 | `approved_by` | The user who approved it. Empty for a T0 run, a rejected run and after break-glass. |
 | `approved_by_requester` | `true` when both are the same person, so no other person looked at the run. `approval.note` says it in words. Only in the answer of the API; in the lake, compare the two names. |
 | `break_glass_by` | The admin who started it without an approval. |
+| `allowed` | Who allowed the test, where and when, for a run that needed no approval. The answer of the API and the journal have it, and the audit trail keeps it as `allowed_test`. |
 
 An imported journal keeps none of these names: a name in a file proves
 nothing. The daemon refuses the import of a journal with the id of one of
@@ -586,7 +601,7 @@ and the answer.
 | Any other `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
 | `agent.guard`, `agent.rollback`, `agent.environment`, `agent.blast_radius` | An agent asks, and the fault [lacks it](#what-an-agent-has-to-give-a-fault) |
 | `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |
-| `execution.not_bound` | The [execution binding](../guides/execution-bindings.md) names another environment or target |
+| `execution.not_bound` | An admin [allowed the test](../guides/execution-bindings.md) in another place only, or you may use only some environments and nobody allowed it there |
 | `autopilot_policy` and the names of its rules | [What can still hold a T3 approval](#what-can-still-hold-a-t3-approval) |
 
 No answer holds a secret value or a folder of the host.
