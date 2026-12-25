@@ -3303,6 +3303,7 @@ async fn a_queued_http_step_with_a_server_value_to_an_unlisted_host_is_refused()
             tumult_core::tool_policy::HttpRule::HostNotListed
                 .words()
                 .of("step 'call-shop'")
+                .replace("<host>", "127.0.0.1:9")
         )
     );
     assert_eq!(
