@@ -687,6 +687,7 @@ fn a_marker_writer_refuses_a_count_or_a_pace_out_of_bounds_and_a_path_as_ledger(
 
 /// The state letter of the process `pid` (`T` when it is stopped), or
 /// `None` when it is gone or a zombie.
+#[cfg(target_os = "linux")]
 fn state_of(pid: &str) -> Option<char> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let state = stat.rsplit_once(')')?.1.trim_start().chars().next()?;
