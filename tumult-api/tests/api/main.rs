@@ -15,6 +15,7 @@ mod approval_ways_out;
 mod ask_llm;
 mod auth_approvals;
 mod authoring;
+mod bindings;
 mod blast_radius;
 mod bound_values;
 mod changes;

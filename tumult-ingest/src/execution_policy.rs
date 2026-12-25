@@ -574,6 +574,34 @@ mod tests {
     }
 
     #[test]
+    fn what_a_click_would_change_is_told_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let none = Default::default();
+        let mut probe = fault();
+        probe.method[0].activity_type = tumult_core::types::ActivityType::Probe;
+        probe.rollbacks.clear();
+        let mut stays = fault();
+        stays.rollbacks.clear();
+        let then = |plan: &Experiment, agent, daemon| {
+            once_bound(&lake, plan, &none, "dev", None, agent, daemon)
+        };
+        // The tier, and whether a person still approves each run.
+        for (plan, agent, expected) in [
+            (&probe, false, (Tier::T0, false)),
+            (&probe, true, (Tier::T0, false)),
+            (&fault(), false, (Tier::T1, false)),
+            (&fault(), true, (Tier::T1, true)),
+            (&stays, false, (Tier::T3, true)),
+        ] {
+            assert_eq!(then(plan, agent, Some("lab")), expected, "{expected:?}");
+            for daemon in [None, Some("live")] {
+                assert_eq!(then(plan, agent, daemon), (Tier::T3, true), "{daemon:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_run_that_starts_alone_says_who_allowed_it_where_and_when() {
         let mut click = clicked(&fault(), "dev");
         click.bound_at_ns = Some(1_798_156_800_000_000_000);

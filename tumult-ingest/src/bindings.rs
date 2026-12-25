@@ -201,13 +201,10 @@ fn write(path: &Path, bindings: &[Binding]) -> std::io::Result<()> {
     // A link of the operator stays, and the file it names is replaced.
     let path = match std::fs::canonicalize(path) {
         Ok(path) => path,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
-        Err(e) => return Err(e),
+        // It is not there yet: a file that can not be read ended before this.
+        Err(_) => std::path::absolute(path)?,
     };
-    let folder = path
-        .parent()
-        .filter(|folder| !folder.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let folder = path.parent().unwrap_or(Path::new("/"));
     // Made with the mode 0600.
     let mut fresh = tempfile::NamedTempFile::new_in(folder)?;
     serde_json::to_writer_pretty(&mut fresh, bindings)?;
@@ -313,6 +310,33 @@ mod tests {
         assert!(why.contains("line 1"), "{why}");
         assert!(!why.contains("secret-print"), "{why}");
         assert!(load(&lake).is_err());
+    }
+
+    #[test]
+    fn a_file_that_is_there_and_can_not_be_opened_is_not_taken_for_an_empty_list() {
+        let (_dir, lake) = lake();
+        std::fs::create_dir(own_file(&lake)).unwrap();
+        let why = load(&lake).unwrap_err();
+        assert!(why.contains("so no run starts"), "{why}");
+        let Err(NotChanged::Unreadable(_)) = add(&lake, clicked("b-1", "new")) else {
+            panic!("it changed");
+        };
+    }
+
+    #[test]
+    fn a_binding_is_for_one_plan_in_one_environment_on_one_target() {
+        let mut one = clicked("b-1", "hash");
+        assert!(one.is_for("hash", "dev", None));
+        for (hash, env, target) in [
+            ("other", "dev", None),
+            ("hash", "staging", None),
+            ("hash", "dev", Some("db")),
+        ] {
+            assert!(!one.is_for(hash, env, target), "{hash} {env} {target:?}");
+        }
+        one.target = Some("db".into());
+        assert!(one.is_for("hash", "dev", Some("db")));
+        assert!(!one.is_for("hash", "dev", None));
     }
 
     #[test]

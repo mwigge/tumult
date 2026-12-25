@@ -459,7 +459,12 @@ async fn a_request_whose_place_is_not_known_counts_as_production() {
 /// A request to `path` as the MCP server over stdio sends it: with the
 /// token for the API of the person who started it, or with none, and with
 /// the name of the client of the agent.
-async fn as_an_agent(base: &str, token: Option<&str>, path: &str, body: Value) -> (u16, Value) {
+pub(crate) async fn as_an_agent(
+    base: &str,
+    token: Option<&str>,
+    path: &str,
+    body: Value,
+) -> (u16, Value) {
     let mut request = reqwest::Client::new()
         .post(format!("{base}{path}"))
         .header("tumult-agent-client", "claude-code")

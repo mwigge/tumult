@@ -346,7 +346,7 @@ async fn a_queued_run_does_not_start_when_its_test_is_not_allowed_any_more() {
 
 /// An agent with the token of an admin asks for a fault that is allowed: a
 /// person approves it. It may not get around that with a schedule, and the
-/// steps of its GameDay wait too.
+/// steps of its `GameDay` wait too.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_waits_for_a_person_also_for_an_allowed_fault() {
     let settings = [DEV, ("TUMULTD_GAMEDAY_TICK_S", "1")];
@@ -401,7 +401,7 @@ async fn an_agent_waits_for_a_person_also_for_an_allowed_fault() {
     assert_eq!(step["state"], "pending_approval", "{step}");
 }
 
-/// The steps of a GameDay that a person starts do not wait.
+/// The steps of a `GameDay` that a person starts do not wait.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_allowed_steps_of_a_gameday_start_alone() {
     let settings = [DEV, ("TUMULTD_GAMEDAY_TICK_S", "1")];
