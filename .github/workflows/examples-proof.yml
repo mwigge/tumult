@@ -85,7 +85,8 @@ jobs:
       - name: Build k6 with the SQL extension
         run: |
           sh examples/k6/build-k6.sh "$RUNNER_TEMP/k6"
-          sudo install -m 0755 "$RUNNER_TEMP/k6" /usr/local/bin/k6
+          # Not /usr/local/bin: every user of the runner may write there, so Tumult skips it.
+          sudo install -m 0755 "$RUNNER_TEMP/k6" /usr/bin/k6
 
       - name: Install oha
         run: |
