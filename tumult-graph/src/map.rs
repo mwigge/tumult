@@ -549,6 +549,30 @@ mod tests {
         )));
     }
 
+    #[test]
+    fn a_step_of_the_container_tool_links_the_run_to_the_container() {
+        let mut exp = process_experiment();
+        exp.method[0].provider = Provider::Script {
+            plugin: "tumult-containers".into(),
+            function: "pause-container".into(),
+            arguments: HashMap::from([("container_id".into(), "demo-postgres".into())]),
+            timeout_s: None,
+        };
+        let journal = base_journal("run-container", ExperimentStatus::Halted);
+        let edges = edge_tuples(&journal_to_graph(&journal, Some(&exp)));
+
+        assert!(edges.contains(&(
+            "exp:Latency drill".into(),
+            "targets",
+            "svc:demo-postgres".into()
+        )));
+        assert!(edges.contains(&(
+            "fault:tumult-containers::pause-container".into(),
+            "observed_on",
+            "svc:demo-postgres".into()
+        )));
+    }
+
     fn regulatory_experiment() -> Experiment {
         use tumult_core::types::{RegulatoryMapping, RegulatoryRequirement};
         let mut exp = latency_experiment();

@@ -97,9 +97,13 @@ ends `failed`. It also adds:
 
 | Step | Service |
 |---|---|
-| Native or script | The first of the arguments `upstream`, `target`, `host`, `service`, `endpoint`, `address`, `url`, `pod`, without scheme, path or port: `upstream = "api:8080"` is `svc:api` |
+| Native or script, on a container | `container_id`, `container` or `target_container`: `container_id = "orders-db"` is `svc:orders-db` |
+| Native or script, on a server | The first of `upstream`, `target`, `host`, `pg_host`, `mysql_host`, `redis_host`, `kafka_bootstrap`, `remote_host`, `target_host`, `service`, `endpoint`, `address`, `url`, `pod`, without scheme, path or port: `upstream = "api:8080"` is `svc:api` |
 | `process`: `docker` or `podman` with `exec`, `pause`, `unpause`, `restart`, `kill`, `stop`, `start` and others | the container |
 | `process`: an `http://` or `https://` URL, or `ssh` | its host |
+
+A database, Kafka or SSH server on `localhost`, or a list of servers,
+names no service.
 
 Two `process` steps with the same name share one fault node, across
 experiments. Name steps by what they break.
