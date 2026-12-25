@@ -66,7 +66,7 @@ MCP:
 Images and compose files:
 
 - `tumult` and `tumult-mcp` run as user 10001, not as root. Mount the lake at `/home/tumult/.tumult`.
-- The images run on Debian 13, and hold the Docker client without the Docker server. `wget` is gone: use `curl`.
+- The images run on Debian 13, and hold the Docker client without the Docker server. `wget` is gone: use `curl`. `stress-ng` is built from the source of Debian without its GPU test, so the graphics libraries are gone too.
 - The `tumult` image has no compiler, and holds only the programs its tools start. Add k6, oha, Pumba or the Kafka tools in an image of your own.
 - `tumult-mcp` has no Docker socket and no key of a target. In the demo stack `tumultd` runs the steps, and reaches Docker through a proxy.
 - A Pumba fault needs the Docker socket. Where the steps reach Docker over TCP, also through a Docker context, its plan is refused before anyone approves it. In the demo stack, run it with the CLI on your machine.

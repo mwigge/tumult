@@ -25,7 +25,26 @@ COPY --from=web /web/build ./web/build
 RUN cargo build --release --locked -p tumultd -p tumult-cli -p tumult-net \
     && strip target/release/tumultd target/release/tumult target/release/tumult-net-proxyd
 
-# Stage 3: slim runtime.
+# Stage 3: stress-ng.
+# The stress-ng of Debian needs Mesa, LLVM and libexpat for a GPU test that no
+# tool runs: 200 MB, with flaws Debian 13 has no fix for. This stage builds the
+# same Debian source without them. The result is a Debian package too, so the
+# scan of the image still sees its version.
+FROM debian:trixie-slim AS stress-ng
+WORKDIR /src
+COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' \
+        'Acquire::https::CAInfo "/etc/ssl/certs/ca-certificates.crt";' > /etc/apt/apt.conf.d/80-network && \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
+    sed -i 's|^Types: deb$|Types: deb deb-src|' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update -qq && \
+    apt-get install -y --no-install-recommends build-essential debhelper && \
+    apt-get source stress-ng && cd stress-ng-*/ && \
+    DEB_BUILD_OPTIONS="nocheck noddebs parallel=$(nproc)" dpkg-buildpackage -d -b -us -uc && \
+    mkdir /deb && mv ../stress-ng_*.deb /deb/
+
+# Stage 4: slim runtime.
 FROM debian:trixie-slim AS runtime
 # apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
 # on port 80 does not stop the build. This base has no CA certificates, so
@@ -40,7 +59,8 @@ FROM debian:trixie-slim AS runtime
 # database over and restore it. The client is the major of the demo server
 # (PostgreSQL 16), from the PostgreSQL apt repository: see Dockerfile.tumult.
 COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+RUN --mount=type=bind,from=stress-ng,source=/deb,target=/deb \
+    printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
         'Acquire::https::Timeout "30";' \
         'Acquire::https::CAInfo "/etc/ssl/certs/ca-certificates.crt";' > /etc/apt/apt.conf.d/80-network \
     && sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources \
@@ -49,7 +69,7 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
     && apt-get install -y --no-install-recommends ca-certificates postgresql-common \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && apt-get install -y --no-install-recommends curl \
-        docker-cli openssh-client psmisc procps stress-ng tini \
+        docker-cli openssh-client psmisc procps /deb/stress-ng_*.deb tini \
         openssl postgresql-client-16 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --user-group --uid 10001 kronika \

@@ -449,7 +449,7 @@ class ProgramTableTests(unittest.TestCase):
     def test_the_tumult_image_installs_the_package_of_each_row(self):
         rows = table()
         _, lines = runtime(CLI_IMAGE)
-        there = installed(lines) | set(rows["base"])
+        there = held(lines) | set(rows["base"])
         for program, package in rows["packages"].items():
             with self.subTest(program=program, package=package):
                 if package == "tumult":
@@ -472,6 +472,19 @@ class ProgramTableTests(unittest.TestCase):
             with self.subTest(image=name):
                 _, lines = runtime(ROOT / name)
                 self.assertIn("python -m pip uninstall -y pip", " ".join(lines))
+
+    def test_stress_ng_comes_without_the_graphics_libraries(self):
+        """The package of Debian needs Mesa, LLVM and libexpat for a GPU test
+        that no tool runs. A stage builds the same source without them."""
+        for name in ("tumult", "tumultd"):
+            text = (ROOT / f"docker/Dockerfile.{name}").read_text(encoding="utf-8")
+            with self.subTest(image=name):
+                self.assertIn("apt-get source stress-ng", text)
+                self.assertIn("from=stress-ng", text)
+                _, lines = runtime(ROOT / f"docker/Dockerfile.{name}")
+                last = "\n".join(lines)
+                self.assertIn("/deb/stress-ng_*.deb", last)
+                self.assertNotRegex(last, r"\sstress-ng\s")
 
     def test_the_mysql_client_takes_a_server_with_a_certificate_of_its_own(self):
         _, lines = runtime(CLI_IMAGE)

@@ -32,6 +32,25 @@ COPY . .
 RUN cargo build --release --locked -p tumult-cli -p tumult-mcp -p tumult-net && \
     strip target/release/tumult target/release/tumult-mcp target/release/tumult-net-proxyd
 
+# ── stress-ng ───────────────────────────────────────────────
+# The stress-ng of Debian needs Mesa, LLVM and libexpat for a GPU test that no
+# tool runs: 200 MB, with flaws Debian 13 has no fix for. This stage builds the
+# same Debian source without them. The result is a Debian package too, so the
+# scan of the image still sees its version.
+FROM debian:trixie-slim AS stress-ng
+WORKDIR /src
+COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' \
+        'Acquire::https::CAInfo "/etc/ssl/certs/ca-certificates.crt";' > /etc/apt/apt.conf.d/80-network && \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
+    sed -i 's|^Types: deb$|Types: deb deb-src|' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update -qq && \
+    apt-get install -y --no-install-recommends build-essential debhelper && \
+    apt-get source stress-ng && cd stress-ng-*/ && \
+    DEB_BUILD_OPTIONS="nocheck noddebs parallel=$(nproc)" dpkg-buildpackage -d -b -us -uc && \
+    mkdir /deb && mv ../stress-ng_*.deb /deb/
+
 # ── Runtime ─────────────────────────────────────────────────
 # Debian slim, with the programs that the bundled tools start and no
 # compiler: docker/image-programs.toml names the package of each program,
@@ -59,7 +78,8 @@ RUN cargo build --release --locked -p tumult-cli -p tumult-mcp -p tumult-net && 
 FROM debian:trixie-slim AS runtime
 
 COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+RUN --mount=type=bind,from=stress-ng,source=/deb,target=/deb \
+    printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
         'Acquire::https::Timeout "30";' \
         'Acquire::https::CAInfo "/etc/ssl/certs/ca-certificates.crt";' > /etc/apt/apt.conf.d/80-network && \
     sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
@@ -69,7 +89,7 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
     apt-get install -y --no-install-recommends \
     docker-cli openssh-client curl psmisc procps tini postgresql-client-16 \
     bind9-dnsutils bind9-host default-mysql-client iproute2 iptables \
-    iputils-ping openssl redis-tools stress-ng && \
+    iputils-ping openssl redis-tools /deb/stress-ng_*.deb && \
     rm -rf /var/lib/apt/lists/* && \
     printf '%s\n' '[client]' 'ssl-verify-server-cert=0' > /etc/mysql/conf.d/tumult.cnf && \
     useradd --create-home --user-group --uid 10001 tumult && \
