@@ -404,7 +404,10 @@ fn two_faults_that_stay_are_both_named() {
     let reason = lacks(&two, Asked::default()).remove(0).reason;
 
     assert!(
-        reason.contains("step 'stop', step 'kill' do not end by themselves"),
+        reason.contains(
+            "the faults of step 'stop' and step 'kill' do not end by themselves, and nothing \
+             undoes them. Add an action that undoes each of them under rollbacks"
+        ),
         "{reason}"
     );
 }

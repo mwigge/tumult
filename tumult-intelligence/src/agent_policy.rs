@@ -214,14 +214,21 @@ fn no_guard() -> Lack {
 
 fn no_rollback(staying: &[String]) -> Lack {
     let said = match staying {
-        [one] => format!("the fault of {one} does not end by itself"),
-        more => format!("the faults of {} do not end by themselves", more.join(", ")),
+        [first @ .., last] if !first.is_empty() => format!(
+            "the faults of {} and {last} do not end by themselves, and nothing undoes them. Add \
+             an action that undoes each of them",
+            first.join(", ")
+        ),
+        one => format!(
+            "the fault of {} does not end by itself, and nothing undoes it. Add the action that \
+             undoes it",
+            one.join(", ")
+        ),
     };
     Lack {
         rule: RULE_ROLLBACK,
         reason: format!(
-            "{said}, and nothing undoes it. Add the action that undoes it under \
-             rollbacks. A probe, a step that waits and another fault undo nothing"
+            "{said} under rollbacks. A probe, a step that waits and another fault undo nothing"
         ),
     }
 }
