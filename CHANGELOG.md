@@ -220,6 +220,7 @@ Runs and rollbacks:
 
 Tools:
 
+- A run with the container or database tools counts for the system it acts on, on the compliance map and in the recommendations. It counted for none.
 - A refused argument of an MCP call names the tool that was called.
 - Over HTTP the MCP tools give each path as it is in the workspace, and no folder of the server. A path that leaves the workspace gets the same answer whether the file is there or not.
 - A run of a draft on another target than its own is refused, as one in another environment is.
@@ -246,6 +247,7 @@ Krönika and the lake:
 
 The demo and the servers:
 
+- SigNoz of the demo receives traces and metrics after a first start. Its receiver gave up before its tables were there, and SigNoz stayed empty.
 - The collectors of `examples/otel` and `docker/docker-compose.kronika-collector.yml` listen to other containers. What an app sent was lost.
 - On a new SigNoz, the import of the dashboards stops at the first refusal and says what to do. Set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` in `.env`, and each start imports them.
 - `demo-app` stops at once when Docker stops it.
