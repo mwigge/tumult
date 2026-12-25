@@ -1716,6 +1716,12 @@ export interface PlanAllowance {
     approver_role: Role | null;
     /** Why the one who asks could not approve such a run; null when they could. */
     needs_another_person: string | null;
+    /** What of the test keeps a run waiting, each with what to change. */
+    stops: string[];
+    /** How the fault ends of a run that starts at once, such as `the test undoes its fault`. */
+    ends: string | null;
+    /** What changed since an admin allowed the test here; null when nobody did. */
+    changed: string[] | null;
     /** The setting that is missing when nobody said what kind of server this is. */
     how_to_start_alone: string | null;
     /** The list is a file that only the operator of the server changes. */
@@ -1742,6 +1748,8 @@ export interface AllowedTest {
     target: string | null;
     bound_by: string | null;
     bound_at_ns: number | null;
+    /** It was allowed with an API token, and not by a person who signed in. */
+    with_token: boolean;
 }
 
 /** `GET /api/bindings`. */

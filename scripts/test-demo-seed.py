@@ -235,7 +235,7 @@ class SeedGameDayTests(unittest.TestCase):
             daemon.approved, [("T1", "bob"), ("T3", "admin"), ("T2", "bob")]
         )
         self.assertIn("approved by admin, who asked for it", done.stdout)
-        self.assertEqual(daemon.allowed, [("r-1", "dev")])
+        self.assertEqual(daemon.allowed, [("r-1", "demo")])
         self.assertIn("-> passed (3 steps approved)", done.stdout)
 
     def test_a_step_that_admin_may_not_approve_fails_the_seed(self):

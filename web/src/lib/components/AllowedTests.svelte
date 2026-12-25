@@ -55,8 +55,10 @@
     <Panel title="Allowed tests" scroll data-testid="allowed-tests">
         <p class="hint">
             An admin allowed each of these tests in one environment. Outside production a run of one
-            starts at once, when its fault can be undone. In production another admin approves each
-            run. Remove a test, and its next run waits for an admin again.
+            starts at once, when the test undoes its fault or the fault ends by itself. In
+            production another admin approves each run. Remove a test, and its next run waits for an
+            admin again. A run that is in the queue then fails, and a user who may use only some
+            environments can not start it.
         </p>
         {#if list?.how_to_start_alone}<p>{list.how_to_start_alone}</p>{/if}
         {#if list?.kept_by_operator}

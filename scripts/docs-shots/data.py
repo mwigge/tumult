@@ -306,14 +306,14 @@ def accept_risk(stack: Stack) -> None:
 
 
 def bind(stack: Stack, registry_id: str, holds: list[str]) -> None:
-    """Allow the definition in env dev for each value of hold_s, as an admin
+    """Allow the definition in env demo for each value of hold_s, as an admin
     does with one click (see seed-gameday.sh of the demo)."""
     for hold in holds:
         stack.admin.post(
             "/api/bindings",
-            {"registry_id": registry_id, "env": "dev", "vars": {"hold_s": hold}},
+            {"registry_id": registry_id, "env": "demo", "vars": {"hold_s": hold}},
         )
-    log(f"allowed {registry_id} in env dev for hold_s {', '.join(holds)}")
+    log(f"allowed {registry_id} in env demo for hold_s {', '.join(holds)}")
 
 
 def user_id(stack: Stack, name: str) -> str:
@@ -387,8 +387,8 @@ def governed(stack: Stack) -> dict:
 
 def running(stack: Stack, registry_id: str) -> str:
     """A run that holds its fault until it is stopped. Its test is allowed in
-    dev, so it starts without an approval."""
-    run_id = request_run(stack.admin, registry_id, "dev", {"hold_s": STOP_HOLD_S})
+    demo and its fault ends by itself, so it starts without an approval."""
+    run_id = request_run(stack.admin, registry_id, "demo", {"hold_s": STOP_HOLD_S})
     wait_state(stack, run_id, "running")
     log(f"run {run_id} is running")
     return run_id
@@ -405,7 +405,7 @@ def schedules(stack: Stack, registry_id: str) -> None:
             "name": name,
             "registry_id": registry,
             "interval_s": interval,
-            "env": "dev",
+            "env": "demo",
         }
         if hold:
             body["vars"] = {"hold_s": hold}
@@ -1042,8 +1042,8 @@ def refused_runs(stack: Stack, registry_id: str) -> tuple[str, str]:
     before = stack.policy.read_text(encoding="utf-8")
     second = second_admin(stack)
     for _ in range(2):
-        # Allowed in dev, so it starts without an approval.
-        request_run(stack.admin, registry_id, "dev", {"hold_s": "30"})
+        # Allowed in demo, so it starts without an approval.
+        request_run(stack.admin, registry_id, "demo", {"hold_s": "30"})
     tools(stack, "allow-host", "shop.internal:8080")
     runs = []
     for toon in (CHECK_SHOP, FILL_DISK):

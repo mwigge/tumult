@@ -41,8 +41,8 @@ It depends on the test and on the place. The dry run says it for your plan.
 | The allowed test | On a test server | In production, or where the operator says nothing |
 |---|---|---|
 | It only measures | Each run starts at once | Another admin approves each run |
-| One kind of fault, with a rollback | Each run starts at once | Another admin approves each run |
-| No rollback, or more kinds of fault | An admin approves each run | Another admin approves each run |
+| One kind of fault that the test undoes, or that ends by itself | Each run starts at once | Another admin approves each run |
+| Any other fault | A person approves each run, and the dry run says what stops it | Another admin approves each run |
 | An agent asks for a fault | A person approves each run | Another admin approves each run |
 
 - The runs of a schedule and the steps of a GameDay follow the same table.
@@ -52,6 +52,25 @@ It depends on the test and on the place. The dry run says it for your plan.
   DORA view and in the evidence pack, such as
   `started without an approval: root allowed this test in dev, on 2026-12-25`.
 
+### What stops a start without an approval
+
+The dry run names what applies to your test, and what to change:
+
+| What it says | What to do |
+|---|---|
+| The fault stays, and no rollback undoes it | Add the action that does under `rollbacks`. A probe and a step of `tumult-hold` undo nothing |
+| It has no rollbacks | Add one. For a fault that ends by itself, such as `cpu-stress` with a `timeout`, a step of `tumult-hold` is enough |
+| A rollback acts, and undoes no fault of the method | Move the fault to the method |
+| A control, a guard or a probe of the steady state may act | Use a probe of a tool of Tumult there. A program of your own counts as one that may act |
+| More than one kind of fault | Write one test for each |
+
+Tumult takes what a step does from the manifest of its plugin, and not from
+what the file says. You can not allow a test that calls a fault a `probe`, or
+one that names another environment under `target`: the page says what to
+change.
+
+### On a server that nobody named
+
 **Your click does not tell Tumult that a place is a test server.** Only the
 operator of the server says that, with one setting of `tumultd`:
 
@@ -59,21 +78,21 @@ operator of the server says that, with one setting of `tumultd`:
 TUMULT_ENVIRONMENT=dev
 ```
 
-Then start `tumultd` again. Without it each run waits for another admin, so
+Then start `tumultd` again. Without it the server counts as production here, so
 nobody gains anything by allowing a test alone. See
 [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).
 
 ```mermaid
 flowchart TD
   accTitle: What a run waits for
-  accDescr: The daemon looks for the test, its values, the environment and the target in the list of allowed tests. When it is not there, an admin approves the run, and a user with environment scopes is refused. When it is there and the operator does not say that the server is a test server, another admin approves the run. On a test server a test that only measures, or whose one kind of fault has a rollback, starts at once. Any other fault waits for an admin.
+  accDescr: The daemon looks for the test, its values, its tools, the environment and the target in the list of allowed tests. When it is not there, an admin approves the run, and a user with environment scopes is refused. When it is there and the operator does not say that the server is a test server, another admin approves the run. On a test server a test that only measures starts at once, and so does one whose one kind of fault ends by itself or is undone by the test. Any other fault waits for a person.
   req["You ask for a run"] --> bound{"Is this test allowed in this<br/>environment, on this target?"}
   bound -->|no| t3["An admin approves it.<br/>A user with environment<br/>scopes is refused."]
   bound -->|yes| place{"Does the operator say that<br/>it is not production?"}
   place -->|no| other["Another admin approves it"]
-  place -->|yes| undone{"Can the fault<br/>be undone?"}
+  place -->|yes| undone{"Does its fault end, by<br/>itself or by the test?"}
   undone -->|"yes, or it has none"| alone["It starts at once"]
-  undone -->|no| admin["An admin approves it"]
+  undone -->|no| admin["A person approves it"]
 ```
 
 A test only measures when it has no action in the method, the rollbacks or the
@@ -87,6 +106,7 @@ controls, and no load. A control always counts as an action. See
 | The same test, values, environment and target | Allowed |
 | Another environment or target | Nobody allowed it there, so an admin approves each run. An admin can allow it there too |
 | Another value, or a changed test, configuration or secret | Another plan, so nobody allowed it yet. Make a dry run and allow it again |
+| The same test, and a script, a plugin, a k6 file or a program of it changed | It waits for an admin. The dry run names the tool that changed. Read it, then allow the test again |
 
 When you remove a test, its next run waits for an admin again. A run that still
 waits in the queue does not start.
@@ -154,6 +174,8 @@ for. A line of a click has
 |---|---|
 | A changed plan | The fingerprint covers the resolved experiment and every injected configuration and secret value. A change needs a new review |
 | A leaked fingerprint | Treat it as a secret: with the rest of the run known, it can help guess a weak secret value. Do not publish binding files. The list in Krönika and the log hold none |
+| An admin leaves | A test stays allowed when the admin who allowed it leaves or loses the role. Look through **Allowed tests** and remove what you do not want |
+| An agent with an API token | Tumult knows an agent by its token for MCP, or by what it says of itself. One that holds an API token of an admin, and hides what it is, can do what that admin can. Give an agent a token for MCP. The list says `with an API token` when a test was allowed with one |
 | Who changed the list | The log of the daemon has `binding.changed` with who, the test and the environment, and `binding.refused` |
 | Other clients | They get only an `execution_hash` preview token. Send it back unchanged with the run request. It stops working when the daemon restarts; run the dry run again |
 | What it is not | It does not sandbox a script, freeze a remote service or prove who a target is. Control the scripts, credentials and network yourself, and run with as few privileges as you can |

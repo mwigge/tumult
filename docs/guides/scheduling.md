@@ -23,8 +23,8 @@ run and status, and can disable or delete it.
 
 When the runs would wait for an approval, the page says so before it makes the
 schedule, and an admin can [allow the test](execution-bindings.md) there.
-Outside production its runs then start by themselves, when the fault can be
-undone.
+On a test server its runs then start by themselves, when the fault ends by
+itself or the test undoes it.
 
 The same through the API:
 

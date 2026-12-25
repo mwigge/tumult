@@ -3,12 +3,14 @@
     // that changes for this plan, and the button that allows it.
     import { tick } from 'svelte';
     import { api } from '#lib/api.js';
+    import AllowReasons from '#lib/components/AllowReasons.svelte';
     import {
         ALLOWED_TESTS,
         allowanceOf,
         beforeText,
         eachRun,
         forLimitedUsers,
+        isStopped,
         pageToSend,
         placeName,
         whomToAsk,
@@ -55,23 +57,26 @@
     }
 </script>
 
-{#if allowance}
+{#if allowance && !isStopped(dry)}
     <div class="allow" data-testid="allow-test" role="status" tabindex="-1" bind:this={box}>
         {#if allowance.allowed_here}
             <p><b>This test is allowed in {place}.</b> {eachRun(allowance)}</p>
+            <AllowReasons reasons={allowance.stops} />
         {:else}
             <p><b>{beforeText(dry, place)}</b></p>
+            <AllowReasons reasons={allowance.changed ?? []} />
             <p>
                 Once it is allowed: {eachRun(allowance)}
-                {forLimitedUsers(run.env)}
             </p>
+            <AllowReasons reasons={allowance.stops} />
+            <p>{forLimitedUsers(run.env)}</p>
             {#if allowance.you_may_change}
                 <button class="btn" aria-disabled={busy} onclick={allow}>
                     {busy ? 'Allowing…' : `Allow this test in ${place}`}
                 </button>
                 <p class="hint">
-                    It counts for this test with these values. After a change of the test or of a
-                    value you allow it again.
+                    It counts for this test with these values and the tools it has now. After a
+                    change of one of them you allow it again.
                 </p>
             {:else}
                 <p>{whomToAsk(allowance)}</p>

@@ -626,6 +626,17 @@ impl Experiment {
         }
     }
 
+    /// Whether this plan names another environment for its target than `env`,
+    /// in any case and without the spaces around it. One that names none is
+    /// for no other.
+    #[must_use]
+    pub fn is_for_another_environment(&self, env: &str) -> bool {
+        let named = self.target.as_ref().and_then(|t| t.environment.as_deref());
+        named
+            .map(str::trim)
+            .is_some_and(|named| !named.is_empty() && !named.eq_ignore_ascii_case(env.trim()))
+    }
+
     /// Whether nothing in this plan can act: every step the engine runs is a
     /// probe, and there is no control and no load. A control runs a provider
     /// at each of its hooks and has no type that says it only reads, and a

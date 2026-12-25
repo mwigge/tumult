@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 pub const BINDINGS_VARIABLE: &str = "TUMULTD_EXECUTION_BINDINGS";
 
 /// One binding, as the file keeps it. Only the first three are needed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
     /// The private fingerprint of the plan. It goes into no log and no list.
@@ -43,6 +43,13 @@ pub struct Binding {
     /// The content hash of the definition: which version of the test it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The tools of the plan with their digests when it was made. A line of
+    /// the operator has none, so it does not see that a tool changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<crate::runs::Tools>,
+    /// It was made with an API token, and not by a person who signed in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_token: bool,
 }
 
 impl Binding {
@@ -141,18 +148,20 @@ fn cannot_read(why: &str) -> String {
 static CHANGE: Mutex<()> = Mutex::new(());
 
 /// Add `new` to the file next to the database `db_path`. The binding that
-/// holds: `new`, or the one that already lets the same plan run there.
+/// holds, and whether the file changed: `new`, or the one that already lets
+/// the same plan run there. One whose tools changed since is replaced.
 ///
 /// # Errors
 /// Returns why nothing changed.
-pub fn add(db_path: &Path, new: Binding) -> Result<Binding, NotChanged> {
+pub fn add(db_path: &Path, new: Binding) -> Result<(Binding, bool), NotChanged> {
     change(db_path, |bindings| {
-        let there = bindings
-            .iter()
-            .find(|one| one.is_for(&new.sha256, &new.env, new.target.as_deref()));
-        if let Some(there) = there {
+        let same_run = |one: &Binding| one.is_for(&new.sha256, &new.env, new.target.as_deref());
+        let holds =
+            |one: &&Binding| same_run(one) && (one.is_of_the_operator() || one.tools == new.tools);
+        if let Some(there) = bindings.iter().find(holds) {
             return Ok((there.clone(), false));
         }
+        bindings.retain(|one| !same_run(one));
         bindings.push(new.clone());
         Ok((new, true))
     })
@@ -173,6 +182,7 @@ pub fn remove(db_path: &Path, id: &str) -> Result<Binding, NotChanged> {
         }
         Ok((bindings.remove(at), true))
     })
+    .map(|(removed, _)| removed)
 }
 
 /// Read the file next to `db_path`, let `edit` change its bindings, and
@@ -180,7 +190,7 @@ pub fn remove(db_path: &Path, id: &str) -> Result<Binding, NotChanged> {
 fn change(
     db_path: &Path,
     edit: impl FnOnce(&mut Vec<Binding>) -> Result<(Binding, bool), NotChanged>,
-) -> Result<Binding, NotChanged> {
+) -> Result<(Binding, bool), NotChanged> {
     if is_kept_by_the_operator() {
         return Err(NotChanged::FileOfTheOperator);
     }
@@ -191,7 +201,7 @@ fn change(
     if changed {
         write(&path, &bindings).map_err(|e| NotChanged::NotWritten(e.to_string()))?;
     }
-    Ok(binding)
+    Ok((binding, changed))
 }
 
 /// Put `bindings` in the place of the file at `path` in one step. A reader
@@ -211,8 +221,16 @@ fn write(path: &Path, bindings: &[Binding]) -> std::io::Result<()> {
     fresh.write_all(b"\n")?;
     fresh.as_file().sync_all()?;
     fresh.persist(&path).map_err(|error| error.error)?;
+    // The new file is there: that it may be lost in a crash of the host is no
+    // reason to say that nothing changed.
     #[cfg(unix)]
-    std::fs::File::open(folder)?.sync_all()?;
+    if let Err(error) = std::fs::File::open(folder).and_then(|folder| folder.sync_all()) {
+        tracing::warn!(
+            name: "binding.folder.not_synced",
+            { error.message = %error },
+            "the bindings file changed, and its folder could not be written to disk"
+        );
+    }
     Ok(())
 }
 
@@ -231,6 +249,7 @@ mod tests {
             name: Some("a test".into()),
             registry_id: Some("r-1".into()),
             version: Some("v".into()),
+            ..Binding::default()
         }
     }
 
@@ -247,7 +266,8 @@ mod tests {
         let (_dir, lake) = lake();
         std::fs::write(own_file(&lake), OLD).unwrap();
 
-        add(&lake, clicked("b-1", "new")).unwrap();
+        let made = add(&lake, clicked("b-1", "new")).unwrap();
+        assert_eq!(made, (clicked("b-1", "new"), true));
         let both = load(&lake).unwrap();
         assert_eq!(both.len(), 2);
         assert!(both[0].is_of_the_operator());
@@ -286,9 +306,28 @@ mod tests {
     fn a_plan_that_is_bound_there_is_not_bound_twice() {
         let (_dir, lake) = lake();
         std::fs::write(own_file(&lake), OLD).unwrap();
-        let there = add(&lake, clicked("b-1", "old")).unwrap();
+        let (there, changed) = add(&lake, clicked("b-1", "old")).unwrap();
+        assert!(!changed);
         assert!(there.is_of_the_operator(), "{there:?}");
         assert_eq!(std::fs::read_to_string(own_file(&lake)).unwrap(), OLD);
+    }
+
+    /// A tool of the plan changed, and an admin allows the test once more.
+    #[test]
+    fn a_binding_whose_tools_changed_is_replaced_and_the_same_one_is_kept() {
+        let (_dir, lake) = lake();
+        let with = |id: &str, digest: &str| Binding {
+            tools: Some([("acme".to_string(), digest.to_string())].into()),
+            ..clicked(id, "new")
+        };
+        add(&lake, clicked("b-0", "other")).unwrap();
+        add(&lake, with("b-1", "1")).unwrap();
+        let again = add(&lake, with("b-2", "1")).unwrap();
+        assert_eq!(again, (with("b-1", "1"), false));
+        let new = add(&lake, with("b-3", "2")).unwrap();
+        assert_eq!(new, (with("b-3", "2"), true));
+        let kept = load(&lake).unwrap();
+        assert_eq!(kept, [clicked("b-0", "other"), with("b-3", "2")]);
     }
 
     #[test]

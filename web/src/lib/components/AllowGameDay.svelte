@@ -9,8 +9,10 @@
         beforeText,
         eachRun,
         forLimitedUsers,
+        isStopped,
         whomToAsk,
     } from '#lib/allowed.js';
+    import AllowReasons from '#lib/components/AllowReasons.svelte';
     import PlanRefusals from '#lib/components/PlanRefusals.svelte';
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import State from '#lib/components/State.svelte';
@@ -33,10 +35,7 @@
 
     const current = $derived(looks.length > 0 && seenEnv === env);
     // A step that would not start for another reason is not allowed either.
-    const stopped = (look: Look) =>
-        !!look.error ||
-        !look.dry?.valid ||
-        look.dry.refusals.some((r) => r.stops === 'run' && r.rule !== 'execution.not_bound');
+    const stopped = (look: Look) => !!look.error || isStopped(look.dry);
     const open = $derived(
         looks.filter((look) => !stopped(look) && allowanceOf(look.dry)?.allowed_here === false),
     );
@@ -123,6 +122,9 @@
                                 : `${beforeText(step.dry, seenEnv)} Once it is allowed:`}
                             {eachRun(allowance)}
                         </div>
+                        <AllowReasons
+                            reasons={[...(allowance.changed ?? []), ...allowance.stops]}
+                        />
                     {/if}
                     {#if step.dry?.valid}
                         <ScopeSummary scope={step.dry.plan.scope} env={seenEnv} />

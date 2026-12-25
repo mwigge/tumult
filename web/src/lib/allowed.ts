@@ -18,8 +18,18 @@ export function placeName(env: string, target?: string | null): string {
     return target ? `${env} on ${target}` : env;
 }
 
+/** Whether the daemon would not start the run for a reason that no admin changes by allowing it. */
+export function isStopped(dry: DryRunResponse | null): boolean {
+    return (
+        !dry?.valid ||
+        (dry.refusals ?? []).some((r) => r.stops === 'run' && r.rule !== 'execution.not_bound')
+    );
+}
+
 /** What a run waits for now, before an admin allowed the test there. */
 export function beforeText(dry: DryRunResponse | null, place: string): string {
+    const changed = allowanceOf(dry)?.changed;
+    if (changed?.length) return `This test was allowed in ${place}, and it changed since.`;
     if (dry?.valid && !dry.allowed) return `An admin has to allow this test in ${place} first.`;
     return `Nobody allowed this test in ${place} yet, so an admin has to approve each run of it.`;
 }
@@ -36,12 +46,14 @@ export function eachRun(allowance: PlanAllowance): string {
     if (!allowance.needs_approval)
         return allowance.tier === 'T0'
             ? 'Each run starts at once, because the test only measures.'
-            : 'Each run starts at once. This is not production, and the fault of the test can be undone.';
+            : `Each run starts at once. This is not production, and ${allowance.ends}.`;
     if (allowance.how_to_start_alone) return allowance.how_to_start_alone;
-    if (allowance.approver_role !== 'admin') return 'Each run still waits for an approver.';
-    return allowance.needs_another_person
-        ? 'Each run still waits for an admin, who is another person than the one who asks.'
-        : 'Each run still waits for an admin, because its fault can not be undone, or it has more than one kind of fault.';
+    const who = allowance.approver_role === 'admin' ? 'an admin' : 'an approver';
+    if (allowance.needs_another_person)
+        return `Each run still waits for ${who}, who is another person than the one who asks.`;
+    return allowance.stops.length > 0
+        ? `Each run still waits for ${who}. What stops it:`
+        : `Each run still waits for ${who}.`;
 }
 
 /** Who else gets something from it. It is true for every plan. */
@@ -69,5 +81,6 @@ const SIGN_IN_WAS_OFF = 'synthetic';
 /** Who allowed a test of the list. */
 export function allowedBy(test: AllowedTest): string {
     if (test.bound_by === SIGN_IN_WAS_OFF) return 'a person, while sign-in was off';
-    return test.bound_by ?? 'the operator of the server';
+    if (test.bound_by === null) return 'the operator of the server';
+    return test.with_token ? `${test.bound_by}, with an API token` : test.bound_by;
 }

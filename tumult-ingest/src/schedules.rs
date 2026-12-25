@@ -33,7 +33,7 @@ use tumult_core::slo::named_slos;
 use tumult_core::types::Experiment;
 use tumult_lake::{ScheduleRow, Store};
 
-use crate::execution_policy::judge_execution;
+use crate::execution_policy::RunToJudge;
 use crate::runs::{held_by, prepare_run, Held, RunQueue, RunRequest, ServerSources};
 use crate::{Batch, IngestWriter};
 
@@ -273,15 +273,13 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
             }
         };
     }
-    let judged = match judge_execution(
-        db_path,
-        &experiment,
-        &injected,
-        schedule.environment(),
-        schedule.target.as_deref(),
-        require_binding,
-        runs.own_environment().as_deref(),
-    ) {
+    let run = RunToJudge {
+        plan: &experiment,
+        injected: &injected,
+        env: schedule.environment(),
+        target: schedule.target.as_deref(),
+    };
+    let judged = match runs.judge(run, require_binding) {
         Ok(judged) => judged,
         Err(e) => {
             tracing::warn!(schedule = %schedule.id, error = %e, "scheduled execution binding rejected");

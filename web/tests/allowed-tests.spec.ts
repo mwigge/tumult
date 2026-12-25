@@ -113,6 +113,9 @@ async function daemon(page: import('@playwright/test').Page, mock: Mock) {
                         you_may_change: mock.admin !== false,
                         needs_another_person: null,
                         how_to_start_alone: null,
+                        stops: [],
+                        ends: 'the test undoes its fault',
+                        changed: null,
                         ...then,
                     },
                 },
@@ -179,6 +182,23 @@ test('an admin allows a test after its dry run, and the page shows the new state
 test('the page says that a test starts at once only when the daemon says so', async ({ page }) => {
     await daemon(page, { then: { 'reg-a': MEASURES } });
     await expect(await dryRun(page)).toContainText('Each run starts at once');
+});
+
+test('a test that may not start alone says what stops it and what to change', async ({ page }) => {
+    const stops = ['no rollback undoes its fault. Add the action that does under rollbacks'];
+    await daemon(page, {
+        then: { 'reg-a': { ...FAULT, needs_approval: true, approver_role: 'approver', stops } },
+    });
+    const box = await dryRun(page);
+    await expect(box).toContainText('Each run still waits for an approver. What stops it:');
+    await expect(box.getByRole('listitem')).toHaveText(`N${stops[0].slice(1)}.`);
+    await expect(box).not.toContainText('at once');
+});
+
+test('a test that would not start for another reason is not offered', async ({ page }) => {
+    await daemon(page, { then: { 'reg-a': FAULT }, refused: 'reg-a' });
+    await expect(await dryRun(page)).toHaveCount(0);
+    await expect(page.getByText('k6 is missing')).toBeVisible();
 });
 
 test('a test that still waits for another admin gets no promise', async ({ page }) => {

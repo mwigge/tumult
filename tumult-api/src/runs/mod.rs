@@ -148,6 +148,77 @@ pub(crate) async fn judged(
         .ok_or_else(|| bad_request("the definition can not be read"))
 }
 
+/// A run that the API judges: its plan with its values, and where it goes.
+#[derive(Clone)]
+pub(crate) struct Run {
+    pub(crate) plan: tumult_core::types::Experiment,
+    pub(crate) injected: std::collections::HashMap<String, String>,
+    pub(crate) env: String,
+    pub(crate) target: Option<String>,
+}
+
+impl Run {
+    fn to_judge(&self) -> tumult_ingest::execution_policy::RunToJudge<'_> {
+        tumult_ingest::execution_policy::RunToJudge {
+            plan: &self.plan,
+            injected: &self.injected,
+            env: &self.env,
+            target: self.target.as_deref(),
+        }
+    }
+}
+
+/// How the run queue judges a run, and what it would wait for once an admin
+/// allowed its test, for an agent when `by_an_agent`. A daemon without a run
+/// queue starts nothing, and knows the plan and no tool of it.
+pub(crate) async fn judge(
+    state: &ApiState,
+    run: Run,
+    require_binding: bool,
+    by_an_agent: bool,
+) -> Result<
+    (
+        Result<tumult_ingest::execution_policy::Judged, String>,
+        tumult_ingest::execution_policy::Waits,
+    ),
+    ApiError,
+> {
+    use tumult_ingest::execution_policy::{judge_execution, once_bound};
+    let queue = state.runs_handle().cloned();
+    let (db_path, daemon) = (state.db_path.clone(), state.daemon().environment);
+    // It reads the plugin folders and the tools of the operator.
+    off_the_server_threads(move || {
+        let run = run.to_judge();
+        if let Some(queue) = queue {
+            return (
+                queue.judge(run, require_binding),
+                queue.once_allowed(run, by_an_agent),
+            );
+        }
+        let known = tumult_ingest::alone::Known::default();
+        let daemon = daemon.as_deref();
+        (
+            judge_execution(&db_path, run, require_binding, daemon, || known.clone()),
+            once_bound(&db_path, run, by_an_agent, daemon, &known),
+        )
+    })
+    .await
+}
+
+/// What the executor of a run of `plan` in `env` knows of it; nothing on a
+/// daemon without a run queue.
+pub(crate) async fn known(
+    state: &ApiState,
+    plan: &tumult_core::types::Experiment,
+    env: &str,
+) -> Result<tumult_ingest::alone::Known, ApiError> {
+    let Some(queue) = state.runs_handle().cloned() else {
+        return Ok(tumult_ingest::alone::Known::default());
+    };
+    let (plan, env) = (plan.clone(), env.to_string());
+    off_the_server_threads(move || queue.known(&plan, &env)).await
+}
+
 /// The environment that the definition `toon` names for its target; `None`
 /// when it names none, or leaves it to a value.
 pub(crate) fn environment_of(toon: &str) -> Option<String> {

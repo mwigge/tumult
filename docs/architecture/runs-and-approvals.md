@@ -308,11 +308,13 @@ The highest rule that matches sets the tier.
 
 **Outside production an allowed test starts without an approval.** A run of tier
 T1 or T2 is a test that an admin
-[allowed](../guides/execution-bindings.md) in the environment. When the
-operator says that the place is
-[not production](#who-may-approve-a-run), it starts at once, also from a
-schedule or a GameDay. When an agent asks for it, a person approves it. A plan
-that no admin allowed is tier T3, and so is a fault that can not be undone.
+[allowed](../guides/execution-bindings.md) in the environment. It starts at
+once, also from a schedule or a GameDay, when `TUMULT_ENVIRONMENT` of the daemon
+is set, nothing says [production](#who-may-approve-a-run), and its fault ends by
+itself or the test undoes it. The dry run names
+[what stops it](../guides/execution-bindings.md#what-stops-a-start-without-an-approval).
+When an agent asks for it, a person approves it. A plan that no admin allowed is
+tier T3.
 
 A run only measures when nothing in its plan can act: no action in the method,
 the rollbacks, the steady state or the guards, no control, and no load. A plan

@@ -1,24 +1,24 @@
 #!/bin/sh
 # Krönika demo: register the platform GameDay, allow its four experiments in
-# the `dev` environment, and run one campaign to its end.
+# the `demo` environment, and run one campaign to its end.
 #
 # Why it allows them: the daemon treats every test that nobody allowed as
 # tier T3, and an admin must approve each run. So the seed allows the four
 # experiments first: they are the shipped files in demo/kronika/experiments,
-# reviewed with this repository. The demo is not production, so a step with
-# one kind of fault and a rollback then starts without an approval, and its
-# run says who allowed it. A step with two kinds of fault stays T3.
+# reviewed with this repository. The demo is not production, so a step then
+# starts without an approval, and its run says who allowed it.
 #
-# Who approves: admin launches the campaign, so admin asked for each step.
-# A step of tier T3 needs an admin, and the demo is not production, so admin
-# approves it alone: the run then says "approved by the person who asked for
-# it". When a step of a lower tier waits, bob, an approver, approves it. With TUMULT_ENVIRONMENT set to a production
-# name in .env that is refused, and this script fails and says why.
+# Who approves: worker-process-kill has two kinds of action in its method, so
+# it stays tier T3 and an admin approves it. admin launches the campaign, so
+# admin asked for it, and the run says "approved by the person who asked for
+# it". When a step of a lower tier waits, bob, an approver, approves it. With
+# TUMULT_ENVIRONMENT set to a production name in .env every step waits for
+# another person than admin, and this script fails and says why.
 #
 # Usage: seed-gameday.sh <api-base> <admin-auth-header> <approver-auth-header>
 # Env:   GAMEDAY_FILE      default /gamedays/platform-resilience.gameday.toon
 #        EXPERIMENTS_DIR   default /experiments
-#        GAMEDAY_ENV       default dev (the env the GameDays page launches in)
+#        GAMEDAY_ENV       default demo, the one that the experiments name
 #        GAMEDAY_WAIT_S    default 300 (campaign deadline)
 set -eu
 
@@ -27,7 +27,7 @@ AUTH=$2
 APPROVER_AUTH=$3
 GAMEDAY_FILE=${GAMEDAY_FILE:-/gamedays/platform-resilience.gameday.toon}
 EXPERIMENTS_DIR=${EXPERIMENTS_DIR:-/experiments}
-GAMEDAY_ENV=${GAMEDAY_ENV:-dev}
+GAMEDAY_ENV=${GAMEDAY_ENV:-demo}
 GAMEDAY_WAIT_S=${GAMEDAY_WAIT_S:-300}
 CT='content-type: application/json'
 WORK=$(mktemp -d)

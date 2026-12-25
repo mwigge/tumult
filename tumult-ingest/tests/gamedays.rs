@@ -3,6 +3,9 @@
 //! (a fault step parks for approval) — and the parent run takes the
 //! campaign outcome when the last child is terminal.
 
+#[path = "../src/test_effects.rs"]
+mod test_effects;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -96,6 +99,7 @@ fn fixture_with(factory: tumult_ingest::runs::ExecutorFactory) -> Fixture {
         RunQueueConfig::default(),
         factory,
     );
+    runs.knows_effects(test_effects::by_the_label());
     Fixture {
         _tmp: tmp,
         db_path,
@@ -249,9 +253,7 @@ async fn a_queued_run_starts_only_while_its_test_is_allowed_as_its_trail_says() 
             id: Some(format!("b-{who}")),
             bound_by: Some(who.into()),
             bound_at_ns: Some(1),
-            name: None,
-            registry_id: None,
-            version: None,
+            ..Default::default()
         };
         add(&fx.db_path, by("root")).unwrap();
         let ask = || tumult_ingest::RunRequest {

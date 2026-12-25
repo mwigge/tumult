@@ -7,6 +7,7 @@ import {
     eachRun,
     eachRunNow,
     forLimitedUsers,
+    isStopped,
     pageToSend,
     placeName,
     whomToAsk,
@@ -20,6 +21,9 @@ const allowance: PlanAllowance = {
     approver_role: 'approver',
     needs_another_person: null,
     how_to_start_alone: null,
+    stops: [],
+    ends: 'the test undoes its fault',
+    changed: null,
     kept_by_operator: false,
     you_may_change: true,
 };
@@ -29,13 +33,16 @@ describe('the words on an allowed test', () => {
     it('promise that a run starts at once only when the daemon says that none waits', () => {
         const alone = { ...allowance, needs_approval: false, approver_role: null };
         expect(eachRun({ ...alone, tier: 'T0' })).toContain('only measures');
-        expect(eachRun(alone)).toContain('starts at once. This is not production');
+        expect(eachRun(alone)).toBe(
+            'Each run starts at once. This is not production, and the test undoes its fault.',
+        );
         expect(eachRun(allowance)).toBe('Each run still waits for an approver.');
     });
 
     it('say why an admin still approves each run', () => {
         const t3 = { ...allowance, tier: 'T3' as const, approver_role: 'admin' as const };
-        expect(eachRun(t3)).toContain('can not be undone');
+        expect(eachRun(t3)).toBe('Each run still waits for an admin.');
+        expect(eachRun({ ...t3, stops: ['no rollback'] })).toContain('What stops it:');
         const production = { ...t3, needs_another_person: 'It is for production.' };
         expect(eachRun(production)).toContain('another person');
         const how = 'The admin adds TUMULT_ENVIRONMENT=dev.';
@@ -55,6 +62,20 @@ describe('the words on an allowed test', () => {
         expect(eachRunNow(dry({ allowed: false }))).toContain('None');
     });
 
+    it('say that the test changed since it was allowed', () => {
+        const binding = { ...allowance, changed: ['the tool acme changed'] };
+        const seen = dry({ execution_context: { env: 'dev', binding } });
+        expect(beforeText(seen, 'dev')).toContain('changed since');
+    });
+
+    it('tell a refusal that no admin changes by allowing the test', () => {
+        const refused = (rule: string) =>
+            isStopped(dry({ refusals: [{ rule, reason: '', stops: 'run' }] }));
+        expect(refused('tool.not_ready')).toBe(true);
+        expect(refused('execution.not_bound')).toBe(false);
+        expect(isStopped(null)).toBe(true);
+    });
+
     it('name whom to ask: the operator for a file, else an admin', () => {
         expect(whomToAsk(allowance)).toContain('Ask an admin');
         expect(whomToAsk({ ...allowance, kept_by_operator: true })).toContain('The operator');
@@ -67,8 +88,10 @@ describe('the words on an allowed test', () => {
     });
 
     it('name who allowed a test, with sign-in off and in a file too', () => {
-        const by = (bound_by: string | null) => allowedBy({ bound_by } as AllowedTest);
+        const by = (bound_by: string | null, with_token = false) =>
+            allowedBy({ bound_by, with_token } as AllowedTest);
         expect(by('root')).toBe('root');
+        expect(by('root', true)).toBe('root, with an API token');
         expect(by('synthetic')).toBe('a person, while sign-in was off');
         expect(by(null)).toBe('the operator of the server');
     });

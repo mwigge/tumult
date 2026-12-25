@@ -429,16 +429,15 @@ pub async fn start_campaign(
         if !refusals.is_empty() {
             return Err(crate::runs::can_not_start(&refusals));
         }
-        tumult_ingest::execution_policy::classify_execution(
-            &state.db_path,
-            &experiment,
-            &injected,
-            &req.env,
-            None,
-            !principal.env_scopes.is_empty(),
-            state.daemon().environment.as_deref(),
-        )
-        .map_err(forbidden)?;
+        let run = crate::runs::Run {
+            plan: experiment,
+            injected,
+            env: req.env.name.clone(),
+            target: None,
+        };
+        let scoped = !principal.env_scopes.is_empty();
+        let (judged, _) = crate::runs::judge(&state, run, scoped, false).await?;
+        judged.map_err(forbidden)?;
     }
     let steps = envelope["experiments"].as_array().map_or(0, Vec::len);
 

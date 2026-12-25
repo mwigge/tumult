@@ -2,6 +2,9 @@
 //! run path — tier classification and approval gating preserved — and a
 //! disabled schedule never fires.
 
+#[path = "../src/test_effects.rs"]
+mod test_effects;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -88,6 +91,7 @@ async fn fixture() -> Fixture {
         RunQueueConfig::default(),
         Arc::new(|_| Arc::new(NoopExecutor) as Arc<dyn ActivityExecutor>),
     );
+    runs.knows_effects(test_effects::by_the_label());
     for (id, name, toon) in [
         ("reg-fault", "scheduled fault experiment", FAULT_TOON),
         ("reg-probe", "scheduled probe experiment", PROBE_TOON),

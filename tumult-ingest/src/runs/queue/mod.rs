@@ -19,7 +19,9 @@ use tumult_lake::{ApprovalRequest, NewRun};
 use super::binding::Binding;
 use super::worker::{check_stored_slos, process, sweep_expired_approvals};
 use super::{exec_write, now_ns, Shared, WorkItem};
+use crate::alone::{EffectsOf, Known};
 use crate::approvals::Tier;
+use crate::execution_policy::{once_bound, Judged, RunToJudge, Waits};
 use crate::IngestWriter;
 
 /// Queue sizing. `TUMULTD_RUN_CONCURRENCY` (default 2) bounds concurrently
@@ -134,7 +136,7 @@ pub struct RunRequest {
 impl RunRequest {
     /// What the audit trail keeps of where the run goes, with the private
     /// fingerprint `execution_hash` of its plan.
-    fn context(&self, execution_hash: &str) -> String {
+    pub(super) fn context(&self, execution_hash: &str) -> String {
         let mut context = serde_json::json!({
             "env": self.env, "target": self.target, "execution_hash": execution_hash,
         });
@@ -417,6 +419,7 @@ impl RunQueue {
             factory: Arc::clone(&factory),
             shutdown: CancellationToken::new(),
             own_environment: std::sync::RwLock::new(tumult_core::environment::of_this_process()),
+            effects: std::sync::RwLock::new(None),
         });
         // One receiver fan-out: wrap in a Mutex so N workers share it.
         let rx = Arc::new(tokio::sync::Mutex::new(rx));
@@ -507,11 +510,42 @@ impl RunQueue {
         self.shared.own_environment()
     }
 
+    /// `effects` tells what each step of a plan does. Until someone says it,
+    /// no plan counts as one that only measures, and no run starts alone.
+    pub fn knows_effects(&self, effects: EffectsOf) {
+        let known = self.shared.effects.write();
+        *known.unwrap_or_else(std::sync::PoisonError::into_inner) = Some(effects);
+    }
+
     /// The operator says that this daemon runs in `environment`, or says
     /// nothing.
     pub fn runs_in(&self, environment: Option<String>) {
         let own = self.shared.own_environment.write();
         *own.unwrap_or_else(std::sync::PoisonError::into_inner) = environment;
+    }
+
+    /// Judge `run` with what the executor of such a run knows of it: the one
+    /// place that says its tier and whether it starts with no approval. It
+    /// reads the plugin folders of the operator.
+    ///
+    /// # Errors
+    /// Returns why the run may not start, and what to do.
+    pub fn judge(&self, run: RunToJudge<'_>, require_binding: bool) -> Result<Judged, String> {
+        self.shared.judge(run, require_binding)
+    }
+
+    /// What `run` would wait for once an admin allowed its test.
+    #[must_use]
+    pub fn once_allowed(&self, run: RunToJudge<'_>, by_an_agent: bool) -> Waits {
+        let known = self.known(run.plan, run.env);
+        let (lake, daemon) = (&self.shared.db_path, self.own_environment());
+        once_bound(lake, run, by_an_agent, daemon.as_deref(), &known)
+    }
+
+    /// What the executor of a run in `env` knows of `plan`.
+    #[must_use]
+    pub fn known(&self, plan: &Experiment, env: &str) -> Known {
+        self.shared.known(plan, env)
     }
 
     /// Persist and queue a run. Rejects with [`EnqueueError::Full`] when the
@@ -590,17 +624,24 @@ impl RunQueue {
         }
         // A run that nobody approves says why. The worker checks once more that
         // it still holds.
-        let allowed = crate::execution_policy::judge_execution(
-            &self.shared.db_path,
-            &resolved,
-            &injected,
-            &request.env,
-            request.target.as_deref(),
-            false,
-            self.shared.own_environment().as_deref(),
-        )
-        .map_err(EnqueueError::Store)?
-        .starts_alone(agent.is_some());
+        let run = RunToJudge {
+            plan: &resolved,
+            injected: &injected,
+            env: &request.env,
+            target: request.target.as_deref(),
+        };
+        let judged = self.shared.judge(run, false).map_err(EnqueueError::Store)?;
+        let allowed = judged.starts_alone(agent.is_some());
+        // Whoever judged the run sends its hash. What let it start may be gone
+        // since, and no run waits here for a person. Without a hash it is a
+        // trusted call in this process.
+        if expected_hash.is_some() && allowed.is_none() {
+            return Err(EnqueueError::Store(
+                "what let this run start without an approval changed a moment ago; ask for the \
+                 run again"
+                    .into(),
+            ));
+        }
         let context = request.context(&execution_hash);
         exec_write(&self.shared.ingest, move |writer| {
             writer
@@ -717,16 +758,17 @@ impl RunQueue {
             &self.shared.sources,
         )
         .map_err(not_prepared)?;
-        let current_tier = crate::execution_policy::classify_execution(
-            &self.shared.db_path,
-            &resolved,
-            &injected,
-            &request.env,
-            request.target.as_deref(),
-            false,
-            self.shared.own_environment().as_deref(),
-        )
-        .map_err(EnqueueError::Store)?;
+        let run = RunToJudge {
+            plan: &resolved,
+            injected: &injected,
+            env: &request.env,
+            target: request.target.as_deref(),
+        };
+        let current_tier = self
+            .shared
+            .judge(run, false)
+            .map_err(EnqueueError::Store)?
+            .tier;
         if current_tier > tier {
             return Err(EnqueueError::Store(
                 "execution inputs changed risk tier; preview and request again".into(),

@@ -132,7 +132,7 @@ pub(crate) async fn create(
     };
     let (draft, kept) = keep_candidate(&state, &principal, &candidate, toon, &name).await?;
     let stored = versions_of(&state, &principal, &draft.id).await?;
-    let mut answer = shown(&state, &principal, &stored, Some(kept.version))?;
+    let mut answer = shown(&state, &principal, &stored, Some(kept.version)).await?;
     answer["valid"] = json!(true);
     answer["made"] = json!(kept.made);
     let status = if kept.made {
@@ -244,7 +244,7 @@ pub(crate) async fn detail(
     Query(query): Query<DraftQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let versions = versions_of(&state, &principal, &id).await?;
-    let mut answer = shown(&state, &principal, &versions, query.version)?;
+    let mut answer = shown(&state, &principal, &versions, query.version).await?;
     answer["came_of_it"] = crate::backlog::of_the_draft(&state, &principal, &versions).await?;
     Ok(Json(answer))
 }
@@ -276,7 +276,7 @@ async fn versions_of(
 
 /// The version `version` of a draft, else the one that was asked for last, as
 /// the API answers it.
-fn shown(
+async fn shown(
     state: &ApiState,
     principal: &Principal,
     versions: &[StoredDraft],
@@ -304,7 +304,15 @@ fn shown(
         target.as_deref(),
     );
     let tier = match &bound {
-        Ok(true) => bound_tier(state, &experiment, &draft.environment, target.as_deref()),
+        Ok(true) => {
+            bound_tier(
+                state,
+                experiment.clone(),
+                &draft.environment,
+                target.clone(),
+            )
+            .await?
+        }
         Ok(false) => json!("T3"),
         Err(_) => Value::Null,
     };
@@ -344,29 +352,26 @@ fn shown(
 
 /// The tier of a run of the bound plan `experiment` in `env`, as the daemon
 /// gives it now; `null` when it can not be told.
-fn bound_tier(
+async fn bound_tier(
     state: &ApiState,
-    experiment: &tumult_core::types::Experiment,
+    experiment: tumult_core::types::Experiment,
     env: &str,
-    target: Option<&str>,
-) -> Value {
-    let none = std::collections::HashMap::new();
-    let tier = tumult_ingest::execution_policy::classify_execution(
-        &state.db_path,
-        experiment,
-        &none,
-        env,
+    target: Option<String>,
+) -> Result<Value, ApiError> {
+    let run = crate::runs::Run {
+        plan: experiment,
+        injected: std::collections::HashMap::new(),
+        env: env.to_string(),
         target,
-        false,
-        state.daemon().environment.as_deref(),
-    );
-    match tier {
-        Ok(tier) => json!(tier.as_str()),
+    };
+    let (judged, _) = crate::runs::judge(state, run, false, false).await?;
+    Ok(match judged {
+        Ok(judged) => json!(judged.tier.as_str()),
         Err(error) => {
             tracing::warn!("error.message" = %error, "cannot tell the tier of a draft");
             Value::Null
         }
-    }
+    })
 }
 
 /// What a person has to do before the draft runs, for a caller who may act

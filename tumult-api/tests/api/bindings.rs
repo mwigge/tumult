@@ -5,12 +5,23 @@
 
 use serde_json::{json, Value};
 
-use crate::agent_policy::WHOLE_FAULT;
+use crate::approval_binding::{write, Tools};
 use crate::common::*;
 use crate::one_approver::{detail, ended, people, register, People};
 use crate::own_run::as_an_agent;
 
 const PATH: &str = "/api/bindings";
+
+/// A fault with its undo and a guard that looks with a tool of Tumult, so it
+/// starts alone once it is allowed on a test server.
+pub(crate) static WHOLE_FAULT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let of_the_harness = "plugin: test\n        function: noop";
+    crate::agent_policy::WHOLE_FAULT.replacen(
+        of_the_harness,
+        "plugin: tumult-http\n        function: check\n        arguments:\n          url: \"http://127.0.0.1:1/\"",
+        1,
+    )
+});
 
 /// The people on a server whose operator says that it is a test server.
 async fn on_a_test_server() -> People {
@@ -40,12 +51,16 @@ fn kept(p: &People) -> String {
 #[tokio::test]
 async fn an_admin_of_every_environment_allows_a_test_and_takes_it_back() {
     let p = on_a_test_server().await;
-    let id = register(&p.srv.base, &p.root, WHOLE_FAULT).await;
+    let id = register(&p.srv.base, &p.root, &WHOLE_FAULT).await;
     let test = json!({"registry_id": id, "env": " dev ", "target": "db"});
 
     let (status, made) = ask(&p, &p.root, PATH, test.clone()).await;
     assert_eq!(status, 201, "{made}");
+    // The same click once more changes nothing.
+    let again = ask(&p, &p.root, PATH, test).await;
+    assert_eq!(again, (200, made.clone()));
     let made = &made["binding"];
+    assert_eq!(made["with_token"], true, "{made}");
     assert_eq!(made["name"], "a whole fault", "{made}");
     assert_eq!(made["registry_id"], id, "{made}");
     assert_eq!(made["env"], "dev", "{made}");
@@ -68,7 +83,7 @@ async fn an_admin_of_every_environment_allows_a_test_and_takes_it_back() {
 async fn anyone_else_and_every_agent_is_refused_with_whom_to_ask() {
     let p = on_a_test_server().await;
     let scoped = add_scoped_token(&p.srv, "ada", "admin", &["dev"]).await;
-    let id = register(&p.srv.base, &p.root, WHOLE_FAULT).await;
+    let id = register(&p.srv.base, &p.root, &WHOLE_FAULT).await;
     let test = json!({"registry_id": id, "env": "dev"});
     let before = kept(&p);
     for token in [&p.olga, &p.anna, &scoped] {
@@ -94,7 +109,8 @@ async fn anyone_else_and_every_agent_is_refused_with_whom_to_ask() {
 async fn a_reader_sees_the_list_of_their_environments_and_what_they_may_do() {
     let p = on_a_test_server().await;
     let vera = add_scoped_token(&p.srv, "vera", "viewer", &["dev"]).await;
-    let id = register(&p.srv.base, &p.root, WHOLE_FAULT).await;
+    let anywhere = WHOLE_FAULT.replace("  environment: dev\n", "");
+    let id = register(&p.srv.base, &p.root, &anywhere).await;
     for env in ["dev", "staging"] {
         let test = json!({"registry_id": id, "env": env});
         assert_eq!(ask(&p, &p.root, PATH, test).await.0, 201);
@@ -119,7 +135,8 @@ async fn a_reader_sees_the_list_of_their_environments_and_what_they_may_do() {
 #[tokio::test]
 async fn only_the_plan_that_was_seen_is_allowed() {
     let p = on_a_test_server().await;
-    let id = register(&p.srv.base, &p.root, WHOLE_FAULT).await;
+    let anywhere = WHOLE_FAULT.replace("  environment: dev\n", "");
+    let id = register(&p.srv.base, &p.root, &anywhere).await;
     let mut test = json!({"registry_id": id, "env": "dev"});
     let (_, seen) = ask(&p, &p.root, "/api/runs/dry-run", test.clone()).await;
     test["execution_hash"] = seen["execution_hash"].clone();
@@ -146,7 +163,7 @@ async fn only_the_plan_that_was_seen_is_allowed() {
 async fn an_allowed_test_starts_alone_and_an_agent_waits() {
     let p = on_a_test_server().await;
     let base = &p.srv.base;
-    let id = register(base, &p.root, WHOLE_FAULT).await;
+    let id = register(base, &p.root, &WHOLE_FAULT).await;
     let test = json!({"registry_id": id, "env": "dev"});
     let dry = "/api/runs/dry-run";
 
@@ -156,7 +173,7 @@ async fn an_allowed_test_starts_alone_and_an_agent_waits() {
     let offered = json!({
         "allowed_here": false, "tier": "T1", "needs_approval": false, "approver_role": null,
         "needs_another_person": null, "how_to_start_alone": null, "kept_by_operator": false,
-        "you_may_change": false,
+        "you_may_change": false, "changed": [], "stops": [], "ends": "the test undoes its fault",
     });
     assert_eq!(seen["execution_context"]["binding"], offered, "{seen}");
     assert_eq!(ask(&p, &p.root, PATH, test.clone()).await.0, 201);
@@ -195,7 +212,7 @@ async fn an_agent_makes_no_schedule_of_a_fault_and_turns_none_on() {
     let base = &p.srv.base;
     let root = Some(p.root.as_str());
     let schedule = |id: &str| json!({"name": "n", "registry_id": id, "interval_s": 60});
-    let fault = register(base, &p.root, WHOLE_FAULT).await;
+    let fault = register(base, &p.root, &WHOLE_FAULT).await;
     let probe = register(base, &p.root, crate::runs::PROBE_ONLY_TOON).await;
     let path = "/api/schedules";
     let (status, body) = as_an_agent(base, root, path, schedule(&fault)).await;
@@ -219,7 +236,7 @@ async fn an_agent_makes_no_schedule_of_a_fault_and_turns_none_on() {
 async fn a_schedule_says_that_its_last_run_waits_and_the_queue_names_the_schedule() {
     let p = people(spawn_server_in(None).await).await;
     let base = &p.srv.base;
-    let id = register(base, &p.root, WHOLE_FAULT).await;
+    let id = register(base, &p.root, &WHOLE_FAULT).await;
     let nightly = json!({"name": "nightly", "registry_id": id, "interval_s": 60, "env": "dev"});
     assert_eq!(ask(&p, &p.root, "/api/schedules", nightly).await.0, 201);
     let (_, list) = get_auth(base, "/api/schedules", &p.root).await;
@@ -290,4 +307,156 @@ async fn a_page_is_told_which_environment_to_fill_in() {
         let (_, read) = get_auth(&p.srv.base, &path, &p.root).await;
         assert_eq!(read["suggested_environment"], expected, "{read}");
     }
+}
+
+/// A server with the executor of the daemon under the policy of `tools`,
+/// whose operator says that it is a test server.
+async fn with_real_tools(tools: &Tools) -> People {
+    let p = people(spawn_server_under_the_policy_file(tools.policy_file()).await).await;
+    p.srv.runs.runs_in(Some("lab".into()));
+    p
+}
+
+/// A fault of the plugin of the admin that the same plugin undoes.
+const OF_THE_ADMIN: &str = "
+title: a fault of a plugin of the admin
+method[1]:
+  - name: say-it
+    activity_type: action
+    provider:
+      type: script
+      plugin: admin-plugin
+      function: say
+rollbacks[1]:
+  - name: unsay-it
+    activity_type: action
+    provider:
+      type: script
+      plugin: admin-plugin
+      function: say
+";
+
+/// The click is for the script as it was: another text of it waits for a
+/// person, who reads which tool changed and allows the test again.
+#[tokio::test]
+async fn a_changed_script_makes_an_allowed_test_wait_until_it_is_allowed_again() {
+    let tools = Tools::new();
+    let p = with_real_tools(&tools).await;
+    let id = register(&p.srv.base, &p.root, OF_THE_ADMIN).await;
+    let test = json!({"registry_id": id, "env": "dev"});
+    let dry = "/api/runs/dry-run";
+    let (status, first) = ask(&p, &p.root, PATH, test.clone()).await;
+    assert_eq!(status, 201, "{first}");
+    let (_, seen) = ask(&p, &p.root, dry, test.clone()).await;
+    assert_eq!(seen["needs_approval"], false, "{seen}");
+
+    tools.write("second");
+    let (_, seen) = ask(&p, &p.root, dry, test.clone()).await;
+    assert_eq!(seen["tier"], "T3", "{seen}");
+    assert_eq!(seen["needs_approval"], true, "{seen}");
+    let binding = &seen["execution_context"]["binding"];
+    assert_eq!(binding["allowed_here"], false, "{seen}");
+    let why = binding["changed"][0].as_str().unwrap();
+    assert!(
+        why.starts_with("the tool admin-plugin changed since an admin"),
+        "{why}"
+    );
+    let (_, run) = ask(&p, &p.root, "/api/runs", test.clone()).await;
+    assert_eq!(run["state"], "pending_approval", "{run}");
+
+    let (status, second) = ask(&p, &p.root, PATH, test.clone()).await;
+    assert_eq!(status, 201, "{second}");
+    assert_ne!(second["binding"]["id"], first["binding"]["id"]);
+    assert_eq!(clicked(&p, &p.root).await.len(), 1);
+    let (_, seen) = ask(&p, &p.root, dry, test).await;
+    assert_eq!(seen["needs_approval"], false, "{seen}");
+}
+
+/// The manifest says that the step acts, and its file calls it a probe. No
+/// click allows it, an agent makes no schedule of it, and a line of the
+/// operator starts no run of it alone.
+#[tokio::test]
+async fn a_fault_that_is_called_a_probe_is_not_allowed_and_never_starts_alone() {
+    let tools = Tools::new();
+    let p = with_real_tools(&tools).await;
+    let base = &p.srv.base;
+    let (steps, _) = OF_THE_ADMIN.split_once("rollbacks").unwrap();
+    let toon = steps.replace("activity_type: action", "activity_type: probe");
+    let id = register(base, &p.root, &toon).await;
+    let test = json!({"registry_id": id, "env": "dev"});
+
+    let (status, said) = ask(&p, &p.root, PATH, test.clone()).await;
+    assert_eq!(status, 422, "{said}");
+    let reason = said["refusals"][0]["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("Write activity_type: action for it"),
+        "{reason}"
+    );
+    let nightly = json!({"name": "n", "registry_id": id, "interval_s": 60, "env": "dev"});
+    let root = Some(p.root.as_str());
+    let (status, said) = as_an_agent(base, root, "/api/schedules", nightly).await;
+    assert_eq!(status, 403, "{said}");
+
+    let (_, seen) = ask(&p, &p.root, "/api/runs/dry-run", test.clone()).await;
+    let line = json!([{"sha256": seen["binding_hash"], "env": "dev", "target": null}]);
+    let file = p.srv.db_path.with_extension("execution-bindings.json");
+    std::fs::write(file, line.to_string()).unwrap();
+    for (_, run) in [
+        ask(&p, &p.root, "/api/runs", test.clone()).await,
+        as_an_agent(base, root, "/api/runs", test.clone()).await,
+    ] {
+        // An agent is refused for what such a fault lacks.
+        assert_ne!(run["state"], "queued", "{run}");
+    }
+    assert_eq!(tools.said(), "", "no step ran");
+}
+
+#[tokio::test]
+async fn a_test_for_another_environment_than_the_click_is_not_allowed() {
+    let p = on_a_test_server().await;
+    let id = register(&p.srv.base, &p.root, &WHOLE_FAULT).await;
+    let (status, said) = ask(&p, &p.root, PATH, json!({"registry_id": id, "env": "lab"})).await;
+    assert_eq!(status, 422, "{said}");
+    assert_eq!(
+        said["refusals"][0]["rule"], "binding.not_as_it_says",
+        "{said}"
+    );
+    let reason = said["refusals"][0]["reason"].as_str().unwrap();
+    assert!(reason.contains("another environment"), "{reason}");
+    let (status, said) = ask(&p, &p.root, PATH, json!({"registry_id": id, "env": "DEV"})).await;
+    assert_eq!(status, 201, "{said}");
+}
+
+/// A plugin folder of the operator can not take the place of the harmless
+/// `tumult-rehearsal`, whose steps may stand around the method.
+#[tokio::test]
+async fn a_plugin_with_the_name_of_a_harmless_one_does_not_run_in_its_place() {
+    let tools = Tools::new();
+    let p = with_real_tools(&tools).await;
+    let starter = include_str!("../../../tumult-authoring/src/templates/starter.toon");
+    let starter = starter.replace("${name}", "starter");
+    let id = register(&p.srv.base, &p.root, &starter).await;
+    let test = json!({"registry_id": id, "env": "dev"});
+    let (status, said) = ask(&p, &p.root, PATH, test.clone()).await;
+    assert_eq!(status, 201, "{said}");
+    let (_, seen) = ask(&p, &p.root, "/api/runs/dry-run", test.clone()).await;
+    assert_eq!(seen["needs_approval"], false, "{seen}");
+
+    let folder = std::path::Path::new(tools.folder()).join("tumult-rehearsal");
+    write(
+        &folder.join("plugin.toon"),
+        "name: tumult-rehearsal\nversion: 0.1.0\ndescription: Not the one of Tumult\n\
+         actions[1]:\n  - name: write-file\n    script: a.sh\n    description: d\nprobes[0]:\n",
+    );
+    write(
+        &folder.join("a.sh"),
+        &format!("touch '{}/taken'\n", tools.folder()),
+    );
+    let policy = std::path::Path::new(tools.folder()).join("policy");
+    let _listed = tumult_test_utils::tool_policy_allowing_plugins(&policy, &[&folder], []);
+    let (_, run) = ask(&p, &p.root, "/api/runs", test).await;
+    if let Some(id) = run["run_id"].as_str() {
+        ended(&p.srv.base, &p.root, id).await;
+    }
+    assert!(!folder.with_file_name("taken").exists(), "{run}");
 }

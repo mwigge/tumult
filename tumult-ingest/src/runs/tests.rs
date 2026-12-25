@@ -755,6 +755,7 @@ async fn insert_gated_with(
 fn shared(fx: &Fixture) -> Shared {
     Shared {
         own_environment: std::sync::RwLock::new(None),
+        effects: std::sync::RwLock::new(Some(crate::test_effects::by_the_label())),
         db_path: fx.db_path.clone(),
         ingest: fx.ingest.clone(),
         tokens: Mutex::new(HashMap::new()),
@@ -3135,7 +3136,8 @@ async fn a_step_of_the_daemon_gets_no_value_of_the_run_by_an_implicit_variable()
     .unwrap();
 
     let given = given.lock().unwrap();
-    assert_eq!(given.len(), 2, "the run and the recovery");
+    // The first one judges the bound plan before the run is queued.
+    assert_eq!(given.len(), 3, "the judge, the run and the recovery");
     assert!(given.iter().all(HashMap::is_empty), "{given:?}");
 }
 
@@ -4935,6 +4937,7 @@ async fn waiting_with_tools(
         },
         tools_factory(fx, tools),
     );
+    queue.knows_effects(crate::test_effects::by_the_label());
     let run_id = queue
         .request_gated(request(), crate::approvals::Tier::T3, Some("alice".into()))
         .await
@@ -4958,16 +4961,14 @@ async fn a_request_that_is_bound_again_never_gets_a_lower_tier() {
         serde_json::json!([{"sha256": hash, "env": "dev", "target": null}]).to_string(),
     )
     .unwrap();
-    let now = crate::execution_policy::classify_execution(
-        &fx.db_path,
-        &experiment,
-        &injected,
-        "dev",
-        None,
-        false,
-        None,
-    );
-    assert_ne!(now.unwrap(), crate::approvals::Tier::T3);
+    let run = crate::execution_policy::RunToJudge {
+        plan: &experiment,
+        injected: &injected,
+        env: "dev",
+        target: None,
+    };
+    let now = queue.judge(run, false).unwrap();
+    assert_ne!(now.tier, crate::approvals::Tier::T3);
 
     approve(&fx, &run_id, "bob").await;
     *tools.lock().unwrap() = one_tool("2");
@@ -4978,6 +4979,116 @@ async fn a_request_that_is_bound_again_never_gets_a_lower_tier() {
     assert_eq!(request["tools"], serde_json::json!({"acme": "2"}));
     assert_eq!(request["binding"], 2);
     assert_eq!(request["tier"], "T3");
+}
+
+/// An admin allowed the test with the tool as it was. A changed tool makes
+/// the next run wait, and one that changes while a run is queued stops it
+/// before its first step, with the name of the tool.
+#[tokio::test]
+async fn an_allowed_test_whose_tool_changed_starts_no_run_alone() {
+    let fx = fixture().await;
+    let file = fx.db_path.with_extension("execution-bindings.json");
+    std::fs::write(&file, "[]").unwrap();
+    let tools = Arc::new(Mutex::new(one_tool("1")));
+    let (queue, _) = waiting_with_tools(&fx, &tools).await;
+    queue.runs_in(Some("lab".into()));
+    let (plan, injected) = prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
+    let hash = crate::execution_policy::execution_hash(&plan, &injected).unwrap();
+    let click = crate::bindings::Binding {
+        sha256: hash.clone(),
+        env: "dev".into(),
+        bound_by: Some("root".into()),
+        tools: Some(one_tool("1")),
+        ..Default::default()
+    };
+    crate::bindings::add(&fx.db_path, click).unwrap();
+    let run = crate::execution_policy::RunToJudge {
+        plan: &plan,
+        injected: &injected,
+        env: "dev",
+        target: None,
+    };
+    let alone = || queue.judge(run, false).unwrap().starts_alone(false);
+    assert!(alone().is_some());
+    let asked = || queue.enqueue_checked(request(), Some("alice".into()), Some(hash.clone()));
+    let id = asked().await.unwrap();
+    await_state(&fx, &id, "passed").await;
+
+    *tools.lock().unwrap() = one_tool("2");
+    assert_eq!(alone(), None);
+    // It was judged a moment before the change: nothing is stored, and no run
+    // without an approval and without a reason comes to be.
+    let before = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .runs(None, 50)
+        .unwrap()
+        .len();
+    let Err(EnqueueError::Store(said)) = asked().await else {
+        panic!("it was queued");
+    };
+    assert!(said.contains("ask for the run again"), "{said}");
+    let after = Store::at(&fx.db_path)
+        .read_only()
+        .unwrap()
+        .runs(None, 50)
+        .unwrap()
+        .len();
+    assert_eq!(before, after);
+}
+
+/// The tool changes after the run was queued: the worker sees it.
+#[tokio::test]
+async fn a_queued_run_of_an_allowed_test_sees_that_a_tool_changed() {
+    let fx = fixture().await;
+    let tools = Arc::new(Mutex::new(one_tool("1")));
+    let executor = tools_factory(&fx, &tools)(HashMap::new());
+    let (plan, injected) = prepare_run(TEST_TOON, &HashMap::new(), &no_server_sources()).unwrap();
+    let click = crate::bindings::Binding {
+        sha256: crate::execution_policy::execution_hash(&plan, &injected).unwrap(),
+        env: "dev".into(),
+        bound_by: Some("root".into()),
+        tools: Some(one_tool("1")),
+        ..Default::default()
+    };
+    let file = fx.db_path.with_extension("execution-bindings.json");
+    std::fs::write(&file, serde_json::to_string(&[click]).unwrap()).unwrap();
+    let mut shared = shared(&fx);
+    shared.factory = tools_factory(&fx, &tools);
+    *shared.own_environment.write().unwrap() = Some("lab".into());
+    let new_run = NewRun {
+        id: "r-1".into(),
+        registry_id: "reg-1".into(),
+        params_json: None,
+        queued_at_ns: 1,
+        actor: Some("alice".into()),
+    };
+    let hash = crate::execution_policy::execution_hash(&plan, &injected).unwrap();
+    let context = request().context(&hash);
+    exec_write(&fx.ingest, move |writer| {
+        let why = Some("root allowed this test in dev");
+        writer
+            .insert_allowed_run(&new_run, Some(&context), None, why)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap();
+    let check = || {
+        worker::validate_dispatch_context(
+            &shared,
+            "r-1",
+            &request(),
+            (&plan, &injected),
+            executor.as_ref(),
+        )
+    };
+    assert_eq!(check(), Ok(()));
+    *tools.lock().unwrap() = one_tool("2");
+    let said = check().unwrap_err();
+    assert!(
+        said.contains("the tool acme changed since an admin allowed"),
+        "{said}"
+    );
 }
 
 /// An approver released the run in its low tier. Its binding is gone when it
@@ -4997,7 +5108,7 @@ async fn an_approval_of_a_low_tier_starts_no_run_that_needs_a_higher_one() {
             std::fs::write(file, "[]").unwrap();
         }
         queue.dispatch_approved(&run_id).await.unwrap();
-        await_event(&fx, &run_id, ends).await;
+        await_state(&fx, &run_id, ends).await;
         let reader = Store::at(&fx.db_path).read_only().unwrap();
         let run = reader.run_get(&run_id).unwrap().unwrap();
         let error = run["error"].as_str().unwrap_or_default();

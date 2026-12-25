@@ -7,8 +7,9 @@ mod daemon;
 
 use std::path::Path;
 
-use daemon::{add_user, scope_user, Daemon};
+use daemon::{add_user, scope_user, write_policy, Daemon};
 use serde_json::{json, Value};
+use tumult_core::tool_policy::PolicyFile;
 
 /// One fault with its undo: tier T1 once an admin allows it in a test place.
 const FAULT: &str = "
@@ -290,6 +291,69 @@ async fn in_a_test_place_an_allowed_test_starts_alone_and_its_run_says_why() {
     }
 }
 
+/// The first tests that a new user meets, from the files as they ship: the
+/// starter of `tumult init` and a step of the `GameDay` of the demo.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_starter_and_a_step_of_the_demo_gameday_start_alone_once_they_are_allowed() {
+    // The policy of the demo lists what may stand in for its worker.
+    let policy = |dir: &Path| {
+        let listed = ["freeze-worker", "start-worker"];
+        let listed = listed.map(|name| format!("tumult-rehearsal/{name}"));
+        let file = PolicyFile {
+            service_functions: listed.to_vec(),
+            ..PolicyFile::default()
+        };
+        write_policy(dir, &file);
+    };
+    let (place, ()) = Place::with(&[("TUMULT_ENVIRONMENT", "demo")], policy).await;
+    for (toon, env) in [
+        (
+            include_str!("../../tumult-authoring/src/templates/starter.toon"),
+            "dev",
+        ),
+        (
+            include_str!("../../demo/kronika/experiments/api-worker-freeze.toon"),
+            "demo",
+        ),
+    ] {
+        let id = place.register(toon).await;
+        place.allow(&id, env).await;
+        let (status, run) = place.ask(&place.root, &id, env).await;
+        assert_eq!(status, 202, "{run}");
+        assert_eq!(run["state"], "queued", "{run}");
+        let run_id = run["run_id"].as_str().expect("a run id");
+        let done = place.daemon.settled(&place.root, run_id).await;
+        assert_eq!(done["run"]["state"], "passed", "{done}");
+        let note = done["approval"]["note"].as_str().expect("a reason");
+        assert!(
+            note.starts_with("started without an approval: root"),
+            "{note}"
+        );
+    }
+}
+
+/// A server of 3.1.1 with a bindings file and no `TUMULT_ENVIRONMENT`: its
+/// line lowers the tier as before, and removes no approval.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_of_the_operator_starts_no_fault_alone_on_a_server_that_nobody_named() {
+    let users = |dir: &Path| add_user(dir, "anna", "approver");
+    let (place, anna) = Place::with(&[], users).await;
+    let id = place.register(FAULT).await;
+    let seen = place.dry_run(&place.root, &id, "dev").await;
+    let line = json!([{"sha256": seen["binding_hash"], "env": "dev", "target": null}]);
+    std::fs::write(place.dir.path().join(FILE), line.to_string()).expect("the file");
+    let seen = place.dry_run(&place.root, &id, "dev").await;
+    assert_eq!(seen["tier"], "T1", "{seen}");
+    assert_eq!(seen["needs_approval"], true, "{seen}");
+    let how = &seen["execution_context"]["binding"]["how_to_start_alone"];
+    let how = how.as_str().expect("the one setting");
+    assert!(how.contains("TUMULT_ENVIRONMENT=dev"), "{how}");
+    let (_, run) = place.ask(&place.root, &id, "dev").await;
+    assert_eq!(run["state"], "pending_approval", "{run}");
+    let (status, said) = place.approve(&anna, &run).await;
+    assert_eq!(status, 200, "{said}");
+}
+
 /// A fault that stays, or an environment that is production, waits as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fault_that_can_not_be_undone_waits_for_an_admin_also_when_it_is_allowed() {
@@ -506,7 +570,12 @@ async fn the_list_names_the_test_and_who_allowed_it_and_no_fingerprint() {
     let hash = place.dry_run(&place.root, &id, "dev").await["binding_hash"].clone();
     let hash = hash.as_str().expect("a fingerprint").to_string();
     let made = place.allow(&id, "dev").await;
-    assert_eq!(place.allow(&id, "dev").await, made, "it is allowed once");
+    // It is allowed once: the same click again changes nothing, and logs
+    // nothing.
+    let ask = json!({"registry_id": id, "env": "dev"});
+    let (status, again) = place.daemon.post("/api/bindings", &place.root, &ask).await;
+    assert_eq!((status, &again["binding"]), (200, &made), "{again}");
+    assert_eq!(place.log().matches("binding.changed").count(), 1);
     assert!(place.file().expect("the file").contains(&hash));
 
     let all = place.daemon.get("/api/bindings", &place.root).await;

@@ -19,7 +19,7 @@ use tumult_lake::{approval_pin, BoundTo, CanonicalPin, NewBinding, Reader};
 use super::judge::{safe_error, Refusal};
 use super::queue::{prepare_run, RunRequest};
 use super::Shared;
-use crate::execution_policy::{classify_execution, execution_hash};
+use crate::execution_policy::{execution_hash, RunToJudge};
 
 /// The tools of a plan, by name, each with its digest.
 pub type Tools = BTreeMap<String, String>;
@@ -79,19 +79,6 @@ impl Binding {
         })
     }
 
-    /// Whether the package `name` asks for no new approval: it is there by
-    /// now, or the approval `bound` holds it for the same package manager,
-    /// perhaps for more tools.
-    fn installs_no_more(&self, bound: &Tools, name: &str) -> bool {
-        let manager = |how: &String| how.split(' ').next().map(str::to_string);
-        name.starts_with("package ")
-            && bound.contains_key(name)
-            && self
-                .tools
-                .get(name)
-                .is_none_or(|now| bound.get(name).and_then(manager) == manager(now))
-    }
-
     /// What changed since the stored approval request `stored`, whose run
     /// has the private fingerprint `stored_hash`. The words name a tool and
     /// never a value; the file of a `process` argument is named by the
@@ -114,20 +101,10 @@ impl Binding {
         }
         let mut files_only = changed.is_empty();
         if let Some(bound) = bound {
-            let named: std::collections::BTreeSet<&String> =
-                bound.keys().chain(self.tools.keys()).collect();
-            for name in named {
-                if bound.get(name) == self.tools.get(name) || self.installs_no_more(&bound, name) {
-                    continue;
-                }
+            for name in names_that_changed(&bound, &self.tools) {
                 files_only &= files.contains_key(name);
                 let words = files.get(name).cloned();
-                changed.push(
-                    words.unwrap_or_else(|| match name.strip_prefix("package ") {
-                        Some(package) => format!("the package {package} to install"),
-                        None => format!("the tool {name}"),
-                    }),
-                );
+                changed.push(words.unwrap_or_else(|| in_plain_words(name)));
             }
         }
         Changes {
@@ -135,6 +112,50 @@ impl Binding {
             files_only,
         }
     }
+}
+
+/// Whether the package `name` asks for no new approval: it is there by `now`,
+/// or `bound` holds it for the same package manager, perhaps for more tools.
+fn installs_no_more(bound: &Tools, now: &Tools, name: &str) -> bool {
+    let manager = |how: &String| how.split(' ').next().map(str::to_string);
+    name.starts_with("package ")
+        && bound.contains_key(name)
+        && now
+            .get(name)
+            .is_none_or(|now| bound.get(name).and_then(manager) == manager(now))
+}
+
+/// The tools of `bound` and of `now` that are not the same.
+fn names_that_changed<'a>(bound: &'a Tools, now: &'a Tools) -> Vec<&'a String> {
+    let named: std::collections::BTreeSet<&String> = bound.keys().chain(now.keys()).collect();
+    named
+        .into_iter()
+        .filter(|name| bound.get(*name) != now.get(*name) && !installs_no_more(bound, now, name))
+        .collect()
+}
+
+/// The tool `name` of an approval, in words that hold no value.
+fn in_plain_words(name: &str) -> String {
+    match name.strip_prefix("package ") {
+        Some(package) => format!("the package {package} to install"),
+        None => format!("the tool {name}"),
+    }
+}
+
+/// Why a test that was allowed with the tools `bound` waits for a person, now
+/// that it has the tools `now`: `None` when they can not be known. Empty when
+/// it has the same.
+pub(crate) fn changed_tools(bound: &Tools, now: Option<&Tools>) -> Vec<String> {
+    let Some(now) = now else {
+        return vec!["the tools of the test can not be read".into()];
+    };
+    names_that_changed(bound, now)
+        .into_iter()
+        .map(|name| {
+            let tool = in_plain_words(name);
+            format!("{tool} changed since an admin allowed the test. Read it, then allow it again")
+        })
+        .collect()
 }
 
 /// The tools the stored approval request `stored` binds, or `None` for one
@@ -182,15 +203,13 @@ pub(super) fn rebinding(
     by: SeenBy,
 ) -> Result<NewBinding, String> {
     let (experiment, injected) = plan;
-    let tier = classify_execution(
-        &shared.db_path,
-        experiment,
+    let run = RunToJudge {
+        plan: experiment,
         injected,
-        &request.env,
-        request.target.as_deref(),
-        false,
-        shared.own_environment().as_deref(),
-    )?;
+        env: &request.env,
+        target: request.target.as_deref(),
+    };
+    let tier = shared.judge(run, false)?.tier;
     let text = |key: &str| stored[key].as_str().unwrap_or_default().to_string();
     let old = bound_to(stored);
     let (event, actor, by_the_worker) = match by {

@@ -586,43 +586,55 @@ fn decisions_text(row: &Value) -> String {
     }
 }
 
+/// The most runs of allowed tests that a pack lists.
+const MAX_ALLOWED_RUNS: u32 = 500;
+
 /// The runs that started without an approval because their test is allowed,
-/// each with who allowed it, where and when. Nothing when there is none.
+/// each with who allowed it, where and when, and a sentence when there are
+/// more than the pack lists. Nothing when there is none.
 fn allowed_runs(
     reader: &Reader,
     envs: &[String],
     from_ns: Option<i64>,
     as_of_ns: i64,
 ) -> Result<Vec<Block>, String> {
-    let runs = reader.allowed_runs(500).map_err(|e| e.to_string())?;
-    let started = |run: &Value| run["started_at_ns"].as_i64();
-    let rows: Vec<Vec<Cell>> = runs
+    let period = (from_ns.unwrap_or(i64::MIN), as_of_ns);
+    // One more than the pack lists says that there are more.
+    let mut runs = reader
+        .allowed_runs(MAX_ALLOWED_RUNS + 1, envs, period)
+        .map_err(|e| e.to_string())?;
+    if runs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let is_cut = runs.len() > MAX_ALLOWED_RUNS as usize;
+    runs.truncate(MAX_ALLOWED_RUNS as usize);
+    let rows = runs
         .iter()
-        .filter(|run| {
-            envs.is_empty() || cell(run, "env").is_some_and(|env| envs.iter().any(|one| one == env))
-        })
-        .filter(|run| in_period(started(run), from_ns, as_of_ns))
         .map(|run| {
             let id: String = cell(run, "run_id").unwrap_or("—").chars().take(8).collect();
+            let started = run["started_at_ns"].as_i64();
             vec![
                 Cell::text(id),
                 Cell::text(cell(run, "definition_name").unwrap_or("—")),
                 Cell::text(cell(run, "env").unwrap_or("—")),
-                Cell::text(started(run).map_or("—".into(), fmt_date)),
+                Cell::text(started.map_or("—".into(), fmt_date)),
                 Cell::text(cell(run, "allowed").unwrap_or("—")),
                 Cell::status(cell(run, "run_state").unwrap_or("—")),
             ]
         })
         .collect();
-    if rows.is_empty() {
-        return Ok(Vec::new());
+    let mut said = "Runs that started without an approval: the test is allowed in the \
+                    environment, by an admin or by the operator of the server, and nobody \
+                    approved the single run."
+        .to_string();
+    if is_cut {
+        said.push_str(&format!(
+            " There are more: this list holds the {MAX_ALLOWED_RUNS} newest of this scope and \
+             period. The audit trail has the event allowed_test for each."
+        ));
     }
     Ok(vec![
-        Block::Paragraph(
-            "Runs that started without an approval: an admin allowed the test in the \
-             environment, and nobody approved the single run. At most the 500 newest are read."
-                .into(),
-        ),
+        Block::Paragraph(said),
         Block::Table {
             headers: ["Run", "Definition", "Env", "Started", "Why", "Run state"]
                 .map(String::from)

@@ -1,6 +1,7 @@
 //! Operator-owned bindings from resolved execution inputs to an environment.
 //! A request's label never lowers the risk of an unbound fault.
-use crate::approvals::{classify, introspect, Tier, TierInput};
+use crate::alone::{Ending, Known};
+use crate::approvals::{classify, introspect, Introspection, Tier, TierInput};
 use crate::bindings::{load, Binding};
 use crate::own_run::{place_of, Asked, Place};
 use sha2::{Digest, Sha256};
@@ -59,37 +60,36 @@ fn token_for_key(seen: &str, key: &[u8; 32]) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
-/// Read the server-owned JSON binding file. Invalid configuration fails closed.
-/// Scoped principals require an exact binding. Every unbound executable plan
-/// requires T3: a caller can label arbitrary process code as a probe. So does
-/// a plan that only an admin bound over the API, unless the operator says
-/// that the place is not production: that admin may be the one who asks.
-pub fn classify_execution(
-    db_path: &std::path::Path,
-    experiment: &Experiment,
-    injected: &std::collections::HashMap<String, String>,
-    env: &str,
-    target: Option<&str>,
-    require_binding: bool,
-    daemon: Option<&str>,
-) -> Result<Tier, String> {
-    judge_execution(
-        db_path,
-        experiment,
-        injected,
-        env,
-        target,
-        require_binding,
-        daemon,
-    )
-    .map(|judged| judged.tier)
+/// A run that is judged: its plan with its values, and where it goes.
+#[derive(Debug, Clone, Copy)]
+pub struct RunToJudge<'a> {
+    pub plan: &'a Experiment,
+    pub injected: &'a std::collections::HashMap<String, String>,
+    pub env: &'a str,
+    pub target: Option<&'a str>,
 }
 
 /// The risk of a run, and what lets it start with no approval.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Judged {
     pub tier: Tier,
+    /// Whether a line of the bindings holds for the plan as it is now.
+    pub is_allowed: bool,
+    /// Why a run of it does not start alone, each with what to change, when
+    /// the plan or its tools are the reason. They name no value.
+    pub stops: Vec<String>,
+    /// How the fault of a run that starts alone ends.
+    pub ends: Option<Ending>,
     allowed: Option<Allowed>,
+}
+
+/// What a run waits for: [`Judged`] for the one who asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waits {
+    pub tier: Tier,
+    pub needs_approval: bool,
+    pub stops: Vec<String>,
+    pub ends: Option<Ending>,
 }
 
 /// The binding that lets a run start with no approval of its own.
@@ -107,6 +107,17 @@ impl Judged {
             return None;
         }
         self.allowed.as_ref().map(Allowed::in_words)
+    }
+
+    /// What the run waits for when `by_an_agent` says who asks for it.
+    #[must_use]
+    pub fn waits(&self, by_an_agent: bool) -> Waits {
+        Waits {
+            tier: self.tier,
+            needs_approval: self.starts_alone(by_an_agent).is_none(),
+            stops: self.stops.clone(),
+            ends: self.ends,
+        }
     }
 }
 
@@ -136,86 +147,120 @@ impl Allowed {
     }
 }
 
-/// [`classify_execution`], with what lets the run start with no approval: its
-/// plan is bound, and it only measures, or it is one fault that can be undone
-/// in a place that the operator says is not production.
+/// Judge a run by the server-owned bindings file next to `db_path`. A file
+/// that can not be read is an error. `daemon` is where the operator says that
+/// the daemon runs, and `known` what the executor of the run knows of it: only
+/// a bound plan needs it.
+///
+/// - Scoped principals require an exact binding.
+/// - Every unbound plan is T3: a caller can label arbitrary process code as a
+///   probe. So is a plan that only an admin bound over the API, unless the
+///   operator says that the place is not production: that admin may be the
+///   one who asks. So is one whose tools changed since it was bound.
+/// - A bound run starts with no approval when its plan only measures, or when
+///   the daemon has a name, the place is not production and nothing stops it
+///   ([`crate::alone`]).
 ///
 /// # Errors
 /// Returns why the run may not start, and what to do.
 pub fn judge_execution(
     db_path: &std::path::Path,
-    experiment: &Experiment,
-    injected: &std::collections::HashMap<String, String>,
-    env: &str,
-    target: Option<&str>,
+    run: RunToJudge<'_>,
     require_binding: bool,
     daemon: Option<&str>,
+    known: impl FnOnce() -> Known,
 ) -> Result<Judged, String> {
     let bindings = load(db_path)?;
-    let place = || own_place(db_path, experiment, injected, env, target, daemon);
-    judge_bound(
-        experiment,
-        injected,
-        env,
-        target,
-        require_binding,
-        &bindings,
-        place,
-    )
+    let place = || own_place(db_path, run, daemon);
+    judge_bound(run, require_binding, &bindings, place, daemon, known)
 }
 
-/// The tier a run would have once an admin bound its plan over the API, and
-/// whether a person still approves it.
+/// What a run would wait for once an admin bound its plan over the API.
 #[must_use]
 pub fn once_bound(
     db_path: &std::path::Path,
-    experiment: &Experiment,
-    injected: &std::collections::HashMap<String, String>,
-    env: &str,
-    target: Option<&str>,
+    run: RunToJudge<'_>,
     by_an_agent: bool,
     daemon: Option<&str>,
-) -> (Tier, bool) {
-    let place = own_place(db_path, experiment, injected, env, target, daemon);
-    let tier = tier_at(experiment, env, &place);
-    let alone = tier == Tier::T0 || (tier < Tier::T3 && !by_an_agent);
-    (tier, !alone)
+    known: &Known,
+) -> Waits {
+    let place = own_place(db_path, run, daemon);
+    let shape = shape_of(run, false, &place, daemon, known);
+    Waits {
+        tier: shape.tier,
+        needs_approval: !shape.alone || (by_an_agent && shape.tier != Tier::T0),
+        stops: shape.stops,
+        ends: shape.ends,
+    }
 }
 
-/// Where a run of the plan goes, on a daemon in `daemon`.
-fn own_place(
-    db_path: &std::path::Path,
-    experiment: &Experiment,
-    injected: &std::collections::HashMap<String, String>,
-    env: &str,
-    target: Option<&str>,
-    daemon: Option<&str>,
-) -> Place {
+/// Where a run goes, on a daemon in `daemon`.
+fn own_place(db_path: &std::path::Path, run: RunToJudge<'_>, daemon: Option<&str>) -> Place {
     let asked = Asked {
-        env,
-        target,
-        plan: Some((experiment, injected)),
+        env: run.env,
+        target: run.target,
+        plan: Some((run.plan, run.injected)),
         daemon,
     };
     place_of(db_path, &asked)
 }
 
-/// The tier of a plan that an admin bound over the API, for a run that goes
-/// to `place`: the one of its shape only where the operator says that it is
-/// not production.
-fn tier_at(experiment: &Experiment, env: &str, place: &Place) -> Tier {
-    if *place != Place::NotProduction {
-        return Tier::T3;
-    }
-    tier_of_shape(experiment, env)
+/// What a bound plan gets: its tier, whether it starts with no approval, and
+/// what of the plan stops it.
+struct Shape {
+    tier: Tier,
+    alone: bool,
+    stops: Vec<String>,
+    ends: Option<Ending>,
 }
 
-fn tier_of_shape(experiment: &Experiment, env: &str) -> Tier {
-    classify(&TierInput {
-        env: env.into(),
-        catalog_matched: false,
-        introspection: introspect(experiment),
-    })
+/// The [`Shape`] of a run that goes to `place`, bound by a line of the
+/// operator when `by_the_operator`, else by an admin over the API.
+fn shape_of(
+    run: RunToJudge<'_>,
+    by_the_operator: bool,
+    place: &Place,
+    daemon: Option<&str>,
+    known: &Known,
+) -> Shape {
+    let mut stops = known.not_as_it_says(run.plan, run.env);
+    let measures = run.plan.only_measures() && stops.is_empty();
+    let introspection = Introspection {
+        only_measures: measures,
+        ..introspect(run.plan)
+    };
+    let not_production = *place == Place::NotProduction;
+    let tier = if by_the_operator || not_production {
+        classify(&TierInput {
+            env: run.env.into(),
+            catalog_matched: false,
+            introspection,
+        })
+    } else {
+        Tier::T3
+    };
+    if measures {
+        let alone = tier == Tier::T0;
+        return Shape {
+            tier,
+            alone,
+            stops,
+            ends: None,
+        };
+    }
+    let ends = known
+        .how_it_ends(run.plan)
+        .map_err(|found| stops.extend(found))
+        .ok();
+    // A server that nobody named counts as production here, also with a line
+    // of the operator.
+    let alone = tier < Tier::T3 && daemon.is_some() && not_production && stops.is_empty();
+    Shape {
+        tier,
+        alone,
+        stops,
+        ends,
+    }
 }
 
 /// Whether an operator-owned binding authorizes this exact execution for
@@ -278,50 +323,60 @@ fn not_bound(env: &str, target: Option<&str>) -> String {
 }
 
 fn judge_bound(
-    experiment: &Experiment,
-    injected: &std::collections::HashMap<String, String>,
-    env: &str,
-    target: Option<&str>,
+    run: RunToJudge<'_>,
     require_binding: bool,
     bindings: &[Binding],
     place: impl FnOnce() -> Place,
+    daemon: Option<&str>,
+    known: impl FnOnce() -> Known,
 ) -> Result<Judged, String> {
-    if env.trim().is_empty() {
+    if run.env.trim().is_empty() {
         return Err(
             "The run names no environment, so Tumult does not know where it goes. Give the \
              name of the environment, such as dev."
                 .into(),
         );
     }
-    let hash = execution_hash(experiment, injected)?;
-    let of_the_run: Vec<&Binding> = bindings
+    let hash = execution_hash(run.plan, run.injected)?;
+    let mut of_the_run: Vec<&Binding> = bindings
         .iter()
-        .filter(|one| one.is_for(&hash, env, target))
+        .filter(|one| one.is_for(&hash, run.env, run.target))
         .collect();
-    let bound = !of_the_run.is_empty();
-    if !bound && require_binding {
-        return Err(not_bound(env, target));
+    if of_the_run.is_empty() && require_binding {
+        return Err(not_bound(run.env, run.target));
     }
-    let mut of_the_run = of_the_run;
     // A line of the operator says more than a click, so it comes first.
     of_the_run.sort_by_key(|one| !one.is_of_the_operator());
     let Some(binding) = of_the_run.first() else {
-        return Ok(Judged {
-            tier: Tier::T3,
-            allowed: None,
-        });
+        return Ok(waits_for_an_admin(Vec::new()));
     };
-    let place = place();
-    let tier = if binding.is_of_the_operator() {
-        tier_of_shape(experiment, env)
-    } else {
-        tier_at(experiment, env, &place)
-    };
-    let alone = tier == Tier::T0 || (tier < Tier::T3 && place == Place::NotProduction);
+    let known = known();
+    if let Some(bound) = &binding.tools {
+        let changed = crate::runs::changed_tools(bound, known.tools.as_ref());
+        if !changed.is_empty() {
+            return Ok(waits_for_an_admin(changed));
+        }
+    }
+    let shape = shape_of(run, binding.is_of_the_operator(), &place(), daemon, &known);
     Ok(Judged {
-        tier,
-        allowed: alone.then(|| Allowed((*binding).clone())),
+        tier: shape.tier,
+        is_allowed: true,
+        stops: shape.stops,
+        ends: shape.ends,
+        allowed: shape.alone.then(|| Allowed((*binding).clone())),
     })
+}
+
+/// A run that no line lets start: nobody bound its plan, or what it was bound
+/// with is not there any more, for `stops`.
+fn waits_for_an_admin(stops: Vec<String>) -> Judged {
+    Judged {
+        tier: Tier::T3,
+        is_allowed: false,
+        stops,
+        ends: None,
+        allowed: None,
+    }
 }
 
 /// Revalidate a recurring execution's original author, including disabled users,
@@ -363,30 +418,11 @@ pub fn actor_requires_binding(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn nowhere() -> Place {
-        Place::Unsaid
-    }
+    use tumult_core::tool_policy::Place as At;
+    use tumult_core::types::{ActivityType, ExperimentTarget};
 
-    fn tier_bound(
-        experiment: &Experiment,
-        injected: &std::collections::HashMap<String, String>,
-        env: &str,
-        target: Option<&str>,
-        require_binding: bool,
-        bindings: &[Binding],
-        place: impl FnOnce() -> Place,
-    ) -> Result<Tier, String> {
-        judge_bound(
-            experiment,
-            injected,
-            env,
-            target,
-            require_binding,
-            bindings,
-            place,
-        )
-        .map(|judged| judged.tier)
-    }
+    use crate::alone::{Effect, StepEffect};
+
     fn fault() -> Experiment {
         let action = tumult_core::types::Activity::default();
         Experiment {
@@ -395,6 +431,316 @@ mod tests {
             ..Experiment::default()
         }
     }
+
+    /// A plan of one probe.
+    fn look() -> Experiment {
+        let mut plan = fault();
+        plan.method[0].activity_type = ActivityType::Probe;
+        plan.rollbacks.clear();
+        plan
+    }
+
+    /// A line of the operator that binds `plan` to `env`.
+    fn line(plan: &Experiment, env: &str) -> Binding {
+        Binding {
+            sha256: execution_hash(plan, &Default::default()).unwrap(),
+            env: env.into(),
+            ..Binding::default()
+        }
+    }
+
+    fn clicked(plan: &Experiment, env: &str) -> Binding {
+        Binding {
+            id: Some("b-1".into()),
+            bound_by: Some("root".into()),
+            bound_at_ns: Some(1),
+            ..line(plan, env)
+        }
+    }
+
+    /// A lake with a real bindings file next to it.
+    fn lake(bindings: &[Binding]) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        let file = lake.with_extension("execution-bindings.json");
+        std::fs::write(file, serde_json::to_vec(bindings).unwrap()).unwrap();
+        (dir, lake)
+    }
+
+    /// How a run of `plan` in `dev` is judged on a daemon in `daemon`, by the
+    /// real file and the real place.
+    fn judged(
+        plan: &Experiment,
+        bindings: &[Binding],
+        daemon: Option<&str>,
+        known: &Known,
+    ) -> Judged {
+        let (_dir, lake) = lake(bindings);
+        let run = RunToJudge {
+            plan,
+            injected: &Default::default(),
+            env: "dev",
+            target: None,
+        };
+        judge_execution(&lake, run, false, daemon, || known.clone()).unwrap()
+    }
+
+    /// What each step of `plan` does, as it says itself.
+    fn known(plan: &Experiment) -> Known {
+        Known {
+            steps: Some(crate::test_effects::by_the_label()(plan)),
+            tools: None,
+        }
+    }
+
+    /// The tier, and whether the run starts with no approval.
+    fn seen(plan: &Experiment, binding: Binding, daemon: Option<&str>) -> (Tier, bool) {
+        let judged = judged(plan, &[binding], daemon, &known(plan));
+        (judged.tier, judged.starts_alone(false).is_some())
+    }
+
+    #[test]
+    fn a_run_that_nobody_bound_waits_for_an_admin_whatever_it_says_it_is() {
+        for plan in [fault(), look()] {
+            let judged = judged(&plan, &[], Some("lab"), &Known::default());
+            assert_eq!(judged, waits_for_an_admin(Vec::new()));
+        }
+    }
+
+    /// A server that nobody named counts as production for a start with no
+    /// approval, also when the operator wrote the line. The line still lowers
+    /// the tier, as it did.
+    #[test]
+    fn a_fault_starts_alone_only_on_a_daemon_that_has_a_name_that_is_not_production() {
+        for (daemon, click, by_the_operator) in [
+            (None, (Tier::T3, false), (Tier::T1, false)),
+            (Some("live"), (Tier::T3, false), (Tier::T1, false)),
+            (Some("lab"), (Tier::T1, true), (Tier::T1, true)),
+        ] {
+            let plan = fault();
+            assert_eq!(
+                seen(&plan, clicked(&plan, "dev"), daemon),
+                click,
+                "{daemon:?}"
+            );
+            let line = line(&plan, "dev");
+            assert_eq!(seen(&plan, line, daemon), by_the_operator, "{daemon:?}");
+        }
+    }
+
+    #[test]
+    fn a_plan_that_only_measures_starts_alone_by_a_click_only_in_a_test_place() {
+        for (daemon, click) in [
+            (None, (Tier::T3, false)),
+            (Some("live"), (Tier::T3, false)),
+            (Some("lab"), (Tier::T0, true)),
+        ] {
+            let plan = look();
+            assert_eq!(
+                seen(&plan, clicked(&plan, "dev"), daemon),
+                click,
+                "{daemon:?}"
+            );
+            // The word of the operator holds everywhere, as before.
+            let line = line(&plan, "dev");
+            assert_eq!(seen(&plan, line, daemon), (Tier::T0, true), "{daemon:?}");
+        }
+    }
+
+    /// A manifest says that the step acts. The label of the file is no proof,
+    /// for a click, for a line of the operator and for an agent.
+    #[test]
+    fn a_fault_that_is_called_a_probe_never_counts_as_one_that_only_measures() {
+        let known = Known {
+            steps: Some(vec![StepEffect {
+                place: At::Method(0),
+                effect: Effect::Stays,
+                in_the_method: Effect::Stays,
+                undoes: false,
+                is_known: true,
+            }]),
+            tools: None,
+        };
+        let plan = look();
+        for binding in [clicked(&plan, "dev"), line(&plan, "dev")] {
+            let judged = judged(&plan, &[binding], Some("lab"), &known);
+            assert_eq!(judged.tier, Tier::T1);
+            assert_eq!(judged.starts_alone(false), None);
+            assert_eq!(judged.starts_alone(true), None);
+            let why = judged.stops.join("; ");
+            assert!(
+                why.contains("the method step 1 says that it is a probe"),
+                "{why}"
+            );
+        }
+        assert!(!known.only_measures(&plan));
+        // Nor does one that nobody can tell of, as on a server that was told
+        // nothing.
+        assert!(!Known::default().only_measures(&plan));
+        let click = [clicked(&plan, "dev")];
+        let blind = judged(&plan, &click, Some("lab"), &Known::default());
+        assert_eq!((blind.tier, blind.starts_alone(false)), (Tier::T1, None));
+    }
+
+    /// The plan with `change`, bound by an admin on a test server: whether it
+    /// starts with no approval, and why not.
+    fn changed(change: impl FnOnce(&mut Experiment)) -> (bool, String) {
+        let mut plan = fault();
+        change(&mut plan);
+        let click = [clicked(&plan, "dev")];
+        let judged = judged(&plan, &click, Some("lab"), &known(&plan));
+        let alone = judged.starts_alone(false).is_some();
+        (alone, judged.stops.join("; "))
+    }
+
+    #[test]
+    fn a_plan_for_another_environment_than_the_run_waits() {
+        let named = |env: &str| ExperimentTarget {
+            system: "orders".into(),
+            technology: None,
+            environment: Some(env.into()),
+            criticality: None,
+            namespace: None,
+            version: None,
+        };
+        for (env, alone) in [("dev", true), (" DEV ", true), ("staging", false)] {
+            let (found, why) = changed(|plan| plan.target = Some(named(env)));
+            assert_eq!(found, alone, "{env}: {why}");
+            assert_eq!(why.contains("another environment"), !alone, "{env}: {why}");
+        }
+        // Also one that only measures, and one that the operator bound.
+        let mut plan = look();
+        plan.target = Some(named("staging"));
+        for binding in [clicked(&plan, "dev"), line(&plan, "dev")] {
+            assert_eq!(seen(&plan, binding, Some("lab")), (Tier::T1, false));
+        }
+    }
+
+    #[test]
+    fn a_tool_that_changed_since_the_click_makes_the_run_wait_with_the_reason() {
+        let tools = |digest: &str| -> Option<crate::runs::Tools> {
+            Some([("acme".to_string(), digest.to_string())].into())
+        };
+        let known = |digest| Known {
+            tools: tools(digest),
+            ..known(&fault())
+        };
+        let no_tools = Known {
+            tools: None,
+            ..known("1")
+        };
+        let click = Binding {
+            tools: tools("1"),
+            ..clicked(&fault(), "dev")
+        };
+        let click = [click];
+        let same = judged(&fault(), &click, Some("lab"), &known("1"));
+        assert!(same.is_allowed && same.starts_alone(false).is_some());
+        for (now, words) in [
+            (known("2"), "the tool acme changed"),
+            (no_tools, "can not be read"),
+        ] {
+            let judged = judged(&fault(), &click, Some("lab"), &now);
+            assert_eq!((judged.tier, judged.is_allowed), (Tier::T3, false));
+            assert_eq!(judged.starts_alone(false), None);
+            assert!(judged.stops[0].contains(words), "{:?}", judged.stops);
+        }
+        // A line of the operator, or of an older file, has none to compare.
+        let line = [line(&fault(), "dev")];
+        assert!(judged(&fault(), &line, Some("lab"), &known("2")).is_allowed);
+    }
+
+    #[test]
+    fn an_agent_waits_for_a_person_when_the_plan_has_a_fault() {
+        for (plan, alone) in [(fault(), false), (look(), true)] {
+            let click = [clicked(&plan, "dev")];
+            let judged = judged(&plan, &click, Some("lab"), &known(&plan));
+            assert_eq!(judged.starts_alone(true).is_some(), alone);
+            assert_eq!(judged.waits(true).needs_approval, !alone);
+            assert!(!judged.waits(false).needs_approval);
+        }
+    }
+
+    #[test]
+    fn what_a_click_would_change_is_told_before_it() {
+        let (_dir, lake) = lake(&[]);
+        let mut stays = fault();
+        stays.rollbacks[0].activity_type = ActivityType::Probe;
+        let then = |plan: &Experiment, agent, daemon| {
+            let run = RunToJudge {
+                plan,
+                injected: &Default::default(),
+                env: "dev",
+                target: None,
+            };
+            let waits = once_bound(&lake, run, agent, daemon, &known(plan));
+            (waits.tier, waits.needs_approval, waits.stops.len())
+        };
+        // The tier, whether a person still approves each run, and why.
+        for (plan, agent, expected) in [
+            (&look(), false, (Tier::T0, false, 0)),
+            (&look(), true, (Tier::T0, false, 0)),
+            (&fault(), false, (Tier::T1, false, 0)),
+            (&fault(), true, (Tier::T1, true, 0)),
+            (&stays, false, (Tier::T1, true, 1)),
+        ] {
+            assert_eq!(then(plan, agent, Some("lab")), expected);
+            for daemon in [None, Some("live")] {
+                let (tier, waits, _) = then(plan, agent, daemon);
+                assert_eq!((tier, waits), (Tier::T3, true), "{daemon:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_binding_is_for_its_environment_and_its_target_and_a_scoped_user_needs_one() {
+        let bound = Binding {
+            target: Some("db-a".into()),
+            ..line(&fault(), "staging")
+        };
+        let (_dir, lake) = lake(&[bound]);
+        let ask = |plan: &Experiment, env, target, scoped| {
+            let injected = Default::default();
+            let run = RunToJudge {
+                plan,
+                injected: &injected,
+                env,
+                target,
+            };
+            judge_execution(&lake, run, scoped, None, || known(plan)).map(|judged| judged.tier)
+        };
+        assert_eq!(ask(&fault(), "staging", Some("db-a"), true), Ok(Tier::T2));
+        assert!(is_bound(
+            &lake,
+            &fault(),
+            &Default::default(),
+            "staging",
+            Some("db-a")
+        )
+        .unwrap());
+        let mut other = fault();
+        other.title = "changed".into();
+        for (plan, env, target) in [
+            (&fault(), "dev", Some("db-a")),
+            (&fault(), "staging", Some("db-b")),
+            (&fault(), "staging", None),
+            (&other, "staging", Some("db-a")),
+        ] {
+            // Elsewhere it is unbound, and a scoped user is told whom to ask.
+            assert_eq!(ask(plan, env, target, false), Ok(Tier::T3));
+            assert!(!is_bound(&lake, plan, &Default::default(), env, target).unwrap());
+            let said = ask(plan, env, target, true).unwrap_err();
+            assert!(
+                said.starts_with("An admin has to allow this test in"),
+                "{said}"
+            );
+            assert!(said.contains("Ask an admin"), "{said}");
+            // It does not tell where: the reader may not see that environment.
+            assert_eq!(said.contains("staging"), env == "staging", "{said}");
+        }
+        assert!(ask(&fault(), " ", None, false).is_err());
+    }
+
     #[test]
     fn preview_token_hides_private_digest_and_expires_with_process_key() {
         let hash = execution_hash(&fault(), &Default::default()).unwrap();
@@ -421,6 +767,7 @@ mod tests {
             token_for_key("changed", &[1; 32])
         );
     }
+
     #[test]
     fn execution_hash_is_64_lowercase_hex_chars() {
         let hash = execution_hash(&fault(), &Default::default()).unwrap();
@@ -429,46 +776,12 @@ mod tests {
             .chars()
             .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
     }
+
     #[test]
     fn preview_token_matches_known_hmac_vector() {
         assert_eq!(
             token_for_key("abc", &[1; 32]),
             "322f7b23c97dcacfe1b902326fa9c91e61cb591c8e7a5bc93bc38730243cfb3a"
-        );
-    }
-    #[test]
-    fn caller_label_cannot_lower_unbound_fault_risk() {
-        assert_eq!(
-            tier_bound(
-                &fault(),
-                &Default::default(),
-                "dev",
-                None,
-                false,
-                &[],
-                nowhere
-            )
-            .unwrap(),
-            Tier::T3
-        );
-        assert!(tier_bound(
-            &fault(),
-            &Default::default(),
-            "dev",
-            None,
-            true,
-            &[],
-            nowhere
-        )
-        .is_err());
-    }
-    #[test]
-    fn calling_a_process_a_probe_does_not_bypass_review() {
-        let mut plan = fault();
-        plan.method[0].activity_type = tumult_core::types::ActivityType::Probe;
-        assert_eq!(
-            tier_bound(&plan, &Default::default(), "dev", None, false, &[], nowhere).unwrap(),
-            Tier::T3
         );
     }
 
@@ -494,127 +807,6 @@ mod tests {
             execution_hash(&fault(), &a).unwrap(),
             execution_hash(&fault(), &changed).unwrap()
         );
-    }
-
-    fn clicked(plan: &Experiment, env: &str) -> Binding {
-        Binding {
-            sha256: execution_hash(plan, &Default::default()).unwrap(),
-            env: env.into(),
-            target: None,
-            id: Some("b-1".into()),
-            bound_by: Some("root".into()),
-            bound_at_ns: Some(1),
-            name: None,
-            registry_id: None,
-            version: None,
-        }
-    }
-
-    /// The tier of a run of `plan` in `dev` with `bindings`, when it goes to
-    /// `place`.
-    fn tier(plan: &Experiment, bindings: &[Binding], place: Place) -> Tier {
-        let none = Default::default();
-        tier_bound(plan, &none, "dev", None, true, bindings, || place).unwrap()
-    }
-
-    #[test]
-    fn a_click_lowers_the_tier_only_where_the_operator_says_it_is_not_production() {
-        let mut probe = fault();
-        probe.method[0].activity_type = tumult_core::types::ActivityType::Probe;
-        probe.rollbacks.clear();
-        for (plan, shape) in [(&probe, Tier::T0), (&fault(), Tier::T1)] {
-            let click = [clicked(plan, "dev")];
-            for place in [Place::Unsaid, Place::Production("It is.".into())] {
-                assert_eq!(tier(plan, &click, place), Tier::T3);
-            }
-            assert_eq!(tier(plan, &click, Place::NotProduction), shape);
-            // A line of the operator is their word, with or without a click.
-            let mut line = clicked(plan, "dev");
-            line.bound_by = None;
-            for lines in [vec![line.clone()], vec![clicked(plan, "dev"), line]] {
-                assert_eq!(tier(plan, &lines, Place::Unsaid), shape);
-            }
-        }
-    }
-
-    /// Why a run of `plan` in `dev` with `bindings` starts with no approval,
-    /// when it goes to `place`.
-    fn alone(plan: &Experiment, bindings: &[Binding], place: Place, agent: bool) -> Option<String> {
-        let none = Default::default();
-        judge_bound(plan, &none, "dev", None, false, bindings, || place)
-            .unwrap()
-            .starts_alone(agent)
-    }
-
-    #[test]
-    fn an_allowed_fault_starts_alone_only_where_the_operator_says_it_is_not_production() {
-        let click = clicked(&fault(), "dev");
-        let mut line = click.clone();
-        line.bound_by = None;
-        let production = || Place::Production("It is.".into());
-        for binding in [&click, &line] {
-            let bindings = std::slice::from_ref(binding);
-            for place in [Place::Unsaid, production()] {
-                assert_eq!(alone(&fault(), bindings, place, false), None);
-            }
-            assert!(alone(&fault(), bindings, Place::NotProduction, false).is_some());
-            // An agent waits for a person, also for an allowed test.
-            assert_eq!(alone(&fault(), bindings, Place::NotProduction, true), None);
-        }
-        assert_eq!(alone(&fault(), &[], Place::NotProduction, false), None);
-    }
-
-    #[test]
-    fn a_fault_that_is_not_undone_waits_for_an_admin_also_when_it_is_allowed() {
-        let mut stays = fault();
-        stays.rollbacks.clear();
-        let click = [clicked(&stays, "dev")];
-        assert_eq!(tier(&stays, &click, Place::NotProduction), Tier::T3);
-        assert_eq!(alone(&stays, &click, Place::NotProduction, false), None);
-    }
-
-    #[test]
-    fn a_plan_is_bound_where_a_line_says_so_and_nowhere_else() {
-        let dir = tempfile::tempdir().unwrap();
-        let lake = dir.path().join("lake.duckdb");
-        crate::bindings::add(&lake, clicked(&fault(), "dev")).unwrap();
-        let none = Default::default();
-        for (env, target, expected) in [
-            ("dev", None, true),
-            ("dev", Some("db"), false),
-            ("staging", None, false),
-        ] {
-            let found = is_bound(&lake, &fault(), &none, env, target);
-            assert_eq!(found, Ok(expected), "{env} {target:?}");
-        }
-    }
-
-    #[test]
-    fn what_a_click_would_change_is_told_before_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let lake = dir.path().join("lake.duckdb");
-        let none = Default::default();
-        let mut probe = fault();
-        probe.method[0].activity_type = tumult_core::types::ActivityType::Probe;
-        probe.rollbacks.clear();
-        let mut stays = fault();
-        stays.rollbacks.clear();
-        let then = |plan: &Experiment, agent, daemon| {
-            once_bound(&lake, plan, &none, "dev", None, agent, daemon)
-        };
-        // The tier, and whether a person still approves each run.
-        for (plan, agent, expected) in [
-            (&probe, false, (Tier::T0, false)),
-            (&probe, true, (Tier::T0, false)),
-            (&fault(), false, (Tier::T1, false)),
-            (&fault(), true, (Tier::T1, true)),
-            (&stays, false, (Tier::T3, true)),
-        ] {
-            assert_eq!(then(plan, agent, Some("lab")), expected, "{expected:?}");
-            for daemon in [None, Some("live")] {
-                assert_eq!(then(plan, agent, daemon), (Tier::T3, true), "{daemon:?}");
-            }
-        }
     }
 
     #[test]
@@ -643,95 +835,5 @@ mod tests {
             line,
             "the operator of the server allowed this test in dev on the target db"
         );
-    }
-
-    #[test]
-    fn a_plan_that_is_bound_elsewhere_is_unbound_here_and_a_scoped_user_is_told_whom_to_ask() {
-        let click = [clicked(&fault(), "staging")];
-        let none = Default::default();
-        let ask = |scoped, target| {
-            tier_bound(&fault(), &none, "dev", target, scoped, &click, || {
-                Place::NotProduction
-            })
-        };
-        assert_eq!(ask(false, None), Ok(Tier::T3));
-        assert_eq!(ask(false, Some("db")), Ok(Tier::T3));
-        let said = ask(true, Some("db")).unwrap_err();
-        assert!(
-            said.starts_with(
-                "An admin has to allow this test in \"dev\" on the target \"db\" first"
-            ),
-            "{said}"
-        );
-        // It does not tell where: the reader may not see that environment.
-        assert!(!said.contains("staging"), "{said}");
-    }
-
-    #[test]
-    fn binding_pins_resolved_target_and_environment() {
-        let original = fault();
-        let bindings = vec![Binding {
-            sha256: execution_hash(&original, &Default::default()).unwrap(),
-            env: "staging".into(),
-            target: Some("db-a".into()),
-            id: None,
-            bound_by: None,
-            bound_at_ns: None,
-            name: None,
-            registry_id: None,
-            version: None,
-        }];
-        assert_eq!(
-            tier_bound(
-                &original,
-                &Default::default(),
-                "staging",
-                Some("db-a"),
-                true,
-                &bindings,
-                nowhere
-            )
-            .unwrap(),
-            Tier::T2
-        );
-        assert_eq!(
-            tier_bound(
-                &original,
-                &Default::default(),
-                "dev",
-                Some("db-a"),
-                false,
-                &bindings,
-                nowhere
-            ),
-            Ok(Tier::T3)
-        );
-        assert!(tier_bound(
-            &original,
-            &Default::default(),
-            "staging",
-            Some("db-b"),
-            true,
-            &bindings,
-            nowhere
-        )
-        .is_err());
-        let mut changed = original;
-        changed.method[0].provider = tumult_core::types::Provider::Process {
-            path: "remote-fault".into(),
-            arguments: vec!["other-host".into()],
-            env: Default::default(),
-            timeout_s: None,
-        };
-        assert!(tier_bound(
-            &changed,
-            &Default::default(),
-            "staging",
-            Some("db-a"),
-            true,
-            &bindings,
-            nowhere
-        )
-        .is_err());
     }
 }

@@ -19,7 +19,7 @@ const ALONE: &str = "approved by the person who asked for it";
 
 /// A fault whose plan is aimed at `environment`.
 fn aimed_at(environment: &str) -> String {
-    WHOLE_FAULT
+    crate::bindings::WHOLE_FAULT
         .replace("title: a whole fault", "title: a fault of one person")
         .replace(
             "environment: dev",
@@ -170,7 +170,7 @@ async fn a_plan_aimed_at_production_needs_another_person_whatever_the_run_is_cal
 
 /// Each of bound and unbound, on a daemon whose operator says nothing, says
 /// that it is a test server, or says production. A bound plan starts with no
-/// approval where the operator says that it is not production.
+/// approval on a daemon that the operator says is not in production.
 #[tokio::test]
 async fn the_requester_approves_alone_only_where_the_operator_says_it_is_not_production() {
     let plan = aimed_at("dev");
@@ -197,7 +197,8 @@ async fn the_requester_approves_alone_only_where_the_operator_says_it_is_not_pro
             if bound {
                 bind(&p, &plan, &["dev"]);
             }
-            if bound && refused.is_none() {
+            // A server that nobody named starts nothing alone.
+            if bound && daemon.is_some() && refused.is_none() {
                 assert_starts_alone(way, &p, &plan, &told).await;
                 continue;
             }

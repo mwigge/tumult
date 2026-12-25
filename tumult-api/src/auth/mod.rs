@@ -72,6 +72,9 @@ pub struct Principal {
     /// agent, whatever the kind of its token, or with none while auth is
     /// open. Only the policy for agents reads it.
     pub for_a_client: bool,
+    /// The request came with an API token, and not with the session of a
+    /// person who signed in.
+    pub by_token: bool,
 }
 
 /// The agent a user acts through: the request came with a token for MCP.
@@ -97,6 +100,7 @@ impl Principal {
             synthetic: true,
             through_agent: None,
             for_a_client: false,
+            by_token: false,
         }
     }
 

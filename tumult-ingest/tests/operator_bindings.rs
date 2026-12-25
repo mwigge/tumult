@@ -19,9 +19,7 @@ fn the_file_that_the_operator_names_is_read_and_never_written() {
         id: Some("b-1".into()),
         bound_by: Some("root".into()),
         bound_at_ns: Some(1),
-        name: None,
-        registry_id: None,
-        version: None,
+        ..Default::default()
     };
     let mut env = EnvGuard::lock();
     // A blank value names no file.

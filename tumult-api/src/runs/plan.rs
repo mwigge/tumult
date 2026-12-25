@@ -136,15 +136,16 @@ fn rule_of(error: &str) -> &'static str {
     RULE_DEFINITION
 }
 
-/// The private hash of the plan of `def` with the values `vars`, for an admin
-/// who binds it to `env`. A plan that the daemon would refuse there is a 422
-/// with each refusal, as for a run.
+/// What an admin binds of the plan of `def` with the values `vars` to `env`:
+/// its private hash, and its tools with their digests. A plan that the daemon
+/// would refuse there is a 422 with each refusal, as for a run. So is one that
+/// is not what it says: for another environment, or a fault called a probe.
 pub(crate) async fn plan_to_bind(
     state: &ApiState,
     def: &RegisteredDefinition,
     vars: &HashMap<String, String>,
     env: &str,
-) -> Result<String, ApiError> {
+) -> Result<(String, Tools), ApiError> {
     let toon = &def.definition_toon;
     let refused = |rule: &str, reason: &str| super::can_not_start(&[Refusal::new(rule, reason)]);
     let (resolved, injected) = super::prepared(state, toon, vars)
@@ -157,9 +158,26 @@ pub(crate) async fn plan_to_bind(
     if !refusals.is_empty() {
         return Err(super::can_not_start(&refusals));
     }
-    tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
-        .map_err(crate::error::bad_request)
+    let known = super::known(state, &resolved, env).await?;
+    let untrue: Vec<Refusal> = known
+        .not_as_it_says(&resolved, env)
+        .into_iter()
+        .map(|reason| Refusal::new(NOT_AS_IT_SAYS, reason))
+        .collect();
+    if !untrue.is_empty() {
+        return Err(super::can_not_start(&untrue));
+    }
+    let tools = known
+        .tools
+        .ok_or_else(|| refused("tool.not_ready", "the tools of the test can not be read"))?;
+    let hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
+        .map_err(crate::error::bad_request)?;
+    Ok((hash, tools))
 }
+
+/// The rule of a plan that an admin can not allow, as it says something that
+/// is not so.
+const NOT_AS_IT_SAYS: &str = "binding.not_as_it_says";
 
 /// What the daemon says to a run of `def` as `req` asks for it.
 async fn answer_of(
@@ -302,11 +320,12 @@ async fn context_of(
     resolved: &Experiment,
     injected: &HashMap<String, String>,
 ) -> Result<Value, ApiError> {
-    use tumult_ingest::execution_policy::{is_bound, judge_execution, once_bound};
+    use tumult_ingest::execution_policy::is_bound;
     let env = &*req.env;
     let target = req.target.as_deref();
     let scoped = !principal.env_scopes.is_empty();
     let daemon = state.daemon();
+    let daemon_name = daemon.environment.as_deref();
     let place = tumult_ingest::own_run::place_of(
         &state.db_path,
         &tumult_ingest::own_run::Asked {
@@ -316,30 +335,21 @@ async fn context_of(
             daemon: daemon.environment.as_deref(),
         },
     );
+    let run = super::Run {
+        plan: resolved.clone(),
+        injected: injected.clone(),
+        env: env.to_string(),
+        target: req.target.clone(),
+    };
+    let agent = principal.is_an_agent();
+    let (judged, once_allowed) = super::judge(state, run, scoped, agent).await?;
+    // Bindings that can not be read are the error of the run below.
     let bound = is_bound(&state.db_path, resolved, injected, env, target);
-    // Bindings that can not be read are the error of the tier below.
-    let binding = bound.as_ref().ok().map(|bound| {
-        let agent = principal.is_an_agent();
-        let then = once_bound(
-            &state.db_path,
-            resolved,
-            injected,
-            env,
-            target,
-            agent,
-            daemon.environment.as_deref(),
-        );
-        crate::bindings::of_a_dry_run(principal, *bound, then, &place)
+    let binding = bound.is_ok().then(|| {
+        let known_here = judged.as_ref().ok();
+        crate::bindings::of_a_dry_run(principal, known_here, once_allowed, &place, daemon_name)
     });
-    let judged = match judge_execution(
-        &state.db_path,
-        resolved,
-        injected,
-        env,
-        target,
-        scoped,
-        daemon.environment.as_deref(),
-    ) {
+    let judged = match judged {
         Ok(judged) => judged,
         Err(error) => {
             return Ok(json!({"env": env, "target": target, "error": error, "binding": binding}))

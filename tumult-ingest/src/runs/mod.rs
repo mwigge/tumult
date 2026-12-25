@@ -36,10 +36,14 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityExecutor;
+use tumult_core::types::Experiment;
 use tumult_lake::{Store, StoreError, Writer};
 
+use crate::alone::{EffectsOf, Known};
+use crate::execution_policy::{judge_execution, Judged, RunToJudge};
 use crate::{Batch, IngestError, IngestWriter};
 
+pub(crate) use binding::changed_tools;
 pub use binding::{Changes, Reread, Tools};
 pub use judge::{Refusal, RULE_DEFINITION};
 pub use operator_steps::{operator_steps_in, UNDER_OPERATOR_ENTRIES};
@@ -67,12 +71,47 @@ struct Shared {
     shutdown: CancellationToken,
     /// Where the operator says that this daemon runs.
     own_environment: RwLock<Option<String>>,
+    /// What the steps of a plan do; `None` until someone who knows says it.
+    effects: RwLock<Option<EffectsOf>>,
 }
 
 impl Shared {
     fn own_environment(&self) -> Option<String> {
         let own = self.own_environment.read();
         own.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// What the executor of a run in `env` knows of `plan`, and what its steps
+    /// do.
+    fn known(&self, plan: &Experiment, env: &str) -> Known {
+        self.known_to(self.executor_in(Some(env)).as_ref(), plan)
+    }
+
+    fn known_to(&self, executor: &dyn ActivityExecutor, plan: &Experiment) -> Known {
+        let effects = self.effects.read().unwrap_or_else(PoisonError::into_inner);
+        Known::of(executor, effects.as_ref(), plan)
+    }
+
+    /// Judge `run` with what the executor of such a run knows of it.
+    fn judge(&self, run: RunToJudge<'_>, require_binding: bool) -> Result<Judged, String> {
+        let known = || self.known(run.plan, run.env);
+        self.judge_knowing(run, require_binding, known)
+    }
+
+    fn judge_knowing(
+        &self,
+        run: RunToJudge<'_>,
+        require_binding: bool,
+        known: impl FnOnce() -> Known,
+    ) -> Result<Judged, String> {
+        let daemon = self.own_environment();
+        judge_execution(
+            &self.db_path,
+            run,
+            require_binding,
+            daemon.as_deref(),
+            known,
+        )
     }
 
     /// The executor of a run in `env`; `None` when no environment is named

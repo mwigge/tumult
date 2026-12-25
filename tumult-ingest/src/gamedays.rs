@@ -21,7 +21,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use tumult_lake::{rollback_status, run_state, Reader, Store};
 
-use crate::execution_policy::judge_execution;
+use crate::execution_policy::RunToJudge;
 use crate::runs::{prepare_run, EnqueueError, RunQueue, RunRequest};
 use crate::IngestWriter;
 
@@ -155,15 +155,13 @@ async fn advance_one(
             "campaign definition failed to resolve; check definition and configured sources"
                 .to_string()
         })?;
-    let judged = judge_execution(
-        db_path,
-        &experiment,
-        &injected,
-        &env,
-        None,
-        require_binding,
-        runs.own_environment().as_deref(),
-    )?;
+    let run = RunToJudge {
+        plan: &experiment,
+        injected: &injected,
+        env: &env,
+        target: None,
+    };
+    let judged = runs.judge(run, require_binding)?;
     let request = RunRequest {
         registry_id: def.id,
         definition_toon: def.definition_toon,

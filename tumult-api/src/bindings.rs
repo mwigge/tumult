@@ -17,8 +17,9 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_auth::Role;
-use tumult_ingest::approvals::Tier;
+use tumult_ingest::alone::Ending;
 use tumult_ingest::bindings::{self, Binding, NotChanged};
+use tumult_ingest::execution_policy::{Judged, Waits};
 use tumult_ingest::own_run::Place;
 
 use crate::auth::Principal;
@@ -104,13 +105,16 @@ fn shown(binding: &Binding) -> Value {
         "target": binding.target,
         "bound_by": binding.bound_by,
         "bound_at_ns": binding.bound_at_ns,
+        "with_token": binding.with_token,
     })
 }
 
 /// `POST /api/bindings` — let a test run in one environment and on one
 /// target. The daemon resolves the plan as a dry run does. A plan it would
-/// refuse is a 422 with its `refusals`, and is not bound. 201 with the
-/// `binding`; for a plan that is bound there already, that binding. 409 when
+/// refuse is a 422 with its `refusals`, and is not bound. So is one that names
+/// another environment, or calls a fault a probe. 201 with the
+/// `binding`; for a plan that is bound there already, a 200 with that
+/// binding. 409 when
 /// the list is a file of the operator, or when `execution_hash` is of
 /// another plan. Only a person who is an admin of every environment may.
 pub async fn create(
@@ -131,7 +135,7 @@ pub async fn create(
         crate::runs::registry_or_404(&state, &principal, &req.registry_id, Some(&env), target)
             .await?;
     crate::runs::require_runnable(&state, &def).await?;
-    let sha256 = crate::runs::plan_to_bind(&state, &def, &req.vars, &env).await?;
+    let (sha256, tools) = crate::runs::plan_to_bind(&state, &def, &req.vars, &env).await?;
     if let Some(expected) = req.execution_hash.as_deref() {
         crate::runs::require_the_seen_plan(expected, &sha256, &env, target)?;
     }
@@ -147,16 +151,22 @@ pub async fn create(
         name: Some(def.name),
         registry_id: Some(def.id),
         version: Some(def.content_hash),
+        tools: Some(tools),
+        with_token: principal.by_token,
     };
     let db_path = std::sync::Arc::clone(&state.db_path);
-    let binding = on_the_file(move || bindings::add(&db_path, new))
+    let (binding, changed) = on_the_file(move || bindings::add(&db_path, new))
         .await?
         .map_err(|why| not_changed(&why))?;
-    log_the_change(&principal, "made", &binding);
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({"binding": shown(&binding)})),
-    ))
+    if changed {
+        log_the_change(&principal, "made", &binding);
+    }
+    let status = if changed {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(json!({"binding": shown(&binding)}))))
 }
 
 /// The line in the log for a change of the bindings: who, and what, with no
@@ -173,6 +183,7 @@ fn log_the_change(principal: &Principal, change: &str, binding: &Binding) {
             tumult.registry.id = binding.registry_id.as_deref(),
             tumult.environment = binding.env.as_str(),
             tumult.target = binding.target.as_deref(),
+            tumult.binding.with_token = principal.by_token,
         },
         "the execution bindings changed"
     );
@@ -226,29 +237,43 @@ pub async fn delete(
     Ok(Json(json!({"ok": true})))
 }
 
-/// What a dry run says of the binding of its plan: `allowed_here` is whether
-/// the plan is bound to the environment and the target, `tier` and
-/// `approver_role` what a run of it has once an admin binds it here,
-/// `needs_another_person` why the one who asks could not approve it then,
-/// `how_to_start_alone` the setting that is missing when the operator says
-/// nothing of the place, and
-/// `you_may_change` whether the caller can bind it now.
+/// What a dry run says of the binding of its plan. `allowed_here` is whether
+/// the plan is bound to the environment and the target, with the tools it has
+/// now. The others are what a run waits for with that binding, or once an
+/// admin makes one here: `tier`, `needs_approval`, `approver_role`,
+/// `needs_another_person`, why the one who asks could not approve it, and
+/// `stops`, what of the plan holds it, with what to change, and `ends`, how the
+/// fault of a run that starts alone ends.
+///
+/// `changed` is what changed since an admin allowed the test.
+/// `how_to_start_alone` is the setting that is missing when the operator says
+/// nothing of the place, and `you_may_change` whether the caller can bind it
+/// now.
 pub(crate) fn of_a_dry_run(
     principal: &Principal,
-    is_bound: bool,
-    (tier, waits): (Tier, bool),
+    judged: Option<&Judged>,
+    once_allowed: Waits,
     place: &Place,
+    daemon: Option<&str>,
 ) -> Value {
     let of_the_operator = bindings::is_kept_by_the_operator();
-    // Nobody said what kind of server this is: the one setting that opens it.
-    let how = (*place == Place::Unsaid).then_some(Place::HOW_TO_START_ALONE);
-    let role = waits.then(|| crate::release::approver_role(tier.as_str()).as_str());
+    let here = judged.filter(|judged| judged.is_allowed);
+    let changed = judged.filter(|judged| !judged.is_allowed);
+    let waits = here.map_or(once_allowed, |here| here.waits(principal.is_an_agent()));
+    let role = waits
+        .needs_approval
+        .then(|| crate::release::approver_role(waits.tier.as_str()).as_str());
+    let may_be_named = daemon.is_none() && !matches!(place, Place::Production(_));
+    let how = (may_be_named && waits.needs_approval).then_some(Place::HOW_TO_START_ALONE);
     json!({
-        "allowed_here": is_bound,
-        "tier": tier.as_str(),
-        "needs_approval": waits,
+        "allowed_here": here.is_some(),
+        "changed": changed.map(|judged| &judged.stops),
+        "tier": waits.tier.as_str(),
+        "needs_approval": waits.needs_approval,
         "approver_role": role,
-        "needs_another_person": place.needs_another_person().filter(|_| waits),
+        "needs_another_person": place.needs_another_person().filter(|_| waits.needs_approval),
+        "stops": waits.stops,
+        "ends": waits.ends.map(Ending::in_words),
         "how_to_start_alone": how,
         "kept_by_operator": of_the_operator,
         "you_may_change": may_change(principal) && !of_the_operator,

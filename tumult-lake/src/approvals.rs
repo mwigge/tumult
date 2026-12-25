@@ -799,13 +799,23 @@ impl Reader {
     }
 
     /// The runs that started with no approval because their test is allowed,
-    /// newest first: `run_id`, `definition_name`, `env`, `started_at_ns`,
-    /// `run_state`, and in `allowed` who allowed the test, where and when.
+    /// newest first, at most `limit`: those of `envs`, or of every
+    /// environment when it is empty, that started from `from_ns` to
+    /// `until_ns`. Each has `run_id`, `definition_name`, `env`,
+    /// `started_at_ns`, `run_state`, and in `allowed` who allowed the test,
+    /// where and when.
     ///
     /// # Errors
     /// Returns an error if the query fails.
-    pub fn allowed_runs(&self, limit: u32) -> Result<Vec<serde_json::Value>, StoreError> {
-        self.query_json_rows(&sql::approvals::allowed_runs(limit))
+    pub fn allowed_runs(
+        &self,
+        limit: u32,
+        envs: &[String],
+        (from_ns, until_ns): (i64, i64),
+    ) -> Result<Vec<serde_json::Value>, StoreError> {
+        let period = [from_ns.to_string(), until_ns.to_string()];
+        let binds: Vec<&str> = period.iter().chain(envs).map(String::as_str).collect();
+        self.query_json_rows_bound(&sql::approvals::allowed_runs(limit, envs.len()), &binds)
     }
 
     /// Every approval request with its run's definition name and decision

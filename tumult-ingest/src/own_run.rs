@@ -117,10 +117,10 @@ impl Place {
 
     /// The one setting that lets an allowed test start with no approval.
     pub const HOW_TO_START_ALONE: &'static str =
-        "Tumult does not know what kind of server this is, so each run waits for another admin. \
-         Is it a test server? The admin adds TUMULT_ENVIRONMENT=dev to the settings of tumultd \
-         and starts it again. Then a run of an allowed test starts without an approval, when \
-         its fault can be undone.";
+        "Tumult does not know what kind of server this is, so it treats it as production: a \
+         person approves each run that could start at once elsewhere. Is it a test server? The \
+         admin adds TUMULT_ENVIRONMENT=dev to the settings of tumultd and starts it again. Then a \
+         run of an allowed test starts without an approval, when a rollback undoes its fault.";
 
     /// Whom the one who asked turns to.
     const ASK: &'static str = "Ask a person who may approve it to open the page of this run.";
@@ -223,9 +223,7 @@ mod tests {
             id: Some("b-1".into()),
             bound_by: Some("root".into()),
             bound_at_ns: Some(1),
-            name: None,
-            registry_id: None,
-            version: None,
+            ..Default::default()
         };
         crate::bindings::add(&db_path, click).unwrap();
         // Nor is its name one that the operator gave.

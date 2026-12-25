@@ -299,8 +299,8 @@ services:
         # closed. See the header of the script.
         sh /incidents/seed-incidents.sh "$$API" "$$AUTH" || broke incidents
         # GameDay: register the platform campaign, bind its four reviewed
-        # experiments to env dev, then run one campaign that admin launches.
-        # Its allowed steps start alone, and admin approves those of T3.
+        # experiments to env demo, then run one campaign that admin launches.
+        # Its allowed steps start alone, and admin approves the one of T3.
         # See the script header.
         sh /gamedays/seed-gameday.sh "$$API" "$$AUTH" "$$BOB_AUTH" || broke gameday
         # SLOs: 14 days of made-up requests of api-worker and three SLOs on

@@ -225,16 +225,15 @@ async fn ask(
             .map_err(bad_request)?;
         require_the_seen_plan(expected, &actual, &req.env, req.target.as_deref())?;
     }
-    let judged = tumult_ingest::execution_policy::judge_execution(
-        &state.db_path,
-        &experiment,
-        &injected,
-        &req.env,
-        req.target.as_deref(),
-        !principal.env_scopes.is_empty(),
-        state.daemon().environment.as_deref(),
-    )
-    .map_err(forbidden)?;
+    let run = super::Run {
+        plan: experiment.clone(),
+        injected: injected.clone(),
+        env: req.env.name.clone(),
+        target: req.target.clone(),
+    };
+    let scoped = !principal.env_scopes.is_empty();
+    let (judged, _) = super::judge(state, run, scoped, principal.is_an_agent()).await?;
+    let judged = judged.map_err(forbidden)?;
     let expected_hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
         .map_err(bad_request)?;
     let request = RunRequest {

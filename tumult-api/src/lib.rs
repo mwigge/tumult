@@ -398,6 +398,16 @@ impl ApiState {
         autopilot_policy: Option<Arc<tumult_autopilot::LoadedPolicy>>,
         secure_cookies: bool,
     ) -> Self {
+        // The run queue can not know it by itself: it judges with this which
+        // allowed test starts alone.
+        if let Some(runs) = &runs {
+            let sources = runs.sources();
+            runs.knows_effects(Arc::new(move |plan| {
+                // A policy that is not taken refuses the plan by its own rule.
+                let policy = sources().ok();
+                tumult_intelligence::agent_policy::effects_of(plan, policy.as_deref())
+            }));
+        }
         Self {
             db_path: Arc::new(db_path),
             metrics_dir: Arc::new(metrics_dir),

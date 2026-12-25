@@ -39,8 +39,8 @@ Run the campaign in one of two ways:
 - In Krönika: type the **Environment** on the page of the GameDay. Select
   **Look at the steps**: it says what each step waits for, and an admin
   [allows](execution-bindings.md) the rest with one button. A step that nobody
-  allowed waits for an admin. Outside production an allowed step starts at
-  once, when its fault can be undone. Then press **Run GameDay**.
+  allowed waits for an admin. On a test server an allowed step starts at
+  once, when its fault ends by itself or the step undoes it. Then press **Run GameDay**.
 - From a terminal: `tumult gameday run <file>`. Set `TUMULT_DAEMON_URL`,
   and an operator token in `TUMULT_DAEMON_TOKEN`, and the GameDay lands in
   Krönika as a campaign, with its score.
