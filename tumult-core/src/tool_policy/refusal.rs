@@ -311,45 +311,54 @@ fn line_of(step: &RefusedStep, experiment: Option<&Experiment>) -> String {
 /// The words for the file in a command of the admin.
 const THE_FILE: &str = "<file>";
 
-/// `reason`, a refusal for a run of the service with the tool policy
+/// The refusals `reasons` of a run of the service with the tool policy
 /// `policy`, with the file of that service in each command of the admin.
 /// Without it `tumult tools` writes the file of the CLI, which no service
 /// reads. The caller learns no folder of the host: only the system file,
-/// which has the same name on every host, is named.
+/// which has the same name on every host, is named. For any other one, the
+/// last reason with a command says once which file is meant.
 #[must_use]
-pub fn for_the_service(reason: &str, policy: &super::ToolPolicy) -> String {
+pub fn for_the_service(reasons: Vec<String>, policy: &super::ToolPolicy) -> Vec<String> {
     const COMMAND: &str = "tumult tools allow-";
-    if !reason.contains(COMMAND) {
-        return reason.to_string();
-    }
     let system = policy
         .path()
         .filter(|path| super::is_the_system_file(path))
         .map(|path| path.display().to_string());
     let file = system.as_deref().unwrap_or(THE_FILE);
-    let lines: Vec<String> = reason
-        .lines()
-        .map(|line| {
-            if line.contains(COMMAND) {
-                return format!("{line} --policy {file}");
-            }
-            line.to_string()
+    let last = reasons.iter().rposition(|reason| reason.contains(COMMAND));
+    let mut reasons: Vec<String> = reasons
+        .into_iter()
+        .map(|reason| {
+            let lines: Vec<String> = reason
+                .split('\n')
+                .map(|line| {
+                    if line.contains(COMMAND) {
+                        return format!("{line} --policy {file}");
+                    }
+                    line.to_string()
+                })
+                .collect();
+            lines.join("\n")
         })
         .collect();
-    let said = lines.join("\n");
-    match (system, policy.path()) {
-        (Some(_), _) => said,
-        (None, Some(_)) => format!(
-            "{said}. {THE_FILE} is the tool policy file of this server: its log names it at the \
-             start"
-        ),
-        (None, None) => format!(
-            "{said}. This server has no tool policy file yet, so {THE_FILE} is a new one, such \
-             as tools.toon. Then the admin starts the server again with \
-             TUMULT_TOOL_POLICY={THE_FILE}"
-        ),
-    }
+    let Some(last) = last.filter(|_| system.is_none()) else {
+        return reasons;
+    };
+    reasons[last].push_str(if policy.path().is_some() {
+        THE_FILE_IS_THERE
+    } else {
+        THE_FILE_IS_NEW
+    });
+    reasons
 }
+
+/// Which file is meant by [`THE_FILE`] on a service that reads one.
+const THE_FILE_IS_THERE: &str =
+    ". <file> is the tool policy file of this server: its log names it at the start";
+
+/// Which file is meant by [`THE_FILE`] on a service that reads none.
+const THE_FILE_IS_NEW: &str = ". This server has no tool policy file yet, so <file> is a new one, \
+     such as tools.toon. Then the admin starts the server again with TUMULT_TOOL_POLICY=<file>";
 
 /// The refusal with each step named by its place only.
 impl std::fmt::Display for PlanRefusal {
@@ -525,52 +534,58 @@ mod tests {
     }
 
     #[test]
-    fn a_service_names_its_own_file_in_the_command_of_the_admin() {
-        let refused = "Ask an admin, who can list it with: tumult tools allow-host shop:80";
+    fn a_service_names_its_own_file_in_each_command_of_the_admin_and_explains_it_once() {
+        let ask = "Ask an admin, who can list it with: tumult tools allow-host shop:80";
+        let other = "step 'a' has no url that Tumult can call.";
+        let reasons = || vec![ask.to_string(), ask.to_string(), other.to_string()];
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tools.toon");
+        let with_file = format!("{ask} --policy <file>");
 
-        let none = for_the_service(refused, &ToolPolicy::without_file());
         assert_eq!(
-            none,
-            format!(
-                "{refused} --policy <file>. This server has no tool policy file yet, so <file> is \
-                 a new one, such as tools.toon. Then the admin starts the server again with \
-                 TUMULT_TOOL_POLICY=<file>"
-            )
+            for_the_service(reasons(), &ToolPolicy::without_file()),
+            [
+                with_file.clone(),
+                format!(
+                    "{with_file}. This server has no tool policy file yet, so <file> is a new \
+                     one, such as tools.toon. Then the admin starts the server again with \
+                     TUMULT_TOOL_POLICY=<file>"
+                ),
+                other.to_string(),
+            ]
         );
 
         std::fs::write(&path, "http_hosts[1]: other:80\n").unwrap();
         let policy = ToolPolicy::load_first(std::slice::from_ref(&path)).unwrap();
-        let named = for_the_service(refused, &policy);
         assert_eq!(
-            named,
-            format!(
-                "{refused} --policy <file>. <file> is the tool policy file of this server: its \
-                 log names it at the start"
-            )
+            for_the_service(reasons(), &policy),
+            [
+                with_file.clone(),
+                format!(
+                    "{with_file}. <file> is the tool policy file of this server: its log names \
+                     it at the start"
+                ),
+                other.to_string(),
+            ]
         );
-
-        let two = for_the_service(
-            "1 value is refused:\nAn admin lists a variable with: tumult tools allow-env <NAME>",
-            &policy,
-        );
+        let two = "1 value is refused:\nAn admin lists one with: tumult tools allow-env <NAME>";
+        let two = for_the_service(vec![two.to_string()], &policy).remove(0);
         assert!(
             two.starts_with(
-                "1 value is refused:\nAn admin lists a variable with: tumult tools allow-env \
-                 <NAME> --policy <file>. "
+                "1 value is refused:\nAn admin lists one with: tumult tools allow-env <NAME> \
+                 --policy <file>. "
             ),
             "{two}"
         );
+        assert_eq!(for_the_service(vec![other.into()], &policy), [other]);
+
         // The system file has the same name on every host.
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set(super::super::TEST_SYSTEM_POLICY_VARIABLE, &path);
         assert_eq!(
-            for_the_service(refused, &policy),
-            format!("{refused} --policy {}", path.display())
+            for_the_service(vec![ask.into()], &policy),
+            [format!("{ask} --policy {}", path.display())]
         );
-        let other = "step 'a' has no url that Tumult can call.";
-        assert_eq!(for_the_service(other, &policy), other);
     }
 
     #[test]

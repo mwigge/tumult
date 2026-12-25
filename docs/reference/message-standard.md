@@ -56,6 +56,10 @@ refusal. It is written once, next to the rule, and the others show it. The
 words of the tool policy are in `tumult-core/src/tool_policy/words.rs`, and a
 test holds that each of them has a what, a why and a next step.
 
+Only the next step may differ, where another one is true. `tumultd` adds its
+own tool policy file to the command of the admin, as `tumult tools` writes the
+file of the CLI without it.
+
 You may change the words. Do not change what a program reads: the name of a
 rule such as `tool.process_not_listed`, the name of an event, an exit code or
 the name of a JSON field.

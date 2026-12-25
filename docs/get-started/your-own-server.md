@@ -90,7 +90,7 @@ After a few lines it says:
 Krönika is ready: open this address in a browser ... url.full="http://127.0.0.1:4318/"
 ```
 
-It serves this machine only. Your data is in `~/.tumult/lake.duckdb`: the runs
+Leave it running. It serves this machine only. Your data is in `~/.tumult/lake.duckdb`: the runs
 you made with `tumult run` are there already.
 
 Is a port in use? The demo and other collectors take the same ones. Choose
@@ -114,7 +114,12 @@ own away and puts it back, so it can break nothing of yours:
 tumult init
 ```
 
-PASTE
+In Krönika:
+
+1. Open **Author**, then **Open or paste your experiment file**.
+2. Choose `experiment.toon`, and select **Validate & register**. Nothing
+   starts.
+3. Select **Dry run it now**.
 
 ## 6. Ask for a run and approve it
 
@@ -122,8 +127,8 @@ PASTE
 2. Select **Dry run**. It starts nothing. It shows each step, and what the run
    waits for.
 3. Select **Start run**. The run now waits for a person.
-4. On the page of the run, select **Approve**. On this test server that person
-   may be you.
+4. Go down the page of the run to **Approval chain**, and select **Approve**.
+   On this test server that person may be you.
 
 The run starts at once. A few seconds later it says **passed**. Its page
 is the evidence: each step, who asked, who approved, and the journal.
@@ -165,10 +170,12 @@ settings, or it does not start:
 | `TUMULT_DAEMON_URL` | The address of the server |
 | `TUMULT_DAEMON_TOKEN` | A token of a user with the role operator |
 
-An admin makes the token: open **Users**, go to **API tokens**, pick the user,
-give the token a name and select **Create token**. Krönika shows it once. An
-operator can not make this token alone, so ask an admin for one. The user must
-be allowed in every environment.
+An admin makes the token. Open **Users** and go to **API tokens**. Type a
+name, pick the user under **Owner**, and select **Mint token**. Krönika shows
+the token once.
+
+You are an operator? You can not make this token yourself: ask an admin for
+one. Your user must be allowed in every environment.
 
 ```bash
 export TUMULT_DAEMON_URL=http://127.0.0.1:4318

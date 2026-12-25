@@ -94,12 +94,14 @@ impl RunQueue {
         let Ok(policy) = (self.shared.sources)() else {
             return refusals;
         };
-        refusals
+        let (rules, reasons): (Vec<String>, Vec<String>) = refusals
             .into_iter()
-            .map(|refusal| {
-                let reason = tumult_core::tool_policy::for_the_service(&refusal.reason, &policy);
-                Refusal::new(refusal.rule, reason)
-            })
+            .map(|refusal| (refusal.rule, refusal.reason))
+            .unzip();
+        rules
+            .into_iter()
+            .zip(tumult_core::tool_policy::for_the_service(reasons, &policy))
+            .map(|(rule, reason)| Refusal { rule, reason })
             .collect()
     }
 
