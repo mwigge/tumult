@@ -121,7 +121,7 @@ The run sent no trace, so `run_roots` lists it with `journal_only` `true`.
 Each open also writes 35 `compliance_article` nodes, such as
 `compliance:DORA/Art.24`.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-lake-tour.png, tumult analyze --query on the table experiments, then on activity_results, of the run Lake tour. -->
+![tumult analyze --query on the table experiments, then on activity_results, of the run Lake tour](../images/3.1.2/screenshots/terminal-lake-tour.png)
 
 ## The tables, by area
 

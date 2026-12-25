@@ -74,8 +74,7 @@ An average hides the slow tail, and a slow leak shows only in a long run.
 
 A backup counts once a restore proves it.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-lab.png, the DR lab
-with its first lesson open. -->
+![The DR lab with its first lesson open](../images/3.0/screenshots/dr-lab.png)
 
 ![The RTO of 2.4 s and the RPO of 4.3 s of the run with their targets](../images/3.0/screenshots/dr-numbers.png)
 

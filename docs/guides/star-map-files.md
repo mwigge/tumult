@@ -82,7 +82,7 @@ A refused file changes nothing: the log says `org file refused`, and the
 last valid file stays in force. With none, as at start, the units of the
 refused file are used if they are valid alone, else the tree is empty.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-org-check.png, tumult org check demo/kronika/org.yaml and its one line of output. -->
+![tumult org check demo/kronika/org.yaml and its one line of output](../images/3.1.2/screenshots/terminal-org-check.png)
 
 ### Functions
 

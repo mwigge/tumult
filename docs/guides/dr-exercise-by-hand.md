@@ -54,7 +54,7 @@ The links: [Disaster recovery](disaster-recovery.md#the-data-model).
 An agent over MCP may draft a record; only a person submits and signs it.
 See also [Manual](../reference/kronika-manual.md#manual).
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/manual-plans.png, the plans of the Manual page, with config-db yearly failover fulfilled and checkout database backup planned, with its due date. -->
+![The plans of the Manual page, with config-db yearly failover fulfilled and checkout database backup planned, with its due date](../images/3.1.2/screenshots/manual-plans.png)
 
 ## The plan
 

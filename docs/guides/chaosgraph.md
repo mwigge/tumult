@@ -129,7 +129,7 @@ RETURN e.id, f.id, s.id
 On the run above: two rows, `fault:pause-container` and
 `fault:unpause-container`, each with `svc:docker-redis-1`.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png, tumult chaosgraph neighbors on the experiment node of a demo run, depth 1, with its fault and its runs. -->
+![tumult chaosgraph neighbors on the experiment node of a demo run, depth 1, with its fault and its runs](../images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png)
 
 ### The fault catalog
 
@@ -270,7 +270,7 @@ the reason `fits:` names the rule. A service with no fit is listed under
 `tumult_compliance_lineage`, `tumult_recommend_injection` (Viewer).
 `make demo-topology` runs the whole loop on the demo stack.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-topology-map.png, tumult topology map --framework dora after make demo-topology, with one broken, one evidenced and one untested service and the recommendations. -->
+![tumult topology map --framework dora after make demo-topology, with one broken, one evidenced and one untested service and the recommendations](../images/3.1.2/screenshots/terminal-topology-map.png)
 
 ## Next
 

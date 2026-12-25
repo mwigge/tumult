@@ -90,8 +90,7 @@ the standby streams a copy, and the orders app writes to lab-pg-primary.
 **What an auditor reads** says what the run shows as evidence: DORA Art.
 11(6), second subparagraph, asks that a switchover is tested.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-switchover-after.png,
-the pair put back and what an auditor reads. -->
+![The pair put back and what an auditor reads](../images/3.0/screenshots/dr-switchover-after.png)
 
 ## Next
 

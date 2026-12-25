@@ -43,8 +43,7 @@ seconds, and puts build 1.0.0 back when it ends.
 does not see them. p99 does. Throughput drops too: a user that waits
 400 ms buys nothing in that time.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-tail-numbers.png,
-the numbers of the run, p99 near 400 ms. -->
+![The numbers of the run, p99 near 400 ms](../images/3.0/screenshots/perf-tail-numbers.png)
 
 ## 5. Read the promises and the checks
 
@@ -52,8 +51,7 @@ the numbers of the run, p99 near 400 ms. -->
 promise is blocking, so Tumult marks the run deviated. **Journal checks**
 expects exactly that, and the panel says **Lesson done**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-tail-checks.png,
-the promises and the journal checks. -->
+![The promises and the journal checks](../images/3.0/screenshots/perf-tail-checks.png)
 
 ## 6. Open the run in Krönika
 

@@ -56,7 +56,7 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   | jq '.edges[] | {from, rel, to, source}'
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/starmap-broke-edge.png, the Star Map focused on a system with one tested_by edge and one red broke edge, and the drawer with its runs and failed count. -->
+![The Star Map focused on a system with one tested_by edge and one red broke edge, and the drawer with its runs and failed count](../images/3.1.2/screenshots/starmap-broke-edge.png)
 
 ## Runs
 

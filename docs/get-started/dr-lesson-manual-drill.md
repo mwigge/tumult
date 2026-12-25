@@ -39,8 +39,7 @@ the card **A drill by hand** on <http://localhost:8088/dr/>. The card says
 you do the drill. The panel lists four steps: restore, record, let the
 reviewer verify, and answer.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-drill.png, the
-lesson with its four steps. -->
+![The lesson with its four steps](../images/3.0/screenshots/dr-drill.png)
 
 ## 2. Restore the last backup
 

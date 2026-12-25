@@ -55,8 +55,7 @@ flowchart LR
 The run panel follows the baseline, the fault and the recovery. Each phase
 sends eight requests. A run takes less than a minute.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/labs-chaos-run.png, a
-run of the lesson with its three phases. -->
+![A run of the lesson with its three phases](../images/3.0/screenshots/labs-chaos-run.png)
 
 ## What you see
 

@@ -98,7 +98,7 @@ page. The API keeps `none` in `status` and gives the words in
 best record of the weakest function that holds one, and opens the evidence
 drawer of the row.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/dora-expectation-table.png, the expectation table of the DORA view for Demo Firm: rows with their status, the expected status and the Evidence column. -->
+![The expectation table of the DORA view for Demo Firm: rows with their status, the expected status and the Evidence column](../images/3.1.2/screenshots/dora-expectation-table.png)
 
 ## Requirement ids
 
@@ -267,4 +267,4 @@ rule, as [Coverage](#coverage) says. The R2 evidence pack has the same
 table. The mapping is in
 [`test_types.rs`](https://github.com/mwigge/tumult/blob/main/tumult-compliance/src/dora/test_types.rs).
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/dora-test-types.png, the Art. 25(1) test types panel of the DORA view for Demo Firm, with the count and source of each type. -->
+![The Art. 25(1) test types panel of the DORA view for Demo Firm, with the count and source of each type](../images/3.1.2/screenshots/dora-test-types.png)

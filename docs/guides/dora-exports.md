@@ -107,7 +107,7 @@ F2,eba_TA:x276,Messaging,529900T8BM49AURSDO55,eba_BT:x21,Orders wait in the queu
 F3,eba_TA:x28,Batch settlement,529900T8BM49AURSDO55,eba_BT:x21,Payments settle a day late while it is down.,9999-12-31,0,0,eba_ZZ:x792
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-roi-export-lei.png, tumult roi export of the demo org file for Demo Firm, with its three warnings and the CSV. -->
+![tumult roi export of the demo org file for Demo Firm, with its three warnings and the CSV](../images/3.1.2/screenshots/terminal-roi-export-lei.png)
 
 Step by step for `F1`:
 
@@ -211,7 +211,7 @@ view. A cell is one row for one function.
 | `risks` | One per failed test: open until a later run of the same test passes |
 | `back-matter.resources` | Each run, record, incident, SLO and import the file cites, with its link |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/oscal-results-observation.png, one observation of the OSCAL results of Demo Firm, read with jq: Art. 25(1) for one function, with the run that sets its value and the SLO that run named. -->
+![One observation of the OSCAL results of Demo Firm, read with jq: Art. 25(1) for one function, with the run that sets its value and the SLO that run named](../images/3.1.2/screenshots/oscal-results-observation.png)
 
 ### Worked example: one observation
 

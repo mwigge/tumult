@@ -151,4 +151,4 @@ L = 0.75 × 100 × (incidents closed + findings closed) / (incidents + findings)
 With `DEMO-INC-1` alone, closed and not tested before, and no finding:
 `L = 0.75 × 100 × 1/1 + 0.25 × 100 × 0/1 = 75`.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/incidents-list.png, the Incidents page of the demo: the feed line and DEMO-INC-1 with its stage, loop closed and one late report. -->
+![The Incidents page of the demo: the feed line and DEMO-INC-1 with its stage, loop closed and one late report](../images/3.1.2/screenshots/incidents-list.png)

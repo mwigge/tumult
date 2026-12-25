@@ -54,8 +54,7 @@ The experiment is **Kill database connections**, `demo-postgres.toon` of
 `demo/experiments`. It ends every connection to the database of the demo
 app, then checks that the database takes new ones.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-lesson.png, the
-first lesson with its four calls and its experiment. -->
+![The first lesson with its four calls and its experiment](../images/3.0/screenshots/tour-lesson.png)
 
 ## 3. Ask for the run
 
@@ -67,8 +66,7 @@ said, such as `Tier T3. One person with the role admin approves it`. Every
 experiment of the demo is tier T3, as no
 [execution binding](../guides/execution-bindings.md) lowers it.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/tour-asked.png, the
-four calls of the lesson and the panel A person approves this run. -->
+![The four calls of the lesson and the panel A person approves this run](../images/3.1.2/screenshots/tour-asked.png)
 
 ## 4. Approve the run
 
@@ -121,8 +119,7 @@ When it says **Not saved in Krönika**, the line below says why:
 | The rollback of the run failed, so the fault may still be active | Select **Open the failed rollback in Krönika**, sign in as `admin`, and select **Retry the rollback**. See [a failed rollback](../architecture/runs-and-approvals.md#settle-a-failed-rollback-in-krönika) |
 | Krönika did not answer at http://tumultd:4318 | Run `make demo`: it starts what is not running |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/tour-rollback-failed.png,
-the tour after a run whose rollback failed, with the link to its page in Krönika. -->
+![The tour after a run whose rollback failed, with the link to its page in Krönika](../images/3.1.2/screenshots/tour-rollback-failed.png)
 
 The user `learner` sees the environment `lab` only, so sign in as `admin`
 to see the runs of the tour.
@@ -137,8 +134,7 @@ nothing. Under **Open in Krönika** it has two links:
 - **Open DORA in Krönika**: what the runs prove for the DORA rules of Demo
   Firm.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/tour-analyze.png, the
-tour lesson Read your run in Krönika with its two links. -->
+![The tour lesson Read your run in Krönika with its two links](../images/3.1.2/screenshots/tour-analyze.png)
 
 ## 7. Find what to test next
 
@@ -146,8 +142,7 @@ Select **Next lesson: Find what to test next**. Select **Open Star Map in
 Krönika**. The Star Map shows the services, what the runs tested and the
 risks they found. A risk on the map says what to test next.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/tour-recommend.png,
-the tour lesson Find what to test next with its link to the Star Map. -->
+![The tour lesson Find what to test next with its link to the Star Map](../images/3.1.2/screenshots/tour-recommend.png)
 
 ## 8. Break one part of the demo
 
@@ -162,8 +157,7 @@ the demo system, such as **Slow the network** or **Pause a container**.
 Each fault checks that the system comes back. The page says
 whether the run went as planned, and **Saved in Krönika** links to it.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/tour-domains.png, the
-tour lesson Break one part of the demo with its nine experiments. -->
+![The tour lesson Break one part of the demo with its nine experiments](../images/3.1.2/screenshots/tour-domains.png)
 
 ## 9. Watch a guardrail halt a run
 
@@ -179,9 +173,7 @@ brings the database back at once. The line below the call says **The run
 went as planned: its journal says halted.** Halted is the result to
 expect.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/tour-guardrail.png,
-the tour lesson Watch a guardrail halt a run, with the run halted as
-planned. -->
+![The tour lesson Watch a guardrail halt a run, with the run halted as planned](../images/3.1.2/screenshots/tour-guardrail.png)
 
 ## 10. From SLO to DORA
 

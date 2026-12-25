@@ -92,7 +92,7 @@ The lake keeps the block as `run_slo_impacts.rts_json`, and the projected
 downtime as `projected_downtime_s`. The report and the run page show the
 reading below the SLO budget.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-slo-rts.png, the panel SLO budget of the run page of the SLO lesson of the performance lab, with the RTS 2024/1772 reading below it. -->
+![The panel SLO budget of the run page of the SLO lesson of the performance lab, with the RTS 2024/1772 reading below it](../images/3.1.2/screenshots/run-slo-rts.png)
 
 ## Worked example: a long database outage
 

@@ -22,8 +22,7 @@ events it saw, and the share of the error budget it burned.
 1. In the tour, read the line of the SLO below the calls. It says the band
    at the start of the run and what the run cost.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-cost.png, the
-   band at the start and the budget burned of the run. -->
+   ![The band at the start and the budget burned of the run](../images/3.0/screenshots/tour-slo-cost.png)
 
 2. Under **Saved in Krönika**, select **Open the run in Krönika**.
 3. On the page of the run, find the panel **SLO budget**. It has one row
@@ -81,8 +80,7 @@ Step 8 of [Set an SLO and spend its budget](../get-started/perf-lesson-slo.md#8-
 saves the journal of a run of the performance lab and checks the SLO of
 the shop on it.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-cli.png,
-the output of tumult slo check in a terminal. -->
+![The output of tumult slo check in a terminal](../images/3.0/screenshots/perf-slo-cli.png)
 
 ## On your system
 

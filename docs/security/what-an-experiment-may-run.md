@@ -156,7 +156,7 @@ Tool policy: 1 step runs under an entry of the admin:
 A run that uses such an entry warns in its log, and its journal names the
 step and the entry.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-tool-policy.png, the run page of Krönika for a run the daemon refused before its first step, with the error that names the refused step and its rule. -->
+![The run page of Krönika for a run the daemon refused before its first step, with the error that names the refused step and its rule](../images/3.1.2/screenshots/run-refused-tool-policy.png)
 
 ## Rehearse a fault in the folder of the run
 

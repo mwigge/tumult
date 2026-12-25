@@ -39,8 +39,7 @@ lists six steps, from **Write under load** to **Hold for the load**.
 **Your lab** says the primary takes writes and the orders app writes to
 it.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-payday.png,
-the lesson with its steps, its targets and the SLO. -->
+![The lesson with its steps, its targets and the SLO](../images/3.0/screenshots/resilience-payday.png)
 
 ## 2. Predict
 
@@ -109,8 +108,7 @@ the primary takes writes. **What an auditor reads** says what the run
 shows as evidence, and **Open the run in Krönika** under
 **Saved in Krönika** shows the run with its SLO budget.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-payday-after.png,
-the targets put back and what an auditor reads. -->
+![The targets put back and what an auditor reads](../images/3.0/screenshots/resilience-payday-after.png)
 
 ## Next
 

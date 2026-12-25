@@ -220,7 +220,7 @@ Probes:
   - spool-count: Count the entries of the spool folder (takes: spool)
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/author-admin-plugin.png, the Author page of Krönika with the action of a plugin of an admin folder in the catalog. -->
+![The Author page of Krönika with the action of a plugin of an admin folder in the catalog](../images/3.1.2/screenshots/author-admin-plugin.png)
 
 ## 5. Run it
 

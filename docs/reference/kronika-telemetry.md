@@ -59,7 +59,7 @@ Route `/traces`. Which requests were slow?
 
 Route `/traces/{id}`. Where did one request spend its time?
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/trace-waterfall.png, one trace of a demo run with its waterfall and the span drawer open. -->
+![One trace of a demo run with its waterfall and the span drawer open](../images/3.1.2/screenshots/trace-waterfall.png)
 
 | Part | What it shows | Data from |
 |---|---|---|

@@ -78,7 +78,7 @@ The service `checkout` sends one server span. Its resource says:
 The demo has a service `checkout` too, declared in its topology file. With the
 focus on it and depth 1, the map shows it with its direct neighbours:
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/starmap-spine-checkout.png, the Star Map of the demo focused on svc:checkout with depth 1: cdn-edge needs it, and it needs api-worker and session-cache. -->
+![The Star Map of the demo focused on svc:checkout with depth 1: cdn-edge needs it, and it needs api-worker and session-cache](../images/3.1.2/screenshots/starmap-spine-checkout.png)
 
 Spans show within 30 seconds; `Cache-Control: no-cache` gets a map at most
 2 seconds old. A service with no span in the range is not on the map,

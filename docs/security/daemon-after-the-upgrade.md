@@ -196,7 +196,7 @@ Tumult starts nothing, because 3 steps may not run:
   step 'fill-the-disk' uses tumult-rehearsal/fill, which this server runs only when it is listed. An admin lists each function that can do much harm. Ask an admin, who can list it with: tumult tools allow-function tumult-rehearsal/fill
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-service-function.png, the run page of Krönika for a run the daemon refused because a marked function has no service_functions entry, with the allow-function command in the error. -->
+![The run page of Krönika for a run the daemon refused because a marked function has no service_functions entry, with the allow-function command in the error](../images/3.1.2/screenshots/run-refused-service-function.png)
 
 With the three entries, the same run met the next list:
 
@@ -208,7 +208,7 @@ Tumult starts nothing, because 2 steps may not run:
 
 A run that is not refused runs for real, so use a test environment.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-refused-tool-policy.png, the run page of Krönika for a run the daemon refused before its first step, with the error that names the refused step and its rule. -->
+![The run page of Krönika for a run the daemon refused before its first step, with the error that names the refused step and its rule](../images/3.1.2/screenshots/run-refused-tool-policy.png)
 
 ## Refusal you see: what to add
 

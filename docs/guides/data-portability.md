@@ -45,7 +45,7 @@ reading the evidence in other tools, and for moving runs.
 4. Point `TUMULT_LAKE_PATH` at the restored file, review its schedules and
    webhooks, then start the daemon.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-store-backup-restore.png, tumult store backup and tumult store restore in a terminal, with the folder the backup wrote. -->
+![tumult store backup and tumult store restore in a terminal, with the folder the backup wrote](../images/3.1.2/screenshots/terminal-store-backup-restore.png)
 
 ### The backup folder
 
@@ -171,7 +171,7 @@ What the archive holds (61 tables) and leaves out (10):
 | Approvals, schedules, the graph, autopilot and agentic runs | The schema tables and the sightings backfill cursor |
 | The function register, daily DORA history, SLOs, incidents, imported registers | |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/lake-archive-folder.png, the folder of a portable archive after POST /api/lake/export on the demo: _meta.json, snapshots and attachments. -->
+![The folder of a portable archive after POST /api/lake/export on the demo: _meta.json, snapshots and attachments](../images/3.1.2/screenshots/lake-archive-folder.png)
 
 The archive is not redacted. Telemetry and definitions can hold
 application data, so share it only with people who may see it.

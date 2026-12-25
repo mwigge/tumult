@@ -152,7 +152,7 @@ Alert ticket: burn rate 158.62 over the last 3d and 158.62 over the last 6h, fir
 Target missed by this run: 20.69 % is below 99.5 %
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-slo-check.png, tumult slo check of the checkout SLO on the journal of the SLO lesson of the performance lab, with the lines above and exit code 1. -->
+![tumult slo check of the checkout SLO on the journal of the SLO lesson of the performance lab, with the lines above and exit code 1](../images/3.1.2/screenshots/terminal-slo-check.png)
 
 With `--json` it prints one object with `slo_id`, `target`,
 `window_days`, `probes`, `good`, `valid`, `attainment`, `budget_left`,

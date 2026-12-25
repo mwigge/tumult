@@ -33,8 +33,7 @@ Lesson 4 of [the chaos lab](chaos-lab.md). A slow dependency uses up time before
 4. Tick **I understand this changes only the bundled sandbox**.
 5. Select **Run experiment**. A run takes less than a minute.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/chaos-db-timeout-run.png,
-the run of the lesson Database timeout with its three phases. -->
+![The run of the lesson Database timeout with its three phases](../images/3.1.2/screenshots/chaos-db-timeout-run.png)
 
 ## What you see
 
@@ -42,8 +41,7 @@ The teaching API waits about 600 ms, then answers HTTP 503. The database is simu
 
 The requests of the fault window are slow and then fail. This breaks both parts of the hypothesis: the time and the success.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/chaos-db-timeout-verdict.png,
-the verdict of the lesson Database timeout, your prediction and the journal checks. -->
+![The verdict of the lesson Database timeout, your prediction and the journal checks](../images/3.1.2/screenshots/chaos-db-timeout-verdict.png)
 
 The rest is as in lesson 1. **Your prediction** says **Right** or **Not
 this time**. **Journal checks** lists each check with pass or fail.

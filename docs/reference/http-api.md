@@ -76,7 +76,7 @@ curl -b jar -X POST "$TUMULT_DAEMON_URL/api/tokens" \
 `201`. `token` (`kro_` and 64 hex) is shown once; the lake keeps its
 SHA-256.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/users-token-created.png, the Users page right after a new token is made, with its secret shown once. -->
+![The Users page right after a new token is made, with its secret shown once](../images/3.1.2/screenshots/users-token-created.png)
 
 ![The Users page with its users and their roles](../images/3.0/screenshots/users.png)
 

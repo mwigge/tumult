@@ -21,8 +21,7 @@ On <http://localhost:8088/perf/>, select **Find a leak with a soak**. The
 run promises p95 at most 50 ms, and a p95 that grows at most 10 % from the
 first windows to the last.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-soak.png, the
-lesson with its two promises. -->
+![The lesson with its two promises](../images/3.0/screenshots/perf-soak.png)
 
 ## 2. Predict
 
@@ -39,8 +38,7 @@ Select **Run the lesson**. It takes a little over a minute.
 slowly from left to right: about 20 ms at the start, about 25 ms at the
 end. The p95 of the whole run is about 23 ms.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-soak-windows.png,
-the 30 windows of the soak, growing to the right. -->
+![The 30 windows of the soak, growing to the right](../images/3.0/screenshots/perf-soak-windows.png)
 
 ## 5. Read the promises and the checks
 
@@ -50,8 +48,7 @@ of 10 %. The drift compares the last quarter of the windows with the
 first, so it sees what one number for the whole run hides. **Journal
 checks** expects the drift breached and the run deviated.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-soak-checks.png,
-the promises and the journal checks. -->
+![The promises and the journal checks](../images/3.0/screenshots/perf-soak-checks.png)
 
 ## 6. Open the run in Krönika
 

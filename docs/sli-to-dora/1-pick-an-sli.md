@@ -61,8 +61,7 @@ and keeps the busiest operations. For each one it proposes an
 availability SLI and a latency SLI, each with a target the service meets
 today. It stores nothing.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/slo-suggest-terminal.png,
-the output of tumult slo suggest for api-worker in a terminal. -->
+![The output of tumult slo suggest for api-worker in a terminal](../images/3.1.2/screenshots/slo-suggest-terminal.png)
 
 ### Ask in Krönika
 
@@ -73,8 +72,7 @@ the output of tumult slo suggest for api-worker in a terminal. -->
    **Proposed target**. Select **Use** on the row of `/jobs`,
    availability.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/slos-new-sli.png,
-the page New SLO with the SLIs the telemetry proposes for api-worker. -->
+![The page New SLO with the SLIs the telemetry proposes for api-worker](../images/3.1.2/screenshots/slos-new-sli.png)
 
 ## What you see
 

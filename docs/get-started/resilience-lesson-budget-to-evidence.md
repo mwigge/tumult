@@ -82,8 +82,7 @@ budget left depends on the day you run it:
 The test advice of the SLO lab-checkout-availability does not allow this test now. Krönika gives the band care: 40.48 % of the error budget is left, under 50 %: test with care, with a small blast radius and off peak. This test runs only in room. Pick a test the advice allows.
 ```
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget-refused.png,
-the lesson that says why the lab does not start the heavy test. -->
+![The lesson that says why the lab does not start the heavy test](../images/3.0/screenshots/resilience-budget-refused.png)
 
 ## 4. Run the small test
 

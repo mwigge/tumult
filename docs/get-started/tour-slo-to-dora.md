@@ -35,8 +35,7 @@ Open <http://localhost:8088/tour/> and select **From SLO to DORA**. The
 lesson has three calls to tumult-mcp, **Validate**, **Dry run** and **Ask**,
 and one experiment: **Freeze the job worker for 3 seconds**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-lesson.png, the
-lesson From SLO to DORA with its three calls and its experiment. -->
+![The lesson From SLO to DORA with its three calls and its experiment](../images/3.0/screenshots/tour-slo-lesson.png)
 
 ## 2. Read the test advice
 
@@ -52,8 +51,7 @@ Each line has the reason in plain words and a link to the page of the SLO.
 What each band allows is in
 [3. Test it](../sli-to-dora/3-test-it.md#the-test-advice).
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-advice.png, the
-two SLOs with care and protect, each with its reason. -->
+![The two SLOs with care and protect, each with its reason](../images/3.0/screenshots/tour-slo-advice.png)
 
 When the tour cannot read the advice, the line says why:
 
@@ -87,8 +85,7 @@ objective names the SLO with `slo: api-worker-jobs-availability`, so the
 run reads its own jobs as the events of the SLO. The run takes about 10
 seconds.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-run.png, the
-three calls of the lesson, each with Pass. -->
+![The three calls of the lesson, each with Pass](../images/3.0/screenshots/tour-slo-run.png)
 
 ## 5. Read what the run cost
 
@@ -103,8 +100,7 @@ could not read the budget when the run started. The run ran all the same,
 and the log of `tumultd` says why. How to read the evidence of the run
 is in [4. Read the evidence](../sli-to-dora/4-read-the-evidence.md).
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-cost.png, the
-band at the start and the budget burned of the run. -->
+![The band at the start and the budget burned of the run](../images/3.0/screenshots/tour-slo-cost.png)
 
 ## 6. Open the page of the SLO
 

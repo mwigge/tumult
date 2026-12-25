@@ -61,8 +61,7 @@ Select **Open the run in Krönika**, and sign in with the user `learner`
 and that password. The first sign-in asks for a new password of 12
 characters or more, as it does for `admin`.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-learner-login.png,
-the sign-in page of Krönika. -->
+![The sign-in page of Krönika](../images/3.0/screenshots/kronika-learner-login.png)
 
 ## 4. Read the run
 

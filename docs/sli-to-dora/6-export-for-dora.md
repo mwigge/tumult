@@ -45,8 +45,7 @@ The files hold evidence, not a verdict. No export names a person.
    tumult roi export demo/kronika/org.yaml --out b_06.01.csv
    ```
 
-   <!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-roi-export.png,
-   tumult roi export of the demo org file in a terminal. -->
+   ![tumult roi export of the demo org file in a terminal](../images/3.1.2/screenshots/terminal-roi-export.png)
 
 4. Bring in the register you file with your authority: the report
    package zip of your RoI tool, its folder, or one table file. You need
@@ -58,9 +57,7 @@ The files hold evidence, not a verdict. No export names a person.
 
    Add `--lei <LEI>` for a single table file.
 
-   <!-- Screenshot to come: docs/images/3.1.2/screenshots/roi-import.png,
-   tumult roi import in a terminal, with the rows of each template and the
-   register in force. Krönika has no import button. -->
+   ![tumult roi import in a terminal, with the rows of each template and the register in force. Krönika has no import button](../images/3.1.2/screenshots/roi-import.png)
 
 5. Set the register against the peers your functions call:
 
@@ -82,8 +79,7 @@ The files hold evidence, not a verdict. No export names a person.
    tumult dora export results --lei 529900T8BM49AURSDO55 --out results.json
    ```
 
-   <!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-dora-export-results.png,
-   tumult dora export results for Demo Firm in a terminal. -->
+   ![tumult dora export results for Demo Firm in a terminal](../images/3.1.2/screenshots/terminal-dora-export-results.png)
 
 3. When your run sets the value of the cell of Art. 25(1) and `cif-0001`,
    its observation cites the SLO, with the props `slo-id`,
@@ -105,8 +101,7 @@ curl -X POST "$TUMULT_DAEMON_URL/api/reports/v2/generate" \
   -d '{"type": "testing-year", "function": "cif-0001"}'
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/reports-r6.png,
-the testing year report in the list of the page Reports. -->
+![The testing year report in the list of the page Reports](../images/3.1.2/screenshots/reports-r6.png)
 
 Without `year`, it covers this year. Then open **Reports**: the report is
 in the list. Its section on the SLO **Jobs are accepted** lists your run,

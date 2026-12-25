@@ -74,7 +74,7 @@ warns when Annex II does not list an activity for that type.
 - Each active function is also an entity on the [Star Map](star-map.md).
 - Under `simplified`, Art. 16 and RTS 2024/1774 replace Arts. 5 to 15.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/dora-register-readiness.png, the reporting readiness panel of the DORA view for Demo Firm, with the RoI code column and the Download B_06.01 button. -->
+![The reporting readiness panel of the DORA view for Demo Firm, with the RoI code column and the Download B_06.01 button](../images/3.1.2/screenshots/dora-register-readiness.png)
 
 ## Export template B_06.01
 
@@ -146,7 +146,7 @@ Tumult refuses a file it cannot read safely, and keeps nothing of it:
 | Bad columns | A column the template does not have, a column given twice, a missing key column |
 | Not text | A file that is not UTF-8 |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/roi-import.png, tumult roi import of a test package: the rows of each template, the warnings and the register in force. -->
+![tumult roi import of a test package: the rows of each template, the warnings and the register in force](../images/3.1.2/screenshots/roi-import.png)
 
 ## The register in force
 
@@ -211,4 +211,4 @@ reads the same reconciliation. It is unknown until the first import, and
 stays fresh for a year after the register in force was last sent. Open
 findings show as risks; they do not lower the row.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/roi-reconcile.png, tumult roi reconcile in a terminal: each peer with its functions and its cover, one peer not in the register. -->
+![tumult roi reconcile in a terminal: each peer with its functions and its cover, one peer not in the register](../images/3.1.2/screenshots/roi-reconcile.png)

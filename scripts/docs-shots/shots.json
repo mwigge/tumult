@@ -409,7 +409,6 @@
   {
    "name": "run-detail",
    "group": "docs",
-   "old": "its steps are functions of the bundled tools now",
    "route": "/experiments/{experiment.cpu}",
    "height": 610,
    "shows": [
@@ -422,7 +421,6 @@
   {
    "name": "experiment-evidence",
    "group": "docs",
-   "old": "its steps are functions of the bundled tools now",
    "route": "/experiments/{experiment.soak}",
    "height": 1400,
    "shows": [
@@ -432,7 +430,6 @@
   {
    "name": "run-dr",
    "group": "docs",
-   "old": "its steps are functions of the bundled tools now",
    "route": "/experiments/{experiment.dr}",
    "height": 816,
    "shows": [
@@ -442,7 +439,6 @@
   {
    "name": "author",
    "group": "docs",
-   "old": "the catalog has the new bundled plugins",
    "route": "/author",
    "shows": [
     "td.mono:has-text(\"add-latency\")"
@@ -451,7 +447,6 @@
   {
    "name": "author-new",
    "group": "docs",
-   "old": "the form of an action changed",
    "route": "/author/new?plugin=tumult-containers&action=pause-container",
    "height": 1100,
    "steps": [
@@ -505,7 +500,6 @@
   {
    "name": "runs-new",
    "group": "docs",
-   "old": "New run says what refuses a run, its tools and what may feel it",
    "route": "/runs/new?registry_id={registry.governed}",
    "height": 1220,
    "steps": [
@@ -542,7 +536,6 @@
   {
    "name": "run-pending-approval",
    "group": "docs",
-   "old": "the run page has one approver, the tools of the run and what may feel it",
    "route": "/runs/{run.pending}",
    "height": 1500,
    "shows": [
@@ -559,7 +552,6 @@
   {
    "name": "approvals",
    "group": "docs",
-   "old": "the column Quorum is Approver now",
    "route": "/approvals",
    "shows": [
     "th:text-is(\"Approver\")",
@@ -599,7 +591,6 @@
   {
    "name": "manual",
    "group": "docs",
-   "old": "the sign-off of a record changed with the one approver",
    "route": "/manual",
    "steps": [
     {
@@ -669,7 +660,6 @@
   {
    "name": "report-html",
    "group": "docs",
-   "old": "its steps are functions of the bundled tools now",
    "file": "report.html",
    "height": 1400,
    "shows": [
@@ -805,7 +795,6 @@
   {
    "name": "run-stop-confirm",
    "group": "docs",
-   "old": "the run page has one approver, the tools of the run and what may feel it",
    "route": "/runs/{run.stop}",
    "height": 1000,
    "steps": [
@@ -823,7 +812,6 @@
   {
    "name": "run-stopped",
    "group": "docs",
-   "old": "the run page has one approver, the tools of the run and what may feel it",
    "route": "/runs/{run.stop}",
    "height": 1300,
    "steps": [
@@ -885,7 +873,6 @@
   {
    "name": "dora-exports",
    "group": "docs",
-   "old": "one panel of 2400 px, with grey bands on the landing page; the whole page is asked for",
    "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
    "height": 1000,
    "steps": [
@@ -1641,7 +1628,6 @@
   {
    "name": "labs-home",
    "group": "start",
-   "old": "the card of the Tour says that you approve the run in Krönika now",
    "base": "labs",
    "route": "/",
    "height": 1000,
@@ -1653,7 +1639,6 @@
   {
    "name": "labs-chaos",
    "group": "start",
-   "old": "it says Tumult 3.1.0",
    "base": "labs",
    "route": "/chaos/",
    "height": 1000,
@@ -1664,7 +1649,6 @@
   {
    "name": "labs-chaos-predict",
    "group": "start",
-   "old": "one pixel for each CSS pixel, scrolled down, with older runs",
    "base": "labs",
    "route": "/chaos/",
    "height": 1000,
@@ -1791,7 +1775,6 @@
   {
    "name": "light-1440-01-shell",
    "group": "journey",
-   "old": "the card of the Tour says that you approve the run in Krönika now",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "shell"
@@ -1799,7 +1782,6 @@
   {
    "name": "light-1440-02-tour",
    "group": "journey",
-   "old": "the box Your tour says where you approve a run now",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "tour",
@@ -1883,7 +1865,6 @@
   {
    "name": "light-1440-12-chaos-kronika",
    "group": "journey",
-   "old": "its steps are functions of the bundled tools now",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "chaos-kronika"
@@ -1898,7 +1879,6 @@
   {
    "name": "light-1440-14-next",
    "group": "journey",
-   "old": "the card of the Tour says that you approve the run in Krönika now",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "next"
@@ -1938,7 +1918,6 @@
   {
    "name": "tour-saved",
    "group": "tour",
-   "old": "a run of the Tour has four calls and an approval now",
    "after": "tour-asked",
    "height": 900,
    "steps": [
@@ -2379,7 +2358,6 @@
   {
    "name": "labs-home-tour",
    "group": "chaos",
-   "old": "the card of the Tour says that you approve the run in Krönika now",
    "base": "labs",
    "route": "/",
    "height": 900,
@@ -2446,14 +2424,12 @@
   {
    "name": "dr-auditor-dora",
    "group": "dr",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-auditor-dr-page",
    "group": "dr",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
@@ -2472,14 +2448,12 @@
   {
    "name": "dr-auditor-plans",
    "group": "dr",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-auditor-sign-in",
    "group": "dr",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
@@ -2492,7 +2466,6 @@
   {
    "name": "dr-drill-approve",
    "group": "dr",
-   "old": "the sign-off of a record changed with the one approver",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
    "depends": [
@@ -2502,21 +2475,18 @@
   {
    "name": "dr-drill-done",
    "group": "dr",
-   "old": "the sign-off of a record changed with the one approver",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-drill-dora",
    "group": "dr",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-drill-record",
    "group": "dr",
-   "old": "the sign-off of a record changed with the one approver",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
    "depends": [
@@ -2526,21 +2496,18 @@
   {
    "name": "dr-drill-restored",
    "group": "dr",
-   "old": "the sign-off of a record changed with the one approver",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-drill-sign-in",
    "group": "dr",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-drill-verified",
    "group": "dr",
-   "old": "the sign-off of a record changed with the one approver",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
    "depends": [
@@ -2811,7 +2778,6 @@
   {
    "name": "resilience-gameday-kronika",
    "group": "resilience",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py"
   },
@@ -2908,42 +2874,36 @@
   {
    "name": "kronika-evidence-art9",
    "group": "resilience",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "kronika-evidence-dr",
    "group": "resilience",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "kronika-evidence-p95",
    "group": "resilience",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "kronika-evidence-scenarios",
    "group": "resilience",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "kronika-evidence-slo",
    "group": "resilience",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "kronika-evidence-switchover",
    "group": "resilience",
-   "old": "taken in the dark theme",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py"
   },
@@ -3526,7 +3486,6 @@
   {
    "name": "kronika-art9-view",
    "group": "perf",
-   "old": "taken in the dark theme",
    "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
    "user": "learner",
    "height": 1000,
@@ -3537,7 +3496,6 @@
   {
    "name": "kronika-art9-row",
    "group": "perf",
-   "old": "taken in the dark theme",
    "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
    "user": "learner",
    "crop": "[data-testid=dora-expectations] tr:has(div.mono:text-is(\"rts1774.art9\"))",
@@ -3548,7 +3506,6 @@
   {
    "name": "kronika-art9-panel",
    "group": "perf",
-   "old": "taken in the dark theme",
    "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
    "user": "learner",
    "height": 1000,
@@ -3568,7 +3525,6 @@
   {
    "name": "kronika-lab-run",
    "group": "evidence",
-   "old": "its steps are functions of the bundled tools now",
    "route": "/experiments?target=chaos-target",
    "height": 1000,
    "steps": [
@@ -3586,7 +3542,6 @@
   {
    "name": "kronika-lab-dora",
    "group": "evidence",
-   "old": "taken in the dark theme",
    "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
    "height": 1000,
    "shows": [
@@ -3606,7 +3561,6 @@
   {
    "name": "slo-tests",
    "group": "evidence",
-   "old": "taken in the dark theme",
    "route": "/slos/api-worker-jobs-availability",
    "height": 1100,
    "shows": [

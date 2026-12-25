@@ -88,8 +88,7 @@ GameDay`. Its scoreboard shows your campaign: a score of 0.90 or more and
 The parts of the score include the load impact of the shared load, about
 0.90.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-evidence-gameday.png,
-the GameDay of the lab with its campaign. -->
+![The GameDay of the lab with its campaign](../images/3.0/screenshots/kronika-evidence-gameday.png)
 
 ## 6. Find the failovers in the DORA view
 

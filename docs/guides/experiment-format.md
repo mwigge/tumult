@@ -434,7 +434,7 @@ during the pause failed (`ok: false`); the read after passed.
 | `probe_samples` | `probe_samples` | 2: one `during`, one `post` |
 | `objectives.verdicts` | `nfr_verdicts` | 0: the file has no objectives |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-validate.png, tumult validate examples/container-pause-recovery.toon in a terminal, and the line that says the file is valid. -->
+![tumult validate examples/container-pause-recovery.toon in a terminal, and the line that says the file is valid](../images/3.1.2/screenshots/terminal-validate.png)
 
 ## Write it in the web UI
 

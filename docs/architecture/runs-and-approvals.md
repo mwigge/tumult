@@ -237,8 +237,7 @@ has two buttons for an admin. Each asks first and says what it does.
 The page then shows the new state and what the daemon answered. Any other
 user sees the state and that an admin can act.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-rollback-close.png,
-the page of a run whose rollback failed, as admin, with Close the run open and what the button does. -->
+![The page of a run whose rollback failed, as admin, with Close the run open and what the button does](../images/3.1.2/screenshots/run-rollback-close.png)
 
 The worker takes the tool policy for each run it starts. When the file can
 not be taken, every run fails before its first step, and the log of the
@@ -347,8 +346,7 @@ neither. When one part is production, the name is. A name in
 
 ![A run waiting for approval](../images/3.0/screenshots/run-pending-approval.png)
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-pending-approval-prod.png,
-a run in production that admin asked for, on the page of second-admin, who can approve it. -->
+![A run in production that admin asked for, on the page of second-admin, who can approve it](../images/3.1.2/screenshots/run-pending-approval-prod.png)
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
 
@@ -657,8 +655,7 @@ who asks and the person who approves see the same.
 It is a plan, not a measure of what the run did. The Star Map part loads on
 its own: when the map is slow or fails, the rest of the page still works.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/run-blast-radius.png,
-the planned blast radius of a run that pauses demo-postgres: the target, what depends on it and the link to the Star Map. -->
+![The planned blast radius of a run that pauses demo-postgres: the target, what depends on it and the link to the Star Map](../images/3.1.2/screenshots/run-blast-radius.png)
 
 The same refusals, with the same rules, end a validate, a request, an
 approval and a break-glass with the list `refusals`. The approval looks
