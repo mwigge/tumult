@@ -2,14 +2,14 @@
 title: Security assessment
 # Linked from SECURITY.md and the agentic guides; not in the sidebar.
 nav_exclude: true
-summary: "What the source of Tumult does for security, what was scanned for 3.1.1, what CI checks on every change, and what was not checked"
+summary: "What the source of Tumult does for security, what was scanned for 3.1.2, what CI checks on every change, and what was not checked"
 ---
 
 # Security assessment
 
 This page says what the source of Tumult does for security, what was
 scanned, what CI checks on every change, and what was not checked. It was
-checked on 2026-12-15 against the source of Tumult 3.1.1: 35 Rust crates,
+checked on 2026-12-25 against the source of Tumult 3.1.2: 36 Rust crates,
 the web UI, the Python of the labs and the services, the images, the
 compose files, the deploy files and the workflows. Every release gets this
 pass again. For what 3.1.2 changes for you, see
@@ -40,44 +40,42 @@ them in a reviewed repository.
 
 ## How this pass was made
 
-The tools ran on a developer machine, with the versions it had. No tool was
-installed for the pass. A scanner the machine did not have now runs in CI
-(see [Checks on every change](#checks-on-every-change)).
+The tools ran on a developer machine and in CI. A first round read the code
+while the release was still being built. The scans ran again on the final
+code.
 
 | Tool | What it read |
 |---|---|
-| `cargo deny check` and `cargo audit` | `Cargo.lock`, the locks of `demo/app` and `demo/traffic`, and the lock of the fuzz target. Both read the RustSec database of that day |
-| `npm audit --audit-level=moderate` | `web/` and `chaos-lab/` |
-| `bandit -ll` | Every Python package: the lab kit, the labs shell, the chaos, DR, performance and resilience labs, the shop of the performance lab, the stand-in of `scripts/proof/shop-downstream`, forecastd, `scripts/` and the OTel example app |
-| `pip-audit` | Every requirements file of the labs and the services. It reads each file as it is pinned and installs nothing |
-| A search of the history | Every line that the 3,076 commits added, for the shapes of private keys and of cloud, API and Krönika tokens |
-| A review by hand | The code that the 3.1.1 round added with a token in it (see [Review of the 3.1.1 changes](#review-of-the-311-changes)) |
-| An AI pentester | The running Krönika (see [Pentest](#pentest)) |
+| `cargo deny check` and `cargo audit` | `Cargo.lock`, the locks of `demo/app` and `demo/traffic`, and the lock of the fuzz target |
+| `npm audit` | The web UI, the lab pages, the diagram tools and the MCP conformance suite |
+| `pip-audit` | Every requirements file of the labs and the services |
+| `gitleaks` | Every commit since 3.1.1, and the whole history |
+| `bandit -ll` | The Python of the labs, the services, the Docker proxy and `scripts/` |
+| `trivy` | The locks, the Dockerfiles and the Kubernetes files; then each image of the release |
+| CodeQL and zizmor, in CI | The Rust, JavaScript, TypeScript and Python; the workflows |
+| A review by hand | What is new in 3.1.2 (see [Review of the 3.1.2 changes](#review-of-the-312-changes)) |
 
 ## What the scans found
 
 | Tool | Scope | Found | Fixed | Accepted, and why |
 |---|---|---|---|---|
-| cargo deny 0.20.2 | `Cargo.lock` | No advisory outside `deny.toml` | | The 11 advisories of `deny.toml`, each with its reason there |
-| cargo deny 0.20.2 | The locks of `demo/app` and `demo/traffic` | 7 and 6 advisories: rustls (4), rustls-webpki, webpki-roots or webpki-root-certs, and ctutils in the demo app | All: the locks moved to the fixed versions | |
-| cargo audit 0.22.2 | `Cargo.lock` | 10 advisories: quick-xml (2), quinn-proto (7), quinn-udp (1). Notices: 9 crates no longer maintained, event-listener and lru unsound, serde yanked | quinn-proto 0.11.19, quinn-udp 0.5.16 and event-listener 5.4.2. The quinn crates were in the lock only: no feature of the workspace builds them | quick-xml and the 9 notices: in `deny.toml`. lru 0.12.5: ratatui 0.29 keeps its layout cache in it and calls neither `iter_mut` nor `pop`, and no release of that chain moves on. serde 1.0.229: yanked with no advisory; Dependabot moves it |
-| cargo audit 0.22.2 | `tumult-core/fuzz/Cargo.lock` | 6 advisories: h2, quick-xml (2), serde_json (3) | | The fuzz target is in no release, and no CI job builds it |
-| npm audit | `web/`, `chaos-lab/` | 1 low: minimatch 11.0.8 (GHSA-3924-r96c-gp9w). On the day of the tag, 1 critical: vite 8.3.4 (GHSA-p4f5-76q4-ffq7), a flaw of the Vite development server | vite 8.4.4 | minimatch: below the moderate floor of CI. ESLint uses it when the code is checked; it is not in the built UI. Dependabot npm proposes the fix |
-| pip-audit 2.10.1 | 6 requirements files | flask (1), filelock (30), black (1), setuptools (3) | flask 3.1.3 in the OTel example, and filelock 4.3.0 in the lock of forecastd | black: the flaw is in the GitHub Action of black, which no workflow uses. setuptools: it builds Timestral in the forecastd image only. Its flaws are in PackageIndex downloads, sdist builds and wheel installs on Windows, which that build does not use |
-| bandit 1.9.4 | The lab packages and forecastd | Nothing of medium or high severity | | |
-| bandit 1.9.4 | `scripts/`, the OTel example app | 22 of medium severity: `urlopen` (13), a fixed `/tmp` name (4), a bind to every address (3), a name that looks like Django (1), an SQL string (1) | | `urlopen`: scripts that a developer or CI runs, on URLs they give. `/tmp`: two names in a demo recording script, two strings a test compares. Binds: two strings a test compares, and the example app, which binds every address inside its container. Django: a variable named `extra`. SQL: a trace id the script made with `secrets.token_hex` |
-| A search of the history | 3,076 commits | 6 private keys and 3 Krönika tokens, in 9 files | | All made for tests: TLS keys of test servers, SSH keys of the SSH server a test starts, and tokens of a stand-in daemon. `.gitleaks.toml` lets them through, for those two rules only |
-
-On 2026-12-17, after the release, gitleaks 8.30.1 read the whole history.
-It found 4 matches of its generic rule: the made-up admin password and
-token of one test of `tumultd/src/admin.rs`, in two commits of November
-2026. The test checks that the log never shows them. `.gitleaks.toml` now
-lets them through, for that rule, those commits and that file only, and
-the scan finds nothing. `docker/docker-compose.kronika.yml` held fixed demo
-tokens for one day in July 2026. That file now needs every token set in
-`.env`. The weekly secret scan reads the whole history.
+| cargo deny 0.20.2 | `Cargo.lock`, 884 packages | Nothing outside `deny.toml` | | The 10 advisories of `deny.toml`, each with its reason there |
+| cargo audit 0.22.2 | `Cargo.lock` | 2 flaws in quick-xml, and 8 crates that are no longer maintained | 2 flaws in lru: the crate is gone | quick-xml and the 8 notices: in `deny.toml` |
+| cargo audit 0.22.2 | `demo/app`, `demo/traffic` | No flaw | | |
+| cargo audit 0.22.2 | `tumult-core/fuzz/Cargo.lock` | No flaw, and 2 crates that are no longer maintained | 6 advisories, with newer versions | The fuzz target is in no release |
+| npm audit | Four locks | Nothing | hono, 1 low, in the conformance suite | |
+| pip-audit 2.10.1 | 6 requirements files | Nothing | setuptools, 3 flaws, one of high severity, in the image of forecastd | |
+| gitleaks 8.30.1 | 4318 commits, the whole history | No secret | | `.gitleaks.toml` lets one row of a test through, for that rule, commit and file only |
+| bandit 1.9.4 | The labs, forecastd, the Docker proxy | Nothing of medium or high severity in 16,426 lines | | |
+| bandit 1.9.4 | `scripts/`, `demo/`, `examples/` | 31 of medium severity | | Scripts that a developer or CI runs, on URLs they give; names that a test compares; the example, which binds inside its container |
+| trivy 0.76.2 | The locks | Nothing | pageant, 1 medium and 1 low, used on Windows only | |
+| trivy 0.76.2 | The images `tumult`, `tumultd` and `tumult-mcp` | Nothing that Debian has a fix for | libexpat: the images of 3.1.1 had 5 known flaws of high severity. Build your own images again, or take those of 3.1.2 | Flaws in packages of Debian 12 with no fix yet: 7 critical and 70 high in `tumult` and `tumult-mcp`, 3 critical and 53 high in `tumultd`. CI scans the published images each week |
+| CodeQL | The whole source | No open alert | | 89 alerts were read and closed with a reason each: values in tests, and code that is right as it is |
+| zizmor 1.33.1 | The workflows | Nothing | | One finding is let through on its line in `examples-proof.yml`, with its reason. `.github/zizmor.yml` turns one rule off |
 
 ## Pentest
+
+The pentest was made once, for 3.1.1. It was not repeated for 3.1.2.
 
 On 2026-12-16 the AI pentester [Shannon](https://github.com/KeygraphHQ/shannon)
 3.7.0 attacked Krönika of the demo stack, built from the 3.1.1 branch. It
@@ -108,31 +106,25 @@ one who entered, edited or added to a record may not sign it off.
 Shannon found nothing in injection or server-side request forgery. Not
 attacked: the MCP server, the labs shell and the chaos lab.
 
-## Review of the 3.1.1 changes
+## Review of the 3.1.2 changes
 
-The 3.1.1 round added calls to the daemon with a bearer token, tokens that
-the lab setup makes, and new routes. Each check below was made by reading
-the code.
+Each check was made by reading the code, and by a test where the table says
+so.
 
 | Check | Where | Result |
 |---|---|---|
-| A run sends the token of `TUMULT_DAEMON_TOKEN` only to the daemon of `TUMULT_DAEMON_URL`, which the user sets | `tumult-cli/src/commands/slo/at_start.rs`, `tumult-mcp/src/tools/run_advice.rs` | Pass |
-| The CLI trusts the system store and the web roots, plus the CA file of `TUMULT_DAEMON_CA_FILE`. No certificate check is turned off | `tumult-cli/src/commands/daemon_client.rs` | Pass |
-| Over MCP the request trusts the system store only. A daemon with a private CA is refused, and the run goes on without advice | `tumult-mcp/src/tools/run_advice.rs` | Pass. A gap, not a flaw: it fails closed |
-| Each request times out after 10 seconds, and a run is never held for it | Both files | Pass |
-| No token reaches a log or an error. A reason names the daemon through `sanitize_url`, drops the URL of a reqwest error and holds no answer body | Both files | Pass |
-| A redirect to another host or port loses the token: reqwest drops the `Authorization` header | reqwest 0.12 | Pass |
-| The SLO id in the path can not reach another route. The CLI encodes it. Over MCP the run first checks each named SLO against SLO files, whose ids hold only lower-case letters, digits and hyphens | `tumult-mcp/src/tools/experiment.rs` | Pass |
-| Lab setup sends the admin token only to `KRONIKA_URL`: no proxy, no redirect, and the header is never passed on | `labs/engine/lab_setup.py` | Pass |
-| The token of reviewer lives 300 seconds. Setup activates the drafts with it and revokes it in a `finally` block. It is never written or printed | `labs/engine/lab_setup.py` | Pass |
-| An error of setup prints the status and the `error` field of the answer only, never a token | `labs/engine/lab_setup.py` | Pass |
-| A token file is written with mode 0600 under a new name, then renamed into place. Its folder is 0750 | `labs/engine/lab_setup.py` | Pass |
-| The ingest token goes only to `/v1/traces` of the daemon. With no token, setup sends nothing | `labs/engine/lab_setup.py` | Pass |
-| `GET /api/slos/{id}/runs` needs the viewer role. Every value of its SQL is bound. The runs are those of the environments of the caller, and an SLO outside them is a 404, as one that does not exist | `tumult-api/src/handlers/slo_runs.rs` | Pass |
-| The `slo=` filter of the run list is bound, its length is capped, and the environment scope of the list applies | `tumult-api/src/handlers/experiments.rs` | Pass |
-| The SLOs of the evidence of a run are read only after the run passed the scope check | `tumult-api/src/handlers/evidence.rs` | Pass |
-| The DORA evidence cites the cost of a run only for an active SLO that the entity holds and the caller may see, on a run of that entity | `tumult-compliance/src/dora/loader.rs` | Pass. It reads every row of `run_slo_impacts` and filters them in memory: no leak, but the cost grows with the lake |
-| The advice route of the Tour takes a lesson from a fixed list (404 otherwise), asks only for the SLOs of that lesson, and sends the token of lab-runner to the daemon of the stack only | `labs/engine/tour/app.py`, `labs/engine/tour/advice.py` | Pass. The labs shell has no login; it listens on 127.0.0.1 only |
+| A user makes a token for MCP only for themselves. An admin with no environments set makes any token. A token for MCP lives 90 days at most | `tumult-api/src/auth/tokens.rs` | Pass |
+| A token for MCP opens a short list of routes. None of them approves, rejects or stops a run, or breaks the glass | `tumult-api/src/auth/middleware.rs`, `tumult-api/src/mcp_reads.rs` | Pass |
+| The MCP server asks the daemon about the token on each request, so a revoked token stops at once. The token goes to the daemon only: no proxy, no redirect | `tumult-mcp/src/server/identity.rs` | Pass |
+| A caller can not use up the memory of the MCP server with sessions | `tumult-mcp/src/server/sessions.rs` | Found in this pass and fixed: one user holds at most 64 sessions, and the server 1024. One more is refused with what to do |
+| An approval binds the plan, its values, the environment, the target and the digest of each tool. They are read again before the run starts | `tumult-ingest/src/runs/binding.rs` | Pass |
+| Who may approve a run in production, and outside it | `tumult-api/src/release.rs` | Pass. In production another person approves. Outside it the one who asked may approve, so there one admin can start a T3 run alone. The records say so. An environment name that Tumult does not know counts as not production, and the daemon warns of it |
+| A tool policy is read only when no other user may write the file or a folder on its way | `tumult-core/src/tool_policy/file.rs` | Found in this pass and fixed: a link that takes the place of the file while it is read is not followed |
+| A run works on a private copy of its plugins. The copy is checked before each step | `tumult-exec/src/copies.rs` | Pass. A process of the same user can still change it between the check and the start |
+| Tumult installs only packages from its own table, with the package manager of the system, and only where the operator allows it | `tumult-plugin/src/packages/` | Pass |
+| An HTTP step connects only to an address that was judged. A step that holds a secret stays on its host | `tumult-http/src/request.rs` | Found in this pass and fixed: on a redirect to another host, port or scheme, `Authorization` and `Cookie` headers typed into the file stay behind too |
+| The Docker proxy passes a few calls on three containers of the demo, and writes each one anew | `docker/docker-proxy/proxy.py` | Pass. It can still run `psql` in the two demo databases |
+| A draft can be seen only by those who may see its environment, and runs only there | `tumult-api/src/drafts.rs` | Pass |
 
 ## Checks on every change
 
@@ -177,12 +169,10 @@ alerts stay in the Security tab of the repository.
 | MCP over HTTP | A request to a host name the server does not know is refused, and so is one from a web page of an origin that is not allowed. Where tokens are set, each request needs one. Then the MCP SDK reads it | `tumult-mcp/src/server/http.rs`, `tumult-mcp/src/server/hosts.rs` |
 | MCP roles | The role comes from the token of the request itself, and nothing of it stays on a session. A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role, and the import of a topology the admin role. A viewer reads only the lake of the server | `tumult-mcp/src/handler/dispatch.rs` |
 | MCP arguments | A tool refuses an argument it does not know | `tumult-mcp/src/handler/dispatch.rs` |
-| MCP runs | Over HTTP no tool runs a step in the server. A run goes to `tumultd` with the token of the caller, for the exact plan, environment and target the caller saw. A person approves it, in production one who did not ask, unless it is tier T0, which starts at once: a plan where nothing can act (no action, no control and no load) and that an admin bound to that environment and target. No token for MCP approves, rejects or stops a run, or breaks the glass | `tumult-mcp/src/handler/caller.rs`, `tumult-mcp/src/handler/dispatch/requests.rs`, `tumult-api/src/auth/middleware.rs` |
-| Who approves | In production, and wherever the operator did not say that it is something else, another person than the one who asked approves a run. Elsewhere the one who asked may approve it, and the records say so. The daemon decides it, and the writer of the lake checks it once more. A name that says neither is told at the start of the daemon and on the page Approvals. What is given up: outside production one person with the role can ask for a fault and start it, and a name Tumult does not know, such as `customer-a`, counts as not production until the operator lists it | `tumult-ingest/src/own_run.rs`, `tumult-lake/src/approvals.rs`, `tumult-core/src/environment.rs` |
-| Agents and approvals | No token for MCP approves. A client that says it is an agent, as tumult-mcp does for its clients, decides on no run with any token, and the trail of the run keeps `agent_refused`. This stops clients that say what they are. A user who gives an agent a full token for the API gives it their rights: outside production it can then ask for a run and approve it | `tumult-api/src/auth/middleware.rs`, `tumult-api/src/approvals.rs` |
+| MCP runs | Over HTTP no tool runs a step in the server. A run goes to `tumultd` with the token of the caller, for the exact plan, environment and target the caller saw. A person approves it in Krönika, in production another person than the one who asked, unless it is tier T0, which starts at once: a plan where nothing can act (no action, no control and no load) and that an admin bound to that environment and target. No token for MCP approves, rejects or stops a run, or breaks the glass | `tumult-mcp/src/handler/caller.rs`, `tumult-mcp/src/handler/dispatch/requests.rs`, `tumult-api/src/auth/middleware.rs` |
 | MCP paths | A path that a client sends, and each file that a GameDay file or an autopilot policy names, must stay inside the workspace of the server. No tool replaces a file that is not a journal, or a file of the lake | `tumult-mcp/src/tools/validation.rs` |
 | Agent CLIs | An agent CLI that the MCP server starts gets a short list of environment variables, an empty folder and at most 10 minutes. It runs as the user of the server | `tumult-agent-cli/src/runner.rs` |
-| Script plugins | The script must sit inside its plugin folder. Arguments reach it as `TUMULT_*` environment variables, never on a command line. A null byte or a bad name is refused. A timeout kills the whole process group. The script inherits the environment of Tumult | `tumult-plugin/src/executor.rs` |
+| Script plugins | The script must sit inside its plugin folder. Arguments reach it as `TUMULT_*` environment variables, never on a command line. A null byte or a bad name is refused. A timeout kills the whole process group. The script gets a small environment: a fixed `PATH`, folders of the run, and what the operator lists | `tumult-plugin/src/executor.rs` |
 | Process steps | The program runs without a shell. Each output stream is capped at 8 MiB | `tumult-exec/src/process.rs` |
 | Secrets | Secrets are read from environment variables or files when the run starts | `tumult-core/src/engine/config.rs` |
 | SSH | Host keys are checked against `known_hosts` by default | `tumult-ssh/src/config.rs` |
@@ -190,19 +180,21 @@ alerts stay in the Security tab of the repository.
 
 ## Unsafe code
 
-Outside tests there are 7 `unsafe` blocks. Each one is a Unix call to wait
-for a process or to signal a process group, and each has a safety comment.
+Outside tests there are 37 `unsafe` blocks in 18 files. Each
+one is a call to the C library or to the kernel: to wait for a process or
+signal it, to ask who the user is, to look at a file system, or to open a
+file.
 
-| File | Blocks | What for |
+| Crate | Blocks | What for |
 |---|---|---|
-| `tumult-core/src/runner/oha.rs` | 4 | `waitid` on the oha process (3), `kill` of its process group (1) |
-| `tumult-agent-cli/src/runner.rs` | 1 | `kill` of the process group of an agent CLI |
-| `tumult-exec/src/process.rs` | 1 | `kill` of the process group of a process step |
-| `tumult-plugin/src/executor.rs` | 1 | `kill` of the process group of a script |
+| `tumult-exec` | 11 | Find and end what a run left behind |
+| `tumult-plugin` | 10 | End a script, install packages, check who owns a file |
+| `tumult-core` | 10 | Wait for oha, claim a load, read the tool policy |
+| `tumult-agent-cli` | 4 | Wait for an agent CLI and end it |
+| `tumult-cli`, `tumult-spawn` | 1 each | Ask who the user is |
 
-Counted with `git grep -nw unsafe -- '*.rs'`, with comments, the `tests/`
-folders and the `#[cfg(test)]` modules left out. No crate forbids unsafe
-code, and no lint asks for the safety comment.
+Counted without comments, the `tests/` folders, the `#[cfg(test)]` modules
+and `tumult-test-utils`. No crate forbids unsafe code.
 
 ## Dependencies and releases
 
@@ -243,7 +235,7 @@ An empty cell means this pass has no note on it.
 
 | Compose file | Port 3100 of MCP | Docker socket | Tokens and passwords |
 |---|---|---|---|
-| `docker/docker-compose.demo.yml` | On 127.0.0.1 only | None. In the demo stack `tumultd` alone has it, writable, from `docker/docker-compose.labs.yml`. Its tool policy names three demo containers, and a person approves each run | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
+| `docker/docker-compose.demo.yml` | On 127.0.0.1 only | None. In the demo stack only the Docker proxy of `docker/docker-compose.labs.yml` has it. `tumultd` asks the proxy, on a network of the two alone | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
 | `docker/docker-compose.tumult.yml` | On 127.0.0.1, unless `TUMULT_BIND_ADDRESS` names another address | None | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
 | `docker/docker-compose.kronika.yml` | | None | Needs its passwords and tokens set. Its ports are on 127.0.0.1 only |
 
@@ -304,8 +296,7 @@ So:
 | Not assessed | Detail |
 |---|---|
 | Attacks on other parts | The pentest did not attack the MCP server, the labs shell or the chaos lab, nor a deployment other than the demo stack |
-| The code of the dependencies | The 927 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
-| The images, by hand | The machine of this pass has no trivy. The release scans each image from 3.1.1 on, and the Security workflow scans the published ones each week |
+| The code of the dependencies | The 884 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
 | The images of the labs, by any tool | `labs`, `shop`, `chaos-target`, `dr-orders` and `lab-pg`. Each install builds them from the Dockerfiles below, and no release publishes them. The Labs workflow has no pinned trivy to scan them with |
 | CodeQL and zizmor, by hand | Their results come from CI |
 | PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit can not look it up |
