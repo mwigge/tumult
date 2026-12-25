@@ -54,7 +54,7 @@ async fn an_admin_of_every_environment_allows_a_test_and_takes_it_back() {
     assert!(made["bound_at_ns"].as_i64().unwrap() > 0, "{made}");
     assert!(made["version"].is_string(), "{made}");
     assert_eq!(made.get("sha256"), None, "{made}");
-    assert_eq!(clicked(&p, &p.root).await, [made.clone()]);
+    assert_eq!(clicked(&p, &p.root).await, std::slice::from_ref(made));
 
     let path = format!("{PATH}/{}/delete", made["id"].as_str().unwrap());
     let (status, body) = ask(&p, &p.root, &path, json!({})).await;
