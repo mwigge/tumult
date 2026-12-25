@@ -36,11 +36,12 @@
     let newVars = $state('');
     let createError = $state<string | null>(null);
     let creating = $state(false);
-    // What the first click on Create found: each run would wait. The second
-    // click makes the schedule. Another input asks again.
-    let waits = $state<{ dry: DryRunResponse; run: PlannedRun; key: string } | null>(null);
+    // What each run of the form does, from a dry run of it. Another input asks
+    // again, and a schedule is made only once the page said what its runs do.
+    let seen = $state<{ dry: DryRunResponse; run: PlannedRun; key: string } | null>(null);
     const formKey = $derived(JSON.stringify([newRegistryId, newEnv.trim(), newVars.trim()]));
-    const told = $derived(waits?.key === formKey ? waits : null);
+    const told = $derived(seen?.key === formKey ? seen : null);
+    const waits = $derived(!!told?.dry.valid && told.dry.needs_approval !== false);
 
     // Row actions: enable/disable is safe; delete uses the per-row arm/confirm
     // pattern (first click arms, second within 5s deletes).
@@ -87,15 +88,29 @@
         }
     }
 
-    /** Read what each run of the form would wait for; nothing when it would not. */
+    /** The run that the form means; null while a field is missing or can not be read. */
+    function planned(): PlannedRun | null {
+        const vars = parseVars();
+        if (!newRegistryId || vars === null) return null;
+        return { registry_id: newRegistryId, vars, env: newEnv.trim() || 'dev' };
+    }
+
+    /** Read what each run of the form does. */
     async function look(run: PlannedRun) {
         const key = formKey;
         const dry = await api.dryRun(run.registry_id, run.vars, run.env);
-        // The daemon says itself why it makes no schedule of a plan it refuses.
-        const context = dry?.valid ? dry.execution_context : null;
-        const stops =
-            dry?.valid && (dry.needs_approval || context?.binding?.allowed_here === false);
-        waits = stops ? { dry, run, key } : null;
+        if (formKey === key) seen = { dry, run, key };
+    }
+
+    /** Say it as soon as the form has what it needs. */
+    async function lookAhead() {
+        const run = planned();
+        if (!run || told) return;
+        try {
+            await look(run);
+        } catch {
+            // Create asks once more, and shows why it could not.
+        }
     }
 
     async function create() {
@@ -115,7 +130,7 @@
                 if (waits) return;
             }
             await api.createSchedule({ ...run, name: newName.trim(), interval_s: newInterval });
-            waits = null;
+            seen = null;
             newName = '';
             newVars = '';
             await refresh();
@@ -191,7 +206,9 @@
                             {s.enabled ? fmtIn(s.next_run_at_ns) : '—'}
                         </td>
                         <td>
-                            {#if s.last_run_id}
+                            {#if s.last_run_id && s.last_run_state === 'pending_approval'}
+                                <a href="/runs/{s.last_run_id}">waits for approval</a>
+                            {:else if s.last_run_id}
                                 <a href="/runs/{s.last_run_id}">
                                     {s.last_run_at_ns ? fmtAgo(s.last_run_at_ns) : 'view'}
                                 </a>
@@ -259,7 +276,7 @@
                 </label>
                 <label>
                     Definition
-                    <select bind:value={newRegistryId} required>
+                    <select bind:value={newRegistryId} onchange={lookAhead} required>
                         <option value="" disabled>pick an experiment…</option>
                         {#each registry ?? [] as d (d.id)}
                             <option value={d.id}>{d.name}</option>
@@ -276,11 +293,16 @@
                 </label>
                 <label>
                     Environment
-                    <input type="text" bind:value={newEnv} placeholder="dev" />
+                    <input type="text" bind:value={newEnv} onchange={lookAhead} placeholder="dev" />
                 </label>
                 <label>
                     Vars (optional JSON object)
-                    <input type="text" bind:value={newVars} placeholder={'{"host": "db-1"}'} />
+                    <input
+                        type="text"
+                        bind:value={newVars}
+                        onchange={lookAhead}
+                        placeholder={'{"host": "db-1"}'}
+                    />
                 </label>
                 <div>
                     <button
@@ -293,22 +315,24 @@
                     >
                         {creating
                             ? 'Creating…'
-                            : told
+                            : waits
                               ? 'Create it, its runs may wait'
                               : 'Create schedule'}
                     </button>
                 </div>
             </form>
             {#if told}
-                {@const seen = told}
-                <div data-testid="schedule-waits">
-                    <p>No schedule was made yet. {eachRunNow(seen.dry)}</p>
-                    <AllowTest dry={seen.dry} run={seen.run} onallowed={() => look(seen.run)} />
+                {@const now = told}
+                <div data-testid="schedule-runs">
+                    <p>
+                        {eachRunNow(now.dry)}
+                        {waits ? 'While one waits, the schedule asks for no other one.' : ''}
+                    </p>
+                    <AllowTest dry={now.dry} run={now.run} onallowed={() => look(now.run)} />
                 </div>
             {:else}
                 <div class="hint">
-                    Each run of a schedule follows the same rules as a run you start yourself. When
-                    its runs would wait for an approval, this page says so first.
+                    Pick a definition, and this page says what each run will do before you save.
                 </div>
             {/if}
             {#if createError}<State kind="error" style="margin-top: var(--space-3)">

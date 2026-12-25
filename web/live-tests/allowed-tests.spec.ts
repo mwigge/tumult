@@ -94,16 +94,15 @@ test('a GameDay whose steps an admin allowed runs without an approval', async ({
     await expect(row).toHaveCount(0);
 });
 
-test('a schedule says that its runs would wait before it is made', async ({ page }) => {
+test('a schedule says what its runs do before it is made', async ({ page }) => {
     const id = await register(experiment('stop the queue', 'action'));
     await page.goto(`${daemon.base}/schedules`);
     await page.getByLabel('Name').fill('nightly');
     await page.getByLabel('Definition').selectOption(id);
-    await page.getByRole('button', { name: 'Create schedule' }).click();
-    const box = page.getByTestId('schedule-waits');
+    const box = page.getByTestId('schedule-runs');
     await expect(box).toContainText('Each run would wait until a person approves it');
     await box.getByRole('button', { name: 'Allow this test in dev' }).click();
-    await expect(box).toHaveCount(0);
+    await expect(box).toContainText('Each run would start at once.');
     await page.getByRole('button', { name: 'Create schedule' }).click();
     await expect(page.getByRole('cell', { name: 'nightly' })).toBeVisible();
 });

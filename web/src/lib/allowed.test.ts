@@ -6,6 +6,7 @@ import {
     eachRun,
     eachRunNow,
     forLimitedUsers,
+    pageToSend,
     placeName,
     whomToAsk,
 } from './allowed';
@@ -43,7 +44,7 @@ describe('the words on an allowed test', () => {
     it('say what a run waits for now, or that it may not run', () => {
         expect(beforeText(dry({}), 'dev')).toContain('an admin has to approve each run');
         expect(beforeText(dry({ allowed: false }), 'dev on db')).toBe(
-            'This test may not run in dev on db yet.',
+            'An admin has to allow this test in dev on db first.',
         );
     });
 
@@ -56,6 +57,12 @@ describe('the words on an allowed test', () => {
     it('name whom to ask: the operator for a file, else an admin', () => {
         expect(whomToAsk(allowance)).toContain('Ask an admin');
         expect(whomToAsk({ ...allowance, kept_by_operator: true })).toContain('The operator');
+    });
+
+    it('give the page to send to an admin', () => {
+        const run = { registry_id: 'r 1', vars: {}, env: 'dev' };
+        expect(pageToSend('http://k', run)).toBe('http://k/runs/new?registry_id=r+1&env=dev');
+        expect(pageToSend('http://k', { ...run, target: 'db' })).toContain('&target=db');
     });
 
     it('name the place with its target', () => {

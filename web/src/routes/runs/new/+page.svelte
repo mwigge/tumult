@@ -34,6 +34,8 @@
     let vars: Record<string, string> = $state({});
     let environment = $state('');
     let target = $state('');
+    // The environment that the daemon suggested for the test, and not a person.
+    let filledIn = '';
     let dry = $state<DryRunResponse | null>(null);
     // Identity of the definition+vars the last dry-run validated; the start
     // button is armed only while the current inputs still match it.
@@ -99,7 +101,8 @@
     // Why no one could approve the run the dry run would ask for, as the API
     // says it; null when an approval could release it.
     const blocked = $derived(dryRunBlocked(dry));
-    const approves = $derived(whoApproves(dry));
+    const isAdmin = $derived(me ? !me.auth_required || me.role === 'admin' : false);
+    const approves = $derived(whoApproves(dry, isAdmin));
 
     onMount(() => {
         api.me()
@@ -135,6 +138,11 @@
             if (selectedId !== id) return; // selection moved on while loading
             def = r.definition;
             vars = {};
+            // What a person typed stays, and what the last test gave goes.
+            if (!environment.trim() || environment === filledIn) {
+                filledIn = r.suggested_environment ?? '';
+                environment = filledIn;
+            }
         } catch (e) {
             if (selectedId === id) defError = String(e);
         }
@@ -263,11 +271,7 @@
     <Panel title="2 · Execution context and parameters" style="margin-bottom: var(--space-4)">
         <div class="params">
             <label>
-                Environment<input
-                    type="text"
-                    bind:value={environment}
-                    placeholder="staging or production"
-                />
+                Environment<input type="text" bind:value={environment} placeholder="such as dev" />
             </label>
             <label>
                 Target<input
@@ -323,7 +327,10 @@
             {#if dry.execution_context}
                 <p>
                     Environment: <b>{dry.execution_context.env}</b> · Target: {dry.execution_context
-                        .target ?? 'unspecified'} · Approval tier: {dry.execution_context.tier ??
+                        .target ??
+                        (plan.scope?.target
+                            ? `${plan.scope.target.system}, as the file says`
+                            : 'none')} · Approval tier: {dry.execution_context.tier ??
                         'none, it may not run here yet'}
                 </p>
                 {#if blocked}<State kind="error" data-testid="dry-run-blocked">

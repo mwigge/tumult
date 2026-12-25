@@ -57,6 +57,19 @@
         campaign = null;
         children = [];
         scoreboard = null;
+        environment = '';
+        let polled = false;
+
+        // Once both are read, and only a field that nobody typed in: where the
+        // last campaign ran, else what the daemon suggests.
+        function fillIn() {
+            if (cancelled || filled || !day || !polled) return;
+            filled = true;
+            if (environment) return;
+            const last = campaign?.params_json?.env;
+            environment = typeof last === 'string' ? last : (day.suggested_environment ?? '');
+        }
+        let filled = false;
 
         async function score() {
             try {
@@ -71,6 +84,7 @@
         async function load() {
             try {
                 day = await api.gameday(gamedayId);
+                fillIn();
             } catch (e) {
                 if (!cancelled) error = String(e);
             }
@@ -84,6 +98,8 @@
                     .filter((run) => !run.gameday_id)
                     .sort((a, b) => b.queued_at_ns - a.queued_at_ns);
                 campaign = mine[0] ?? null;
+                polled = true;
+                fillIn();
                 if (campaign) {
                     const kids = await api.campaignRuns(campaign.id);
                     if (cancelled) return;
@@ -92,6 +108,8 @@
                 }
             } catch {
                 // Campaign progress is best-effort; the plan above stays.
+                polled = true;
+                fillIn();
             }
             // A campaign that just ended has a new score.
             if (!cancelled && (!campaign || !ACTIVE_RUN_STATES.has(campaign.state))) void score();
@@ -237,7 +255,7 @@
                     Environment<input
                         type="text"
                         bind:value={environment}
-                        placeholder="staging or production"
+                        placeholder="such as dev"
                     />
                 </label>
             </div>

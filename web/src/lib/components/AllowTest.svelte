@@ -9,6 +9,7 @@
         beforeText,
         eachRun,
         forLimitedUsers,
+        pageToSend,
         placeName,
         whomToAsk,
     } from '#lib/allowed.js';
@@ -74,6 +75,10 @@
                 </p>
             {:else}
                 <p>{whomToAsk(allowance)}</p>
+                {#if !allowance.kept_by_operator}
+                    {@const link = pageToSend(location.origin, run)}
+                    <p><a class="mono" href={link}>{link}</a></p>
+                {/if}
             {/if}
         {/if}
         <p class="hint"><a href={ALLOWED_TESTS}>See all allowed tests</a></p>
@@ -94,6 +99,9 @@
     }
     p:last-child {
         margin-bottom: 0;
+    }
+    a {
+        overflow-wrap: anywhere;
     }
     .btn {
         margin-bottom: var(--space-2);

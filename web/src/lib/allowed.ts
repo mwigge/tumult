@@ -3,7 +3,7 @@
 // execution binding. The daemon says what it changes for a plan
 // (tumult-api/src/bindings.rs), and a page says no more than that.
 
-import type { DryRunResponse, PlanAllowance } from './types';
+import type { DryRunResponse, PlanAllowance, PlannedRun } from './types';
 
 /** Where the list of the allowed tests is. */
 export const ALLOWED_TESTS = '/approvals#allowed-tests';
@@ -20,14 +20,14 @@ export function placeName(env: string, target?: string | null): string {
 
 /** What a run waits for now, before an admin allowed the test there. */
 export function beforeText(dry: DryRunResponse | null, place: string): string {
-    if (dry?.valid && !dry.allowed) return `This test may not run in ${place} yet.`;
+    if (dry?.valid && !dry.allowed) return `An admin has to allow this test in ${place} first.`;
     return `Nobody allowed this test in ${place} yet, so an admin has to approve each run of it.`;
 }
 
 /** What each run of a schedule of this plan does as things are now. */
 export function eachRunNow(dry: DryRunResponse): string {
-    if (dry.valid && !dry.allowed) return 'None of its runs would start.';
-    if (dry.valid && dry.needs_approval === false) return 'Each run would start at once.';
+    if (!dry.valid || !dry.allowed) return 'None of its runs would start.';
+    if (dry.needs_approval === false) return 'Each run would start at once.';
     return 'Each run would wait until a person approves it, also at night.';
 }
 
@@ -53,5 +53,12 @@ export function forLimitedUsers(env: string): string {
 export function whomToAsk(allowance: PlanAllowance): string {
     return allowance.kept_by_operator
         ? 'The operator of this server keeps the list of allowed tests in a file. Ask them to add this test.'
-        : 'Ask an admin who may use every environment to make this dry run and to allow the test here.';
+        : 'Ask an admin who may use every environment. They make the dry run with the same values and allow the test. Send them this link:';
+}
+
+/** The page on which an admin allows the test of `run`, to send to one. */
+export function pageToSend(origin: string, run: PlannedRun): string {
+    const query = new URLSearchParams({ registry_id: run.registry_id, env: run.env });
+    if (run.target) query.set('target', run.target);
+    return `${origin}/runs/new?${query}`;
 }

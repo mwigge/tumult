@@ -484,8 +484,8 @@
                     the teams who respond, observers, and a scribe.
                 </li>
                 <li>
-                    Ask an administrator to bind each step to the environment, so no step waits for
-                    an approval on the day.
+                    On the page of the GameDay, look at its steps: it says which ones wait for an
+                    approval, and an admin can allow them there before the day.
                 </li>
                 <li>
                     Check that the org file names the team of each experiment, for the leaderboard.

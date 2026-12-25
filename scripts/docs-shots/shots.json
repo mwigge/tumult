@@ -505,7 +505,7 @@
    "steps": [
     {
      "fill": [
-      "input[placeholder=\"staging or production\"]",
+      "input[placeholder=\"such as dev\"]",
       "dev"
      ]
     },

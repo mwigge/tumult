@@ -137,7 +137,12 @@
                     Allow {open.length === 1 ? '1 step' : `${open.length} steps`} in {seenEnv}
                 </button>
             {:else}
-                <p>{whomToAsk(asks)}</p>
+                <p>
+                    {whomToAsk(asks)}
+                    {#if !asks.kept_by_operator}
+                        <a class="mono" href={location.href}>{location.href}</a>
+                    {/if}
+                </p>
             {/if}
         {:else if looks.every((step) => allowanceOf(step.dry)?.allowed_here)}
             <p><b>Every step is allowed in {seenEnv}.</b></p>

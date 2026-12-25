@@ -618,7 +618,9 @@ export const api = {
     registry: () => get<{ count: number; definitions: RegistryEntry[] }>('/api/registry'),
 
     registryDefinition: (id: string) =>
-        get<{ definition: RegistryDefinition }>(`/api/registry/${encodeURIComponent(id)}`),
+        get<{ definition: RegistryDefinition; suggested_environment?: string | null }>(
+            `/api/registry/${encodeURIComponent(id)}`,
+        ),
 
     draft: (id: string, version?: string) =>
         get<DraftDetail>(

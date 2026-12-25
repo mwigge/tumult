@@ -1265,6 +1265,8 @@ export interface GameDayDetail {
     scoring: { pass_threshold: number; mttr_target_s: number; recovery_required: boolean };
     /** How the day is held; absent or `null` when the GameDay has no plan. */
     plan?: DayPlan | null;
+    /** The environment to fill in; missing from a daemon before 3.1.2. */
+    suggested_environment?: string | null;
     experiments: {
         path: string;
         compliance_maps: string[];
@@ -1439,6 +1441,8 @@ export interface Schedule {
     next_run_at_ns: number;
     last_run_at_ns: number | null;
     last_run_id: string | null;
+    /** Missing from a daemon before 3.1.2, and in the answer to a new schedule. */
+    last_run_state?: RunExecState | null;
     created_by: string | null;
     created_at_ns: number;
 }
@@ -1843,7 +1847,11 @@ export interface ShownRequest {
 }
 
 /** `GET /api/approvals` queue row: the embedded request, and whether an approval can release it. */
-export type ApprovalQueueRow = ApprovalRequest & { cannot_approve?: CannotApprove | null };
+export type ApprovalQueueRow = ApprovalRequest & {
+    cannot_approve?: CannotApprove | null;
+    /** The schedule that asked for the run; null for any other run. */
+    schedule_name?: string | null;
+};
 
 /** `GET /api/approvals`: the runs that wait. */
 export interface ApprovalQueue {

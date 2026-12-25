@@ -204,6 +204,7 @@ test('an operator reads whom to ask, and gets no button', async ({ page }) => {
     await daemon(page, { then: { 'reg-a': FAULT }, admin: false });
     const box = await dryRun(page);
     await expect(box).toContainText('Ask an admin who may use every environment');
+    await expect(box.getByRole('link', { name: /runs\/new\?registry_id=reg-a&env=dev/ })).toBeVisible();
     await expect(box.getByRole('button')).toHaveCount(0);
 });
 
@@ -238,30 +239,108 @@ async function schedule(page: import('@playwright/test').Page) {
     await page.getByLabel('Definition').selectOption('reg-a');
 }
 
-test('a schedule whose runs would wait is made only after the page said so', async ({ page }) => {
+test('the form says what each run of a schedule does before it is saved', async ({ page }) => {
     const seen = await daemon(page, { then: { 'reg-a': STAYS } });
     await schedule(page);
-    await page.getByRole('button', { name: 'Create schedule' }).click();
-    const box = page.getByTestId('schedule-waits');
-    await expect(box).toContainText('No schedule was made yet.');
+    const box = page.getByTestId('schedule-runs');
+    await expect(box).toContainText('Each run would wait until a person approves it');
+    await expect(box).toContainText('While one waits, the schedule asks for no other one.');
     expect(seen.schedules).toEqual([]);
 
     await page.getByRole('button', { name: 'Create it, its runs may wait' }).click();
-    await expect(box).toHaveCount(0);
-    expect(seen.schedules).toHaveLength(1);
+    await expect.poll(() => seen.schedules.length).toBe(1);
 });
 
-test('a schedule of a test that can start alone needs one click more, and then none', async ({
-    page,
-}) => {
+test('a test that can start alone is allowed on the form of the schedule', async ({ page }) => {
     const seen = await daemon(page, { then: { 'reg-a': FAULT } });
     await schedule(page);
-    await page.getByRole('button', { name: 'Create schedule' }).click();
     await page.getByRole('button', { name: 'Allow this test in dev' }).click();
-    // Nothing waits any more, so the page asks nothing.
-    await expect(page.getByTestId('schedule-waits')).toHaveCount(0);
+    await expect(page.getByTestId('schedule-runs')).toContainText('Each run would start at once.');
     await page.getByRole('button', { name: 'Create schedule' }).click();
     await expect.poll(() => seen.schedules.length).toBe(1);
+});
+
+test('the list of schedules says that the last run waits, and links it', async ({ page }) => {
+    await daemon(page, { then: {} });
+    const nightly = {
+        id: 's-1',
+        name: 'nightly',
+        registry_id: 'reg-a',
+        definition_name: 'a test',
+        interval_s: 60,
+        env: 'dev',
+        enabled: true,
+        next_run_at_ns: 1,
+        last_run_at_ns: 1,
+        last_run_id: 'run-7',
+        last_run_state: 'pending_approval',
+        created_by: null,
+    };
+    await page.route('**/api/schedules', (route) =>
+        route.fulfill({ json: { count: 1, schedules: [nightly] } }),
+    );
+    await page.goto('/schedules');
+    await expect(page.getByRole('link', { name: 'waits for approval' })).toHaveAttribute(
+        'href',
+        '/runs/run-7',
+    );
+});
+
+test('an approver reads why there is no Approve for a run, and which schedule asked', async ({
+    page,
+}) => {
+    await daemon(page, { then: {} });
+    await page.route('**/api/me', (route) =>
+        route.fulfill({
+            json: { auth_required: true, authenticated: true, username: 'vera', role: 'approver' },
+        }),
+    );
+    const row = {
+        run_id: 'run-7',
+        definition_name: 'a test',
+        schedule_name: 'nightly',
+        tier: 'T3',
+        approver_role: 'admin',
+        env: 'dev',
+        binding: 1,
+        requested_by: 'olle',
+        requested_at_ns: 1,
+        expires_at_ns: 4e18,
+        cannot_approve: null,
+    };
+    await page.route('**/api/approvals', (route) =>
+        route.fulfill({ json: { count: 1, queue: [row], daemon_environment: 'dev' } }),
+    );
+    await page.goto('/approvals');
+    await expect(page.getByRole('link', { name: 'schedule nightly' })).toBeVisible();
+    await expect(page.getByText('needs an administrator to approve it')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+});
+
+test('New run and a GameDay fill in the environment, and keep what a person typed', async ({
+    page,
+}) => {
+    await daemon(page, { then: {} });
+    await page.route('**/api/registry/reg-a', (route) =>
+        route.fulfill({ json: { definition, suggested_environment: 'lab' } }),
+    );
+    await page.goto('/runs/new?registry_id=reg-a');
+    await expect(page.getByLabel('Environment', { exact: true })).toHaveValue('lab');
+    await page.goto('/runs/new?registry_id=reg-a&env=staging');
+    await expect(page.getByLabel('Environment', { exact: true })).toHaveValue('staging');
+
+    await page.route('**/api/gamedays/gd-1', (route) =>
+        route.fulfill({ json: { ...day, suggested_environment: 'demo' } }),
+    );
+    await page.goto('/gamedays/gd-1');
+    await expect(page.getByLabel('Environment')).toHaveValue('demo');
+    // Where the last campaign ran says more than the files.
+    const last = { id: 'c-1', state: 'passed', gameday_id: null, queued_at_ns: 1 };
+    await page.route('**/api/runs?*', (route) =>
+        route.fulfill({ json: { count: 1, runs: [{ ...last, params_json: { env: 'dev' } }] } }),
+    );
+    await page.goto('/gamedays/gd-1');
+    await expect(page.getByLabel('Environment')).toHaveValue('dev');
 });
 
 test('the page Approvals lists the allowed tests, and Remove asks first', async ({ page }) => {
