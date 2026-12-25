@@ -193,7 +193,10 @@ fn a_run_whose_fault_had_no_visible_effect_says_that_no_outage_was_observed() {
             "Hypothesis: met before, met after\n\
              Objectives: 0 met, 0 breached, 1 inconclusive\n\
              \x20 inconclusive: rto: recovery.mttr_s must be at most 30, \
-             no outage observed\n",
+             no outage observed\n\
+             \x20 No check failed, so there was no outage to time. Keep the system down for \
+             longer than one read: recovery.interval_s, or 1 s. An example of a file: tumult \
+             new --from dr-starter\n",
         )
     );
 }
@@ -448,7 +451,7 @@ fn a_run_on_a_target_that_is_down_says_that_tumult_broke_nothing() {
         why,
         "\nWhy: your system was not healthy before the test, so Tumult did not start the method. \
          Tumult broke nothing.\n  check 'state': the output is outside the tolerance: it gave \
-         'down'\nNext: start your system, or correct the check, then run it again. Each step: \
+         'down'. It should be a text that matches ^ok$\nNext: start your system, or correct the check, then run it again. Each step: \
          tumult analyze journal.toon\n"
     );
 }

@@ -398,3 +398,23 @@ fn the_starter_of_tumult_init_runs_to_its_end_in_a_new_home_and_sees_its_fault()
         "the method puts the file back itself"
     );
 }
+
+#[test]
+fn the_first_dr_test_measures_a_recovery_against_its_target() {
+    let lab = Lab::without_admin("ok");
+    let made = lab.tumult(&["new", "--from", "dr-starter", "--set", "down_s=3"]);
+    assert!(made.status.success(), "{}", fatal_error(&made.stderr));
+
+    let output = lab.tumult(&["run", "dr-starter.toon", "--no-ingest"]);
+
+    assert!(output.status.success(), "{}", fatal_error(&output.stderr));
+    let journal = lab.journal(&output);
+    let objectives = journal.objectives.as_ref().expect("the objectives");
+    assert_eq!(objectives.rto_target_s, Some(30.0));
+    let measured = objectives.rto_measured_s.expect("a recovery time");
+    assert!((1.0..30.0).contains(&measured), "{measured}");
+    assert_eq!(
+        objectives.verdicts[0].state,
+        tumult_core::types::NfrState::Met
+    );
+}

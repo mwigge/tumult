@@ -4,7 +4,9 @@
 
 use std::path::Path;
 
-use tumult_core::types::{ActivityResult, ActivityStatus, Experiment, ExperimentStatus, Journal};
+use tumult_core::types::{
+    Activity, ActivityResult, ActivityStatus, Experiment, ExperimentStatus, Journal, Tolerance,
+};
 
 /// How many failed steps are told; the rest are counted.
 const MOST_STEPS: usize = 3;
@@ -13,7 +15,8 @@ const MOST_STEPS: usize = 3;
 const MOST_CHARACTERS: usize = 300;
 
 /// The lines about the run of `journal`, whose file is at `journal_path`. A
-/// run that completed has none.
+/// run that completed has none. `experiment` is the file as written, so what
+/// a check expects shows a placeholder and never the secret that filled it.
 pub(super) fn of_run(experiment: &Experiment, journal: &Journal, journal_path: &Path) -> String {
     let see = format!("tumult analyze {}", journal_path.display());
     match journal.status {
@@ -23,7 +26,7 @@ pub(super) fn of_run(experiment: &Experiment, journal: &Journal, journal_path: &
         ExperimentStatus::Interrupted => format!(
             "\nWhy: the run was stopped before its end.\nNext: see what it did until then: {see}\n"
         ),
-        ExperimentStatus::Failed | ExperimentStatus::Deviated => failed(journal, &see),
+        ExperimentStatus::Failed | ExperimentStatus::Deviated => failed(experiment, journal, &see),
     }
 }
 
@@ -44,7 +47,7 @@ fn aborted(experiment: &Experiment, journal: &Journal, see: &str) -> String {
         "\nWhy: your system was not healthy before the test, so Tumult did not start the \
          method.{untouched}\n{}Next: start your system, or correct the check, then run it again. \
          Each step: {see}\n",
-        reasons(&checks, "check")
+        reasons(experiment, &checks, "check")
     )
 }
 
@@ -73,7 +76,7 @@ fn halted(journal: &Journal, see: &str) -> String {
     format!("\nWhy: {guard}.\nNext: see what the fault did until then: {see}\n")
 }
 
-fn failed(journal: &Journal, see: &str) -> String {
+fn failed(experiment: &Experiment, journal: &Journal, see: &str) -> String {
     let after = journal
         .steady_state_after
         .iter()
@@ -93,7 +96,7 @@ fn failed(journal: &Journal, see: &str) -> String {
         format!(
             "\nWhy: {} did not go as the experiment expects.\n{}",
             counted(steps.len()),
-            reasons(&steps, "step")
+            reasons(experiment, &steps, "step")
         )
     };
     format!("{why}Next: see each step of the run: {see}\n")
@@ -112,15 +115,16 @@ fn did_not_succeed(result: &ActivityResult) -> bool {
 
 /// A line for each of the first `results`, named as a `kind`, and how many
 /// more there are.
-fn reasons(results: &[&ActivityResult], kind: &str) -> String {
+fn reasons(experiment: &Experiment, results: &[&ActivityResult], kind: &str) -> String {
     let mut lines: Vec<String> = results
         .iter()
         .take(MOST_STEPS)
         .map(|result| {
             format!(
-                "  {kind} '{}': {}\n",
+                "  {kind} '{}': {}{}\n",
                 one_line(&result.name),
-                reason(result)
+                reason(result),
+                expected(experiment, result)
             )
         })
         .collect();
@@ -128,6 +132,34 @@ fn reasons(results: &[&ActivityResult], kind: &str) -> String {
         lines.push(format!("  and {} more\n", results.len() - MOST_STEPS));
     }
     lines.concat()
+}
+
+/// What the step of `result` should have given, to read after what it gave;
+/// nothing for a step that failed for another reason.
+fn expected(experiment: &Experiment, result: &ActivityResult) -> String {
+    if !reason(result).contains("tolerance") {
+        return String::new();
+    }
+    let probes = experiment.steady_state_hypothesis.iter();
+    probes
+        .flat_map(|hypothesis| &hypothesis.probes)
+        .chain(&experiment.method)
+        .chain(&experiment.rollbacks)
+        .find(|step| step.name == result.name)
+        .and_then(tolerance_in_words)
+        .map_or_else(String::new, |want| format!(". It should be {want}"))
+}
+
+fn tolerance_in_words(step: &Activity) -> Option<String> {
+    Some(match step.tolerance.as_ref()? {
+        Tolerance::Exact { value } => match value.as_str() {
+            Some(text) => format!("'{}'", one_line(text)),
+            None => value.to_string(),
+        },
+        Tolerance::Range { from, to } => format!("a number from {from} to {to}"),
+        Tolerance::Regex { pattern } => format!("a text that matches {}", one_line(pattern)),
+        Tolerance::Number => "one number".to_string(),
+    })
 }
 
 /// Why `result` failed: its error, else the value that its tolerance does
@@ -299,10 +331,65 @@ mod tests {
         let all = ["a", "b", "c", "d", "e"].map(failed_step);
         let failed: Vec<&ActivityResult> = all.iter().collect();
         assert_eq!(
-            reasons(&failed, "step"),
+            reasons(&Experiment::default(), &failed, "step"),
             "  step 'a': no\n  step 'b': no\n  step 'c': no\n  and 2 more\n"
         );
-        assert!(!reasons(&failed[..3], "step").contains("more"));
+        assert!(!reasons(&Experiment::default(), &failed[..3], "step").contains("more"));
+    }
+
+    #[test]
+    fn a_failed_check_says_what_it_should_have_given() {
+        let outside = "the output is outside the tolerance";
+        for (tolerance, error, want) in [
+            (
+                Tolerance::Exact {
+                    value: "there".into(),
+                },
+                outside,
+                "{outside}. It should be 'there'",
+            ),
+            (
+                Tolerance::Exact { value: 3.into() },
+                outside,
+                "{outside}. It should be 3",
+            ),
+            (
+                Tolerance::Range { from: 0.0, to: 1.5 },
+                outside,
+                "{outside}. It should be a number from 0 to 1.5",
+            ),
+            (
+                Tolerance::Regex {
+                    pattern: "^${want}$".into(),
+                },
+                outside,
+                "{outside}. It should be a text that matches ^${want}$",
+            ),
+            (
+                Tolerance::Number,
+                outside,
+                "{outside}. It should be one number",
+            ),
+            (Tolerance::Number, "refused", "refused"),
+        ] {
+            let step = Activity {
+                name: "a".into(),
+                tolerance: Some(tolerance),
+                ..Activity::default()
+            };
+            let experiment = Experiment {
+                method: vec![Activity::default(), step],
+                ..Experiment::default()
+            };
+            let failed = ActivityResult {
+                error: Some(error.into()),
+                ..failed_step("a")
+            };
+            assert_eq!(
+                reasons(&experiment, &[&failed], "step"),
+                format!("  step 'a': {}\n", want.replace("{outside}", outside))
+            );
+        }
     }
 
     #[test]
