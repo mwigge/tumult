@@ -2208,8 +2208,11 @@ SELECT actor FROM run_audit WHERE run_id = ? AND event IN ('requested', 'enqueue
 -- tumult-lake/src/sql/approvals.rs:ALLOWED
 SELECT detail FROM run_audit WHERE run_id = ? AND event = 'allowed_test' ORDER BY at_ns LIMIT 1;
 
--- tumult-lake/src/sql/approvals.rs:allowed_runs(50)
-SELECT r.id AS run_id, g.name AS definition_name, r.started_at_ns AS started_at_ns, r.state AS run_state, a.detail AS allowed, json_extract_string(c.detail, '$.env') AS env FROM run_audit a JOIN runs r ON r.id = a.run_id LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN run_audit c ON c.run_id = a.run_id AND c.event = 'requested_context' WHERE a.event = 'allowed_test' AND r.started_at_ns IS NOT NULL ORDER BY r.started_at_ns DESC, r.id LIMIT 50;
+-- tumult-lake/src/sql/approvals.rs:allowed_runs(50, 0)
+SELECT r.id AS run_id, g.name AS definition_name, r.started_at_ns AS started_at_ns, r.state AS run_state, a.detail AS allowed, json_extract_string(c.detail, '$.env') AS env FROM run_audit a JOIN runs r ON r.id = a.run_id LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN run_audit c ON c.run_id = a.run_id AND c.event = 'requested_context' WHERE a.event = 'allowed_test' AND r.started_at_ns BETWEEN CAST(? AS BIGINT) AND CAST(? AS BIGINT) ORDER BY r.started_at_ns DESC, r.id LIMIT 50;
+
+-- tumult-lake/src/sql/approvals.rs:allowed_runs(50, 2)
+SELECT r.id AS run_id, g.name AS definition_name, r.started_at_ns AS started_at_ns, r.state AS run_state, a.detail AS allowed, json_extract_string(c.detail, '$.env') AS env FROM run_audit a JOIN runs r ON r.id = a.run_id LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN run_audit c ON c.run_id = a.run_id AND c.event = 'requested_context' WHERE a.event = 'allowed_test' AND r.started_at_ns BETWEEN CAST(? AS BIGINT) AND CAST(? AS BIGINT) AND json_extract_string(c.detail, '$.env') IN (?, ?) ORDER BY r.started_at_ns DESC, r.id LIMIT 50;
 
 -- tumult-lake/src/sql/approvals.rs:REQUEST
 SELECT * FROM approval_requests WHERE run_id = ?;

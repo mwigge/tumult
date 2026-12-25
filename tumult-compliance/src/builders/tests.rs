@@ -3688,6 +3688,62 @@ fn the_evidence_pack_lists_the_runs_that_started_without_an_approval() {
     assert_eq!(listed(None, &["prod"]), Vec::<String>::new());
 }
 
+/// A schedule can start one run a minute. The runs of another environment do
+/// not push the ones of this scope out of the list, and a list that is cut
+/// says so.
+#[test]
+fn a_long_list_of_runs_without_an_approval_is_of_its_scope_and_says_when_it_is_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    let add = |id: String, env: &str, started_at_ns: i64| {
+        let run = tumult_lake::NewRun {
+            id: id.clone(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: None,
+        };
+        let context = serde_json::json!({"env": env}).to_string();
+        writer
+            .insert_allowed_run(&run, Some(&context), None, Some("root allowed it"))
+            .unwrap();
+        writer
+            .execute(
+                "UPDATE runs SET started_at_ns = ? WHERE id = ?",
+                [started_at_ns.to_string(), id],
+            )
+            .unwrap();
+    };
+    add("the-old-one".into(), "dev", BASE_NS);
+    for n in 0..501 {
+        add(format!("lab-{n}"), "lab", BASE_NS + 1 + n);
+    }
+    let listed = |env: &str| {
+        let doc = build_evidence_pack(
+            &store.read_only().unwrap(),
+            "soc2",
+            Some(DAY_NS),
+            BASE_NS + DAY_NS,
+            &[env.to_string()],
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap();
+        let rows = doc.blocks.iter().find_map(|block| match block {
+            Block::Table { headers, rows, .. } if headers.iter().any(|h| h == "Why") => {
+                Some(rows.len())
+            }
+            _ => None,
+        });
+        let cut = doc.blocks.iter().any(
+            |block| matches!(block, Block::Paragraph(text) if text.contains("There are more")),
+        );
+        (rows, cut)
+    };
+    assert_eq!(listed("dev"), (Some(1), false));
+    assert_eq!(listed("lab"), (Some(500), true));
+}
+
 /// Approvals and rejections are counted, and the words beside them claim a
 /// single person only when no one else decided, and another person never
 /// without a name that proves it.

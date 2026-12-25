@@ -664,6 +664,10 @@
       "display": "block",
       "margin": "0px 0px 8px"
     },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph] #3": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
     "div.shell > main[main].main > div.panel #3 > div[status].allow > button[button].btn \"Allow this test in staging\"": {
       "font-family": "Arial",
       "line-height": "normal",

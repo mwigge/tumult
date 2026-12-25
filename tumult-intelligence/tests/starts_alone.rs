@@ -35,9 +35,9 @@ fn once_allowed(plan: &Experiment) -> Waits {
 
 /// The plan with `method`, `rollbacks` and `more`, each as TOON-shaped JSON.
 fn plan(
-    method: serde_json::Value,
-    rollbacks: serde_json::Value,
-    more: serde_json::Value,
+    method: &serde_json::Value,
+    rollbacks: &serde_json::Value,
+    more: &serde_json::Value,
 ) -> Experiment {
     let mut plan = serde_json::json!({"title": "t", "method": method, "rollbacks": rollbacks});
     for (name, value) in more.as_object().unwrap() {
@@ -214,7 +214,7 @@ fn what_a_plan_lacks_to_start_alone_is_told_with_what_to_change() {
             None,
         ),
     ] {
-        let plan = plan(method, rollbacks, more);
+        let plan = plan(&method, &rollbacks, &more);
         let waits = once_allowed(&plan);
         let said = waits.stops.join("; ");
         assert_eq!(waits.needs_approval, stops.is_some(), "{plan:?}: {said}");
@@ -230,9 +230,9 @@ fn what_a_plan_lacks_to_start_alone_is_told_with_what_to_change() {
 fn a_fault_that_is_called_a_probe_waits_and_is_told_to_change() {
     for id in [KILL, "tumult-pumba::netem-loss", "tumult-ssh::execute"] {
         let plan = plan(
-            serde_json::json!([step("probe", id)]),
-            serde_json::json!([]),
-            none(),
+            &serde_json::json!([step("probe", id)]),
+            &serde_json::json!([]),
+            &none(),
         );
         let waits = once_allowed(&plan);
         assert!(
@@ -245,9 +245,9 @@ fn a_fault_that_is_called_a_probe_waits_and_is_told_to_change() {
         );
     }
     let plan = plan(
-        serde_json::json!([step("probe", LOOK)]),
-        serde_json::json!([]),
-        none(),
+        &serde_json::json!([step("probe", LOOK)]),
+        &serde_json::json!([]),
+        &none(),
     );
     assert_eq!(once_allowed(&plan).tier, Tier::T0);
 }
@@ -264,7 +264,7 @@ fn a_load_starts_alone_and_next_to_a_fault_only_when_the_fault_ends() {
         (one(KILL), one(NOOP), false),
         (one(KILL), none(), false),
     ] {
-        let waits = once_allowed(&plan(method, rollbacks, load()));
+        let waits = once_allowed(&plan(&method, &rollbacks, &load()));
         assert_eq!(!waits.needs_approval, alone, "{waits:?}");
     }
 }
