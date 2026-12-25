@@ -831,7 +831,11 @@ async fn call_tool_recommend_heuristic_over_real_store_matches_intelligence_shap
         .unwrap();
     assert!(result.is_error.is_none(), "{}", result_text(&result));
 
-    assert!(store_path.exists(), "the run was stored: {}", result_text(&result));
+    assert!(
+        store_path.exists(),
+        "the run was stored: {}",
+        result_text(&result)
+    );
 
     let params = call_params(
         "tumult_recommend",
