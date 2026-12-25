@@ -174,6 +174,19 @@ struct ProbeImpact {
     degenerate_band: bool,
 }
 
+/// A probe with no sample while the fault was there.
+const NOT_DURING: &str = "it has no sample from the time of the fault, so there is nothing to compare";
+
+/// Why a probe was not compared, for a person to read.
+fn in_words(error: ForecastError) -> String {
+    if error == ForecastError::EmptyContext {
+        return "it gave no number outside the time of the fault, so what it would have shown \
+                without the fault is not known"
+            .to_string();
+    }
+    error.to_string()
+}
+
 /// The counterfactual for one probe. The error is the probe's own: the
 /// caller reports it next to the probes that worked.
 async fn probe_impact(
@@ -182,8 +195,8 @@ async fn probe_impact(
     name: &str,
     samples: &ProbeSamples,
 ) -> Result<ProbeImpact, String> {
-    let (series, fault) = probe_series(samples).ok_or("no during-phase samples")?;
-    let plan = impact::plan(&series.values, fault).map_err(|e| e.to_string())?;
+    let (series, fault) = probe_series(samples).ok_or(NOT_DURING)?;
+    let plan = impact::plan(&series.values, fault).map_err(in_words)?;
     // What a busy sidecar's `Retry-After` is remembered against.
     let held_as = format!("impact\u{1f}{run_id}\u{1f}{name}");
     let covariates = Some(&plan.covariates);

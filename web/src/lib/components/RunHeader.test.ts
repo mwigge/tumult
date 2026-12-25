@@ -21,28 +21,40 @@ const run: RunRow = {
     definition_name: 'pg-failover',
 };
 
-const shown = (blockedHint: string | null) =>
+const shown = (blockedHint: string | null, awaitingTier = 'T3', youMayApprove = false) =>
     render(RunHeader, {
         props: {
             run,
             runId: 'run-1',
             active: true,
             canStop: true,
-            awaitingTier: 'T3',
+            awaitingTier,
             triggerActor: 'dave',
             blockedHint,
+            youMayApprove,
         },
-    }).body;
+    }).body.replace(/\s+/g, ' ');
 
 describe('the notice of a run that was just asked for', () => {
-    it('says the run starts once one person approves it', () => {
-        expect(shown(null)).toContain('the run starts once one person approves it');
+    it('says who has to approve it, and how they get to know', () => {
+        const admin = shown(null);
+        expect(admin).toContain('the run starts once an admin approves it');
+        expect(admin).toContain('Send them the link to this page.');
+        expect(shown(null, 'T1')).toContain(
+            'the run starts once an approver or an admin approves it',
+        );
+    });
+
+    it('tells a reader who may approve it that they may', () => {
+        const html = shown(null, 'T3', true);
+        expect(html).toContain('You may approve it on this page.');
+        expect(html).not.toContain('Send them');
     });
 
     it('says why no one can approve the run instead', () => {
         const html = shown('No one can approve this run.');
         expect(html).toContain('No one can approve this run.');
-        expect(html).not.toContain('the run starts once one person approves it');
+        expect(html).not.toContain('the run starts once');
     });
 });
 

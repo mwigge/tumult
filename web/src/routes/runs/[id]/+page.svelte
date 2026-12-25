@@ -9,6 +9,7 @@
     import Waterfall from '#lib/components/Waterfall.svelte';
     import SpanDrawer from '#lib/components/SpanDrawer.svelte';
     import RollbackActions from '#lib/components/RollbackActions.svelte';
+    import { offersApprove, ownRunBlocked } from '#lib/approval.js';
     import RunHeader from '#lib/components/RunHeader.svelte';
     import ApprovalActions from '#lib/components/ApprovalActions.svelte';
     import AuditTimeline from '#lib/components/AuditTimeline.svelte';
@@ -56,6 +57,16 @@
     const isAdmin = $derived(
         me ? !me.auth_required || (me.authenticated && me.role === 'admin') : false,
     );
+
+    const youMayApprove = $derived.by(() => {
+        const request = detail?.approval.request;
+        if (!request || ownRunBlocked(request)) return false;
+        return offersApprove(
+            { canDecide, isAdmin },
+            request.approver_role,
+            detail?.approval.cannot_approve,
+        );
+    });
 
     // Set by /runs/new when a gated start redirected here: shows the
     // "awaiting approval" notice while the run is still pending.
@@ -204,6 +215,7 @@
         {awaitingTier}
         {triggerActor}
         blockedHint={detail.approval.cannot_approve?.hint ?? null}
+        {youMayApprove}
     />
 
     {#if why && run.experiment_id}

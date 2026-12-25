@@ -1,12 +1,20 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
+    import { authorHref, type Aim } from '#lib/author.js';
     import type { CatalogAction, CatalogDomain } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
     import State from './State.svelte';
     import { onRow } from '#lib/rows.js';
 
-    let { domains }: { domains: CatalogDomain[] } = $props();
+    let {
+        domains,
+        aim = { target: '', environment: '' },
+    }: {
+        domains: CatalogDomain[];
+        /** What the test is for, when the reader came from a finding. */
+        aim?: Aim;
+    } = $props();
 
     let q = $state('');
     let domain = $state('');
@@ -30,7 +38,7 @@
 
     /** The form that authors an experiment with the action `a`. */
     const formHref = (a: CatalogAction) =>
-        `/author/new?plugin=${encodeURIComponent(a.plugin)}&action=${encodeURIComponent(a.name)}`;
+        authorHref('/author/new', aim, { plugin: a.plugin, action: a.name });
 </script>
 
 <div class="filters">

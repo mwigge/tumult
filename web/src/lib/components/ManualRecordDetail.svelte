@@ -1,6 +1,6 @@
 <script lang="ts">
-    // One record opened in a list: its DR detail, its sign-offs, its audit
-    // trail and seal with the audit verify, its evidence and attestation.
+    // One record opened in a list: all that was entered, then its evidence,
+    // its sign-offs, its audit trail and seal with the audit verify.
     import { api } from '#lib/api.js';
     import type { ManualDetail } from '#lib/types.js';
     import ManualAttachments from './ManualAttachments.svelte';
@@ -40,6 +40,17 @@
 <ManualExerciseView {detail} {planName} />
 <div class="detail">
     <div>
+        <h3>Evidence</h3>
+        <ManualAttachments
+            experimentId={rec.id}
+            attachments={detail.attachments}
+            status={rec.status}
+            {actor}
+            {canWrite}
+            onchange={changed}
+        />
+    </div>
+    <div>
         <h3>Sign-off</h3>
         <ManualSignOff
             experimentId={rec.id}
@@ -55,21 +66,6 @@
         {#key changes}
             <ManualVerify run={() => api.manualAuditVerify(rec.id)} />
         {/key}
-    </div>
-    <div>
-        <h3>Evidence</h3>
-        <ManualAttachments
-            experimentId={rec.id}
-            attachments={detail.attachments}
-            status={rec.status}
-            {actor}
-            {canWrite}
-            onchange={changed}
-        />
-        {#if rec.attestation}
-            <h3>Attestation</h3>
-            <p class="dim">{rec.attestation}</p>
-        {/if}
     </div>
 </div>
 

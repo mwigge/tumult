@@ -264,6 +264,9 @@ test('resilience opens with ranked risks, coverage gaps and the score', async ({
     await expect(list).toHaveCount(3);
     await expect(list.nth(0)).toContainText('Latest chaos run failed');
     await expect(list.nth(1)).toContainText('next: run a robustness / dr test');
+    await expect(
+        list.nth(1).getByRole('link', { name: 'pick the fault yourself' }),
+    ).toHaveAttribute('href', /^\/author\?target=/);
     await expect(page.getByTestId('posture')).toContainText('62.5');
     await expect(page.getByTestId('posture')).toContainText('fair');
 

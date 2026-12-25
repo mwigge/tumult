@@ -173,6 +173,11 @@ Docs:
 - `POST /api/risks/{id}/recommend` gives a draft of a fault that fits the target of the risk, or a 422 that says why nothing fits. It took one fixed fault for each discipline before.
 - `POST /api/schedules` refuses a plan the daemon can not run. A schedule whose plan is refused later makes a run that has failed at once, with the step and the rule, and asks no one for an approval.
 - Krönika shows which steps run under an entry of an admin: in **New run**, in **Approvals** and on the page of the run.
+- **Author** in Krönika takes your own experiment file: open it or paste it, and go on to the dry run. A file the server does not take shows one line for each reason.
+- **Top risks** on the Resilience page makes a test from a finding with one click, or opens **Author** with the target filled in.
+- A manual record shows all that was entered above **Approve**. The entry form marks the required fields, lists all that is missing at once, and has no default outcome.
+- A new GameDay no longer asks every step to show a recovery, in Krönika, in `tumult gameday create` and in a draft over MCP. Set `recovery_required: true` to ask for it. GameDays you have keep their setting.
+- The page of a run says who has to approve it, and its waterfall names the step or the script of each row.
 - The bundled script plugins are in the binary. A run uses a private copy of each plugin it needs, and checks the copy before each step.
 - k6 runs from a private copy of its folder, so what runs is what was approved. The folder holds at most 2000 files and 64 MiB.
 - Shipped examples, GameDays, demo experiments, labs and templates use tools of Tumult in place of a shell. Only those that run commands over SSH need an entry.

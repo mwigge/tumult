@@ -1953,7 +1953,12 @@ export type ValidateToonResponse =
           /** What to write now in a file of an older form. Missing from a daemon before 3.1.2. */
           warnings?: PlanWarning[];
       }
-    | { valid: false; error: string };
+    | {
+          valid: false;
+          error: string;
+          /** Each rule that refuses the file. Missing when the file itself does not hold. */
+          refusals?: PlanWarning[];
+      };
 
 // --- Passive risk scan and posture (`/api/risks`, `/api/posture`) ---------
 
@@ -2018,6 +2023,16 @@ export interface RiskSummary {
     medium: number;
     low: number;
     suppressed: number;
+}
+
+/** `POST /api/risks/{id}/recommend`: the test that would close a finding. */
+export interface RiskTest {
+    experiment: {
+        registry_id: string;
+        name: string;
+        /** The draft that was made; null when the test is one that was there. */
+        draft: { id: string; version: number } | null;
+    };
 }
 
 /** `GET /api/risks` */

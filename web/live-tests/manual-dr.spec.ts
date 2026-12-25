@@ -84,6 +84,7 @@ test('a failover is planned, recorded, signed off once and fulfils its plan', as
         await expect(page.getByLabel('Planned RTO (s)')).toHaveValue('900');
         await page.getByLabel('Hypothesis', { exact: true }).fill('The standby takes over');
         await page.getByLabel('Method', { exact: true }).fill('Stop the primary, promote');
+        await page.getByLabel('Outcome').selectOption('passed');
         await page.getByLabel('Actual recovery time (s)').fill('600');
         await page.getByLabel('Actual RPO (s)').fill('20');
         await page.getByLabel('Data verified').selectOption('yes');

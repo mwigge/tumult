@@ -58,6 +58,7 @@ import type {
     PostureResponse,
     ProposedSli,
     RiskReport,
+    RiskTest,
     SuppressionRow,
     RegistryDefinition,
     RegistryEntry,
@@ -387,6 +388,10 @@ export const api = {
 
     retireSlo: (id: string) =>
         send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/retire`, {}),
+
+    /** Make a draft of a test that fits the target of a finding, or find the test to run again. */
+    testForRisk: (id: string) =>
+        send<RiskTest>('POST', `/api/risks/${encodeURIComponent(id)}/recommend`, {}),
 
     suppressRisk: (id: string, reason: string, expiresInDays?: number, actor?: string) =>
         send<SuppressionRow>('POST', `/api/risks/${encodeURIComponent(id)}/suppress`, {

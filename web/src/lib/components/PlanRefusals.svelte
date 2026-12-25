@@ -4,7 +4,14 @@
     import { refusalWords } from '#lib/approval.js';
     import type { DryRunRefusal } from '#lib/types.js';
 
-    let { refusals }: { refusals: DryRunRefusal[] } = $props();
+    let {
+        refusals,
+        title,
+    }: {
+        refusals: DryRunRefusal[];
+        /** What the refusals stop, when it is no run. */
+        title?: string;
+    } = $props();
 
     const stops = $derived(refusals.some((refusal) => refusal.stops === 'run'));
 </script>
@@ -12,9 +19,10 @@
 {#if refusals.length > 0}
     <div class="refusals" role="status" data-testid="plan-refusals">
         <b>
-            {stops
-                ? 'This run would not start.'
-                : 'You can ask for this run, but no one could approve it as things are now.'}
+            {title ??
+                (stops
+                    ? 'This run would not start.'
+                    : 'You can ask for this run, but no one could approve it as things are now.')}
         </b>
         <ul>
             {#each refusals as refusal, i (i)}

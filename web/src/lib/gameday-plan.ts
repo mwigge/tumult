@@ -86,6 +86,15 @@ export function stepsOfLink(
     });
 }
 
+/**
+ * Whether the experiment `toon` has a steady state to watch. Without one its
+ * run never measures a recovery. The daemon reads the file; this looks for
+ * the block alone.
+ */
+export function hasSteadyState(toon: string): boolean {
+    return /^steady_state_hypothesis:[ \t\r]*$/m.test(toon);
+}
+
 /** The items of a comma separated list, trimmed, with no empty ones. */
 export function listOf(text: string): string[] {
     return text

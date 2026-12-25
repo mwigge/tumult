@@ -704,7 +704,22 @@ async fn a_run_with_no_evaluable_probe_is_not_measurable() {
     assert!(body["recovery_time_s"].is_null());
     assert!(body["impact_peak"].is_null());
     let probe = &body["probes"][0];
-    assert_eq!(probe["error"], "no during-phase samples", "{probe}");
+    let why = "it has no sample from the time of the fault, so there is nothing to compare";
+    assert_eq!(probe["error"], why, "{probe}");
+}
+
+/// A probe that was read only while the fault was there has nothing to
+/// forecast from: the page says so in words a new user knows.
+#[tokio::test]
+async fn a_probe_with_no_number_outside_the_fault_says_so_in_plain_words() {
+    let srv = spawn_server().await;
+    seed_bare_run(&srv, "run-short", "exp-short").await;
+    seed_probe(&srv, "exp-short", "short", &[("during", 100.0, 3)]).await;
+    let (status, body) = get(&srv.base, "/api/runs/run-short/impact").await;
+    assert_eq!(status, 200, "{body}");
+    let why = "it gave no number outside the time of the fault, so what it would have shown \
+               without the fault is not known";
+    assert_eq!(body["probes"][0]["error"], why, "{body}");
 }
 
 /// Still outside the band at the first sample after the fault and back at

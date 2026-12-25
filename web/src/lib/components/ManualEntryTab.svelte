@@ -40,7 +40,7 @@
         allowedEnvironments?: string[];
         editingId?: string | null;
         form: ManualForm;
-        entryMsg: { ok: boolean; text: string } | null;
+        entryMsg: { ok: boolean; text: string; problems?: string[] } | null;
         busy: boolean;
     } = $props();
 
@@ -68,9 +68,9 @@
 
     async function save(andSubmit: boolean) {
         entryMsg = null;
-        const refused = checkForm(form, actor, allowedEnvironments);
-        if (refused) {
-            entryMsg = { ok: false, text: refused };
+        const problems = checkForm(form, actor, allowedEnvironments);
+        if (problems.length > 0) {
+            entryMsg = { ok: false, text: 'The record is not saved yet.', problems };
             return;
         }
         const rec = formToRecord(form, actor);
@@ -106,10 +106,12 @@
     <div class="grid cols-2">
         <Panel title="Exercise">
             <div class="form">
+                <p class="note">Fields with a * are required.</p>
                 <label>
-                    Experiment name
+                    <span class="must">Experiment name</span>
                     <input
                         type="text"
+                        required
                         bind:value={form.experiment_name}
                         placeholder="payments-db failover to the standby"
                     />
@@ -122,8 +124,8 @@
                         </select>
                     </label>
                     <label>
-                        Executed at
-                        <input type="datetime-local" bind:value={form.executed} />
+                        <span class="must">Executed at</span>
+                        <input type="datetime-local" required bind:value={form.executed} />
                     </label>
                 </div>
                 <div class="row2">
@@ -131,31 +133,36 @@
                         Target system <input type="text" bind:value={form.target_system} />
                     </label>
                     <label>
-                        Target environment <input
+                        <span class:must={allowedEnvironments.length > 0}>Target environment</span>
+                        <input
                             type="text"
+                            required={allowedEnvironments.length > 0}
                             bind:value={form.target_environment}
                         />
                     </label>
                 </div>
                 <ManualPlanPicker bind:form {plans} />
                 <label>
-                    Hypothesis
+                    <span class="must">Hypothesis</span>
                     <textarea
                         rows="2"
+                        required
                         bind:value={form.hypothesis}
                         placeholder="What steady state did you expect?"></textarea>
                 </label>
                 <label>
-                    Method
+                    <span class="must">Method</span>
                     <textarea
                         rows="3"
+                        required
                         bind:value={form.method}
                         placeholder="How was the test executed?"></textarea>
                 </label>
                 <div class="row2">
                     <label>
-                        Outcome
-                        <select bind:value={form.outcome_status}>
+                        <span class="must">Outcome</span>
+                        <select required bind:value={form.outcome_status}>
+                            <option value="">Choose the outcome</option>
                             {#each OUTCOMES as o (o)}<option value={o}>{o}</option>{/each}
                         </select>
                     </label>
@@ -232,9 +239,10 @@
                     <input type="date" bind:value={form.renewal} />
                 </label>
                 <label>
-                    Attestation text
+                    <span class="must">Attestation text</span>
                     <textarea
                         rows="5"
+                        required
                         bind:value={form.attestation}
                         placeholder="I attest this record reflects the exercise as executed, and the findings are complete to the best of my knowledge."
                     ></textarea>
@@ -256,6 +264,13 @@
                 {#if entryMsg}
                     <State kind={entryMsg.ok ? 'empty' : 'error'} role="status">
                         {entryMsg.text}
+                        {#if entryMsg.problems}
+                            <ul class="problems">
+                                {#each entryMsg.problems as problem (problem)}
+                                    <li>{problem}</li>
+                                {/each}
+                            </ul>
+                        {/if}
                     </State>
                 {/if}
             </div>
@@ -283,5 +298,16 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-4);
+    }
+    /* The mark is for the eye; a screen reader has `required` of the field. */
+    .must::after {
+        content: ' *' / '';
+        color: var(--warn);
+    }
+    .problems {
+        margin: var(--space-2) auto 0;
+        padding-left: var(--space-5);
+        width: fit-content;
+        text-align: left;
     }
 </style>

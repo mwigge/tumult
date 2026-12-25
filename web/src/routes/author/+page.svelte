@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount } from 'svelte';
+    import { page } from '$app/state';
     import { api } from '#lib/api.js';
+    import { aimOf, authorHref } from '#lib/author.js';
     import CatalogBrowser from '#lib/components/CatalogBrowser.svelte';
     import type { CatalogResponse } from '#lib/types.js';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -8,6 +10,7 @@
     import State from '#lib/components/State.svelte';
 
     let catalog = $state<CatalogResponse | null>(null);
+    const aim = $derived(aimOf(page.url.searchParams));
     let loadError = $state<string | null>(null);
 
     onMount(() => {
@@ -17,7 +20,17 @@
     });
 </script>
 
-<PageHeader title="Author an experiment" sub="pick a fault from the live plugin catalog" />
+<PageHeader title="Author an experiment" sub="open your own file, or pick a fault" />
+
+<Panel title="You have an experiment file" style="margin-bottom: var(--space-4)">
+    <a href={authorHref('/author/new', aim)}>Open or paste your experiment file →</a>
+</Panel>
+
+{#if aim.target}
+    <p data-testid="author-aim">
+        For a test of <b>{aim.target}</b>, pick a fault. The form then has the target filled in.
+    </p>
+{/if}
 
 {#if loadError}
     <State kind="error">Failed to load the fault catalog: {loadError}</State>
@@ -32,5 +45,5 @@
         </State>
     </Panel>
 {:else}
-    <CatalogBrowser domains={catalog.domains} />
+    <CatalogBrowser domains={catalog.domains} {aim} />
 {/if}

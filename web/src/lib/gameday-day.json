@@ -3,7 +3,7 @@
   "aim": "gold",
   "passThreshold": 0.75,
   "mttrTargetS": 30,
-  "recoveryRequired": true,
+  "recoveryRequired": false,
   "roles": ["facilitator", "responders", "observers", "scribe"],
   "agenda": [
     { "atMin": 0, "title": "Briefing: goal, steps, roles, how to stop" },
