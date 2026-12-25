@@ -139,7 +139,9 @@ mod tests {
 
     #[test]
     fn this_build_is_the_digest_of_the_binary_that_runs() {
-        let own = of_file(&std::env::current_exe().unwrap()).unwrap();
+        // Not `of_file`: with debug data this binary can be over its limit.
+        let own = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+        let own = sha256_of(own).unwrap();
         assert_eq!(of_this_build(), format!("sha256 {own}"));
     }
 }

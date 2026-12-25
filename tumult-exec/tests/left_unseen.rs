@@ -35,12 +35,13 @@ fn a_moment() {
     std::thread::sleep(Duration::from_millis(300));
 }
 
-/// End `child`, and whether it ran until now.
-fn end(mut child: Child) -> bool {
-    let ran = child.try_wait().expect("ask").is_none();
+/// End `child`. It must have run until now: nothing may signal it, as no
+/// claim names it.
+fn end(mut child: Child, name: &str) {
+    let ended = child.try_wait().expect("ask");
     child.kill().expect("end it");
     child.wait().expect("reap it");
-    ran
+    assert_eq!(ended, None, "{name} ended before the test ended it");
 }
 
 /// The kernel keeps 15 bytes of the name of a program, so it can cut a letter
@@ -67,7 +68,7 @@ fn a_program_whose_name_is_cut_in_a_letter_is_found() {
 
         let said = executor.end_own();
 
-        assert!(end(child), "{name}: it was signalled without a claim");
+        end(child, name);
         assert!(
             matches!(said, Err(NotEnded::StillRuns(_))),
             "{name}: {said:?}"
@@ -102,7 +103,7 @@ fn a_program_whose_main_thread_ended_is_found() {
 
     let said = executor.end_own();
 
-    assert!(end(child), "it was signalled without a claim");
+    end(child, "python3");
     assert_eq!(seen[0], "Z", "its main thread ended: {seen:?}");
     assert!(matches!(said, Err(NotEnded::StillRuns(_))), "{said:?}");
 }
@@ -199,7 +200,7 @@ fn a_run_that_waits_removes_nothing_outside_its_folder() {
     let kept = traces.folder.exists();
     an_executor().forget(&traces);
 
-    end(session);
+    end(session, "the session");
     assert!(said.is_err() && kept, "the run waits: {said:?}");
     for file in &files {
         let length = std::fs::metadata(file).map(|found| found.len());
@@ -244,7 +245,7 @@ fn a_claim_that_is_gone_while_the_run_waits_does_not_tell() {
         let later = an_executor().end_left_behind(&marked);
 
         an_executor().forget(&marked);
-        assert!(end(session), "{gone}: a silent session was signalled");
+        end(session, gone);
         assert!(first.is_err(), "{gone}: {first:?}");
         assert!(
             matches!(later, Err(NotEnded::Unknown(_))),

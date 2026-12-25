@@ -180,7 +180,7 @@ jobs:
       # Why: the runner forbids user namespaces, and the tests of whom Tumult may signal need one.
       - name: Let a test make its own pid space
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: cargo nextest run --all-features
+      - run: cargo nextest run --all-features --no-fail-fast
       # A browser without a network opens the report the binary of this
       # build writes: every chart is drawn, and no text of a journal is
       # markup.

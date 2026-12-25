@@ -811,6 +811,9 @@ async fn call_tool_recommend_rejects_unknown_adapter_listing_available() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_recommend_heuristic_over_real_store_matches_intelligence_shape() {
+    // Beside a daemon the journal goes there, and another test names one.
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove("TUMULT_DAEMON_URL");
     let tmp = tempfile::tempdir().unwrap();
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
