@@ -1,6 +1,38 @@
 {
   "cells": [
     {
+      "article_id": "compliance:DORA/Art.10",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.10",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.10",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.10",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
       "article_id": "compliance:DORA/Art.11",
       "service_id": "svc:demo-app",
       "status": "untested",
@@ -14,14 +46,16 @@
       "status": "broken",
       "evidence_strength": null,
       "cause": {
-        "deviation_id": "dev:a1d8206c-24cb-444f-8b6b-d9d5598e8c26",
-        "fault_id": "fault:pause-database",
-        "guard_name": "app-health-guard",
-        "failing_actions": [],
-        "run_id": "a1d8206c-24cb-444f-8b6b-d9d5598e8c26"
+        "deviation_id": "dev:9f4d84fd-40cb-427a-8ec3-c6e7bf869ff9",
+        "fault_id": "fault:tumult-db-postgres::lock-table",
+        "guard_name": "orders-guard",
+        "failing_actions": [
+          "lock-orders"
+        ],
+        "run_id": "9f4d84fd-40cb-427a-8ec3-c6e7bf869ff9"
       },
       "experiments": [
-        "exp:Demo — auto-halt guardrail pulls the plug when demo-app goes unhealthy"
+        "exp:Demo — a lock on the orders table stops demo-app, and the guard halts the run"
       ]
     },
     {
@@ -66,6 +100,166 @@
     },
     {
       "article_id": "compliance:DORA/Art.12",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.13",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.13",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.13",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.13",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.16",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.16",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.16",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.16",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.17",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.17",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.17",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.17",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.18",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.18",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.18",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.18",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.19",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.19",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.19",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.19",
       "service_id": "svc:demo-traffic",
       "status": "untested",
       "evidence_strength": null,
@@ -201,11 +395,363 @@
       "evidence_strength": null,
       "cause": null,
       "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.28",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.28",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.28",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.28",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.5",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.5",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.5",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.5",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.6",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.6",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.6",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.6",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.8",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.8",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.8",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.8",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.9",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.9",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.9",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/Art.9",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.17(2)",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.17(2)",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.17(2)",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.17(2)",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.25",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.25",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.25",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.25",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.26",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.26",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.26",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.26",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.39",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.39",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.39",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.39",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.40",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.40",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.40",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.40",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.9",
+      "service_id": "svc:demo-app",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.9",
+      "service_id": "svc:demo-postgres",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.9",
+      "service_id": "svc:demo-sshd",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
+    },
+    {
+      "article_id": "compliance:DORA/RTS2024/1774Art.9",
+      "service_id": "svc:demo-traffic",
+      "status": "untested",
+      "evidence_strength": null,
+      "cause": null,
+      "experiments": []
     }
   ],
   "counts": {
     "evidenced": 1,
     "broken": 1,
-    "untested": 22
+    "untested": 90
   }
 }

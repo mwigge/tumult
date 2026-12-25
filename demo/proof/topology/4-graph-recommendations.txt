@@ -1,7 +1,7 @@
 kind: recommendation  (6 node(s))
-  rec:4b2d31dc-cdc6-47aa-8c71-5b7d456f04ca  veto
-  rec:54d77e69-8838-45ae-a7f9-c9ac38030bd9  enact
-  rec:99d339db-35db-44ad-b96b-9ce58da136cc  veto
-  rec:d7f01218-60b9-40ca-bdd5-caed9721d420  veto
-  rec:d9d03adb-1929-47b4-8cca-3799a190523d  downgrade
-  rec:dee1840e-2005-42b7-9f17-866f62ed04d6  veto
+  rec:42f9669e-69fb-4d61-810e-23707d912a39  propose
+  rec:5bd27db6-ad63-44a3-a4c8-c2371c1d9b27  veto
+  rec:6ba98d65-3e8d-4b99-b31a-27372502a0e5  veto
+  rec:90a0323f-386f-448a-9720-3e0808854231  veto
+  rec:d8e1f232-1ebc-47ae-9b89-e35eb255789e  veto
+  rec:f9454925-ab6d-4d0c-b4e5-0299a2b7bb39  enact

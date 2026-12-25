@@ -5,7 +5,7 @@ graph TD
   svc_demo_sshd["demo-sshd UNTESTED"]
   svc_demo_app --> svc_demo_postgres
   svc_demo_traffic --> svc_demo_app
-  cause_svc_demo_postgres_0["fault: fault:pause-database<br/>guard: app-health-guard"]
+  cause_svc_demo_postgres_0["fault: fault:tumult-db-postgres::lock-table<br/>guard: orders-guard"]
   cause_svc_demo_postgres_0 -.-> svc_demo_postgres
   rec_0["⚡ tumult-db-postgres::kill-connections<br/>for compliance:DORA/Art.11"]
   rec_0 -.-> svc_demo_postgres

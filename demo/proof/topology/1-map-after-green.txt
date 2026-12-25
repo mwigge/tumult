@@ -1,38 +1,106 @@
 legend: [OK] evidenced | [BROKEN] control broken | [UNTESTED] no evidence yet | [UNKNOWN] no articles in scope
 
 [UNTESTED] svc:demo-traffic (edge, demo)
+  compliance:DORA/Art.10 untested
   compliance:DORA/Art.11 untested
   compliance:DORA/Art.12 untested
+  compliance:DORA/Art.13 untested
+  compliance:DORA/Art.16 untested
+  compliance:DORA/Art.17 untested
+  compliance:DORA/Art.18 untested
+  compliance:DORA/Art.19 untested
   compliance:DORA/Art.24 untested
   compliance:DORA/Art.24(6) untested
   compliance:DORA/Art.25 untested
   compliance:DORA/Art.26 untested
+  compliance:DORA/Art.28 untested
+  compliance:DORA/Art.5 untested
+  compliance:DORA/Art.6 untested
+  compliance:DORA/Art.8 untested
+  compliance:DORA/Art.9 untested
+  compliance:DORA/RTS2024/1774Art.17(2) untested
+  compliance:DORA/RTS2024/1774Art.25 untested
+  compliance:DORA/RTS2024/1774Art.26 untested
+  compliance:DORA/RTS2024/1774Art.39 untested
+  compliance:DORA/RTS2024/1774Art.40 untested
+  compliance:DORA/RTS2024/1774Art.9 untested
 
 [UNTESTED] svc:demo-app (service, demo)
+  compliance:DORA/Art.10 untested
   compliance:DORA/Art.11 untested
   compliance:DORA/Art.12 untested
+  compliance:DORA/Art.13 untested
+  compliance:DORA/Art.16 untested
+  compliance:DORA/Art.17 untested
+  compliance:DORA/Art.18 untested
+  compliance:DORA/Art.19 untested
   compliance:DORA/Art.24 untested
   compliance:DORA/Art.24(6) untested
   compliance:DORA/Art.26 untested
+  compliance:DORA/Art.28 untested
+  compliance:DORA/Art.5 untested
+  compliance:DORA/Art.6 untested
+  compliance:DORA/Art.8 untested
+  compliance:DORA/Art.9 untested
+  compliance:DORA/RTS2024/1774Art.17(2) untested
+  compliance:DORA/RTS2024/1774Art.25 untested
+  compliance:DORA/RTS2024/1774Art.26 untested
+  compliance:DORA/RTS2024/1774Art.39 untested
+  compliance:DORA/RTS2024/1774Art.40 untested
+  compliance:DORA/RTS2024/1774Art.9 untested
   compliance:DORA/Art.25 evidenced
   <- demo-traffic depends on this
   >> RECOMMENDED: tumult-net::start_proxy for compliance:DORA/Art.11 (score 1.50) — compliance:DORA/Art.11 is untested on svc:demo-app; citation strength for compliance:DORA/Art.11 is direct; 1 service depend on svc:demo-app; no broken services anywhere — proximity neutral; action tumult-net::start_proxy never tested; fits: a stored run used tumult-net on svc:demo-app
 
 [UNTESTED] svc:demo-postgres (data, demo)
+  compliance:DORA/Art.10 untested
   compliance:DORA/Art.11 untested
   compliance:DORA/Art.12 untested
+  compliance:DORA/Art.13 untested
+  compliance:DORA/Art.16 untested
+  compliance:DORA/Art.17 untested
+  compliance:DORA/Art.18 untested
+  compliance:DORA/Art.19 untested
   compliance:DORA/Art.24 untested
   compliance:DORA/Art.24(6) untested
   compliance:DORA/Art.25 untested
   compliance:DORA/Art.26 untested
+  compliance:DORA/Art.28 untested
+  compliance:DORA/Art.5 untested
+  compliance:DORA/Art.6 untested
+  compliance:DORA/Art.8 untested
+  compliance:DORA/Art.9 untested
+  compliance:DORA/RTS2024/1774Art.17(2) untested
+  compliance:DORA/RTS2024/1774Art.25 untested
+  compliance:DORA/RTS2024/1774Art.26 untested
+  compliance:DORA/RTS2024/1774Art.39 untested
+  compliance:DORA/RTS2024/1774Art.40 untested
+  compliance:DORA/RTS2024/1774Art.9 untested
   <- demo-app depends on this
   >> RECOMMENDED: tumult-db-postgres::kill-connections for compliance:DORA/Art.11 (score 1.50) — compliance:DORA/Art.11 is untested on svc:demo-postgres; citation strength for compliance:DORA/Art.11 is direct; 1 service depend on svc:demo-postgres; no broken services anywhere — proximity neutral; action tumult-db-postgres::kill-connections never tested; fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres
   >> RECOMMENDED: tumult-db-postgres::kill-connections for compliance:DORA/Art.25 (score 1.50) — compliance:DORA/Art.25 is untested on svc:demo-postgres; citation strength for compliance:DORA/Art.25 is direct; 1 service depend on svc:demo-postgres; no broken services anywhere — proximity neutral; action tumult-db-postgres::kill-connections never tested; fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres
 
 [UNTESTED] svc:demo-sshd (infra, demo)
+  compliance:DORA/Art.10 untested
   compliance:DORA/Art.11 untested
   compliance:DORA/Art.12 untested
+  compliance:DORA/Art.13 untested
+  compliance:DORA/Art.16 untested
+  compliance:DORA/Art.17 untested
+  compliance:DORA/Art.18 untested
+  compliance:DORA/Art.19 untested
   compliance:DORA/Art.24 untested
   compliance:DORA/Art.24(6) untested
   compliance:DORA/Art.25 untested
   compliance:DORA/Art.26 untested
+  compliance:DORA/Art.28 untested
+  compliance:DORA/Art.5 untested
+  compliance:DORA/Art.6 untested
+  compliance:DORA/Art.8 untested
+  compliance:DORA/Art.9 untested
+  compliance:DORA/RTS2024/1774Art.17(2) untested
+  compliance:DORA/RTS2024/1774Art.25 untested
+  compliance:DORA/RTS2024/1774Art.26 untested
+  compliance:DORA/RTS2024/1774Art.39 untested
+  compliance:DORA/RTS2024/1774Art.40 untested
+  compliance:DORA/RTS2024/1774Art.9 untested

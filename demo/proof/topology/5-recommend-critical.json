@@ -13,7 +13,7 @@
         "1 service depend on svc:demo-postgres",
         "svc:demo-postgres itself has a broken control",
         "action tumult-db-postgres::kill-connections never tested",
-        "fits: the name of svc:demo-postgres says postgres, and so does tumult-db-postgres"
+        "fits: a stored run used tumult-db-postgres on svc:demo-postgres"
       ]
     },
     {
@@ -29,7 +29,7 @@
         "1 service depend on svc:demo-app",
         "1 hop(s) from the nearest broken service",
         "action tumult-net::start_proxy never tested",
-        "observed traffic rate 31247 (100% of busiest service)",
+        "observed traffic rate 11389 (100% of busiest service)",
         "fits: a stored run used tumult-net on svc:demo-app"
       ]
     },
@@ -46,7 +46,7 @@
         "1 service depend on svc:demo-app",
         "1 hop(s) from the nearest broken service",
         "action tumult-net::start_proxy never tested",
-        "observed traffic rate 31247 (100% of busiest service)",
+        "observed traffic rate 11389 (100% of busiest service)",
         "fits: a stored run used tumult-net on svc:demo-app"
       ]
     },
@@ -63,7 +63,7 @@
         "1 service depend on svc:demo-app",
         "1 hop(s) from the nearest broken service",
         "action tumult-net::start_proxy never tested",
-        "observed traffic rate 31247 (100% of busiest service)",
+        "observed traffic rate 11389 (100% of busiest service)",
         "fits: a stored run used tumult-net on svc:demo-app"
       ]
     },
@@ -80,7 +80,7 @@
         "1 service depend on svc:demo-app",
         "1 hop(s) from the nearest broken service",
         "action tumult-net::start_proxy never tested",
-        "observed traffic rate 31247 (100% of busiest service)",
+        "observed traffic rate 11389 (100% of busiest service)",
         "fits: a stored run used tumult-net on svc:demo-app"
       ]
     },
@@ -97,7 +97,7 @@
         "1 service depend on svc:demo-app",
         "1 hop(s) from the nearest broken service",
         "action tumult-net::start_proxy never tested",
-        "observed traffic rate 31247 (100% of busiest service)",
+        "observed traffic rate 11389 (100% of busiest service)",
         "fits: a stored run used tumult-net on svc:demo-app"
       ]
     }
