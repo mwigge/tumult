@@ -803,6 +803,26 @@ impl Drop for TokenRegistration<'_> {
     }
 }
 
+/// Refuse a run that nobody approved when what let it start does not hold any
+/// more: its trail `audit` says who allowed the test, where and when.
+fn still_allowed(
+    audit: &[serde_json::Value],
+    judged: &crate::execution_policy::Judged,
+    env: &str,
+) -> Result<(), String> {
+    let kept = audit
+        .iter()
+        .find(|row| row["event"] == tumult_lake::approvals::ALLOWED_TEST)
+        .and_then(|row| row["detail"].as_str());
+    if kept.is_some() && judged.starts_alone(false).as_deref() == kept {
+        return Ok(());
+    }
+    Err(format!(
+        "This run did not start: nobody approved it, and its test is not allowed in {env:?} any \
+         more as it was when the run was asked for. Ask for the run again."
+    ))
+}
+
 /// Re-evaluate authenticated permissions and the operator-owned environment
 /// binding at dispatch, including changes since approval or scheduling.
 fn validate_dispatch_context(
@@ -831,22 +851,26 @@ fn validate_dispatch_context(
     } else if actor.is_some() || approval.is_some() {
         return Err("run has no pinned execution fingerprint; submit it again".into());
     }
-    if actor.is_none() && approval.is_none() {
+    // While sign-in is off nobody is named: a run of an allowed test is still
+    // checked. Any other one is a trusted enqueue in this process.
+    let as_allowed = |row: &serde_json::Value| row["event"] == tumult_lake::approvals::ALLOWED_TEST;
+    if actor.is_none() && approval.is_none() && !audit.iter().any(as_allowed) {
         return Ok(());
-    } // trusted in-process enqueue
-    let tier = crate::execution_policy::classify_execution(
+    }
+    let judged = crate::execution_policy::judge_execution(
         &shared.db_path,
         experiment,
         injected,
         &request.env,
         request.target.as_deref(),
         requires_binding,
+        shared.own_environment().as_deref(),
     )?;
-    let approved_tier = approval
-        .as_ref()
-        .and_then(|row| row["tier"].as_str())
-        .unwrap_or("T0");
-    if tier.as_str() > approved_tier {
+    let Some(approval) = approval else {
+        return still_allowed(&audit, &judged, &request.env);
+    };
+    let approved_tier = approval["tier"].as_str().unwrap_or("T0");
+    if judged.tier.as_str() > approved_tier {
         return Err(
             "resolved execution requires a higher approval tier; submit for approval again".into(),
         );

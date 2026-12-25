@@ -304,7 +304,7 @@ fn shown(
         target.as_deref(),
     );
     let tier = match &bound {
-        Ok(true) => reasons["tier"]["bound"].clone(),
+        Ok(true) => bound_tier(state, &experiment, &draft.environment, target.as_deref()),
         Ok(false) => json!("T3"),
         Err(_) => Value::Null,
     };
@@ -340,6 +340,33 @@ fn shown(
         "versions": kept,
         "newest_version": versions.first().map(|newest| newest.version),
     }))
+}
+
+/// The tier of a run of the bound plan `experiment` in `env`, as the daemon
+/// gives it now; `null` when it can not be told.
+fn bound_tier(
+    state: &ApiState,
+    experiment: &tumult_core::types::Experiment,
+    env: &str,
+    target: Option<&str>,
+) -> Value {
+    let none = std::collections::HashMap::new();
+    let tier = tumult_ingest::execution_policy::classify_execution(
+        &state.db_path,
+        experiment,
+        &none,
+        env,
+        target,
+        false,
+        state.daemon().environment.as_deref(),
+    );
+    match tier {
+        Ok(tier) => json!(tier.as_str()),
+        Err(error) => {
+            tracing::warn!("error.message" = %error, "cannot tell the tier of a draft");
+            Value::Null
+        }
+    }
 }
 
 /// What a person has to do before the draft runs, for a caller who may act

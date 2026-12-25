@@ -715,6 +715,10 @@ pub fn approver_that_counts(row: &serde_json::Value) -> Option<String> {
     RunPeople::approver_that_counts(row["requested_by"].as_str(), &approvers).map(str::to_string)
 }
 
+/// The audit event of a run that starts with no approval because its test is
+/// allowed. Its detail says who allowed it, where and when.
+pub const ALLOWED_TEST: &str = "allowed_test";
+
 impl Reader {
     /// The approval request for a run, or `None` (T0 runs have none).
     ///
@@ -748,8 +752,8 @@ impl Reader {
     }
 
     /// Who asked for a run and who let it start: the requester, the one
-    /// whose approval counts, and the admin who broke the glass. A run of
-    /// tier T0 names only who asked.
+    /// whose approval counts, and the admin who broke the glass. A run that
+    /// asked for no approval names who asked, and why it needed none.
     ///
     /// # Errors
     /// Returns an error if a query fails.
@@ -757,8 +761,10 @@ impl Reader {
         let text = |value: &serde_json::Value| value.as_str().map(str::to_string);
         let Some(request) = self.approval_request(run_id)? else {
             let asked = self.query_json_rows_bound(sql::approvals::ASKED_BY, &[run_id])?;
+            let allowed = self.query_json_rows_bound(sql::approvals::ALLOWED, &[run_id])?;
             return Ok(RunPeople {
                 requested_by: asked.first().and_then(|row| text(&row["actor"])),
+                allowed: allowed.first().and_then(|row| text(&row["detail"])),
                 ..RunPeople::default()
             });
         };
@@ -779,6 +785,7 @@ impl Reader {
             approved_by: approved_by.map(str::to_string),
             requested_by,
             break_glass_by,
+            allowed: None,
         })
     }
 
@@ -789,6 +796,16 @@ impl Reader {
     /// Returns an error if the query fails.
     pub fn approvals_queue(&self) -> Result<Vec<serde_json::Value>, StoreError> {
         self.query_json_rows(sql::approvals::QUEUE)
+    }
+
+    /// The runs that started with no approval because their test is allowed,
+    /// newest first: `run_id`, `definition_name`, `env`, `started_at_ns`,
+    /// `run_state`, and in `allowed` who allowed the test, where and when.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn allowed_runs(&self, limit: u32) -> Result<Vec<serde_json::Value>, StoreError> {
+        self.query_json_rows(&sql::approvals::allowed_runs(limit))
     }
 
     /// Every approval request with its run's definition name and decision

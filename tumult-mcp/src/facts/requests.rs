@@ -257,6 +257,7 @@ fn state_of(facts: &Facts<'_>, stored: &Value) -> Value {
             "requested_by",
             "approved_by",
             "break_glass_by",
+            "allowed",
             "error",
             "registry_id",
             "draft",

@@ -21,8 +21,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use tumult_lake::{rollback_status, run_state, Reader, Store};
 
-use crate::approvals::Tier;
-use crate::execution_policy::classify_execution;
+use crate::execution_policy::judge_execution;
 use crate::runs::{prepare_run, EnqueueError, RunQueue, RunRequest};
 use crate::IngestWriter;
 
@@ -156,7 +155,15 @@ async fn advance_one(
             "campaign definition failed to resolve; check definition and configured sources"
                 .to_string()
         })?;
-    let tier = classify_execution(db_path, &experiment, &injected, &env, None, require_binding)?;
+    let judged = judge_execution(
+        db_path,
+        &experiment,
+        &injected,
+        &env,
+        None,
+        require_binding,
+        runs.own_environment().as_deref(),
+    )?;
     let request = RunRequest {
         registry_id: def.id,
         definition_toon: def.definition_toon,
@@ -166,11 +173,13 @@ async fn advance_one(
         target: None,
     };
     let expected_hash = crate::execution_policy::execution_hash(&experiment, &injected)?;
-    let child_id = match if tier == Tier::T0 {
+    // An agent started the campaign: its faults wait for a person.
+    let by_an_agent = parent["params_json"]["by_an_agent"] == true;
+    let child_id = match if judged.starts_alone(by_an_agent).is_some() {
         runs.enqueue_checked(request, actor, Some(expected_hash))
             .await
     } else {
-        runs.request_gated_checked(request, tier, actor, Some(expected_hash))
+        runs.request_gated_checked(request, judged.tier, actor, Some(expected_hash))
             .await
     } {
         Ok(id) => id,

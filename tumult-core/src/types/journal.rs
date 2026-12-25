@@ -1,6 +1,7 @@
 //! Experiment journal output types.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 use super::definition::{Estimate, Experiment, ExperimentTarget, RegulatoryMapping};
 use super::enums::{ActivityStatus, ActivityType, ExperimentStatus, TestKind};
@@ -243,6 +244,10 @@ pub struct RunPeople {
     /// The admin who started it without an approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub break_glass_by: Option<String>,
+    /// Why it needed no approval: who allowed the test, where and when, in
+    /// words. Absent when a person approved it or broke the glass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<String>,
 }
 
 /// Who approved a run, as far as the names of the record prove it.
@@ -285,6 +290,13 @@ impl RunPeople {
     /// start by break-glass.
     pub const BY_BREAK_GLASS: &'static str =
         "an admin let it start without an approval (break-glass)";
+
+    /// What a page, a record or a report says of a run that started because
+    /// an admin allowed its test; `allowed` is [`Self::allowed`].
+    #[must_use]
+    pub fn started_as_allowed(allowed: &str) -> String {
+        format!("started without an approval: {allowed}")
+    }
 
     /// The one who approved a run while sign-in was off, before 3.1.2.
     const OPEN_APPROVER: &'static str = "anonymous";
@@ -330,16 +342,21 @@ impl RunPeople {
         another.or(approvers.last()).copied()
     }
 
-    /// What a record says of the approver of this run. `None` for a run
-    /// that needed no approval or has none yet, and for one that another
+    /// What a record says of the approver of this run, or why it had none.
+    /// `None` for a run that has no approval yet, and for one that another
     /// person approved.
     #[must_use]
-    pub fn approval_in_words(&self) -> Option<&'static str> {
+    pub fn approval_in_words(&self) -> Option<Cow<'static, str>> {
         if self.break_glass_by.is_some() {
-            return ApprovedBy::Nobody.in_words();
+            return ApprovedBy::Nobody.in_words().map(Cow::Borrowed);
         }
-        let approver = self.approved_by.as_deref()?;
-        Self::who_approved(self.requested_by.as_deref(), Some(approver)).in_words()
+        let Some(approver) = self.approved_by.as_deref() else {
+            let allowed = self.allowed.as_deref()?;
+            return Some(Cow::Owned(Self::started_as_allowed(allowed)));
+        };
+        Self::who_approved(self.requested_by.as_deref(), Some(approver))
+            .in_words()
+            .map(Cow::Borrowed)
     }
 
     /// Whether `requester` and `approver` are the same person.
@@ -529,7 +546,7 @@ mod tests {
             RunPeople {
                 requested_by: requested_by.map(str::to_string),
                 approved_by: approved_by.map(str::to_string),
-                break_glass_by: None,
+                ..RunPeople::default()
             }
             .approved_by_requester()
         };
@@ -562,6 +579,7 @@ mod tests {
             requested_by: Some("olga".into()),
             approved_by: Some("olga".into()),
             break_glass_by: Some("root".into()),
+            allowed: None,
         };
         for approved_by in [None, Some("olga".to_string())] {
             let people = RunPeople {
@@ -569,7 +587,7 @@ mod tests {
                 ..glass.clone()
             };
             assert_eq!(
-                people.approval_in_words(),
+                people.approval_in_words().as_deref(),
                 Some("an admin let it start without an approval (break-glass)")
             );
         }
@@ -586,8 +604,17 @@ mod tests {
                 break_glass_by: None,
                 ..glass.clone()
             };
-            assert_eq!(people.approval_in_words(), words, "{requester}");
+            assert_eq!(people.approval_in_words().as_deref(), words, "{requester}");
         }
+        let allowed = RunPeople {
+            requested_by: Some("olga".into()),
+            allowed: Some("root allowed this test in dev on 2026-12-25".into()),
+            ..RunPeople::default()
+        };
+        assert_eq!(
+            allowed.approval_in_words().as_deref(),
+            Some("started without an approval: root allowed this test in dev on 2026-12-25")
+        );
         let people = ["bob", "olga"];
         for (requester, counts) in [("olga", "bob"), ("carol", "olga")] {
             let found = RunPeople::approver_that_counts(Some(requester), &people);

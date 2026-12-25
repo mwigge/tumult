@@ -427,6 +427,29 @@ async fn only_an_admin_of_every_environment_sees_the_fingerprint_of_a_dry_run() 
     }
 }
 
+/// A plan that the tool policy refuses is not bound: the answer has the
+/// refusals of its dry run.
+#[tokio::test]
+async fn a_plan_the_daemon_refuses_is_not_bound() {
+    let tools = Tools::new();
+    let p = asked(&tools).await;
+    let registry_id = register_directly(&p, REFUSED_TOON).await;
+    let file = p.srv.db_path.with_extension("execution-bindings.json");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let ask = json!({"registry_id": registry_id, "env": "dev"});
+
+    let (_, seen) = post_auth(&p.srv.base, "/api/runs/dry-run", &p.root, ask.clone()).await;
+    let (status, body) = post_auth(&p.srv.base, "/api/bindings", &p.root, ask).await;
+
+    assert_eq!(status, 422, "{body}");
+    assert!(!body["refusals"].as_array().unwrap().is_empty(), "{body}");
+    assert_eq!(
+        body["refusals"][0]["rule"], seen["refusals"][0]["rule"],
+        "{body}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+}
+
 /// A schedule of a plan the daemon refuses would fail at each fire, where
 /// no one reads why.
 #[tokio::test]

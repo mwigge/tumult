@@ -32,7 +32,7 @@ mod worker;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::ActivityExecutor;
@@ -65,9 +65,16 @@ struct Shared {
     /// the `IngestWriter` clone inside this struct so the ingest channel
     /// can close and the writer drain can complete.
     shutdown: CancellationToken,
+    /// Where the operator says that this daemon runs.
+    own_environment: RwLock<Option<String>>,
 }
 
 impl Shared {
+    fn own_environment(&self) -> Option<String> {
+        let own = self.own_environment.read();
+        own.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// The executor of a run in `env`; `None` when no environment is named
     /// yet.
     fn executor_in(&self, env: Option<&str>) -> Arc<dyn ActivityExecutor> {

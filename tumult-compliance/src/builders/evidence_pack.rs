@@ -586,6 +586,57 @@ fn decisions_text(row: &Value) -> String {
     }
 }
 
+/// The runs that started without an approval because their test is allowed,
+/// each with who allowed it, where and when. Nothing when there is none.
+fn allowed_runs(
+    reader: &Reader,
+    envs: &[String],
+    from_ns: Option<i64>,
+    as_of_ns: i64,
+) -> Result<Vec<Block>, String> {
+    let runs = reader.allowed_runs(500).map_err(|e| e.to_string())?;
+    let started = |run: &Value| run["started_at_ns"].as_i64();
+    let rows: Vec<Vec<Cell>> = runs
+        .iter()
+        .filter(|run| {
+            envs.is_empty() || cell(run, "env").is_some_and(|env| envs.iter().any(|one| one == env))
+        })
+        .filter(|run| {
+            from_ns
+                .is_none_or(|from| started(run).is_some_and(|at| (from..=as_of_ns).contains(&at)))
+        })
+        .map(|run| {
+            let id: String = cell(run, "run_id").unwrap_or("—").chars().take(8).collect();
+            vec![
+                Cell::text(id),
+                Cell::text(cell(run, "definition_name").unwrap_or("—")),
+                Cell::text(cell(run, "env").unwrap_or("—")),
+                Cell::text(started(run).map_or("—".into(), fmt_date)),
+                Cell::text(cell(run, "allowed").unwrap_or("—")),
+                Cell::status(cell(run, "run_state").unwrap_or("—")),
+            ]
+        })
+        .collect();
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![
+        Block::Paragraph(
+            "Runs that started without an approval: an admin allowed the test in the \
+             environment, and nobody approved the single run. At most the 500 newest are read."
+                .into(),
+        ),
+        Block::Table {
+            headers: ["Run", "Definition", "Env", "Started", "Why", "Run state"]
+                .map(String::from)
+                .to_vec(),
+            rows,
+            numeric_cols: vec![],
+            widths: Some(vec![0.8, 1.4, 0.6, 0.8, 2.4, 0.8]),
+        },
+    ])
+}
+
 /// Build the R2 evidence pack for `framework` ("dora" | "nis2" |
 /// "iso27001" | "soc2"). `envs` confines the scorecard, test register,
 /// approval chain and attestation appendix to the given environments
@@ -869,6 +920,8 @@ pub fn build_evidence_pack(
             widths: Some(vec![0.9, 1.3, 0.45, 0.5, 1.15, 0.75, 1.2, 0.9, 0.85, 0.95]),
         });
     }
+
+    blocks.extend(allowed_runs(reader, envs, from_ns, as_of_ns)?);
 
     // Attestation appendix: one entry per verified manual record.
     let mut binds = Binds::new();

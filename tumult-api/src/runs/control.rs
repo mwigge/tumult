@@ -107,10 +107,11 @@ async fn already_asked(
 }
 
 /// `POST /api/runs` — classify the definition into a risk tier (T0–T3,
-/// [`tumult_ingest::approvals::classify`], ADR-013) at request time. T0
+/// [`tumult_ingest::approvals::classify`], ADR-013) at request time. T0, and
+/// outside production a T1 or T2 run of a test that an admin allowed,
 /// enqueues directly onto the daemon's bounded run queue: 202 with the run
 /// id, 429 when the waiting queue is at capacity (backpressure, never
-/// silent unbounded queueing). T1–T3 park in `pending_approval` (202 with
+/// silent unbounded queueing). Any other run parks in `pending_approval` (202 with
 /// the tier) until one person approves them, see
 /// [`crate::approvals`]. The definition is re-validated here, so an invalid
 /// definition now fails with 400 at request time instead of failing the run
@@ -159,6 +160,25 @@ pub async fn create(
     }
 }
 
+/// Refuse the plan with the private hash `actual` when the preview token
+/// `expected`, which a dry run gave, is not of it in `env` on `target`.
+pub(crate) fn require_the_seen_plan(
+    expected: &str,
+    actual: &str,
+    env: &str,
+    target: Option<&str>,
+) -> Result<(), ApiError> {
+    let token = tumult_ingest::execution_policy::preview_token(actual, Some(env), target);
+    if tumult_auth::constant_time_eq(expected, &token) {
+        return Ok(());
+    }
+    Err(crate::error::conflict(
+        "this is not the run that was seen: the execution_hash is of another plan, \
+         environment or target, or the daemon restarted since; dry-run again with the \
+         environment and the target of the run",
+    ))
+}
+
 /// Check the run `req` of `principal` and ask the run queue for it, under
 /// the id `run_id` when the request has a name.
 async fn ask(
@@ -203,26 +223,16 @@ async fn ask(
     if let Some(expected) = req.execution_hash.as_deref() {
         let actual = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
             .map_err(bad_request)?;
-        let token = tumult_ingest::execution_policy::preview_token(
-            &actual,
-            Some(&*req.env),
-            req.target.as_deref(),
-        );
-        if !tumult_auth::constant_time_eq(expected, &token) {
-            return Err(crate::error::conflict(
-                "this is not the run that was seen: the execution_hash is of another plan, \
-                 environment or target, or the daemon restarted since; dry-run again with the \
-                 environment and the target of the run",
-            ));
-        }
+        require_the_seen_plan(expected, &actual, &req.env, req.target.as_deref())?;
     }
-    let tier = tumult_ingest::execution_policy::classify_execution(
+    let judged = tumult_ingest::execution_policy::judge_execution(
         &state.db_path,
         &experiment,
         &injected,
         &req.env,
         req.target.as_deref(),
         !principal.env_scopes.is_empty(),
+        state.daemon().environment.as_deref(),
     )
     .map_err(forbidden)?;
     let expected_hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
@@ -235,7 +245,8 @@ async fn ask(
         env_stated: req.env.stated,
         target: req.target.clone(),
     };
-    if tier != tumult_ingest::approvals::Tier::T0 {
+    if judged.starts_alone(principal.is_an_agent()).is_none() {
+        let tier = judged.tier;
         return match queue
             .request_gated_through(
                 run_id,

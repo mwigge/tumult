@@ -754,6 +754,7 @@ async fn insert_gated_with(
 
 fn shared(fx: &Fixture) -> Shared {
     Shared {
+        own_environment: std::sync::RwLock::new(None),
         db_path: fx.db_path.clone(),
         ingest: fx.ingest.clone(),
         tokens: Mutex::new(HashMap::new()),
@@ -4964,6 +4965,7 @@ async fn a_request_that_is_bound_again_never_gets_a_lower_tier() {
         "dev",
         None,
         false,
+        None,
     );
     assert_ne!(now.unwrap(), crate::approvals::Tier::T3);
 

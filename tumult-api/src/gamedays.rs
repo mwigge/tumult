@@ -364,11 +364,16 @@ pub struct CreateCampaignRequest {
 
 impl CreateCampaignRequest {
     /// What the campaign keeps of the request.
-    fn params(&self) -> String {
-        if self.env.stated {
-            return json!({"env": self.env.name}).to_string();
+    /// `by_an_agent`: an agent started it, so its faults wait for a person.
+    fn params(&self, by_an_agent: bool) -> String {
+        let mut params = json!({"env": self.env.name});
+        if !self.env.stated {
+            params["env_stated"] = json!(false);
         }
-        json!({"env": self.env.name, "env_stated": false}).to_string()
+        if by_an_agent {
+            params["by_an_agent"] = json!(true);
+        }
+        params.to_string()
     }
 }
 
@@ -422,6 +427,7 @@ pub async fn start_campaign(
             &req.env,
             None,
             !principal.env_scopes.is_empty(),
+            state.daemon().environment.as_deref(),
         )
         .map_err(forbidden)?;
     }
@@ -434,7 +440,7 @@ pub async fn start_campaign(
     let new_run = tumult_lake::NewRun {
         id: run_id.clone(),
         registry_id: id,
-        params_json: Some(req.params()),
+        params_json: Some(req.params(principal.is_an_agent())),
         queued_at_ns: now_ns(),
         actor: principal.actor(),
     };

@@ -369,7 +369,7 @@ fn evidence_json(scored: &Scored<'_>, costs: bool) -> Value {
     if costs && !e.slos.is_empty() {
         out["slos"] = e.slos.iter().map(slo_cost_json).collect();
     }
-    if let Some(words) = e.approval {
+    if let Some(words) = &e.approval {
         out["approval"] = json!(words);
     }
     out

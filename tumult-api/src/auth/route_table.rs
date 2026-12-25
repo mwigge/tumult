@@ -182,6 +182,10 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     // Approvals: the queue is a read; decisions need the Approver role;
     // break-glass is Admin-only (ADR-013).
     ("GET", "/api/approvals", Role::Viewer),
+    // The handler also refuses an agent and an admin with environment scopes.
+    ("GET", "/api/bindings", Role::Viewer),
+    ("POST", "/api/bindings", Role::Admin),
+    ("POST", "/api/bindings/{id}/delete", Role::Admin),
     ("POST", "/api/runs/{id}/approve", Role::Approver),
     ("POST", "/api/runs/{id}/reject", Role::Approver),
     ("POST", "/api/runs/{id}/break-glass", Role::Admin),

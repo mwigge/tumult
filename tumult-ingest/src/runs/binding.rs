@@ -189,6 +189,7 @@ pub(super) fn rebinding(
         &request.env,
         request.target.as_deref(),
         false,
+        shared.own_environment().as_deref(),
     )?;
     let text = |key: &str| stored[key].as_str().unwrap_or_default().to_string();
     let old = bound_to(stored);

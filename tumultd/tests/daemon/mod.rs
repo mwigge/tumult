@@ -234,6 +234,12 @@ impl Daemon {
         (status, answer.json().await.expect("a JSON answer"))
     }
 
+    /// A `POST` of `token` to `path` that the test sends itself.
+    pub fn request(&self, path: &str, token: &str) -> reqwest::RequestBuilder {
+        let url = format!("{}{path}", self.base);
+        self.http.post(url).bearer_auth(token)
+    }
+
     pub async fn get(&self, path: &str, token: &str) -> Value {
         self.http
             .get(format!("{}{path}", self.base))

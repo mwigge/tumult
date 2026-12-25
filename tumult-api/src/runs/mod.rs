@@ -31,7 +31,9 @@ use crate::error::{bad_request, not_found};
 use crate::sql_util::with_reader;
 use crate::ApiState;
 
+pub(crate) use control::require_the_seen_plan;
 pub use control::{create, retry_rollback, stop, stop_all, CreateRunRequest};
+pub(crate) use plan::plan_to_bind;
 pub use plan::{dry_run, DryRunRequest};
 pub use read::{audit_verify, detail, list, ListParams};
 pub(crate) use registry::checked;

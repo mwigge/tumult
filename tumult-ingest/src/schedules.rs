@@ -33,8 +33,7 @@ use tumult_core::slo::named_slos;
 use tumult_core::types::Experiment;
 use tumult_lake::{ScheduleRow, Store};
 
-use crate::approvals::Tier;
-use crate::execution_policy::classify_execution;
+use crate::execution_policy::judge_execution;
 use crate::runs::{held_by, prepare_run, Held, RunQueue, RunRequest, ServerSources};
 use crate::{Batch, IngestWriter};
 
@@ -254,15 +253,16 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
             }
         };
     }
-    let tier = match classify_execution(
+    let judged = match judge_execution(
         db_path,
         &experiment,
         &injected,
         schedule.environment(),
         schedule.target.as_deref(),
         require_binding,
+        runs.own_environment().as_deref(),
     ) {
-        Ok(tier) => tier,
+        Ok(judged) => judged,
         Err(e) => {
             tracing::warn!(schedule = %schedule.id, error = %e, "scheduled execution binding rejected");
             return Fire::NotStarted;
@@ -275,11 +275,11 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
             return Fire::NotStarted;
         }
     };
-    let outcome = if tier == Tier::T0 {
+    let outcome = if judged.starts_alone(false).is_some() {
         runs.enqueue_checked(request, actor, Some(expected_hash))
             .await
     } else {
-        runs.request_gated_checked(request, tier, actor, Some(expected_hash))
+        runs.request_gated_checked(request, judged.tier, actor, Some(expected_hash))
             .await
     };
     match outcome {

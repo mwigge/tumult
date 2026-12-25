@@ -416,6 +416,7 @@ impl RunQueue {
             sources,
             factory: Arc::clone(&factory),
             shutdown: CancellationToken::new(),
+            own_environment: std::sync::RwLock::new(tumult_core::environment::of_this_process()),
         });
         // One receiver fan-out: wrap in a Mutex so N workers share it.
         let rx = Arc::new(tokio::sync::Mutex::new(rx));
@@ -499,6 +500,20 @@ impl RunQueue {
         check_stored_slos(&self.shared, definition_toon)
     }
 
+    /// Where the operator says that this daemon runs: `TUMULT_ENVIRONMENT`,
+    /// unless [`Self::runs_in`] said another one.
+    #[must_use]
+    pub fn own_environment(&self) -> Option<String> {
+        self.shared.own_environment()
+    }
+
+    /// The operator says that this daemon runs in `environment`, or says
+    /// nothing.
+    pub fn runs_in(&self, environment: Option<String>) {
+        let own = self.shared.own_environment.write();
+        *own.unwrap_or_else(std::sync::PoisonError::into_inner) = environment;
+    }
+
     /// Persist and queue a run. Rejects with [`EnqueueError::Full`] when the
     /// waiting queue is at capacity — before anything is persisted. `actor`
     /// is the authenticated identity behind the enqueue, recorded on the
@@ -573,10 +588,28 @@ impl RunQueue {
                 "execution inputs changed since preview; request again".into(),
             ));
         }
+        // A run that nobody approves says why. The worker checks once more that
+        // it still holds.
+        let allowed = crate::execution_policy::judge_execution(
+            &self.shared.db_path,
+            &resolved,
+            &injected,
+            &request.env,
+            request.target.as_deref(),
+            false,
+            self.shared.own_environment().as_deref(),
+        )
+        .map_err(EnqueueError::Store)?
+        .starts_alone(agent.is_some());
         let context = request.context(&execution_hash);
         exec_write(&self.shared.ingest, move |writer| {
             writer
-                .insert_run_by_agent(&new_run, Some(&context), agent.as_deref())
+                .insert_allowed_run(
+                    &new_run,
+                    Some(&context),
+                    agent.as_deref(),
+                    allowed.as_deref(),
+                )
                 .map_err(|e| e.to_string())
         })
         .await
@@ -691,6 +724,7 @@ impl RunQueue {
             &request.env,
             request.target.as_deref(),
             false,
+            self.shared.own_environment().as_deref(),
         )
         .map_err(EnqueueError::Store)?;
         if current_tier > tier {

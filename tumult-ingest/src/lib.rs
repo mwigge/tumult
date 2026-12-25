@@ -19,6 +19,7 @@
 //!   tumultd, with e-stop tokens and startup orphan reconciliation.
 
 pub mod approvals;
+pub mod bindings;
 pub mod config;
 pub mod daemon_metrics;
 pub mod daemon_task;
