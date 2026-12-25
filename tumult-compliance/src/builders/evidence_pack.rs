@@ -601,10 +601,7 @@ fn allowed_runs(
         .filter(|run| {
             envs.is_empty() || cell(run, "env").is_some_and(|env| envs.iter().any(|one| one == env))
         })
-        .filter(|run| {
-            from_ns
-                .is_none_or(|from| started(run).is_some_and(|at| (from..=as_of_ns).contains(&at)))
-        })
+        .filter(|run| in_period(started(run), from_ns, as_of_ns))
         .map(|run| {
             let id: String = cell(run, "run_id").unwrap_or("—").chars().take(8).collect();
             vec![

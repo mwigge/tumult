@@ -48,9 +48,9 @@ It depends on the test and on the place. The dry run says it for your plan.
 - The runs of a schedule and the steps of a GameDay follow the same table.
 - In each case an operator who may use only some environments can now start the
   test in theirs.
-- A run that nobody approved says why, on its page, in its audit trail, in its
-  journal and in the evidence: `started without an approval: root allowed this
-  test in dev, on 2026-12-25`.
+- A run that nobody approved says why, on its page, in its audit trail, in the
+  DORA view and in the evidence pack, such as
+  `started without an approval: root allowed this test in dev, on 2026-12-25`.
 
 **Your click does not tell Tumult that a place is a test server.** Only the
 operator of the server says that, with one setting of `tumultd`:

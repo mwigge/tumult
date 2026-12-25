@@ -550,7 +550,7 @@ evidence, in [`experiments`](../reference/lake/runs.md#experiments):
 | `approved_by` | The user who approved it. Empty for a T0 run, a rejected run and after break-glass. |
 | `approved_by_requester` | `true` when both are the same person, so no other person looked at the run. `approval.note` says it in words. Only in the answer of the API; in the lake, compare the two names. |
 | `break_glass_by` | The admin who started it without an approval. |
-| `allowed` | Who allowed the test, where and when, for a run that needed no approval. The answer of the API and the journal have it, and the audit trail keeps it as `allowed_test`. |
+| `allowed` | Who allowed the test, where and when, for a run that needed no approval. Only in the answer of the API; the audit trail keeps it as `allowed_test`. |
 
 An imported journal keeps none of these names: a name in a file proves
 nothing. The daemon refuses the import of a journal with the id of one of
