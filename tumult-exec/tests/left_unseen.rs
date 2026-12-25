@@ -52,12 +52,13 @@ fn a_program_whose_name_is_cut_in_a_letter_is_found() {
         let executor = an_executor();
         let traces = executor.traces().expect("folders").expect("traces");
         let program = dir.path().join(name);
-        // A link: the name of a program is the one it was started by.
-        std::os::unix::fs::symlink("/usr/bin/sleep", &program).expect("a program");
+        // A link: the name of a program is the one it was started by. Not to
+        // sleep: the one of Ubuntu 26.04 refuses to run by another name.
+        std::os::unix::fs::symlink("/usr/bin/python3", &program).expect("a program");
         let child = tumult_core::spawn::alone(|| {
             Command::new(&program)
-                .arg0("sleep")
-                .arg("60")
+                .arg0("python3")
+                .args(["-c", "import time; time.sleep(60)"])
                 .env("TUMULT_RUN_DIR", run_folder(&traces))
                 .spawn()
         })
@@ -77,10 +78,12 @@ fn a_program_whose_name_is_cut_in_a_letter_is_found() {
 /// The main thread of a program ended, and its other threads work on.
 #[test]
 fn a_program_whose_main_thread_ended_is_found() {
-    const WORKS_ON: &str = "import ctypes, threading, time\n\
+    // The system call ends the one thread. pthread_exit unwinds through
+    // Python, and the Python 3.14 of Ubuntu 26.04 ends whole.
+    const WORKS_ON: &str = "import ctypes, platform, threading, time\n\
         threading.Thread(target=lambda: time.sleep(60)).start()\n\
         time.sleep(0.1)\n\
-        ctypes.CDLL(None).pthread_exit(None)";
+        ctypes.CDLL(None).syscall(60 if platform.machine() == 'x86_64' else 93, 0)";
     let executor = an_executor();
     let traces = executor.traces().expect("folders").expect("traces");
     let child = Command::new("python3")

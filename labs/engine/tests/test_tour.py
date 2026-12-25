@@ -91,6 +91,18 @@ def start(client, lesson="first-run", experiment="postgres", armed=True):
     )
 
 
+def systems_in(text):
+    """The systems of the demo that the steps of `text` name."""
+    return set(
+        re.findall(
+            r"(?:^  system: |container(?:_id)?: |host: |//|upstream: )"
+            r"((?:demo|api)-[a-z-]+)",
+            text,
+            re.M,
+        )
+    )
+
+
 def test_the_lessons_run_only_the_experiments_of_the_demo_that_tumult_mcp_mounts():
     for lesson in LESSONS:
         for experiment in lesson.experiments:
@@ -105,13 +117,14 @@ def test_the_lessons_run_only_the_experiments_of_the_demo_that_tumult_mcp_mounts
             assert experiment.expect == expect["status"], experiment.file
             named = f"  environment: {ENVIRONMENT}\n"
             assert named in source.read_text(), experiment.file
-            systems = re.findall(
-                r"(?:^  system: |container(?:_id)?: |host: |//|upstream: )"
-                r"((?:demo|api)-[a-z-]+)",
-                source.read_text(),
-                re.M,
-            )
-            assert set(experiment.targets) == set(systems), experiment.file
+            # A guard only watches: what it looks at is no target of the run.
+            text = source.read_text()
+            guards = "".join(re.findall(r"^guards\[.*?(?=^\w)", text, re.M | re.S))
+            broken = systems_in(text.replace(guards, ""))
+            assert set(experiment.targets) == broken, experiment.file
+            for watched in systems_in(guards):
+                alone = {watched, *NEEDS.get(watched, ())}
+                assert alone & experiment.systems, f"{experiment.file}: {watched}"
 
 
 def test_a_path_outside_the_folders_tumult_mcp_mounts_is_refused():
@@ -786,7 +799,7 @@ def test_the_button_the_tour_names_is_on_the_page_of_the_run():
 
 def test_the_words_the_tour_looks_for_are_those_of_the_server():
     for words, source in (
-        (follow.UNKNOWN_RUN, "tumult-api/src/runs/read.rs"),
+        (follow.UNKNOWN_RUN, "tumult-api/src/error.rs"),
         (follow.NO_EVIDENCE, "tumult-mcp/src/facts/runs.rs"),
     ):
         assert words in (REPO / source).read_text(), source

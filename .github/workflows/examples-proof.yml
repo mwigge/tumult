@@ -91,7 +91,8 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/oha" "https://github.com/hatoo/oha/releases/download/${OHA_VERSION}/oha-linux-amd64"
           echo "${OHA_SHA256}  ${RUNNER_TEMP}/oha" | sha256sum --check
-          sudo install -m 0755 "$RUNNER_TEMP/oha" /usr/local/bin/oha
+          # Not /usr/local/bin: every user of the runner may write there, so Tumult skips it.
+          sudo install -m 0755 "$RUNNER_TEMP/oha" /usr/bin/oha
 
       # network-latency, pumba-latency and checkout-ramp-k6 delay packets
       # with netem. The runner kernel ships it in the extra modules package.
@@ -184,7 +185,8 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/oha" "https://github.com/hatoo/oha/releases/download/${OHA_VERSION}/oha-linux-amd64"
           echo "${OHA_SHA256}  ${RUNNER_TEMP}/oha" | sha256sum --check
-          sudo install -m 0755 "$RUNNER_TEMP/oha" /usr/local/bin/oha
+          # Not /usr/local/bin: every user of the runner may write there, so Tumult skips it.
+          sudo install -m 0755 "$RUNNER_TEMP/oha" /usr/bin/oha
 
       - name: Posture and risks proof
         run: bash scripts/proof/rip-phase2/proof.sh

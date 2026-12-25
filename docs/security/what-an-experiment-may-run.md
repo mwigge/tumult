@@ -273,8 +273,8 @@ What Tumult can see of the processes of a run has limits too:
   environment names the run and it is in no claimed session. A program that
   sets its title writes over its environment, with no intent to hide: `sshd`
   does, and by their documents nginx, PostgreSQL and Redis do too. A script
-  that starts such a program must [claim its
-  session](../plugins/authoring-guide.md).
+  that starts such a program must
+  [claim its session](../plugins/authoring-guide.md).
 
 | What a step or a person starts | What the look does |
 |---|---|
