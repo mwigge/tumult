@@ -263,21 +263,17 @@ pub(crate) fn bound_environments(
         .collect())
 }
 
-/// Why a run may not start in `env` on `target`, and what to do.
-/// `elsewhere` is whether its plan is bound to another place.
-fn not_bound(env: &str, target: Option<&str>, elsewhere: bool) -> String {
+/// Why a user who may use only some environments may not start a run in
+/// `env` on `target`, and what to do.
+fn not_bound(env: &str, target: Option<&str>) -> String {
     let place = target.map_or_else(
-        || format!("the environment {env:?}"),
-        |target| format!("the environment {env:?} on the target {target:?}"),
+        || format!("{env:?}"),
+        |target| format!("{env:?} on the target {target:?}"),
     );
-    let why = if elsewhere {
-        "An admin allowed it for another environment or target only."
-    } else {
-        "You may use some environments only, and there you start the tests that an admin allowed."
-    };
     format!(
-        "This test may not run in {place} yet. {why} Ask an admin to open New run in Krönika, \
-         make a dry run of this test with the same values, and allow it there."
+        "An admin has to allow this test in {place} first, because you may use only some \
+         environments. Ask an admin to open New run in Krönika for this test, to make a dry run \
+         with the same values, and to allow it there."
     )
 }
 
@@ -303,9 +299,8 @@ fn judge_bound(
         .filter(|one| one.is_for(&hash, env, target))
         .collect();
     let bound = !of_the_run.is_empty();
-    let elsewhere = !bound && bindings.iter().any(|one| one.sha256 == hash);
-    if !bound && (require_binding || elsewhere) {
-        return Err(not_bound(env, target, elsewhere));
+    if !bound && require_binding {
+        return Err(not_bound(env, target));
     }
     let mut of_the_run = of_the_run;
     // A line of the operator says more than a click, so it comes first.
@@ -607,20 +602,25 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_that_is_not_bound_there_is_told_why_and_whom_to_ask() {
+    fn a_plan_that_is_bound_elsewhere_is_unbound_here_and_a_scoped_user_is_told_whom_to_ask() {
         let click = [clicked(&fault(), "staging")];
-        let refusal = |scoped, bindings: &[Binding], target| {
-            let none = Default::default();
-            tier_bound(&fault(), &none, "dev", target, scoped, bindings, nowhere).unwrap_err()
+        let none = Default::default();
+        let ask = |scoped, target| {
+            tier_bound(&fault(), &none, "dev", target, scoped, &click, || {
+                Place::NotProduction
+            })
         };
-        let elsewhere = refusal(false, &click, None);
-        assert!(elsewhere.contains("for another environment"), "{elsewhere}");
+        assert_eq!(ask(false, None), Ok(Tier::T3));
+        assert_eq!(ask(false, Some("db")), Ok(Tier::T3));
+        let said = ask(true, Some("db")).unwrap_err();
+        assert!(
+            said.starts_with(
+                "An admin has to allow this test in \"dev\" on the target \"db\" first"
+            ),
+            "{said}"
+        );
         // It does not tell where: the reader may not see that environment.
-        assert!(!elsewhere.contains("staging"), "{elsewhere}");
-        let scoped = refusal(true, &[], Some("db"));
-        assert!(scoped.contains("on the target \"db\""), "{scoped}");
-        assert!(scoped.contains("some environments only"), "{scoped}");
-        assert!(scoped.contains("Ask an admin"), "{scoped}");
+        assert!(!said.contains("staging"), "{said}");
     }
 
     #[test]
@@ -650,16 +650,18 @@ mod tests {
             .unwrap(),
             Tier::T2
         );
-        assert!(tier_bound(
-            &original,
-            &Default::default(),
-            "dev",
-            Some("db-a"),
-            false,
-            &bindings,
-            nowhere
-        )
-        .is_err());
+        assert_eq!(
+            tier_bound(
+                &original,
+                &Default::default(),
+                "dev",
+                Some("db-a"),
+                false,
+                &bindings,
+                nowhere
+            ),
+            Ok(Tier::T3)
+        );
         assert!(tier_bound(
             &original,
             &Default::default(),

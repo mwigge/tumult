@@ -21,7 +21,8 @@ pub(crate) const BREAK_GLASS: &str =
 pub(crate) const QUEUE: &str = "SELECT r.id AS run_id, r.state, r.queued_at_ns, r.params_json, \
     g.name AS definition_name, q.*, \
     (SELECT COUNT(*) FROM approval_decisions d \
-    WHERE d.run_id = r.id AND d.decision = 'approved') AS approved_count \
+    WHERE d.run_id = r.id AND d.decision = 'approved') AS approved_count, \
+    (SELECT any_value(s.name) FROM run_schedules s WHERE s.last_run_id = r.id) AS schedule_name \
     FROM runs r \
     JOIN approval_requests q ON q.run_id = r.id \
     LEFT JOIN run_registry g ON g.id = r.registry_id \

@@ -67,8 +67,8 @@ async fn schedule_or_404(
         .ok_or_else(|| not_found("unknown schedule"))
 }
 
-/// `GET /api/schedules` — every schedule with its definition name, ordered
-/// by name.
+/// `GET /api/schedules` — every schedule with its definition name and the
+/// state of its last run (`last_run_state`), ordered by name.
 pub async fn list(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -82,12 +82,18 @@ pub async fn list(
             let definition = reader
                 .registry_definition(&s.registry_id)
                 .map_err(|e| e.to_string())?;
-            out.push(schedule_json(
-                &s,
-                definition
-                    .as_ref()
-                    .map(|definition| definition.name.as_str()),
-            ));
+            let definition = definition
+                .as_ref()
+                .map(|definition| definition.name.as_str());
+            let mut told = schedule_json(&s, definition);
+            told["last_run_state"] = match &s.last_run_id {
+                Some(id) => reader
+                    .run_get(id)
+                    .map_err(|e| e.to_string())?
+                    .map_or(Value::Null, |run| run["state"].clone()),
+                None => Value::Null,
+            };
+            out.push(told);
         }
         Ok(out)
     })

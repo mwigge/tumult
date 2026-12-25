@@ -28,9 +28,9 @@ rollbacks[1]:
     provider:
       type: native
       plugin: tumult-hold
-      function: hold
+      function: noop
       arguments:
-        seconds: 0
+        text: done
 ";
 
 /// The head of [`FAULT`] with what the daemon wants of a fault that an agent
@@ -50,6 +50,8 @@ guards[1]:
         type: native
         plugin: tumult-hold
         function: noop
+        arguments:
+          text: done
       tolerance:
         type: regex
         pattern: \".*\"
@@ -123,6 +125,7 @@ impl Place {
             .post("/api/runs/validate", &self.root, &plan)
             .await;
         assert_eq!(status, 200, "{made}");
+        assert_eq!(made["valid"], true, "{made}");
         made["registry_id"].as_str().expect("an id").to_string()
     }
 
@@ -278,9 +281,12 @@ async fn in_a_test_place_an_allowed_test_starts_alone_and_its_run_says_why() {
             .find(|event| event["event"] == "allowed_test");
         let event = event.expect("the reason is in the trail");
         assert!(event["detail"].as_str().expect("it").starts_with(why));
-        // Another environment is another place: nobody allowed it there.
-        let (status, said) = place.ask(&place.root, &id, "dev").await;
-        assert_eq!(status, 403, "{said}");
+        // Another environment is another place: nobody allowed it there, so
+        // it is asked for as any test that nobody allowed.
+        let (status, run) = place.ask(&place.root, &id, "dev").await;
+        assert_eq!(status, 202, "{run}");
+        assert_eq!(run["state"], "pending_approval", "{run}");
+        assert_eq!(run["tier"], "T3", "{run}");
     }
 }
 
@@ -457,9 +463,10 @@ async fn nobody_else_changes_which_tests_are_allowed() {
     };
     let bind = || "/api/bindings".to_string();
     assert_eq!(as_an_agent(bind(), place.root.clone()).await, 403);
-    assert_eq!(as_an_agent(bind(), agent.clone()).await, 403);
+    assert_eq!(as_an_agent(bind(), agent.clone()).await, 401);
+    // A token for MCP does not open this route at all.
     let (status, said) = place.daemon.post("/api/bindings", &agent, &ask).await;
-    assert_eq!(status, 403, "{said}");
+    assert_eq!(status, 401, "{said}");
     assert_eq!(place.file(), None);
 
     let made = place.allow(&id, "dev").await;
@@ -470,7 +477,7 @@ async fn nobody_else_changes_which_tests_are_allowed() {
     let kept = place.file();
     for token in tokens.iter().chain([&agent]) {
         let (status, said) = place.daemon.post(&path, token, &json!({})).await;
-        assert_eq!(status, 403, "{said}");
+        assert!([401, 403].contains(&status), "{said}");
     }
     assert_eq!(as_an_agent(path.clone(), place.root.clone()).await, 403);
     assert_eq!(place.file(), kept);

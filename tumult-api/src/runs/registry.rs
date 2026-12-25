@@ -52,7 +52,14 @@ pub async fn registry_detail(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let def = super::registry_or_404(&state, &principal, &id, None, None).await?;
-    Ok(Json(json!({"definition": def})))
+    let suggested = super::suggested_environment(
+        &principal,
+        super::environment_of(&def.definition_toon),
+        &state,
+    );
+    Ok(Json(
+        json!({"definition": def, "suggested_environment": suggested}),
+    ))
 }
 
 /// `POST /api/runs/validate` — run the full parse/resolve/validate pipeline

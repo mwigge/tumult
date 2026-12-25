@@ -296,9 +296,11 @@ async fn gameday_or_404(state: &ApiState, id: &str) -> Result<Value, ApiError> {
 
 /// `GET /api/gamedays/{id}` — the parsed campaign plan: title, description,
 /// tags, regulatory mapping, scoring thresholds, and the ordered experiment
-/// steps with their registry ids and names.
+/// steps with their registry ids and names, and `suggested_environment`, what a
+/// page fills in: the one that every file names, else the one of the daemon.
 pub async fn detail(
     State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let row = gameday_or_404(&state, &id).await?;
@@ -317,16 +319,22 @@ pub async fn detail(
                 .collect()
         })
         .unwrap_or_default();
-    let names = with_reader(&state.db_path, move |reader| {
-        let mut out = HashMap::new();
+    let (names, environments) = with_reader(&state.db_path, move |reader| {
+        let mut names = HashMap::new();
+        let mut environments = std::collections::BTreeSet::new();
         for id in step_ids {
             if let Ok(Some(def)) = reader.registry_definition(&id) {
-                out.insert(id, def.name);
+                environments.insert(crate::runs::environment_of(&def.definition_toon));
+                names.insert(id, def.name);
             }
         }
-        Ok(out)
+        Ok((names, environments))
     })
     .await?;
+    // The files name an environment for the day only when all name the same.
+    let named = environments.first().cloned().flatten();
+    let named = named.filter(|_| environments.len() == 1);
+    let suggested = crate::runs::suggested_environment(&principal, named, &state);
     let experiments: Vec<Value> = gameday
         .experiments
         .iter()
@@ -350,6 +358,7 @@ pub async fn detail(
         "scoring": gameday.scoring,
         "plan": gameday.plan,
         "experiments": experiments,
+        "suggested_environment": suggested,
         "registered_at_ns": row["registered_at_ns"],
         "registered_by": row["registered_by"],
     })))

@@ -148,6 +148,28 @@ pub(crate) async fn judged(
         .ok_or_else(|| bad_request("the definition can not be read"))
 }
 
+/// The environment that the definition `toon` names for its target; `None`
+/// when it names none, or leaves it to a value.
+pub(crate) fn environment_of(toon: &str) -> Option<String> {
+    let experiment = tumult_core::engine::parse_experiment(toon).ok()?;
+    let named = experiment.target?.environment?;
+    (!named.trim().is_empty() && !named.contains("${")).then_some(named)
+}
+
+/// The environment that a page fills in for `principal`: `named`, which the
+/// file gives, else where the operator says that the daemon runs, else the
+/// first one of a user who may use only some. It is never one that they may
+/// not use.
+pub(crate) fn suggested_environment(
+    principal: &Principal,
+    named: Option<String>,
+    state: &ApiState,
+) -> Option<String> {
+    let known = named.into_iter().chain(state.daemon().environment);
+    let mut known = known.chain(principal.env_scopes.first().cloned());
+    known.find(|env| principal.env_allowed(env))
+}
+
 /// The warning for the definition `toon` when it is in a form that only the
 /// versions up to 3.1.1 read: what to write now.
 pub(crate) fn old_form(toon: &str) -> Option<Refusal> {

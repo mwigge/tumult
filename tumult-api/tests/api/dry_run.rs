@@ -397,15 +397,23 @@ async fn a_dry_run_that_only_reads_needs_no_approval_and_one_without_an_environm
     assert_eq!(nowhere, reads);
 }
 
-/// The execution is bound to other environments than the one asked for.
+/// The execution is bound to other environments than the one asked for: there
+/// it is unbound, as any other. Only a user who may use some environments is
+/// refused.
 #[tokio::test]
-async fn a_dry_run_of_an_execution_bound_elsewhere_is_refused_with_its_rule() {
+async fn an_execution_bound_elsewhere_waits_for_an_admin_and_a_scoped_user_is_refused() {
     let p = people(spawn_server().await).await;
+    let lena = add_scoped_token(&p.srv, "lena", "operator", &["lab"]).await;
     let registry_id = register(&p.srv.base, &p.olga, RUN_TOON).await;
     let ask = json!({"registry_id": registry_id, "env": "lab"});
+    let path = "/api/runs/dry-run";
 
-    let (_, body) = post_auth(&p.srv.base, "/api/runs/dry-run", &p.olga, ask).await;
+    let (_, body) = post_auth(&p.srv.base, path, &p.olga, ask.clone()).await;
+    assert_eq!(body["allowed"], true, "{body}");
+    assert_eq!(body["tier"], "T3", "{body}");
+    assert_eq!(body["approver_role"], "admin", "{body}");
 
+    let (_, body) = post_auth(&p.srv.base, path, &lena, ask).await;
     assert_eq!(body["allowed"], false, "{body}");
     assert_eq!(rules(&body), [("execution.not_bound", "run")], "{body}");
     assert_eq!(body["tier"], Value::Null, "{body}");

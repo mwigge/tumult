@@ -97,14 +97,14 @@ pub async fn fire_due_schedules(
             // alone so the fire is retried next tick.
             continue;
         }
-        // Fired, held by an SLO in freeze, or a broken definition (advanced
+        // Fired, held by an SLO in freeze, waiting still, or a broken definition (advanced
         // anyway, so a bad schedule does not error every tick — fire
         // attempts resume once the operator fixes the definition). A crash
         // between fire and advance refires on the next tick: at-least-once,
         // like the run queue itself.
         let fired_run = match fire {
             Fire::Started(run_id) => Some(run_id),
-            Fire::Held | Fire::NotStarted => None,
+            Fire::Held | Fire::Waits | Fire::NotStarted => None,
         };
         fired += usize::from(fired_run.is_some());
         if fired_run.is_some() {
@@ -155,6 +155,8 @@ enum Fire {
     /// Held: an SLO the run names is in freeze and its policy holds a
     /// scheduled run.
     Held,
+    /// Nothing new: the run of an earlier fire still waits for an approval.
+    Waits,
     /// Nothing was enqueued: a broken definition, a full queue or an error.
     NotStarted,
 }
@@ -163,6 +165,24 @@ enum Fire {
 /// `POST /api/runs` and enqueue (T0) or park for approval (T1–T3), unless an
 /// SLO it names holds it.
 async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fire {
+    match still_waits(db_path, schedule) {
+        Ok(false) => {}
+        Ok(true) => {
+            tracing::info!(
+                name: "schedule.run.waits",
+                {
+                    schedule.id = %schedule.id,
+                    resilience.run.id = schedule.last_run_id.as_deref(),
+                },
+                "a schedule asks for no second run while its last one waits for an approval"
+            );
+            return Fire::Waits;
+        }
+        Err(error) => {
+            tracing::warn!(schedule = %schedule.id, %error, "the last run of a schedule could not be read; retrying next tick");
+            return Fire::NotStarted;
+        }
+    }
     let definition = match Store::at(db_path).read_only() {
         Ok(reader) => match reader.registry_definition(&schedule.registry_id) {
             Ok(Some(def)) => def,
@@ -293,6 +313,16 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
             Fire::NotStarted
         }
     }
+}
+
+/// Whether the last run of `schedule` waits for an approval.
+fn still_waits(db_path: &Path, schedule: &ScheduleRow) -> Result<bool, String> {
+    let Some(run_id) = &schedule.last_run_id else {
+        return Ok(false);
+    };
+    let reader = Store::at(db_path).read_only().map_err(|e| e.to_string())?;
+    let run = reader.run_get(run_id).map_err(|e| e.to_string())?;
+    Ok(run.is_some_and(|run| run["state"] == tumult_lake::run_state::PENDING_APPROVAL))
 }
 
 /// Why the scheduled run of `experiment` is held now, read from the lake at

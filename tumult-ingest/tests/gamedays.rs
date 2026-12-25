@@ -212,6 +212,8 @@ fn children_of(fx: &Fixture, parent: &str) -> Vec<Value> {
 #[tokio::test]
 async fn campaign_advances_sequentially_and_parks_at_approvals() {
     let fx = fixture().await;
+    // In production an allowed fault still waits for a person.
+    fx.runs.runs_in(Some("production".into()));
     seed_campaign(
         &fx,
         &[
