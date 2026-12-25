@@ -1451,7 +1451,7 @@
    "file_in_docs": "docs/images/3.1.2/screenshots/terminal-store-backup-restore.png",
    "by": "terminal",
    "prepare": [
-    "cp ../lake.duckdb lake.duckdb"
+    "cp ../lake.duckdb lake.duckdb; cp -r ../attachments attachments"
    ],
    "run": [
     "TUMULT_LAKE_PATH=lake.duckdb tumult store backup --output tumult-backup",
