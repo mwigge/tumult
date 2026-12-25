@@ -220,7 +220,7 @@ def slow_third_party(page: Page, out: Path) -> str:
     expect(page.locator("#run-objectives li.pass")).to_have_count(1)
     expect(page.locator("#run-misses")).to_contain_text("p95 of the checkout")
     expect(page.locator("#run-checks li.pass")).to_have_count(6)
-    expect(page.locator("#run-checks")).to_contain_text("waited")
+    expect(page.locator("#run-checks")).to_contain_text("payment.fallbacks is 0")
     page.locator("#checks-panel").screenshot(
         path=str(out / "resilience-slow-checks.png")
     )

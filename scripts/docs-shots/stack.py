@@ -77,7 +77,8 @@ def on_this_host(script: str, url: str) -> str:
         ("http://tumultd:4318", url),
         ("/tmp/journals", str(WORK / "journals")),
         ("@/topology.toml", f"@{DEMO}/topology.toml"),
-        ("/experiments/", f"{DEMO}/experiments/"),
+        # Not the path /manual/experiments/ of the API.
+        (" /experiments/", f" {DEMO}/experiments/"),
         ("sh /incidents/", f"sh {DEMO}/incidents/"),
         ("sh /gamedays/", f"sh {DEMO}/gamedays/"),
         ("sh /slos/", f"sh {DEMO}/slos/"),

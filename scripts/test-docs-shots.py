@@ -173,6 +173,10 @@ class Terminal(unittest.TestCase):
         self.assertIsNone(wrong)
         self.assertIn("&lt;b&gt;\ntwo", page)
 
+    def test_a_command_finds_the_makefile_of_the_repository(self):
+        wrong, _ = self.run_shot(run=["make --dry-run lab-reset LAB=chaos"])
+        self.assertIsNone(wrong)
+
     def test_an_output_without_its_text_or_with_another_exit_code_fails(self):
         self.assertIn("does not hold", self.run_shot(run=["echo a"], shows=["b"])[0])
         self.assertIn("ended with 3", self.run_shot(run=["exit 3"])[0])
@@ -185,28 +189,33 @@ class Seed(unittest.TestCase):
         script = stack.on_this_host(stack.seed_script(compose), "http://127.0.0.1:9")
         self.assertNotIn("$$", script)
         self.assertNotIn("http://tumultd", script)
+        # The API has a path of that name too, which stays as it is.
+        self.assertIn("/manual/experiments/$VID/submit", script)
+        self.assertNotIn(f"/manual{stack.DEMO}", script)
+        self.assertIn(f" {stack.DEMO}/experiments/*.toon", script)
         for name in re.findall(r"^\s*sh (\S+)", script, re.M):
             self.assertTrue(Path(name).is_file(), name)
 
 
-class LostDatabase(unittest.TestCase):
-    def test_the_container_loses_its_name_while_paused_and_gets_it_back(self):
+class LostDocker(unittest.TestCase):
+    def test_docker_goes_while_the_database_is_paused_and_both_come_back(self):
         calls = []
 
         def docker(*args):
             calls.append(args)
-            return mock.Mock(returncode=0, stdout="true\n")
+            said = "healthy" if "Health" in str(args) else "true"
+            return mock.Mock(returncode=0, stdout=f"{said}\n")
 
+        stop = ("stop", "--time", "1", demo.PROXY)
         with mock.patch.object(demo, "docker", docker):
-            with demo.LostDatabase() as _:
+            with demo.LostDocker() as _:
                 for _ in range(100):
-                    if ("rename", demo.DATABASE, demo.AWAY) in calls:
+                    if stop in calls:
                         break
                     time.sleep(0.01)
-        self.assertEqual(calls[1], ("rename", demo.DATABASE, demo.AWAY))
+        self.assertEqual(calls[1], stop)
         self.assertEqual(
-            calls[-2:],
-            [("rename", demo.AWAY, demo.DATABASE), ("unpause", demo.DATABASE)],
+            calls[2:4], [("unpause", demo.DATABASE), ("start", demo.PROXY)]
         )
 
 

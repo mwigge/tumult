@@ -203,14 +203,16 @@ body {{ margin: 0; background: #ffffff; }}
 
 
 def clone(stack: Stack) -> Path:
-    """A folder that looks like a clone: the folders of the repository, and
-    room for the files that the commands write."""
+    """A folder that looks like a clone: the folders of the repository, its
+    Makefile, and room for the files that the commands write."""
     folder = stack.work / "clone"
     folder.mkdir(exist_ok=True)
     for entry in ROOT.iterdir():
         link = folder / entry.name
         if entry.is_dir() and not entry.name.startswith(".") and not link.exists():
             link.symlink_to(entry)
+    if not (folder / "Makefile").exists():
+        (folder / "Makefile").symlink_to(ROOT / "Makefile")
     return folder
 
 

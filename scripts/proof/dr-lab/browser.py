@@ -252,7 +252,7 @@ def review(browser: Browser, link: str, out: Path) -> None:
         expect(kronika.get_by_role("heading", name="Sign-off")).to_be_visible()
         kronika.get_by_role("button", name="Approve", exact=True).click()
         expect(
-            kronika.get_by_text("Verified with 1 of 1 approvals").first
+            kronika.get_by_text("Approved. Verified with 1 approval").first
         ).to_be_visible()
         kronika.get_by_role("button", name="Verify audit trail").click()
         expect(kronika.get_by_test_id("audit-verdict")).to_contain_text(

@@ -38,7 +38,7 @@ import ports  # noqa: E402
 
 DAEMON = "tumult-kronika-tumultd"
 DATABASE = "demo-postgres"
-AWAY = "demo-postgres-away"
+PROXY = "demo-docker-proxy"
 WALKS = {
     "journey": "labs/journey/walk.py",
     "dr": "scripts/proof/dr-lab/browser.py",
@@ -146,8 +146,7 @@ class Demo:
         lake = self.stack.home / "topology.duckdb"
         env = {
             **os.environ,
-            "TUMULT_BIN": str(self.work / "bin/tumult"),
-            "TUMULT_NET_PROXYD": str(self.work / "bin/tumult-net-proxyd"),
+            "LAB_ENV_FILE": str(env_file()),
             "TUMULT_TOPOLOGY_DEMO_STORE": str(lake),
         }
         subprocess.run(
@@ -155,10 +154,10 @@ class Demo:
         )
 
 
-class LostDatabase:
-    """Take the name of the database container away while a run has it paused,
-    so neither the run nor its rollback finds it. At the end the container
-    has its name back and works."""
+class LostDocker:
+    """Stop the way of the steps to Docker while a run has the database
+    paused, so neither the run nor its rollback can unpause it. At the end
+    both work again."""
 
     def __init__(self) -> None:
         self.stop = threading.Event()
@@ -168,7 +167,7 @@ class LostDatabase:
         while not self.stop.is_set():
             paused = docker("inspect", "-f", "{{.State.Paused}}", DATABASE)
             if paused.stdout.strip() == "true":
-                docker("rename", DATABASE, AWAY)
+                docker("stop", "--time", "1", PROXY)
                 return
             time.sleep(0.1)
 
@@ -178,13 +177,18 @@ class LostDatabase:
     def __exit__(self, *_: object) -> None:
         self.stop.set()
         self.thread.join()
-        if docker("inspect", AWAY).returncode == 0:
-            docker("rename", AWAY, DATABASE)
-            docker("unpause", DATABASE)
+        docker("unpause", DATABASE)
+        docker("start", PROXY)
+        for _ in range(60):
+            health = docker("inspect", "-f", "{{.State.Health.Status}}", PROXY)
+            if health.stdout.strip() == "healthy":
+                return
+            time.sleep(1)
+        raise SystemExit(f"{PROXY} did not get healthy again")
 
 
 def settle_rollbacks(stack: data.Stack) -> None:
-    """Retry each failed rollback, now that the database has its name."""
+    """Retry each failed rollback, now that Tumult reaches Docker again."""
     for run in stack.admin.get("/api/runs")["runs"]:
         if run["state"] == "rollback_pending":
             stack.admin.post(f"/api/runs/{run['id']}/retry-rollback")
@@ -197,7 +201,7 @@ def take_group(demo: Demo, group: str, entries: list[dict]) -> int:
     if group == "topology" and entries:
         demo.topology()
     if group == "rollback" and entries:
-        with LostDatabase():
+        with LostDocker():
             failed += shots.take(demo.work, str(demo.out), entries)
         settle_rollbacks(demo.stack)
         return failed
