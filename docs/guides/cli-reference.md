@@ -173,7 +173,7 @@ A run that was meant to be stored and was not still writes its journal.
 One line on stderr says why, and where the journal is:
 
 ```text
-the run was not stored: daemon rejected journal import: HTTP 503 Service Unavailable: the writer is busy. Its journal is at journal.toon
+the run was not stored: failed to open analytics store: /dev/null/lake.duckdb: io error: File exists (os error 17). Its journal is at journal.toon
 ```
 
 A deviation and a run that was not stored both exit `1`, and that line
