@@ -205,8 +205,9 @@ Every table is in [What the lake holds](../operate/lake-tables.md).
 - Only one process can write a lake. It holds a lock on the file next to
   the lake, `lake.duckdb.lock`, and a running daemon holds it all the time.
   A run that would import into a lake that another process writes stops
-  before its first step, and the error says to set `TUMULT_DAEMON_URL` or to
-  pass `--no-ingest`. See [one writer per lake](cli-reference.md#one-writer-per-lake).
+  before its first step, and the error says to set `TUMULT_DAEMON_URL` and
+  `TUMULT_DAEMON_TOKEN` or to pass `--no-ingest`. So does a run whose daemon
+  would refuse its journal. See [one writer per lake](cli-reference.md#one-writer-per-lake).
 - Spans, metrics and logs go out only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
   set. See [observability setup](observability-setup.md).
 

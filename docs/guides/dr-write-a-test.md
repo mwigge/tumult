@@ -12,6 +12,25 @@ An experiment of `kind: dr`: the method takes the system down and brings it
 back, and the probes say when it is back. The verdict is on
 [Disaster recovery](disaster-recovery.md).
 
+## Start from a test that runs
+
+```bash
+tumult new --from dr-starter
+tumult run dr-starter.toon
+```
+
+It needs nothing but Tumult: a file stands for the service, is away for 4
+seconds and comes back. The run ends with `Objectives: 1 met`. Then try a test
+that misses its target of 30 seconds:
+
+```bash
+tumult new --from dr-starter --set down_s=40 --out too-slow.toon
+tumult run too-slow.toon --journal-path too-slow.journal.toon
+```
+
+Now change the steps to your own failover or restore, and the check to your
+own service.
+
 ## The fields of a DR test
 
 | Field | Type | What it means | Example |
@@ -123,6 +142,12 @@ flowchart LR
 | A failed read, then a passing read | From the first failure to the first pass after the last failure | `met` or `breached` |
 | A failed read, and no pass before the window ended | At least the time it watched | `breached`, with `recovered: false` |
 | No failed read | None: the run saw no outage | `inconclusive`. It is no evidence of recovery |
+
+**Inconclusive, with "no outage observed"?** No check of the steady state
+failed. The system must stay down for longer than one read, so longer than
+`recovery.interval_s` (1 second). A step `tumult-hold` `hold` with its
+`seconds` between the fault and the repair does that, as in `dr-starter`. Or
+the check does not look at what you broke.
 
 A recorded run of this restore:
 

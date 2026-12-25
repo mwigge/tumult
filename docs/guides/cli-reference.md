@@ -160,17 +160,20 @@ deviated, failed, halted, was interrupted or aborted, was not stored, may
 have left a process of a step, or the command failed. The run is stored in `~/.tumult/lake.duckdb`
 (`TUMULT_LAKE_PATH` moves it). With `TUMULT_DAEMON_URL` set, the journal
 goes to the daemon instead (`POST /api/import/journal`, with
-`TUMULT_DAEMON_TOKEN` as the bearer token). When no daemon answers at that
+`TUMULT_DAEMON_TOKEN` as the bearer token). The CLI first asks the daemon
+who the token is. When it would refuse the journal, as with no token or for a
+viewer, the run does not start, and the error says how to
+[get a token](../get-started/your-own-server.md#8-send-the-runs-of-your-terminal-to-the-server).
+When no daemon answers at that
 address, the CLI writes the store itself. It does not write the store when
-the daemon refuses the journal, such as for a token without the right
-role, or when the CLI cannot trust the daemon over TLS. The file format is
-in [Experiment format](experiment-format.md).
+the daemon refuses the journal, or when the CLI cannot trust the daemon over
+TLS. The file format is in [Experiment format](experiment-format.md).
 
 A run that was meant to be stored and was not still writes its journal.
 One line on stderr says why, and where the journal is:
 
 ```text
-the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: your role is viewer, and this needs the role operator. Ask an admin of Tumult to do it, or to change your role. Its journal is at journal.toon
+the run was not stored: daemon rejected journal import: HTTP 503 Service Unavailable: the writer is busy. Its journal is at journal.toon
 ```
 
 A deviation and a run that was not stored both exit `1`, and that line
@@ -437,7 +440,8 @@ tumult new --from pg-kill-connections --set container=db-1 --out pg-kill.toon
 ## tumult templates
 
 `tumult templates` lists the starter templates that `tumult new` fills,
-with their parameters and defaults. It has no flags.
+with their parameters and defaults. It has no flags. `starter` and
+`dr-starter`, a first disaster recovery test, need nothing but Tumult.
 
 The MCP server and the daemon serve the same templates. A template step
 that starts a [marked function](production-deployment.md) runs there only
@@ -1195,7 +1199,7 @@ the usage.
 |---|---|
 | `experiment_name` | The name of the exercise |
 | `exercise_type` | `failover`, `restore`, `backup`, `drill`, `tabletop`, `gameday`, `pentest`, `tlpt` or `other` |
-| `executed_at_ns` | When it ran, in nanoseconds since 1970 (UTC) |
+| `executed_at` | When it ran: a time such as `2026-11-18T09:00:00Z`, or a date |
 | `hypothesis` | What the exercise was to show |
 | `method` | How it was run |
 | `outcome_status` | `passed`, `partial`, `failed` or `inconclusive` |
@@ -1209,7 +1213,7 @@ Other fields are optional, such as `target_system`, `target_environment`,
 ```toon
 experiment_name: Payments database failover
 exercise_type: failover
-executed_at_ns: 1795000000000000000
+executed_at: 2026-11-18T09:00:00Z
 hypothesis: The replica takes over within five minutes
 method: Stop the primary and promote the replica
 outcome_status: passed
@@ -1223,11 +1227,16 @@ steps[2]{title,actor,result}:
   Promote the replica,bob,done
 ```
 
+Each time in the file, such as `executed_at` or the `started_at` of a step,
+is a date (`YYYY-MM-DD`, midnight UTC) or an RFC 3339 time. The command sends
+it to the API as `executed_at_ns`, in nanoseconds since 1970. You can also
+write that name and number yourself.
+
 ### The plan body
 
 `plans create --file` needs `name`, `exercise_type`, `owner` and
-`due_at_ns`. It can also take `target_system`, `target_environment`,
-`function_id`, `scope`, `planned_at_ns`, `interval_days`, `rto_target_s` and
+`due_at`. It can also take `target_system`, `target_environment`,
+`function_id`, `scope`, `planned_at`, `interval_days`, `rto_target_s` and
 `rpo_target_s`. A sample file:
 
 ```toon
@@ -1236,7 +1245,7 @@ exercise_type: failover
 target_system: payments-db
 target_environment: production
 owner: alice
-due_at_ns: 1800000000000000000
+due_at: 2027-01-15
 rto_target_s: 300
 ```
 

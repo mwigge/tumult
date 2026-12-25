@@ -119,5 +119,7 @@ lesson: **Back to all labs** takes you to the labs shell.
 
 ## Next
 
-Open your runs one by one in Krönika, or go to another lab from
-<http://localhost:8088/>.
+- Put load on your own service: [Your own server](your-own-server.md),
+  then [Load testing](../guides/load-testing-guide.md).
+- Open your runs one by one in Krönika, or go to another lab from
+  <http://localhost:8088/>.

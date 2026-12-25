@@ -173,7 +173,8 @@ make demo-reset  # deletes all the demo data, starts again with the password of 
 
 `make demo-stop` stops the stack and keeps its data.
 
-More in
+Do you want the web UI without the demo and without Docker? See
+[Your own server](your-own-server.md). More in
 [the whole platform](other-ways-to-run.md#the-whole-platform-in-the-web-ui).
 
 ![The Star Map on the demo data](../images/3.0/screenshots/starmap.png)
@@ -193,8 +194,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
 - [Take the tour](take-the-tour.md): your first experiment through the MCP
   server, step by step, saved in Krönika.
-- [Your first hour with Tumult](first-hour.md): the labs of the demo stack
-  on <http://localhost:8088/>, and your first chaos lesson.
+- [Your own server](your-own-server.md): the web UI without Docker, with
+  your own tests and no demo data.
 - [See your lab runs in Krönika](see-lab-runs-in-kronika.md): where a lab
   run lands, and who sees it.
 - [Reset a lab](reset-a-lab.md): set a learn lab back to its start.

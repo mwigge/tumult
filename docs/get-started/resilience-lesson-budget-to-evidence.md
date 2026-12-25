@@ -130,5 +130,8 @@ Tumult Learning Lab only.
 
 ## Next
 
-Select **Back to all labs**, or read [SLIs and SLOs](../guides/slis-and-slos.md)
-and the [DORA score guide](../guides/dora-score.md).
+This is the last lesson of the resilience lab. Select **Back to all labs**.
+
+- Test your own service: [Your own server](your-own-server.md).
+- Read [SLIs and SLOs](../guides/slis-and-slos.md) and the
+  [DORA score guide](../guides/dora-score.md).

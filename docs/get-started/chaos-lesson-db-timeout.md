@@ -55,6 +55,7 @@ Which timeout should expire first: the one of the caller, or the one of the data
 
 This is the last lesson of the chaos lab. Select **Back to all labs**.
 
+- Break something of your own: [Your own server](your-own-server.md).
 - Put a small shop under load: [The performance lab](performance-lab.md).
 - Set the lab back to its start: [Reset a lab](reset-a-lab.md).
 - Go further: change a copy of the target and run the same lesson again.
