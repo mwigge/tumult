@@ -241,7 +241,7 @@ precommit:
 	$(MAKE) lint
 	cargo check -p tumult-lake --no-default-features
 	cargo machete --with-metadata
-	cargo nextest run --all-features
+	cargo nextest run --all-features --no-fail-fast
 	cd web && TUMULT_BIN=$(TARGET_DIR)/debug/tumult npm run test:report
 	cd web && TUMULT_BIN=$(TARGET_DIR)/debug/tumult \
 	  TUMULTD_BIN=$(TARGET_DIR)/debug/tumultd npm run test:live
