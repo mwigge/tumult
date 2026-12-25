@@ -177,6 +177,14 @@ class Terminal(unittest.TestCase):
         wrong, _ = self.run_shot(run=["make --dry-run lab-reset LAB=chaos"])
         self.assertIsNone(wrong)
 
+    def test_a_command_reads_the_lake_its_entry_names(self):
+        wrong, _ = self.run_shot(
+            run=['basename "$TUMULT_LAKE_PATH"'],
+            lake="topology.duckdb",
+            shows=["topology.duckdb"],
+        )
+        self.assertIsNone(wrong)
+
     def test_an_output_without_its_text_or_with_another_exit_code_fails(self):
         self.assertIn("does not hold", self.run_shot(run=["echo a"], shows=["b"])[0])
         self.assertIn("ended with 3", self.run_shot(run=["exit 3"])[0])

@@ -41,9 +41,9 @@ kronika-evidence-scenarios.png, resilience-evidence-answers.png,
 resilience-evidence-done.png, resilience-budget.png,
 kronika-budget-slo.png, resilience-budget-refused.png,
 resilience-budget-run.png, resilience-budget-checks.png,
-kronika-budget-art25.png and resilience-phone.png. The picture of the
-GameDay in Krönika, resilience-gameday-kronika.png, is the docs picture of
-the release. To sign in to Krönika, admin gives learner a new one-time
+kronika-budget-art25.png and resilience-phone.png, and
+resilience-gameday-kronika.png, the first screen of the GameDay in Krönika.
+To sign in to Krönika, admin gives learner a new one-time
 password with the token of admin in the .env that LAB_ENV_FILE names.
 Exits 1 on the first failed expectation. LABS_URL names another address of
 the shell.
@@ -453,6 +453,7 @@ def read_kronika(kronika: Page, links: list[str], runs: dict, out: Path) -> None
         timeout=60000
     )
     kronika.screenshot(path=str(out / "kronika-evidence-gameday.png"), full_page=True)
+    kronika.screenshot(path=str(out / "resilience-gameday-kronika.png"))
 
     kronika.goto(dora)
     expect(kronika.get_by_test_id("dora-header")).to_contain_text(

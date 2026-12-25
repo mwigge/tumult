@@ -47,7 +47,7 @@ An entry holds:
 | `route`, `base`, `file`, `after` | The page: an address of Krönika, or of the labs with `"base": "labs"`, a file of the work dir, or the page of an entry before it |
 | `user`, `theme`, `height` | Who is signed in (`none` for nobody), `dark`, and the height. The width is 1440, at two pixels each |
 | `steps`, `shows`, `crop`, `may` | What to do first, what must show, one part of the page only, and the states that may show. `shoot.mjs` says more |
-| `run`, `prepare`, `tail`, `alone` | The commands of a terminal picture. `cast.py` says more |
+| `run`, `prepare`, `tail`, `alone`, `lake` | The commands of a terminal picture. `cast.py` says more |
 | `depends` | A change still under way that the picture shows. `DOCS_SHOTS_WAITING=skip` leaves these out, `only` takes these alone, the right ones too |
 | `made` | Texts that a page puts together, so no source has them whole |
 

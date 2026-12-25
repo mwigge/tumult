@@ -3616,6 +3616,7 @@
    "group": "topology",
    "file_in_docs": "docs/images/3.1.2/screenshots/terminal-topology-map.png",
    "by": "terminal",
+   "lake": "topology.duckdb",
    "run": [
     "tumult topology map --framework dora"
    ],

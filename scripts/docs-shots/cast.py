@@ -25,6 +25,7 @@ takes the picture of that page. An entry holds:
   kept     read the output from this log of the work dir: the command ran
            before
   alone    true: with no daemon, and a new lake of its own
+  lake     the file name of the lake in the home of the stack that it reads
   tail     keep the last lines of the output of each command only
   exit     the exit code of the last command (default 0)
   shows    texts the output must hold
@@ -225,6 +226,8 @@ def shell(stack: Stack, command: str, shot: dict) -> tuple[int, list[str]]:
         env["TUMULT_LAKE_PATH"] = str(stack.home / f"{shot['name']}.duckdb")
         for key in ("TUMULT_DAEMON_URL", "TUMULT_DAEMON_TOKEN"):
             del env[key]
+    if "lake" in shot:
+        env["TUMULT_LAKE_PATH"] = str(stack.home / shot["lake"])
     # What the commands of the docs do not ask for stays out of the output.
     env.update(TUMULT_OTEL_ENABLED="false", RUST_LOG="error", NO_COLOR="1")
     done = subprocess.run(
