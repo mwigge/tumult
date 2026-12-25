@@ -165,7 +165,7 @@ test('an admin allows a test after its dry run, and the page shows the new state
     const box = await dryRun(page);
 
     await expect(box).toContainText('an admin has to approve each run of it');
-    await expect(box).toContainText('Each run starts at once. This is no production');
+    await expect(box).toContainText('Each run starts at once. This is not production');
     await box.getByRole('button', { name: 'Allow this test in dev' }).click();
 
     await expect(box).toContainText('This test is allowed in dev.');
@@ -204,7 +204,9 @@ test('an operator reads whom to ask, and gets no button', async ({ page }) => {
     await daemon(page, { then: { 'reg-a': FAULT }, admin: false });
     const box = await dryRun(page);
     await expect(box).toContainText('Ask an admin who may use every environment');
-    await expect(box.getByRole('link', { name: /runs\/new\?registry_id=reg-a&env=dev/ })).toBeVisible();
+    await expect(
+        box.getByRole('link', { name: /runs\/new\?registry_id=reg-a&env=dev/ }),
+    ).toBeVisible();
     await expect(box.getByRole('button')).toHaveCount(0);
 });
 

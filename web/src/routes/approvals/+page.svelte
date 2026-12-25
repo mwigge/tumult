@@ -165,8 +165,8 @@
         <State kind="loading" height={200} />
     {:else if rows.length === 0}
         <State kind="empty">
-            No run waits for approval. A run that injects a fault waits here until a person approves
-            it. Ask for one in <a href="/runs/new">New run</a>.
+            No run waits for approval. A run of a test that nobody allowed waits here until an admin
+            approves it. Ask for one in <a href="/runs/new">New run</a>.
         </State>
     {:else}
         <table class="data">

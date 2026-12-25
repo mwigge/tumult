@@ -3,7 +3,7 @@
 // execution binding. The daemon says what it changes for a plan
 // (tumult-api/src/bindings.rs), and a page says no more than that.
 
-import type { DryRunResponse, PlanAllowance, PlannedRun } from './types';
+import type { AllowedTest, DryRunResponse, PlanAllowance, PlannedRun } from './types';
 
 /** Where the list of the allowed tests is. */
 export const ALLOWED_TESTS = '/approvals#allowed-tests';
@@ -36,7 +36,7 @@ export function eachRun(allowance: PlanAllowance): string {
     if (!allowance.needs_approval)
         return allowance.tier === 'T0'
             ? 'Each run starts at once, because the test only measures.'
-            : 'Each run starts at once. This is no production, and the fault of the test can be undone.';
+            : 'Each run starts at once. This is not production, and the fault of the test can be undone.';
     if (allowance.how_to_start_alone) return allowance.how_to_start_alone;
     if (allowance.approver_role !== 'admin') return 'Each run still waits for an approver.';
     return allowance.needs_another_person
@@ -61,4 +61,13 @@ export function pageToSend(origin: string, run: PlannedRun): string {
     const query = new URLSearchParams({ registry_id: run.registry_id, env: run.env });
     if (run.target) query.set('target', run.target);
     return `${origin}/runs/new?${query}`;
+}
+
+/** Who asks and allows while sign-in is off, as the daemon keeps it. */
+const SIGN_IN_WAS_OFF = 'synthetic';
+
+/** Who allowed a test of the list. */
+export function allowedBy(test: AllowedTest): string {
+    if (test.bound_by === SIGN_IN_WAS_OFF) return 'a person, while sign-in was off';
+    return test.bound_by ?? 'the operator of the server';
 }

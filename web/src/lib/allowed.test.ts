@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     allowanceOf,
+    allowedBy,
     beforeText,
     eachRun,
     eachRunNow,
@@ -10,7 +11,7 @@ import {
     placeName,
     whomToAsk,
 } from './allowed';
-import type { DryRunResponse, PlanAllowance } from './types';
+import type { AllowedTest, DryRunResponse, PlanAllowance } from './types';
 
 const allowance: PlanAllowance = {
     allowed_here: false,
@@ -28,7 +29,7 @@ describe('the words on an allowed test', () => {
     it('promise that a run starts at once only when the daemon says that none waits', () => {
         const alone = { ...allowance, needs_approval: false, approver_role: null };
         expect(eachRun({ ...alone, tier: 'T0' })).toContain('only measures');
-        expect(eachRun(alone)).toContain('starts at once. This is no production');
+        expect(eachRun(alone)).toContain('starts at once. This is not production');
         expect(eachRun(allowance)).toBe('Each run still waits for an approver.');
     });
 
@@ -63,6 +64,13 @@ describe('the words on an allowed test', () => {
         const run = { registry_id: 'r 1', vars: {}, env: 'dev' };
         expect(pageToSend('http://k', run)).toBe('http://k/runs/new?registry_id=r+1&env=dev');
         expect(pageToSend('http://k', { ...run, target: 'db' })).toContain('&target=db');
+    });
+
+    it('name who allowed a test, with sign-in off and in a file too', () => {
+        const by = (bound_by: string | null) => allowedBy({ bound_by } as AllowedTest);
+        expect(by('root')).toBe('root');
+        expect(by('synthetic')).toBe('a person, while sign-in was off');
+        expect(by(null)).toBe('the operator of the server');
     });
 
     it('name the place with its target', () => {

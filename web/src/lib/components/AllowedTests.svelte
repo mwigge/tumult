@@ -3,6 +3,7 @@
     // when, and Remove for an admin. It is a part of the page Approvals.
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
+    import { allowedBy } from '#lib/allowed.js';
     import type { AllowedTest, AllowedTests } from '#lib/types.js';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -95,7 +96,7 @@
                             </td>
                             <td>{test.env}</td>
                             <td>{test.target ?? '—'}</td>
-                            <td>{test.bound_by ?? 'the operator of the server'}</td>
+                            <td>{allowedBy(test)}</td>
                             <td title={test.bound_at_ns ? fmtTs(test.bound_at_ns) : undefined}>
                                 {test.bound_at_ns ? fmtAgo(test.bound_at_ns) : '—'}
                             </td>
