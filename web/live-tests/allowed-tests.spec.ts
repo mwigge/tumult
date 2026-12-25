@@ -39,7 +39,8 @@ const register = async (toon: string) =>
     String((await post('/api/runs/validate', { toon })).registry_id);
 
 test.beforeAll(async () => {
-    daemon = await startDaemon(undefined, { TUMULT_ENVIRONMENT: 'dev' });
+    // The steps are ones that Tumult provides, so the daemon needs no policy file.
+    daemon = await startDaemon(undefined, { TUMULT_ENVIRONMENT: 'dev', TUMULT_TOOL_POLICY: '' });
 });
 
 test.afterAll(() => {
