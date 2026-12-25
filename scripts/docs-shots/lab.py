@@ -88,7 +88,8 @@ def as_docs_pictures(secrets: list[str]) -> None:
 
     def page(self, **options):
         made = new_page(self, **{**LOOK, **options})
-        made.add_init_script(LIGHT)
+        # The context, so the pages a link opens are light too.
+        made.context.add_init_script(LIGHT)
         return made
 
     def checked(shown: Page, options: dict) -> dict:

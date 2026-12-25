@@ -148,6 +148,7 @@ class Private(unittest.TestCase):
     def test_what_no_picture_may_show_is_found(self):
         rules = json.loads((FOLDER / "private.json").read_text(encoding="utf-8"))
         held = ["kro_" + "0" * 24, "a.person@example.com", "/home/someone/tumult"]
+        held += ["in /var/tmp/tumult/.env", "/tmp/tumult/.env"]
         for text in held:
             self.assertTrue(any(re.search(r["pattern"], text) for r in rules), text)
         for text in ("kro_••••••••", "Sign in as admin", "docs/home/index"):

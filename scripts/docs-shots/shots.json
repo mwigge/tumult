@@ -1619,7 +1619,7 @@
     "make demo-reset"
    ],
    "kept": "demo-reset.log",
-   "tail": 14,
+   "tail": 9,
    "shows": [
     "Start here"
    ]
@@ -1633,7 +1633,7 @@
     "make demo"
    ],
    "kept": "demo-hints.log",
-   "tail": 14,
+   "tail": 9,
    "shows": [
     "Start here"
    ]
@@ -1765,7 +1765,7 @@
    "name": "starmap-spine-checkout",
    "group": "start",
    "file_in_docs": "docs/images/3.1.2/screenshots/starmap-spine-checkout.png",
-   "route": "/starmap?focus=svc%3Acheckout&depth=2",
+   "route": "/starmap?focus=svc%3Acheckout&depth=1",
    "height": 1026,
    "steps": [
     {
@@ -2069,6 +2069,7 @@
     }
    ],
    "crop": "#result-steps",
+   "pad": 2,
    "shows": [
     "#result-steps li.pass"
    ],
@@ -3357,6 +3358,7 @@
     }
    ],
    "crop": "#journey-step",
+   "pad": 2,
    "shows": [
     "#journey-result .tag:text-is(\"Right\")"
    ]

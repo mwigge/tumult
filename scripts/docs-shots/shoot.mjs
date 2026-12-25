@@ -23,7 +23,8 @@
 //   steps   what to do before the picture, in order; see step() below
 //   shows   selectors that must show on the picture; the first one tells a
 //           reader what the picture is about
-//   crop    take this element only, with 12 pixels around it
+//   crop    take this element only, with 12 pixels around it, or
+//           `pad` pixels
 //   may     the states the picture may show: empty, error, loading
 //
 // Every picture is 1440 CSS pixels wide at device scale 2, in the light
