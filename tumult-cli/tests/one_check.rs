@@ -216,7 +216,10 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
             said.contains(" --policy <file>"),
             "{what}: {said}"
         );
-        assert!(file.starts_with(". <file> is the tool policy file"), "{said}");
+        assert!(
+            file.starts_with(". <file> is the tool policy file"),
+            "{said}"
+        );
         for (who, text) in [
             // The CLI knows the name of the file.
             ("cli", words(&cli).replace("x.toon", "<experiment file>")),
