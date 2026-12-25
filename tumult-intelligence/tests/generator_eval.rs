@@ -53,6 +53,7 @@ const KEPT: &[(&str, Kept)] = &[
     ("demo/experiments/demo-timewarp-clock.toon", Kept::Miss("token-ttl tests a token of the demo app with a secret of its own, never offered")),
     ("demo/experiments/demo-timewarp-entropy.toon", Kept::Miss("an entropy fault acts on the machine that runs Tumult, never offered")),
     ("demo/experiments/demo-topo-blind.toon", Kept::Match),
+    ("demo/experiments/demo-topo-lock.toon", Kept::Miss("a table lock needs a table name, which the Star Map does not record")),
     ("demo/experiments/demo-topo-recommended.toon", Kept::Match),
     ("demo/kronika/experiments/api-worker-freeze.toon", Kept::Miss("a rehearsal fault acts in the folder of the run on the machine that runs Tumult, never offered")),
     ("demo/kronika/experiments/api-worker-jobs-slo.toon", Kept::Miss("a rehearsal fault acts in the folder of the run on the machine that runs Tumult, never offered")),
