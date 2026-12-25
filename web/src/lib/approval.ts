@@ -71,18 +71,21 @@ export function dryRunBlocked(dry: DryRunResponse | null): CannotApprove | null 
     return dry.execution_context?.cannot_approve ?? null;
 }
 
-/** Who approves the run, for the reader who asks for it; null when it needs no approval. */
-export function whoApproves(dry: DryRunResponse | null, isAdmin = false): string | null {
+/** Who approves the run, for a reader with `role` who asks for it; null when it needs no approval. */
+export function whoApproves(
+    dry: DryRunResponse | null,
+    role: Role | null | undefined,
+): string | null {
     const context = dry?.valid ? dry.execution_context : null;
     if (!context?.tier || context.tier === 'T0' || context.needs_another_person === undefined)
         return null;
     if (context.starts_alone) return null;
-    const role = context.tier === 'T3' ? 'admin' : 'approver or admin';
+    const adminOnly = context.tier === 'T3';
     if (context.needs_another_person)
-        return `Another person has to approve this run, with the role ${role}. It is for production, or Tumult does not know what kind of server this is.`;
-    return isAdmin
-        ? 'You may approve this run yourself: it is not for production.'
-        : `A person with the role ${role} approves this run.`;
+        return `Another person has to approve this run, with the role ${adminOnly ? 'admin' : 'approver or admin'}. It is for production, or Tumult does not know what kind of server this is.`;
+    if (role === 'admin' || (role === 'approver' && !adminOnly))
+        return 'You may approve it yourself.';
+    return adminOnly ? 'An admin approves it.' : 'An approver or an admin approves it.';
 }
 
 /** A digest in its short form, such as `sha256 9c1f02ab34cd…`. */

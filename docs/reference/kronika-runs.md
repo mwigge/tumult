@@ -259,7 +259,8 @@ load impact its shared load measured.
 
 - **API:** `GET /api/gamedays/{id}`, `GET /api/gamedays/{id}/scoreboard`,
   `POST /api/gamedays/{id}/runs`, `POST /api/runs/dry-run`,
-  `POST /api/bindings`, `GET /api/runs` (with `gameday_id`),
+  `GET /api/starmap/dependants`, `POST /api/bindings`,
+  `GET /api/runs` (with `gameday_id`),
   `GET /api/runs/{id}`.
 
 ### Approvals

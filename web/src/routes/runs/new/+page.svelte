@@ -101,8 +101,9 @@
     // Why no one could approve the run the dry run would ask for, as the API
     // says it; null when an approval could release it.
     const blocked = $derived(dryRunBlocked(dry));
-    const isAdmin = $derived(me ? !me.auth_required || me.role === 'admin' : false);
-    const approves = $derived(whoApproves(dry, isAdmin));
+    // While sign-in is off there is one identity, an admin.
+    const role = $derived(me && !me.auth_required ? 'admin' : me?.role);
+    const approves = $derived(whoApproves(dry, role));
 
     onMount(() => {
         api.me()
