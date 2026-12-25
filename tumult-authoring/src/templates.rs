@@ -1227,4 +1227,16 @@ mod tests {
         assert!(message.contains("container-pause"), "{message}");
         assert!(message.contains("container"), "{message}");
     }
+
+    #[test]
+    fn a_limit_is_shown_in_the_largest_unit_that_holds_it_whole() {
+        for (ms, shown) in [
+            (7_200_000, "2h"),
+            (5_400_000, "90m"),
+            (90_000, "90s"),
+            (1_500, "1500ms"),
+        ] {
+            assert_eq!(super::shown_ms(ms), shown);
+        }
+    }
 }
