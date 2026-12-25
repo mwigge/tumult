@@ -18,7 +18,9 @@ container_state() {
         return 0
     fi
     case "${STATE}" in
-        *"No such"*|*"no such"*)
+        # Only these words: "no such host" and "no such file" say that the
+        # runtime itself was not found, and nothing about the container.
+        *"o such object"*|*"o such container"*)
             echo absent
             return 0
             ;;

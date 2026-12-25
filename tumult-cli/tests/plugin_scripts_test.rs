@@ -4140,6 +4140,48 @@ fn a_missing_container_fails_with_if_not_ok_and_passes_with_ok_or_absent() {
 }
 
 #[test]
+fn a_docker_that_is_not_found_is_no_missing_container() {
+    // Both errors hold "no such". Taken for a missing container, a rollback
+    // passes and leaves its container paused.
+    for error in [
+        "failed to connect to the docker API at tcp://docker:2375: lookup docker: no such host",
+        "failed to connect to the docker API at unix:///run/docker.sock: connect: no such file or directory",
+    ] {
+        for (script, _, _, _) in IF_NOT_ACTIONS {
+            for if_not in ["ok", "ok-or-absent"] {
+                let stubs = Stubs::new();
+                stubs.tool("bin/docker", &format!("echo '{error}' >&2\nexit 1"));
+
+                let (code, stdout, stderr) = stubs.run(
+                    script,
+                    &[("TUMULT_CONTAINER_ID", "app"), ("TUMULT_IF_NOT", if_not)],
+                );
+
+                assert_ne!(code, 0, "{script} {if_not}: {stdout}");
+                assert!(stderr.contains(error), "{script} {if_not}: {stderr}");
+                assert_eq!(stubs.calls(), [INSPECT_APP], "{script} {if_not}");
+            }
+        }
+        for (script, if_not) in [
+            (CONTAINER_UNPAUSE, "not-paused"),
+            (CONTAINER_KILL, "not-running"),
+        ] {
+            let stubs = Stubs::new();
+            stubs.tool("bin/docker", &format!("echo '{error}' >&2\nexit 1"));
+
+            let (code, stdout, stderr) = stubs.run(
+                script,
+                &[("TUMULT_CONTAINER_ID", "app"), ("TUMULT_IF_NOT", if_not)],
+            );
+
+            assert_ne!(code, 0, "{script} {if_not}: {stdout}");
+            assert!(stderr.contains(error), "{script} {if_not}: {stderr}");
+            assert_eq!(stubs.calls(), [INSPECT_APP], "{script} {if_not}");
+        }
+    }
+}
+
+#[test]
 fn if_not_fails_on_an_error_of_the_runtime_and_by_default_asks_nothing_first() {
     for (script, _, call, _) in IF_NOT_ACTIONS {
         let stubs = Stubs::new();
