@@ -33,7 +33,7 @@ The lab runs two services: `lab` serves the browser/API and executes Tumult; `ta
 
 Set optional overrides in `chaos-lab/.env`, then run `docker compose up -d --wait` from `chaos-lab/`. Enter AI keys in the browser, not in `.env`.
 
-The lab downloads the checksum-pinned Tumult 3.1.1 release; it does not compile the Rust source of the repository. The labs shell of `make demo` runs the same lessons with the Tumult it builds from the source. To move the pin, set the version and the two `unknown-linux-musl` checksums of the `SHA256SUMS.txt` of the release in `scripts/install_tumult.py`.
+The lab downloads a Tumult release with a pinned checksum; it does not compile the Rust source of the repository. The bundle of a release runs the Tumult of that release. In a checkout of the repository, the pin is the newest release, and a lesson that needs a newer tool fails until the next one: CI builds the Tumult of the tree for its tests. The labs shell of `make demo` runs the same lessons with the Tumult it builds from the source. To move the pin, set the version and the two `unknown-linux-musl` checksums of the `SHA256SUMS.txt` of the release in `scripts/install_tumult.py`.
 
 The pin follows the newest release. After each release, move it once the release is published. CI runs `scripts/check-lab-pin.py` at the root of the repository, which fails when the pin is behind the newest release in the changelog of Tumult (the root `CHANGELOG.md`). While the version of the tree is still that newest release, the release before it passes too: the new release has no checksums until its tag is built.
 

@@ -32,7 +32,7 @@ jobs:
   lab:
     name: Build, test and recover the local lab
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: chaos-lab
@@ -51,6 +51,38 @@ jobs:
           .venv/bin/pip install -r requirements-dev.txt
           npm ci
           npx playwright install --with-deps chromium
+      # A lesson may use a tool that the pinned release does not have yet. The
+      # lab of the next release runs the Tumult of this tree, so that one is
+      # tested here: it takes the place of the stage `binary` of the image.
+      - name: See whether this tree is after the pinned release
+        id: tumult
+        run: |
+          tree=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../Cargo.toml | head -1)
+          pinned=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' scripts/install_tumult.py)
+          if [ "$tree" != "$pinned" ]; then echo "own=$tree" >> "$GITHUB_OUTPUT"; fi
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        if: steps.tumult.outputs.own
+        with:
+          toolchain: 1.92.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.tumult.outputs.own
+        with:
+          shared-key: chaos-lab
+      - name: Build the Tumult of this tree
+        if: steps.tumult.outputs.own
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CXXFLAGS: -g0
+          OWN: ${{ steps.tumult.outputs.own }}
+        run: |
+          cargo build --locked -p tumult-cli -p tumult-net --manifest-path ../Cargo.toml
+          mkdir -p .lab/binary/usr/local/bin
+          cp ../target/debug/tumult ../target/debug/tumult-net-proxyd .lab/binary/usr/local/bin/
+          strip .lab/binary/usr/local/bin/*
+          printf '%s\n' 'services:' '  lab:' '    build:' '      additional_contexts:' \
+            '        binary: .lab/binary' > .lab/tree.yml
+          echo "COMPOSE_FILE=docker-compose.yml:.lab/tree.yml" >> "$GITHUB_ENV"
+          echo "TUMULT_OF_THE_TREE=$OWN" >> "$GITHUB_ENV"
       - name: Build and start from the documented quick start
         run: docker compose up -d --build --wait --wait-timeout 120
       # The image holds the release that scripts/install_tumult.py pins;
@@ -60,12 +92,13 @@ jobs:
           mkdir -p .lab
           docker compose cp lab:/usr/local/bin/tumult .lab/tumult
           pinned=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' scripts/install_tumult.py)
+          wanted=${TUMULT_OF_THE_TREE:-$pinned}
           running=$(.lab/tumult --version)
-          if [ "$running" != "tumult $pinned" ]; then
-            echo "The lab runs $running, not the pinned Tumult $pinned."
+          if [ "$running" != "tumult $wanted" ]; then
+            echo "The lab runs $running, not Tumult $wanted."
             exit 1
           fi
-          echo "The lab runs the pinned Tumult $pinned."
+          echo "The lab runs Tumult $wanted."
       - name: Run quality and real Tumult tests
         run: |
           export TUMULT_TEST_BIN="$PWD/.lab/tumult"

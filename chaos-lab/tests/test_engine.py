@@ -3,6 +3,7 @@ import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 from conftest import slo_aware
 
@@ -301,8 +302,12 @@ def test_real_tumult_execution_and_early_cancellation(tmp_path, scenario_id):
         assert result["recovery"]["healthy"]
         if scenario_id == "latency":
             active = await engine.start("db-timeout")
-            for _ in range(100):
-                if (await engine.get(active["id"]))["phase"] == "during":
+            # The target says it: the lab knows no more than that Tumult runs.
+            for _ in range(500):
+                health = await asyncio.to_thread(
+                    httpx.get, f"{engine.target_url}/health", trust_env=False
+                )
+                if health.json()["fault"] == "db-timeout":
                     break
                 await asyncio.sleep(0.02)
             else:

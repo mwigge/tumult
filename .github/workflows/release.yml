@@ -613,14 +613,22 @@ jobs:
 
       # The standalone chaos lab of this release, as a zip and a tar.gz: the
       # lab and the lab kit it builds from (chaos-lab/docker-compose.yml
-      # names ../labs/kit). It runs the Tumult that
-      # chaos-lab/scripts/install_tumult.py pins.
+      # names ../labs/kit). It runs the Tumult of this release: the installer
+      # in the bundle gets the version and the checksums of the archives above.
       - name: Bundle the chaos lab
         run: |
           TAG=${GITHUB_REF#refs/tags/}
+          installer=chaos-lab/scripts/install_tumult.py
+          export GIT_INDEX_FILE="$PWD/bundle-index"
+          git read-tree HEAD
+          git show "HEAD:$installer" > bundle-installer.py
+          python3 scripts/pin-lab.py "${TAG#v}" release bundle-installer.py
+          blob=$(git hash-object -w bundle-installer.py)
+          git update-index --cacheinfo "100644,$blob,$installer"
+          tree=$(git write-tree)
           for format in tar.gz zip; do
             git archive --format="$format" --prefix="tumult-chaos-lab-${TAG}/" \
-              --output="release/tumult-chaos-lab-${TAG}.${format}" HEAD chaos-lab labs/kit
+              --output="release/tumult-chaos-lab-${TAG}.${format}" "$tree" chaos-lab labs/kit
           done
           ls -lh release/tumult-chaos-lab-*
 

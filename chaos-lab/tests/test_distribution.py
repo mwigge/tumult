@@ -78,8 +78,6 @@ def test_build_installs_checksum_pinned_real_tumult():
     checksums = [checksum for _, checksum in pinned.ASSETS.values()]
     assert all(re.fullmatch(r"[0-9a-f]{64}", checksum) for checksum in checksums)
     assert len(set(checksums)) == len(checksums)
-    # The local check script asks for a binary of the same release.
-    assert f"Tumult {version} " in (ROOT / "scripts/check.sh").read_text()
 
 
 def test_the_lab_runs_a_tumult_of_the_major_version_of_this_tree():

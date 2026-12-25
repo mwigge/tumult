@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression checks for deployment contracts and installer failure handling."""
 
+import hashlib
 import contextlib
 import importlib.util
 import json
@@ -3392,7 +3393,7 @@ chmod +x "$4"
 class ChaosLabLiveJobTests(unittest.TestCase):
     STEP = "Check that the lab runs the pinned Tumult"
 
-    def run_step(self, version):
+    def run_step(self, version, own=None):
         with tempfile.TemporaryDirectory() as folder:
             lab = Path(folder)
             (lab / "scripts").mkdir()
@@ -3407,6 +3408,8 @@ class ChaosLabLiveJobTests(unittest.TestCase):
                 STUB_LOG=str(lab / "docker.log"),
                 STUB_TUMULT=version,
             )
+            if own:
+                env["TUMULT_OF_THE_TREE"] = own
             done = run_bash(workflow_step("chaos-lab.yml", self.STEP), lab, env)
             calls = (lab / "docker.log").read_text().splitlines()
             copied = (lab / ".lab/tumult").is_file()
@@ -3421,7 +3424,14 @@ class ChaosLabLiveJobTests(unittest.TestCase):
     def test_it_fails_when_the_lab_runs_another_tumult(self):
         done, _, _ = self.run_step("2.22.0")
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn(f"not the pinned Tumult {pinned_tumult()}", done.stdout)
+        self.assertIn(f"not Tumult {pinned_tumult()}", done.stdout)
+
+    def test_a_tree_after_the_pinned_release_tests_the_lab_with_its_own_tumult(self):
+        done, _, _ = self.run_step("9.9.9", own="9.9.9")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        done, _, _ = self.run_step(pinned_tumult(), own="9.9.9")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("not Tumult 9.9.9", done.stdout)
 
     def test_the_tests_of_the_lab_use_the_tumult_it_checked(self):
         names = step_names("chaos-lab.yml", "lab")
@@ -3446,6 +3456,11 @@ def build_bundle(folder):
         check=True,
     ).stdout.strip()
     (folder / "release").mkdir()
+    for machine in ("x86_64", "aarch64"):
+        name = f"tumult-v9.9.9-{machine}-unknown-linux-musl.tar.gz"
+        (folder / "release" / name).write_text(machine)
+    (folder / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/pin-lab.py", folder / "scripts")
     env = dict(os.environ, GITHUB_REF="refs/tags/v9.9.9", GIT_DIR=git_dir)
     done = run_bash(workflow_step("release.yml", "Bundle the chaos lab"), folder, env)
     assert done.returncode == 0, done.stderr
@@ -3457,7 +3472,7 @@ class ChaosLabBundleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
         release = build_bundle(Path(cls.folder.name))
-        cls.files = sorted(path.name for path in release.iterdir())
+        cls.files = sorted(path.name for path in release.glob("tumult-chaos-lab-*"))
         with tarfile.open(release / f"{BUNDLE}.tar.gz") as archive:
             cls.tar = {member.name: member for member in archive.getmembers()}
             cls.unpacked = Path(cls.folder.name) / "unpacked"
@@ -3468,6 +3483,19 @@ class ChaosLabBundleTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.folder.cleanup()
+
+    def test_the_lab_of_a_release_runs_the_tumult_of_that_release(self):
+        """Its lessons may use a tool that no earlier release has."""
+        path = f"{BUNDLE}/chaos-lab/scripts/install_tumult.py"
+        text = (Path(self.folder.name) / "unpacked" / path).read_text()
+        self.assertIn('VERSION = "9.9.9"\n', text)
+        for machine in ("x86_64", "aarch64"):
+            checksum = hashlib.sha256(machine.encode()).hexdigest()
+            self.assertRegex(text, rf'"{machine}",\s+"{checksum}"')
+        with zipfile.ZipFile(
+            Path(self.folder.name) / "release" / f"{BUNDLE}.zip"
+        ) as archive:
+            self.assertEqual(archive.read(path).decode(), text)
 
     def test_a_release_has_the_chaos_lab_as_a_zip_and_a_tar_gz(self):
         self.assertEqual(self.files, [f"{BUNDLE}.tar.gz", f"{BUNDLE}.zip"])
