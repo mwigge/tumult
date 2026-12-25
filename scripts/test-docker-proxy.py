@@ -18,6 +18,7 @@ import socket
 import socketserver
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -155,6 +156,17 @@ class ProxyTests(unittest.TestCase):
             self.assertIn("the Docker proxy of the demo refuses", said.decode())
             self.assertEqual(self.docker.asked, before)
 
+    def metrics(self, calls):
+        """The metrics once they count `calls` calls: the proxy counts a call
+        after its answer, so a slow machine may read them too early."""
+        end = time.monotonic() + 5
+        while True:
+            text = self.call("GET", "/metrics")[1].decode()
+            counted = sum(map(int, re.findall(r"\} (\d+)", text)))
+            if counted >= calls or time.monotonic() > end:
+                return text
+            time.sleep(0.01)
+
     def make_exec(self, name="demo-postgres", **more):
         body = {"AttachStdout": True, "AttachStderr": True, "Cmd": READY, **more}
         return self.call("POST", f"/v1.41/containers/{name}/exec", body)
@@ -202,8 +214,11 @@ class ProxyTests(unittest.TestCase):
             got = b""
             while chunk := client.recv(4096):
                 got += chunk
-        self.assertTrue(got.startswith(b"HTTP/1.1 101 "), got)
-        self.assertTrue(got.endswith(b"\r\n\r\n" + OUTPUT), got)
+        head, _, frames = got.partition(b"\r\n\r\n")
+        self.assertTrue(head.startswith(b"HTTP/1.1 101 "), got)
+        # On a slow machine the call lasts long enough for the empty frames
+        # the proxy sends while a query is silent. The CLI shows none.
+        self.assertEqual(frames.replace(proxy.EMPTY_FRAME, b""), OUTPUT)
         status, body = self.call("GET", f"/v1.41/exec/{EXEC}/json")
         self.assertEqual((status, json.loads(body)["ExitCode"]), (200, 0))
         self.assertEqual(
@@ -255,7 +270,7 @@ class ProxyTests(unittest.TestCase):
             client.close()
             self.assert_left(1)
             self.docker.asked.clear()
-        text = self.call("GET", "/metrics")[1].decode()
+        text = self.metrics(3)
         # Docker did not fail these calls.
         self.assertIn('outcome="failed"} 0', text)
         self.assertIn('outcome="left"} 3', text)
@@ -478,7 +493,7 @@ class ProxyTests(unittest.TestCase):
         self.call("GET", "/v1.41/containers/demo-app/json")
         self.call("POST", "/v1.41/containers/create")
         self.assertEqual(self.call("POST", broken)[0], 500)
-        text = self.call("GET", "/metrics")[1].decode()
+        text = self.metrics(3)
         found = dict(re.findall(r'outcome="(\w+)"\} (\d+)', text))
         self.assertEqual(
             found, {"answered": "1", "refused": "1", "failed": "1", "left": "0"}
@@ -491,7 +506,7 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(status, 502)
         self.assertIn(b"got no answer", body)
         self.assertEqual(self.call("GET", "/health")[0], 503)
-        self.assertIn(b'"failed"} 1', self.call("GET", "/metrics")[1])
+        self.assertIn('"failed"} 1', self.metrics(1))
 
     def printed(self, command):
         out = io.StringIO()
@@ -507,6 +522,7 @@ class ProxyTests(unittest.TestCase):
         self.call("GET", "/v1.41/containers/demo-app/json")
         self.docker.fails["/v1.41/containers/demo-app/pause"] = 500
         self.call("POST", "/v1.41/containers/demo-app/pause")
+        self.metrics(2)
         code, line = self.printed(proxy.status)
         self.assertEqual(code, 1)
         self.assertIn("up; 1 of 2 calls answered (50.0 %, SLO 99 %, missed)", line)
