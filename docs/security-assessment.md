@@ -69,7 +69,7 @@ code.
 | bandit 1.9.4 | The labs, forecastd, the Docker proxy | Nothing of medium or high severity in 16,426 lines | | |
 | bandit 1.9.4 | `scripts/`, `demo/`, `examples/` | 31 of medium severity | | Scripts that a developer or CI runs, on URLs they give; names that a test compares; the example, which binds inside its container |
 | trivy 0.76.2 | The locks | Nothing | pageant, 1 medium and 1 low, used on Windows only | |
-| trivy 0.76.2 | The images `tumult`, `tumultd` and `tumult-mcp` | Nothing that Debian has a fix for | libexpat: the images of 3.1.1 had 5 known flaws of high severity. Build your own images again, or take those of 3.1.2 | Flaws in packages of Debian 12 with no fix yet: 7 critical and 70 high in `tumult` and `tumult-mcp`, 3 critical and 53 high in `tumultd`. CI scans the published images each week |
+| trivy 0.76.2 | The images `tumult`, `tumultd` and `tumult-mcp` | Nothing that Debian has a fix for | libexpat: the images of 3.1.1 had 5 known flaws of high severity. The images of 3.1.2 do not hold the library. Build your own images again, or take those of 3.1.2 | Flaws in packages of Debian 13 with no fix yet: 5 critical and 40 high in `tumult` and `tumult-mcp`, 1 critical and 28 high in `tumultd`. CI scans the published images each week |
 | CodeQL | The whole source | No open alert | | 89 alerts were read and closed with a reason each: values in tests, and code that is right as it is |
 | zizmor 1.33.1 | The workflows | Nothing | | One finding is let through on its line in `examples-proof.yml`, with its reason. `.github/zizmor.yml` turns one rule off |
 
