@@ -160,9 +160,9 @@ uses; round 3.1.1 measures that.
   names one server; the demo names two.
 
 ## Fault domains (docker-viable — NO k8s in demo)
-`demo/experiments/` holds 13 experiments targeting the demo stack.
+`demo/experiments/` holds 14 experiments targeting the demo stack.
 `expectations.json` in that directory says what the journal of each must hold.
-`make demo-check` asks for all 13 as `demo-tour`, approves each as `admin`,
+`make demo-check` asks for all 14 as `demo-tour`, approves each as `admin`,
 runs the first once more in the same stack, and compares the evidence of
 each in Krönika with it. It then runs `examples/postgres-failover.toon`
 and `examples/postgres-restore-rpo.toon` (their entries in

@@ -283,7 +283,7 @@ follow these settings.
 | Port | Service | Setting in `.env` |
 |---|---|---|
 | 8080 | demo-app | `DEMO_APP_PORT` |
-| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` | `LABS_PORT` |
+| 8088 | labs, the labs shell: the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/`, the resilience lab at `/resilience/` | `LABS_PORT` |
 | 5433 | demo-postgres | `DEMO_POSTGRES_PORT` |
 | 2222 | demo-sshd | `DEMO_SSH_PORT` |
 | 3100 | tumult-mcp (HTTP) | `TUMULT_MCP_PORT` |
