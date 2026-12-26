@@ -305,13 +305,15 @@ its maker sees. The draft does not say when or where that newest run was. See
 
 ## How many suggestions you get
 
-`tumult recommend` shows the 10 most urgent suggestions. Ask for 1 to 50
-with `--limit`. The MCP tool takes the same `limit`. The generator ranks
-every fault first, then writes drafts until the limit is full.
+`tumult recommend` shows the 10 most urgent suggestions. The generator
+ranks every fault first, then writes drafts until the limit is full.
 
-The JSON output also holds `candidates_total`, the count of faults a rule
-fired for. `not_offered` lists the faults met before the limit filled, at
-most 50, each with its reason.
+| Name | Where | What it is |
+|---|---|---|
+| `--limit` | The command line | How many suggestions to show, 1 to 50 |
+| `limit` | The MCP tool | The same |
+| `candidates_total` | The JSON output | The count of faults a rule fired for |
+| `not_offered` | The JSON output | The faults met before the limit filled, at most 50, each with its reason |
 
 ## Text from the lake is data
 
