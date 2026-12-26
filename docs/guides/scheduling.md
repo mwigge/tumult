@@ -21,6 +21,9 @@ interval (every 15 minutes up to weekly), an environment, and variables if the
 experiment needs them. The page lists each schedule with its next fire, last
 run and status, and can disable or delete it.
 
+The page fills in the environment: the one the experiment names, else the one
+this server runs in. You can type another one.
+
 When the runs would wait for an approval, the page says so before it makes the
 schedule, and an admin can [allow the test](execution-bindings.md) there.
 On a test server its runs then start by themselves, when the fault ends by

@@ -108,7 +108,7 @@ Krönika and the API:
 - An admin allows a test in one environment with one click, on New run, on the page of a GameDay and before a schedule is made. Each page says what a run then waits for. The page Approvals lists the allowed tests, with **Remove**. It counts for the test, its values and its tools: after a change of a script or a plugin the run waits again. No one copies a fingerprint into a file any more, and old bindings files still work. See [Execution bindings](docs/guides/execution-bindings.md).
 - `GET /api/bindings`, `POST /api/bindings` and `POST /api/bindings/{id}/delete` do the same.
 - A test that is allowed in one environment can be asked for in another one, where an admin approves the run. 3.1.1 refused it.
-- A schedule asks for no second run while its last one waits for an approval. The page Schedules says so and links it, Approvals names the schedule, and the form says what each run will do before you save.
+- A schedule asks for no second run while its last one waits for an approval. The page Schedules says so and links it, Approvals names the schedule, and the form says what each run will do before you save. The form fills in the environment of the server, no longer always `dev`.
 - New run and the page of a GameDay fill in the environment.
 - Set `TUMULT_ENVIRONMENT=dev` on a test server, and a run of an allowed test starts at once. A click alone does not say that a server is a test server. The page names the setting when it is missing.
 - The page of a draft shows its text, who drafted it and why, its versions and its runs.

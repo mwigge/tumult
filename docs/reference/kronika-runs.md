@@ -305,9 +305,10 @@ sidebar shows it to an operator and up.
 | Part | What it shows | Data from |
 |---|---|---|
 | Schedules | Each recurring run of a registered definition | `GET /api/schedules`; [`run_schedules`, `run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| New schedule | A definition and an interval. A GameDay is not in the list: it does not run on a schedule (Operator). When its runs would wait, the page says so first | `GET /api/registry`, `POST /api/runs/dry-run`, `POST /api/bindings`, `POST /api/schedules` |
+| New schedule | A definition and an interval. A GameDay is not in the list: it does not run on a schedule (Operator). When its runs would wait, the page says so first | `GET /api/registry`, `GET /api/registry/{id}`, `POST /api/runs/dry-run`, `POST /api/bindings`, `POST /api/schedules` |
 | Enable, delete | (Operator) | `POST /api/schedules/{id}/enable`, `POST /api/schedules/{id}/delete` |
 
-- **API:** `GET /api/schedules`, `GET /api/registry`, `POST /api/schedules`,
+- **API:** `GET /api/schedules`, `GET /api/registry`, `GET /api/registry/{id}`,
+  `POST /api/schedules`,
   `POST /api/runs/dry-run`, `POST /api/bindings`,
   `POST /api/schedules/{id}/enable`, `POST /api/schedules/{id}/delete`.
