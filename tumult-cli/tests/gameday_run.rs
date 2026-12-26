@@ -8,6 +8,7 @@
 
 mod lab;
 
+#[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -16,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use lab::{count, fatal_error, indented, step, step_within, wait_for, with_block, Lab};
 use serde_json::Value;
-use tumult_core::types::{ExperimentStatus, GameDay, GameDayJournal, Journal};
+use tumult_core::types::{ExperimentStatus, GameDayJournal};
+#[cfg(target_os = "linux")]
+use tumult_core::types::{GameDay, Journal};
 
 /// The target `$1` says `ok` until a fault writes `down` to its state file.
 /// Once it is down it heals itself on read number `$2`. Each read adds a
@@ -744,8 +747,11 @@ fn a_game_day_that_gets_sigint_while_it_waits_for_its_load_cuts_the_load() {
 
 /// The `GameDay` that `make demo-check` runs in the demo, the directory of
 /// its experiments, and the expectations that name its score.
+#[cfg(target_os = "linux")]
 const DEMO_GAMEDAY: &str = "demo/kronika/gamedays/platform-resilience.gameday.toon";
+#[cfg(target_os = "linux")]
 const DEMO_STEPS: &str = "demo/kronika/experiments";
+#[cfg(target_os = "linux")]
 const DEMO_EXPECTATIONS: &str = "demo/kronika/gamedays/expectations.json";
 fn workspace_file(path: &str) -> String {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
@@ -756,6 +762,7 @@ fn workspace_file(path: &str) -> String {
 /// `lab.gameday.toon`, as they ship. Their steps work only in the folder
 /// of each run, which Tumult removes with the run, so the copy needs no
 /// change.
+#[cfg(target_os = "linux")]
 fn copy_demo_gameday(lab: &Lab) {
     let text = workspace_file(DEMO_GAMEDAY);
     let gameday: GameDay = toon_format::decode_default(&text).expect("the GameDay is read");
@@ -773,6 +780,7 @@ fn copy_demo_gameday(lab: &Lab) {
 
 /// What the demo check compares of a run of the `GameDay`: the facts of each
 /// run as its entry names them.
+#[cfg(target_os = "linux")]
 fn run_facts(run: &Journal) -> Value {
     let met = |phase: &Option<tumult_core::types::HypothesisResult>| phase.as_ref().map(|h| h.met);
     let objectives: BTreeMap<String, Value> = run
