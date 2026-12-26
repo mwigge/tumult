@@ -158,6 +158,9 @@ Every column, its type and an example: [Lake column reference](../reference/lake
 | `run_recovery_plans`, `run_execution_pins` | What a cleanup may touch, and the hash of what ran | `run_id` | no |
 | `webhooks`, `webhook_cursors`, `webhook_dead_letters` | Webhook, how far it read, and each event it gave up on | `webhook_id` | cursors and dead letters only |
 
+How a draft, an approval and a token link to a run:
+[From a draft to a run](../reference/lake/daemon.md#from-a-draft-to-a-run).
+
 ### Telemetry
 
 | Table | One row per | Links by | Export |
