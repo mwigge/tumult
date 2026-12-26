@@ -199,6 +199,7 @@ fn resolve(
             synthetic: false,
             through_agent: None,
             for_a_client: false,
+            by_token: token_hash.is_some(),
         },
         token_hash,
     ))

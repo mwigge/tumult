@@ -626,6 +626,17 @@ impl Experiment {
         }
     }
 
+    /// Whether this plan names another environment for its target than `env`,
+    /// in any case and without the spaces around it. One that names none is
+    /// for no other.
+    #[must_use]
+    pub fn is_for_another_environment(&self, env: &str) -> bool {
+        let named = self.target.as_ref().and_then(|t| t.environment.as_deref());
+        named
+            .map(str::trim)
+            .is_some_and(|named| !named.is_empty() && !named.eq_ignore_ascii_case(env.trim()))
+    }
+
     /// Whether nothing in this plan can act: every step the engine runs is a
     /// probe, and there is no control and no load. A control runs a provider
     /// at each of its hooks and has no type that says it only reads, and a
@@ -703,6 +714,32 @@ mod tests {
                 back_within_s: None,
             }],
             ..Experiment::default()
+        }
+    }
+
+    #[test]
+    fn a_plan_is_for_another_environment_only_when_it_names_one() {
+        for (named, env, another) in [
+            (None, "dev", false),
+            (Some(" "), "dev", false),
+            (Some("dev"), "dev", false),
+            (Some(" Dev "), " dEV", false),
+            (Some("staging"), "dev", true),
+        ] {
+            let target = named.map(|name| ExperimentTarget {
+                system: "orders".into(),
+                technology: None,
+                environment: Some(name.into()),
+                criticality: None,
+                namespace: None,
+                version: None,
+            });
+            let plan = Experiment {
+                target,
+                ..Experiment::default()
+            };
+            let found = plan.is_for_another_environment(env);
+            assert_eq!(found, another, "{named:?} {env:?}");
         }
     }
 

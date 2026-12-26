@@ -197,8 +197,8 @@ services:
       # daemon so the Star Map shows each tested system with its
       # dependencies.
       - ../demo/kronika/topology.toml:/topology.toml:ro
-      # The GameDay seed below writes the demo's reviewed execution bindings
-      # next to the store (/data/lake.execution-bindings.json).
+      # The GameDay of the demo, and the script that allows its experiments
+      # and runs it.
       - ../demo/kronika/gamedays:/gamedays:ro
       # The demo incident the seed imports through /api/incidents/import.
       - ../demo/kronika/incidents:/incidents:ro
@@ -299,8 +299,8 @@ services:
         # closed. See the header of the script.
         sh /incidents/seed-incidents.sh "$$API" "$$AUTH" || broke incidents
         # GameDay: register the platform campaign, bind its four reviewed
-        # experiments to env dev, then run one campaign that admin launches.
-        # bob approves its steps of tier T1 and T2, and admin those of T3.
+        # experiments to env demo, then run one campaign that admin launches.
+        # Its allowed steps start alone, and admin approves the one of T3.
         # See the script header.
         sh /gamedays/seed-gameday.sh "$$API" "$$AUTH" "$$BOB_AUTH" || broke gameday
         # SLOs: 14 days of made-up requests of api-worker and three SLOs on

@@ -18,7 +18,9 @@
 //! * **Run queue** ([`runs`]): bounded in-process experiment execution for
 //!   tumultd, with e-stop tokens and startup orphan reconciliation.
 
+pub mod alone;
 pub mod approvals;
+pub mod bindings;
 pub mod config;
 pub mod daemon_metrics;
 pub mod daemon_task;
@@ -36,6 +38,11 @@ pub mod own_run;
 pub mod retention;
 pub mod runs;
 pub mod schedules;
+// `test_effects` is a module of the integration tests too.
+#[cfg(test)]
+extern crate self as tumult_ingest;
+#[cfg(test)]
+mod test_effects;
 #[cfg(test)]
 mod test_logs;
 #[cfg(test)]

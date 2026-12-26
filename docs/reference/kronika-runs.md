@@ -92,13 +92,14 @@ Route `/runs/new`. How do I start a run of a registered experiment?
 | Pick a definition | The experiments the run queue can run. A GameDay is not here: it starts on its own page. A [draft](#draft) says so and links its page | `GET /api/registry`, `GET /api/registry/{id}`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Fill in parameters | The parameters of the definition | `GET /api/registry/{id}` |
 | Dry run | The resolved plan, each rule that refuses it in plain words with what to do, and when no one could approve the run, why (Operator). **Start** stays off while a rule stops the run. [What a dry run tells you](../architecture/runs-and-approvals.md#what-a-dry-run-tells-you) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
+| Allow this test | What a run waits for now, and what it waits for once an admin [allows the test](../guides/execution-bindings.md) there. The button is for an admin, and others read whom to ask (Admin) | `POST /api/bindings` |
 | Start | Queues the run, or asks for an approval (Operator) | `POST /api/runs`; writes `runs`, `run_audit`, `approval_requests` |
 
 See [when no approval can release a run](../architecture/runs-and-approvals.md#when-no-approval-can-release-a-run).
 
 - **API:** `GET /api/registry`, `GET /api/registry/{id}`,
   `POST /api/runs/dry-run`, `GET /api/starmap/dependants`,
-  `POST /api/runs`.
+  `POST /api/bindings`, `POST /api/runs`.
 
 ### Draft
 
@@ -257,7 +258,9 @@ and only a user with no environment scope sees it. Its score holds the
 load impact its shared load measured.
 
 - **API:** `GET /api/gamedays/{id}`, `GET /api/gamedays/{id}/scoreboard`,
-  `POST /api/gamedays/{id}/runs`, `GET /api/runs` (with `gameday_id`),
+  `POST /api/gamedays/{id}/runs`, `POST /api/runs/dry-run`,
+  `GET /api/starmap/dependants`, `POST /api/bindings`,
+  `GET /api/runs` (with `gameday_id`),
   `GET /api/runs/{id}`.
 
 ### Approvals
@@ -272,6 +275,7 @@ Route `/approvals`. Which runs wait for an approval?
 | Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they can not, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
 | A request that changed | That it changed, and a link to what changed. When it changed while the page was open, **Approve** waits for **I read the change** | `GET /api/approvals` |
 | No approval can release it | Why and what to do, with no **Approve** button. **Reject** stays. The run page says the same | `GET /api/approvals` |
+| Allowed tests | The [tests an admin allowed](../guides/execution-bindings.md), each with its environment, its target, who and when. **Remove** (Admin) | `GET /api/bindings`, `POST /api/bindings/{id}/delete` |
 
 Approve and reject take an optional `note`. Approve also sends what the page
 showed, the pin and the binding of the request:
@@ -287,7 +291,8 @@ showed, the pin and the binding of the request:
 
 - **API:** `GET /api/approvals`, `GET /api/runs/{id}`, `POST /api/runs/dry-run`,
   `POST /api/runs/{id}/approve`,
-  `POST /api/runs/{id}/reject`.
+  `POST /api/runs/{id}/reject`, `GET /api/bindings`,
+  `POST /api/bindings/{id}/delete`.
 
 ### Schedules
 
@@ -299,8 +304,9 @@ sidebar shows it to an operator and up.
 | Part | What it shows | Data from |
 |---|---|---|
 | Schedules | Each recurring run of a registered definition | `GET /api/schedules`; [`run_schedules`, `run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| New schedule | A definition and an interval. A GameDay is not in the list: it does not run on a schedule (Operator) | `GET /api/registry`, `POST /api/schedules` |
+| New schedule | A definition and an interval. A GameDay is not in the list: it does not run on a schedule (Operator). When its runs would wait, the page says so first | `GET /api/registry`, `POST /api/runs/dry-run`, `POST /api/bindings`, `POST /api/schedules` |
 | Enable, delete | (Operator) | `POST /api/schedules/{id}/enable`, `POST /api/schedules/{id}/delete` |
 
 - **API:** `GET /api/schedules`, `GET /api/registry`, `POST /api/schedules`,
+  `POST /api/runs/dry-run`, `POST /api/bindings`,
   `POST /api/schedules/{id}/enable`, `POST /api/schedules/{id}/delete`.

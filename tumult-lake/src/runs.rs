@@ -240,6 +240,23 @@ impl Writer {
         context: Option<&str>,
         agent: Option<&str>,
     ) -> Result<(), StoreError> {
+        self.insert_allowed_run(run, context, agent, None)
+    }
+
+    /// As [`Self::insert_run_by_agent`], for a run that starts with no
+    /// approval because its test is allowed. `allowed` says who allowed it,
+    /// where and when: the detail of the `allowed_test` audit event, in the
+    /// same transaction.
+    ///
+    /// # Errors
+    /// See [`Self::insert_run_by_agent`].
+    pub fn insert_allowed_run(
+        &self,
+        run: &NewRun,
+        context: Option<&str>,
+        agent: Option<&str>,
+        allowed: Option<&str>,
+    ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
             self.require_new_run(&run.id)?;
             self.conn.execute(
@@ -253,7 +270,16 @@ impl Writer {
                 ],
             )?;
             self.insert_run_audit(&run.id, "enqueued", None, run.actor.as_deref())?;
-            self.insert_run_extras(&run.id, context, agent, run.actor.as_deref())
+            self.insert_run_extras(&run.id, context, agent, run.actor.as_deref())?;
+            if let Some(allowed) = allowed {
+                self.insert_run_audit(
+                    &run.id,
+                    crate::approvals::ALLOWED_TEST,
+                    Some(allowed),
+                    run.actor.as_deref(),
+                )?;
+            }
+            Ok(())
         })
     }
 

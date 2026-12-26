@@ -397,15 +397,23 @@ async fn a_dry_run_that_only_reads_needs_no_approval_and_one_without_an_environm
     assert_eq!(nowhere, reads);
 }
 
-/// The execution is bound to other environments than the one asked for.
+/// The execution is bound to other environments than the one asked for: there
+/// it is unbound, as any other. Only a user who may use some environments is
+/// refused.
 #[tokio::test]
-async fn a_dry_run_of_an_execution_bound_elsewhere_is_refused_with_its_rule() {
+async fn an_execution_bound_elsewhere_waits_for_an_admin_and_a_scoped_user_is_refused() {
     let p = people(spawn_server().await).await;
+    let lena = add_scoped_token(&p.srv, "lena", "operator", &["lab"]).await;
     let registry_id = register(&p.srv.base, &p.olga, RUN_TOON).await;
     let ask = json!({"registry_id": registry_id, "env": "lab"});
+    let path = "/api/runs/dry-run";
 
-    let (_, body) = post_auth(&p.srv.base, "/api/runs/dry-run", &p.olga, ask).await;
+    let (_, body) = post_auth(&p.srv.base, path, &p.olga, ask.clone()).await;
+    assert_eq!(body["allowed"], true, "{body}");
+    assert_eq!(body["tier"], "T3", "{body}");
+    assert_eq!(body["approver_role"], "admin", "{body}");
 
+    let (_, body) = post_auth(&p.srv.base, path, &lena, ask).await;
     assert_eq!(body["allowed"], false, "{body}");
     assert_eq!(rules(&body), [("execution.not_bound", "run")], "{body}");
     assert_eq!(body["tier"], Value::Null, "{body}");
@@ -425,6 +433,29 @@ async fn only_an_admin_of_every_environment_sees_the_fingerprint_of_a_dry_run() 
         assert_eq!(body["valid"], true, "{body}");
         assert_eq!(body["binding_hash"].is_string(), sees, "{body}");
     }
+}
+
+/// A plan that the tool policy refuses is not bound: the answer has the
+/// refusals of its dry run.
+#[tokio::test]
+async fn a_plan_the_daemon_refuses_is_not_bound() {
+    let tools = Tools::new();
+    let p = asked(&tools).await;
+    let registry_id = register_directly(&p, REFUSED_TOON).await;
+    let file = p.srv.db_path.with_extension("execution-bindings.json");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let ask = json!({"registry_id": registry_id, "env": "dev"});
+
+    let (_, seen) = post_auth(&p.srv.base, "/api/runs/dry-run", &p.root, ask.clone()).await;
+    let (status, body) = post_auth(&p.srv.base, "/api/bindings", &p.root, ask).await;
+
+    assert_eq!(status, 422, "{body}");
+    assert!(!body["refusals"].as_array().unwrap().is_empty(), "{body}");
+    assert_eq!(
+        body["refusals"][0]["rule"], seen["refusals"][0]["rule"],
+        "{body}"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
 }
 
 /// A schedule of a plan the daemon refuses would fail at each fire, where

@@ -138,6 +138,10 @@
 //!   run); `POST /api/runs/{id}/break-glass`
 //!   (Admin) overrides with a mandatory justification and opens a
 //!   retrospective manual-evidence draft as compliance debt.
+//! * `GET /api/bindings` — the tests an admin allowed, for the environments
+//!   of the caller; `POST /api/bindings` allows one after a dry run, and
+//!   `POST /api/bindings/{id}/delete` takes it back (a person who is an
+//!   admin of every environment).
 //! * `GET /api/scores?range=` — Gremlin-style compliance scorecard
 //!   (freshness-decayed per-experiment scores, target and portfolio rollup).
 //! * `GET /api/gate/{target}?min_score=&max_age_days=&env=` — CI gate: the
@@ -288,6 +292,7 @@ mod asked_env;
 pub mod auth;
 pub mod authoring;
 mod backlog;
+pub mod bindings;
 mod drafts;
 pub mod error;
 pub use error::ApiError;
@@ -393,6 +398,16 @@ impl ApiState {
         autopilot_policy: Option<Arc<tumult_autopilot::LoadedPolicy>>,
         secure_cookies: bool,
     ) -> Self {
+        // The run queue can not know it by itself: it judges with this which
+        // allowed test starts alone.
+        if let Some(runs) = &runs {
+            let sources = runs.sources();
+            runs.knows_effects(Arc::new(move |plan| {
+                // A policy that is not taken refuses the plan by its own rule.
+                let policy = sources().ok();
+                tumult_intelligence::agent_policy::effects_of(plan, policy.as_deref())
+            }));
+        }
         Self {
             db_path: Arc::new(db_path),
             metrics_dir: Arc::new(metrics_dir),
@@ -598,6 +613,10 @@ impl ApiState {
     /// nothing. [`Self::new`] reads it from `TUMULT_ENVIRONMENT`.
     #[must_use]
     pub fn with_own_environment(mut self, environment: Option<String>) -> Self {
+        // The run queue judges a run once more when it starts.
+        if let Some(runs) = &self.runs {
+            runs.runs_in(environment.clone());
+        }
         self.own_environment = environment;
         self
     }
@@ -921,6 +940,8 @@ fn routes() -> Router<ApiState> {
         )
         .route("/api/schedules/{id}/enable", post(schedules::set_enabled))
         .route("/api/schedules/{id}/delete", post(schedules::delete))
+        .route("/api/bindings", get(bindings::list).post(bindings::create))
+        .route("/api/bindings/{id}/delete", post(bindings::delete))
         .route("/api/events", get(events::list))
         .route("/api/gamedays", get(gamedays::list))
         .route("/api/gamedays/validate", post(gamedays::validate))

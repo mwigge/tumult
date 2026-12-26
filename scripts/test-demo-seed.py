@@ -43,6 +43,7 @@ class FakeDaemon:
         self.ends = ends
         self.states = []
         self.approved = []
+        self.allowed = []
         self.launched = False
         daemon = self
 
@@ -61,8 +62,10 @@ class FakeDaemon:
                 self.answer(*daemon.get(self.path))
 
             def do_POST(self):
-                self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                self.answer(*daemon.post(self.path, self.headers["Authorization"]))
+                sent = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                body = json.loads(sent or b"{}")
+                who = self.headers["Authorization"]
+                self.answer(*daemon.post(self.path, who, body))
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -130,12 +133,13 @@ class FakeDaemon:
         request = {"approver_role": role, "pin_hash": "p", "binding": 1}
         return 200, {"run": self.step(n), "approval": {"request": request}}
 
-    def post(self, path, who):
+    def post(self, path, who, body):
         if path == "/api/gamedays/validate":
             step = {"path": "a.toon", "registry_id": "r-1"}
             return 200, {"gameday_registry_id": "g-1", "experiments": [step]}
-        if path == "/api/runs/dry-run":
-            return 200, {"binding_hash": "f" * 64}
+        if path == "/api/bindings":
+            self.allowed.append((body["registry_id"], body["env"]))
+            return 201, {"binding": {"id": "b-1"}}
         if path == "/api/gamedays/g-1/runs":
             self.launch()
             return 202, {"run_id": "c-1"}
@@ -163,7 +167,6 @@ def seed_gameday(daemon):
             env={
                 "PATH": os.environ["PATH"],
                 "TMPDIR": str(folder),
-                "TUMULT_LAKE_PATH": str(folder / "lake.duckdb"),
                 "GAMEDAY_FILE": str(folder / "day.toon"),
                 "EXPERIMENTS_DIR": str(folder),
                 "GAMEDAY_WAIT_S": "20",
@@ -232,6 +235,7 @@ class SeedGameDayTests(unittest.TestCase):
             daemon.approved, [("T1", "bob"), ("T3", "admin"), ("T2", "bob")]
         )
         self.assertIn("approved by admin, who asked for it", done.stdout)
+        self.assertEqual(daemon.allowed, [("r-1", "demo")])
         self.assertIn("-> passed (3 steps approved)", done.stdout)
 
     def test_a_step_that_admin_may_not_approve_fails_the_seed(self):

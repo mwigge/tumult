@@ -12,7 +12,7 @@ steady_state_hypothesis:
   title: SSH host is reachable
   probes[1]:
     - name: ssh-check
-      activity_type: probe
+      activity_type: action
       provider:
         type: native
         plugin: tumult-ssh
@@ -32,7 +32,7 @@ steady_state_hypothesis:
 
 method[2]:
   - name: ssh-uname
-    activity_type: probe
+    activity_type: action
     provider:
       type: native
       plugin: tumult-ssh

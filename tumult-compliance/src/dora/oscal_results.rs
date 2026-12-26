@@ -932,6 +932,7 @@ fn best_evidence<'a>(best: &Scored<'a>, cited: &mut Cited<'a>) -> RelevantEviden
             evidence.outcome.as_str(),
             evidence
                 .approval
+                .as_deref()
                 .map(|words| format!(" Its approval: {words}."))
                 .unwrap_or_default()
         ),

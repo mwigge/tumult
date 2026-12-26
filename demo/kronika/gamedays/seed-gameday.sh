@@ -1,27 +1,24 @@
 #!/bin/sh
-# Krönika demo: register the platform GameDay, bind its four experiments to
-# the `dev` environment, and run one campaign to its end.
+# Krönika demo: register the platform GameDay, allow its four experiments in
+# the `demo` environment, and run one campaign to its end.
 #
-# Why the binding: the daemon treats every unbound execution as tier T3, and
-# an admin must approve each of those. So the seed binds the four experiments
-# first: they are the shipped files in demo/kronika/experiments, reviewed with
-# this repository. The binding only restores normal tiering: a step with one
-# kind of fault is then T1 or T2, and one with two kinds stays T3.
+# Why it allows them: the daemon treats every test that nobody allowed as
+# tier T3, and an admin must approve each run. So the seed allows the four
+# experiments first: they are the shipped files in demo/kronika/experiments,
+# reviewed with this repository. The demo is not production, so a step then
+# starts without an approval, and its run says who allowed it.
 #
-# Who approves: admin launches the campaign, so admin asked for each step.
-# bob, an approver and another person, approves the steps of tier T1 and T2,
-# as it goes in production. A step of tier T3 needs an admin, and the demo is
-# not production, so admin approves it alone: the run then says "approved by
-# the person who asked for it". With TUMULT_ENVIRONMENT set to a production
-# name in .env that is refused, and this script fails and says why.
+# Who approves: worker-process-kill has two kinds of action in its method, so
+# it stays tier T3 and an admin approves it. admin launches the campaign, so
+# admin asked for it, and the run says "approved by the person who asked for
+# it". When a step of a lower tier waits, bob, an approver, approves it. With
+# TUMULT_ENVIRONMENT set to a production name in .env every step waits for
+# another person than admin, and this script fails and says why.
 #
 # Usage: seed-gameday.sh <api-base> <admin-auth-header> <approver-auth-header>
-# Env:   TUMULT_LAKE_PATH  daemon store path; the bindings file is written next
-#                          to it (<store>.execution-bindings.json, which the
-#                          daemon reads on every classification)
-#        GAMEDAY_FILE      default /gamedays/platform-resilience.gameday.toon
+# Env:   GAMEDAY_FILE      default /gamedays/platform-resilience.gameday.toon
 #        EXPERIMENTS_DIR   default /experiments
-#        GAMEDAY_ENV       default dev (the env the GameDays page launches in)
+#        GAMEDAY_ENV       default demo, the one that the experiments name
 #        GAMEDAY_WAIT_S    default 300 (campaign deadline)
 set -eu
 
@@ -30,9 +27,8 @@ AUTH=$2
 APPROVER_AUTH=$3
 GAMEDAY_FILE=${GAMEDAY_FILE:-/gamedays/platform-resilience.gameday.toon}
 EXPERIMENTS_DIR=${EXPERIMENTS_DIR:-/experiments}
-GAMEDAY_ENV=${GAMEDAY_ENV:-dev}
+GAMEDAY_ENV=${GAMEDAY_ENV:-demo}
 GAMEDAY_WAIT_S=${GAMEDAY_WAIT_S:-300}
-BINDINGS=${TUMULT_LAKE_PATH%.duckdb}.execution-bindings.json
 CT='content-type: application/json'
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -85,21 +81,13 @@ GID=$(field gameday_registry_id < "$WORK/registered.json")
 [ -n "$GID" ] || fail "registration returned no gameday id: $(cat "$WORK/registered.json")"
 echo "=== seed: registered gameday $GID"
 
-# 2. Review and bind each step: the admin dry-run returns the private
-#    execution fingerprint the daemon matches bindings against.
-sep=''
-printf '[' > "$WORK/bindings.json"
+# 2. Allow each step in the environment, as an admin does with one click in
+#    Krönika: the daemon makes the plan again and binds it.
 for rid in $(grep -o '"registry_id":"[^"]*"' "$WORK/registered.json" | cut -d'"' -f4); do
-  printf '{"registry_id":"%s","env":"%s"}' "$rid" "$GAMEDAY_ENV" > "$WORK/dry.json"
-  hash=$(call POST /runs/dry-run "$AUTH" "$WORK/dry.json" | field binding_hash)
-  [ -n "$hash" ] || fail "no execution fingerprint for $rid (the seed token must be an unscoped admin)"
-  printf '%s{"sha256":"%s","env":"%s","target":null}' "$sep" "$hash" "$GAMEDAY_ENV" >> "$WORK/bindings.json"
-  sep=','
+  printf '{"registry_id":"%s","env":"%s"}' "$rid" "$GAMEDAY_ENV" > "$WORK/allow.json"
+  call POST /bindings "$AUTH" "$WORK/allow.json" > /dev/null
 done
-printf ']\n' >> "$WORK/bindings.json"
-cp "$WORK/bindings.json" "$BINDINGS.tmp" && mv "$BINDINGS.tmp" "$BINDINGS" \
-  || fail "cannot write the execution bindings file $BINDINGS"
-echo "=== seed: bound the gameday experiments to env $GAMEDAY_ENV ($BINDINGS)"
+echo "=== seed: allowed the gameday experiments in $GAMEDAY_ENV"
 
 # 3. Run one campaign: admin launches, the approver releases each step.
 printf '{"env":"%s"}' "$GAMEDAY_ENV" > "$WORK/env.json"

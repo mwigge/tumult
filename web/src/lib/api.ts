@@ -5,6 +5,8 @@ import { goto } from '$app/navigation';
 import { signInHref } from './return-path';
 import type {
     AdminUser,
+    AllowedTest,
+    AllowedTests,
     ApiToken,
     ApprovalQueue,
     ApprovalTier,
@@ -42,6 +44,7 @@ import type {
     MetricDefInfo,
     MetricQueryResult,
     Overview,
+    PlannedRun,
     ConformanceReport,
     DoraArticleReport,
     DoraReport,
@@ -615,7 +618,9 @@ export const api = {
     registry: () => get<{ count: number; definitions: RegistryEntry[] }>('/api/registry'),
 
     registryDefinition: (id: string) =>
-        get<{ definition: RegistryDefinition }>(`/api/registry/${encodeURIComponent(id)}`),
+        get<{ definition: RegistryDefinition; suggested_environment?: string | null }>(
+            `/api/registry/${encodeURIComponent(id)}`,
+        ),
 
     draft: (id: string, version?: string) =>
         get<DraftDetail>(
@@ -803,6 +808,15 @@ export const api = {
 
     deleteSchedule: (id: string) =>
         send<{ ok: boolean }>('POST', `/api/schedules/${encodeURIComponent(id)}/delete`, {}),
+
+    allowedTests: () => get<AllowedTests>('/api/bindings'),
+
+    /** Allow the test that the dry run with the token `execution_hash` showed. */
+    allowTest: (req: PlannedRun & { execution_hash?: string }) =>
+        send<{ binding: AllowedTest }>('POST', '/api/bindings', req),
+
+    disallowTest: (id: string) =>
+        send<{ ok: boolean }>('POST', `/api/bindings/${encodeURIComponent(id)}/delete`, {}),
 
     tokens: () => get<{ tokens: ApiToken[] }>('/api/tokens'),
 

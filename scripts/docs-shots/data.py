@@ -153,7 +153,6 @@ class Stack:
         self.url = stack["url"]
         self.grpc = stack["grpc"]
         # Only the docs daemon has these: see stack.py.
-        self.lake = Path(stack.get("lake", ""))
         self.policy = Path(stack.get("policy", ""))
         self.target_port = stack.get("target_port")
         self.token = stack["token"]
@@ -307,21 +306,14 @@ def accept_risk(stack: Stack) -> None:
 
 
 def bind(stack: Stack, registry_id: str, holds: list[str]) -> None:
-    """Bind the definition to env dev for each value of hold_s, the way an
-    administrator reviews an execution (see seed-gameday.sh of the demo)."""
-    path = stack.lake.with_name("lake.execution-bindings.json")
-    bindings = json.loads(path.read_text(encoding="utf-8"))
+    """Allow the definition in env demo for each value of hold_s, as an admin
+    does with one click (see seed-gameday.sh of the demo)."""
     for hold in holds:
-        dry = stack.admin.post(
-            "/api/runs/dry-run",
-            {"registry_id": registry_id, "env": "dev", "vars": {"hold_s": hold}},
+        stack.admin.post(
+            "/api/bindings",
+            {"registry_id": registry_id, "env": "demo", "vars": {"hold_s": hold}},
         )
-        bindings.append({"sha256": dry["binding_hash"], "env": "dev", "target": None})
-    # The daemon reads the file at each request: it sees all of it, or none.
-    fresh = path.with_suffix(".new")
-    fresh.write_text(json.dumps(bindings), encoding="utf-8")
-    fresh.replace(path)
-    log(f"bound {registry_id} to env dev for hold_s {', '.join(holds)}")
+    log(f"allowed {registry_id} in env demo for hold_s {', '.join(holds)}")
 
 
 def user_id(stack: Stack, name: str) -> str:
@@ -394,9 +386,9 @@ def governed(stack: Stack) -> dict:
 
 
 def running(stack: Stack, registry_id: str) -> str:
-    """A run that bob approved and that holds its fault until it is stopped."""
-    run_id = request_run(stack.admin, registry_id, "dev", {"hold_s": STOP_HOLD_S})
-    approve(approver(stack), run_id, "reviewed the pause window with the team")
+    """A run that holds its fault until it is stopped. Its test is allowed in
+    demo and its fault ends by itself, so it starts without an approval."""
+    run_id = request_run(stack.admin, registry_id, "demo", {"hold_s": STOP_HOLD_S})
     wait_state(stack, run_id, "running")
     log(f"run {run_id} is running")
     return run_id
@@ -413,7 +405,7 @@ def schedules(stack: Stack, registry_id: str) -> None:
             "name": name,
             "registry_id": registry,
             "interval_s": interval,
-            "env": "dev",
+            "env": "demo",
         }
         if hold:
             body["vars"] = {"hold_s": hold}
@@ -1050,8 +1042,8 @@ def refused_runs(stack: Stack, registry_id: str) -> tuple[str, str]:
     before = stack.policy.read_text(encoding="utf-8")
     second = second_admin(stack)
     for _ in range(2):
-        busy = request_run(stack.admin, registry_id, "dev", {"hold_s": "30"})
-        approve(second, busy, "keeps a worker busy")
+        # Allowed in demo, so it starts without an approval.
+        request_run(stack.admin, registry_id, "demo", {"hold_s": "30"})
     tools(stack, "allow-host", "shop.internal:8080")
     runs = []
     for toon in (CHECK_SHOP, FILL_DISK):

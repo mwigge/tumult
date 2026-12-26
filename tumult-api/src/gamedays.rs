@@ -296,9 +296,11 @@ async fn gameday_or_404(state: &ApiState, id: &str) -> Result<Value, ApiError> {
 
 /// `GET /api/gamedays/{id}` — the parsed campaign plan: title, description,
 /// tags, regulatory mapping, scoring thresholds, and the ordered experiment
-/// steps with their registry ids and names.
+/// steps with their registry ids and names, and `suggested_environment`, what a
+/// page fills in: the one that every file names, else the one of the daemon.
 pub async fn detail(
     State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let row = gameday_or_404(&state, &id).await?;
@@ -317,16 +319,22 @@ pub async fn detail(
                 .collect()
         })
         .unwrap_or_default();
-    let names = with_reader(&state.db_path, move |reader| {
-        let mut out = HashMap::new();
+    let (names, environments) = with_reader(&state.db_path, move |reader| {
+        let mut names = HashMap::new();
+        let mut environments = std::collections::BTreeSet::new();
         for id in step_ids {
             if let Ok(Some(def)) = reader.registry_definition(&id) {
-                out.insert(id, def.name);
+                environments.insert(crate::runs::environment_of(&def.definition_toon));
+                names.insert(id, def.name);
             }
         }
-        Ok(out)
+        Ok((names, environments))
     })
     .await?;
+    // The files name an environment for the day only when all name the same.
+    let named = environments.first().cloned().flatten();
+    let named = named.filter(|_| environments.len() == 1);
+    let suggested = crate::runs::suggested_environment(&principal, named, &state);
     let experiments: Vec<Value> = gameday
         .experiments
         .iter()
@@ -350,6 +358,7 @@ pub async fn detail(
         "scoring": gameday.scoring,
         "plan": gameday.plan,
         "experiments": experiments,
+        "suggested_environment": suggested,
         "registered_at_ns": row["registered_at_ns"],
         "registered_by": row["registered_by"],
     })))
@@ -364,11 +373,16 @@ pub struct CreateCampaignRequest {
 
 impl CreateCampaignRequest {
     /// What the campaign keeps of the request.
-    fn params(&self) -> String {
-        if self.env.stated {
-            return json!({"env": self.env.name}).to_string();
+    /// `by_an_agent`: an agent started it, so its faults wait for a person.
+    fn params(&self, by_an_agent: bool) -> String {
+        let mut params = json!({"env": self.env.name});
+        if !self.env.stated {
+            params["env_stated"] = json!(false);
         }
-        json!({"env": self.env.name, "env_stated": false}).to_string()
+        if by_an_agent {
+            params["by_an_agent"] = json!(true);
+        }
+        params.to_string()
     }
 }
 
@@ -415,15 +429,15 @@ pub async fn start_campaign(
         if !refusals.is_empty() {
             return Err(crate::runs::can_not_start(&refusals));
         }
-        tumult_ingest::execution_policy::classify_execution(
-            &state.db_path,
-            &experiment,
-            &injected,
-            &req.env,
-            None,
-            !principal.env_scopes.is_empty(),
-        )
-        .map_err(forbidden)?;
+        let run = crate::runs::Run {
+            plan: experiment,
+            injected,
+            env: req.env.name.clone(),
+            target: None,
+        };
+        let scoped = !principal.env_scopes.is_empty();
+        let (judged, _) = crate::runs::judge(&state, run, scoped, false).await?;
+        judged.map_err(forbidden)?;
     }
     let steps = envelope["experiments"].as_array().map_or(0, Vec::len);
 
@@ -434,7 +448,7 @@ pub async fn start_campaign(
     let new_run = tumult_lake::NewRun {
         id: run_id.clone(),
         registry_id: id,
-        params_json: Some(req.params()),
+        params_json: Some(req.params(principal.is_an_agent())),
         queued_at_ns: now_ns(),
         actor: principal.actor(),
     };

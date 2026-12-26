@@ -14,6 +14,7 @@ use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
 use super::slos::slos_for_run;
 use super::{exec_write, now_ns, read_run_state, store_write, ExecutorFactory, Shared, WorkItem};
+use crate::execution_policy::RunToJudge;
 use crate::{IngestError, IngestWriter};
 
 /// Terminal-flip every gated run whose approval TTL has lapsed.
@@ -168,8 +169,14 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
     let checked = (|| {
-        validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)
-            .map_err(Refused::fixed)?;
+        validate_dispatch_context(
+            shared,
+            &run_id,
+            &request,
+            (&experiment, &injected_env),
+            executor.as_ref(),
+        )
+        .map_err(Refused::fixed)?;
         // A run that names an SLO the lake does not keep in use fails here.
         let slos = slos_named(&shared.db_path, &experiment).map_err(|refused| Refused {
             caller: refused.for_caller(written),
@@ -803,14 +810,38 @@ impl Drop for TokenRegistration<'_> {
     }
 }
 
+/// Refuse a run that nobody approved when what let it start does not hold any
+/// more: its trail `audit` says who allowed the test, where and when.
+fn still_allowed(
+    audit: &[serde_json::Value],
+    judged: &crate::execution_policy::Judged,
+    env: &str,
+) -> Result<(), String> {
+    let kept = audit
+        .iter()
+        .find(|row| row["event"] == tumult_lake::approvals::ALLOWED_TEST)
+        .and_then(|row| row["detail"].as_str());
+    if kept.is_some() && judged.starts_alone(false).as_deref() == kept {
+        return Ok(());
+    }
+    let why = if judged.stops.is_empty() {
+        format!("its test is not allowed in {env:?} any more as it was when the run was asked for")
+    } else {
+        judged.stops.join("; ")
+    };
+    Err(format!(
+        "This run did not start: nobody approved it, and {why}. Ask for the run again."
+    ))
+}
+
 /// Re-evaluate authenticated permissions and the operator-owned environment
 /// binding at dispatch, including changes since approval or scheduling.
-fn validate_dispatch_context(
+pub(super) fn validate_dispatch_context(
     shared: &Shared,
     run_id: &str,
     request: &super::RunRequest,
-    experiment: &Experiment,
-    injected: &std::collections::HashMap<String, String>,
+    (experiment, injected): (&Experiment, &std::collections::HashMap<String, String>),
+    executor: &dyn tumult_core::runner::ActivityExecutor,
 ) -> Result<(), String> {
     let reader = Store::at(&shared.db_path)
         .read_only()
@@ -831,22 +862,26 @@ fn validate_dispatch_context(
     } else if actor.is_some() || approval.is_some() {
         return Err("run has no pinned execution fingerprint; submit it again".into());
     }
-    if actor.is_none() && approval.is_none() {
+    // While sign-in is off nobody is named: a run of an allowed test is still
+    // checked. Any other one is a trusted enqueue in this process.
+    let as_allowed = |row: &serde_json::Value| row["event"] == tumult_lake::approvals::ALLOWED_TEST;
+    if actor.is_none() && approval.is_none() && !audit.iter().any(as_allowed) {
         return Ok(());
-    } // trusted in-process enqueue
-    let tier = crate::execution_policy::classify_execution(
-        &shared.db_path,
-        experiment,
+    }
+    let run = RunToJudge {
+        plan: experiment,
         injected,
-        &request.env,
-        request.target.as_deref(),
-        requires_binding,
-    )?;
-    let approved_tier = approval
-        .as_ref()
-        .and_then(|row| row["tier"].as_str())
-        .unwrap_or("T0");
-    if tier.as_str() > approved_tier {
+        env: &request.env,
+        target: request.target.as_deref(),
+    };
+    // The tools that this executor names are the ones that the run gets.
+    let known = || shared.known_to(executor, experiment);
+    let judged = shared.judge_knowing(run, requires_binding, known)?;
+    let Some(approval) = approval else {
+        return still_allowed(&audit, &judged, &request.env);
+    };
+    let approved_tier = approval["tier"].as_str().unwrap_or("T0");
+    if judged.tier.as_str() > approved_tier {
         return Err(
             "resolved execution requires a higher approval tier; submit for approval again".into(),
         );

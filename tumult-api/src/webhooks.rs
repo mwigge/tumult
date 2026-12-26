@@ -21,6 +21,7 @@ use axum::response::IntoResponse;
 /// events it names, so a name outside this list would never fire.
 pub const RUN_EVENTS: &[&str] = &[
     "enqueued",
+    "allowed_test",
     "requested",
     "requested_context",
     "request_changed",

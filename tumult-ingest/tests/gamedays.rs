@@ -3,6 +3,9 @@
 //! (a fault step parks for approval) — and the parent run takes the
 //! campaign outcome when the last child is terminal.
 
+#[path = "../src/test_effects.rs"]
+mod test_effects;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -96,6 +99,7 @@ fn fixture_with(factory: tumult_ingest::runs::ExecutorFactory) -> Fixture {
         RunQueueConfig::default(),
         factory,
     );
+    runs.knows_effects(test_effects::by_the_label());
     Fixture {
         _tmp: tmp,
         db_path,
@@ -180,6 +184,118 @@ async fn seed_campaign(fx: &Fixture, steps: &[(&str, &str)]) {
     .await;
 }
 
+/// The operator says that the place is a test place, and an admin allowed the
+/// fault. A person who starts the campaign waits for nobody, and an agent
+/// waits for a person.
+#[tokio::test]
+async fn an_allowed_step_starts_alone_unless_an_agent_started_the_campaign() {
+    for (by_an_agent, waits) in [(false, false), (true, true)] {
+        let fx = fixture().await;
+        fx.runs.runs_in(Some("lab".into()));
+        seed_campaign(&fx, &[("fault one", FAULT_TOON)]).await;
+        if by_an_agent {
+            write(&fx, |writer| {
+                writer
+                    .execute(
+                        "UPDATE runs SET params_json = ? WHERE id = 'parent-1'",
+                        [r#"{"env": "dev", "by_an_agent": true}"#],
+                    )
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            })
+            .await;
+        }
+        let made = tumult_ingest::gamedays::advance_campaigns(&fx.db_path, &fx.ingest, &fx.runs);
+        assert_eq!(made.await, Ok(1));
+        let step = children_of(&fx, "parent-1").remove(0);
+        assert_eq!(step["state"] == "pending_approval", waits, "{step}");
+        if !waits {
+            let id = step["id"].as_str().unwrap();
+            assert_eq!(await_terminal(&fx, id).await, "passed");
+        }
+    }
+}
+
+/// The run waits behind another one, and its admin takes the test back, or
+/// somebody else allows it once more: what its trail says does not hold any
+/// more, so it does not start.
+#[tokio::test]
+async fn a_queued_run_starts_only_while_its_test_is_allowed_as_its_trail_says() {
+    use tumult_ingest::bindings::{add, Binding};
+    for (then, actor, ends) in [
+        (Some("root"), Some("olga"), "passed"),
+        (None, Some("olga"), "failed"),
+        (Some("ruth"), Some("olga"), "failed"),
+        // While sign-in is off nobody is named, and the rule is the same.
+        (None, None, "failed"),
+    ] {
+        let started = Arc::new(tokio::sync::Notify::new());
+        let (release, wait) = std::sync::mpsc::channel();
+        let gate = Arc::new(GatedExecutor {
+            started: Arc::clone(&started),
+            release: std::sync::Mutex::new(wait),
+        });
+        let fx = fixture_with(Arc::new(move |_| {
+            Arc::clone(&gate) as Arc<dyn ActivityExecutor>
+        }));
+        fx.runs.runs_in(Some("lab".into()));
+        let (plan, injected) = tumult_ingest::prepare_run(
+            FAULT_TOON,
+            &std::collections::HashMap::new(),
+            &tumult_ingest::runs::no_server_sources(),
+        )
+        .unwrap();
+        let sha256 = tumult_ingest::execution_policy::execution_hash(&plan, &injected).unwrap();
+        let by = |who: &str| Binding {
+            sha256: sha256.clone(),
+            env: "dev".into(),
+            target: None,
+            id: Some(format!("b-{who}")),
+            bound_by: Some(who.into()),
+            bound_at_ns: Some(1),
+            ..Default::default()
+        };
+        add(&fx.db_path, by("root")).unwrap();
+        let ask = || tumult_ingest::RunRequest {
+            registry_id: "reg-1".into(),
+            definition_toon: FAULT_TOON.into(),
+            vars: std::collections::HashMap::new(),
+            env: "dev".into(),
+            env_stated: true,
+            target: None,
+        };
+        // Each worker of the queue holds a run.
+        let busy = RunQueueConfig::default().concurrency;
+        for _ in 0..busy {
+            fx.runs.enqueue(ask(), Some("olga".into())).await.unwrap();
+            let one_more = started.notified();
+            tokio::time::timeout(Duration::from_secs(20), one_more)
+                .await
+                .expect("the run holds a worker");
+        }
+        let id = fx.runs.enqueue(ask(), actor.map(Into::into)).await.unwrap();
+        tumult_ingest::bindings::remove(&fx.db_path, "b-root").unwrap();
+        if let Some(who) = then {
+            add(&fx.db_path, by(who)).unwrap();
+        }
+        for _ in 0..100 {
+            // A run that ended takes no more.
+            let _ = release.send(());
+        }
+        let told = format!("{then:?} {actor:?}");
+        assert_eq!(await_terminal(&fx, &id).await, ends, "{told}");
+        let reader = Store::at(&fx.db_path).read_only().unwrap();
+        let run = reader.run_get(&id).unwrap().unwrap();
+        assert_eq!(run["started_at_ns"].is_null(), ends == "failed", "{run}");
+        let people = reader.run_people(&id).unwrap();
+        assert_eq!(
+            people.allowed.as_deref(),
+            Some("root allowed this test in dev, on 1970-01-01"),
+            "{told}"
+        );
+    }
+}
+
 /// Poll a run until it reaches a terminal state; returns its state.
 async fn await_terminal(fx: &Fixture, run_id: &str) -> String {
     for _ in 0..200 {
@@ -212,6 +328,8 @@ fn children_of(fx: &Fixture, parent: &str) -> Vec<Value> {
 #[tokio::test]
 async fn campaign_advances_sequentially_and_parks_at_approvals() {
     let fx = fixture().await;
+    // In production an allowed fault still waits for a person.
+    fx.runs.runs_in(Some("production".into()));
     seed_campaign(
         &fx,
         &[

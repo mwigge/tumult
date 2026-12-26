@@ -1,9 +1,17 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
-    import { daemonPlace, offersApprove, OWN_RUN, ownRunBlocked } from '#lib/approval.js';
+    import {
+        adminApproves,
+        daemonPlace,
+        needsAdmin,
+        offersApprove,
+        OWN_RUN,
+        ownRunBlocked,
+    } from '#lib/approval.js';
     import { paramsText, planVars } from '#lib/run-params.js';
     import type { ApprovalQueue, ApprovalQueueRow, MeResponse } from '#lib/types.js';
+    import AllowedTests from '#lib/components/AllowedTests.svelte';
     import BoundTools from '#lib/components/BoundTools.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
@@ -157,8 +165,8 @@
         <State kind="loading" height={200} />
     {:else if rows.length === 0}
         <State kind="empty">
-            No run waits for approval. A run that injects a fault waits here until a person approves
-            it. Ask for one in <a href="/runs/new">New run</a>.
+            No run waits for approval. A run of a test that nobody allowed waits here until an admin
+            approves it. Ask for one in <a href="/runs/new">New run</a>.
         </State>
     {:else}
         <table class="data">
@@ -201,6 +209,9 @@
                             >
                                 {row.definition_name ?? '—'}
                             </button>
+                            {#if row.schedule_name}
+                                <a href="/schedules">schedule {row.schedule_name}</a>
+                            {/if}
                             {#if row.break_glass}
                                 <Badge
                                     tone="warn"
@@ -266,7 +277,9 @@
                             </td>
                         {/if}
                     </tr>
-                    {#if rowErrors[row.run_id] || row.cannot_approve || ownBlocked || row.binding > 1}
+                    {@const adminOnly =
+                        canDecide && needsAdmin({ canDecide, isAdmin }, row.approver_role)}
+                    {#if rowErrors[row.run_id] || row.cannot_approve || ownBlocked || adminOnly || row.binding > 1}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>
                                 <div class="msg">
@@ -274,6 +287,8 @@
                                         <span class="blocked-text">{row.cannot_approve.hint}</span>
                                     {:else if ownBlocked}
                                         <span class="blocked-text">{ownBlocked}</span>
+                                    {:else if adminOnly}
+                                        <span class="blocked-text">{adminApproves(row.tier)}</span>
                                     {/if}
                                     {#if row.binding > 1}
                                         <span class="blocked-text">
@@ -333,6 +348,8 @@
         </table>
     {/if}
 </Panel>
+
+<AllowedTests />
 
 <style>
     .warn-text {

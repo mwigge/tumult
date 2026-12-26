@@ -7,7 +7,7 @@ steady_state_hypothesis:
   title: SSH host is reachable
   probes[1]:
     - name: ssh-check
-      activity_type: probe
+      activity_type: action
       provider:
         type: native
         plugin: tumult-ssh
@@ -42,7 +42,7 @@ method[2]:
         command_timeout_s: 30
         command: "stress-ng --cpu ${cpus} --timeout ${duration} --metrics-brief 2>&1 | tail -1"
   - name: ssh-verify-reachable
-    activity_type: probe
+    activity_type: action
     provider:
       type: native
       plugin: tumult-ssh

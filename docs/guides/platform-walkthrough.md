@@ -107,8 +107,8 @@ The dry run shows the exact steps and rollbacks.
 **3. Approval.** Every run gets a risk tier, T0 to T3. A run that injects a
 fault waits for one person to approve it, in production another person than the
 one who asked. For tier T3 that person is an administrator, and the approval binds the plan to its environment and target for that run.
-An [execution binding](execution-bindings.md) does the same for every run of
-a plan. More in
+An admin can also [allow a test](execution-bindings.md) in one environment:
+the page New run has a button, and says what it changes for that test. More in
 [runs, approvals and roles](../architecture/runs-and-approvals.md).
 
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)

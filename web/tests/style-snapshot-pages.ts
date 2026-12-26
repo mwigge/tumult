@@ -442,6 +442,23 @@ const allowedByTheOperator = {
     operator_steps: ["step 'check the ledger' runs under an allow_steps entry of the tool policy"],
     warnings: [{ rule: 'agent.guard', reason: 'a fault needs a guard: add one under guards' }],
     plan: { title: 'pg-failover', hypothesis: null, method: [], rollbacks: [], scope },
+    execution_context: {
+        env: 'staging',
+        tier: 'T3',
+        binding: {
+            allowed_here: false,
+            tier: 'T2',
+            needs_approval: false,
+            approver_role: null,
+            needs_another_person: null,
+            how_to_start_alone: null,
+            stops: [],
+            ends: 'the test undoes its fault',
+            changed: null,
+            kept_by_operator: false,
+            you_may_change: true,
+        },
+    },
 };
 
 /** Why no approval can release a request, as the API says it. */
@@ -633,6 +650,39 @@ const starmap = (url: URL) => ({
 });
 
 const lake = fullLake(NOW_MS);
+
+/** A test that an admin allowed, and a line that the operator wrote. */
+const allowedTests = {
+    count: 2,
+    bindings: [
+        {
+            id: 'b-1',
+            name: 'Pause the cache',
+            registry_id: 'reg-demo',
+            version: 'abc',
+            env: 'dev',
+            target: null,
+            bound_by: 'root',
+            bound_at_ns: NOW_NS - HOUR_NS,
+            with_token: false,
+        },
+        {
+            id: null,
+            name: null,
+            registry_id: null,
+            version: null,
+            env: 'staging',
+            target: 'cache',
+            bound_by: null,
+            bound_at_ns: null,
+            with_token: false,
+        },
+    ],
+    kept_by_operator: false,
+    you_may_change: true,
+    daemon_environment: 'dev',
+    how_to_start_alone: null,
+};
 
 const charts = (...paths: string[]) => Object.fromEntries(paths.map((p) => [p, bodies[p]]));
 
@@ -826,7 +876,10 @@ export const PAGES: SnapshotPage[] = [
         name: 'approvals',
         path: '/approvals',
         heading: 'Approvals',
-        api: { '/api/approvals': { count: 1, queue: [approval] } },
+        api: {
+            '/api/approvals': { count: 1, queue: [approval] },
+            '/api/bindings': allowedTests,
+        },
     },
     {
         name: 'manual',

@@ -3617,6 +3617,135 @@ fn a_report_cut_short_in_its_spans_says_so_before_the_lines_it_does_not_show() {
     assert_eq!(findings.len(), 102);
 }
 
+/// A run of an allowed test asked for no approval, so the table of approvals
+/// lacks it. The pack lists it with who allowed the test, in its scope and
+/// its period, and only once it started.
+#[test]
+fn the_evidence_pack_lists_the_runs_that_started_without_an_approval() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    for (id, env, started_at_ns) in [
+        ("run-dev", "dev", Some(BASE_NS)),
+        ("run-lab", "lab", Some(BASE_NS)),
+        ("run-old", "dev", Some(BASE_NS - DAY_NS)),
+        ("run-new", "dev", None),
+    ] {
+        let run = tumult_lake::NewRun {
+            id: id.into(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: Some("olga".into()),
+        };
+        let context = serde_json::json!({"env": env}).to_string();
+        let why = format!("root allowed this test in {env}");
+        writer
+            .insert_allowed_run(&run, Some(&context), None, Some(&why))
+            .unwrap();
+        if let Some(at) = started_at_ns {
+            writer
+                .execute(
+                    "UPDATE runs SET started_at_ns = ? WHERE id = ?",
+                    [at.to_string(), id.to_string()],
+                )
+                .unwrap();
+        }
+    }
+    let listed = |period_ns: Option<i64>, envs: &[&str]| {
+        let envs: Vec<String> = envs.iter().map(|env| (*env).to_string()).collect();
+        let doc = build_evidence_pack(
+            &store.read_only().unwrap(),
+            "soc2",
+            period_ns,
+            BASE_NS + DAY_NS,
+            &envs,
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap();
+        let table = doc.blocks.iter().find_map(|block| match block {
+            Block::Table { headers, rows, .. } if headers.iter().any(|h| h == "Why") => Some(rows),
+            _ => None,
+        });
+        let mut rows: Vec<String> = table
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let text = row_text(row);
+                let part = |n| text.split('|').nth(n).unwrap().to_string();
+                format!("{} {}", part(0), part(4))
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+    let dev = "run-dev root allowed this test in dev";
+    let lab = "run-lab root allowed this test in lab";
+    let old = "run-old root allowed this test in dev";
+    assert_eq!(listed(None, &[]), [dev, lab, old]);
+    assert_eq!(listed(Some(DAY_NS), &[]), [dev, lab]);
+    assert_eq!(listed(Some(DAY_NS), &["dev"]), [dev]);
+    assert_eq!(listed(None, &["prod"]), Vec::<String>::new());
+}
+
+/// A schedule can start one run a minute. The runs of another environment do
+/// not push the ones of this scope out of the list, and a list that is cut
+/// says so.
+#[test]
+fn a_long_list_of_runs_without_an_approval_is_of_its_scope_and_says_when_it_is_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    let add = |id: String, env: &str, started_at_ns: i64| {
+        let run = tumult_lake::NewRun {
+            id: id.clone(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: None,
+        };
+        let context = serde_json::json!({"env": env}).to_string();
+        writer
+            .insert_allowed_run(&run, Some(&context), None, Some("root allowed it"))
+            .unwrap();
+        writer
+            .execute(
+                "UPDATE runs SET started_at_ns = ? WHERE id = ?",
+                [started_at_ns.to_string(), id],
+            )
+            .unwrap();
+    };
+    add("the-old-one".into(), "dev", BASE_NS);
+    for n in 0..500 {
+        add(format!("lab-{n}"), "lab", BASE_NS + 1 + n);
+    }
+    let listed = |env: &str| {
+        let doc = build_evidence_pack(
+            &store.read_only().unwrap(),
+            "soc2",
+            Some(DAY_NS),
+            BASE_NS + DAY_NS,
+            &[env.to_string()],
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap();
+        let rows = doc.blocks.iter().find_map(|block| match block {
+            Block::Table { headers, rows, .. } if headers.iter().any(|h| h == "Why") => {
+                Some(rows.len())
+            }
+            _ => None,
+        });
+        let cut = doc.blocks.iter().any(
+            |block| matches!(block, Block::Paragraph(text) if text.contains("There are more")),
+        );
+        (rows, cut)
+    };
+    assert_eq!(listed("dev"), (Some(1), false));
+    assert_eq!(listed("lab"), (Some(500), false));
+    add("one-more".into(), "lab", BASE_NS);
+    assert_eq!(listed("lab"), (Some(500), true));
+}
+
 /// Approvals and rejections are counted, and the words beside them claim a
 /// single person only when no one else decided, and another person never
 /// without a name that proves it.

@@ -14,8 +14,10 @@
 //! [`tumult_core::environment::PRODUCTION_VARIABLE`]. The first two are what
 //! the requester wrote, or left out, so on their own they prove nothing: the
 //! operator has to say that the place is not production, with a binding of
-//! the plan or with the environment of the daemon. What is missing or can
-//! not be read counts as production.
+//! the plan in the bindings file or with the environment of the daemon. A
+//! binding that an admin made over the API is no such word: that admin may
+//! be the one who asks. What is missing or can not be read counts as
+//! production.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -79,12 +81,12 @@ pub fn place_of(db_path: &Path, asked: &Asked<'_>) -> Place {
             return production("Its bindings can not be read, so it counts as production.");
         }
     };
-    if bindings.iter().any(|(bound, _)| says_production(bound)) {
+    if bindings.iter().any(|one| says_production(&one.env)) {
         return production("An admin bound its plan to a production environment.");
     }
-    let bound = bindings
-        .iter()
-        .any(|(bound, target)| bound == env && target.as_deref() == asked.target);
+    let bound = bindings.iter().any(|one| {
+        one.is_of_the_operator() && one.env == env && one.target.as_deref() == asked.target
+    });
     if bound || daemon.is_some() {
         return Place::NotProduction;
     }
@@ -112,6 +114,13 @@ impl Place {
     pub const HOW_TO_SAY_IT: &'static str =
         "On a test server, the admin adds TUMULT_ENVIRONMENT=dev to the settings of tumultd and \
          starts it again. Then a person may approve their own runs.";
+
+    /// The one setting that lets an allowed test start with no approval.
+    pub const HOW_TO_START_ALONE: &'static str =
+        "Tumult does not know what kind of server this is, so it treats it as production: a \
+         person approves each run that could start at once elsewhere. Is it a test server? The \
+         admin adds TUMULT_ENVIRONMENT=dev to the settings of tumultd and starts it again. Then a \
+         run of an allowed test starts without an approval, when a rollback undoes its fault.";
 
     /// Whom the one who asked turns to.
     const ASK: &'static str = "Ask a person who may approve it to open the page of this run.";
@@ -199,6 +208,45 @@ mod tests {
             daemon,
         };
         place_of(&db_path, &asked)
+    }
+
+    /// Where a run of `plan` in `dev` goes on a daemon in `daemon`, once an
+    /// admin bound it to `env` over the API.
+    fn place_after_a_click(plan: &Experiment, env: &str, daemon: Option<&str>) -> Place {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("lake.duckdb");
+        let injected = HashMap::new();
+        let click = crate::bindings::Binding {
+            sha256: crate::execution_policy::execution_hash(plan, &injected).unwrap(),
+            env: env.into(),
+            target: None,
+            id: Some("b-1".into()),
+            bound_by: Some("root".into()),
+            bound_at_ns: Some(1),
+            ..Default::default()
+        };
+        crate::bindings::add(&db_path, click).unwrap();
+        // Nor is its name one that the operator gave.
+        assert!(names_not_clear(&db_path, None).is_empty());
+        let asked = Asked {
+            env: "dev",
+            target: None,
+            plan: Some((plan, &injected)),
+            daemon,
+        };
+        place_of(&db_path, &asked)
+    }
+
+    #[test]
+    fn a_binding_that_an_admin_clicked_is_no_word_of_the_operator() {
+        let dev = plan(Some("dev"));
+        assert_eq!(place_after_a_click(&dev, "dev", None), Place::Unsaid);
+        assert_eq!(place_after_a_click(&dev, "customer-a", None), Place::Unsaid);
+        let lab = place_after_a_click(&dev, "dev", Some("lab"));
+        assert_eq!(lab, Place::NotProduction);
+        // It can still say production.
+        let prod = place_after_a_click(&dev, "prod", Some("lab"));
+        assert!(why(&prod).starts_with("An admin bound"), "{prod:?}");
     }
 
     fn why(place: &Place) -> &str {

@@ -396,7 +396,7 @@ fn a_run_approved_by_the_person_who_asked_for_it_says_so_in_every_row() {
         Some(tumult_core::types::RunPeople {
             requested_by: Some(requested_by.into()),
             approved_by: approved_by.map(str::to_string),
-            break_glass_by: None,
+            ..tumult_core::types::RunPeople::default()
         })
     };
     let mut runs = runs();
@@ -425,8 +425,8 @@ fn a_run_started_by_break_glass_says_so_in_the_view_and_in_the_oscal_results() {
     for (journal, _) in &mut runs {
         journal.people = Some(tumult_core::types::RunPeople {
             requested_by: Some("olga".into()),
-            approved_by: None,
             break_glass_by: Some("root".into()),
+            ..tumult_core::types::RunPeople::default()
         });
     }
     let lake = Lake::with(runs);
@@ -441,6 +441,48 @@ fn a_run_started_by_break_glass_says_so_in_the_view_and_in_the_oscal_results() {
     let results = serde_json::to_string(&results).expect("JSON");
     let said = format!("Its approval: {BROKEN_GLASS}.");
     assert!(results.contains(&said), "{results}");
+}
+
+/// A run of an allowed test needed no approval. Its row and the OSCAL results
+/// say who allowed the test, where and when.
+#[test]
+fn a_run_of_an_allowed_test_says_why_nobody_approved_it() {
+    let lake = Lake::new();
+    let writer = lake.store.writer().unwrap();
+    let why = "root allowed this test in dev, on 2026-12-25";
+    for (n, evidence) in ["r-care", "r-plain", "r-draft", "r-two"].iter().enumerate() {
+        let run = tumult_lake::NewRun {
+            id: format!("run-{n}"),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: Some("olga".into()),
+        };
+        writer
+            .insert_allowed_run(&run, None, None, Some(why))
+            .unwrap();
+        writer
+            .execute(
+                "UPDATE runs SET experiment_id = ? WHERE id = ?",
+                [(*evidence).to_string(), run.id],
+            )
+            .unwrap();
+    }
+    drop(writer);
+
+    let view = lake.article("24");
+    let loaded = lake.loaded_at(as_of());
+    let matrix = Matrix::build(&loaded.inputs, &lake.params);
+    let results = assessment_results(&loaded, &matrix, None, None).expect("the results");
+
+    let said = format!("started without an approval: {why}");
+    let row = evidence_row(&view, "dora.art24.6", "r-plain");
+    assert_eq!(row["approval"], said);
+    let results = serde_json::to_string(&results).expect("JSON");
+    assert!(
+        results.contains(&format!("Its approval: {said}.")),
+        "{results}"
+    );
 }
 
 /// Runs of a version that kept no names with the evidence: the requests and

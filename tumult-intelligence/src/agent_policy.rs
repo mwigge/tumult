@@ -18,11 +18,15 @@ use serde::Serialize;
 use tumult_core::tool_policy::{Place, ToolPolicy};
 use tumult_core::types::{Activity, ActivityType, Experiment, Guard, Provider};
 
+use tumult_ingest::alone::{Effect, StepEffect};
+
 use crate::generator::{Ending, FitTable};
 
-/// Actions that inject no fault: they wait, undo a fault, repair, or write
-/// what a test itself reads.
-const NO_FAULT: [&str; 25] = [
+/// Actions that inject no fault: they wait, undo a fault, repair, write what
+/// a test itself reads, or run a bundled pack inside their own process.
+const NO_FAULT: [&str; 27] = [
+    "tumult-agentic::smoke",
+    "tumult-agentic::trajectory",
     "tumult-cloud::aws_fis_stop_experiment",
     "tumult-cloud::azure_chaos_cancel",
     "tumult-containers::start-container",
@@ -69,9 +73,7 @@ const REHEARSAL: &str = "tumult-rehearsal::";
 /// Faults that end by themselves and that the fit table does not hold, as
 /// the generator never offers them: each takes a duration, or runs a pack
 /// to its end. Pumba ends its faults too, unless its step is killed midway.
-const ENDS_BY_ITSELF: [&str; 21] = [
-    "tumult-agentic::smoke",
-    "tumult-agentic::trajectory",
+const ENDS_BY_ITSELF: [&str; 19] = [
     "tumult-db-mysql::lock-table",
     "tumult-db-postgres::lock-table",
     "tumult-db-redis::simulate-failover",
@@ -136,16 +138,6 @@ pub struct Lack {
     pub reason: String,
 }
 
-/// What a step does to its target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Effect {
-    NoFault,
-    /// A fault that is over without an undo.
-    Ends,
-    /// A fault that stays until something undoes it.
-    Stays,
-}
-
 /// What is known of the run that is asked for, besides its plan.
 #[derive(Clone, Copy, Default)]
 pub struct Asked<'a> {
@@ -179,6 +171,29 @@ pub fn lacks(experiment: &Experiment, asked: Asked<'_>) -> Vec<Lack> {
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// What each step of `experiment` does, for the one who judges whether a run
+/// of an allowed test may start with no approval
+/// ([`tumult_ingest::alone`]).
+#[must_use]
+pub fn effects_of(experiment: &Experiment, policy: Option<&ToolPolicy>) -> Vec<StepEffect> {
+    let kinds = Kinds::of(policy);
+    Place::providers_of(experiment)
+        .into_iter()
+        .map(|(place, provider)| {
+            let says = says_it_acts(place, experiment);
+            StepEffect {
+                place,
+                effect: kinds.effect_of(place, provider, says),
+                in_the_method: kinds.effect_of(Place::Method(0), provider, says),
+                undoes: matches!(place, Place::Rollback(_))
+                    && says
+                    && kinds.undoes(place, provider),
+                is_known: id_of(provider).is_some_and(|id| kinds.knows(&id)),
+            }
+        })
+        .collect()
 }
 
 /// The warning of a check of `experiment` for the person who made it: a head
@@ -245,8 +260,7 @@ fn environment_lack(experiment: &Experiment, asked: Option<&str>) -> Option<Lack
             .to_string()
     } else {
         let asked = asked?;
-        let same = named.is_some_and(|named| named.trim().eq_ignore_ascii_case(asked.trim()));
-        if same {
+        if !experiment.is_for_another_environment(asked) {
             return None;
         }
         format!(
@@ -355,12 +369,20 @@ impl Kinds {
     /// step that only looks or waits undoes nothing.
     fn has_an_undo(&self, experiment: &Experiment) -> bool {
         experiment.rollbacks.iter().enumerate().any(|(at, step)| {
-            let provider = &step.provider;
             step.activity_type == ActivityType::Action
-                && !only_waits(provider)
-                && !id_of(provider).is_some_and(|id| self.only_looks(&id))
-                && self.effect_of(Place::Rollback(at), provider, true) == Effect::NoFault
+                && self.undoes(Place::Rollback(at), &step.provider)
         })
+    }
+
+    /// Whether the action `provider`, the rollback at `place`, undoes a fault.
+    fn undoes(&self, place: Place, provider: &Provider) -> bool {
+        !only_waits(provider)
+            && !id_of(provider).is_some_and(|id| self.only_looks(&id))
+            && self.effect_of(place, provider, true) == Effect::NoFault
+    }
+
+    fn knows(&self, id: &str) -> bool {
+        self.only_looks(id) || self.actions.contains(id) || self.of_tumult.actions.contains(id)
     }
 
     fn only_looks(&self, id: &str) -> bool {

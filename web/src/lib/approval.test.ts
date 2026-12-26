@@ -106,18 +106,26 @@ describe('who approves the run a dry run would ask for', () => {
     });
 
     it('is another person in production and may be the one who asks elsewhere', () => {
-        expect(whoApproves(asked('T3', 'it is for production'))).toBe(
+        expect(whoApproves(asked('T3', 'it is for production'), 'admin')).toBe(
             'Another person has to approve this run, with the role admin. It is for production, or Tumult does not know what kind of server this is.',
         );
-        expect(whoApproves(asked('T1', null))).toContain('You may approve this run yourself');
-        expect(whoApproves(asked('T1', null))).toContain('approver or admin');
+        for (const [tier, role, words] of [
+            ['T3', 'admin', 'You may approve it yourself.'],
+            ['T3', 'approver', 'An admin approves it.'],
+            ['T3', 'operator', 'An admin approves it.'],
+            ['T1', 'admin', 'You may approve it yourself.'],
+            ['T2', 'approver', 'You may approve it yourself.'],
+            ['T2', 'operator', 'An approver or an admin approves it.'],
+            ['T1', null, 'An approver or an admin approves it.'],
+        ] as const)
+            expect(whoApproves(asked(tier, null), role), `${tier} ${role}`).toBe(words);
     });
 
     it('is said only for a run that needs an approval', () => {
-        expect(whoApproves(asked('T0', null))).toBeNull();
-        expect(whoApproves(asked('T1'))).toBeNull();
-        expect(whoApproves({ valid: false, error: 'parse: no title' })).toBeNull();
-        expect(whoApproves(null)).toBeNull();
+        expect(whoApproves(asked('T0', null), 'admin')).toBeNull();
+        expect(whoApproves(asked('T1'), 'admin')).toBeNull();
+        expect(whoApproves({ valid: false, error: 'parse: no title' }, 'admin')).toBeNull();
+        expect(whoApproves(null, 'admin')).toBeNull();
     });
 });
 

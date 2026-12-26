@@ -69,6 +69,7 @@
 //! function per `ict.entity.id` seen in telemetry, so an unregistered
 //! deployment is scored (at the bottom) rather than hidden.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -539,10 +540,11 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
          e.target_version AS version, e.version_source AS version_source, \
          COALESCE(e.requested_by, a.requested_by) AS requested_by, \
          e.approved_by AS approved_by, e.break_glass_by AS break_glass_by, \
-         a.break_glass AS break_glass, a.approvers AS approvers \
+         a.break_glass AS break_glass, a.approvers AS approvers, w.allowed AS allowed \
          FROM run_roots s {completions} \
          LEFT JOIN experiments e ON e.experiment_id = s.experiment_id \
          LEFT JOIN ({APPROVALS_SQL}) a ON a.experiment_id = s.experiment_id \
+         LEFT JOIN ({ALLOWED_SQL}) w ON w.experiment_id = s.experiment_id \
          WHERE s.experiment_name IS NOT NULL \
          AND s.ts_ns <= {as_of_ns}{scope} \
          ORDER BY s.ts_ns, id"
@@ -560,6 +562,13 @@ const APPROVALS_SQL: &str = "SELECT r.experiment_id AS experiment_id, \
      FROM runs r \
      INNER JOIN approval_requests q ON q.run_id = r.id \
      LEFT JOIN approval_decisions d ON d.run_id = r.id \
+     WHERE r.experiment_id IS NOT NULL GROUP BY r.experiment_id";
+
+/// Who allowed the test of each run that needed no approval, where and when,
+/// by the id of its evidence.
+const ALLOWED_SQL: &str =
+    "SELECT r.experiment_id AS experiment_id, any_value(u.detail) AS allowed \
+     FROM runs r INNER JOIN run_audit u ON u.run_id = r.id AND u.event = 'allowed_test' \
      WHERE r.experiment_id IS NOT NULL GROUP BY r.experiment_id";
 
 /// What each run cost each SLO it named, in the order the run kept them:
@@ -847,10 +856,14 @@ fn version_of(row: &Value) -> Option<String> {
 }
 
 /// What is known of the approver of a run ([`Evidence::approval`]): from the
-/// names its evidence holds, else from its approval request.
-fn approval_of(row: &Value) -> Option<&'static str> {
+/// names its evidence holds, else from its approval request, or why it
+/// needed none.
+fn approval_of(row: &Value) -> Option<Cow<'static, str>> {
     if row["break_glass"] == true || !row["break_glass_by"].is_null() {
-        return ApprovedBy::Nobody.in_words();
+        return ApprovedBy::Nobody.in_words().map(Cow::Borrowed);
+    }
+    if let Some(allowed) = text(row, "allowed") {
+        return Some(Cow::Owned(RunPeople::started_as_allowed(&allowed)));
     }
     let named = text(row, "approved_by");
     let asked = named.is_some() || !row["break_glass"].is_null();
@@ -859,6 +872,7 @@ fn approval_of(row: &Value) -> Option<&'static str> {
     RunPeople::who_approved(requester.as_deref(), approver.as_deref())
         .in_words()
         .filter(|_| asked)
+        .map(Cow::Borrowed)
 }
 
 /// What the load of a run shows of capacity and performance; `None` when

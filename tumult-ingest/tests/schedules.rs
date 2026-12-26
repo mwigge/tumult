@@ -2,6 +2,9 @@
 //! run path — tier classification and approval gating preserved — and a
 //! disabled schedule never fires.
 
+#[path = "../src/test_effects.rs"]
+mod test_effects;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -88,6 +91,7 @@ async fn fixture() -> Fixture {
         RunQueueConfig::default(),
         Arc::new(|_| Arc::new(NoopExecutor) as Arc<dyn ActivityExecutor>),
     );
+    runs.knows_effects(test_effects::by_the_label());
     for (id, name, toon) in [
         ("reg-fault", "scheduled fault experiment", FAULT_TOON),
         ("reg-probe", "scheduled probe experiment", PROBE_TOON),
@@ -143,9 +147,57 @@ async fn create_schedule(fx: &Fixture, row: ScheduleRow) {
         .unwrap();
 }
 
+/// Each fire of a schedule that nobody approves would add one more equal
+/// request, so it asks for no second one while the first one waits.
+#[tokio::test]
+async fn a_schedule_asks_for_no_second_run_while_its_last_one_waits() {
+    let fx = fixture().await;
+    fx.runs.runs_in(Some("production".into()));
+    create_schedule(&fx, schedule("s-fault", "reg-fault", true, 1)).await;
+    let fire = || tumult_ingest::schedules::fire_due_schedules(&fx.db_path, &fx.ingest, &fx.runs);
+    let due_again = || async {
+        fx.ingest
+            .write(tumult_ingest::Batch::Exec(Box::new(|writer| {
+                writer
+                    .execute("UPDATE run_schedules SET next_run_at_ns = 1", [])
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            })))
+            .await
+            .unwrap();
+    };
+    assert_eq!(fire().await, Ok(1));
+    due_again().await;
+    assert_eq!(fire().await, Ok(0));
+
+    let reader = Store::at(&fx.db_path).read_only().unwrap();
+    let queue = reader.approvals_queue().unwrap();
+    assert_eq!(queue.len(), 1, "{queue:?}");
+    assert_eq!(queue[0]["schedule_name"], "s-fault", "{queue:?}");
+    // It moved on, and its last run is the one that waits.
+    let kept = reader.list_schedules().unwrap().remove(0);
+    assert!(kept.next_run_at_ns > 1, "{kept:?}");
+    assert_eq!(kept.last_run_id.as_deref(), queue[0]["run_id"].as_str());
+
+    // Once it is over, the next fire asks again.
+    let id = kept.last_run_id.unwrap();
+    fx.ingest
+        .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
+            writer
+                .finish_run(&id, "expired", None, None, None)
+                .map_err(|e| e.to_string())
+        })))
+        .await
+        .unwrap();
+    due_again().await;
+    assert_eq!(fire().await, Ok(1));
+}
+
 #[tokio::test]
 async fn due_schedule_fires_through_the_normal_run_path() {
     let fx = fixture().await;
+    // In production an allowed fault still waits for a person.
+    fx.runs.runs_in(Some("production".into()));
     create_schedule(&fx, schedule("s-fault", "reg-fault", true, 1)).await;
     create_schedule(&fx, schedule("s-probe", "reg-probe", true, 1)).await;
     create_schedule(&fx, schedule("s-off", "reg-probe", false, 1)).await;

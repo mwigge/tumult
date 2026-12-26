@@ -21,7 +21,8 @@ pub(crate) const BREAK_GLASS: &str =
 pub(crate) const QUEUE: &str = "SELECT r.id AS run_id, r.state, r.queued_at_ns, r.params_json, \
     g.name AS definition_name, q.*, \
     (SELECT COUNT(*) FROM approval_decisions d \
-    WHERE d.run_id = r.id AND d.decision = 'approved') AS approved_count \
+    WHERE d.run_id = r.id AND d.decision = 'approved') AS approved_count, \
+    (SELECT any_value(s.name) FROM run_schedules s WHERE s.last_run_id = r.id) AS schedule_name \
     FROM runs r \
     JOIN approval_requests q ON q.run_id = r.id \
     LEFT JOIN run_registry g ON g.id = r.registry_id \
@@ -76,6 +77,33 @@ pub(crate) const BIND_TOOLS: &str = "UPDATE approval_requests SET pin_hash = ?, 
 /// Who asked for the run `?`: the actor of its first event.
 pub(crate) const ASKED_BY: &str = "SELECT actor FROM run_audit \
     WHERE run_id = ? AND event IN ('requested', 'enqueued') ORDER BY at_ns LIMIT 1";
+
+/// Why the run `?` needed no approval.
+pub(crate) const ALLOWED: &str = "SELECT detail FROM run_audit \
+    WHERE run_id = ? AND event = 'allowed_test' ORDER BY at_ns LIMIT 1";
+
+/// The runs that started because their test is allowed, newest first: those
+/// of `envs`, or of every environment when it is empty, that started from the
+/// first `?` to the second one. Each name of `envs` is one more `?` after them.
+pub(crate) fn allowed_runs(limit: u32, envs: usize) -> String {
+    let scope = if envs == 0 {
+        String::new()
+    } else {
+        let names = vec!["?"; envs].join(", ");
+        format!(" AND json_extract_string(c.detail, '$.env') IN ({names})")
+    };
+    format!(
+        "SELECT r.id AS run_id, g.name AS definition_name, r.started_at_ns AS started_at_ns, \
+         r.state AS run_state, a.detail AS allowed, \
+         json_extract_string(c.detail, '$.env') AS env \
+         FROM run_audit a \
+         JOIN runs r ON r.id = a.run_id \
+         LEFT JOIN run_registry g ON g.id = r.registry_id \
+         LEFT JOIN run_audit c ON c.run_id = a.run_id AND c.event = 'requested_context' \
+         WHERE a.event = 'allowed_test' AND r.started_at_ns BETWEEN CAST(? AS BIGINT) AND CAST(? AS BIGINT){scope} \
+         ORDER BY r.started_at_ns DESC, r.id LIMIT {limit}"
+    )
+}
 
 /// The approval request of the run `?`.
 pub(crate) const REQUEST: &str = "SELECT * FROM approval_requests WHERE run_id = ?";
@@ -135,6 +163,9 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         BIND_FILES,
         BIND_TOOLS,
         ASKED_BY,
+        ALLOWED,
+        allowed_runs(50, 0),
+        allowed_runs(50, 2),
         REQUEST,
         DECISIONS,
         requests(50),

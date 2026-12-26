@@ -136,6 +136,49 @@ fn rule_of(error: &str) -> &'static str {
     RULE_DEFINITION
 }
 
+/// What an admin binds of the plan of `def` with the values `vars` to `env`:
+/// its private hash, and its tools with their digests. A plan that the daemon
+/// would refuse there is a 422 with each refusal, as for a run. So is one that
+/// is not what it says: for another environment, or a fault called a probe.
+pub(crate) async fn plan_to_bind(
+    state: &ApiState,
+    def: &RegisteredDefinition,
+    vars: &HashMap<String, String>,
+    env: &str,
+) -> Result<(String, Tools), ApiError> {
+    let toon = &def.definition_toon;
+    let refused = |rule: &str, reason: &str| super::can_not_start(&[Refusal::new(rule, reason)]);
+    let (resolved, injected) = super::prepared(state, toon, vars)
+        .await?
+        .map_err(|error| refused(rule_of(&error), &error))?;
+    if let Some(reason) = super::slo_refusal(state, &resolved, toon).await? {
+        return Err(refused("slo.not_in_use", &reason));
+    }
+    let refusals = super::refusals_of(state, toon, vars, &resolved, Some(env)).await?;
+    if !refusals.is_empty() {
+        return Err(super::can_not_start(&refusals));
+    }
+    let known = super::known(state, &resolved, env).await?;
+    let untrue: Vec<Refusal> = known
+        .not_as_it_says(&resolved, env)
+        .into_iter()
+        .map(|reason| Refusal::new(NOT_AS_IT_SAYS, reason))
+        .collect();
+    if !untrue.is_empty() {
+        return Err(super::can_not_start(&untrue));
+    }
+    let tools = known
+        .tools
+        .ok_or_else(|| refused("tool.not_ready", "the tools of the test can not be read"))?;
+    let hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
+        .map_err(crate::error::bad_request)?;
+    Ok((hash, tools))
+}
+
+/// The rule of a plan that an admin can not allow, as it says something that
+/// is not so.
+const NOT_AS_IT_SAYS: &str = "binding.not_as_it_says";
+
 /// What the daemon says to a run of `def` as `req` asks for it.
 async fn answer_of(
     state: &ApiState,
@@ -181,7 +224,7 @@ async fn answer_of(
     let tier = context["tier"].as_str().map(str::to_string);
     let approver = tier
         .as_deref()
-        .filter(|tier| *tier != Tier::T0.as_str())
+        .filter(|_| context["starts_alone"].is_null())
         .map(crate::release::approver_role);
     let stopped = !refusals.is_empty();
     refusals.extend(holds_of(state, req, tier.as_deref(), &resolved).await?);
@@ -266,7 +309,10 @@ fn hide_values(value: &mut Value) {
 
 /// The `execution_context` of the answer: the tier of the run in the
 /// environment it asks for and why no one could approve it, or the error of
-/// an execution that is not bound there.
+/// an execution that is not bound there. `starts_alone` says who allowed its
+/// test, for a run that needs no approval, and is `null` for any other.
+/// `binding` is what an admin who
+/// binds the plan there changes ([`crate::bindings::of_a_dry_run`]).
 async fn context_of(
     state: &ApiState,
     principal: &Principal,
@@ -274,19 +320,12 @@ async fn context_of(
     resolved: &Experiment,
     injected: &HashMap<String, String>,
 ) -> Result<Value, ApiError> {
-    use tumult_ingest::execution_policy::{classify_execution, is_bound};
+    use tumult_ingest::execution_policy::is_bound;
     let env = &*req.env;
     let target = req.target.as_deref();
     let scoped = !principal.env_scopes.is_empty();
-    let tier = match classify_execution(&state.db_path, resolved, injected, env, target, scoped) {
-        Ok(tier) => tier,
-        Err(error) => return Ok(json!({"env": env, "target": target, "error": error})),
-    };
-    let approvers = with_reader(&state.db_path, crate::release::approvers).await?;
-    let requester = principal
-        .actor()
-        .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
     let daemon = state.daemon();
+    let daemon_name = daemon.environment.as_deref();
     let place = tumult_ingest::own_run::place_of(
         &state.db_path,
         &tumult_ingest::own_run::Asked {
@@ -296,25 +335,59 @@ async fn context_of(
             daemon: daemon.environment.as_deref(),
         },
     );
-    let needs_another_person = place.needs_another_person().filter(|_| tier != Tier::T0);
+    let run = super::Run {
+        plan: resolved.clone(),
+        injected: injected.clone(),
+        env: env.to_string(),
+        target: req.target.clone(),
+    };
+    let agent = principal.is_an_agent();
+    let (judged, once_allowed) = super::judge(state, run, scoped, agent).await?;
+    // Bindings that can not be read are the error of the run below.
+    let bound = is_bound(&state.db_path, resolved, injected, env, target);
+    let binding = bound.is_ok().then(|| {
+        let known_here = judged.as_ref().ok();
+        crate::bindings::of_a_dry_run(principal, known_here, once_allowed, &place, daemon_name)
+    });
+    let judged = match judged {
+        Ok(judged) => judged,
+        Err(error) => {
+            return Ok(json!({"env": env, "target": target, "error": error, "binding": binding}))
+        }
+    };
+    let approvers = with_reader(&state.db_path, crate::release::approvers).await?;
+    let requester = principal
+        .actor()
+        .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
+    let tier = judged.tier;
+    let starts_alone = judged.starts_alone(principal.is_an_agent());
+    let needs_another_person = place
+        .needs_another_person()
+        .filter(|_| starts_alone.is_none());
     // Why no one could approve the run this dry run would ask for.
-    let cannot_approve = crate::release::for_request(
-        tier,
-        env,
-        &requester,
-        state.autopilot_policy_broken(),
-        &approvers,
-        place,
-        || is_bound(&state.db_path, resolved, injected, env, target),
-    );
+    let cannot_approve = if starts_alone.is_some() {
+        Value::Null
+    } else {
+        crate::release::for_request(
+            tier,
+            env,
+            &requester,
+            state.autopilot_policy_broken(),
+            &approvers,
+            place,
+            || bound,
+        )
+    };
     Ok(json!({
         "env": env,
         "target": target,
         "tier": tier.as_str(),
         "error": null,
+        "starts_alone": starts_alone,
         "cannot_approve": cannot_approve,
         "needs_another_person": needs_another_person,
         "daemon_environment": daemon.environment,
+        "binding": binding,
     }))
 }
 

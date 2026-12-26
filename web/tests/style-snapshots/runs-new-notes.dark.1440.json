@@ -517,12 +517,6 @@
       "border-radius": "6px",
       "padding": "8px"
     },
-    "div.shell > main[main].main > div.panel #2 > p[paragraph].hint": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "display": "block",
-      "margin": "8px 0px 12px"
-    },
     "div.shell > main[main].main > div.panel #2 > div.params #2": {
       "display": "grid",
       "grid-template-columns": "repeat(auto-fill, minmax(260px, 1fr))",
@@ -585,6 +579,14 @@
       "border-radius": "6px",
       "padding": "8px 16px"
     },
+    "div.shell > main[main].main > div.panel #3 > p[paragraph]": {
+      "display": "block",
+      "margin": "13px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > p[paragraph] > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
     "div.shell > main[main].main > div.panel #3 > div[status].note": {
       "color": "rgb(127, 140, 151)",
       "font-size": "12px",
@@ -638,6 +640,60 @@
     "div.shell > main[main].main > div.panel #3 > div[status].note #2 > ul[list] > li[listitem] > span.mono": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow": {
+      "display": "block",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "12px",
+      "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph]": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph] > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph] #2": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph] #3": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > button[button].btn \"Allow this test in staging\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph].hint #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph].hint #2 > a[link] \"See all allowed tests\"": {
+      "color": "rgb(94, 177, 239)",
       "display": "inline"
     },
     "div.shell > main[main].main > div.panel #3 > div.plan": {

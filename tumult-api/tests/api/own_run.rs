@@ -19,7 +19,7 @@ const ALONE: &str = "approved by the person who asked for it";
 
 /// A fault whose plan is aimed at `environment`.
 fn aimed_at(environment: &str) -> String {
-    WHOLE_FAULT
+    crate::bindings::WHOLE_FAULT
         .replace("title: a whole fault", "title: a fault of one person")
         .replace(
             "environment: dev",
@@ -46,6 +46,14 @@ async fn asked_by(way: Way, p: &People, toon: &str, env: &str) -> String {
 
 /// [`asked_by`], for a request that may name no environment.
 async fn asked_for(way: Way, p: &People, toon: &str, env: Option<&str>) -> String {
+    ask_by(way, p, toon, env).await;
+    let (_, queue) = get_auth(&p.srv.base, "/api/approvals", &p.root).await;
+    assert_eq!(queue["count"], 1, "{queue}");
+    queue["queue"][0]["run_id"].as_str().unwrap().to_string()
+}
+
+/// Root asks for a run of `toon` in `env` by `way`.
+async fn ask_by(way: Way, p: &People, toon: &str, env: Option<&str>) {
     let base = &p.srv.base;
     let with_env = |mut body: Value| {
         if let Some(env) = env {
@@ -89,9 +97,27 @@ async fn asked_for(way: Way, p: &People, toon: &str, env: Option<&str>) -> Strin
             assert_eq!(started, Ok(1));
         }
     }
-    let (_, queue) = get_auth(base, "/api/approvals", &p.root).await;
-    assert_eq!(queue["count"], 1, "{queue}");
-    queue["queue"][0]["run_id"].as_str().unwrap().to_string()
+}
+
+/// The run of `toon` in `dev` that root asked for by `way` started with no
+/// approval, and says that the operator allowed its test.
+async fn assert_starts_alone(way: Way, p: &People, toon: &str, told: &str) {
+    ask_by(way, p, toon, Some("dev")).await;
+    let base = &p.srv.base;
+    let (_, runs) = get_auth(base, "/api/runs", &p.root).await;
+    let step = runs["runs"].as_array().unwrap().iter().find(|run| {
+        // The parent of a GameDay runs nothing itself.
+        !matches!(way, Way::GameDay) || run["gameday_id"].is_string()
+    });
+    let run_id = step.expect("a run")["id"].as_str().unwrap().to_string();
+    let done = ended(base, &p.root, &run_id).await;
+    assert_eq!(done["run"]["state"], "passed", "{told}: {done}");
+    assert_eq!(done["approval"]["request"], Value::Null, "{told}: {done}");
+    assert_eq!(
+        done["approval"]["note"],
+        "started without an approval: the operator of the server allowed this test in dev",
+        "{told}: {done}"
+    );
 }
 
 /// Bind the plan of `toon` to each of `environments`, as an admin does in
@@ -143,7 +169,8 @@ async fn a_plan_aimed_at_production_needs_another_person_whatever_the_run_is_cal
 }
 
 /// Each of bound and unbound, on a daemon whose operator says nothing, says
-/// that it is a test server, or says production.
+/// that it is a test server, or says production. A bound plan starts with no
+/// approval on a daemon that the operator says is not in production.
 #[tokio::test]
 async fn the_requester_approves_alone_only_where_the_operator_says_it_is_not_production() {
     let plan = aimed_at("dev");
@@ -169,6 +196,11 @@ async fn the_requester_approves_alone_only_where_the_operator_says_it_is_not_pro
             let p = people(spawn_server_in(daemon).await).await;
             if bound {
                 bind(&p, &plan, &["dev"]);
+            }
+            // A server that nobody named starts nothing alone.
+            if bound && daemon.is_some() && refused.is_none() {
+                assert_starts_alone(way, &p, &plan, &told).await;
+                continue;
             }
             let run_id = asked_by(way, &p, &plan, "dev").await;
             if let Some(why) = refused {
@@ -428,7 +460,12 @@ async fn a_request_whose_place_is_not_known_counts_as_production() {
 /// A request to `path` as the MCP server over stdio sends it: with the
 /// token for the API of the person who started it, or with none, and with
 /// the name of the client of the agent.
-async fn as_an_agent(base: &str, token: Option<&str>, path: &str, body: Value) -> (u16, Value) {
+pub(crate) async fn as_an_agent(
+    base: &str,
+    token: Option<&str>,
+    path: &str,
+    body: Value,
+) -> (u16, Value) {
     let mut request = reqwest::Client::new()
         .post(format!("{base}{path}"))
         .header("tumult-agent-client", "claude-code")

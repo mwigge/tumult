@@ -2,6 +2,8 @@
 //! approval chain (`GET /api/runs/{id}`), and the audit hash-chain check
 //! (`GET /api/runs/{id}/audit/verify`).
 
+use std::borrow::Cow;
+
 use crate::error::ApiError;
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
@@ -99,15 +101,26 @@ fn with_approved_count(request: Option<Value>, decisions: &[Value]) -> Option<Va
     Some(request)
 }
 
+/// What is known of the approver of a run, or why it has none. A run of an
+/// allowed test that `did_not_start` needs no approval, and says no more.
+fn note_of(people: &tumult_core::types::RunPeople, did_not_start: bool) -> Option<String> {
+    match &people.allowed {
+        Some(allowed) if did_not_start => Some(format!("needs no approval: {allowed}")),
+        _ => people.approval_in_words().map(Cow::into_owned),
+    }
+}
+
 /// `GET /api/runs/{id}` — one run with who asked for it (`requested_by`),
 /// who approved it (`approved_by`), whether that is the same person
 /// (`approved_by_requester`: no other person looked at it), the admin who started it without an
-/// approval (`break_glass_by`), the `draft` it is a run of or `null`, plus
+/// approval (`break_glass_by`), who allowed its test when it needed no
+/// approval (`allowed`), the `draft` it is a run of or `null`, plus
 /// its audit trail (oldest first) and
 /// its approval chain: `approval.request` (the pinned request with its
 /// `approved_count` and `approver_role`, `null` for T0 runs that never gate),
 /// `approval.decisions` (oldest first), `approval.note`: what is known of
-/// the approver when no other person is known to have approved it, and `approval.cannot_approve`: why
+/// the approver when no other person is known to have approved it, or why
+/// the run needed no approval, and `approval.cannot_approve`: why
 /// no approval can release the waiting run, or `null` (the rule of
 /// `crate::release`).
 /// `operator_steps` has a line for each step of the run that is under an
@@ -152,6 +165,7 @@ pub async fn detail(
         run["approved_by"] = json!(people.approved_by);
         run["approved_by_requester"] = json!(people.approved_by_requester());
         run["break_glass_by"] = json!(people.break_glass_by);
+        run["allowed"] = json!(people.allowed);
         let registry_id = run["registry_id"].as_str().unwrap_or_default().to_string();
         let requester = people.requested_by.as_deref();
         run["draft"] = crate::backlog::draft_of_a_run(reader, &principal, &registry_id, requester)?;
@@ -165,7 +179,7 @@ pub async fn detail(
                 "request": request,
                 "decisions": decisions,
                 "cannot_approve": cannot_approve,
-                "note": people.approval_in_words(),
+                "note": note_of(&people, run["started_at_ns"].is_null()),
             },
         })))
     })

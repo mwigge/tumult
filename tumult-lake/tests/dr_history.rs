@@ -624,15 +624,18 @@ fn seed_register(writer: &Writer) -> Seeded {
                 ExperimentStatus::Completed,
                 Seen::Met,
             ),
-            run(
-                "nowhere",
-                TestKind::Dr,
-                None,
-                1,
-                ExperimentStatus::Completed,
-                Seen::Met,
-            ),
         ],
+    );
+    ingest(
+        writer,
+        &[run(
+            "nowhere",
+            TestKind::Dr,
+            None,
+            1,
+            ExperimentStatus::Completed,
+            Seen::Met,
+        )],
     );
     let catalog = record(
         writer,
