@@ -288,6 +288,7 @@ The demo and the servers:
 - The finding of an experiment that is registered and has never run opens that experiment. It answered that no such definition is registered.
 - An experiment with a "/" in its name is found again when a finding asks to run it again.
 - A finding of old evidence runs the newest registered experiment of that discipline again, or drafts a test that fits. It looked for an experiment with the name of the discipline.
+- MCP: a full path that begins with the name the operator gave the workspace is taken also when the workspace is a link or lies behind one. Before, the server knew only the folder the link leads to, and refused such a path as one outside the workspace.
 
 ### Security
 
@@ -310,6 +311,8 @@ The demo and the servers:
 - Dependencies past known flaws: pageant 0.2.5, setuptools 84.2.1 in the image of forecastd, hono 4.13.28 in the MCP conformance suite. lru 0.12.5 and 34 other packages leave `Cargo.lock`, since Tumult builds the TOON library without its command line program.
 - The services of the demo stack drop every right they do not need, except SigNoz, which stays as its image is.
 - macOS: `/Users`, `/private`, `/System` and `/Library` can not be listed as a secret folder or a folder of load scripts, nor a home folder below `/Users` as a secret folder, as `/home`, `/etc` and `/var` could not already.
+- MCP over HTTP: an answer, a refusal or a resource no longer names the folder of the workspace when the workspace is a link or lies behind one. The server hid only the resolved name of the folder. It now hides both names.
+- MCP over HTTP: a run read by its address (`tumult://run/...`) names no folder of the server, as the answer of `tumult_run_findings` did not already.
 
 ## [3.1.1] - 2026-12-17
 
