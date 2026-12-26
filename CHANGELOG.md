@@ -281,6 +281,8 @@ The demo and the servers:
 - `demo-app` stops at once when Docker stops it.
 - `scripts/lab-check.py --help` no longer deletes the data of the demo.
 - `tumultd` and `tumult-mcp` take port 0, and name the port they got in the log.
+- macOS: a step finds the programs of Homebrew. Its installer lets the group `admin` write `/opt/homebrew/bin`, and Tumult left such a folder out of the path of the steps, so `k6`, `stress-ng` or `redis-cli` from Homebrew counted as missing. The members of `admin` may become root anyway; any other group that may write a folder still leaves it out.
+- A secret file whose link is replaced at the moment it is read is read again, also where the system answers "invalid argument".
 
 ### Security
 
@@ -302,6 +304,7 @@ The demo and the servers:
 - A short TOON text can not take much memory: very long field names of a table in a file of many lines are refused. The MCP server reads at most 1 MB of an experiment.
 - Dependencies past known flaws: pageant 0.2.5, setuptools 84.2.1 in the image of forecastd, hono 4.13.28 in the MCP conformance suite. lru 0.12.5 and 34 other packages leave `Cargo.lock`, since Tumult builds the TOON library without its command line program.
 - The services of the demo stack drop every right they do not need, except SigNoz, which stays as its image is.
+- macOS: `/Users`, `/private`, `/System` and `/Library` can not be listed as a secret folder or a folder of load scripts, nor a home folder below `/Users` as a secret folder, as `/home`, `/etc` and `/var` could not already.
 
 ## [3.1.1] - 2026-12-17
 
