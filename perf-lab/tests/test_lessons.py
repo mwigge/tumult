@@ -94,7 +94,11 @@ def test_each_lesson_sets_the_build_then_loads_the_shop_with_oha(manifest, lesso
     assert experiment["load"]["script"] == "${shop}/checkout"
     # The hypothesis waits until the shop runs the build of the lesson.
     ready, *others = experiment["steady_state_hypothesis"]["probes"]
-    assert ready["provider"]["arguments"][1:] == ["ready", plan["build"]]
+    assert ready["provider"]["plugin"] == "tumult-http"
+    assert ready["provider"]["function"] == "wait_until"
+    assert ready["provider"]["arguments"]["url"] == "${shop}/health"
+    assert ready["provider"]["arguments"]["json_pointer"] == "/build"
+    assert ready["provider"]["arguments"]["json_equals"] == plan["build"]
     # Only the SLO lesson asks for one checkout each second, as a user
     # does: a probe that buys spends a little of the time the load
     # measures, and the other lessons teach those numbers.
@@ -102,10 +106,11 @@ def test_each_lesson_sets_the_build_then_loads_the_shop_with_oha(manifest, lesso
         ["checkout"] if lesson_id == "slo" else []
     )
     for checkout in others:
-        assert checkout["provider"]["arguments"][1:] == ["checkout"]
-        assert checkout["tolerance"] == {
-            "type": "regex",
-            "pattern": '"status":\\s*200\\b',
+        assert checkout["provider"]["function"] == "check"
+        assert checkout["provider"]["arguments"] == {
+            "url": "${shop}/checkout",
+            "expect_status": 200,
+            "timeout_s": 3,
         }
 
 
@@ -124,9 +129,9 @@ def test_the_method_holds_until_the_load_ends_and_the_lesson_waits_for_both(
     lesson = manifest.lesson(lesson_id)
     experiment = experiment_of(lesson)
     held = sum(
-        float(step["provider"]["arguments"][2])
+        float(step["provider"]["arguments"]["seconds"])
         for step in experiment["method"]
-        if step["provider"]["arguments"][1] == "hold"
+        if step["provider"].get("plugin") == "tumult-hold"
     )
     seconds = experiment["load"]["duration_s"]
     assert held > seconds
@@ -271,7 +276,7 @@ def test_the_slo_lesson_names_the_slo_of_the_shop_and_asks_for_the_journey(manif
     # The probe of the operation the SLO names: one checkout, as a user buys.
     probes = experiment["steady_state_hypothesis"]["probes"]
     checkout = next(probe for probe in probes if probe["name"] == "checkout")
-    assert checkout["provider"]["arguments"][1:] == ["checkout"]
+    assert checkout["provider"]["arguments"]["url"] == "${shop}/checkout"
     assert lesson.journey is not None
     assert lesson.journey.answer == "Buy in the shop: GET /checkout"
     assert lesson.predict.answer == lesson.predict.choices[1]

@@ -29,8 +29,7 @@ On <http://localhost:8088/perf/>, select **Find the capacity of the shop**.
 The run promises at least 300 checkouts a second, p95 at most 50 ms, and at
 most 1 % failed checkouts.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-saturation.png,
-the lesson with its promises. -->
+![The lesson with its promises](../images/3.0/screenshots/perf-saturation.png)
 
 ## 2. Predict
 
@@ -54,8 +53,7 @@ the shop. 8 times the users gave twice the throughput, and no more. The
 other users wait in the queue: 32 users / 400 a second = 80 ms for each
 checkout.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-saturation-numbers.png,
-the numbers of the run, near 400 a second and 80 ms. -->
+![The numbers of the run, near 400 a second and 80 ms](../images/3.0/screenshots/perf-saturation-numbers.png)
 
 ## 5. Read the windows and the checks
 
@@ -65,8 +63,7 @@ the capacity met, p95 breached and the errors met: the shop was slow, not
 down. **Journal checks** expects that, and a throughput of at most 440 a
 second.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-saturation-checks.png,
-the windows over the promise, and the checks. -->
+![The windows over the promise, and the checks](../images/3.0/screenshots/perf-saturation-checks.png)
 
 Past 40 users the queue is full, and the shop answers 503 at once. That is
 how a service sheds load.

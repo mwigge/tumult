@@ -86,17 +86,19 @@ pub fn resolve_region(
     explicit: Option<&str>,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<String, CloudError> {
-    if let Some(region) = explicit {
-        if !region.is_empty() {
-            return Ok(region.to_string());
-        }
-    }
-    lookup("AWS_REGION")
-        .or_else(|| lookup("AWS_DEFAULT_REGION"))
-        .ok_or(CloudError::MissingCredential {
-            var: "AWS_REGION",
-            context: "no `region` argument and neither AWS_REGION nor AWS_DEFAULT_REGION set",
-        })
+    // The region names the host of a call: it is checked wherever it
+    // comes from.
+    let region = match explicit.filter(|region| !region.is_empty()) {
+        Some(region) => region.to_string(),
+        None => lookup("AWS_REGION")
+            .or_else(|| lookup("AWS_DEFAULT_REGION"))
+            .ok_or(CloudError::MissingCredential {
+                var: "AWS_REGION",
+                context: "no `region` argument and neither AWS_REGION nor AWS_DEFAULT_REGION set",
+            })?,
+    };
+    crate::parts::checked("region", crate::parts::IdKind::AwsRegion, &region)?;
+    Ok(region)
 }
 
 /// Convenience wrapper for [`resolve_region`] against the real environment.

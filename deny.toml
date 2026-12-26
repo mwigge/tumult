@@ -3,12 +3,12 @@
 
 [advisories]
 ignore = [
-    { id = "RUSTSEC-2024-0320", reason = "transitive through syntect/toon-format; no direct replacement is currently exposed" },
-    { id = "RUSTSEC-2024-0436", reason = "transitive through maintained dependencies including parquet and ratatui" },
+    { id = "RUSTSEC-2024-0320", reason = "yaml-rust transitive through syntect, which typst takes; syntect 5.3.0 is the latest and still has it" },
+    { id = "RUSTSEC-2024-0436", reason = "paste transitive through hayagriva and biblatex, which typst takes; no release without it" },
     { id = "RUSTSEC-2025-0141", reason = "both versions are transitive through syntect and grafeo; no safe compatible upgrade is available" },
     # quick-xml 0.38 is pinned by citationberg 0.7 -> hayagriva 0.10 -> typst 0.15.
     # All three are already at their latest crates.io releases (verified
-    # 2026-10-09: typst 0.15.1, hayagriva 0.10.1, citationberg 0.7.0 — the
+    # 2026-12-24: typst 0.15.1, hayagriva 0.10.1, citationberg 0.7.0 — the
     # latter still depends on quick-xml 0.38), so NO upgrade path exists
     # upstream yet. Exposure is nil: tumult-compliance renders bundled,
     # trusted Typst templates only and never parses untrusted XML — the
@@ -23,7 +23,7 @@ ignore = [
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser transitive via typst; no safe upgrade available" },
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz transitive via typst/krilla; no safe upgrade available" },
     # unsafe-libyaml comes in through serde_yaml 0.9, used directly by
-    # tumult-metrics, tumult-risk and tumult-compliance and pinned
+    # tumult-core, tumult-metrics, tumult-risk and tumult-compliance and pinned
     # transitively by hayagriva 0.10 (typst 0.15). The advisory is an
     # unmaintained notice with no known vulnerability and no patched release;
     # the parser only reads operator-supplied metric, manifest and compliance
@@ -70,6 +70,10 @@ license-files = [{ path = "LICENSE", hash = 0xbd0eed23 }]
 
 [bans]
 multiple-versions = "warn"
+# Two versions of a crate are no error here. toon-format is there twice on
+# purpose: 0.7 reads and writes, and 0.5 (`toon-format-05`) reads the files of
+# Tumult up to 3.1.1 that 0.7 refuses. 0.5 has no advisory, comes without its
+# command line features, and goes in 3.3.0 with the old forms.
 wildcards = "allow"
 
 [sources]

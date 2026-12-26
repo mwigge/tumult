@@ -14,6 +14,8 @@ name: Security
 # - Workflow scan: zizmor over the workflows and the Dependabot settings.
 # - Published images: trivy over the newest images, each week and on
 #   demand, so a finding shows before the next release scans its images.
+#   The same job checks that each image of the repository is on the newest
+#   stable distribution, with its patches.
 #
 # Each tool is pinned: an action by its commit, a binary by its version
 # and its SHA-256. Every job reads the repository and nothing else. Only
@@ -126,21 +128,10 @@ jobs:
       # The version chaos-lab/requirements-dev.txt pins.
       - run: python -m pip install pip-audit==2.10.1
       # Each file as it is pinned: nothing is installed or resolved. An
-      # advisory that can not reach Tumult is ignored by its id, with the
-      # reason above it; docs/security-assessment.md lists them too.
+      # advisory that can not reach Tumult may be ignored by its id
+      # (--ignore-vuln), with the reason above it. Today none is.
       - name: Audit every requirements file of the labs and the services
         run: |
-          ignored=(
-            # black: the flaw is in the GitHub Action of black, which no
-            # workflow uses. CI installs black from PyPI.
-            --ignore-vuln CVE-2026-114134
-            # setuptools builds Timestral in the forecastd image only. The
-            # flaws are in PackageIndex downloads, sdist builds and wheel
-            # installs on Windows, and that build uses none of them.
-            --ignore-vuln PYSEC-2025-49
-            --ignore-vuln PYSEC-2026-3447
-            --ignore-vuln GHSA-xmj3-9gf7-h52w
-          )
           status=0
           for file in \
             chaos-lab/agent/requirements.txt \
@@ -151,7 +142,7 @@ jobs:
             requirements-quality.txt; do
             echo "== $file"
             pip-audit --no-deps --disable-pip --progress-spinner off \
-              "${ignored[@]}" -r "$file" || status=1
+              -r "$file" || status=1
           done
           exit "$status"
 
@@ -192,6 +183,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that each image is on the newest distribution
+        run: python3 scripts/check-distributions.py
       - name: Install trivy
         run: |
           curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \

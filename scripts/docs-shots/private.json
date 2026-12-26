@@ -1,0 +1,8 @@
+[
+ { "name": "an API token", "pattern": "kro_[A-Za-z0-9_-]{8,}" },
+ { "name": "a bearer token", "pattern": "Bearer [A-Za-z0-9._-]{12,}" },
+ { "name": "an email address", "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\\.[A-Za-z]{2,}" },
+ { "name": "a path of a home folder", "pattern": "(?<![A-Za-z0-9_.])/(home|Users)/[A-Za-z0-9._-]+" },
+ { "name": "a path of a clone in a temporary folder", "pattern": "(?<![A-Za-z0-9_.])/(var/)?tmp/[A-Za-z0-9._/-]*\\.env" },
+ { "name": "the work dir of the pictures", "pattern": "docs-shots\\.[A-Za-z0-9]{6}" }
+]

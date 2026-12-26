@@ -34,7 +34,7 @@ method[1]:
         command: systemctl restart postgresql
 ```
 
-`execute` is the only function. Its arguments:
+The arguments of `execute`:
 
 | Argument | Default | What it does |
 |---|---|---|
@@ -49,6 +49,47 @@ The output of the command is the result of the step. A command that exits
 with another code than 0 fails the step, with that code and its stderr.
 Tumult waits up to 30 seconds for the connection and 60 seconds for the
 command.
+
+## Allow a command first
+
+A command on another host can do anything there, so no command of
+`execute` runs on its own. You allow each one, exactly as the step sends
+it. This holds for `tumult run` in your terminal too.
+
+`examples/ssh-remote.toon` has three steps. Start the SSH server of the
+lab and get its key, allow the three commands, then run it:
+
+```bash
+make up-targets
+make ssh-key
+tumult tools allow-step examples/ssh-remote.toon ssh-check
+tumult tools allow-step examples/ssh-remote.toon ssh-uname
+tumult tools allow-step examples/ssh-remote.toon ssh-cpu-stress
+tumult run examples/ssh-remote.toon
+```
+
+Each command writes one entry to `~/.tumult/tools.toon`, or to the file you
+give with `--policy`. The entry holds the host, the port, the user, the key
+file and the command. Change one of them in the step, and it needs a new
+entry. Without an entry the run starts no step and says:
+
+```text
+an SSH command runs only under an exact allow_remote entry
+```
+
+The template `ssh-stress` needs the same for its steps `ssh-check`,
+`ssh-cpu-stress` and `ssh-verify-reachable`.
+
+## On the daemon and the MCP server
+
+A run there uses the SSH identity and the known hosts of the service. So
+each SSH step needs an entry in the tool policy that names its host, its
+user and its port, also a step that runs a bundled tool. An unlisted host
+is refused before Tumult connects. The admin adds the entry with:
+
+```bash
+tumult tools allow-step <experiment file> <step name> --policy <file>
+```
 
 ## Host keys
 

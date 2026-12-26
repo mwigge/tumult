@@ -171,6 +171,12 @@ pub(crate) fn forbidden(msg: impl Into<String>) -> ApiError {
     error(StatusCode::FORBIDDEN, msg)
 }
 
+/// The 404 of a run that is not there. A run that the caller may not see
+/// reads the same. The tour of the labs looks for the first three words.
+pub(crate) fn unknown_run(id: &str) -> String {
+    format!("unknown run id {id:?}. Check it, or look for the run on the page Runs")
+}
+
 /// 404 JSON error response.
 pub(crate) fn not_found(msg: impl Into<String>) -> ApiError {
     error(StatusCode::NOT_FOUND, msg)
@@ -245,6 +251,7 @@ mod tests {
                 decision: decision::APPROVED.into(),
                 note: None,
                 decided_at_ns: 2,
+                outside_production: false,
             })
             .unwrap_err()
     }
@@ -266,6 +273,7 @@ mod tests {
                 requested_by: "ada".into(),
                 requested_at_ns: 1,
                 expires_at_ns: 9,
+                tools: None,
             })
             .unwrap();
         writer
@@ -298,7 +306,10 @@ mod tests {
         let (status, body) = answer(decide(&writer, "ada", "run-1")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert!(
-            body["error"].as_str().unwrap().contains("self-approval"),
+            body["error"]
+                .as_str()
+                .unwrap()
+                .contains("another person has to approve it"),
             "{body}"
         );
 
@@ -309,6 +320,7 @@ mod tests {
                 decision: decision::APPROVED.into(),
                 note: None,
                 decided_at_ns: 2,
+                outside_production: false,
             })
             .unwrap();
         let (status, body) = answer(decide(&writer, "bo", "run-1")).await;

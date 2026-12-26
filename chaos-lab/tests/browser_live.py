@@ -173,7 +173,7 @@ def main() -> None:
             page.set_viewport_size({"width": 1440, "height": 1000})
             start_lesson(page, "db-timeout", BREAKS)
             expect(page.locator("#run-description")).to_contain_text(
-                "during", timeout=15000
+                "running", timeout=15000
             )
             page.get_by_role("button", name="Stop experiment", exact=True).click()
             expect(page.locator("#run-status")).to_have_text("stopped", timeout=25000)

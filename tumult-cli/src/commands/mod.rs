@@ -12,30 +12,36 @@ mod compliance;
 mod daemon_client;
 mod dora;
 mod events;
+mod files;
 mod gameday;
 mod gate;
 mod incident;
 mod init;
+mod install;
 mod load;
 mod manual;
 mod mcp;
 mod new;
 mod org;
 mod perf;
+mod plugin_gaps;
 mod query_guard;
 mod recommend;
 mod report;
 mod roi;
+mod rollback;
 mod run;
 mod slo;
 mod store;
 mod summary;
 mod target_version;
+mod tools;
 mod topology;
 mod trend;
 mod types;
 mod usage;
 mod validate;
+mod why;
 
 pub use usage::{usage_error, UsageError, EXIT_USAGE};
 
@@ -55,11 +61,18 @@ pub use manual::{
 pub use perf::{cmd_perf, exit_code_of, PerfArgs, PerfFailOn};
 pub use recommend::{cmd_agents, cmd_recommend, AgentArgs};
 pub use report::cmd_report;
-pub use run::{cmd_run, cmd_run_with_baseline_mode, NotCompleted, NotStored};
+pub use rollback::cmd_rollback_retry;
+pub use run::{cmd_run, cmd_run_with_baseline_mode, LeftBehind, NotCompleted, NotStored};
 pub use slo::{cmd_slo_check, cmd_slo_export, cmd_slo_import, cmd_slo_suggest, SloCheckFailed};
 pub use store::{
     cmd_import, cmd_store_backup, cmd_store_export, cmd_store_import_legacy, cmd_store_migrate,
     cmd_store_path, cmd_store_purge, cmd_store_restore, cmd_store_stats,
+};
+pub use tools::{
+    cmd_tools_allow_cloud, cmd_tools_allow_function, cmd_tools_allow_host,
+    cmd_tools_allow_load_folder, cmd_tools_allow_name, cmd_tools_allow_plugin,
+    cmd_tools_allow_secret_folder, cmd_tools_allow_step, cmd_tools_allow_target,
+    cmd_tools_check_host, AllowLoadFolderOptions, AllowPluginOptions, AllowStepOptions, NameList,
 };
 pub use tumult_exec::ProviderExecutor;
 
@@ -83,7 +96,8 @@ pub use dora::{
     cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
 };
 pub use init::cmd_init;
-pub use mcp::{cmd_mcp_serve, Transport as McpTransportKind};
+pub use install::{cmd_tools_install, InstallOptions};
+pub use mcp::{cmd_mcp_serve, ServeOptions as McpServeOptions, Transport as McpTransportKind};
 pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;
 pub use roi::{cmd_roi_export, cmd_roi_import, cmd_roi_reconcile, cmd_roi_remove};
@@ -96,11 +110,14 @@ pub use types::{
     build_load_override, parse_duration_str, parse_var_args, ComplianceFramework, ExportFormat,
     LoadOverride, LoadToolArg, ReportFormat,
 };
-pub use validate::{cmd_discover, cmd_validate};
+pub use validate::{cmd_discover, cmd_validate, list_the_plugins_a_run_may_use, name_the_file};
 
 // Crate-internal helpers referenced by sibling submodules via `super::…`.
 pub(crate) use init::print_dry_run;
-pub(crate) use validate::{check_experiment, read_experiment, validate_path_no_symlink};
+pub(crate) use validate::{
+    check_experiment, clear_to_start, read_experiment, tool_policy, validate_path_no_symlink,
+    warn_of_an_old_form,
+};
 
 #[cfg(test)]
 pub(crate) use tumult_exec::native_registry;

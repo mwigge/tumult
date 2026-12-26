@@ -37,7 +37,7 @@ tumult-mcp
 tumult-mcp --transport http --port 3100
 
 # Docker
-docker run --network tumult-e2e -p 3100:3100 tumult-mcp
+docker run --network tumult-e2e -p 127.0.0.1:3100:3100 tumult-mcp
 ```
 
 ## Live Demo
@@ -61,20 +61,20 @@ Available tools: 40
   Access:                 tumult_whoami
 ```
 
-Running a live experiment via HTTP:
+Asking about a run via HTTP. Since 3.1.2 the server over HTTP runs nothing
+itself: it asks `tumultd`, and a person approves the run. See
+[Ask for a run](../guides/mcp-guide.md#ask-for-a-run):
 
 ```
 $ curl POST http://localhost:3100/mcp \
     -d '{"method":"tools/call","params":{
-      "name":"tumult_run_experiment",
-      "arguments":{"experiment_path":"examples/postgres-failover.toon"}}}'
+      "name":"tumult_dry_run",
+      "arguments":{"experiment_path":"examples/postgres-failover.toon",
+                   "environment":"demo"}}}'
 
-status: completed
-duration_ms: 228
-steady_state_before: met: true
-steady_state_after:  met: true
-full_recovery: true
-mttr_s: 0
+allowed: true
+tier: T3
+approver_role: admin
 ```
 
 Querying the persistent analytics store:

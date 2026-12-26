@@ -17,7 +17,6 @@
 # Environment variables:
 #   TUMULT_RNG_WORKERS  - number of workers (default: 4)
 #   TUMULT_RNG_DURATION - seconds each worker runs before self-exit (default: 60)
-#   TUMULT_TW_STATE_DIR - state/pidfile dir (default: /tmp/tumult-timewarp)
 #
 # Exit codes: 0 = workers started.
 set -eu
@@ -26,33 +25,33 @@ set -eu
 
 WORKERS="${TUMULT_RNG_WORKERS:-4}"
 DURATION="${TUMULT_RNG_DURATION:-60}"
-STATE_DIR="${TUMULT_TW_STATE_DIR:-/tmp/tumult-timewarp}"
+# The files of the clock actions live in the folder that Tumult gives
+# each run, under a fixed name.
+STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/timewarp"
 
 validate_integer "TUMULT_RNG_WORKERS" "${WORKERS}"
 validate_integer "TUMULT_RNG_DURATION" "${DURATION}"
 
-mkdir -p "${STATE_DIR}"
+mkdir -p "${STATE_DIR}" "${TUMULT_RUN_DIR:?}/sessions"
 PIDFILE="${STATE_DIR}/entropy-drain.pids"   # shared with entropy-drain for unified rollback
 touch "${PIDFILE}"
 
 if command -v openssl >/dev/null 2>&1; then
-    MODE="openssl rand"
-    LOOP='while :; do openssl rand 1048576 >/dev/null 2>&1 || exit 0; done'
+    MODE="openssl"
 else
-    MODE="/dev/urandom"
-    LOOP='while :; do dd if=/dev/urandom of=/dev/null bs=1M count=1 >/dev/null 2>&1 || exit 0; done'
+    MODE="dd"
 fi
 
-# Each worker runs in its own process group (setsid) and records its leader
-# PID (== PGID), so stop-entropy-drain kills the whole tree as a unit. timeout
-# is the safety net that stops the worker even without an explicit rollback.
-# Values pass via env to keep quoting simple; $0 carries the pidfile path.
-export TW_DURATION="${DURATION}" TW_LOOP="${LOOP}"
-
+# Each worker leads its own session (setsid) and records its pid, so
+# stop-entropy-drain ends the whole worker as a unit, and names its session
+# for Tumult, which ends it with the run. The worker ends itself after
+# the duration. The code of a worker is a fixed script: the duration
+# and the mode reach it as arguments.
 echo "timewarp: applying RNG pressure — ${WORKERS} worker(s) via ${MODE} for up to ${DURATION}s"
 i=0
 while [ "${i}" -lt "${WORKERS}" ]; do
-    setsid sh -c 'echo $$ >> "$0"; exec timeout "$TW_DURATION" sh -c "$TW_LOOP"' "${PIDFILE}" >/dev/null 2>&1 &
+    setsid sh "$(dirname "$0")/../lib/entropy-worker.sh" "${TUMULT_RUN_DIR}" "${DURATION}" "${MODE}" \
+        >/dev/null 2>&1 </dev/null &
     i=$(( i + 1 ))
 done
 

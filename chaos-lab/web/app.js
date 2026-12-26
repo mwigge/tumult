@@ -312,7 +312,7 @@ function renderRun(run) {
     "Experiment results";
   $("run-status").textContent = readable(run.status);
   $("run-description").textContent = active
-    ? `Experiment in progress · ${readable(run.phase)}. Measurements appear as each phase finishes.`
+    ? `Experiment in progress · ${readable(run.phase)}. Measurements appear when Tumult ends the run.`
     : `Experiment ${readable(run.status)}${run.finished_at ? ` · ${formatTime(run.finished_at, true)}` : ""}.`;
   const phaseIndex = phases.findIndex(([key]) => key === run.phase);
   document.querySelectorAll("[data-phase]").forEach((element, index) => {

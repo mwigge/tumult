@@ -1,7 +1,9 @@
 //! The `tumultd serve` wiring: config, TLS ([`tls`]), the OTLP gRPC/HTTP
 //! servers, the background supervisors, and the shutdown drain. The
-//! embedded web UI lives in [`ui`], tests in `tests`.
+//! embedded web UI lives in [`ui`], what a browser is told about an answer
+//! in [`browser_policy`], tests in `tests`.
 
+mod browser_policy;
 #[cfg(test)]
 mod tests;
 mod tls;
@@ -299,15 +301,79 @@ struct Bound {
     http: Option<tokio::net::TcpListener>,
 }
 
-pub(crate) async fn serve() -> Result<()> {
-    serve_on(Bound::default()).await
+/// Serve under the tool policy: `/etc/tumult/tools.toon` when it is there,
+/// else the file of the operator, `tool_policy` or the one
+/// `TUMULT_TOOL_POLICY` names. Both there stops the start.
+pub(crate) async fn serve(tool_policy: Option<std::path::PathBuf>) -> Result<()> {
+    serve_with(Bound::default(), tool_policy_reader(tool_policy)).await
+}
+
+/// Who reads the tool policy of the daemon: the system file when it is
+/// there, else the file of the operator, given as `flag` or in
+/// `TUMULT_TOOL_POLICY`. Nothing a run sends names the file.
+fn tool_policy_reader(flag: Option<std::path::PathBuf>) -> tumult_core::tool_policy::Reader {
+    let operator = flag.or_else(|| {
+        std::env::var_os(tumult_core::tool_policy::POLICY_VARIABLE)
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from)
+    });
+    tumult_core::tool_policy::Reader::Service { operator }
+}
+
+/// Say at the start which tool policy the runs of the daemon use. A file
+/// that can not be taken refuses each run; the daemon still serves.
+fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
+    if let Some(warning) = tumult_plugin::discovery::plugin_path_warning() {
+        tracing::warn!(name: "tool_policy.plugin_path", target: tumult_core::tool_policy::SERVICE_ONLY, { warning = %warning }, "a variable is no longer read");
+    }
+    tumult_exec::warn_of_hidden_processes();
+    tumult_exec::list_plugins_under(reader.clone());
+    let policy = match tumult_exec::load_policy(reader) {
+        Ok(policy) => policy,
+        Err(error) => {
+            tracing::error!(
+                name: "tool_policy.not_taken",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { error.message = %error.for_the_log(), file.path = %error.path().display() },
+                "the tool policy file was not taken; every run is refused until it is fixed"
+            );
+            return;
+        }
+    };
+    tumult_exec::warn_of_unknown_functions(&policy);
+    match (policy.path(), policy.digest()) {
+        (Some(path), Some(digest)) => tracing::info!(
+            name: "tool_policy.loaded",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
+            { tool_policy.path = %path.display(), tool_policy.digest = %digest },
+            "runs use the tools Tumult provides and the entries of this policy file"
+        ),
+        _ => tracing::info!(
+            name: "tool_policy.none",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
+            "no tool policy file; runs use only the tools Tumult provides"
+        ),
+    }
+}
+
+/// [`serve`], on the listeners in `bound`, with the tool policy file of
+/// `TUMULT_TOOL_POLICY`.
+#[cfg(test)]
+async fn serve_on(bound: Bound) -> Result<()> {
+    serve_with(bound, tool_policy_reader(None)).await
 }
 
 /// [`serve`], on the listeners in `bound`. Each one must be bound to its
 /// configured address: the daemon exports its own telemetry to the
 /// configured gRPC address.
-async fn serve_on(bound: Bound) -> Result<()> {
-    let config = Config::from_env().map_err(anyhow::Error::msg)?;
+async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader) -> Result<()> {
+    // A tool policy file the operator names must be there: no other file
+    // takes its place.
+    tool_policy.candidates()?;
+    // A list of production names that can not be read says nothing of what
+    // is production.
+    tumult_core::environment::production_names().map_err(anyhow::Error::msg)?;
+    let mut config = Config::from_env().map_err(anyhow::Error::msg)?;
     // Fail-closed: refuse a token-less OTLP ingest on a network interface.
     config.ensure_ingest_auth().map_err(anyhow::Error::msg)?;
     // A forecast URL the daemon can never use stops the start here, before
@@ -317,14 +383,16 @@ async fn serve_on(bound: Bound) -> Result<()> {
     // a bad cert/key fails startup here with a clear message.
     let tls = load_tls(&config).await?;
     warn_if_plaintext_on_network(&config, tls.is_some());
-    crate::events::starting(&config, tls.is_some());
+    let environment = tumult_core::environment::of_this_process();
+    crate::events::starting(&config, tls.is_some(), environment.as_deref());
+    crate::events::warn_of_no_environment(environment.as_deref());
+    crate::events::warn_of_unclear_names(&config.db_path, environment.as_deref());
 
     // With gRPC TLS enabled, the daemon's own exporter does not dial its
     // public TLS listener: the certificate need not name a loopback address,
     // nor the daemon trust the CA that signed it. It exports to a plaintext
     // listener on an ephemeral loopback port instead: network-facing ingest
     // stays TLS-only while self-telemetry keeps working.
-    // An unspecified public bind (0.0.0.0) exports via localhost.
     let internal_grpc_listener = if tls.is_some() {
         Some(
             tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -333,13 +401,6 @@ async fn serve_on(bound: Bound) -> Result<()> {
         )
     } else {
         None
-    };
-    let loopback = if let Some(listener) = &internal_grpc_listener {
-        format!("http://{}", listener.local_addr()?)
-    } else if config.otlp_grpc_addr.ip().is_unspecified() {
-        format!("http://127.0.0.1:{}", config.otlp_grpc_addr.port())
-    } else {
-        format!("http://{}", config.otlp_grpc_addr)
     };
     // When the ingest is token-guarded the loopback must authenticate too —
     // otherwise its spans are rejected (UNAUTHENTICATED) and silently dropped.
@@ -353,8 +414,8 @@ async fn serve_on(bound: Bound) -> Result<()> {
         );
         map
     });
-    let store = Store::open(&config.db_path).context("open store")?;
-    let writer = store.writer().context("open store writer")?;
+    let (store, writer) =
+        Store::open_to_write(&config.db_path, tumult_lake::Hold::Long).context("open store")?;
     // One writer per lake: the daemon holds the writer lock of its lake as
     // long as it runs, also while no writer of its own is open, so a write
     // from another process is refused. The writer above has a share of it.
@@ -371,6 +432,18 @@ async fn serve_on(bound: Bound) -> Result<()> {
     // addresses exits having started, and touched, nothing.
     let grpc_listener = bind(bound.grpc, config.otlp_grpc_addr, "gRPC server").await?;
     let http_listener = bind(bound.http, config.otlp_http_addr, "HTTP server").await?;
+    // For port 0 the system picked the ports; from here on they are known.
+    config.otlp_grpc_addr = grpc_listener.local_addr()?;
+    config.otlp_http_addr = http_listener.local_addr()?;
+    crate::events::listening(&config);
+    // An unspecified public bind (0.0.0.0) exports via localhost.
+    let loopback = if let Some(listener) = &internal_grpc_listener {
+        format!("http://{}", listener.local_addr()?)
+    } else if config.otlp_grpc_addr.ip().is_unspecified() {
+        format!("http://127.0.0.1:{}", config.otlp_grpc_addr.port())
+    } else {
+        format!("http://{}", config.otlp_grpc_addr)
+    };
 
     // The daemon's own telemetry starts only now that the address it is
     // exported to is bound: started earlier, a slow start (a large store
@@ -382,6 +455,8 @@ async fn serve_on(bound: Bound) -> Result<()> {
         service_name: crate::events::service_name(),
         otlp_endpoint: Some(loopback),
         otlp_headers: loopback_headers,
+        // It runs in many environments, and each run names its own.
+        names_environment: false,
         ..tumult_otel::config::TelemetryConfig::from_env()
     };
     let telemetry = Arc::new(TelemetryShutdown::new(
@@ -401,15 +476,34 @@ async fn serve_on(bound: Bound) -> Result<()> {
     let ingest = ingest.with_entity_events(entities);
 
     // The run queue's executor: the CLI's providers with the run's
-    // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected.
-    let run_factory: tumult_ingest::runs::ExecutorFactory = std::sync::Arc::new(|env| {
-        std::sync::Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env))
-    });
+    // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
+    // under the tool policy, read again for each run.
+    announce_tool_policy(&tool_policy);
+    // The build an approval binds a native plugin to, read while the file
+    // of this process is the one that started.
+    std::thread::spawn(tumult_exec::of_this_build);
+    let run_factory: tumult_ingest::runs::ExecutorFactory = {
+        let reader = tool_policy.clone();
+        std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env))
+    };
+    // What a run may read of this host: the variables and the secret
+    // folders the tool policy lists, read again for each run.
+    let run_sources: tumult_ingest::runs::ServerSources = {
+        let reader = tool_policy.clone();
+        std::sync::Arc::new(move || tumult_exec::take_policy(&reader))
+    };
 
     // Reconcile runs left active by a previous process lifetime (crash,
     // kill -9) before accepting traffic: mark orphaned, attempt rollbacks,
     // record the outcome in each run's audit trail.
-    match tumult_ingest::runs::reconcile_orphans(&ingest, &config.db_path, &run_factory).await {
+    match tumult_ingest::runs::reconcile_orphans(
+        &ingest,
+        &config.db_path,
+        &run_factory,
+        &run_sources,
+    )
+    .await
+    {
         Ok(0) => {}
         Ok(count) => tracing::warn!(
             name: "runs.orphans.reconciled",
@@ -423,12 +517,13 @@ async fn serve_on(bound: Bound) -> Result<()> {
         ),
     }
 
-    let run_queue = tumult_ingest::RunQueue::spawn_with_check(
+    let run_queue = tumult_ingest::RunQueue::spawn_serving(
         ingest.clone(),
         config.db_path.clone(),
         tumult_ingest::RunQueueConfig::from_env(),
         run_factory,
-        run_check(),
+        run_check(tool_policy),
+        run_sources,
     );
 
     // OTLP/gRPC server (tumult exporter target) — TLS when configured.
@@ -626,7 +721,10 @@ async fn serve_on(bound: Bound) -> Result<()> {
             // that no route takes is a 404 of the ingest or the API router.
             // Every other path is the UI to GET and HEAD, and so is /metrics
             // when a browser asks for HTML.
-            .fallback(page_or_no_route);
+            .fallback(page_or_no_route)
+            .layer(axum::middleware::map_response(
+                browser_policy::tell_the_browser,
+            ));
         let result = match http_tls {
             Some(tls_config) => {
                 let handle = axum_server::Handle::new();
@@ -674,6 +772,7 @@ async fn serve_on(bound: Bound) -> Result<()> {
         run_queue,
         writer: writer_task,
     };
+    crate::events::ready(&config, tls.is_some());
     // Both servers are down once this returns; their channel clones
     // (moved into the tasks) are dropped.
     let served = until_both_stop(grpc_server, http_server, &telemetry).await;
@@ -699,19 +798,21 @@ fn entity_events(config: &Config) -> Option<tumult_ingest::EntityEvents> {
 }
 
 /// The check of the run queue: every check of `tumult run`, with the plugins
-/// this daemon finds when the run is dispatched. A plugin removed after a
-/// schedule was stored fails the run of its next fire.
-fn run_check() -> tumult_ingest::runs::RunCheck {
-    std::sync::Arc::new(|experiment, vars| {
-        let discovery = tumult_plugin::discovery::discover_all_report();
-        for warning in &discovery.warnings {
+/// the tool policy of `reader` lets a run use when the run is dispatched. A
+/// plugin removed after a schedule was stored fails the run of its next
+/// fire.
+fn run_check(reader: tumult_core::tool_policy::Reader) -> tumult_ingest::runs::RunCheck {
+    std::sync::Arc::new(move |experiment, vars| {
+        // The log names the file; the caller learns the rule and the line,
+        // and no path.
+        let policy = tumult_exec::take_policy(&reader)?;
+        let warn = |warning: &str| {
             tracing::warn!(
                 name: "runs.plugin_discovery.warning",
                 { warning = %warning },
-                "plugin discovery skipped a path or a manifest"
+                "a script plugin was left out"
             );
-        }
-        tumult_exec::check::check_experiment(experiment, vars, &discovery.plugins)
-            .map_err(|e| e.to_string())
+        };
+        tumult_exec::check::check_under(experiment, vars, &policy, warn).map_err(|e| e.to_string())
     })
 }

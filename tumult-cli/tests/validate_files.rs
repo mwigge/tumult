@@ -21,6 +21,9 @@ actions[1]:
   - name: {action}
     script: actions/{action}.sh
     description: change the target
+    arguments[1]:
+      - name: node
+        type: text
 
 probes[1]:
   - name: {probe}
@@ -75,11 +78,10 @@ fn validate_with(lab: &Lab, definition: &str, args: &[&str]) -> (bool, String, S
         .chain(args)
         .copied()
         .collect();
-    let output = lab
-        .command(&command)
-        .env_remove("TUMULT_PLUGIN_PATH")
-        .output()
-        .expect("run tumult");
+    // The admin allows the plugin folders of the lab: a run never takes a
+    // plugin from the folder it is started in.
+    lab.allow_the_plugins_in("plugins");
+    let output = lab.command(&command).output().expect("run tumult");
     (
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -115,8 +117,9 @@ fn a_function_the_plugin_does_not_have_is_named_with_the_ones_it_has() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         activity 'fault' uses unknown action 'lab-target::pause' (available: take-down, read)"
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         step 'fault' names the function 'pause', and lab-target has no function of that name. Its \
+         functions: take-down, read"
     );
 }
 
@@ -127,8 +130,12 @@ fn a_plugin_that_is_not_installed_is_named_with_the_ones_that_are() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         activity 'fault' uses unknown script plugin 'lab-cache' (available: lab-queue, lab-target)"
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         step 'fault' names the plugin 'lab-cache', and Tumult has no script plugin of that name. \
+         The script plugins: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
+         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-rehearsal, tumult-stress, \
+         tumult-timewarp, lab-queue, lab-target. Is it a plugin of your own? An admin allows its folder \
+         with: tumult tools allow-plugin <folder>"
     );
 }
 
@@ -144,9 +151,8 @@ fn a_key_written_twice_in_a_step_is_named_with_both_lines() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "failed to parse experiment: experiment.toon: \
-         experiment file parse error: key 'name' is written twice in one object \
-         (lines 28 and 29); only the last one would be used"
+        "Tumult cannot read 'experiment.toon': the field 'name' is written twice in one part of \
+         the file, on lines 28 and 29. Only the last one would count, so remove one of them"
     );
 }
 
@@ -406,8 +412,9 @@ fn a_placeholder_that_nothing_fills_is_refused_and_named() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "nothing fills ${zone_a_node}: give a ${name} with --var name=value, and declare a \
-         ${config.name} or ${secrets.group.key} under configuration or secrets"
+        "nothing gives a value to ${zone_a_node}. Give a ${name} its value with --var name=value. \
+         A ${config.name} or a ${secrets.group.key} needs an entry under configuration or secrets \
+         in the file"
     );
 }
 
@@ -435,7 +442,7 @@ fn a_placeholder_of_a_declared_entry_passes_while_its_variable_is_not_set() {
 
     assert!(passed, "{stdout}{error}");
     assert!(
-        stdout.contains("references env var 'LAB_ZONE_A_NODE' which is not set"),
+        stdout.contains("reads the environment variable LAB_ZONE_A_NODE"),
         "{stdout}"
     );
 }
@@ -464,8 +471,12 @@ fn a_guard_of_a_script_plugin_that_is_not_installed_is_named() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         guard 'watch' uses unknown script plugin 'lab-cache' (available: lab-queue, lab-target)"
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         guard 'watch' names the plugin 'lab-cache', and Tumult has no script plugin of that name. \
+         The script plugins: tumult-containers, tumult-db-mysql, tumult-db-postgres, tumult-db-redis, \
+         tumult-kafka, tumult-loadtest, tumult-network, tumult-process, tumult-pumba, tumult-rehearsal, tumult-stress, \
+         tumult-timewarp, lab-queue, lab-target. Is it a plugin of your own? An admin allows its folder \
+         with: tumult tools allow-plugin <folder>"
     );
 }
 
@@ -478,8 +489,9 @@ fn a_control_of_a_function_its_script_plugin_does_not_have_is_named() {
     assert!(!passed, "{stdout}");
     assert_eq!(
         error,
-        "1 step names something this binary cannot run:\n  \
-         control 'lifecycle' uses unknown action 'lab-queue::depth-of' (available: pause, depth)"
+        "Tumult starts nothing, because 1 step has a mistake:\n  \
+         control 'lifecycle' names the function 'depth-of', and lab-queue has no function of that name. Its \
+         functions: pause, depth"
     );
 }
 
@@ -493,7 +505,7 @@ fn a_script_plugin_name_that_is_a_path_is_refused_for_a_guard_and_for_a_control(
 
     let refused = |owner: &str| {
         format!(
-            "invalid script provider in activity '{owner}': \
+            "'{owner}' names its script tool in a way that cannot be read: \
              plugin '../outside' must not contain path separators"
         )
     };
@@ -504,10 +516,8 @@ fn a_script_plugin_name_that_is_a_path_is_refused_for_a_guard_and_for_a_control(
 /// Run `tumult init` with `args` in `lab`.
 fn init(lab: &Lab, args: &[&str]) -> std::process::Output {
     let all: Vec<&str> = ["init"].iter().chain(args).copied().collect();
-    lab.command(&all)
-        .env_remove("TUMULT_PLUGIN_PATH")
-        .output()
-        .expect("run tumult")
+    lab.allow_the_plugins_in("plugins");
+    lab.command(&all).output().expect("run tumult")
 }
 
 #[test]
@@ -615,4 +625,46 @@ fn a_plan_scenario_the_rts_does_not_name_is_refused_with_the_nearest_id() {
         ),
         "{stdout}"
     );
+}
+
+/// A plan with one step that does nothing; `gap` stands inside its provider.
+fn a_step_with(gap: &str, text: &str) -> String {
+    format!(
+        "title: old\nmethod[1]:\n  - name: rest\n    activity_type: action\n    provider:\n      \
+         type: native\n      plugin: tumult-hold\n{gap}      function: noop\n      arguments:\n        \
+         text: {text}\n"
+    )
+}
+
+#[test]
+fn a_file_in_an_old_form_passes_with_a_warning_of_what_to_write() {
+    let lab = Lab::with_state("ok");
+    let warning = "warning: experiment.toon is in an old form that a later release will not read: \
+                   line 8: remove the blank line";
+    for (gap, warned) in [("\n", true), ("", false)] {
+        std::fs::write(lab.path("experiment.toon"), a_step_with(gap, "nothing")).unwrap();
+        for command in [
+            &["validate", "experiment.toon"][..],
+            &["run", "experiment.toon", "--dry-run"],
+        ] {
+            let output = lab.command(command).output().expect("run tumult");
+            let said = String::from_utf8_lossy(&output.stderr);
+
+            assert!(output.status.success(), "{command:?}: {said}");
+            assert_eq!(said.contains(warning), warned, "{command:?}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_value_that_3_1_1_read_otherwise_is_refused_with_what_to_write() {
+    let lab = Lab::with_state("ok");
+
+    let (passed, _, error) = validate(&lab, &a_step_with("", "1."));
+
+    assert!(!passed);
+    let says = "line 10: Tumult 3.1.1 used 1 for 'method[0].provider.arguments.text', and this \
+                version reads \"1.\". A plan may not change with an upgrade, so say which one \
+                you mean: write 1 to keep the value, or \"1.\" for the value of now";
+    assert!(error.contains(says), "{error}");
 }

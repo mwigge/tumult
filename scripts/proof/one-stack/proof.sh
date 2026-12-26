@@ -12,9 +12,8 @@
 #   - every published port of the project is on 127.0.0.1, and the collector
 #     publishes 18888 only, tumultd 14317 and 14318, SigNoz 3301;
 #   - Krönika answers on 127.0.0.1:14318, and so does its web UI;
-#   - a demo run in tumult-mcp (`tumult run`, as demo-check runs it) lands in
-#     Krönika, with the bootstrap token standing in for an empty
-#     TUMULT_MCP_DAEMON_TOKEN;
+#   - with an empty TUMULT_MCP_DAEMON_TOKEN no token of admin stands in:
+#     tumultd refuses the journal of a run of the CLI in tumult-mcp;
 #   - a span sent to the collector inside the network reaches tumultd, and
 #     SigNoz: the SigNoz UI answers, the collector runs with tumultd.yaml and
 #     signoz-1.yaml and never restarted, its exporters to SigNoz sent spans
@@ -59,7 +58,7 @@ done
 # Nothing of the caller's environment may change the stack.
 unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
-    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULT_MCP_TOKEN TUMULTD_FORECAST_URL \
+    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES
 
 work="${PROOF_WORK:-$(mktemp -d)}"
@@ -72,14 +71,13 @@ secret() { python3 -c 'import secrets; print(secrets.token_hex(16))'; }
         echo "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=$(secret)"
         echo "KRONIKA_BOOTSTRAP_TOKEN=kro_proof_$(secret)"
         echo "KRONIKA_INGEST_TOKEN=kro_proof_ingest_$(secret)"
-        echo "TUMULT_MCP_TOKEN=$(secret)"
         echo "TUMULT_MCP_DAEMON_TOKEN="
     } >"$envfile"
 )
 compose=(docker compose --env-file "$envfile" -p "$project"
     -f "$repo/docker/docker-compose.demo.yml" -f "$repo/docker/docker-compose.kronika.yml"
     -f "$repo/docker/docker-compose.labs.yml")
-names=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
     demo-mcp demo-control-panel demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 
@@ -157,6 +155,10 @@ if ! docker build -f "$repo/docker/Dockerfile.tumult" -t tumult "$repo" >"$work/
     echo "the images did not build; see $work/build-run$run.log"
     exit 2
 fi
+# The group of the Docker socket, as make demo writes it: docker-proxy joins it.
+gid="$(docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker.sock \
+    tumult-mcp:demo -c %g /var/run/docker.sock)"
+echo "DOCKER_SOCKET_GID=$gid" >>"$envfile"
 echo "starting the stack (it waits for the seed of Krönika)"
 if ! "${compose[@]}" up -d >"$work/up-run$run.log" 2>&1; then
     echo "the stack did not start; see $work/up-run$run.log"

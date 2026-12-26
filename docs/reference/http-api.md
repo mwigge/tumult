@@ -17,7 +17,7 @@ and the body of each write.
 | Object | Route | Key | What it is |
 |---|---|---|---|
 | user | `/api/users` | `id` | A person with one role and, maybe, environment scopes |
-| token | `/api/tokens` | `id` | A `kro_` secret that acts as its user |
+| token | `/api/tokens` | `id` | A `kro_` secret that acts as its user, for the API or for MCP |
 | definition | `/api/registry` | `id` | An experiment file, stored once by its `content_hash` |
 | run | `/api/runs` | `id` | One request to run a definition, with its `state` |
 | approval request | `/api/approvals` | `run_id` | Why a run waits, its `tier` and when the request expires |
@@ -76,7 +76,7 @@ curl -b jar -X POST "$TUMULT_DAEMON_URL/api/tokens" \
 `201`. `token` (`kro_` and 64 hex) is shown once; the lake keeps its
 SHA-256.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/users-token-created.png, the Users page right after a new token is made, with its secret shown once. -->
+![The Users page right after a new token is made, with its secret shown once](../images/3.1.2/screenshots/users-token-created.png)
 
 ![The Users page with its users and their roles](../images/3.0/screenshots/users.png)
 
@@ -85,9 +85,9 @@ SHA-256.
 ```mermaid
 stateDiagram-v2
   accTitle: The states of a run
-  accDescr: A T0 run is queued at once. Any other tier waits in pending_approval until one approval queues it, a rejection ends it rejected, the request expires, or a stop aborts it. A queued run is validated and runs. A run ends passed, deviated, failed or aborted, by the status of its journal. A stop aborts a run that has not started, and moves a running run to stopping.
-  [*] --> queued: tier T0
-  [*] --> pending_approval: tier T1 to T3
+  accDescr: A T0 run, and outside production a run of an allowed test, is queued at once. Any other run waits in pending_approval until one approval queues it, a rejection ends it rejected, the request expires, or a stop aborts it. A queued run is validated and runs. A run ends passed, deviated, failed or aborted, by the status of its journal. A stop aborts a run that has not started, and moves a running run to stopping.
+  [*] --> queued: T0, or allowed outside production
+  [*] --> pending_approval: any other run
   pending_approval --> queued: approved
   pending_approval --> rejected
   pending_approval --> expired
@@ -111,7 +111,8 @@ stateDiagram-v2
 | `aborted`, `interrupted`, `halted` | `aborted` |
 
 After a daemon restart a left-behind run is `orphaned`, then `aborted`
-once rolled back, or `rollback_pending` when the rollback failed.
+once rolled back, or `rollback_pending` when the rollback failed or a
+process of the run may still run on the host of the daemon.
 
 1. Register the definition (the TOON text):
 
@@ -147,9 +148,11 @@ once rolled back, or `rollback_pending` when the rollback failed.
 
    ![A run page that waits for approval](../images/3.0/screenshots/run-pending-approval.png)
 
-3. Another admin: `POST /api/runs/8b7e.../approve` with `{"note": "ok"}`
-   gives `200`, `"state": "queued"`. `GET /api/runs/8b7e...` returns
-   `run`, `audit` and `approval`.
+3. Another admin reads `GET /api/runs/8b7e...`: `run`, `audit` and
+   `approval`, whose `request` has a `pin_hash` and a `binding`. Then
+   `POST /api/runs/8b7e.../approve` with
+   `{"note": "ok", "pin": "5b1c...", "binding": 1}` gives `200`,
+   `"state": "queued"`.
 
 ### Save an SLO
 
@@ -237,40 +240,106 @@ new events are sent.
 | `POST /api/users/{id}/password` | admin | Set a one-time password. Ends every session and token of the user. |
 | `POST /api/users/{id}/disable` | admin | Turn a user off or on. You cannot turn off yourself. |
 | `POST /api/users/{id}/scopes` | admin | Replace the environment scopes of a user. |
-| `GET /api/tokens` | admin | The API tokens, without their secret. |
-| `POST /api/tokens` | admin | Make a token. The answer holds its secret once. |
-| `POST /api/tokens/{id}/revoke` | admin | Revoke a token. An unknown id is a 404. |
+| `GET /api/tokens` | admin | The tokens, without their secret, each with its `kind`: `api` or `mcp`. |
+| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. A name has 1 to 128 characters, with no control or format character (else 400). A user holds at most 20 live tokens for MCP (else 409). At most 10 tokens for MCP are made for one user in a minute (else 429 with `Retry-After`). |
+| `GET /api/tokens/mine` | viewer | Your own tokens, without their secret. A session or a token for the API only. |
+| `POST /api/tokens/{id}/revoke` | viewer | Revoke a token. An admin revokes any token. Any other user revokes only a token for MCP of their own; one revoked before answers 200 again, as it is theirs. Any other id is the same 404 as an unknown one. |
+| `GET /api/mcp/principal` | viewer | Who a token for MCP names: `user_id`, `username`, `role` and `environments`. Only a token for MCP opens it. The MCP server asks it for each caller. See [Tokens for agents](../guides/mcp-guide.md#tokens-for-agents). |
+
+#### Routes for a token for MCP
+
+A token for MCP opens these routes and no other. Each keeps the role and the
+environments of its user. No such token approves, rejects or stops a run, or
+breaks the glass.
+
+| Route | For |
+|---|---|
+| `GET /api/mcp/principal` | Who the token names |
+| `GET /api/candidates` | `tumult_suggest_experiments` |
+| `GET /api/backlog` | `tumult_backlog` |
+| `POST /api/drafts`, `GET /api/drafts/{id}` | `tumult_draft_experiment`, and a dry run or a run of a draft |
+| `POST /api/runs/validate`, `POST /api/runs/dry-run` | `tumult_dry_run` |
+| `POST /api/runs` | `tumult_submit_run`: a run, with its user as the requester |
+| `GET /api/runs/{id}` | `tumult_run_status` |
+| `GET /api/risks`, `GET /api/dr`, `GET /api/slos`, `GET /api/slos/{id}/runs` | `tumult_risks`, `tumult_due` |
+| `GET /api/experiments`, `GET /api/experiments/{id}` | `tumult_run_findings`, `tumult_compare_runs` |
+| `GET /api/dora/{article}` | `tumult_evidence` |
+| `GET /api/starmap`, `GET /api/gamedays/board`, `GET /api/gamedays/{id}/scoreboard` | The [resources](../guides/mcp-guide.md#resources) |
 
 ### Runs, approvals and schedules
 
 | Route | Role | What it does |
 |---|---|---|
-| `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. |
+| `GET /api/candidates` | viewer | The faults worth a run on the targets of the registered definitions, the most urgent first, in the environments of the caller. Query: `env`, `limit` (1 to 50, 10 by default). See [How Tumult suggests an experiment](../concepts/suggested-experiments.md). |
+| `GET /api/backlog` | viewer | Each draft with its candidate, its runs, the open risks that rest on them and the re-test, the newest first. Query: `env`, `target`, `draft`, `candidate`, `run` (its id or that of its evidence), `risk`, `limit` (1 to 100, 20 by default). See [What came of a draft](#what-came-of-a-draft). |
+| `POST /api/drafts` | operator | Make a draft of a candidate. It passes the checks of `validate`, starts nothing and approves nothing. See [Drafts](#drafts). |
+| `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions, what a person has to do, and what came of it. Query: `version`; without it, the version asked for last. An unknown version is a 404. |
+| `GET /api/registry` | viewer | The experiment definitions the run queue can run, newest first. GameDays are not on it. At most 500 files, and beside them at most 500 drafts. A draft has `draft` with its `id`, `version` and `environment`, and only those who see that environment get it. |
 | `GET /api/registry/{id}` | viewer | One definition. |
-| `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`. |
-| `POST /api/runs/dry-run` | operator | The plan of a registered definition, with nothing run. Secret values are masked. |
-| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, any other tier waits for approval. A full queue is a 429. |
+| `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`, and `warnings` when the file is in a form that a later release will not read. |
+| `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. `plan.scope` is its [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan). |
+| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, and so does a run of an [allowed test](../guides/execution-bindings.md) outside production. Any other run waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
-| `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval and `cannot_approve`. |
+| `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval, `cannot_approve` and the `draft` it is a run of. `run.approved_by_requester` is `true` when one person asked for it and approved it. `approval.note` says so in words, or that an admin used break-glass, or that it is not known; it is `null` when another person approved it. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
 | `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
-| `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. |
+| `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. A run that ended, or waits for its rollback, is a 409 with its `state`. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
-| `GET /api/approvals` | viewer | The runs that wait for approval. |
-| `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. You cannot approve your own run. |
+| `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |
+| `GET /api/approvals` | viewer | The runs that wait for approval, and `daemon_environment`. `environment_notes` tells an admin of names that do not say whether they are production. In each row, `asked_by_you` says that you asked, and `needs_another_person` why the one who asked can not approve it, or `null`. |
+| `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. In production you cannot approve your own run: see [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). A plan or a tool that changed since the request, or since you read it, is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
-| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. |
+| `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. The answer lists in `changed` the files that changed since the request, which the run takes as they are. A run that an approval on record can start already is a 409. |
+| `GET /api/bindings` | viewer | The [allowed tests](../guides/execution-bindings.md) of your environments, without fingerprints. `kept_by_operator` says that the list is a file only the operator changes. `you_may_change` is for you. A line with no `id` is one the operator wrote. |
+| `POST /api/bindings` | admin | Allow a test in one environment and on one target: a 201 with the `binding`. A plan that could not start is a 422 with its `refusals`. A list that the operator keeps is a 409. An admin with environment scopes and an agent get a 403. |
+| `POST /api/bindings/{id}/delete` | admin | Take it back. A line that the operator wrote is a 409. |
 | `GET /api/events` | viewer | The audit events of every run, newest first. Query: `run_id`, `event`, `limit`, `before`. |
-| `GET /api/schedules` | viewer | The schedules. |
-| `POST /api/schedules` | operator | Make a schedule. |
+| `GET /api/schedules` | viewer | The schedules, each with the state of its last run in `last_run_state`. |
+| `POST /api/schedules` | operator | Make a schedule. A plan the daemon could not run is a 422 with each refusal. |
 | `POST /api/schedules/{id}/enable` | operator | Turn a schedule on or off. |
 | `POST /api/schedules/{id}/delete` | operator | Delete a schedule. |
 | `GET /api/gamedays` | viewer | The GameDays, newest first. |
 | `GET /api/gamedays/{id}` | viewer | One GameDay and its plan. |
 | `GET /api/gamedays/{id}/scoreboard` | viewer | The campaigns of one GameDay, newest first, with their score, medal and steps. See [GameDay scores](#gameday-scores). The answer also lists every achievement, earned or not. |
 | `GET /api/gamedays/board` | viewer | Every GameDay with its latest and best score and the `sources` of its campaigns, the teams ranked by points, and every achievement a campaign can earn. See [GameDay scores](#gameday-scores). |
-| `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. |
+| `POST /api/gamedays/validate` | operator | Check a GameDay and its experiments, and register them. `warnings` has each file in a form that a later release will not read. |
 | `POST /api/gamedays/{id}/runs` | operator | Start a GameDay campaign. A second campaign of the same GameDay while one runs is a 409. |
+
+#### Drafts
+
+| Question | Answer |
+|---|---|
+| What does a caller send? | The id of a candidate, and `values` for the names in its `may_set`. No text, path, address or program |
+| Who sees a draft? | Those who see its environment. To anyone else its id, its `registry_id` and its candidate are a 404 |
+| Asked twice? | One draft: a 200 with `made: false`. Another value makes the next version, with another hash |
+| An older value again? | The older version, with its text and its `registry_id`. It is the one asked for last, so it is what the draft is now. `newest_version` names the newest |
+| What when someone registers the same text? | A file with a `registry_id` of its own. The draft stays as it is, and the answer is that of any file |
+| Where may it run? | In its own environment only. Elsewhere it is a 422 |
+| Which tier? | T3 until an admin [binds](../guides/execution-bindings.md) it. Then the tier of its shape |
+| How many? | 50 a user in 24 hours, and 64 kB each. A new version counts, and so does asking for an older value again. More is a 409 |
+| What when the daemon would not run it? | A 200 with `valid: false` and each refusal, as `validate` answers. Nothing is kept |
+
+#### What came of a draft
+
+`came_of_it` is in `GET /api/drafts/{id}` and in each row of
+`GET /api/backlog`. The links go both ways:
+
+```mermaid
+flowchart LR
+    accTitle: From a candidate to its re-test, and back
+    accDescr: A candidate names its drafts. A draft names its candidate and its runs. A run names its draft, and its evidence. A risk names the runs it rests on, and the backlog finds the draft of a risk. A later run is the re-test.
+    candidate[Candidate] <--> draft[Draft]
+    draft <--> run[Run]
+    run <--> risk[Open risk]
+    run --> retest[Re-test: the next verdict]
+```
+
+| Field | What it says |
+|---|---|
+| `says` | The answer in one sentence, such as `Tested: it held in the run ...` |
+| `runs` | Each run of the text of a version in the environment of the draft, the oldest first, with its `state` and `experiment_id`. Also a run of a file with the same text. A run in another environment does not count |
+| `risks` | The open risks whose evidence names one of these runs |
+| `retest` | For the last run that broke something: `due`, or `held` with the run that showed it. `null` when nothing broke |
 
 #### GameDay scores
 
@@ -296,11 +365,11 @@ new events are sent.
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/overview` | viewer | The cards and charts of the Overview. Query: `range`. |
-| `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`, `slo`. `slo` keeps the runs whose objectives named that SLO, and no manual record. |
+| `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`, `slo`, `env`. `env` keeps one environment, one of yours, else 403. `slo` keeps the runs whose objectives named that SLO, and no manual record. At most the newest 500 that match. |
 | `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. |
 | `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
-| `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. |
+| `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. The id of a run of the daemon itself is a 409. |
 | `POST /api/import/gameday` | operator | Store a GameDay that `tumult gameday run` ran, after the journals of its runs, as a campaign of the GameDays page. It joins a GameDay of the same text, or registers it. Answers `imported` (`false` for a campaign the lake has), `gameday_registry_id` and `campaign_id`. Not for a user with environment scopes. |
 | `POST /api/roi/imports` | operator | Import the register of information in the body: a report package as a zip, or one table file. Query: `name` (the file name), `lei` (needed for a table file). At most 64 MiB. Answers `outcome` (`created` or `duplicate`), the rows of each template, the warnings and the register in force (`in_force`); a refused file is a 400. Not for a user with environment scopes. See [Import the register of information](../guides/dora-register.md#import-the-register-of-information). |
 | `DELETE /api/roi/imports/{id}` | operator | Remove an import of the register of information with each of its rows. Answers the register in force after it (`in_force`); an unknown id is a 404. Not for a user with environment scopes. See [The register in force](../guides/dora-register.md#the-register-in-force). |
@@ -332,14 +401,15 @@ new events are sent.
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/starmap` | viewer | The Star Map graph. See [Star Map data](../guides/star-map-data.md). |
+| `GET /api/starmap/dependants` | viewer | What depends on a target, by its name on the Star Map. Query: `target` (1 to 10 times), `env`, `range`. An environment outside your scopes is a `403`. See [What depends on a target](../guides/star-map.md#what-depends-on-a-target). |
 | `GET /api/topology` | viewer | The older call graph of services and targets, kept beside the Star Map. Query: `range`. |
 | `GET /api/topology/suggest` | operator | The declared topology with the calls it does not declare, as a TOML file to review. Stores nothing. |
 | `GET /api/scores` | viewer | The [compliance score](kronika-shared.md#the-scores) of each experiment and target, and `portfolio`, the company score. Query: `range`. |
 | `GET /api/scores/tree` | viewer | The compliance score of each unit of `org.yaml`. Query: `node`, `range`. |
 | `GET /api/gate/{target}` | viewer | The gate of a target: `pass`, `warn` or `fail`, with reasons. Query: `min_score`, `max_age_days`, `env`, `retest` (`off`, `warn` or `fail`, default `warn`: what an open re-test after a change does to the verdict), `version` (a new version of the target: whether it would ask for a re-test). Blocks `functions`, `dora` (the evidence status of the DORA rows of those functions) and `retest` (`setting`, `state`, `open`, `unknown`, `preview`). See [`tumult gate`](../guides/cli-reference.md#tumult-gate). |
-| `GET /api/risks` | viewer | The risk scan: findings, ranked. A re-test after a change that no test answered yet is the finding `retest_after_change`. Query: `env`. |
+| `GET /api/risks` | viewer | The risk scan: findings, ranked. A re-test after a change that no test answered yet is the finding `retest_after_change`. Query: `env`. For an operator each finding has [`test`](#the-test-of-a-finding). |
 | `POST /api/risks/{id}/suppress` | operator | Accept a finding for a while. |
-| `POST /api/risks/{id}/recommend` | operator | Turn a finding into a registered experiment and an autopilot candidate. |
+| `POST /api/risks/{id}/recommend` | operator | Turn a finding into a draft that fits its target, or the experiment to run again, and an autopilot candidate. |
 | `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
 | `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-recovery.md#disaster-recovery). |
 | `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
@@ -355,7 +425,22 @@ new events are sent.
 | `GET /api/dora/export/results` | viewer | The DORA view of one legal entity as OSCAL 1.2.1 assessment results, a file to save. Query: `lei`, `profile`, `env`, `year`, as for `GET /api/dora`. |
 | `GET /api/dora/export/roi` | viewer | The same file as `GET /api/roi/b_06.01.csv`. Not for a user with environment scopes. |
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
-| `POST /api/topology` | admin | Check a topology file and put it in place of the declared topology at once. The body is the TOML file of `tumult topology import`. The answer has the counts of `services` and `dependencies`. A caller with environment scopes gets `403`. |
+| `POST /api/topology` | admin | Check a topology file and put it in place of the declared topology at once. The body is the TOML file of `tumult topology import`. The answer has the counts of `services` and `dependencies`. A file over 2 MiB gets `413`. A caller with environment scopes gets `403`. |
+
+#### The test of a finding
+
+`GET /api/risks` tells an operator, an approver and an admin of each finding
+whether Tumult can make a test of it. A viewer and an agent do not get the
+field.
+
+| Field of `test` | What it says |
+|---|---|
+| `can_make` | Whether `POST /api/risks/{id}/recommend` can make the test |
+| `why_not` | Only when it can not: the whole reason, as `recommend` gives it |
+| `what_to_do` | Only when it can not: one short line for the reader |
+
+The list drafts and keeps nothing. So `recommend` can still refuse a test for a
+reason that only a draft shows, such as a program that is missing.
 
 ### Incidents
 
@@ -482,7 +567,7 @@ A field with `?` is optional.
 | `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
-| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?}`. By default the token is yours and does not expire. |
+| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server. It opens [a few routes](#routes-for-a-token-for-mcp) and no other. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |
 
 Scopes are `env_scopes` or `environments`.
 
@@ -490,13 +575,16 @@ Scopes are `env_scopes` or `environments`.
 
 | Route | Body |
 |---|---|
+| `POST /api/drafts` | `{"candidate", "values"?}`: the `id` of a candidate, and a text for each name in its `may_set` you want to set. Any other field is a 422. |
 | `POST /api/runs/validate` | `{"toon", "vars"?}`: the definition as TOON text, and values for its placeholders |
 | `POST /api/runs/dry-run` | `{"registry_id", "vars"?, "env"?, "target"?}` |
-| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run: when the inputs changed since, the run is a 409. |
-| `POST /api/runs/{id}/approve` | `{"note"?}`. Any other field is a 422. |
+| `POST /api/runs` | `{"registry_id", "vars"?, "env"?, "target"?, "execution_hash"?, "request_key"?}`. `env` is `dev` by default. `execution_hash` is the preview token of the dry run, for its plan, `env` and `target`: when one of them changed, or the daemon restarted, the run is a 409. A dry run without an `env` gives a token that no run takes. `request_key`, 1 to 128 characters, names the request: a second one of the same user with the same key is a 200 with the first run and `already_asked`. With another definition, value, `env` or `target` it is a 409 that names the first run and its state. The key names that run for good: choose a new one to ask again. |
+| `POST /api/bindings` | `{"registry_id", "vars"?, "env", "target"?, "execution_hash"?}`. With the `execution_hash` of a dry run, another plan than the one you saw is a 409. Any other field, such as a fingerprint, is a 422. |
+| `POST /api/bindings/{id}/delete` | `{}` |
+| `POST /api/runs/{id}/approve` | `{"note"?, "pin", "binding"}`: `pin_hash` and `binding` of the request you read, in `approval.request` of `GET /api/runs/{id}`. Any other field is a 422. |
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
-| `POST /api/runs/{id}/break-glass` | `{"justification"}`, 10 characters or more |
-| `POST /api/runs/{id}/stop`, `POST /api/runs/stop-all` | none |
+| `POST /api/runs/{id}/break-glass` | `{"justification", "pin", "binding"}`: 10 characters or more, and what `approve` takes |
+| `POST /api/runs/{id}/stop`, `POST /api/runs/stop-all`, `POST /api/runs/{id}/retry-rollback` | none |
 | `POST /api/schedules` | `{"name", "registry_id", "interval_s", "vars"?, "env"?, "target"?}`. `interval_s` is 60 or more. |
 | `POST /api/schedules/{id}/enable` | `{"enabled": true}` or `false` |
 | `POST /api/gamedays/validate` | `{"toon", "experiments"?}`: the GameDay as TOON text, and the TOON text of each experiment it names, by the path the GameDay uses |
@@ -517,10 +605,37 @@ One person approves a run. `approver_role` is `admin` for T3, else
 |---|---|
 | 200, `"state": "queued"` | The run starts. |
 | 403 | You asked for the run, you lack the role or the environment, or the run has no execution binding and your access has environment scopes. Nothing is recorded. |
-| 409 | The run does not wait for approval, or its request changed or expired. |
+| 409 | The run does not wait for approval, or its request expired. |
+| 409, `reason` `changed` | The plan or a tool changed. The list `changed` names what. The request binds it as it is now: read it and approve again. |
+| 409, `reason` `read_again` | `pin` or `binding` is missing, or is not the one of now. The answer has `pin`, `binding` and `tools` as they are. |
+| 422 with `refusals` | The run could not start as things are now. The run keeps waiting. |
 | 422 with `rule` and `reason` | A rule of a tier T3 run holds it. The run keeps waiting. |
 | 422 without a `rule` | The autopilot policy file of the daemon did not load, so no T3 run can be approved. |
 | 429 | The run queue is full. Approve again later. |
+
+### Retry a rollback
+
+```bash
+curl -X POST "$TUMULT_DAEMON_URL/api/runs/8b7e.../retry-rollback" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+| Status | Answer |
+|---|---|
+| `200` | `{"run_id": "8b7e...", "rollback": "completed"}`: the run is now `aborted` |
+| `200` | `{"run_id": "8b7e...", "rollback": "completed", "note": "the rollback steps ran, on a retry by alice; nobody could check for processes left behind on the host"}`: the run is now `aborted` |
+| `200` | `{"run_id": "8b7e...", "rollback": "still pending", "reason": "the stored rollback did not run to its end; the log of the service says why"}` |
+| `200` | `{"run_id": "8b7e...", "rollback": "closed", "note": "closed by alice with its rollback not complete: a fault may still be active: ..."}`: the run is now `aborted` |
+| `404` | `{"error": "unknown run id \"8b7e...\". Check it, ..."}` |
+| `409` | `{"error": "the run has no pending rollback", "state": "completed"}` |
+
+The body may be left out. With `{"close": true}` a run whose rollback can
+still not complete ends as it is, and the audit trail gets `rollback_closed`.
+
+The audit trail of the run gets `rollback_retry_requested` with your name.
+The CLI does the same with `tumult rollback retry <RUN_ID>`, and with
+`--close`. See
+[Recovery after a crash](../architecture/runs-and-approvals.md#recovery-after-a-crash).
 
 ### Evidence, risks and reports
 
@@ -538,7 +653,7 @@ One person approves a run. `approver_role` is `admin` for T3, else
 | `POST /api/incidents/import` | The file as `application/octet-stream`, at most 4 MiB. A larger one is a 413. Query: `format` (`tumult`, `fi-se-v2` or `cssf-dictir-v1`) and `link=<kind>=<target>`, once per link. For a report to an authority also `lei` (once per affected entity, one import each), `reference` (field 2.1) and `submitted_at` (RFC 3339). |
 | `POST /api/incidents/{lei}/{ref}/links` | `{"kind", "target"}`. The kind is `function`, `service`, `workload` or `test`. Any other field is a 422. |
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
-| `POST /api/risks/{id}/recommend` | none. The answer holds the experiment it registered and, when the daemon has an autopilot policy, the decision of the gate. A finding no experiment fits is a 422. |
+| `POST /api/risks/{id}/recommend` | none. The answer holds the experiment and, when the daemon has an autopilot policy, the decision of the gate. A new experiment is a [draft](../concepts/suggested-experiments.md) of a fault or a load that fits the target: `experiment.draft` has its id. When nothing fits, the answer is a 422 that says why, and nothing is kept. |
 | `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
 | `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slo-define.md#the-slo-file). Any other key is a 400. |
 | `POST /api/slos/{id}/activate`, `POST /api/slos/{id}/retire` | none. The answer is `{"id", "version", "status", "added"}`. |

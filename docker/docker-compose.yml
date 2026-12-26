@@ -11,13 +11,21 @@
 #     -f docker-compose.observability.yml up -d   # full platform
 #
 # Ports use 1xxxx range to avoid conflicts with local services.
+#
+# The targets are the compose project tumult-targets. With no name they
+# were the project `docker`, the name of this folder, which the other
+# files of the folder share. Each container keeps the name it had then,
+# such as docker-postgres-1, since the examples name the containers.
+
+name: tumult-targets
 
 services:
   # ── PostgreSQL 16 ────────────────────────────────────────────
   postgres:
+    container_name: docker-postgres-1
     image: postgres:16-alpine
     ports:
-      - "15432:5432"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:15432:5432"
     environment:
       POSTGRES_USER: tumult
       # LOCAL TESTING ONLY — do not expose. Hardcoded demo credential for the
@@ -37,9 +45,10 @@ services:
 
   # ── Redis 7 ──────────────────────────────────────────────────
   redis:
+    container_name: docker-redis-1
     image: redis:7-alpine
     ports:
-      - "16379:6379"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:16379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -49,11 +58,12 @@ services:
     networks:
       - tumult-e2e
 
-  # ── MySQL 8 ──────────────────────────────────────────────────
+  # ── MySQL 8.4 ──────────────────────────────────────────────────
   mysql:
-    image: mysql:8.0
+    container_name: docker-mysql-1
+    image: mysql:8.4
     ports:
-      - "13306:3306"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13306:3306"
     environment:
       # LOCAL TESTING ONLY — do not expose. Hardcoded demo credential for the
       # throwaway e2e target container; never reuse outside this compose stack.
@@ -70,9 +80,10 @@ services:
 
   # ── Kafka 3.8 (KRaft — no ZooKeeper) ────────────────────────
   kafka:
+    container_name: docker-kafka-1
     image: apache/kafka:3.8.0
     ports:
-      - "19092:19092"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:19092:19092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -98,12 +109,13 @@ services:
   # ── SSH Server (for remote execution testing) ────────────────
   sshd:
     # The Pumba stress steps of the examples start this image by name.
+    container_name: docker-sshd-1
     image: tumult-sshd:lab
     build:
       context: .
       dockerfile: Dockerfile.sshd
     ports:
-      - "12222:22"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:12222:22"
     healthcheck:
       # nc is in the image (busybox); ssh-keyscan is not.
       test: ["CMD-SHELL", "nc -z localhost 22 || exit 1"]

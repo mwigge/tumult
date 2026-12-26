@@ -2,7 +2,7 @@
 
 `make lab-check` runs it through labs/journey/run.sh, once the lessons and
 the separation checks have passed. The journey is one path: the labs
-shell, the first lesson of the Tour, its run in Krönika and back, the
+shell, the first lesson of the Tour, its run approved in Krönika and back, the
 chaos lab, its first lesson (predict, run, verdict) and its run in
 Krönika, Reset the lab, and where to go next. The walk follows the path
 in the light and the dark theme, at 1440 and 390 px wide, and saves a
@@ -19,11 +19,12 @@ browser reaches these two and nothing else.
 
 Krönika asks for a sign in. The password of admin in .env is for the first
 sign in only: it must be changed then, and the printed one would stop
-working. So the walk signs in as a user of its own. With the token of
-admin it makes the user lab-journey (role viewer, every environment),
-gives it a new one-time password before each walk, signs in with it as a
-first-time user does (the form for a new password too), and disables the
-user at the end.
+working. So the walk signs in as a user of its own. The first lesson of the
+Tour asks for a run as the user demo-tour, and an admin approves it. So the
+walk makes the user lab-journey (role admin, every environment) with the
+token of admin, gives it a new one-time password before each walk, signs in
+with it as a first-time user does (the form for a new password too),
+approves the run on its page, and disables the user at the end.
 
 The walk runs in a child process, and ends within --timeout seconds (1200
 by default): once the time is up, the walk stops its child and the browser
@@ -60,8 +61,10 @@ THEMES = ("light", "dark")
 WIDTHS = (1440, 390)
 HEIGHT = 900
 LOOPBACK = frozenset({"localhost", "127.0.0.1"})
-# The user the walk signs in to Krönika as.
+# The user the walk signs in to Krönika as. An admin approves a run of tier
+# T3, as each run of the Tour is.
 USER = "lab-journey"
+ROLE = "admin"
 TOKEN_KEY = "KRONIKA_BOOTSTRAP_TOKEN"
 # How long the walk waits for a page, and for a run of a lesson, in ms.
 STEP_MS = 30_000
@@ -88,11 +91,11 @@ class Step:
 STEPS = (
     Step("shell", "Open the labs shell: it starts with the tour"),
     Step("tour", "Take the tour: its first lesson is open"),
-    Step("tour-run", "Run the first lesson: it is saved in Krönika"),
-    Step("kronika-sign-in", "Open the run in Krönika: it asks for a sign in"),
+    Step("tour-run", "Run the first lesson: it asks, and waits for a person"),
+    Step("kronika-sign-in", "Open the request in Krönika: it asks for a sign in"),
     Step("kronika-new-password", "Sign in for the first time: set a new password"),
-    Step("kronika-run", "Sign in again: Krönika shows the run"),
-    Step("back-to-tour", "Back to the lab: Krönika links back to the tour"),
+    Step("kronika-run", "Sign in again and approve the run: it runs"),
+    Step("back-to-tour", "Back in the tour: the run is saved in Krönika"),
     Step("chaos", "All labs, then the chaos lab: Tumult and the sandbox are ready"),
     Step("chaos-predict", "Pick the first lesson and predict what the fault does"),
     Step("chaos-run", "Run the lesson: the shell names the lab that runs"),
@@ -295,15 +298,19 @@ def find_user(stack: Stack) -> str | None:
 
 
 def journey_user(stack: Stack) -> str:
-    """The id of the user lab-journey, made by admin when it is missing."""
+    """The id of the user lab-journey, made by admin when it is missing. One
+    of an older walk only read, so it gets the role."""
     found = find_user(stack)
     if found is not None:
+        status, said = ask(stack, "POST", f"/api/users/{found}/role", {"role": ROLE})
+        if status != 200:
+            raise Unusable(f"admin cannot make {USER} an {ROLE} ({status}: {said}).")
         return found
     status, made = ask(
         stack,
         "POST",
         "/api/users",
-        {"username": USER, "role": "viewer", "password": secrets.token_hex(16)},
+        {"username": USER, "role": ROLE, "password": secrets.token_hex(16)},
     )
     if status != 201:
         raise Unusable(f"admin cannot make the user {USER} in Krönika ({status}).")
@@ -341,6 +348,7 @@ class State:
     password: str
     page: Any
     kronika: Any = None
+    request: str = ""
     tour_run: str = ""
     chaos_run: str = ""
     errors: list[str] = field(default_factory=list)
@@ -386,6 +394,21 @@ def run_link(state: State, href: str | None, lab: str) -> str:
     return found.group(1) if found else ""
 
 
+def request_path(state: State, href: str | None) -> str:
+    """The path of the page of the request in the Krönika of this stack."""
+    check(bool(href), "the page has no link to the request in Krönika")
+    check(
+        state.stack.is_kronika(href or ""),
+        f"the request link goes to another Krönika than the one of this stack: {href}",
+    )
+    path = urlsplit(href or "").path
+    check(
+        re.fullmatch(r"/runs/[^/]+", path) is not None,
+        f"the request link is not the page of a run: {href}",
+    )
+    return path
+
+
 def step_shell(state: State) -> None:
     from playwright.sync_api import expect
 
@@ -420,14 +443,11 @@ def step_tour_run(state: State) -> None:
     expect(run).to_be_enabled()
     run.click()
     expect(
-        page.get_by_role("heading", name="Saved in Krönika", exact=True)
+        page.get_by_role("heading", name="A person approves this run")
     ).to_be_visible(timeout=RUN_MS)
-    expect(page.locator("#run-verdict")).to_contain_text("went as planned")
-    link = page.get_by_role("link", name="Open the run in Krönika")
-    state.tour_run = run_link(state, link.get_attribute("href"), state.tour_url)
-    expect(
-        page.get_by_role("button", name=re.compile("^Next lesson: "))
-    ).to_be_visible()
+    link = page.get_by_role("link", name="Open the request in Krönika")
+    state.request = request_path(state, link.get_attribute("href"))
+    expect(page.locator("#run-said")).to_contain_text("No step ran yet")
     to_top(page.locator("#result-panel"))
 
 
@@ -436,7 +456,7 @@ def step_kronika_sign_in(state: State) -> None:
 
     page = state.page
     with page.context.expect_page() as opened:
-        page.get_by_role("link", name="Open the run in Krönika").click()
+        page.get_by_role("link", name="Open the request in Krönika").click()
     kronika = state.watch(opened.value)
     state.kronika = kronika
     kronika.wait_for_url(re.compile(r"/login\?next="))
@@ -465,22 +485,42 @@ def step_kronika_run(state: State) -> None:
     kronika.get_by_label("Username").fill(USER)
     kronika.get_by_label("Password", exact=True).fill(state.password)
     kronika.get_by_role("button", name="Sign in", exact=True).click()
-    kronika.wait_for_url(re.compile(rf"/experiments/{re.escape(state.tour_run)}\?lab="))
-    expect(kronika.locator(".page-head")).to_contain_text(state.tour_run)
-    back = kronika.get_by_role("link", name="Back to the lab", exact=True)
-    expect(back).to_have_attribute("href", state.tour_url)
+    kronika.wait_for_url(re.compile(re.escape(state.request)))
+    expect(kronika.get_by_text("demo-tour").first).to_be_visible()
+    kronika.get_by_role("button", name="Approve", exact=True).click()
+    expect(kronika.get_by_text("Approved", exact=False).first).to_be_visible(
+        timeout=RUN_MS
+    )
 
 
 def step_back_to_tour(state: State) -> None:
     from playwright.sync_api import expect
 
+    page = state.page
+    page.bring_to_front()
+    expect(
+        page.get_by_role("heading", name="Saved in Krönika", exact=True)
+    ).to_be_visible(timeout=RUN_MS)
+    expect(page.locator("#run-verdict")).to_contain_text("went as planned")
+    link = page.get_by_role("link", name="Open the run in Krönika")
+    state.tour_run = run_link(state, link.get_attribute("href"), state.tour_url)
+    expect(
+        page.get_by_role("button", name=re.compile("^Next lesson: "))
+    ).to_be_visible()
+    # Krönika shows the run, and links back to the tour.
     kronika = state.kronika
-    kronika.get_by_role("link", name="Back to the lab", exact=True).click()
+    kronika.goto(link.get_attribute("href"))
+    expect(kronika.locator(".page-head")).to_contain_text(state.tour_run)
+    back = kronika.get_by_role("link", name="Back to the lab", exact=True)
+    expect(back).to_have_attribute("href", state.tour_url)
+    back.click()
     kronika.wait_for_url(state.tour_url)
     expect(kronika.get_by_role("heading", name="Take the tour.")).to_be_visible()
-    # The tab of Krönika is the tab of the lab now; the first one goes.
-    state.page.close()
-    state.page, state.kronika = kronika, None
+    # The first tab has the run of the learner, so the second one goes.
+    kronika.close()
+    state.kronika = None
+    page.bring_to_front()
+    to_top(page.locator("#result-panel"))
 
 
 def step_chaos(state: State) -> None:

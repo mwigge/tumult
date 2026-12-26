@@ -23,6 +23,66 @@ pub(crate) fn log_tool_call(tool_name: &str) {
     );
 }
 
+/// One tool call, as its audit line says it.
+pub(crate) struct Audit<'a> {
+    /// Who called, or `None` for a caller the server has no token of.
+    pub(crate) caller: Option<&'a crate::handler::Caller>,
+    /// The name the client gave itself, made safe to keep.
+    pub(crate) client: &'a str,
+    pub(crate) tool: &'a str,
+    pub(crate) arguments: Option<&'a serde_json::Map<String, serde_json::Value>>,
+    /// `done`, `failed`, `refused`, `limited` or `invalid`.
+    pub(crate) outcome: &'static str,
+    pub(crate) duration: std::time::Duration,
+}
+
+/// The audit line of one tool call or resource request: who called (the
+/// user, whether the user acts through an agent, and the client), the tool, a digest of the
+/// arguments, the outcome and the duration. The arguments themselves are
+/// never written: they may hold a secret, and a digest still tells two
+/// calls apart. Nor is a token: the line names the user it found.
+pub(crate) fn audit_tool_call(audit: &Audit<'_>) {
+    use crate::handler::Caller;
+    // Only the user of a token for MCP, over HTTP, acts through an agent.
+    // Every other caller says what it is.
+    let (user_id, user_name, kind) = match audit.caller {
+        Some(Caller::User(user)) => (user.id.as_str(), user.name.as_str(), "user"),
+        Some(Caller::Shared(_)) => ("", "shared token", "shared token"),
+        Some(Caller::Terminal(_)) => ("", "terminal token", "terminal"),
+        Some(Caller::Open) => ("", "open", "open"),
+        None => ("", "none", "none"),
+    };
+    let through_agent = matches!(audit.caller, Some(Caller::User(_)));
+    let duration_ms = u64::try_from(audit.duration.as_millis()).unwrap_or(u64::MAX);
+    tracing::info!(
+        name: "mcp.tool.audit",
+        {
+            enduser.id = user_id,
+            enduser.name = user_name,
+            mcp.through_agent = through_agent,
+            mcp.caller = kind,
+            mcp.client.name = audit.client,
+            gen_ai.tool.name = bounded_tool_name(audit.tool),
+            mcp.arguments.digest = arguments_digest(audit.arguments).as_str(),
+            mcp.outcome = audit.outcome,
+            duration_ms,
+        },
+        "MCP tool call"
+    );
+}
+
+/// The SHA-256 of the arguments of a call, in hex: of their JSON with the
+/// keys of every object in order, so the same arguments give the same digest.
+fn arguments_digest(arguments: Option<&serde_json::Map<String, serde_json::Value>>) -> String {
+    let text = arguments.map_or_else(String::new, |arguments| {
+        let mut arguments = serde_json::Value::Object(arguments.clone());
+        // A map keeps the order the client sent.
+        arguments.sort_all_objects();
+        arguments.to_string()
+    });
+    tumult_auth::sha256_hex(&text)
+}
+
 /// The first [`MAX_LOGGED_TOOL_NAME_CHARS`] characters of `name`.
 fn bounded_tool_name(name: &str) -> &str {
     match name.char_indices().nth(MAX_LOGGED_TOOL_NAME_CHARS) {
@@ -200,5 +260,20 @@ mod tests {
         let logged = logs.events[0]["gen_ai.tool.name"].as_str().unwrap();
         assert_eq!(logged.chars().count(), MAX_LOGGED_TOOL_NAME_CHARS);
         assert!(hostile.starts_with(logged));
+    }
+
+    #[test]
+    fn the_same_arguments_in_another_order_have_the_same_digest() {
+        let digest = |text: &str| {
+            let arguments: serde_json::Value = serde_json::from_str(text).unwrap();
+            arguments_digest(arguments.as_object())
+        };
+        let one = digest(r#"{"a":[{"x":1,"y":{"p":1,"q":2}}],"b":2}"#);
+        assert_eq!(one, digest(r#"{"b":2,"a":[{"y":{"q":2,"p":1},"x":1}]}"#));
+        assert_ne!(one, digest(r#"{"a":[{"x":2,"y":{"p":1,"q":1}}],"b":2}"#));
+        assert_eq!(
+            digest(r#"{"b":1,"a":2}"#),
+            tumult_auth::sha256_hex(r#"{"a":2,"b":1}"#)
+        );
     }
 }

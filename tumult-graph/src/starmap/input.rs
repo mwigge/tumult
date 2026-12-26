@@ -426,6 +426,12 @@ pub struct StarQuery {
     pub kinds: Option<Vec<super::StarKind>>,
     pub budget: usize,
     pub include_runs: bool,
+    /// Show `focus` with only what depends on it, in place of everything
+    /// within `depth`.
+    pub blast: bool,
+    /// Keep the nodes that name no environment although `scope` is set:
+    /// for a caller who may see every environment.
+    pub keep_without_env: bool,
 }
 
 impl Default for StarQuery {
@@ -439,6 +445,8 @@ impl Default for StarQuery {
             kinds: None,
             budget: DEFAULT_BUDGET,
             include_runs: false,
+            blast: false,
+            keep_without_env: false,
         }
     }
 }

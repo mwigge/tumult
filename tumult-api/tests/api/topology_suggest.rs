@@ -208,7 +208,7 @@ async fn an_operator_is_answered_and_a_viewer_or_a_scoped_operator_is_refused() 
     let (status, _, body) =
         suggest_with(&srv.base, SUGGEST, &[("Authorization", &bearer(&scoped))]).await;
     assert_eq!(status, 403, "{body}");
-    assert!(body.contains("unscoped principal"), "{body}");
+    assert!(body.contains("may act only in some environments"), "{body}");
 }
 
 /// What the lake behind `srv` suggests for the last seven days, read the

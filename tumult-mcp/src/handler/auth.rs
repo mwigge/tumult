@@ -18,6 +18,7 @@ const AUTH_CONFIG_ENV: &str = "TUMULT_MCP_AUTH_CONFIG";
 const TOKEN_ENV: &str = "TUMULT_MCP_TOKEN";
 
 /// Internal authentication state.
+#[derive(Clone)]
 enum AuthMode {
     /// No auth configured — every request is allowed (loopback dev only).
     Open,
@@ -35,7 +36,9 @@ enum AuthMode {
 /// Built via [`McpAuth::load`] (fallible, used at server startup) or
 /// [`McpAuth::from_env`] (infallible, fail-closed on error). The legacy
 /// single-token deployment (`TUMULT_MCP_TOKEN`) maps to a single `operator`
-/// token so existing setups keep full access.
+/// token. Over HTTP these old shared tokens only read in this release; a
+/// caller there brings a token for MCP of its own user.
+#[derive(Clone)]
 pub struct McpAuth {
     mode: AuthMode,
 }
@@ -79,6 +82,16 @@ impl McpAuth {
         !matches!(self.mode, AuthMode::Open)
     }
 
+    /// Whether a shared token has the form of a token of the daemon. Beside
+    /// a daemon such a token would go to the daemon, not to this table.
+    #[must_use]
+    pub(crate) fn has_daemon_form(&self) -> bool {
+        match &self.mode {
+            AuthMode::Tokens(tokens) => tokens.iter().any(|(token, _)| token.starts_with("kro_")),
+            _ => false,
+        }
+    }
+
     /// Resolve authentication config from the environment, fail-closed.
     ///
     /// Priority:
@@ -118,7 +131,17 @@ impl McpAuth {
         if let Some(token) = std::env::var(TOKEN_ENV).ok().filter(|t| !t.is_empty()) {
             return Ok(Self::single_operator(token));
         }
-        // 3. No auth configured.
+        // 3. No shared token. Beside a daemon that is as it should be.
+        let daemon = std::env::var(crate::server::identity::DAEMON_URL_ENV);
+        if daemon.is_ok_and(|url| !url.trim().is_empty()) {
+            tracing::info!(
+                name: "mcp.auth.daemon",
+                "no shared token is set: over HTTP the daemon of TUMULT_DAEMON_URL checks the \
+                 token of each caller, and over stdio the caller is the person who started the \
+                 server"
+            );
+            return Ok(Self::none());
+        }
         tracing::warn!(
             name: "mcp.auth.disabled",
             "no MCP auth configured (no TUMULT_MCP_AUTH_CONFIG, no TUMULT_MCP_TOKEN) — server \
@@ -659,7 +682,8 @@ mod tests {
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("HOME", home.path())
             .remove(AUTH_CONFIG_ENV)
-            .remove(TOKEN_ENV);
+            .remove(TOKEN_ENV)
+            .remove("TUMULT_DAEMON_URL");
         let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
         let auth = McpAuth::load().expect("no auth configured is not an error");
         let logs = capture.snapshot();
@@ -671,5 +695,26 @@ mod tests {
         let message = disabled[0]["message"].as_str().unwrap();
         assert!(message.contains(AUTH_CONFIG_ENV), "{message}");
         assert!(message.contains(TOKEN_ENV), "{message}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn beside_a_daemon_no_shared_token_is_no_warning() {
+        let home = tempfile::TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("HOME", home.path())
+            .set("TUMULT_DAEMON_URL", "http://127.0.0.1:1")
+            .remove(AUTH_CONFIG_ENV)
+            .remove(TOKEN_ENV);
+        let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+        let auth = McpAuth::load().expect("no shared token is not an error");
+        let logs = capture.snapshot();
+
+        assert!(!auth.is_configured());
+        assert!(logs.named("mcp.auth.disabled").is_empty(), "{}", logs.raw);
+        let said = logs.named("mcp.auth.daemon");
+        assert_eq!(said.len(), 1, "{}", logs.raw);
+        assert_eq!(said[0]["level"], "INFO");
+        let message = said[0]["message"].as_str().unwrap();
+        assert!(!message.contains("without authentication"), "{message}");
     }
 }

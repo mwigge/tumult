@@ -16,9 +16,9 @@ and with more detail, is [From SLI to DORA](../sli-to-dora/index.md).
 ```mermaid
 flowchart LR
   accTitle: From the error budget of an SLO to the DORA evidence
-  accDescr: The lesson reads the test advice of two SLOs in Krönika. Jobs are accepted reads care and Jobs are accepted within 300 ms reads protect, so the lesson tests availability. tumult-mcp runs the experiment with the file of the SLO, keeps the band at the start of the run and sends the journal to Krönika. The page of the SLO lists the run, and the DORA view of Demo Firm lists it as evidence of Art. 25.
-  advice["Test advice<br/>care and protect"] --> run["tumult-mcp runs<br/>api-worker-jobs-slo.toon"]
-  run -->|the journal| kronika["Krönika"]
+  accDescr: The lesson reads the test advice of two SLOs in Krönika. Jobs are accepted reads care and Jobs are accepted within 300 ms reads protect, so the lesson asks for a test of availability. You approve it, and the daemon of Krönika runs it and keeps the band at the start of the run. The page of the SLO lists the run, and the DORA view of Demo Firm lists it as evidence of Art. 25.
+  advice["Test advice<br/>care and protect"] --> ask["The tour asks for<br/>api-worker-jobs-slo.toon"]
+  ask -->|you approve| kronika["Krönika<br/>its daemon runs it"]
   kronika --> slo["The page of the SLO<br/>lists the run"]
   kronika --> dora["DORA view<br/>Art. 25(1) lists the run"]
 ```
@@ -32,11 +32,10 @@ a budget to read.
 ## 1. Open the lesson
 
 Open <http://localhost:8088/tour/> and select **From SLO to DORA**. The
-lesson has two calls to tumult-mcp, **Validate** and **Run**, and one
-experiment: **Freeze the job worker for 3 seconds**.
+lesson has three calls to tumult-mcp, **Validate**, **Dry run** and **Ask**,
+and one experiment: **Freeze the job worker for 3 seconds**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-lesson.png, the
-lesson From SLO to DORA with its two calls and its experiment. -->
+![The lesson From SLO to DORA with its three calls and its experiment](../images/3.0/screenshots/tour-slo-lesson.png)
 
 ## 2. Read the test advice
 
@@ -52,8 +51,7 @@ Each line has the reason in plain words and a link to the page of the SLO.
 What each band allows is in
 [3. Test it](../sli-to-dora/3-test-it.md#the-test-advice).
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-advice.png, the
-two SLOs with care and protect, each with its reason. -->
+![The two SLOs with care and protect, each with its reason](../images/3.0/screenshots/tour-slo-advice.png)
 
 When the tour cannot read the advice, the line says why:
 
@@ -75,39 +73,39 @@ recovers.
 
 1. Tick **I understand this breaks a part of the demo app of this stack**.
 2. Select **Run the lesson**.
+3. Select **Open the request in Krönika**, sign in as `admin` and select
+   **Approve**. See [Approve the run](take-the-tour.md#4-approve-the-run).
 
-The tour calls `tumult_run_experiment` with the file of the SLO in
-`slo_paths`, as an AI agent would. Other ways to run a test that names an
-SLO are in [3. Test it](../sli-to-dora/3-test-it.md). The experiment freezes a simulated
+The daemon has the SLOs of Krönika, so the tour sends no file of an SLO.
+Other ways to run a test that names an SLO are in
+[3. Test it](../sli-to-dora/3-test-it.md). The experiment freezes a simulated
 api-worker for 3 seconds while its probe reads the jobs it accepts on
 `/jobs`. Its
 objective names the SLO with `slo: api-worker-jobs-availability`, so the
 run reads its own jobs as the events of the SLO. The run takes about 10
 seconds.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-run.png, the
-two calls of the lesson, each with Pass. -->
+![The three calls of the lesson, each with Pass](../images/3.0/screenshots/tour-slo-run.png)
 
 ## 5. Read what the run cost
 
 Below the calls, one line per SLO says the band at the start of the run
-and what the run cost, such as `Band at start: care. 2 of 5 events bad,
-budget burned 0.02 %.` The objective of the run is the promise of the SLO,
+and what the run cost, such as `Band at start: care. Bad events: 2. Budget
+burned: 0.02 %.` The objective of the run is the promise of the SLO,
 99.5 % of the jobs accepted. The freeze breaks it on purpose, so its
 verdict is breached, and it only informs: the run is completed.
 
-A line that says **The run kept no band at its start** means tumult-mcp
+A line that says **The run kept no band at its start** means the daemon
 could not read the budget when the run started. The run ran all the same,
-and the log of tumult-mcp says why. How to read the evidence of the run
+and the log of `tumultd` says why. How to read the evidence of the run
 is in [4. Read the evidence](../sli-to-dora/4-read-the-evidence.md).
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-cost.png, the
-band at the start and the budget burned of the run. -->
+![The band at the start and the budget burned of the run](../images/3.0/screenshots/tour-slo-cost.png)
 
 ## 6. Open the page of the SLO
 
 Under **Follow the run**, select **Open the page of the SLO in Krönika**,
-and sign in as `admin` with the password that `make demo` printed. The page
+and sign in as `admin` with the password that `make demo` showed. The page
 of **Jobs are accepted** lists the runs that named it, with the band at the
 start of each and the budget it burned. Your run is at the top.
 
@@ -126,9 +124,10 @@ the budget it burned. The experiment cites `dora.art25.1` in its
 
 ## How the demo check walks the same path
 
-`make demo-check` runs the same experiment through tumult-mcp and checks
-each link of the path on the live stack: the advice of both SLOs, the band
-at the start in the journal, the run in the environment `demo` with the
+`make demo-check` asks for the same run through tumult-mcp as `demo-tour`,
+approves it as `admin`, and prints both names. It checks each link of the
+path on the live stack: the advice of both SLOs, the band at the start of
+the run, the run in the environment `demo` with the
 budget it burned, the page of the SLO and the evidence of Art. 25(1). See
 `scripts/slo-dora-check.py`.
 

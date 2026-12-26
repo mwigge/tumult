@@ -97,7 +97,7 @@
     // Entry-tab state lives here so a half-filled draft (and its result
     // message) survives switching to another tab and back.
     let form = $state(emptyForm());
-    let entryMsg: { ok: boolean; text: string } | null = $state(null);
+    let entryMsg: { ok: boolean; text: string; problems?: string[] } | null = $state(null);
     let busy = $state(false);
 
     async function editDraft(id: string) {

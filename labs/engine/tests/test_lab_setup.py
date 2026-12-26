@@ -31,11 +31,20 @@ INGEST = "kro_demo_ingest_token_for_the_tests"
 # 2026-12-10T10:00:00Z: the traffic of each day is of the days before it.
 NOW_S = 1796896800
 DAY_S = 86400
-PASSWORDS = {"learner": "learner-first-password", "reviewer": "reviewer-first-pw"}
+PASSWORDS = {
+    "learner": "learner-first-password",
+    "reviewer": "reviewer-first-pw",
+    "second-admin": "second-admin-first-pw",
+}
 OWNER = (os.getuid(), os.getgid())
 USER_PATH = re.compile(r"^/api/users/([^/]+)/(role|scopes)$")
 SLO_PATH = re.compile(r"^/api/slos/([^/]+)(/activate)?$")
 REVOKE_PATH = re.compile(r"^/api/tokens/([^/]+)/revoke$")
+DAY_NS = 86_400 * 1_000_000_000
+# The limits of tumultd for tokens for MCP: how many live ones a user has,
+# and how many days one lives.
+MCP_TOKENS_AT_MOST = 20
+MCP_DAYS_AT_MOST = 90
 ROLES = ("viewer", "operator", "approver", "admin")
 # The first admin of the daemon, whose bootstrap token setup gets.
 ADMIN_USER = {"id": "id-admin", "username": "admin", "role": "admin", "env_scopes": []}
@@ -180,6 +189,18 @@ class Daemon:
         caller = self.caller(bearer)
         if caller is None:
             return 401, {"error": "unauthorized"}
+        # A token for MCP opens this route and no other of setup, and a
+        # token for the API opens every route but this one.
+        for_mcp = self.minted.get(bearer, {}).get("kind") == "mcp"
+        if for_mcp != (path == "/api/mcp/principal"):
+            return 401, {"error": "unauthorized"}
+        if for_mcp:
+            return 200, {
+                "user_id": caller["id"],
+                "username": caller["username"],
+                "role": caller["role"],
+                "environments": caller["env_scopes"],
+            }
         matched = SLO_PATH.match(path)
         if matched:
             return self.slo_route(method, matched[1], bool(matched[2]), caller)
@@ -200,7 +221,14 @@ class Daemon:
                 return 400, {"error": "password must be at least 12 characters"}
             self.add_user(name, body["role"], body.get("env_scopes") or [], password)
             return 201, {"id": self.users[name]["id"], "username": name}
+        if (method, path) == ("GET", "/api/tokens"):
+            return 200, {"tokens": list(self.minted.values())}
         if (method, path) == ("POST", "/api/tokens"):
+            kind = body.get("kind", "api")
+            if kind == "mcp":
+                refused = self.refuses_mcp_token(body)
+                if refused:
+                    return refused
             name = body["name"].replace(" ", "-")
             token = f"kro_{name}_{len(self.tokens):04d}_minted_by_test"
             self.tokens[token] = body["user_id"]
@@ -210,6 +238,7 @@ class Daemon:
                 "user_id": body["user_id"],
                 "expires_at_ns": body.get("expires_at_ns"),
                 "revoked": False,
+                "kind": kind,
             }
             return 201, {"id": self.minted[token]["id"], "token": token}
         if (method, path) == ("POST", "/api/slos"):
@@ -232,6 +261,26 @@ class Daemon:
         else:
             user["env_scopes"] = body["environments"]
         return 200, {"ok": True}
+
+    def refuses_mcp_token(self, body: dict):
+        """The refusal of a token for MCP over a limit of tumultd, or None."""
+        now = time.time_ns()
+        if body["expires_at_ns"] > now + MCP_DAYS_AT_MOST * DAY_NS:
+            return 400, {"error": "a token for MCP expires at most 90 days ahead"}
+        if len(self.live_mcp_tokens(body["user_id"])) >= MCP_TOKENS_AT_MOST:
+            return 409, {"error": "a user holds at most 20 live tokens for MCP"}
+        return None
+
+    def live_mcp_tokens(self, user_id: str) -> list[str]:
+        """The tokens for MCP of the user that open tumult-mcp now."""
+        return [
+            token
+            for token, row in self.minted.items()
+            if row["user_id"] == user_id
+            and row["kind"] == "mcp"
+            and not row["revoked"]
+            and row["expires_at_ns"] > time.time_ns()
+        ]
 
     def save(self, body: dict, caller: dict):
         """A save that changes nothing adds no version: 200, not 201. A
@@ -302,7 +351,10 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
         "lab-runner": ("operator", []),
         "learner": ("operator", ["lab"]),
         "reviewer": ("approver", ["lab"]),
+        # No scope: it approves a T3 run that admin asked for anywhere.
+        "second-admin": ("admin", []),
     }
+    assert daemon.users["second-admin"]["password"] == PASSWORDS["second-admin"]
     assert daemon.users["learner"]["password"] == PASSWORDS["learner"]
     assert daemon.users["reviewer"]["password"] == PASSWORDS["reviewer"]
     token = (tmp_path / "lab-runner.token").read_text().strip()
@@ -314,6 +366,7 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
         "made the user lab-runner (operator, every environment)",
         "made the user learner (operator, environment lab)",
         "made the user reviewer (approver, environment lab)",
+        "made the user second-admin (admin, every environment)",
         "made the token of lab-runner for the labs",
         "made the token of learner for the drill of the DR lab",
     ]
@@ -334,6 +387,7 @@ def test_the_drill_of_the_dr_lab_gets_a_token_of_learner_and_none_of_reviewer(
         "learner.token",
     ]
     assert daemon.users["reviewer"]["id"] not in daemon.tokens.values()
+    assert daemon.users["second-admin"]["id"] not in daemon.tokens.values()
 
 
 def test_a_second_start_keeps_the_token_and_the_passwords(tmp_path, daemon):
@@ -377,6 +431,120 @@ def test_a_user_that_is_there_gets_the_role_and_scope_of_the_lab_again(
     assert "set the role and environments of learner" in said
 
 
+def tour_token(daemon: Daemon, folder: Path) -> list[str]:
+    return lab_setup.tour_token(daemon.url, ADMIN, folder, owner=OWNER)
+
+
+def held(folder: Path) -> str:
+    """The token of the tour in the folder of the labs."""
+    return (folder / "demo-tour.token").read_text().strip()
+
+
+def test_the_tour_gets_a_token_for_mcp_of_an_operator_of_its_own(tmp_path, daemon):
+    before = time.time_ns()
+    said = tour_token(daemon, tmp_path)
+    # The least role that may start a run, in every environment, as the
+    # run tool asks for. No admin and no approver.
+    assert roles(daemon) == {"demo-tour": ("operator", [])}
+    row = daemon.minted[held(tmp_path)]
+    assert (row["user_id"], row["kind"]) == ("id-demo-tour", "mcp")
+    # Under the 90 days tumultd gives at most.
+    assert 0 < row["expires_at_ns"] - before < 90 * DAY_NS
+    assert (tmp_path / "demo-tour.token").stat().st_mode & 0o777 == 0o640
+    assert not list(tmp_path.glob("*.tmp"))
+    assert said == [
+        "made the user demo-tour (operator, every environment)",
+        "made the token for MCP of demo-tour, for the tour and make demo-check",
+    ]
+    assert held(tmp_path) not in " ".join(said)
+
+
+def test_a_restart_keeps_the_token_of_the_tour(tmp_path, daemon):
+    tour_token(daemon, tmp_path)
+    first = held(tmp_path)
+    # More starts than the 20 live tokens a user may hold.
+    for _ in range(MCP_TOKENS_AT_MOST + 5):
+        said = tour_token(daemon, tmp_path)
+    assert held(tmp_path) == first
+    assert len(daemon.minted) == 1
+    assert said[-1] == "kept the token for MCP of demo-tour"
+
+
+@pytest.mark.parametrize("days_left", [-1, 0, 29])
+def test_a_token_of_the_tour_that_ended_or_ends_soon_is_replaced(
+    tmp_path, daemon, days_left
+):
+    tour_token(daemon, tmp_path)
+    first = held(tmp_path)
+    daemon.minted[first]["expires_at_ns"] = time.time_ns() + days_left * DAY_NS
+    tour_token(daemon, tmp_path)
+    assert held(tmp_path) != first
+    assert daemon.live_mcp_tokens("id-demo-tour") == [held(tmp_path)]
+
+
+def test_a_token_of_the_tour_with_more_than_30_days_left_is_kept(tmp_path, daemon):
+    tour_token(daemon, tmp_path)
+    first = held(tmp_path)
+    daemon.minted[first]["expires_at_ns"] = time.time_ns() + 31 * DAY_NS
+    tour_token(daemon, tmp_path)
+    assert held(tmp_path) == first
+
+
+def test_a_revoked_token_of_the_tour_is_replaced(tmp_path, daemon):
+    tour_token(daemon, tmp_path)
+    first = held(tmp_path)
+    daemon.minted[first]["revoked"] = True
+    tour_token(daemon, tmp_path)
+    assert daemon.live_mcp_tokens("id-demo-tour") == [held(tmp_path)]
+
+
+def test_a_lost_token_of_the_tour_is_revoked_when_a_new_one_is_made(tmp_path, daemon):
+    # Each start with a lost file makes a token. The one before it ends, so
+    # the user never reaches the 20 live tokens it may hold.
+    for _ in range(MCP_TOKENS_AT_MOST + 5):
+        tour_token(daemon, tmp_path)
+        (tmp_path / "demo-tour.token").unlink()
+    tour_token(daemon, tmp_path)
+    assert daemon.live_mcp_tokens("id-demo-tour") == [held(tmp_path)]
+
+
+def test_a_new_store_of_krönika_gets_a_new_token_of_the_tour(tmp_path, daemon):
+    # As after make demo-reset with the old folder still there.
+    (tmp_path / "demo-tour.token").write_text("kro_of_the_store_before_the_reset\n")
+    tour_token(daemon, tmp_path)
+    assert held(tmp_path) in daemon.minted
+
+
+def test_setup_leaves_the_tokens_others_made_for_the_user_of_the_tour(tmp_path, daemon):
+    tour_token(daemon, tmp_path)
+    other = "kro_made_by_an_admin_for_demo_tour"
+    daemon.minted[other] = {
+        **daemon.minted[held(tmp_path)],
+        "id": "token-of-another",
+        "name": "my agent",
+    }
+    daemon.minted[held(tmp_path)]["revoked"] = True
+    tour_token(daemon, tmp_path)
+    assert daemon.minted[other]["revoked"] is False
+
+
+@pytest.mark.parametrize(
+    "call,step",
+    [
+        (("GET", "/api/tokens"), "list the tokens"),
+        (("POST", "/api/tokens"), "mint the token for MCP of demo-tour"),
+    ],
+)
+def test_a_refusal_for_the_token_of_the_tour_stops_setup(tmp_path, daemon, call, step):
+    daemon.refuse[call] = 503
+    with pytest.raises(RuntimeError) as refused:
+        tour_token(daemon, tmp_path)
+    assert str(refused.value) == (
+        f"Krönika refused to {step}: HTTP 503: refused by the test"
+    )
+    assert not (tmp_path / "demo-tour.token").exists()
+
+
 def test_the_tokens_belong_to_the_lab_user_and_the_group_setup_reads_with():
     # lab-setup runs as root with no DAC capability, so it reads a token at
     # the next start through the group root, and the labs through the owner.
@@ -411,6 +579,10 @@ def test_a_sign_in_user_with_no_password_is_not_made_and_setup_says_so(
     assert set(daemon.users) == {"lab-runner", "learner"}
     assert (
         "did not make the user reviewer: LAB_REVIEWER_PASSWORD is empty "
+        "(make demo writes it to .env)" in said
+    )
+    assert (
+        "did not make the user second-admin: DEMO_SECOND_ADMIN_PASSWORD is empty "
         "(make demo writes it to .env)" in said
     )
     assert (tmp_path / "lab-runner.token").is_file()
@@ -478,9 +650,12 @@ def test_main_reads_its_settings_and_exits_1_on_a_refusal(
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path))
     monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
     monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
+    monkeypatch.setenv("DEMO_SECOND_ADMIN_PASSWORD", PASSWORDS["second-admin"])
     lab_setup.main()
     out = capsys.readouterr().out
     assert "lab-setup: made the token of lab-runner for the labs" in out
+    assert "lab-setup: made the token for MCP of demo-tour, for the tour" in out
+    assert held(tmp_path) not in out
     assert ADMIN not in out
     daemon.refuse[("GET", "/api/me")] = 500
     daemon.refuse[("POST", "/api/tokens")] = 403
@@ -584,6 +759,7 @@ def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_acti
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path / "tokens"))
     monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
     monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
+    monkeypatch.setenv("DEMO_SECOND_ADMIN_PASSWORD", PASSWORDS["second-admin"])
     monkeypatch.setenv("KRONIKA_INGEST_TOKEN", INGEST)
     (tmp_path / "tokens").mkdir()
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))

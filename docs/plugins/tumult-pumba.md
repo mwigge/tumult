@@ -23,10 +23,21 @@ You need Docker with access to `/var/run/docker.sock` and a running target
 container. Without a `pumba` binary on the `PATH`, the script runs the
 Pumba image `ghcr.io/alexei-led/pumba:1.6.0`, pinned by digest.
 
+That container needs the socket as a file. Where the steps reach Docker
+another way, such as `DOCKER_HOST=tcp://...` or a Docker context with such an
+address (`DOCKER_CONTEXT`, `DOCKER_CONFIG`), a plan with a fault of this
+plugin is refused before it starts, and the refusal names the step. So no
+fault of it runs in the demo stack, where `tumultd` reaches Docker through
+[a proxy](../guides/production-deployment.md#the-docker-proxy-of-the-demo).
+Use [tumult-containers](tumult-containers.md) there, or start the run with
+the CLI on your machine. A `pumba` program on the `PATH` needs no socket.
+
 ## Functions
 
 Every function takes `container` (a name or an ID, required). A fault also
-takes a pattern, such as `re2:^web`.
+takes a pattern, such as `re2:^web`. A name holds letters, digits and
+`_ . -`, and does not start with `-`. A pattern holds letters, digits and
+`_ . ^ $ * + ? ( ) | { } , : [ ] -`, and no space, quote or backslash.
 
 | Function | What it does | More arguments |
 |---|---|---|
@@ -58,8 +69,24 @@ another stress-ng image for `stress-container` in `TUMULT_STRESS_IMAGE`. An
 experiment [cannot](index.md#what-only-the-operator-names). The default
 stress-ng is `ghcr.io/alexei-led/stress-ng:0.20.01`, pinned by digest. It
 picks its code by CPU model and can stop with `SIGILL` on a VM without
-AVX-512. A stress-ng built on Alpine does not. That is why the lab
-examples use the SSH server image of the lab, `tumult-sshd:lab`.
+AVX-512. A stress-ng built on Alpine does not.
+
+On such a machine, use another image. `make up-targets` builds
+`tumult-sshd:lab`, which holds an Alpine stress-ng. List it under
+[`images`](../security/tool-policy-file.md#images) of the tool policy, then
+name it:
+
+```bash
+export TUMULT_STRESS_IMAGE=tumult-sshd:lab
+tumult run examples/api-saturation.toon
+```
+
+The first step on a machine downloads the Pumba image and its helper image,
+and later steps ask the registry again. Give a step a `timeout_s` well above
+its duration: the examples use 120 seconds.
+
+Pumba pulls the default image. It does not pull an image of the operator
+that is on the machine already.
 
 ## Example
 

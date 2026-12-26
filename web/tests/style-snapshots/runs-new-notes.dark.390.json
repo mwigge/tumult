@@ -1,0 +1,656 @@
+{
+  "page": "runs-new-notes",
+  "path": "/runs/new?registry_id=reg-demo",
+  "theme": "dark",
+  "width": 390,
+  "height": 844,
+  "elements": {
+    "html": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "block",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > header[banner].topbar": {
+      "display": "flex",
+      "background-color": "rgb(17, 22, 27)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 16px"
+    },
+    "div.shell > header[banner].topbar > span.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > header[banner].topbar > button[button].btn \"Menu\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 16px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > a[link].back \"← runs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading] \"New run\"": {
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > div.panel > h2[heading] \"1 · DEFINITION\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"NAME\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ID\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"HASH\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"REGISTERED BY\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"REGISTERED\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected > td[cell] \"●\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "table-cell",
+      "background-color": "rgb(28, 36, 44)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected > td[cell] \"demo\"": {
+      "display": "table-cell",
+      "background-color": "rgb(28, 36, 44)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected > td[cell] \"demo\" > button[button].row-button \"demo\"": {
+      "display": "inline-block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected > td[cell].mono \"reg-demo\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "background-color": "rgb(28, 36, 44)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected > td[cell].mono \"abcd\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "background-color": "rgb(28, 36, 44)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected > td[cell] \"operator\"": {
+      "display": "table-cell",
+      "background-color": "rgb(28, 36, 44)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable.selected > td[cell] \"1d ago\"": {
+      "display": "table-cell",
+      "background-color": "rgb(28, 36, 44)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > div.panel #2 > h2[heading] \"2 · EXECUTION CONTEXT AND PARAMETERS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params": {
+      "display": "grid",
+      "grid-template-columns": "repeat(auto-fill, minmax(260px, 1fr))",
+      "gap": "12px 20px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params > label[LabelText]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params > label[LabelText] > input[textbox] \"Environment\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params > label[LabelText] #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params > label[LabelText] #2 > input[textbox] \"Target\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params #2": {
+      "display": "grid",
+      "grid-template-columns": "repeat(auto-fill, minmax(260px, 1fr))",
+      "gap": "12px 20px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params #2 > label[LabelText]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params #2 > label[LabelText] > span.mono.label-caps": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11px",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.panel #2 > div.params #2 > label[LabelText] > input[textbox] \"HOST\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > div.panel #3 > h2[heading] \"3 · DRY-RUN PREVIEW\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > button[button].primary \"Dry run\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(94, 177, 239)",
+      "border-right": "1px solid rgb(94, 177, 239)",
+      "border-bottom": "1px solid rgb(94, 177, 239)",
+      "border-left": "1px solid rgb(94, 177, 239)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.panel #3 > p[paragraph]": {
+      "display": "block",
+      "margin": "13px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > p[paragraph] > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-right": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-bottom": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-left": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-radius": "6px",
+      "padding": "12px",
+      "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note > ul[list]": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block",
+      "padding": "0px 0px 0px 16px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note #2": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-right": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-bottom": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-left": "1px solid color(srgb 0.591961 0.420196 0.11902)",
+      "border-radius": "6px",
+      "padding": "12px",
+      "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note #2 > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note #2 > ul[list]": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block",
+      "padding": "0px 0px 0px 16px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note #2 > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].note #2 > ul[list] > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow": {
+      "display": "block",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "12px",
+      "margin": "12px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph]": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph] > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph] #2": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph] #3": {
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > button[button].btn \"Allow this test in staging\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph].hint #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > div[status].allow > p[paragraph].hint #2 > a[link] \"See all allowed tests\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan": {
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.plan-head": {
+      "display": "flex",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.plan-head > b": {
+      "font-weight": "700",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > h3[heading] \"BLAST RADIUS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.note": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block",
+      "border-left": "2px solid rgb(245, 158, 11)",
+      "padding": "4px 12px",
+      "margin": "0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > ul[list]": {
+      "display": "block",
+      "padding": "0px 0px 0px 24px",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > ul[list] > li[listitem]": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > ul[list] > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > ul[list] > li[listitem] > span.meta.mono": {
+      "color": "rgb(127, 140, 151)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > ul[list] > li[listitem] > span.targets.mono": {
+      "color": "rgb(245, 158, 11)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.hint > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.hint #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > h3[heading] \"WHAT MAY FEEL IT\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > ul[list]": {
+      "display": "block",
+      "padding": "0px 0px 0px 24px",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > ul[list] > li[listitem]": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > ul[list] > li[listitem] > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > ul[list] > li[listitem] > span.meta": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > ul[list] > li[listitem] #2": {
+      "display": "list-item",
+      "padding": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > ul[list] > li[listitem] #2 > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > ul[list] > li[listitem] #2 > span.meta": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "inline",
+      "margin": "0px 0px 0px 8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > p[paragraph] #2": {
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > p[paragraph] #2 > a[link] \"Open the blast radius on the Star Map\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > p[paragraph].hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.scope > div.dependants > p[paragraph].hint #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > h3[heading] \"METHOD (0 STEPS)\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.hint": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > h3[heading] \"ROLLBACKS (0)\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "12px 0px 4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > div.plan > div.hint #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.panel #4": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.panel #4 > h2[heading] \"4 · EXECUTE\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.panel #4 > button[button].primary \"Start run — affects 1 target\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(94, 177, 239)",
+      "border-right": "1px solid rgb(94, 177, 239)",
+      "border-bottom": "1px solid rgb(94, 177, 239)",
+      "border-left": "1px solid rgb(94, 177, 239)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}

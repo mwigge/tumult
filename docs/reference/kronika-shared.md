@@ -170,7 +170,7 @@ says.
 | Entities from [entity events](../guides/entity-events.md) | `GET /api/entities` |
 | Forecast bands of semantic metrics | `GET /api/forecast` |
 | A new org file, for admins: checked and put in force at once | `POST /api/org`, see [Star Map data](../guides/star-map-files.md#check-a-file-and-load-it-at-once) |
-| Every other route without a page, such as `GET /api/lake/status` and `POST /api/risks/{id}/recommend` | The [HTTP API](http-api.md) |
+| Every other route without a page, such as `GET /api/lake/status` | The [HTTP API](http-api.md) |
 
 ## Theme and small screens
 

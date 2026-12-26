@@ -1,5 +1,6 @@
 //! One person approves a run, and the run starts. A tier T3 run needs an
-//! admin who did not ask for it: the approval binds that exact plan to its
+//! admin, who did not ask for it where nothing says that it is no
+//! production: the approval binds that exact plan to its
 //! environment and target, so no bindings file is edited, and it covers
 //! that one run. Each test runs on a real lake in a temp dir.
 
@@ -29,17 +30,17 @@ rollbacks[1]:
 ";
 
 /// A server with the operator who asks and the people who may decide.
-struct People {
-    srv: TestServer,
+pub(crate) struct People {
+    pub(crate) srv: TestServer,
     /// Asks for the runs.
-    olga: String,
+    pub(crate) olga: String,
     /// An approver.
-    anna: String,
+    pub(crate) anna: String,
     /// An admin.
-    root: String,
+    pub(crate) root: String,
 }
 
-async fn people(srv: TestServer) -> People {
+pub(crate) async fn people(srv: TestServer) -> People {
     let olga = add_scoped_token(&srv, "olga", "operator", &[]).await;
     let anna = add_scoped_token(&srv, "anna", "approver", &[]).await;
     let root = add_scoped_token(&srv, "root", "admin", &[]).await;
@@ -51,14 +52,14 @@ async fn people(srv: TestServer) -> People {
     }
 }
 
-async fn register(base: &str, token: &str, toon: &str) -> String {
+pub(crate) async fn register(base: &str, token: &str, toon: &str) -> String {
     let (status, body) = post_auth(base, "/api/runs/validate", token, json!({"toon": toon})).await;
     assert_eq!(status, 200, "{body}");
     body["registry_id"].as_str().unwrap().to_string()
 }
 
 /// Ask for a run of `registry_id` in `env` as `token`; it waits as tier T3.
-async fn ask_t3(base: &str, token: &str, registry_id: &str, env: &str) -> String {
+pub(crate) async fn ask_t3(base: &str, token: &str, registry_id: &str, env: &str) -> String {
     let body = json!({"registry_id": registry_id, "env": env});
     let (status, body) = post_auth(base, "/api/runs", token, body).await;
     assert_eq!(status, 202, "{body}");
@@ -67,25 +68,107 @@ async fn ask_t3(base: &str, token: &str, registry_id: &str, env: &str) -> String
     body["run_id"].as_str().unwrap().to_string()
 }
 
-async fn approve(base: &str, token: &str, run_id: &str) -> (u16, Value) {
-    post_auth(
-        base,
-        &format!("/api/runs/{run_id}/approve"),
-        token,
-        json!({}),
-    )
-    .await
+pub(crate) async fn approve(base: &str, token: &str, run_id: &str) -> (u16, Value) {
+    let shown = shown_with(base, token, run_id, json!({})).await;
+    post_auth(base, &format!("/api/runs/{run_id}/approve"), token, shown).await
 }
 
-async fn detail(base: &str, token: &str, run_id: &str) -> Value {
+/// `body` with the pin and the binding number that a page shows of the
+/// request of the run `run_id` now: what Krönika sends with a release.
+pub(crate) async fn shown_with(base: &str, token: &str, run_id: &str, mut body: Value) -> Value {
+    let (_, detail) = get_auth(base, &format!("/api/runs/{run_id}"), token).await;
+    let request = &detail["approval"]["request"];
+    if request["binding"].is_number() {
+        body["pin"] = request["pin_hash"].clone();
+        body["binding"] = request["binding"].clone();
+    }
+    body
+}
+
+/// [`shown_with`] on a server without sign-in.
+pub(crate) async fn shown_without_sign_in(base: &str, run_id: &str) -> Value {
+    let (_, detail) = get(base, &format!("/api/runs/{run_id}")).await;
+    let request = &detail["approval"]["request"];
+    json!({"pin": request["pin_hash"], "binding": request["binding"]})
+}
+
+/// A bound plan whose method and steady state only probe, with `beside`. Its
+/// probe of the method fails, so a rollback of it would run.
+#[cfg(unix)]
+fn probes_and(beside: &str) -> String {
+    format!(
+        "title: probes and more\nsteady_state_hypothesis:\n  title: is there\n  probes[1]:\n    \
+         - name: there\n      activity_type: probe\n      provider:\n        type: process\n        \
+         path: \"true\"\nmethod[1]:\n  - name: look\n    activity_type: probe\n    provider:\n      \
+         type: process\n      path: \"false\"\n{beside}"
+    )
+}
+
+/// An admin bound both plans to every environment. The one with a rollback
+/// and a control that act waits for a person, and nothing of it ran before;
+/// the one that only measures starts at once.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_nobody_approves_runs_no_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let mark = |name: &str| dir.path().join(name);
+    let leaves = |name: &str| {
+        format!(
+            "    provider:\n      type: process\n      path: touch\n      arguments[1]: \"{}\"\n",
+            mark(name).display()
+        )
+    };
+    let acts = probes_and(&format!(
+        "rollbacks[1]:\n  - name: undo\n    activity_type: action\n{}controls[1]:\n  - name: \
+         watch\n{}",
+        leaves("rollback-ran"),
+        leaves("control-ran"),
+    ));
+    let measures = probes_and("");
+    let p = people(spawn_server_with_real_executor(&[&acts, &measures]).await).await;
+    let base = &p.srv.base;
+
+    let id = register(base, &p.olga, &acts).await;
+    let ask = json!({"registry_id": id, "env": "dev"});
+    let (_, seen) = post_auth(base, "/api/runs/dry-run", &p.olga, ask).await;
+    assert_eq!(seen["tier"], "T1", "{seen}");
+    assert_eq!(seen["needs_approval"], true, "{seen}");
+    let run = ask_t3(base, &p.olga, &id, "prod").await;
+    assert_eq!(state_of(base, &p.olga, &run).await, "pending_approval");
+    assert!(!mark("rollback-ran").exists() && !mark("control-ran").exists());
+    assert_eq!(approve(base, &p.root, &run).await.0, 200);
+    ended(base, &p.olga, &run).await;
+    assert!(mark("rollback-ran").exists() && mark("control-ran").exists());
+
+    let id = register(base, &p.olga, &measures).await;
+    let ask = json!({"registry_id": id, "env": "prod"});
+    let (status, asked) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    assert_eq!(
+        (status, &asked["state"]),
+        (202, &json!("queued")),
+        "{asked}"
+    );
+    let done = ended(base, &p.olga, asked["run_id"].as_str().unwrap()).await;
+    assert_eq!(done["approval"]["request"], Value::Null, "{done}");
+}
+
+async fn state_of(base: &str, token: &str, run_id: &str) -> String {
+    let body = detail(base, token, run_id).await;
+    body["run"]["state"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+pub(crate) async fn detail(base: &str, token: &str, run_id: &str) -> Value {
     let (status, body) = get_auth(base, &format!("/api/runs/{run_id}"), token).await;
     assert_eq!(status, 200, "{body}");
     body
 }
 
 /// The detail of the run once it ended.
-async fn ended(base: &str, token: &str, run_id: &str) -> Value {
-    for _ in 0..200 {
+pub(crate) async fn ended(base: &str, token: &str, run_id: &str) -> Value {
+    for _ in 0..1200 {
         let body = detail(base, token, run_id).await;
         let state = body["run"]["state"].as_str().unwrap_or_default();
         if tumult_lake::run_state::TERMINAL.contains(&state) {
@@ -136,6 +219,7 @@ async fn as_an_older_version_stored_it(srv: &TestServer, run_id: &str, approvers
                     decision: "approved".into(),
                     note: None,
                     decided_at_ns: now_ns(),
+                    outside_production: false,
                 })
                 .map_err(|e| e.to_string())?;
         }
@@ -187,7 +271,13 @@ async fn the_audit_trail_says_what_an_approval_bound_and_the_note_of_the_approve
         let (_, body) = post_auth(base, "/api/runs", &p.olga, body).await;
         let run_id = body["run_id"].as_str().unwrap().to_string();
         let path = format!("/api/runs/{run_id}/approve");
-        let (status, body) = post_auth(base, &path, &p.root, json!({"note": "read it"})).await;
+        let (status, body) = post_auth(
+            base,
+            &path,
+            &p.root,
+            shown_with(base, &p.root, &run_id, json!({"note": "read it"})).await,
+        )
+        .await;
         assert_eq!(status, 200, "{body}");
 
         let done = ended(base, &p.olga, &run_id).await;
@@ -206,7 +296,13 @@ async fn the_audit_trail_says_what_an_approval_bound_and_the_note_of_the_approve
     let bound = register(base, &p.olga, RUN_TOON).await;
     let run_id = ask_t3(base, &p.olga, &bound, "prod").await;
     let path = format!("/api/runs/{run_id}/approve");
-    let (status, body) = post_auth(base, &path, &p.root, json!({"note": "read it"})).await;
+    let (status, body) = post_auth(
+        base,
+        &path,
+        &p.root,
+        shown_with(base, &p.root, &run_id, json!({"note": "read it"})).await,
+    )
+    .await;
     assert_eq!(status, 200, "{body}");
     let done = ended(base, &p.olga, &run_id).await;
     assert_eq!(approved_detail(&done), "read it");
@@ -262,7 +358,10 @@ async fn the_admin_who_asked_for_a_t3_run_cannot_approve_it() {
 
     assert_eq!(status, 403, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("self-approval"),
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("another person has to approve it"),
         "{body}"
     );
     assert_untouched(base, &p.olga, &run_id).await;
@@ -283,10 +382,10 @@ async fn an_approval_covers_one_run_and_the_next_run_of_the_plan_waits_again() {
     assert_untouched(base, &p.olga, &second).await;
 }
 
-/// The plan of a waiting run is changed behind it; the approval of the
-/// changed plan does not start it.
+/// The plan of a waiting run is changed behind it; an approver who has not
+/// seen the change does not start it.
 #[tokio::test]
-async fn a_plan_that_changed_since_the_request_does_not_run_once_approved() {
+async fn a_plan_that_changed_since_the_request_waits_for_a_new_approval() {
     let p = people(spawn_server().await).await;
     let base = &p.srv.base;
     let registry_id = register(base, &p.olga, UNBOUND_TOON).await;
@@ -307,18 +406,15 @@ async fn a_plan_that_changed_since_the_request_does_not_run_once_approved() {
     .await;
 
     let (status, body) = approve(base, &p.root, &run_id).await;
-    assert_eq!(status, 200, "{body}");
 
-    let done = ended(base, &p.olga, &run_id).await;
-    assert_eq!(done["run"]["state"], "failed", "{done}");
-    let error = done["run"]["error"].as_str().unwrap();
-    assert!(error.contains("pin mismatch"), "{error}");
-    let refused = done["audit"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|event| event["event"] == "dispatch_refused");
-    assert!(refused, "{done}");
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["changed"], json!(["the plan"]), "{body}");
+    assert_untouched(base, &p.olga, &run_id).await;
+    let (status, body) = approve(base, &p.root, &run_id).await;
+    assert_eq!(
+        status, 200,
+        "a new approval binds the plan as it is: {body}"
+    );
 }
 
 #[tokio::test]
@@ -449,7 +545,7 @@ async fn an_admin_with_environment_scopes_approves_a_bound_t3_run_but_not_an_unb
 
     assert_eq!(status, 403, "{body}");
     let error = body["error"].as_str().unwrap();
-    assert!(error.contains("no execution binding"), "{body}");
+    assert!(error.contains("No admin bound this plan"), "{body}");
     assert!(error.contains("every environment"), "{body}");
     assert_untouched(base, &p.root, &run_id).await;
 
@@ -537,4 +633,125 @@ async fn the_limits_of_autonomy_do_not_hold_an_approved_run() {
         approved_detail(&done).starts_with("policy_hash "),
         "the audit names the policy: {done}"
     );
+}
+
+/// Ask for a run of `registry_id` in `env` with the token for MCP `token`,
+/// as the MCP server does for an agent named `client`.
+pub(crate) async fn ask_through_mcp(
+    base: &str,
+    token: &str,
+    client: &str,
+    registry_id: &str,
+) -> (u16, Value) {
+    let resp = reqwest::Client::new()
+        .post(format!("{base}/api/runs"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header(
+            "Tumult-Agent-Client",
+            reqwest::header::HeaderValue::from_bytes(client.as_bytes()).unwrap(),
+        )
+        .json(&json!({"registry_id": registry_id, "env": "dev"}))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    (status, resp.json().await.unwrap())
+}
+
+#[tokio::test]
+async fn a_run_asked_for_through_mcp_names_its_user_who_cannot_approve_it() {
+    let p = people(spawn_server().await).await;
+    let base = &p.srv.base;
+    let ida = add_scoped_token(&p.srv, "ida", "admin", &[]).await;
+    let (status, made) = post_auth(
+        base,
+        "/api/tokens",
+        &p.root,
+        json!({"name": "agent of root", "kind": "mcp"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{made}");
+    let agent = made["token"].as_str().unwrap().to_string();
+    let registry_id = register(base, &p.root, crate::agent_policy::WHOLE_FAULT).await;
+
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let (status, asked) = ask_through_mcp(
+        base,
+        &agent,
+        "code\t \u{202E}agent\u{200B} (admin)",
+        &registry_id,
+    )
+    .await;
+    let logs = capture.snapshot();
+    assert_eq!(status, 202, "{asked}");
+    assert_eq!(asked["tier"], "T3", "{asked}");
+    let run_id = asked["run_id"].as_str().unwrap().to_string();
+    let (status, body) = approve(base, &p.root, &run_id).await;
+
+    assert_eq!(status, 403, "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("another person has to approve it"),
+        "{body}"
+    );
+    assert_untouched(base, &p.olga, &run_id).await;
+    let (status, body) = approve(base, &ida, &run_id).await;
+    assert_eq!(status, 200, "{body}");
+    let done = ended(base, &p.olga, &run_id).await;
+    let trail = done["audit"].as_array().unwrap();
+    let requested = trail
+        .iter()
+        .find(|event| event["event"] == "requested")
+        .unwrap_or_else(|| panic!("no request in the audit trail: {done}"));
+    assert_eq!(requested["actor"], "root", "{done}");
+    let through = trail
+        .iter()
+        .find(|event| event["event"] == "through_agent")
+        .unwrap_or_else(|| panic!("the trail does not say an agent asked: {done}"));
+    assert_eq!(through["actor"], "root", "{done}");
+    // No parenthesis of the stated name can look like the mark.
+    assert_eq!(
+        through["detail"], "client code agent admin (as stated)",
+        "{done}"
+    );
+    let lines = logs.named("api.run.through_agent");
+    assert_eq!(lines.len(), 1, "{}", logs.raw);
+    assert_eq!(lines[0]["enduser.id"], "u-root", "{}", logs.raw);
+    assert_eq!(lines[0]["tumult.token.id"], made["id"], "{}", logs.raw);
+    assert_eq!(
+        lines[0]["mcp.client.name"], "code agent admin",
+        "{}",
+        logs.raw
+    );
+    assert!(!logs.raw.contains(&agent), "the log shows no token");
+}
+
+#[tokio::test]
+async fn a_queued_run_asked_for_through_mcp_writes_the_audit_line_of_the_daemon() {
+    let p = people(spawn_server().await).await;
+    let base = &p.srv.base;
+    let (status, made) = post_auth(
+        base,
+        "/api/tokens",
+        &p.olga,
+        json!({"name": "agent of olga", "kind": "mcp"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{made}");
+    let agent = made["token"].as_str().unwrap().to_string();
+    let registry_id = register(base, &p.olga, crate::runs::PROBE_ONLY_TOON).await;
+
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+    let (status, asked) = ask_through_mcp(base, &agent, "code agent", &registry_id).await;
+    let logs = capture.snapshot();
+
+    assert_eq!(status, 202, "{asked}");
+    assert_eq!(asked["state"], "queued", "{asked}");
+    let lines = logs.named("api.run.through_agent");
+    assert_eq!(lines.len(), 1, "{}", logs.raw);
+    assert_eq!(lines[0]["enduser.id"], "u-olga", "{}", logs.raw);
+    assert_eq!(lines[0]["tumult.token.id"], made["id"], "{}", logs.raw);
+    assert_eq!(lines[0]["tumult.run.id"], asked["run_id"], "{}", logs.raw);
 }

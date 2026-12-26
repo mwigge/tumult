@@ -82,7 +82,59 @@ test("learner can safely run a lab, review evidence, and configure a read-only t
 test("learner opens the chaos lab from the labs shell and runs it under its path", () =>
   learnerRunsALab("/chaos/"));
 
-test("learner takes the tour from the labs shell and opens the run in Krönika", async () => {
+// What the Tour answers once the daemon has the request of a lesson.
+function askedFor(validated) {
+  return {
+    steps: [
+      ...validated,
+      {
+        tool: "tumult_dry_run",
+        title: "Dry run",
+        ok: true,
+        said: "Tier T3. One person with the role admin approves it",
+      },
+      {
+        tool: "tumult_submit_run",
+        title: "Ask",
+        ok: true,
+        said: "The daemon took the request. It waits for a person",
+      },
+    ],
+    request: {
+      run_id: "request-1",
+      state: "pending_approval",
+      waits: true,
+      tier: "T3",
+      approver_role: "admin",
+      asked_by: "demo-tour",
+      expires_at_ns: 1800000000000000000,
+      url: "http://localhost:14318/runs/request-1",
+    },
+  };
+}
+
+// Where the run of the request stands, as the Tour says it.
+function standing(state, said, more = {}) {
+  return {
+    run_id: "request-1",
+    state,
+    waits: state === "pending_approval",
+    done: false,
+    said,
+    asked_by: "demo-tour",
+    approved_by: null,
+    run: null,
+    kronika: null,
+    ...more,
+  };
+}
+
+const WAITS = standing(
+  "pending_approval",
+  "The run waits for a person. No step ran yet.",
+);
+
+test("learner takes the tour, a person approves the run, and it opens in Krönika", async () => {
   const calls = [];
   // The lab that holds the one run of the shell, as the tour status says.
   let running = null;
@@ -92,9 +144,14 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
         id: "first-run",
         title: "Run your first experiment",
         summary:
-          "Ask Tumult what it can do, check one experiment, then run it.",
+          "Ask Tumult what it can do, check one experiment, then ask for its run.",
         learn: ["Each run is saved in Krönika, the web UI of Tumult."],
-        steps: ["tumult_discover", "tumult_validate", "tumult_run_experiment"],
+        steps: [
+          "tumult_discover",
+          "tumult_validate",
+          "tumult_dry_run",
+          "tumult_submit_run",
+        ],
         experiments: [
           {
             id: "postgres",
@@ -123,40 +180,43 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     ],
     kronika: "http://localhost:14318",
   };
-  const result = {
-    steps: [
-      {
-        tool: "tumult_discover",
-        title: "Discover",
-        ok: true,
-        said: "12 plugins, 34 actions",
-      },
-      {
-        tool: "tumult_validate",
-        title: "Validate",
-        ok: true,
-        said: "Valid: 'Demo — PostgreSQL connection kill'",
-      },
-      {
-        tool: "tumult_run_experiment",
-        title: "Run",
-        ok: true,
-        said: "completed in 3.2 seconds",
-      },
-    ],
+  const asked = askedFor([
+    {
+      tool: "tumult_discover",
+      title: "Discover",
+      ok: true,
+      said: "12 plugins, 34 actions",
+    },
+    {
+      tool: "tumult_validate",
+      title: "Validate",
+      ok: true,
+      said: "Valid: 'Demo — PostgreSQL connection kill'",
+    },
+  ]);
+  const ended = standing("passed", "completed in 3.2 seconds", {
+    done: true,
+    approved_by: "admin",
     run: {
       id: "run-1",
       title: "Demo — PostgreSQL connection kill",
       status: "completed",
+      seconds: 3.2,
       expected: "completed",
       as_planned: true,
+      slos: [],
     },
     kronika: {
       saved: true,
       url: "http://localhost:14318/experiments/run-1",
       message: "Saved in Krönika.",
     },
-  };
+  });
+  // The answer to the next request, and where its run stands.
+  let answer = asked;
+  let stands = WAITS;
+  // Set to make a look at the run fail with this HTTP status.
+  let lookFails = 0;
   const server = createServer(async (req, res) => {
     try {
       const chunks = [];
@@ -174,8 +234,14 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
           running,
         };
       else if (req.url === "/tour/api/lessons") value = lessons;
-      else if (req.url === "/tour/api/lessons/first-run/runs") value = result;
-      else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
+      else if (req.url === "/tour/api/lessons/first-run/runs") value = answer;
+      else if (
+        req.url ===
+        "/tour/api/lessons/first-run/runs/request-1?experiment=postgres"
+      ) {
+        if (lookFails) res.statusCode = lookFails;
+        value = lookFails ? { detail: "no answer of the daemon" } : stands;
+      } else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
       else if (req.url.startsWith("/tour/")) {
         await send(res, tourAssets[req.url.slice("/tour/".length)]);
         return;
@@ -234,9 +300,49 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     );
     await page.getByLabel(/I understand this breaks a part/).check();
     await run.click();
+    // The run waits for a person: one line says who, and where.
+    await page
+      .getByRole("heading", { name: "A person approves this run" })
+      .waitFor();
+    assert.equal(
+      await page.locator("#approval-help").textContent(),
+      "Sign in to Krönika as admin, open this link, and approve the run.",
+    );
+    const request = page.getByRole("link", {
+      name: "Open the request in Krönika",
+    });
+    assert.equal(
+      await request.getAttribute("href"),
+      "http://localhost:14318/runs/request-1",
+    );
+    const said = page.locator("#run-said");
+    assert.equal(await said.textContent(), WAITS.said);
+    // No second request while this one waits.
+    await page.getByLabel(/I understand this breaks a part/).check();
+    assert.equal(await run.isDisabled(), true);
+    // A reload finds the same request again, and asks for nothing new.
+    await page.reload();
+    await request.waitFor();
+    assert.equal(calls.filter((c) => c.method === "POST").length, 1);
+    // Another lesson hides it, and its own lesson shows it again.
+    await page
+      .getByRole("button", { name: /Read your run in Krönika/ })
+      .first()
+      .click();
+    assert.equal(await request.isVisible(), false);
+    await page
+      .getByRole("button", { name: /Run your first experiment/ })
+      .click();
+    await request.waitFor();
+    // The page follows the run once a person approved it.
+    stands = standing("running", "admin approved it. The run goes on now.");
+    await said.filter({ hasText: "admin approved it." }).waitFor();
+    assert.equal(await request.isVisible(), false);
+    stands = ended;
     await page
       .getByRole("heading", { name: "Saved in Krönika", exact: true })
       .waitFor();
+    assert.equal(await said.textContent(), "completed in 3.2 seconds");
     assert.deepEqual(calls.find((c) => c.method === "POST").body, {
       experiment: "postgres",
       armed: true,
@@ -251,7 +357,7 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     // It says who to sign in as: learner does not see the runs of the tour.
     assert.equal(
       await page.locator("#kronika-status").textContent(),
-      "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo printed, to read its steps, its journal and its traces.",
+      "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo wrote to .env, to read its steps, its journal and its traces.",
     );
     const steps = page
       .getByRole("list", { name: "What happened" })
@@ -259,7 +365,8 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     assert.deepEqual(await steps.allTextContents(), [
       "Pass Discover · tumult_discover 12 plugins, 34 actions",
       "Pass Validate · tumult_validate Valid: 'Demo — PostgreSQL connection kill'",
-      "Pass Run · tumult_run_experiment completed in 3.2 seconds",
+      "Pass Dry run · tumult_dry_run Tier T3. One person with the role admin approves it",
+      "Pass Ask · tumult_submit_run The daemon took the request. It waits for a person",
     ]);
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -283,23 +390,180 @@ test("learner takes the tour from the labs shell and opens the run in Krönika",
     );
     await page.getByRole("button", { name: "Back to all labs" }).click();
     await page.waitForURL(`${origin}/`);
-    // A reload while a lesson of the tour runs: the page has no result to
-    // show, so it keeps Run off and says where the run will be.
+    // While the tour asks from another page, Run stays off.
+    await page.evaluate(() => window.sessionStorage.clear());
     running = "tour";
     await page.goto(`${origin}/tour/`);
     await page.getByText("✓ tumult-mcp ready").waitFor();
     await page.getByLabel(/I understand this breaks a part/).check();
     assert.equal(await run.isDisabled(), true);
+    const help = page.locator("#run-help");
     assert.equal(
-      await page.locator("#run-help").textContent(),
-      "The tour is running a lesson. Wait until it ends. Its run is then at the top of Experiments in Krönika.",
+      await help.textContent(),
+      "The tour asks for a run on another page. Wait a moment.",
     );
-    // The page asks again, and Run comes back once the run is over.
+    // The page asks again, and Run comes back.
     running = null;
-    await page
-      .locator("#run-help", { hasText: "A run takes up to a minute." })
+    await help
+      .filter({ hasText: "You approve the run in Krönika." })
       .waitFor({ timeout: 10000 });
     assert.equal(await run.isDisabled(), false);
+    // A person says no: the page says so, and Run is free again.
+    stands = standing("rejected", "admin said no: not today. No step ran.", {
+      done: true,
+    });
+    await run.click();
+    await said.filter({ hasText: "admin said no: not today." }).waitFor();
+    assert.equal(await request.isVisible(), false);
+    assert.equal(await page.locator("#kronika-panel").isVisible(), false);
+    await page.getByLabel(/I understand this breaks a part/).check();
+    assert.equal(await run.isDisabled(), false);
+    // The learner may leave a request to Krönika and ask for another run.
+    stands = WAITS;
+    await run.click();
+    await page.getByRole("button", { name: "Ask for another run" }).click();
+    assert.equal(await page.locator("#result-panel").isVisible(), false);
+    await page.getByLabel(/I understand this breaks a part/).check();
+    assert.equal(await run.isDisabled(), false);
+    const again = page.getByRole("button", { name: "Look again" });
+    const leave = page.getByRole("button", { name: "Ask for another run" });
+    // The rollback failed: a warning, no success, and a way on.
+    stands = standing(
+      "rollback_pending",
+      "The rollback of the run failed, so the fault may still be active.",
+      {
+        done: true,
+        run: { ...ended.run, as_planned: false, rollback_failed: true },
+      },
+    );
+    await run.click();
+    await said.filter({ hasText: "may still be active" }).waitFor();
+    assert.equal(
+      await page.locator("#run-verdict").textContent(),
+      "The run did not go as planned: its journal says completed, and its rollback failed.",
+    );
+    assert.equal(await leave.isVisible(), true);
+    assert.equal(await again.isVisible(), false);
+    const settle = page.getByRole("link", {
+      name: "Open the failed rollback in Krönika",
+    });
+    assert.equal(
+      await settle.getAttribute("href"),
+      "http://localhost:14318/runs/request-1",
+    );
+    // The daemon forgot the run: the page stops, and Run is free.
+    stands = WAITS;
+    await page.getByLabel(/I understand this breaks a part/).check();
+    await run.click();
+    await request.waitFor();
+    assert.equal(await settle.isVisible(), false);
+    lookFails = 404;
+    await page
+      .locator("#result-panel")
+      .waitFor({ state: "hidden", timeout: 10000 });
+    lookFails = 0;
+    await page.getByLabel(/I understand this breaks a part/).check();
+    assert.equal(await run.isDisabled(), false);
+    // Errors that repeat, and a run that never changes: the page looks less
+    // often, then stops with a message and offers both ways on.
+    const looksAt = () => calls.filter((c) => c.url.includes("runs/request-1"));
+    await page.clock.install();
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.lookedAt = [];
+      window.fetch = (url, ...more) => {
+        if (String(url).includes("runs/request-1"))
+          window.lookedAt.push(Date.now());
+        return send(url, ...more);
+      };
+    });
+    const lookedAt = () => page.evaluate(() => window.lookedAt);
+    // Let `seconds` pass on the page, one at a time, so each look is seen.
+    const pass = async (seconds) => {
+      for (let second = 0; second < seconds; second += 1) {
+        await page.clock.runFor(1000);
+        await page.waitForTimeout(10);
+      }
+    };
+    const waits = async () => {
+      const times = await lookedAt();
+      return times.slice(1).map((time, look) => (time - times[look]) / 1000);
+    };
+    await run.click();
+    await request.waitFor();
+    await pass(240);
+    const waited = await waits();
+    assert.ok(waited[0] <= 4, `the first waits: ${waited}`);
+    assert.ok(waited.length < 20, `it slows down: ${waited}`);
+    assert.ok(waited.at(-1) >= 28, `up to 30 seconds: ${waited}`);
+    assert.ok(waited.at(-1) <= 34, `and no longer: ${waited}`);
+    // Back on the tab: it looks at once, and often again. A tab that is
+    // left asks for nothing.
+    const tab = (hidden) =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          value,
+        });
+        document.dispatchEvent(new window.Event("visibilitychange"));
+      }, hidden);
+    const looked = (await lookedAt()).length;
+    await tab(true);
+    await page.waitForTimeout(50);
+    assert.equal((await lookedAt()).length, looked);
+    await tab(false);
+    await page.waitForFunction((n) => window.lookedAt.length > n, looked, {
+      polling: 20,
+    });
+    await pass(5);
+    const back = (await waits()).slice(looked);
+    assert.ok(back.length > 0 && back[0] <= 4, `often again: ${back}`);
+    await leave.click();
+    for (const [fails, message] of [
+      [502, /no answer several times and stopped looking/],
+      [0, /Nothing changed for 30 minutes, so the tour stopped looking/],
+    ]) {
+      lookFails = 0;
+      await page.getByLabel(/I understand this breaks a part/).check();
+      await run.click();
+      await request.waitFor();
+      lookFails = fails;
+      const before = looksAt().length;
+      for (let step = 0; step < 80 && !(await again.isVisible()); step += 1) {
+        await page.clock.runFor(30000);
+        await page.waitForTimeout(20);
+      }
+      await page.locator("#notice").filter({ hasText: message }).waitFor();
+      const made = looksAt().length - before;
+      await page.clock.runFor(3600000);
+      assert.equal(looksAt().length - before, made, "it looks no more");
+      assert.equal(await leave.isVisible(), true);
+      // Look again follows the run once more.
+      lookFails = 0;
+      await again.click();
+      await again.waitFor({ state: "hidden" });
+      await leave.click();
+    }
+    await page.getByLabel(/I understand this breaks a part/).check();
+    // The daemon refuses the plan: the call says why, and nothing waits.
+    answer = {
+      steps: [
+        {
+          tool: "tumult_dry_run",
+          title: "Dry run",
+          ok: false,
+          said: "The daemon refuses this run: the target x is not listed",
+        },
+      ],
+      request: null,
+    };
+    await run.click();
+    await steps.filter({ hasText: "the target x is not listed" }).waitFor();
+    assert.equal(await request.isVisible(), false);
+    assert.equal(
+      await page.locator("#run-status").textContent(),
+      "not asked for",
+    );
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
@@ -321,7 +585,7 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
         title: "From SLO to DORA",
         summary: "Read the error budget of two SLOs, then test one.",
         learn: ["The run keeps the band at its start."],
-        steps: ["tumult_validate", "tumult_run_experiment"],
+        steps: ["tumult_validate", "tumult_dry_run", "tumult_submit_run"],
         advice: ["api-worker-jobs-availability", "api-worker-jobs-latency"],
         why: "So you test availability now, and latency once its budget recovers.",
         experiments: [
@@ -347,20 +611,16 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
   };
   // Krönika gives the advice once the seed is done; before, it says why not.
   let advice = { advice: [], reason: "This stack has no Krönika." };
-  const result = {
-    steps: [
-      { tool: "tumult_validate", title: "Validate", ok: true, said: "Valid." },
-      {
-        tool: "tumult_run_experiment",
-        title: "Run",
-        ok: true,
-        said: "completed in 8.0 seconds",
-      },
-    ],
+  const asked = askedFor([
+    { tool: "tumult_validate", title: "Validate", ok: true, said: "Valid." },
+  ]);
+  const ended = standing("passed", "completed in 8.0 seconds", {
+    done: true,
     run: {
       id: "run-slo",
       title: "api-worker jobs SLO",
       status: "completed",
+      seconds: 8,
       expected: "completed",
       as_planned: true,
       slos: [
@@ -369,7 +629,6 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
           band_at_start: "care",
           budget_burned: 0.0002,
           bad_events: 2,
-          valid_events: 5,
         },
       ],
     },
@@ -378,7 +637,7 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
       url: "http://localhost:14318/experiments/run-slo",
       message: "Saved in Krönika.",
     },
-  };
+  });
   const server = createServer(async (req, res) => {
     try {
       let value;
@@ -392,7 +651,9 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
       else if (req.url === "/tour/api/lessons") value = lessons;
       else if (req.url === "/tour/api/lessons/slo-to-dora/advice")
         value = advice;
-      else if (req.url === "/tour/api/lessons/slo-to-dora/runs") value = result;
+      else if (req.url === "/tour/api/lessons/slo-to-dora/runs") value = asked;
+      else if (req.url.startsWith("/tour/api/lessons/slo-to-dora/runs/"))
+        value = ended;
       else if (req.url === "/tour/api/reset") value = resetPlan("tour", 0);
       else if (req.url.startsWith("/tour/")) {
         await send(res, tourAssets[req.url.slice("/tour/".length)]);
@@ -478,7 +739,7 @@ test("learner reads the test advice, runs the SLO lesson and follows the run to 
         .getByRole("listitem")
         .allTextContents(),
       [
-        "careapi-worker-jobs-availabilityBand at start: care. 2 of 5 events bad, budget burned 0.02 %.",
+        "careapi-worker-jobs-availabilityBand at start: care. Bad events: 2. Budget burned: 0.02 %.",
       ],
     );
     // One next step from the run: the page of the SLO, then DORA.
@@ -1186,7 +1447,7 @@ async function learnerRunsALab(base) {
       // Krönika asks for a sign in: the card says who to sign in as.
       assert.match(
         await page.getByRole("link", { name: /Open Krönika/ }).textContent(),
-        /Sign in as admin, with the password that make demo printed\./,
+        /Sign in as admin, with the password that make demo wrote to \.env\./,
       );
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });

@@ -1,9 +1,11 @@
 """The lessons of the Tour lab: the cards of the old control panel of the demo.
 
-A lesson runs experiments of `demo/experiments` through tumult-mcp, which
-mounts that folder at /demo/experiments. The lesson From SLO to DORA runs
-the worked example of an SLO of the Krönika demo, from
-`demo/kronika/experiments`, which tumult-mcp mounts at /demo/kronika. A
+A lesson asks for experiments of `demo/experiments` through tumult-mcp,
+which mounts that folder at /demo/experiments and sends the file to the
+daemon of Krönika. The daemon judges the run, a person approves it, and the
+daemon runs it. The lesson From SLO to DORA asks for the worked example of
+an SLO of the Krönika demo, from `demo/kronika/experiments`, which
+tumult-mcp mounts at /demo/kronika. A
 lesson names each of its experiments by an id, such as `postgres` for
 `demo-postgres.toon`; a browser never sends a path. `expect` is the status
 the journal of a run has when the experiment goes as planned, as the
@@ -21,10 +23,24 @@ KRONIKA_DIR = "/demo/kronika"
 MOUNTS = {EXPERIMENTS_DIR: "demo/experiments", KRONIKA_DIR: "demo/kronika"}
 DISCOVER = "tumult_discover"
 VALIDATE = "tumult_validate"
-RUN = "tumult_run_experiment"
-STEP_TITLES = {DISCOVER: "Discover", VALIDATE: "Validate", RUN: "Run"}
+DRY_RUN = "tumult_dry_run"
+SUBMIT = "tumult_submit_run"
+STEP_TITLES = {
+    DISCOVER: "Discover",
+    VALIDATE: "Validate",
+    DRY_RUN: "Dry run",
+    SUBMIT: "Ask",
+}
+# The two calls that ask for a run: what the daemon says to it, then the
+# request for exactly that plan.
+ASK = (DRY_RUN, SUBMIT)
+# The environment each run of the Tour names, as its file does.
+ENVIRONMENT = "demo"
 # Demo Firm, the legal entity of the demo (demo/kronika/org.yaml).
 DEMO_FIRM = "529900T8BM49AURSDO55"
+# The systems that a system of the demo needs to be healthy: the health of
+# demo-app asks its database (demo/app/src/app.rs).
+NEEDS = {"demo-app": ("demo-postgres",)}
 
 
 def in_repo(path: str) -> str:
@@ -41,16 +57,16 @@ def in_repo(path: str) -> str:
 @dataclass(frozen=True)
 class Experiment:
     """One experiment of the demo, by its id: `demo-<id>.toon` of
-    `demo/experiments`, unless `name` and `folder` say otherwise. `slos`
-    are the SLO files its objectives name, as tumult-mcp sees them."""
+    `demo/experiments`, unless `name` and `folder` say otherwise. `targets`
+    are the systems its file names."""
 
     id: str
     title: str
     summary: str
+    targets: tuple[str, ...]
     expect: str = "completed"
     name: str | None = None
     folder: str = EXPERIMENTS_DIR
-    slos: tuple[str, ...] = ()
 
     @property
     def file(self) -> str:
@@ -60,6 +76,13 @@ class Experiment:
     def path(self) -> str:
         """The file as tumult-mcp sees it."""
         return f"{self.folder}/{self.file}"
+
+    @property
+    def systems(self) -> frozenset[str]:
+        """The systems a run needs for itself: its targets, and what they
+        need. Two runs that share one spoil each other."""
+        needed = (system for target in self.targets for system in NEEDS.get(target, ()))
+        return frozenset((*self.targets, *needed))
 
 
 @dataclass(frozen=True)
@@ -98,48 +121,57 @@ POSTGRES = Experiment(
     "postgres",
     "Kill database connections",
     "Ends every connection to demo-postgres, then checks that it takes new ones.",
+    ("demo-postgres",),
 )
 DOMAINS = (
     Experiment(
         "net",
         "Slow the network",
         "Puts a slow proxy in front of demo-app, then checks that requests still work.",
+        ("demo-app",),
     ),
     POSTGRES,
     Experiment(
         "container",
         "Pause a container",
         "Pauses the database container for a moment, then checks that it comes back.",
+        ("demo-postgres",),
     ),
     Experiment(
         "stress",
         "Load the CPU",
         "Puts CPU pressure on the demo-app container.",
+        ("demo-app",),
     ),
     Experiment(
         "process",
         "Suspend a process",
         "Suspends and resumes the process of demo-app.",
+        ("demo-app",),
     ),
     Experiment(
         "ssh",
         "Run a fault over SSH",
         "Runs a fault on the SSH server demo-sshd.",
+        ("demo-sshd",),
     ),
     Experiment(
         "agentic",
         "Break an AI agent",
         "Runs a bundled fault against an AI agent. It calls no outside model.",
+        ("demo-agent", "demo-app"),
     ),
     Experiment(
         "timewarp-clock",
         "Move the clock",
         "Moves the clock past the end of a short token, then checks the token is refused.",
+        ("demo-app",),
     ),
     Experiment(
         "timewarp-entropy",
         "Starve the random numbers",
         "Puts pressure on the random numbers, then checks that crypto still works.",
+        ("demo-runner",),
     ),
 )
 GUARD_HALT = Experiment(
@@ -147,6 +179,7 @@ GUARD_HALT = Experiment(
     "Halt on an unhealthy app",
     "Stops the database while a guard watches demo-app. The guard halts the run "
     "and the rollback brings the database back.",
+    ("demo-app", "demo-postgres"),
     expect="halted",
 )
 # The SLOs of the Krönika demo on /jobs of api-worker (demo/kronika/slos).
@@ -158,23 +191,25 @@ JOBS_SLO = Experiment(
     "Freezes api-worker while its probe reads the jobs it accepts. The objective "
     "names the SLO Jobs are accepted, so the run says what the freeze cost its "
     "budget.",
+    ("api-worker",),
     name="api-worker-jobs-slo.toon",
     folder=f"{KRONIKA_DIR}/experiments",
-    slos=(f"{KRONIKA_DIR}/slos/jobs-availability.json",),
 )
 
 LESSONS = (
     Lesson(
         "first-run",
         "Run your first experiment",
-        "Ask Tumult what it can do, check one experiment, then run it. Each step "
-        "is one call of a tool of tumult-mcp, as an AI agent makes it.",
+        "Ask Tumult what it can do, check one experiment, then ask for its run. "
+        "Each step is one call of a tool of tumult-mcp, as an AI agent makes it. "
+        "You approve the run in Krönika.",
         (
-            "An AI agent drives Tumult with the same tools as this lesson.",
-            "Tumult checks an experiment before any step of it runs.",
+            "An AI agent asks for a run with the same tools as this lesson.",
+            "The dry run says how risky a run is, and who approves it.",
+            "The one who asks can not approve: a person does.",
             "Each run is saved in Krönika, the web UI of Tumult.",
         ),
-        steps=(DISCOVER, VALIDATE, RUN),
+        steps=(DISCOVER, VALIDATE, *ASK),
         experiments=(POSTGRES,),
     ),
     Lesson(
@@ -219,13 +254,13 @@ LESSONS = (
     Lesson(
         "domains",
         "Break one part of the demo",
-        "Pick one fault from each part of the demo system, and run it.",
+        "Pick one fault from each part of the demo system, and ask for its run.",
         (
             "Tumult has faults for the network, databases, containers, "
             "processes, hosts and AI agents.",
             "Each fault checks that the system recovers.",
         ),
-        steps=(RUN,),
+        steps=ASK,
         experiments=DOMAINS,
     ),
     Lesson(
@@ -237,7 +272,7 @@ LESSONS = (
             "A guard stops an experiment that goes too far.",
             "This run is halted on purpose: halted is the result to expect.",
         ),
-        steps=(RUN,),
+        steps=ASK,
         experiments=(GUARD_HALT,),
     ),
     Lesson(
@@ -252,7 +287,7 @@ LESSONS = (
             "The page of the SLO lists the run, and the DORA view of Demo Firm "
             "cites it under Art. 25.",
         ),
-        steps=(VALIDATE, RUN),
+        steps=(VALIDATE, *ASK),
         experiments=(JOBS_SLO,),
         links=(
             Link(

@@ -1,7 +1,15 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtIn, fmtInterval, fmtTs } from '#lib/api.js';
-    import type { MeResponse, RegistryEntry, Schedule } from '#lib/types.js';
+    import { eachRunNow } from '#lib/allowed.js';
+    import type {
+        DryRunResponse,
+        MeResponse,
+        PlannedRun,
+        RegistryEntry,
+        Schedule,
+    } from '#lib/types.js';
+    import AllowTest from '#lib/components/AllowTest.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -24,10 +32,18 @@
     let newName = $state('');
     let newRegistryId = $state('');
     let newInterval = $state(3600);
-    let newEnv = $state('dev');
+    let newEnv = $state('');
+    // The environment that the daemon suggested for the test, and not a person.
+    let filledIn = '';
     let newVars = $state('');
     let createError = $state<string | null>(null);
     let creating = $state(false);
+    // What each run of the form does, from a dry run of it. Another input asks
+    // again, and a schedule is made only once the page said what its runs do.
+    let seen = $state<{ dry: DryRunResponse; run: PlannedRun; key: string } | null>(null);
+    const formKey = $derived(JSON.stringify([newRegistryId, newEnv.trim(), newVars.trim()]));
+    const told = $derived(seen?.key === formKey ? seen : null);
+    const waits = $derived(!!told?.dry.valid && told.dry.needs_approval !== false);
 
     // Row actions: enable/disable is safe; delete uses the per-row arm/confirm
     // pattern (first click arms, second within 5s deletes).
@@ -74,23 +90,67 @@
         }
     }
 
+    /** The run that the form means; null while a field is missing or can not be read. */
+    function planned(): PlannedRun | null {
+        const vars = parseVars();
+        const env = newEnv.trim();
+        if (!newRegistryId || !env || vars === null) return null;
+        return { registry_id: newRegistryId, vars, env };
+    }
+
+    /** Read what each run of the form does. */
+    async function look(run: PlannedRun) {
+        const key = formKey;
+        const dry = await api.dryRun(run.registry_id, run.vars, run.env);
+        if (formKey === key) seen = { dry, run, key };
+    }
+
+    /** Fill in where the picked test runs. What a person typed stays. */
+    async function pick() {
+        const id = newRegistryId;
+        createError = null;
+        try {
+            const suggested = (await api.registryDefinition(id)).suggested_environment ?? '';
+            if (newRegistryId !== id) return;
+            if (!newEnv.trim() || newEnv === filledIn) {
+                filledIn = suggested;
+                newEnv = suggested;
+            }
+            await lookAhead();
+        } catch (e) {
+            if (newRegistryId === id) createError = String(e);
+        }
+    }
+
+    /** Say it as soon as the form has what it needs. */
+    async function lookAhead() {
+        const run = planned();
+        if (!run || told) return;
+        try {
+            await look(run);
+        } catch {
+            // Create asks once more, and shows why it could not.
+        }
+    }
+
     async function create() {
         if (creating) return;
         const vars = parseVars();
         if (vars === null) {
-            createError = 'vars must be a JSON object, e.g. {"host": "db-1"}';
+            createError =
+                'The vars cannot be read. Write them as names and values, such as {"host": "db-1"}.';
             return;
         }
         creating = true;
         createError = null;
         try {
-            await api.createSchedule({
-                name: newName.trim(),
-                registry_id: newRegistryId,
-                interval_s: newInterval,
-                vars,
-                env: newEnv.trim() || 'dev',
-            });
+            const run = { registry_id: newRegistryId, vars, env: newEnv.trim() };
+            if (!told) {
+                await look(run);
+                if (waits) return;
+            }
+            await api.createSchedule({ ...run, name: newName.trim(), interval_s: newInterval });
+            seen = null;
             newName = '';
             newVars = '';
             await refresh();
@@ -134,7 +194,7 @@
     title="Schedules"
     sub={schedules
         ? `${schedules.length} recurring run${schedules.length === 1 ? '' : 's'}`
-        : 'interval-based recurring runs'}
+        : 'runs that start again and again by themselves'}
 />
 
 <Panel style="margin-bottom: var(--space-4)" scroll>
@@ -144,7 +204,8 @@
         <State kind="loading" height={160} />
     {:else if schedules.length === 0}
         <State kind="empty">
-            No schedules yet — create one below to run a definition on an interval.
+            No schedules yet. A schedule runs an experiment again and again, such as each day.
+            {canMutate ? 'Make the first one below.' : 'An operator can make one.'}
         </State>
     {:else}
         <table class="data">
@@ -165,7 +226,9 @@
                             {s.enabled ? fmtIn(s.next_run_at_ns) : '—'}
                         </td>
                         <td>
-                            {#if s.last_run_id}
+                            {#if s.last_run_id && s.last_run_state === 'pending_approval'}
+                                <a href="/runs/{s.last_run_id}">waits for approval</a>
+                            {:else if s.last_run_id}
                                 <a href="/runs/{s.last_run_id}">
                                     {s.last_run_at_ns ? fmtAgo(s.last_run_at_ns) : 'view'}
                                 </a>
@@ -177,21 +240,23 @@
                         <td><Badge kind="switch" value={s.enabled ? 'enabled' : 'disabled'} /></td>
                         <td>{s.created_by ?? '—'}</td>
                         {#if canMutate}
-                            <td class="actions">
-                                <button
-                                    class="btn"
-                                    onclick={() => toggleEnabled(s)}
-                                    disabled={busy}
-                                >
-                                    {s.enabled ? 'Disable' : 'Enable'}
-                                </button>
-                                <button
-                                    class="btn danger"
-                                    onclick={() => confirmDelete(s)}
-                                    disabled={busy}
-                                >
-                                    {deleteArmedId === s.id ? 'Confirm?' : 'Delete'}
-                                </button>
+                            <td>
+                                <div class="actions">
+                                    <button
+                                        class="btn"
+                                        onclick={() => toggleEnabled(s)}
+                                        disabled={busy}
+                                    >
+                                        {s.enabled ? 'Disable' : 'Enable'}
+                                    </button>
+                                    <button
+                                        class="btn danger"
+                                        onclick={() => confirmDelete(s)}
+                                        disabled={busy}
+                                    >
+                                        {deleteArmedId === s.id ? 'Confirm?' : 'Delete'}
+                                    </button>
+                                </div>
                             </td>
                         {/if}
                     </tr>
@@ -208,7 +273,8 @@
     <Panel title="New schedule">
         {#if registry && registry.length === 0}
             <State kind="empty">
-                No validated definitions yet — validate an experiment TOON first (Runs → New run).
+                There is no experiment to repeat yet. Write your first one in
+                <a href="/author">Author</a>: pick a fault, and Tumult writes the file.
             </State>
         {:else}
             <form
@@ -230,8 +296,8 @@
                 </label>
                 <label>
                     Definition
-                    <select bind:value={newRegistryId} required>
-                        <option value="" disabled>pick a registered definition…</option>
+                    <select bind:value={newRegistryId} onchange={pick} required>
+                        <option value="" disabled>pick an experiment…</option>
                         {#each registry ?? [] as d (d.id)}
                             <option value={d.id}>{d.name}</option>
                         {/each}
@@ -247,26 +313,55 @@
                 </label>
                 <label>
                     Environment
-                    <input type="text" bind:value={newEnv} placeholder="dev" />
+                    <input
+                        type="text"
+                        bind:value={newEnv}
+                        onchange={lookAhead}
+                        placeholder="such as dev"
+                        required
+                    />
                 </label>
                 <label>
                     Vars (optional JSON object)
-                    <input type="text" bind:value={newVars} placeholder={'{"host": "db-1"}'} />
+                    <input
+                        type="text"
+                        bind:value={newVars}
+                        onchange={lookAhead}
+                        placeholder={'{"host": "db-1"}'}
+                    />
                 </label>
                 <div>
                     <button
                         class="primary"
                         type="submit"
-                        disabled={creating || !newName.trim() || !newRegistryId}
+                        disabled={creating ||
+                            !newName.trim() ||
+                            !newRegistryId ||
+                            !newEnv.trim() ||
+                            (told?.dry.valid && !told.dry.allowed)}
                     >
-                        {creating ? 'Creating…' : 'Create schedule'}
+                        {creating
+                            ? 'Creating…'
+                            : waits
+                              ? 'Create it, its runs may wait'
+                              : 'Create schedule'}
                     </button>
                 </div>
             </form>
-            <div class="hint">
-                Scheduled runs go through the normal run path — production-classified environments
-                still park for approval.
-            </div>
+            {#if told}
+                {@const now = told}
+                <div data-testid="schedule-runs">
+                    <p>
+                        {eachRunNow(now.dry)}
+                        {waits ? 'While one waits, the schedule asks for no other one.' : ''}
+                    </p>
+                    <AllowTest dry={now.dry} run={now.run} onallowed={() => look(now.run)} />
+                </div>
+            {:else}
+                <div class="hint">
+                    Pick a definition, and this page says what each run will do before you save.
+                </div>
+            {/if}
             {#if createError}<State kind="error" style="margin-top: var(--space-3)">
                     {createError}
                 </State>{/if}

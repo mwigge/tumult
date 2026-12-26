@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-import { binary, startDaemon } from './daemon';
+import { allowSteps, binary, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 const RECORDED = fileURLToPath(
@@ -130,6 +130,7 @@ let recorded: Journal;
 function runExperiment(): Journal {
     writeFileSync(join(daemon.home, 'state'), 'ok\n');
     writeFileSync(join(daemon.home, 'experiment.toon'), EXPERIMENT);
+    allowSteps(daemon, 'experiment.toon', ['state', 'break', 'look', 'heal']);
     const run = spawnSync(
         binary('TUMULT_BIN'),
         ['run', 'experiment.toon', '--output-format', 'json'],

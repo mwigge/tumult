@@ -19,10 +19,17 @@ pub(crate) const METRIC_POINTS: &str =
     WHERE experiment_name = $1 AND ts_ns BETWEEN $2 AND $3 \
     ORDER BY 2 LIMIT 1000";
 
-/// The experiment definitions, but for gamedays, with their number of runs.
+/// The ids of what the run queue can run: the experiment definitions and the
+/// drafts.
+pub(crate) const RUNNABLE: &str =
+    "SELECT rg.id FROM run_registry rg WHERE rg.kind IS DISTINCT FROM 'gameday'";
+
+/// The experiment definitions, but for gamedays and drafts, with their
+/// number of runs. A draft is no test that a person planned, so one that
+/// never ran is no gap.
 pub(crate) const DEFINITIONS: &str = "SELECT rg.id, rg.name, \
     (SELECT COUNT(*) FROM runs r WHERE r.registry_id = rg.id) AS runs \
-    FROM run_registry rg WHERE rg.kind IS DISTINCT FROM 'gameday' ORDER BY rg.name";
+    FROM run_registry rg WHERE rg.kind IS NULL ORDER BY rg.name";
 
 /// The edges from experiments to the compliance articles they evidence or map to.
 pub(crate) const EVIDENCE_EDGES: &str = "SELECT DISTINCT src, rel, dst FROM graph_edges \
@@ -44,6 +51,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         GAMEDAYS,
         METRIC_POINTS,
+        RUNNABLE,
         DEFINITIONS,
         EVIDENCE_EDGES,
         DEPENDS_ON_EDGES,

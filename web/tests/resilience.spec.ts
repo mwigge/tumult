@@ -264,6 +264,9 @@ test('resilience opens with ranked risks, coverage gaps and the score', async ({
     await expect(list).toHaveCount(3);
     await expect(list.nth(0)).toContainText('Latest chaos run failed');
     await expect(list.nth(1)).toContainText('next: run a robustness / dr test');
+    await expect(
+        list.nth(1).getByRole('link', { name: 'pick the fault yourself' }),
+    ).toHaveAttribute('href', /^\/author\?target=/);
     await expect(page.getByTestId('posture')).toContainText('62.5');
     await expect(page.getByTestId('posture')).toContainText('fair');
 
@@ -478,6 +481,91 @@ const cellColour = (page: Page, id: string, column: number, columns: number) =>
         },
         [id, column, columns] as const,
     );
+
+/** The Resilience page with the findings `findings`, for `who`. */
+async function openWithFindings(page: Page, findings: unknown[], who: unknown = me) {
+    const summary = { total: 4, critical: 0, high: 0, medium: 4, low: 0, suppressed: 0 };
+    const posture = { score: 50, band: 'fair', targets: [] };
+    const bodies: Record<string, unknown> = {
+        '/api/me': who,
+        '/api/posture': { as_of_ns: 1, posture, summary, coverage, top_risks: [], nfrs: [] },
+        '/api/risks': { as_of_ns: 1, risks: findings, suppressed: [], summary, coverage },
+    };
+    await page.route('**/api/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path.endsWith('/recommend'))
+            await route.fulfill({ status: 422, json: { error: 'tc is missing' } });
+        else if (bodies[path] === undefined)
+            await route.fulfill({ status: 404, json: { error: 'not found' } });
+        else await route.fulfill({ json: bodies[path] });
+    });
+    await page.goto('/resilience');
+    return page.getByTestId('risks').locator('ol.risks > li');
+}
+
+const WHY = 'no robustness test fits ledger: no registered experiment names it as its target';
+const TO_DO = 'Tumult does not know ledger yet.';
+const noTest = { can_make: false, why_not: WHY, what_to_do: TO_DO };
+const MIXED = [
+    { ...risk('r_1', 80, 'high', 'ledger has a gap', 'discipline_gap'), test: noTest },
+    {
+        ...risk('r_2', 60, 'high', 'database has a gap', 'discipline_gap'),
+        test: { can_make: true },
+    },
+    {
+        ...risk('r_3', 20, 'low', 'drill has never run', 'never_run_definition'),
+        target: null,
+        test: { can_make: true },
+    },
+    { ...risk('r_4', 10, 'low', 'a tabletop is late', 'manual_exercise_overdue'), test: noTest },
+];
+
+test('make this test is offered only where Tumult can make one, and else one line says what to do', async ({
+    page,
+}) => {
+    const list = await openWithFindings(page, MIXED);
+    await expect(list).toHaveCount(4);
+    await expect(list.locator('.title')).toHaveText(MIXED.map((r) => r.title));
+    const make = (at: number) => list.nth(at).getByRole('button', { name: 'make this test' });
+    const pick = (at: number) =>
+        list.nth(at).getByRole('link', { name: 'pick the fault yourself' });
+
+    // Tumult can not make it: one short line, and the whole reason on request.
+    await expect(make(0)).toHaveCount(0);
+    await expect(pick(0)).toBeVisible();
+    await expect(list.nth(0)).toContainText(TO_DO);
+    await expect(page.getByText(WHY)).toBeHidden();
+    await list.nth(0).getByText('why', { exact: true }).click();
+    await expect(page.getByText(WHY)).toBeVisible();
+
+    await expect(make(1)).toBeVisible();
+    await expect(pick(1)).toBeVisible();
+    await expect(list.nth(1)).not.toContainText('why');
+
+    // A registered experiment that never ran has no target to pick a fault for.
+    await expect(make(2)).toBeVisible();
+    await expect(pick(2)).toHaveCount(0);
+
+    // A finding that asks for no test says nothing of one.
+    await expect(make(3)).toHaveCount(0);
+    await expect(list.nth(3)).not.toContainText(TO_DO);
+
+    // What only the press finds out is still said.
+    await make(2).click();
+    await expect(list.nth(2).getByTestId('test-not-made')).toContainText('tc is missing');
+});
+
+test('a viewer reads the findings and is offered no test', async ({ page }) => {
+    const viewer = { ...me, auth_required: true, username: 'vera', role: 'viewer' };
+    const list = await openWithFindings(
+        page,
+        MIXED.map((r) => ({ ...r, test: undefined })),
+        viewer,
+    );
+    await expect(list.nth(1)).toContainText('next: run a robustness / dr test');
+    await expect(list.getByRole('button', { name: 'make this test' })).toHaveCount(0);
+    await expect(list.getByRole('link', { name: 'pick the fault yourself' })).toHaveCount(0);
+});
 
 test('resilience: the charts name their axes and their colours', async ({ page }) => {
     const summary = { total: 0, critical: 0, high: 0, medium: 0, low: 0, suppressed: 0 };

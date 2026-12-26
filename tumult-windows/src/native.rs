@@ -8,7 +8,10 @@
 
 use std::time::Duration;
 
-use tumult_plugin::native::{arg_num, arg_opt_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::manifest::TargetKind;
+use tumult_plugin::native::{
+    arg_num, arg_opt_str, NativeArgs, NativeArgument, NativeError, NativeExecutor,
+};
 
 use crate::error::WindowsError;
 use crate::{commands::BlackholeTarget, faults};
@@ -23,6 +26,80 @@ const FUNCTIONS: &[&str] = &[
 
 /// Default CPU-stress duration, in seconds, when `duration_secs` is absent.
 const DEFAULT_CPU_DURATION_SECS: u64 = 10;
+
+/// The target of a blackhole: the remote host whose traffic it blocks.
+const BLACKHOLE_TARGETS: &[(&str, TargetKind)] = &[("remote_host", TargetKind::Host)];
+
+/// One declared argument.
+const fn argument(
+    name: &'static str,
+    kind: &'static str,
+    required: bool,
+    meaning: &'static str,
+) -> NativeArgument {
+    NativeArgument {
+        name,
+        kind,
+        required,
+        meaning,
+    }
+}
+
+const BLACKHOLE: &[NativeArgument] = &[
+    argument(
+        "port",
+        "whole number",
+        false,
+        "the port of the outgoing TCP to block; or give remote_host",
+    ),
+    argument(
+        "remote_host",
+        "text",
+        false,
+        "the host of the outgoing TCP to block; or give port",
+    ),
+];
+
+/// The arguments of each function, as [`NativeExecutor::execute`] reads
+/// them.
+const ARGUMENTS: &[(&str, &[NativeArgument])] = &[
+    (
+        "process_kill",
+        &[
+            argument(
+                "image",
+                "text",
+                false,
+                "the image name of the process; or give pid",
+            ),
+            argument(
+                "pid",
+                "whole number",
+                false,
+                "the process id; or give image",
+            ),
+        ],
+    ),
+    (
+        "cpu_stress",
+        &[
+            argument(
+                "workers",
+                "whole number",
+                false,
+                "the busy threads; default one per CPU, at most 4 per CPU and 256",
+            ),
+            argument(
+                "duration_secs",
+                "whole number",
+                false,
+                "how long in seconds; default 10",
+            ),
+        ],
+    ),
+    ("network_blackhole", BLACKHOLE),
+    ("network_blackhole_rollback", BLACKHOLE),
+];
 
 /// [`NativeExecutor`] for the `tumult-windows` native-fault plugin.
 pub struct WindowsExecutor;
@@ -48,8 +125,41 @@ impl NativeExecutor for WindowsExecutor {
         "tumult-windows"
     }
 
+    /// Each one acts on the machine Tumult runs on.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[
+            "process_kill",
+            "cpu_stress",
+            "network_blackhole",
+            "network_blackhole_rollback",
+        ]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        ARGUMENTS
+            .iter()
+            .find(|(name, _)| *name == function)
+            .map_or(&[], |(_, arguments)| arguments)
+    }
+
+    fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {
+        match function {
+            "network_blackhole" | "network_blackhole_rollback" => BLACKHOLE_TARGETS,
+            _ => &[],
+        }
+    }
+
+    /// A blackhole without `remote_host` blocks a local port for every
+    /// remote address. Its rollback only takes a rule away.
+    fn absent_means_all(&self, function: &str) -> &'static [&'static str] {
+        match function {
+            "network_blackhole" => &["remote_host"],
+            _ => &[],
+        }
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
@@ -122,6 +232,45 @@ impl NativeExecutor for WindowsExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            WindowsExecutor.listed_on_a_service(),
+            [
+                "process_kill",
+                "cpu_stress",
+                "network_blackhole",
+                "network_blackhole_rollback",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_blackhole_names_its_remote_host_as_a_target() {
+        let executor = WindowsExecutor;
+        for function in ["network_blackhole", "network_blackhole_rollback"] {
+            assert_eq!(
+                executor.targets(function),
+                [("remote_host", TargetKind::Host)]
+            );
+        }
+        assert!(executor.targets("process_kill").is_empty());
+        assert!(executor.targets("cpu_stress").is_empty());
+    }
+
+    #[test]
+    fn only_the_blackhole_reaches_every_address_without_its_remote_host() {
+        let executor = WindowsExecutor;
+        assert_eq!(
+            executor.absent_means_all("network_blackhole"),
+            ["remote_host"]
+        );
+        assert!(executor
+            .absent_means_all("network_blackhole_rollback")
+            .is_empty());
+        assert!(executor.absent_means_all("cpu_stress").is_empty());
+    }
 
     #[test]
     fn metadata_names_plugin_and_functions() {
@@ -215,7 +364,7 @@ mod tests {
             );
             assert_eq!(
                 err.to_string(),
-                format!("invalid argument `{key}`: expected {expected}"),
+                format!("argument `{key}`: expected {expected}"),
                 "{function}"
             );
         }

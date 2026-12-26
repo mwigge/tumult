@@ -58,7 +58,7 @@ The how-tos of the lessons say what to do for their own messages:
 |---|---|
 | **Not saved in Krönika**, with a reason | See [See your lab runs in Krönika](see-lab-runs-in-kronika.md#2-read-what-the-lesson-page-says) |
 | Krönika says the run is not found | Sign in as `admin`: the user `learner` sees the runs of the labs only |
-| The sign-in says **invalid credentials** for `admin` | Run `make demo-reset`. It deletes all the data of the stack, and `admin` signs in with the printed password again |
+| The sign-in says that the password of `admin` is not right | Run `make demo-reset`. It deletes all the data of the stack, and `admin` signs in with the password of `.env` again |
 | You lost the password of `learner` or `reviewer` | Read it in `.env`: `grep LAB_ .env` |
 
 ## Start again

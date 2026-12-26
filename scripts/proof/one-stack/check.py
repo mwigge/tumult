@@ -24,9 +24,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 PROJECT = "tumult-demo"
-KRONIKA = "http://127.0.0.1:14318"
-SIGNOZ_UI = "http://127.0.0.1:3301/"
-COLLECTOR_METRICS = "http://127.0.0.1:18888/metrics"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+KRONIKA = ports.url("KRONIKA_HOST_HTTP_PORT", "")
+SIGNOZ_UI = ports.url("SIGNOZ_PORT")
+COLLECTOR_METRICS = ports.url("COLLECTOR_METRICS_PORT", "/metrics")
 # The services of the stack without a profile, by what each must show.
 HEALTHY = {
     "demo-postgres",
@@ -36,12 +40,13 @@ HEALTHY = {
     "signoz",
     "tumult-mcp",
     "tumultd",
+    "docker-proxy",
     "labs",
     "chaos-target",
     "shop",
 }
 RUNNING = {"tumult-collector", "demo-traffic"}
-ONE_SHOT = {"seed", "report", "chaos-setup"}
+ONE_SHOT = {"seed", "report", "chaos-setup", "tumult-mcp-volumes"}
 # The host ports of the stack, each on 127.0.0.1 only.
 PORTS = {
     "demo-postgres": {5433},
@@ -206,8 +211,9 @@ def check_kronika(stack):
 
 
 def run_in_mcp(stack, name):
-    """Run the demo experiment in tumult-mcp as demo-check does: its exit
-    status, its output and the id of its run."""
+    """Run the demo experiment, which needs no Docker, with the CLI in
+    tumult-mcp, as demo-check runs the demo GameDay there: its exit status,
+    its output and the id of its run."""
     journal = f"/journals/proof-{name}.journal.toon"
     ran = stack.run(
         "exec",
@@ -260,12 +266,25 @@ def restart_mcp(stack, token, wait=180):
     return False
 
 
+def refused_run(stack, name, how):
+    status, output, _ = run_in_mcp(stack, name)
+    refused = "daemon rejected journal import: HTTP 401" in output
+    stack.line(status != 0 and refused, f"tumultd refuses the journal of a run {how}")
+
+
+def check_no_token_is_no_admin(stack):
+    """An empty TUMULT_MCP_DAEMON_TOKEN: no token of admin stands in."""
+    shown = stack.run(
+        "exec", "-T", "tumult-mcp", "sh", "-c", 'echo "token=[$TUMULT_DAEMON_TOKEN]"'
+    ).stdout.strip()
+    stack.line(shown == "token=[]", "tumult-mcp holds no token of the daemon")
+    refused_run(stack, "no-token", "with no token")
+
+
 def check_a_wrong_token_is_refused(stack):
     started = restart_mcp(stack, f"kro_proof_wrong_{secrets.token_hex(16)}")
     stack.line(started, "tumult-mcp starts again with a wrong daemon token")
-    status, output, run_id = run_in_mcp(stack, "wrong-token")
-    refused = "daemon rejected journal import: HTTP 401" in output
-    stack.line(status != 0 and refused, "tumultd refuses the journal of that run")
+    refused_run(stack, "wrong-token", "with a wrong token")
     # The run's spans still reach Krönika through the collector, so the run
     # may show from telemetry; the check is that its journal was refused.
 
@@ -299,13 +318,13 @@ def operator_token(stack):
     return json.loads(answer)["token"], "made"
 
 
-def check_the_operator_token(stack):
+def check_the_operator_token(stack, name="operator", label=""):
     token, how = operator_token(stack)
     if not stack.line(token is not None, f"an operator token for tumult-mcp: {how}"):
         return
     started = restart_mcp(stack, token)
     stack.line(started, "tumult-mcp starts again with TUMULT_MCP_DAEMON_TOKEN")
-    check_run_lands(stack, "operator", "TUMULT_MCP_DAEMON_TOKEN, an operator")
+    check_run_lands(stack, name, f"{label}TUMULT_MCP_DAEMON_TOKEN, an operator")
 
 
 def span(trace_id):
@@ -489,7 +508,7 @@ def check_signoz_takes_the_trace(stack, trace_id):
 def check_without_signoz(stack, wait):
     """SIGNOZ=0: the stack again from nothing, as `SIGNOZ=0 make demo` starts
     it, without SigNoz. The token of the last phase was in the store that
-    goes, so the bootstrap token stands in again."""
+    goes, so the run at the end gets a new one."""
     label = "SIGNOZ=0: "
     stack.set_value("TUMULT_MCP_DAEMON_TOKEN", "")
     stack.run("--profile", "forecast", "down", "-v", "--remove-orphans")
@@ -508,7 +527,7 @@ def check_without_signoz(stack, wait):
     )
     check_the_collector(stack, "signoz-0.yaml", label)
     check_the_collector_forwards_a_trace(stack, label)
-    check_run_lands(stack, "without-signoz", "SIGNOZ=0, the bootstrap token")
+    check_the_operator_token(stack, "without-signoz", label)
 
 
 def main():
@@ -520,7 +539,7 @@ def main():
     check_services(stack, args.wait)
     check_ports(stack)
     check_kronika(stack)
-    check_run_lands(stack, "bootstrap", "the bootstrap token stands in")
+    check_no_token_is_no_admin(stack)
     trace_id = check_the_collector_forwards_a_trace(stack)
     check_signoz_takes_the_trace(stack, trace_id)
     check_a_wrong_token_is_refused(stack)

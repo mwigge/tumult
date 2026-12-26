@@ -91,7 +91,7 @@ steps: **1 · Start from**, **2 · SLI**, **3 · Target and window**, **4 ·
 Alerts and DORA** and **5 · Name and review**. **Check the SLO** shows the
 file, or the rule it breaks. **Save as draft** saves it.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/slo-new-review.png, the step 5 · Name and review of New SLO with the checked file of api-worker-jobs-availability. -->
+![The step 5 · Name and review of New SLO with the checked file of api-worker-jobs-availability](../images/3.1.2/screenshots/slo-new-review.png)
 
 To change a saved SLO, choose **Edit** on its page. A save adds a new draft
 version. To use a retired SLO again, choose **Bring back as draft**.
@@ -136,7 +136,7 @@ draft. `bob` activates it, and that is version 2, active.
 | The [DORA score](dora-score.md) counts it | no | yes | no |
 | The Star Map shows it | yes | yes | no |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/slo-activate-versions.png, the panel Versions of api-worker-jobs-availability with version 1 draft by admin and version 2 active by bob. -->
+![The panel Versions of api-worker-jobs-availability with version 1 draft by admin and version 2 active by bob](../images/3.1.2/screenshots/slo-activate-versions.png)
 
 ## Follow an SLO
 
@@ -145,7 +145,7 @@ The list of SLOs and the page of one SLO show how it stands:
 
 ![The SLOs page of the demo with the attainment, budget left, burn rate of the last day and test advice of each SLO](../images/3.0/screenshots/slos.png)
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/slo-jobs-availability.png, the page of api-worker-jobs-availability on a fresh demo: attainment 99.62 %, 23 % of the budget left, days of the window, alerts, file and versions. -->
+![The page of api-worker-jobs-availability on a fresh demo: attainment 99.62 %, 23 % of the budget left, days of the window, alerts, file and versions](../images/3.1.2/screenshots/slo-jobs-availability.png)
 
 `GET /api/slos` gives the same numbers for each SLO. For the demo SLO
 `api-worker-jobs-availability` on a fresh demo (rounded; some fields left

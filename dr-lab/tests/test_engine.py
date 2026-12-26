@@ -5,6 +5,7 @@ stub pair, a stub orders app, a fake Tumult and stand-in tools."""
 import asyncio
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -13,10 +14,11 @@ import yaml
 from conftest import JOURNALS, PASSWORD, TOKEN, Server, act, lose_the_database
 
 from drlab import engine
-from drlab.engine import LESSONS, RESET_HINT, DrLab, fill_values
+from drlab.engine import LESSONS, PAIR, RESET_HINT, DrLab, fill_values
 from labkit.journal_reader import read_toon
 from labkit.manifest import ManifestError
 from labkit.progress import LessonLocked
+from labkit.runs import target_host
 
 REPO = Path(__file__).resolve().parents[2]
 LESSON_IDS = ["backup-restore", "rto-rpo", "missed-target"]
@@ -30,6 +32,15 @@ def test_the_lab_fills_in_each_value_as_a_quoted_string_and_keeps_other_dollars(
     )
     assert filled == (
         'path: "/app/dr.py"\n  pattern: "^200$"\nargs[2]: "http://dr-orders:8080", "10"\n'
+    )
+
+
+def test_a_value_that_opens_a_quoted_string_is_filled_into_it_escaped():
+    text = 'url: "${orders}/health"\nname: "${odd}"\nsecret: "${secrets.lab.x}"\n'
+    filled = fill_values(text, {"orders": "http://dr-orders:8080", "odd": 'a "b" \\ c'})
+    assert filled == (
+        'url: "http://dr-orders:8080/health"\nname: "a \\"b\\" \\\\ c"\n'
+        'secret: "${secrets.lab.x}"\n'
     )
 
 
@@ -161,20 +172,57 @@ def test_a_lesson_runs_tumult_on_its_experiment_with_the_values_of_the_lab(
     # Tumult refuses a ledger or a backup outside this folder.
     assert env["TUMULT_FILES_DIR"] == str(lab.data_dir.resolve())
     assert env["PATH"].split(":")[0] == str(pg_tools)
-    assert env["TUMULT_PLUGIN_PATH"] == str(tmp_path / "plugins")
+    # Tumult reads no plugin folder; the restore of the lab reads the one
+    # the lab names, else the plugins folder of the image.
+    assert "TUMULT_PLUGIN_PATH" not in env
+    assert env["LAB_PLUGINS_DIR"] == str(tmp_path / "plugins")
     text = (folder / "experiment.toon").read_text()
     assert "${" not in text
     assert PASSWORD not in text
     experiment = read_toon(text)
     probes = experiment["steady_state_hypothesis"]["probes"]
-    assert probes[0]["provider"]["arguments"][0].endswith("drlab/dr_activity.py")
-    assert probes[0]["provider"]["arguments"][1:] == ["health", orders_app.url]
+    health = probes[0]["provider"]
+    assert (health["plugin"], health["function"]) == ("tumult-http", "check")
+    assert health["arguments"]["url"] == orders_app.url + "/health"
     assert probes[1]["provider"]["arguments"]["ledger_path"] == str(
         (folder / "orders.ledger").resolve()
     )
     backup = experiment["method"][1]["provider"]["arguments"]["backup_path"]
     assert backup == str((lab.data_dir / "backups" / "orders.dump").resolve())
     assert (lab.data_dir / "backups").is_dir()
+
+
+def test_a_failover_calls_the_control_programs_of_the_pair_with_the_token_of_the_run(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult)
+
+    async def failover() -> dict:
+        await lab.initialize()
+        *_, last = await run_lessons(lab, LESSON_IDS + SWITCH_IDS)
+        return last
+
+    run = asyncio.run(failover())
+    assert run["scenario_id"] == "failover"
+    folder = lab.data_dir / run["id"]
+    text = (folder / "experiment.toon").read_text()
+    # Only the control token is left: Tumult fills it from the environment.
+    assert set(re.findall(r"\$\{[^}]*\}", text)) == {"${secrets.lab.control_token}"}
+    steps = {step["name"]: step["provider"] for step in read_toon(text)["method"]}
+    crash, pause = steps["crash-the-primary"], steps["pause-the-copy-to-the-standby"]
+    assert (crash["plugin"], crash["function"]) == ("tumult-http", "send")
+    assert crash["arguments"]["url"] == pair.url("lab-pg-primary") + "/stop"
+    assert crash["arguments"]["json"] == {"mode": "kill"}
+    assert pause["arguments"]["url"] == pair.url("lab-pg-standby") + "/pause"
+    env = json.loads((folder / "env").read_text())
+    assert env["LAB_CONTROL_TOKEN"] == TOKEN
+    # The run may send the token to the two servers of the pair alone.
+    calls = [json.loads(line) for line in (folder / "allowed").read_text().splitlines()]
+    policy = str(folder / ".tumult/tools.toon")
+    assert calls == [
+        ["tools", "allow-host", host, "--policy", policy]
+        for host in sorted({target_host(pair.url(name)) for name in PAIR})
+    ]
 
 
 def test_a_run_keeps_the_rto_the_rpo_the_objectives_and_the_checks_of_its_journal(
@@ -631,11 +679,12 @@ def test_an_after_hook_that_fails_fails_the_run_and_says_which(
     )
 
 
-def test_after_hooks_that_fail_leave_the_database_alone_and_say_to_reset(
+def test_after_hooks_that_fail_keep_their_reason_when_the_database_cannot_be_checked(
     tmp_path, pair, orders_app, fake_tumult, pg_tools
 ):
     # The hooks of a switch lesson could not put the pair back, so the
-    # primary may be down: the lab does not take that for a lost database.
+    # primary may be down: the lab cannot tell a lost database, and says
+    # to reset, not that the database is lost.
     path = lessons_with_hooks(
         tmp_path,
         [],
@@ -653,10 +702,45 @@ def test_after_hooks_that_fail_leave_the_database_alone_and_say_to_reset(
     assert run["explanation"] == (
         "After the run, lab-pg-primary answered /start with HTTP 500. " + RESET_HINT
     )
-    assert (pg_tools / "tools.log").read_text() == ""
+    log = (pg_tools / "tools.log").read_text()
+    assert log.startswith("psql -h lab-pg-primary -U postgres -w -d orders ")
+    assert "restore" not in log
     messages = [event["message"] for event in run["events"]]
     assert "After the run: lab-pg-standby answered /stop with HTTP 200." in messages
-    assert not [message for message in messages if "orders database" in message]
+    assert not [m for m in messages if "orders database" in m]
+    assert (
+        "After the run: The lab cannot reach lab-pg-primary to check the database "
+        "orders: psql: error: connection to server failed: Connection refused"
+    ) in messages
+
+
+def test_after_hooks_that_fail_still_restore_a_database_the_run_lost(
+    tmp_path, pair, orders_app, fake_tumult, pg_tools
+):
+    # The gap the rollback of the experiment closed before: the run lost the
+    # database and the pair could not be put back. The lab restores it.
+    path = lessons_with_hooks(
+        tmp_path, [], [{"target": "lab-pg-standby", "call": "/reset"}]
+    )
+    pair.refuse.add(("lab-pg-standby", "/reset"))
+    act(fake_tumult, "no-journal")
+    lab = make_lab(tmp_path, pair, orders_app, fake_tumult, lessons=path)
+    backup = lab.data_dir / "backups" / "orders.dump"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    backup.write_text("PGDMP")
+    lose_the_database(pg_tools)
+    run = asyncio.run(run_lesson(lab))
+    assert run["status"] == "failed"
+    assert run["explanation"] == (
+        "After the run, lab-pg-standby answered /reset with HTTP 500. " + RESET_HINT
+    )
+    log = (pg_tools / "tools.log").read_text().splitlines()
+    assert log[-1:] == [f"restore lab-pg-primary orders {backup.resolve()}"]
+    messages = [event["message"] for event in run["events"]]
+    assert (
+        "After the run: the orders database was lost, so the lab restored the last backup."
+        in messages
+    )
 
 
 def test_a_switch_lesson_resets_the_pair_before_and_after_its_run(
@@ -711,11 +795,11 @@ def test_a_run_gets_the_control_token_of_the_pair_in_its_environment_only(
     for run in runs:
         folder = lab.data_dir / run["id"]
         env = json.loads((folder / "env").read_text())
-        # The steps that stop and pause a server read the token and the
-        # addresses of the pair from the environment of the run.
+        # The steps that stop and pause a server send the token of the
+        # environment of the run; their addresses are in the experiment.
         assert env["LAB_CONTROL_TOKEN"] == TOKEN
-        assert env["LAB_PG_PRIMARY_URL"] == pair.url("lab-pg-primary")
-        assert env["LAB_PG_STANDBY_URL"] == pair.url("lab-pg-standby")
+        assert "LAB_PG_PRIMARY_URL" not in env
+        assert "LAB_PG_STANDBY_URL" not in env
         # The fake Tumult writes its environment down: no other file of the
         # run, and not the record the page and the export show, holds it.
         files = [path for path in folder.iterdir() if path.name != "env"]

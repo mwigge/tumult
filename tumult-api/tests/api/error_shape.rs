@@ -159,7 +159,12 @@ async fn with_users_an_unknown_path_is_401_without_a_token_and_404_for_every_rol
     for path in UNKNOWN.iter().chain(&["/api/users/x/y", "/healthz/"]) {
         let answer = send(&srv.base, "POST", path, None, None).await;
         assert_eq!(answer.status, 401, "{path}: {}", answer.text);
-        assert_eq!(answer.error(), "authentication required", "{path}");
+        assert_eq!(
+            answer.error(),
+            "you are not signed in, or your token is not valid. Sign in \
+             again, or send another token",
+            "{path}"
+        );
         for token in [&admin, &viewer, &scoped] {
             let answer = send(&srv.base, "POST", path, None, Some(token)).await;
             assert_eq!(answer.status, 404, "{path}: {}", answer.text);

@@ -15,10 +15,12 @@ engine of their own.
 ```mermaid
 flowchart LR
     accTitle: Ways a run starts
-    accDescr: A person, cron, a CI job or the Krönika seed starts a run with the tumult CLI. Krönika, a script, a schedule or a GameDay campaign starts a run in tumultd. An AI agent, an MCP client or the tour of the learn labs starts a run through the MCP server. All three run the same engine. The CLI and the MCP server write a journal file. The run rows go into the lake, written by the process itself or by tumultd.
+    accDescr: A person, cron, a CI job or the Krönika seed starts a run with the tumult CLI. Krönika, a script, a schedule or a GameDay campaign starts a run in tumultd. So does an AI agent over HTTP, or the tour of the learn labs: the MCP server asks tumultd for it. An AI agent or an MCP client over stdio starts a run in the MCP server on your machine. All three run the same engine. The CLI and the MCP server write a journal file. The run rows go into the lake, written by the process itself or by tumultd.
     person["A person, cron, a CI job,<br/>the Krönika seed"] --> cli["tumult CLI"]
     kronika["Krönika, a script,<br/>a schedule, a GameDay"] --> daemon["tumultd"]
-    agent["An AI agent, an MCP client,<br/>the tour of the labs"] --> mcp["MCP server"]
+    agent["An agent over stdio,<br/>on your machine"] --> mcp["MCP server<br/>over stdio"]
+    asks["An agent over HTTP,<br/>the tour of the labs"] --> http["MCP server<br/>over HTTP"]
+    http -->|"asks for the run"| daemon
     cli --> engine["One engine"]
     daemon --> engine
     mcp --> engine
@@ -41,14 +43,15 @@ The run rows are the rows of one run: see
 | Krönika **New run**, `POST /api/runs` | An operator, a script | `runs`, `run_audit` and the run rows, written by `tumultd`. No journal file | [In the daemon](../architecture/runs-and-approvals.md) |
 | An approval or break-glass | An approver, an admin | The approval rows, then as a daemon run | [The states of a run](../architecture/runs-and-approvals.md#the-states-of-a-run) |
 | A schedule, a daemon GameDay | The daemon fires a schedule. An operator starts a GameDay campaign, and the daemon starts each of its experiments | `run_schedules`, or a parent run with its child runs, then as a daemon run | [Runs the daemon starts by itself](scheduling.md#how-a-schedule-fires) |
-| MCP `tumult_run_experiment` | An AI agent, an MCP client, the tour of the learn labs | The run rows, written by `tumultd` when `TUMULT_DAEMON_URL` is set, else by the MCP server | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
-| MCP `tumult_gameday_run` | An AI agent, an MCP client | The run rows of each experiment, written by `tumultd` when `TUMULT_DAEMON_URL` is set, else none: a GameDay journal file only | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
+| MCP `tumult_submit_run` | An AI agent, as its user. A person approves the run, unless it is T0; in production another person than that user | As a daemon run, with the event `through_agent` on its trail | [Ask for a run](mcp-guide.md#ask-for-a-run) |
+| MCP `tumult_run_experiment`, over stdio | An AI agent or an MCP client on your machine | The run rows, written by `tumultd` when `TUMULT_DAEMON_URL` is set, else by the MCP server | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
+| MCP `tumult_gameday_run`, over stdio | An AI agent or an MCP client on your machine | The run rows of each experiment, written by `tumultd` when `TUMULT_DAEMON_URL` is set, else none: a GameDay journal file only | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
 | Autopilot | A person with `tumult autopilot`, an AI agent | Its decisions and events, and the run rows, written by the autopilot process | [Through MCP and autopilot](mcp-guide.md#how-a-run-flows) |
 | Agentic runs | A person, an AI agent | `agentic_runs` and three more tables, from the CLI only | [Agentic runs](agentic-quickstart.md) |
 | A journal import, telemetry, a manual record | A script, any OTLP sender, an operator | See [runs that arrive without being run](#runs-that-arrive-without-being-run) | Below |
 | The CI gate | A CI job | A row in `service_changes` from `tumult change record`. The gate runs nothing | [Re-test after a change](retest-after-change.md) |
 | `tumult recommend` | A person | None. It prints drafts and runs nothing. With `--generate-experiments <DIR>`, it writes the drafts of an agent to that folder | [CLI reference](cli-reference.md#tumult-recommend) |
-| A learn lab of the demo stack | A learner in a browser | The run rows in the environment `lab`, written by `tumultd`: the lab runs `tumult run` with the token of `lab-runner`. The tour runs through MCP `tumult_run_experiment`, in the environment `demo` | [Where a lab run goes](../get-started/learn-labs.md#where-a-lab-run-goes) |
+| A learn lab of the demo stack | A learner in a browser | The run rows in the environment `lab`, written by `tumultd`: the lab runs `tumult run` with the token of `lab-runner`. The tour asks for its runs with `tumult_submit_run`, in the environment `demo`. A person approves each one, and `tumultd` runs it | [Where a lab run goes](../get-started/learn-labs.md#where-a-lab-run-goes) |
 | The chaos lab alone | A learner in a browser | None. The lab runs `tumult run --no-ingest` | [Chaos Lab README](https://github.com/mwigge/tumult/blob/main/chaos-lab/README.md) |
 
 ## What each path does not do
@@ -59,8 +62,8 @@ The run rows are the rows of one run: see
 | A daemon run | Write a journal file | The lake rows are the evidence. There is no `.toon` file to hand over. |
 | A daemon run | Send its telemetry to your collector | The daemon sends the spans and logs of its runs to its own lake only. |
 | A daemon GameDay | Write a GameDay journal or a `resilience.gameday` span | The GameDay page shows the parent run and its children. |
-| A CLI or MCP run | Ask for approval | Risk tiers and approvals hold for daemon runs only. |
-| The MCP server | Dry-run a plan | An agent cannot see the plan or the tier of a run before it starts. |
+| A run of the CLI, or of the MCP server over stdio | Ask for approval | Risk tiers and approvals hold for daemon runs only. |
+| The MCP server over HTTP | Run a step itself | It asks the daemon for a run, or refuses. |
 | Autopilot | Run beside `tumultd` on the same lake | It opens the lake for writing. |
 | The chaos lab alone | Store its runs | Lab work does not show in Krönika. In the demo stack, the labs store their runs. |
 

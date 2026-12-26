@@ -74,7 +74,7 @@ The numbers are worked out in
 |---|---|---|
 | `tumult run`, with `TUMULT_DAEMON_URL` set | `GET /api/slos/{id}` with the token of `TUMULT_DAEMON_TOKEN` | Keeps no band, says why in a notice, and runs |
 | `tumult run`, no daemon | The lake at `TUMULT_LAKE_PATH` | The same |
-| MCP `tumult_run_experiment` | The daemon of `TUMULT_DAEMON_URL`, else the lake of its store path | Logs why, and runs |
+| MCP `tumult_run_experiment`, over stdio | The daemon of `TUMULT_DAEMON_URL`, else the lake of its store path | Logs why, and runs |
 | `tumult gameday run`, MCP `tumult_gameday_run` | The same, for each SLO a run of the day names, before the first step of the day | The same |
 
 When the daemon refuses the token, the notice names
@@ -109,7 +109,7 @@ An export to OpenSLO keeps the block in the annotation `tumult.rs/policy`.
 | Who starts the run | In freeze |
 |---|---|
 | A person: CLI, Krönika, API or MCP | Never held. `tumult run` warns, then runs |
-| A schedule | Held when the SLO is active, in freeze, and sets `freeze_holds: true`. The schedule moves to its next time, and the daemon logs `schedule.run.held` |
+| A schedule | Held when the SLO is active, in freeze, and sets `freeze_holds: true`. The schedule moves to its next time and keeps its last run, and the daemon logs `schedule.run.held` |
 | The autopilot gate, or the approval of a tier T3 run | Held the same way. The approval is refused with the rule `slo.no_freeze_hold`, the run keeps waiting, and the daemon logs `approval.run.held`. Only break-glass starts it |
 | An MCP autopilot playbook | Takes no SLO: one that names an SLO is refused before its first step |
 

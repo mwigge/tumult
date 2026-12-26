@@ -44,6 +44,9 @@ const scope = {
     ],
     guards: [],
     max_concurrent_faults: null,
+    only_measures: false,
+    target: { system: 'pg-eu-north', environment: 'staging' },
+    affects: { targets: [{ name: 'pg-eu-north', namespace: null }], steps_without_target: 0 },
 };
 
 async function mockApi(page: import('@playwright/test').Page) {
@@ -56,6 +59,7 @@ async function mockApi(page: import('@playwright/test').Page) {
             body = { run: row, audit: [], approval: { request: null, decisions: [] } };
         else if (path === '/api/experiments/exp-1')
             body = { experiment: null, spans: [], logs: [], metrics: [] };
+        else if (path === '/api/starmap/dependants') body = { targets: [] };
         else if (path === '/api/runs/dry-run') {
             const vars = route.request().postDataJSON()?.vars;
             body =

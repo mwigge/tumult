@@ -1,18 +1,14 @@
-"""The steps the DR lessons run with Python: read the orders app, wait until
-it lost its database or until it writes to a server again, and the
-rollback that restores a lost database.
+"""The program the DR lab runs itself after a run and in the drill by hand:
+restore a database the run lost, and restore a backup into a check
+database. Tumult runs none of it: the lessons use the tools of Tumult.
 
-Each test runs the real program as Tumult runs it, against a stub orders
-app on a loopback port, a stand-in psql and a stand-in restore of the
-Postgres plugin. The steps that stop and pause a server of the pair are in
-test_switch_pair."""
+Each test runs the real program against a stand-in psql and a stand-in
+restore of the Postgres plugin."""
 
 import json
 import os
 import subprocess
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -38,50 +34,6 @@ echo '{"database":"orders","finished_at":1}'
 """
 
 
-class Orders:
-    """The orders app as /health answers: the statuses to give, in turn, and
-    the server it writes to while it takes orders."""
-
-    def __init__(self) -> None:
-        self.statuses = [200]
-        self.asked = 0
-        self.writes_to = "lab-pg-primary:5432"
-        app = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:
-                status = app.statuses[min(app.asked, len(app.statuses) - 1)]
-                app.asked += 1
-                body = json.dumps(
-                    {
-                        "status": "ok" if status == 200 else "down",
-                        "server": app.writes_to if status == 200 else None,
-                    }
-                )
-                self.send_response(status)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body.encode())
-
-            def log_message(self, *args) -> None:
-                return
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def close(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
-
-
-@pytest.fixture
-def orders():
-    app = Orders()
-    yield app
-    app.close()
-
-
 @pytest.fixture
 def tools(tmp_path):
     """A folder with the stand-in psql, a plugin folder with the stand-in
@@ -97,7 +49,7 @@ def tools(tmp_path):
     backup.write_text("PGDMP")
     env = {
         "PATH": f"{bin_dir}:{os.defpath}",
-        "TUMULT_PLUGIN_PATH": str(tmp_path / "plugins"),
+        "LAB_PLUGINS_DIR": str(tmp_path / "plugins"),
         "TUMULT_PG_PASSWORD": "superuser-password-of-the-test",
         "PGPASSWORD": "superuser-password-of-the-test",
         "FAKE_LOG": str(tmp_path / "log"),
@@ -115,60 +67,6 @@ def helper(*args: str, env: dict | None = None) -> subprocess.CompletedProcess:
         timeout=30,
         check=False,
     )
-
-
-def test_health_prints_the_status_of_the_orders_app(orders):
-    assert helper("health", orders.url).stdout == "200\n"
-    orders.statuses = [503]
-    done = helper("health", orders.url)
-    assert (done.returncode, done.stdout) == (0, "503\n")
-
-
-def test_health_prints_0_when_nothing_answers():
-    done = helper("health", "http://127.0.0.1:1")
-    assert (done.returncode, done.stdout) == (0, "0\n")
-
-
-def test_wait_down_says_lost_once_the_orders_app_stops_taking_orders(orders):
-    orders.statuses = [200, 200, 503]
-    done = helper("wait-down", orders.url, "10")
-    assert (done.returncode, done.stdout) == (0, "lost\n")
-    assert orders.asked == 3
-
-
-def test_wait_down_says_still_up_when_the_time_is_over(orders):
-    done = helper("wait-down", orders.url, "1")
-    assert (done.returncode, done.stdout) == (0, "still-up\n")
-
-
-def test_writes_to_waits_for_the_orders_app_and_prints_the_server_it_writes_to(
-    orders,
-):
-    # The app takes no orders until the standby is promoted, then writes to it.
-    orders.statuses = [503, 503, 200]
-    orders.writes_to = "lab-pg-standby:5432"
-    done = helper("writes-to", orders.url, "10")
-    assert (done.returncode, done.stdout) == (0, "lab-pg-standby:5432\n")
-    assert orders.asked == 3
-
-
-# The same program, called in this process, so the coverage of the lab counts it.
-@pytest.mark.parametrize(
-    "statuses,down,printed",
-    [
-        ([503, 200], False, "lab-pg-standby:5432\n"),
-        ([503], False, "none\n"),
-        ([200], True, "none\n"),
-    ],
-)
-def test_writes_to_prints_the_server_in_time_or_none(
-    orders, capsys, statuses, down, printed
-):
-    orders.statuses = statuses
-    orders.writes_to = "lab-pg-standby:5432"
-    url = "http://127.0.0.1:1" if down else orders.url
-    assert dr_activity.main(["writes-to", url, "1"]) == 0
-    assert capsys.readouterr().out == printed
 
 
 def test_a_kept_database_is_not_restored(tools):
@@ -261,7 +159,8 @@ def test_a_server_that_does_not_answer_is_not_taken_for_a_lost_database(tools):
 def test_the_program_names_its_commands_when_it_gets_another():
     done = helper("drop-everything")
     assert done.returncode == 2
-    assert "health" in done.stderr and "restore-if-lost" in done.stderr
+    assert "restore-if-lost" in done.stderr and "restore-check" in done.stderr
+    assert "health" not in done.stderr
 
 
 # The drill by hand of lesson 6: the backup goes into a check database, and
@@ -385,3 +284,20 @@ def test_restore_check_runs_as_its_own_program(tools):
     check = json.loads(done.stdout)["check"]
     # An empty backup holds no order, so it has no newest one.
     assert (check["orders"], check["newest_order_at"]) == (0, None)
+
+
+def test_the_restore_is_in_the_plugins_of_the_image_when_no_folder_is_named(
+    monkeypatch,
+):
+    monkeypatch.delenv("LAB_PLUGINS_DIR", raising=False)
+
+    assert (
+        dr_activity.restore_script()
+        == Path("/opt/tumult/plugins") / dr_activity.RESTORE
+    )
+
+
+def test_the_restore_is_in_the_first_folder_the_lab_names(monkeypatch, tmp_path):
+    monkeypatch.setenv("LAB_PLUGINS_DIR", f"{tmp_path}:/elsewhere")
+
+    assert dr_activity.restore_script() == tmp_path / dr_activity.RESTORE

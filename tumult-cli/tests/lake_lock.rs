@@ -216,10 +216,7 @@ fn a_refused_run_names_the_way_through_the_daemon() {
 
         let error = fatal_error(&output.stderr);
         assert!(error.contains("TUMULT_DAEMON_URL"), "{args:?}: {error}");
-        assert!(
-            error.contains("POST /api/import/journal"),
-            "{args:?}: {error}"
-        );
+        assert!(error.contains("TUMULT_DAEMON_TOKEN"), "{args:?}: {error}");
         assert!(error.contains("--no-ingest"), "{args:?}: {error}");
     }
     drop(daemon);

@@ -911,6 +911,18 @@ def test_parameter_values_stay_inside_their_ranges(tmp_path):
             {"rollbacks": True},
             False,
         ),
+        # A body value a step got may be text: a bound on a number is not
+        # met by it, and the check fails instead of raising.
+        (
+            {"fact": "step.paid.body.payment.fallbacks", "op": "at_least", "value": 1},
+            {"step.paid.body.payment.fallbacks": "many"},
+            False,
+        ),
+        (
+            {"fact": "step.paid.body.payment.fallbacks", "op": "at_least", "value": 1},
+            {"step.paid.body.payment.fallbacks": 2},
+            True,
+        ),
         (
             {"fact": "rpo_measured_s", "op": "at_most", "value": 5},
             {"rpo_measured_s": 4.5},
@@ -1200,3 +1212,42 @@ def test_the_committed_schema_is_the_schema_of_the_models():
     assert kinds["then"]["properties"]["before"] is False
     assert kinds["else"]["required"] == ["experiment", "phases", "checks"]
     assert kinds["else"]["properties"] == {"reading": False, "questions": False}
+
+
+FALLBACKS = "step.how-the-shop-paid.body.payment.fallbacks"
+WAITED = {"fact": FALLBACKS, "op": "equals", "value": 0, "missing": 0}
+
+
+@pytest.mark.parametrize(
+    "facts, holds",
+    [
+        # The body was read and has no count: the shop waited, as before.
+        ({"step.how-the-shop-paid.body.payment.calls": 8}, True),
+        ({FALLBACKS: 0}, True),
+        ({FALLBACKS: 2}, False),
+        # The body has no payment block: the shop does not call the
+        # payment provider, and the check fails.
+        ({"step.how-the-shop-paid.body.status": "ok"}, False),
+        # No body of the step was read: the check fails.
+        ({}, False),
+        ({"step.other.body.payment.calls": 8}, False),
+    ],
+)
+def test_a_missing_body_value_reads_as_its_missing_value_when_its_block_was_read(
+    facts, holds
+):
+    assert Check.model_validate(WAITED).holds(facts) is holds
+
+
+def test_only_a_body_value_takes_a_missing_value():
+    with pytest.raises(ValueError, match="missing"):
+        Check.model_validate(
+            {"fact": "status", "op": "equals", "value": "completed", "missing": "x"}
+        )
+
+
+def test_a_check_with_no_missing_value_reads_as_before():
+    check = {"fact": "status", "op": "equals", "value": "completed"}
+
+    assert Check.model_validate(check).model_dump() == check
+    assert Check.model_validate(WAITED).model_dump() == WAITED

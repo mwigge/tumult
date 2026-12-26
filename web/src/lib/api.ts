@@ -5,8 +5,10 @@ import { goto } from '$app/navigation';
 import { signInHref } from './return-path';
 import type {
     AdminUser,
+    AllowedTest,
+    AllowedTests,
     ApiToken,
-    ApprovalQueueRow,
+    ApprovalQueue,
     ApprovalTier,
     AskResponse,
     CreateTokenResponse,
@@ -14,6 +16,7 @@ import type {
     CatalogResponse,
     CreateWebhookResponse,
     Dimensions,
+    DraftDetail,
     DryRunResponse,
     ExperimentDetail,
     GameDayBoard,
@@ -28,6 +31,7 @@ import type {
     EvidenceAttachment,
     ManualDetail,
     ManualExperiment,
+    MapDependants,
     ManualImportInput,
     ManualPlan,
     ManualPlanDetail,
@@ -40,6 +44,7 @@ import type {
     MetricDefInfo,
     MetricQueryResult,
     Overview,
+    PlannedRun,
     ConformanceReport,
     DoraArticleReport,
     DoraReport,
@@ -53,6 +58,7 @@ import type {
     PostureResponse,
     ProposedSli,
     RiskReport,
+    RiskTest,
     SuppressionRow,
     RegistryDefinition,
     RegistryEntry,
@@ -60,7 +66,9 @@ import type {
     ReportMetaV2,
     ReportTemplate,
     RunDetail,
+    RetriedRollback,
     RunEvent,
+    ShownRequest,
     RunImpact,
     RunRow,
     ScaffoldRequest,
@@ -131,6 +139,32 @@ export class ApiError extends Error {
     }
 }
 
+/** Krönika got no answer at all: it is off, or the network is. An answer with
+    an error status is an `ApiError`, which keeps its own reason. */
+export class NoAnswer extends Error {
+    constructor(cause: unknown) {
+        super(
+            'Krönika does not answer. Check that it runs and that you are online, then load the page again.',
+            { cause },
+        );
+        this.name = 'NoAnswer';
+    }
+
+    /** The text alone, as in `ApiError`. */
+    override toString(): string {
+        return this.message;
+    }
+}
+
+/** The answer to the `fetch` in `call`, or a `NoAnswer` when nothing answers. */
+async function answered(call: Promise<Response>): Promise<Response> {
+    try {
+        return await call;
+    } catch (e) {
+        throw new NoAnswer(e);
+    }
+}
+
 /** A file the API would not make, with each fault to fix before it does. */
 export class ExportRefused extends ApiError {
     readonly faults: string[];
@@ -167,23 +201,25 @@ async function failure(resp: Response, path: string): Promise<ApiError> {
 
 /** A request whose body or answer is not JSON: the answer, when it is ok. */
 async function raw(method: string, path: string, init: RequestInit = {}): Promise<Response> {
-    const resp = await fetch(path, { ...init, method });
+    const resp = await answered(fetch(path, { ...init, method }));
     if (!resp.ok) throw await failure(resp, path);
     return resp;
 }
 
 async function get<T>(path: string): Promise<T> {
-    const resp = await fetch(path);
+    const resp = await answered(fetch(path));
     if (!resp.ok) throw await failure(resp, path);
     return (await resp.json().catch(() => ({}))) as T;
 }
 
 async function send<T>(method: string, path: string, payload: unknown): Promise<T> {
-    const resp = await fetch(path, {
-        method,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-    });
+    const resp = await answered(
+        fetch(path, {
+            method,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+        }),
+    );
     if (!resp.ok) throw await failure(resp, path);
     return (await resp.json().catch(() => ({}))) as T;
 }
@@ -259,7 +295,7 @@ export const api = {
         `ExportRefused` with each fault to fix. */
     roiB0601: async (lei = '') => {
         const query = lei ? `?lei=${encodeURIComponent(lei)}` : '';
-        const resp = await fetch(`/api/roi/b_06.01.csv${query}`);
+        const resp = await answered(fetch(`/api/roi/b_06.01.csv${query}`));
         const path = `/api/roi/b_06.01.csv${query}`;
         if (resp.ok) return resp.blob();
         const body = await resp
@@ -352,6 +388,10 @@ export const api = {
 
     retireSlo: (id: string) =>
         send<SloSaved>('POST', `/api/slos/${encodeURIComponent(id)}/retire`, {}),
+
+    /** Make a draft of a test that fits the target of a finding, or find the test to run again. */
+    testForRisk: (id: string) =>
+        send<RiskTest>('POST', `/api/risks/${encodeURIComponent(id)}/recommend`, {}),
 
     suppressRisk: (id: string, reason: string, expiresInDays?: number, actor?: string) =>
         send<SuppressionRow>('POST', `/api/risks/${encodeURIComponent(id)}/suppress`, {
@@ -446,14 +486,23 @@ export const api = {
         return get<StarMap>(`/api/starmap${qs ? `?${qs}` : ''}`);
     },
 
+    /** What the Star Map knows to depend on each of `targets`. */
+    mapDependants: (targets: string[], env?: string) => {
+        const qs = new URLSearchParams(targets.map((name) => ['target', name]));
+        if (env) qs.set('env', env);
+        return get<MapDependants>(`/api/starmap/dependants?${qs}`);
+    },
+
     ask: async (question: string): Promise<AskResponse> => {
         // Deliberately not routed through send(): a non-ok response whose body
         // carries `configured` (LLM not set up) is a valid answer, not an error.
-        const resp = await fetch('/api/ask', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ question }),
-        });
+        const resp = await answered(
+            fetch('/api/ask', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ question }),
+            }),
+        );
         const body = await resp.json().catch(() => ({}));
         if (!resp.ok && !('configured' in body)) {
             redirectOnUnauthorized(resp, '/api/ask');
@@ -574,7 +623,15 @@ export const api = {
     registry: () => get<{ count: number; definitions: RegistryEntry[] }>('/api/registry'),
 
     registryDefinition: (id: string) =>
-        get<{ definition: RegistryDefinition }>(`/api/registry/${encodeURIComponent(id)}`),
+        get<{ definition: RegistryDefinition; suggested_environment?: string | null }>(
+            `/api/registry/${encodeURIComponent(id)}`,
+        ),
+
+    draft: (id: string, version?: string) =>
+        get<DraftDetail>(
+            `/api/drafts/${encodeURIComponent(id)}` +
+                (version ? `?version=${encodeURIComponent(version)}` : ''),
+        ),
 
     dryRun: (registry_id: string, vars: Record<string, string>, env?: string, target?: string) =>
         send<DryRunResponse>('POST', '/api/runs/dry-run', { registry_id, vars, env, target }),
@@ -613,15 +670,28 @@ export const api = {
             {},
         ),
 
+    /** Run the failed rollback of a run once more (admin only). */
+    retryRollback: (id: string) =>
+        send<RetriedRollback>('POST', `/api/runs/${encodeURIComponent(id)}/retry-rollback`, {}),
+
+    /** Try the failed rollback once more, and end the run also when it fails
+        again (admin only). */
+    closeRollback: (id: string) =>
+        send<RetriedRollback>('POST', `/api/runs/${encodeURIComponent(id)}/retry-rollback`, {
+            close: true,
+        }),
+
     // --- T10: approval workflow -------------------------------------------------
 
-    approvals: () => get<{ count: number; queue: ApprovalQueueRow[] }>('/api/approvals'),
+    approvals: () => get<ApprovalQueue>('/api/approvals'),
 
-    approveRun: (id: string, note?: string) =>
+    // An approval and a break-glass send what the page showed, so the
+    // daemon refuses them when the request changed in the meantime.
+    approveRun: (id: string, shown: ShownRequest, note?: string) =>
         send<{ run_id: string; state: 'queued' | 'pending_approval' }>(
             'POST',
             `/api/runs/${encodeURIComponent(id)}/approve`,
-            { note: note ?? null },
+            { note: note ?? null, pin: shown.pin_hash, binding: shown.binding },
         ),
 
     rejectRun: (id: string, note?: string) =>
@@ -631,11 +701,11 @@ export const api = {
             { note: note ?? null },
         ),
 
-    breakGlass: (id: string, justification: string) =>
+    breakGlass: (id: string, shown: ShownRequest, justification: string) =>
         send<{ run_id: string; state: 'queued'; break_glass: boolean }>(
             'POST',
             `/api/runs/${encodeURIComponent(id)}/break-glass`,
-            { justification },
+            { justification, pin: shown.pin_hash, binding: shown.binding },
         ),
 
     // --- Admin: user management -------------------------------------------------
@@ -743,6 +813,15 @@ export const api = {
 
     deleteSchedule: (id: string) =>
         send<{ ok: boolean }>('POST', `/api/schedules/${encodeURIComponent(id)}/delete`, {}),
+
+    allowedTests: () => get<AllowedTests>('/api/bindings'),
+
+    /** Allow the test that the dry run with the token `execution_hash` showed. */
+    allowTest: (req: PlannedRun & { execution_hash?: string }) =>
+        send<{ binding: AllowedTest }>('POST', '/api/bindings', req),
+
+    disallowTest: (id: string) =>
+        send<{ ok: boolean }>('POST', `/api/bindings/${encodeURIComponent(id)}/delete`, {}),
 
     tokens: () => get<{ tokens: ApiToken[] }>('/api/tokens'),
 

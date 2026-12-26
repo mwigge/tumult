@@ -4,11 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
     type GameDayPlan,
+    hasSteadyState,
     listOf,
+    PLAN_DEFAULTS,
     planProblems,
     planToon,
     rfc3339,
     stepPath,
+    stepsOfLink,
 } from './gameday-plan';
 
 // The daemon's own test decodes this file as a GameDay
@@ -108,5 +111,35 @@ describe('the GameDay that the planning form writes', () => {
             'The agenda item "Briefing" comes before the one above it.',
             'The agenda item "Debrief" is after the end of the day.',
         ]);
+    });
+});
+
+describe('a link of a drafted GameDay', () => {
+    it('gives its experiments in order and leaves out one that is not there', () => {
+        const known = [
+            { id: 'reg-a', name: 'Queue loss' },
+            { id: 'reg-b', name: 'Cache stampede' },
+        ];
+        const steps = (query: string) =>
+            stepsOfLink(new URLSearchParams(query), known).map((step) => step.registryId);
+        expect(steps('experiments=reg-b,reg-x,reg-a')).toEqual(['reg-b', 'reg-a']);
+        expect(steps('')).toEqual([]);
+    });
+});
+
+describe('the recovery of a step', () => {
+    it('is not asked of every step until a person asks for it', () => {
+        expect(PLAN_DEFAULTS.recoveryRequired).toBe(false);
+    });
+
+    it('needs a steady state in the experiment', () => {
+        expect(hasSteadyState('title: a\nsteady_state_hypothesis:\n  title: up\n')).toBe(true);
+        expect(hasSteadyState('steady_state_hypothesis:  \r\n  title: up')).toBe(true);
+        for (const without of [
+            'title: a\nmethod[0]:\n',
+            'steady_state_hypothesis: null\nmethod[0]:\n',
+            'description: x\n  steady_state_hypothesis:\n',
+        ])
+            expect(hasSteadyState(without), without).toBe(false);
     });
 });

@@ -8,17 +8,17 @@ summary: "One path from make demo to your first chaos lesson and its evidence in
 # Your first hour with Tumult
 
 This page is one path through Tumult for a new user. You start the demo
-stack, take the tour, open your first run in Krönika, run your first chaos
+stack, take the tour, approve your first run in Krönika, run your first chaos
 lesson, reset the lab and pick what to learn next. Each step has one thing
 to do. The whole path takes less than an hour.
 
 ```mermaid
 flowchart LR
   accTitle: The first-time journey
-  accDescr: make demo starts the stack. The labs shell on port 8088 starts with the tour. The first lesson of the tour runs an experiment and links to it in Krönika, and Krönika links back to the lab. Then the chaos lab runs its first lesson, its run is in Krönika too, and Reset the lab sets the lab back. The labs shell then shows where to go next.
+  accDescr: make demo starts the stack. The labs shell on port 8088 starts with the tour. The first lesson of the tour asks for a run, you approve it in Krönika, and Krönika links back to the lab. Then the chaos lab runs its first lesson, its run is in Krönika too, and Reset the lab sets the lab back. The labs shell then shows where to go next.
   demo["make demo"] --> shell["Labs shell<br/>localhost:8088"]
   shell --> tour["Tour<br/>first lesson"]
-  tour <-->|Open the run, Back to the lab| kronika["Krönika<br/>localhost:14318"]
+  tour <-->|Approve the run, Back to the lab| kronika["Krönika<br/>localhost:14318"]
   tour --> chaos["Chaos lab<br/>first lesson"]
   chaos <-->|Open the run, Back to the lab| kronika
   chaos --> reset["Reset the lab"]
@@ -47,8 +47,7 @@ Start here: open http://localhost:8088/ and select Take the tour.
 Above them are the addresses and the password of `admin` for Krönika. Keep
 the terminal open: you need the password in step 5.
 
-<!-- Screenshot to come: the last lines of make demo in a terminal, with
-"Start here". -->
+![The last lines of make demo in a terminal, with "Start here"](../images/3.1.2/screenshots/terminal-make-demo.png)
 
 ## 2. Open the labs shell
 
@@ -70,42 +69,45 @@ ready and that each run is saved in Krönika.
 1. Tick **I understand this breaks a part of the demo app of this stack**.
 2. Select **Run the lesson**.
 
-The run takes up to a minute. **What happened** then lists the three calls
-to tumult-mcp, each with **Pass**, and says that the run went as planned.
-Below them, **Saved in Krönika** has the link to the run.
+**What happened** lists the four calls to tumult-mcp, each with **Pass**. The
+last one asks for the run. Nothing broke yet: the page says **A person
+approves this run**.
 
-![The calls of the lesson and Saved in Krönika](../images/3.0/screenshots/light-1440-03-tour-run.png)
+![The four calls and the panel A person approves this run](../images/3.0/screenshots/light-1440-03-tour-run.png)
 
-## 5. Open the run in Krönika
+## 5. Approve the run in Krönika
 
-1. Select **Open the run in Krönika**. Krönika opens in a new tab and asks
-   you to sign in.
-2. Sign in as `admin` with the password that `make demo` printed. It is
+1. Select **Open the request in Krönika**. Krönika opens in a new tab and
+   asks you to sign in.
+2. Sign in as `admin` with the password that `make demo` showed. It is
    also in `.env`, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
 
-<!-- Screenshot to come: light-1440-04-kronika-sign-in.png of the
-walk-through, the sign-in page of Krönika. -->
+![The sign-in page of Krönika](../images/3.0/screenshots/light-1440-04-kronika-sign-in.png)
 
 3. The first sign-in asks for a new password of 12 characters or more. Set
    it, and keep it: it is not stored anywhere else.
 
 ![The form for a new password](../images/3.0/screenshots/light-1440-05-kronika-new-password.png)
 
-4. Sign in with the new password. Krönika opens the page of your run, with
-   its status, its target and its journal.
+4. Sign in with the new password. Krönika opens the page of the request:
+   what the run does, and that `demo-tour` asked for it.
+5. Select **Approve**. The run starts.
 
-![The run of the tour in Krönika, with Back to the lab](../images/3.0/screenshots/light-1440-06-kronika-run.png)
+![The run after its approval](../images/3.0/screenshots/light-1440-06-kronika-run.png)
 
-Sign in as `admin` for the tour. The user `learner` sees the runs of the
-labs only, not the runs of the tour.
+The tour asked as the user `demo-tour`, and you approve as `admin`.
+The demo is not production, so you may also approve a run you asked for
+yourself. The user `learner` sees the runs of the labs only,
+not the runs of the tour.
 
-## 6. Go back to the lab
+## 6. Go back to the tour
 
-Select **Back to the lab** at the top of the page of the run. It opens the
-lesson page that sent you to Krönika.
+Open the tab of the tour. It follows the run, which takes up to a minute.
+Then it says that the run went as planned, and **Saved in Krönika** has the
+link to its evidence. **Back to the lab** at the top of that page opens the
+tour again.
 
-<!-- Screenshot to come: light-1440-07-back-to-tour.png of the walk-through,
-the tour again. -->
+![The tour with Saved in Krönika](../images/3.0/screenshots/light-1440-07-back-to-tour.png)
 
 ## 7. Open the chaos lab
 
@@ -136,8 +138,7 @@ and the recovery. A run takes less than a minute.
 One experiment runs at a time, in any lab. While this one runs, the labs
 shell says **The chaos lab is running an experiment**, and the tour waits.
 
-<!-- Screenshot to come: light-1440-10-chaos-run.png of the walk-through,
-the run while the fault is on. -->
+![The run while the fault is on](../images/3.0/screenshots/light-1440-10-chaos-run.png)
 
 ## 10. Read the verdict
 
@@ -183,14 +184,15 @@ Select **All labs**. The labs shell lists every lab, and Krönika.
 - Learn when to test by the error budget, and how a test reaches the DORA
   evidence: [From SLI to DORA](../sli-to-dora/index.md).
 - See every lab, and what each one teaches: [Learn labs](learn-labs.md).
-- Test your own service: [Your first experiment](first-experiment.md).
+- Test your own service: [Your first experiment](first-experiment.md), then
+  [your own server](your-own-server.md).
 
 ## When a step says something else
 
 | The page says | What to do |
 |---|---|
 | The chaos lab is running the lesson ... | Wait until it ends, or stop it there |
-| The tour is running a lesson | Wait until it ends. Its run is then at the top of Experiments in Krönika |
+| A person approves this run | Sign in to Krönika as `admin` and approve it: see [step 5](#5-approve-the-run-in-krönika) |
 | Tumult is not ready, or The sandbox is not ready | Reload the page in a minute. If it stays, run `make lab-reset LAB=chaos` |
 | Not saved in Krönika | The line below says why: see [See your lab runs in Krönika](see-lab-runs-in-kronika.md#2-read-what-the-lesson-page-says) |
 | The labs did not answer | Reload the page. If nothing answers on 8088, run `make demo` again |
@@ -211,5 +213,5 @@ LAB_ENV_FILE=.env LAB_BROWSER_PYTHON=/path/to/python \
   sh labs/journey/run.sh
 ```
 
-It signs in to Krönika as a user of its own, `lab-journey`, and disables
-it at the end, so the password of `admin` stays as `make demo` printed it.
+It signs in to Krönika as a user of its own, `lab-journey`, an admin who
+approves the run of the tour on its page. It disables that user at the end, so the password of `admin` stays the one of `.env`.

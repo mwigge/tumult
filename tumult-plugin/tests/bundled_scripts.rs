@@ -68,8 +68,8 @@ fn no_bundled_script_starts_what_an_experiment_names() {
     );
 }
 
-/// The scripts as they were before their values had a rule: without the
-/// table, the check finds each place where a value names what starts.
+/// Without the table, the check finds each place where a value names what
+/// starts: the images that only the operator names.
 #[test]
 fn without_the_rules_the_check_finds_every_script_that_starts_a_named_program() {
     let found: Vec<String> = findings()
@@ -91,18 +91,8 @@ fn without_the_rules_the_check_finds_every_script_that_starts_a_named_program() 
     ]
     .map(|action| format!("tumult-pumba/actions/{action}.sh TUMULT_PUMBA_IMAGE"))
     .to_vec();
-    expected.extend(
-        [
-            "tumult-kafka/probes/broker-count.sh TUMULT_KAFKA_DIR",
-            "tumult-kafka/probes/consumer-lag.sh TUMULT_KAFKA_DIR",
-            "tumult-kafka/probes/under-replicated.sh TUMULT_KAFKA_DIR",
-            "tumult-loadtest/drivers/k6-start.sh TUMULT_K6_BINARY",
-            "tumult-pumba/actions/stress-container.sh TUMULT_STRESS_IMAGE",
-            "tumult-timewarp/actions/skew-clock.sh TUMULT_FAKETIME_CMD",
-            "tumult-timewarp/probes/clock-offset.sh TUMULT_TARGET_CMD",
-        ]
-        .map(String::from),
-    );
+    // The images of Pumba are the only values left that name what starts.
+    expected.push("tumult-pumba/actions/stress-container.sh TUMULT_STRESS_IMAGE".to_string());
     expected.sort();
     assert_eq!(found, expected);
 }

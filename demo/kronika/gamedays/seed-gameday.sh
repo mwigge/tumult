@@ -1,22 +1,24 @@
 #!/bin/sh
-# Krönika demo: register the platform GameDay, bind its four experiments to
-# the `dev` environment, and run one campaign that a second person approves.
+# Krönika demo: register the platform GameDay, allow its four experiments in
+# the `demo` environment, and run one campaign to its end.
 #
-# Why the binding: the daemon treats every unbound execution as tier T3, and
-# an admin other than the one who asked for the run must approve each of
-# those. The demo has one admin, who launches the campaign. So the seed binds
-# the four experiments first: they are the shipped files in
-# demo/kronika/experiments, reviewed with this repository. The binding only
-# restores normal tiering (T1/T2 here): one other person (bob, an approver)
-# approves each step, and self-approval is still refused.
+# Why it allows them: the daemon treats every test that nobody allowed as
+# tier T3, and an admin must approve each run. So the seed allows the four
+# experiments first: they are the shipped files in demo/kronika/experiments,
+# reviewed with this repository. The demo is not production, so a step then
+# starts without an approval, and its run says who allowed it.
+#
+# Who approves: worker-process-kill has two kinds of action in its method, so
+# it stays tier T3 and an admin approves it. admin launches the campaign, so
+# admin asked for it, and the run says "approved by the person who asked for
+# it". When a step of a lower tier waits, bob, an approver, approves it. With
+# TUMULT_ENVIRONMENT set to a production name in .env every step waits for
+# another person than admin, and this script fails and says why.
 #
 # Usage: seed-gameday.sh <api-base> <admin-auth-header> <approver-auth-header>
-# Env:   TUMULT_LAKE_PATH  daemon store path; the bindings file is written next
-#                          to it (<store>.execution-bindings.json, which the
-#                          daemon reads on every classification)
-#        GAMEDAY_FILE      default /gamedays/platform-resilience.gameday.toon
+# Env:   GAMEDAY_FILE      default /gamedays/platform-resilience.gameday.toon
 #        EXPERIMENTS_DIR   default /experiments
-#        GAMEDAY_ENV       default dev (the env the GameDays page launches in)
+#        GAMEDAY_ENV       default demo, the one that the experiments name
 #        GAMEDAY_WAIT_S    default 300 (campaign deadline)
 set -eu
 
@@ -25,9 +27,8 @@ AUTH=$2
 APPROVER_AUTH=$3
 GAMEDAY_FILE=${GAMEDAY_FILE:-/gamedays/platform-resilience.gameday.toon}
 EXPERIMENTS_DIR=${EXPERIMENTS_DIR:-/experiments}
-GAMEDAY_ENV=${GAMEDAY_ENV:-dev}
+GAMEDAY_ENV=${GAMEDAY_ENV:-demo}
 GAMEDAY_WAIT_S=${GAMEDAY_WAIT_S:-300}
-BINDINGS=${TUMULT_LAKE_PATH%.duckdb}.execution-bindings.json
 CT='content-type: application/json'
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -80,21 +81,13 @@ GID=$(field gameday_registry_id < "$WORK/registered.json")
 [ -n "$GID" ] || fail "registration returned no gameday id: $(cat "$WORK/registered.json")"
 echo "=== seed: registered gameday $GID"
 
-# 2. Review and bind each step: the admin dry-run returns the private
-#    execution fingerprint the daemon matches bindings against.
-sep=''
-printf '[' > "$WORK/bindings.json"
+# 2. Allow each step in the environment, as an admin does with one click in
+#    Krönika: the daemon makes the plan again and binds it.
 for rid in $(grep -o '"registry_id":"[^"]*"' "$WORK/registered.json" | cut -d'"' -f4); do
-  printf '{"registry_id":"%s","env":"%s"}' "$rid" "$GAMEDAY_ENV" > "$WORK/dry.json"
-  hash=$(call POST /runs/dry-run "$AUTH" "$WORK/dry.json" | field binding_hash)
-  [ -n "$hash" ] || fail "no execution fingerprint for $rid (the seed token must be an unscoped admin)"
-  printf '%s{"sha256":"%s","env":"%s","target":null}' "$sep" "$hash" "$GAMEDAY_ENV" >> "$WORK/bindings.json"
-  sep=','
+  printf '{"registry_id":"%s","env":"%s"}' "$rid" "$GAMEDAY_ENV" > "$WORK/allow.json"
+  call POST /bindings "$AUTH" "$WORK/allow.json" > /dev/null
 done
-printf ']\n' >> "$WORK/bindings.json"
-cp "$WORK/bindings.json" "$BINDINGS.tmp" && mv "$BINDINGS.tmp" "$BINDINGS" \
-  || fail "cannot write the execution bindings file $BINDINGS"
-echo "=== seed: bound the gameday experiments to env $GAMEDAY_ENV ($BINDINGS)"
+echo "=== seed: allowed the gameday experiments in $GAMEDAY_ENV"
 
 # 3. Run one campaign: admin launches, the approver releases each step.
 printf '{"env":"%s"}' "$GAMEDAY_ENV" > "$WORK/env.json"
@@ -110,12 +103,28 @@ while :; do
   esac
   [ "$(date +%s)" -lt "$deadline" ] || fail "campaign $CID still $state after ${GAMEDAY_WAIT_S}s"
   for rid in $(call GET /approvals "$APPROVER_AUTH" | grep -o '"run_id":"[^"]*"' | cut -d'"' -f4); do
-    call GET "/runs/$rid" "$AUTH" | grep -q "\"gameday_id\":\"$CID\"" || continue
-    printf '{"note":"demo seed: reviewed campaign step"}' > "$WORK/note.json"
-    call POST "/runs/$rid/approve" "$APPROVER_AUTH" "$WORK/note.json" > /dev/null
+    call GET "/runs/$rid" "$AUTH" > "$WORK/waiting.json"
+    grep -q "\"gameday_id\":\"$CID\"" "$WORK/waiting.json" || continue
+    # An approval says which state of the request it is for.
+    pin=$(field pin_hash < "$WORK/waiting.json")
+    binding=$(grep -o '"binding":[0-9]*' "$WORK/waiting.json" | head -n 1 | cut -d: -f2)
+    printf '{"note":"demo seed: reviewed campaign step","pin":"%s","binding":%s}' \
+      "$pin" "$binding" > "$WORK/note.json"
+    if grep -q '"approver_role":"admin"' "$WORK/waiting.json"; then
+      call POST "/runs/$rid/approve" "$AUTH" "$WORK/note.json" > /dev/null
+      who="admin, who asked for it"
+    else
+      call POST "/runs/$rid/approve" "$APPROVER_AUTH" "$WORK/note.json" > /dev/null
+      who="another person"
+    fi
     approved=$((approved + 1))
-    echo "=== seed: approved campaign step $rid (second person)"
+    echo "=== seed: campaign step $rid approved by $who"
   done
   sleep 2
 done
+# A campaign can end with steps that ran nothing: each such run has an error.
+# A step that fails by its verdict, as queue-dependency-loss does, has none.
+call GET "/runs?gameday_id=$CID" "$AUTH" > "$WORK/steps.json"
+error=$(field error < "$WORK/steps.json")
+[ -z "$error" ] || fail "a step of campaign $CID did not run: $error"
 echo "=== seed: gameday campaign $CID -> $state ($approved steps approved)"

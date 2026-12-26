@@ -13,7 +13,7 @@ case "${OS}" in
         active=$((user2 + nice2 + system2 - user1 - nice1 - system1))
         total=$((active + idle2 - idle1))
         if [ "${total}" -gt 0 ]; then
-            awk "BEGIN { printf \"%.1f\", ${active} / ${total} * 100 }"
+            awk -v active="${active}" -v total="${total}" 'BEGIN { printf "%.1f", active / total * 100 }'
         else
             echo "0.0"
         fi

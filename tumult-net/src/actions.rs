@@ -1,24 +1,22 @@
 //! TCP chaos-proxy actions.
 //!
-//! Every action is a plain async free function dispatched by the CLI. Because
-//! the CLI runs each action in a fresh `sync_await` call, a
-//! long-running proxy fault cannot live in process memory: the disruptive
-//! `start` functions spawn a detached `tumult-net-proxyd` daemon, which records
-//! its PID in a pidfile under the OS temp directory once it serves, and the
-//! [`stop_proxy`] rollback tears that daemon down from a fresh invocation.
-//! `stop_proxy` is idempotent and safe to call when no proxy is running.
+//! Every action is a plain async free function dispatched by the runner. A
+//! proxy outlives the step that starts it: the disruptive `start` functions
+//! spawn a detached `tumult-net-proxyd` daemon, and [`stop_proxy`] ends it.
 //!
-//! Two guards make the detached-daemon hand-off safe:
+//! A proxy belongs to the run that started it ([`crate::owner`]): only the
+//! rollback of that run, or the end of it, stops the proxy. The daemon gets
+//! the folder of the run in its environment and leads a session of its own
+//! that the run claims, as a process that a script leaves.
 //!
-//! - **Readiness** — a start on an address whose pidfile names a live proxyd
+//! - **Readiness**: a start on an address whose pidfile names a live proxyd
 //!   is refused; after spawning, the start waits (with a short deadline) until
 //!   the pidfile names the new daemon; a dead-on-arrival daemon (e.g. the port
 //!   was already bound) fails the start with its captured stderr, and the
 //!   start does not touch the pidfile.
-//! - **Identity** — [`stop_proxy`] verifies the pidfile's PID actually belongs
-//!   to a `tumult-net-proxyd` process before signalling it, so a stale or
-//!   planted pidfile in the world-writable temp dir cannot kill an unrelated
-//!   process.
+//! - **The end**: [`stop_proxy`] says that a proxy is stopped only once its
+//!   process ended. It is idempotent and safe to call when
+//!   the run has no proxy.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -28,9 +26,11 @@ use std::time::Duration;
 use tumult_otel::logging::err;
 
 use crate::config::{FaultProfile, ProxySpec};
+use crate::ending::{self, End};
 use crate::error::NetError;
+use crate::owner::{pidfile_path, Daemon, RunFolder, RUN_DIR};
 use crate::pidfile;
-use crate::startup_log::{self, StartupLog};
+use crate::startup_log::StartupLog;
 
 /// Environment variable that overrides daemon discovery (used by tests and by
 /// non-standard install layouts).
@@ -42,16 +42,6 @@ const PROXYD_BIN: &str = "tumult-net-proxyd";
 const READY_TIMEOUT: Duration = Duration::from_secs(2);
 /// Interval between looks at the pidfile and the daemon during a start.
 const READY_POLL: Duration = Duration::from_millis(50);
-
-/// Derive the pidfile path used to discover a proxy bound to `listen`.
-fn pidfile_path(listen: SocketAddr) -> PathBuf {
-    let key: String = listen
-        .to_string()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    std::env::temp_dir().join(format!("tumult-net-{key}.pid"))
-}
 
 /// Locate the `tumult-net-proxyd` daemon: honour the override env var, then look
 /// next to the current executable (and one directory up, covering the Cargo
@@ -79,26 +69,12 @@ fn locate_proxyd() -> Result<PathBuf, NetError> {
     ))
 }
 
-/// Where the private directory holding the stderr log of the proxy bound to
-/// `listen` may be, the preferred place first; see [`startup_log`].
-fn log_dirs(listen: SocketAddr) -> Vec<PathBuf> {
-    startup_log::dirs_for(&pidfile_path(listen), std::env::var_os("XDG_RUNTIME_DIR"))
-}
-
 /// Creates the daemon's stderr log off the async runtime's threads.
-async fn create_startup_log(dirs: Vec<PathBuf>) -> Result<(StartupLog, std::fs::File), NetError> {
-    let created = tokio::task::spawn_blocking(move || StartupLog::create_in_first(&dirs))
+async fn create_startup_log(dir: PathBuf) -> Result<(StartupLog, std::fs::File), NetError> {
+    let created = tokio::task::spawn_blocking(move || StartupLog::create(&dir))
         .await
         .map_err(std::io::Error::other)?;
     Ok(created?)
-}
-
-/// Removes the log of the proxy bound to `listen` from wherever a start
-/// may have put it.
-async fn remove_startup_log(listen: SocketAddr) {
-    for dir in log_dirs(listen) {
-        startup_log::remove(&dir).await;
-    }
 }
 
 /// What became of a freshly spawned daemon.
@@ -161,13 +137,13 @@ async fn refuse_a_second_proxy(listen: SocketAddr, pidfile: &Path) -> Result<(),
     let Some(pid) = pidfile::read(pidfile).await? else {
         return Ok(());
     };
-    if !is_proxyd_process(pid).await {
+    if !is_proxyd_process(pid)? {
         return Ok(());
     }
     Err(NetError::invalid(
         "listen",
         format!(
-            "a chaos proxy already runs on {listen} (pid {pid}); stop it with `stop_proxy` before starting another"
+            "a chaos proxy already runs on {listen} (pid {pid}); the run that started it stops it"
         ),
     ))
 }
@@ -182,6 +158,7 @@ async fn refuse_a_second_proxy(listen: SocketAddr, pidfile: &Path) -> Result<(),
 /// itself in time fails the start with its captured stderr: it is stopped
 /// and reaped, and the start does not touch the pidfile.
 async fn spawn_proxy(
+    run: RunFolder<'_>,
     listen: SocketAddr,
     upstream: SocketAddr,
     profile: FaultProfile,
@@ -203,13 +180,21 @@ async fn spawn_proxy(
         pidfile: pidfile.clone(),
     };
 
-    // The detached daemon must outlive this CLI invocation, so it is launched
-    // via std (which never kills the child on drop). stderr goes to a log
+    // The detached daemon must outlive this step, so it is launched via std
+    // (which never kills the child on drop). stderr goes to a log
     // file instead of the null device so the readiness check can report
     // *why* a dead-on-arrival daemon failed. The log removes itself when
     // this function leaves without a running daemon.
-    let (log, stderr_file) = create_startup_log(log_dirs(listen)).await?;
+    let (log, stderr_file) = create_startup_log(run.log_dir(listen)).await?;
+    // The daemon reads its spec from its arguments; of the environment it
+    // gets only the variables that shape its log, and the folder of its run.
     let mut command = std::process::Command::new(&daemon);
+    command.env_clear().env(RUN_DIR, run.path());
+    for name in tumult_otel::logging::LOG_VARIABLES {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
     command
         .args(spec.to_argv())
         .stdin(Stdio::null())
@@ -220,10 +205,14 @@ async fn spawn_proxy(
 
     let failure = match await_startup(&mut child, &pidfile).await {
         Ok(Startup::Recorded) => {
+            if let Err(error) = run.take(listen, Daemon::that_runs(pid)) {
+                end_daemon(child).await;
+                return Err(error.into());
+            }
             // The log stays for as long as the daemon runs: it is where the
-            // daemon's structured events go. `stop_proxy` removes it. The
-            // daemon outlives this call, so its handle is let go unwaited.
+            // daemon's structured events go. `stop_proxy` removes it.
             log.keep();
+            reap_later(child);
             return Ok(pid);
         }
         Ok(Startup::Exited(status)) => format!("exited before it served {listen}: {status}"),
@@ -249,32 +238,19 @@ async fn spawn_proxy(
     ))
 }
 
-/// Best-effort `kill <pid>`. The caller carries on either way (the daemon
-/// may already be gone), so the outcome is logged rather than returned.
-async fn terminate(pid: u32) {
-    let result = tokio::process::Command::new("kill")
-        .arg(pid.to_string())
-        .status()
-        .await;
-    log_kill_result(pid, &result);
-}
-
-/// Logs a `kill` that did not deliver its signal: a warning when `kill`
-/// itself could not be run (the daemon may still be alive), a debug event
-/// when it ran and refused (normally: no such process).
-fn log_kill_result(pid: u32, result: &std::io::Result<std::process::ExitStatus>) {
-    match result {
-        Ok(status) if status.success() => {}
-        Ok(status) => tracing::debug!(
-            name: "net.proxy.kill.rejected",
-            { process.pid = pid, process.exit.code = status.code() },
-            "kill did not signal the chaos proxy"
-        ),
-        Err(error) => tracing::warn!(
-            name: "net.proxy.kill.failed",
-            { process.pid = pid, error.type = "io", error.message = %err(error) },
-            "kill could not be run, the chaos proxy may still be alive"
-        ),
+/// Wait for the end of a daemon on a thread of its own: the daemon outlives
+/// the step, and is no zombie of this process once it ended.
+fn reap_later(mut child: std::process::Child) {
+    let pid = child.id();
+    let waits = std::thread::Builder::new()
+        .name("tumult-net-reap".into())
+        .spawn(move || child.wait());
+    if let Err(error) = waits {
+        tracing::warn!(
+            name: "net.proxy.reap.failed",
+            { process.pid = pid, error.type = "io", error.message = %err(&error) },
+            "nothing waits for the end of a chaos proxy; it stays a zombie until this process ends"
+        );
     }
 }
 
@@ -302,9 +278,10 @@ fn startup_failure_reason(stderr: &str) -> String {
 ///
 /// Returns [`NetError`] if the profile is invalid, the daemon binary cannot be
 /// located, or the daemon fails to spawn.
-#[tracing::instrument]
+#[tracing::instrument(skip(run))]
 #[must_use = "callers must check whether the proxy was started"]
 pub async fn start_proxy(
+    run: RunFolder<'_>,
     listen: SocketAddr,
     upstream: SocketAddr,
     profile: FaultProfile,
@@ -312,7 +289,7 @@ pub async fn start_proxy(
     let listen_s = listen.to_string();
     let upstream_s = upstream.to_string();
     let _span = crate::telemetry::begin_start_proxy(&listen_s, &upstream_s);
-    let pid = spawn_proxy(listen, upstream, profile).await?;
+    let pid = spawn_proxy(run, listen, upstream, profile).await?;
     crate::telemetry::event_proxy_started(pid);
     Ok(format!(
         "chaos proxy started on {listen_s} → {upstream_s} (pid {pid})"
@@ -324,9 +301,10 @@ pub async fn start_proxy(
 /// # Errors
 ///
 /// Returns [`NetError`] if the daemon cannot be located or spawned.
-#[tracing::instrument]
+#[tracing::instrument(skip(run))]
 #[must_use = "callers must check whether the latency fault was injected"]
 pub async fn inject_latency(
+    run: RunFolder<'_>,
     listen: SocketAddr,
     upstream: SocketAddr,
     delay_ms: u64,
@@ -341,7 +319,7 @@ pub async fn inject_latency(
         seed,
         ..FaultProfile::default()
     };
-    let pid = spawn_proxy(listen, upstream, profile).await?;
+    let pid = spawn_proxy(run, listen, upstream, profile).await?;
     crate::telemetry::event_proxy_started(pid);
     Ok(format!(
         "latency fault active on {listen_s}: {delay_ms}ms +{jitter_ms}ms jitter (pid {pid})"
@@ -353,9 +331,10 @@ pub async fn inject_latency(
 /// # Errors
 ///
 /// Returns [`NetError`] if the daemon cannot be located or spawned.
-#[tracing::instrument]
+#[tracing::instrument(skip(run))]
 #[must_use = "callers must check whether the throttle fault was injected"]
 pub async fn throttle_bandwidth(
+    run: RunFolder<'_>,
     listen: SocketAddr,
     upstream: SocketAddr,
     rate_bps: usize,
@@ -366,7 +345,7 @@ pub async fn throttle_bandwidth(
         rate_bps,
         ..FaultProfile::default()
     };
-    let pid = spawn_proxy(listen, upstream, profile).await?;
+    let pid = spawn_proxy(run, listen, upstream, profile).await?;
     crate::telemetry::event_proxy_started(pid);
     Ok(format!(
         "bandwidth throttle active on {listen_s}: {rate_bps} B/s (pid {pid})"
@@ -378,9 +357,10 @@ pub async fn throttle_bandwidth(
 /// # Errors
 ///
 /// Returns [`NetError`] if the daemon cannot be located or spawned.
-#[tracing::instrument]
+#[tracing::instrument(skip(run))]
 #[must_use = "callers must check whether the fragmentation fault was injected"]
 pub async fn fragment_stream(
+    run: RunFolder<'_>,
     listen: SocketAddr,
     upstream: SocketAddr,
     slice_bytes: usize,
@@ -391,7 +371,7 @@ pub async fn fragment_stream(
         slice_bytes,
         ..FaultProfile::default()
     };
-    let pid = spawn_proxy(listen, upstream, profile).await?;
+    let pid = spawn_proxy(run, listen, upstream, profile).await?;
     crate::telemetry::event_proxy_started(pid);
     Ok(format!(
         "fragmentation fault active on {listen_s}: {slice_bytes}-byte slices (pid {pid})"
@@ -407,9 +387,10 @@ pub async fn fragment_stream(
 ///
 /// Returns [`NetError`] if `probability` is out of range or the daemon cannot
 /// be located or spawned.
-#[tracing::instrument]
+#[tracing::instrument(skip(run))]
 #[must_use = "callers must check whether the corruption fault was injected"]
 pub async fn corrupt_bytes(
+    run: RunFolder<'_>,
     listen: SocketAddr,
     upstream: SocketAddr,
     probability: f64,
@@ -422,7 +403,7 @@ pub async fn corrupt_bytes(
         seed,
         ..FaultProfile::default()
     };
-    let pid = spawn_proxy(listen, upstream, profile).await?;
+    let pid = spawn_proxy(run, listen, upstream, profile).await?;
     crate::telemetry::event_proxy_started(pid);
     Ok(format!(
         "corruption fault active on {listen_s}: p={probability} (pid {pid})"
@@ -438,9 +419,10 @@ pub async fn corrupt_bytes(
 ///
 /// Returns [`NetError`] if `probability` is out of range or the daemon cannot
 /// be located or spawned.
-#[tracing::instrument]
+#[tracing::instrument(skip(run))]
 #[must_use = "callers must check whether the termination fault was injected"]
 pub async fn terminate_connections(
+    run: RunFolder<'_>,
     listen: SocketAddr,
     upstream: SocketAddr,
     probability: f64,
@@ -453,97 +435,106 @@ pub async fn terminate_connections(
         seed,
         ..FaultProfile::default()
     };
-    let pid = spawn_proxy(listen, upstream, profile).await?;
+    let pid = spawn_proxy(run, listen, upstream, profile).await?;
     crate::telemetry::event_proxy_started(pid);
     Ok(format!(
         "termination fault active on {listen_s}: p={probability} (pid {pid})"
     ))
 }
 
-/// Confirm that `pid` belongs to a live `tumult-net-proxyd` daemon.
-///
-/// The pidfile lives in the world-writable OS temp dir, so PID reuse or a
-/// planted file must never cause [`stop_proxy`] to kill an unrelated process:
-/// on Linux `/proc/<pid>/cmdline` must contain the proxyd binary name. A
-/// process that cannot be identified (already exited, so no `/proc` entry) is
-/// conservatively treated as *not ours*.
+/// Whether `pid` is a live `tumult-net-proxyd` daemon: its command line holds
+/// the name of the binary. The pidfile lives in the world-writable temp dir,
+/// so it can name any process.
 #[cfg(target_os = "linux")]
-async fn is_proxyd_process(pid: u32) -> bool {
-    match tokio::fs::read(format!("/proc/{pid}/cmdline")).await {
-        Ok(cmdline) => String::from_utf8_lossy(&cmdline).contains(PROXYD_BIN),
-        Err(_) => false,
-    }
+#[expect(clippy::unnecessary_wraps, reason = "elsewhere `ps` may not run")]
+fn is_proxyd_process(pid: u32) -> std::io::Result<bool> {
+    let cmdline = tumult_spawn::proc::text_of(&pid.to_string(), "cmdline");
+    Ok(cmdline.is_some_and(|cmdline| cmdline.contains(PROXYD_BIN)))
 }
 
-/// Off Linux there is no portable `/proc`-style process-identity source, so
-/// a pid that can be signalled counts as the daemon and the historic
-/// best-effort kill is kept (a world-writable shared temp dir is primarily a
-/// Linux deployment shape). A pid that cannot be signalled is no live daemon:
-/// its pidfile is stale.
+/// Off Linux `ps` gives the command line of `pid`.
 #[cfg(all(unix, not(target_os = "linux")))]
-async fn is_proxyd_process(pid: u32) -> bool {
-    can_be_signalled(pid).await
+fn is_proxyd_process(pid: u32) -> std::io::Result<bool> {
+    ps_shows_proxyd(pid)
 }
 
-/// Without `kill` every pid counts as the daemon.
+/// Without `ps` every pid counts as the daemon.
 #[cfg(not(unix))]
-async fn is_proxyd_process(_pid: u32) -> bool {
-    true
+#[expect(clippy::unnecessary_wraps, reason = "on Unix `ps` may not run")]
+fn is_proxyd_process(_pid: u32) -> std::io::Result<bool> {
+    Ok(true)
 }
 
-/// Whether `kill -0` reaches `pid`: a process of this user that is not
-/// reaped yet.
-#[cfg(any(test, all(unix, not(target_os = "linux"))))]
-async fn can_be_signalled(pid: u32) -> bool {
-    tokio::process::Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stderr(Stdio::null())
-        .status()
-        .await
-        .is_ok_and(|status| status.success())
-}
-
-/// Stop the chaos proxy bound to `listen` and remove its pidfile.
-///
-/// This is the rollback for every disruptive action above. It is idempotent:
-/// if no pidfile exists it returns `Ok` without error, and a best-effort kill
-/// tolerates a daemon that has already exited.
+/// Whether the command line that `ps` gives of `pid` holds the name of the
+/// proxyd binary. `ps` gets the fixed `PATH` of a step, so it is found, and no
+/// other variable.
 ///
 /// # Errors
 ///
-/// Returns [`NetError::Io`] only if the pidfile exists but cannot be read for a
-/// reason other than absence.
-#[tracing::instrument]
+/// `ps` did not run, so nothing tells.
+#[cfg(any(test, all(unix, not(target_os = "linux"))))]
+pub(crate) fn ps_shows_proxyd(pid: u32) -> std::io::Result<bool> {
+    ps_shows_proxyd_on(&tumult_spawn::environment::step_path(), pid)
+}
+
+/// [`ps_shows_proxyd`], with `ps` looked for on `path`.
+#[cfg(any(test, all(unix, not(target_os = "linux"))))]
+fn ps_shows_proxyd_on(path: &std::ffi::OsStr, pid: u32) -> std::io::Result<bool> {
+    let mut command = std::process::Command::new("ps");
+    command
+        .env_clear()
+        .env("PATH", path)
+        .args(["-o", "command=", "-p", &pid.to_string()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let said = tumult_spawn::alone(|| command.spawn())?.wait_with_output()?;
+    Ok(String::from_utf8_lossy(&said.stdout).contains(PROXYD_BIN))
+}
+
+/// Stop the chaos proxy that `run` started on `listen`, and wait for its end.
+///
+/// This is the rollback for every disruptive action above. It is idempotent:
+/// a run without a proxy on `listen` has nothing to stop. The proxy of another
+/// run there is left alone, and the text says so.
+///
+/// # Errors
+///
+/// Returns [`NetError::NotStopped`] when the proxy still runs, and
+/// [`NetError::Io`] when the folder of the run can not be read.
+#[tracing::instrument(skip(run))]
 #[must_use = "callers must check whether the proxy rollback succeeded"]
-pub async fn stop_proxy(listen: SocketAddr) -> Result<String, NetError> {
+pub async fn stop_proxy(run: RunFolder<'_>, listen: SocketAddr) -> Result<String, NetError> {
     let listen_s = listen.to_string();
     let _span = crate::telemetry::begin_stop_proxy(&listen_s);
-    let pidfile = pidfile_path(listen);
-
-    let Some(pid) = pidfile::read(&pidfile).await? else {
-        crate::telemetry::event_proxy_stopped(None);
-        return Ok(format!("no chaos proxy running on {listen_s}"));
-    };
-
-    // Never signal a process we cannot identify as our daemon (see
-    // `is_proxyd_process`): refuse the kill, drop the stale pidfile, and
-    // report instead of killing whatever happens to hold the PID today.
-    if !is_proxyd_process(pid).await {
-        let _ = tokio::fs::remove_file(&pidfile).await;
-        remove_startup_log(listen).await;
+    let Some(daemon) = run.proxy_on(listen)? else {
         crate::telemetry::event_proxy_stopped(None);
         return Ok(format!(
-            "no chaos proxy running on {listen_s} (removed stale pidfile: pid {pid} is not a live `{PROXYD_BIN}`)"
+            "no chaos proxy of this run on {listen_s}{}",
+            another_run_has_one(listen).await?
         ));
-    }
+    };
+    let ended = ending::end(daemon, run).await?;
+    run.forget(listen, daemon).await?;
+    crate::telemetry::event_proxy_stopped(Some(daemon.pid));
+    let how = match ended {
+        End::Stopped => "stopped",
+        End::WasOver => "ended already",
+    };
+    Ok(format!(
+        "chaos proxy on {listen_s} {how} (pid {})",
+        daemon.pid
+    ))
+}
 
-    // Verified proxyd process; best-effort terminate — the daemon may still
-    // have exited between the identity check and the kill.
-    terminate(pid).await;
-    let _ = tokio::fs::remove_file(&pidfile).await;
-    remove_startup_log(listen).await;
-    crate::telemetry::event_proxy_stopped(Some(pid));
-    Ok(format!("chaos proxy on {listen_s} stopped (pid {pid})"))
+/// The words on a proxy of another run on `listen`, when there is one.
+async fn another_run_has_one(listen: SocketAddr) -> Result<&'static str, NetError> {
+    let pid = pidfile::read(&pidfile_path(listen)).await?;
+    let runs = pid.map_or(Ok(false), is_proxyd_process)?;
+    Ok(if runs {
+        "; the one that runs there belongs to another run, and only that run stops it"
+    } else {
+        ""
+    })
 }
 
 #[cfg(test)]
@@ -556,11 +547,6 @@ mod tests {
         s.parse().expect("valid socket addr")
     }
 
-    /// Whether a log directory of the proxy on `listen` exists anywhere.
-    fn log_dir_exists(listen: SocketAddr) -> bool {
-        log_dirs(listen).iter().any(|dir| dir.exists())
-    }
-
     /// A loopback address picked by the kernel, with the listener that owns
     /// it. The pidfile is keyed on the address, so the caller keeps the
     /// listener for as long as it uses the pidfile: while it is bound, the
@@ -571,55 +557,20 @@ mod tests {
         (listener, addr)
     }
 
-    #[test]
-    fn pidfile_path_is_stable_and_sanitised() {
-        let a = pidfile_path(addr("127.0.0.1:8080"));
-        let b = pidfile_path(addr("127.0.0.1:8080"));
-        assert_eq!(a, b);
-        let name = a.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("tumult-net-"));
-        assert_eq!(a.extension().and_then(|e| e.to_str()), Some("pid"));
-        assert!(!name.contains(':'));
-    }
-
     #[tokio::test]
     async fn stop_proxy_is_safe_when_nothing_is_running() {
-        // A port keyed pidfile that certainly does not exist.
-        let out = stop_proxy(addr("127.0.0.1:1")).await.expect("idempotent");
-        assert!(out.contains("no chaos proxy running"));
-    }
-
-    #[tokio::test]
-    async fn stop_proxy_removes_a_stale_pidfile() {
-        let (_reserved, listen) = reserved_addr();
-        let pidfile = pidfile_path(listen);
-        // Simulate a leftover pidfile pointing at a long-dead PID. On Linux the
-        // identity check refuses the kill; on another Unix a pid that cannot
-        // be signalled is no live daemon. Either way the stale file is
-        // cleaned up. Without Unix every pid counts as the daemon, and the
-        // best-effort kill path runs instead. All paths remove the pidfile.
-        tokio::fs::write(&pidfile, "999999999").await.unwrap();
-        // ... and the log that daemon left behind.
-        // Wherever it was put: the stop may run in another environment
-        // than the start did.
-        for dir in log_dirs(listen) {
-            let (log, _file) = StartupLog::create(&dir).unwrap();
-            log.keep();
-            assert!(dir.exists());
-        }
-        let out = stop_proxy(listen).await.expect("rollback");
-        #[cfg(unix)]
-        assert!(out.contains("stale pidfile"), "out: {out}");
-        #[cfg(not(unix))]
-        assert!(out.contains("stopped"), "out: {out}");
-        assert!(!pidfile.exists());
-        assert!(!log_dir_exists(listen), "the log goes with the pidfile");
+        let dir = tempfile::tempdir().unwrap();
+        let out = stop_proxy(RunFolder::new(dir.path()), addr("127.0.0.1:1"))
+            .await
+            .expect("idempotent");
+        assert_eq!(out, "no chaos proxy of this run on 127.0.0.1:1");
     }
 
     #[tokio::test]
     async fn start_proxy_rejects_listen_equal_to_upstream() {
         // Rejected before any daemon lookup/spawn, so no proxyd is needed.
         let err = start_proxy(
+            RunFolder::new(Path::new("/nowhere")),
             addr("127.0.0.1:65000"),
             addr("127.0.0.1:65000"),
             FaultProfile::default(),
@@ -629,70 +580,26 @@ mod tests {
         assert!(err.to_string().contains("proxy loop"), "err: {err}");
     }
 
-    /// A pidfile pointing at the test runner itself (not a proxyd) must not be
-    /// signalled — if the identity check regresses this test dies loudly.
-    #[cfg(target_os = "linux")]
+    /// A pidfile can name any process: one that is no proxy does not refuse a
+    /// start, and no stop signals it.
     #[tokio::test]
-    async fn stop_proxy_refuses_to_kill_a_non_proxyd_process() {
+    async fn a_pidfile_that_names_another_process_is_no_proxy() {
+        let dir = tempfile::tempdir().unwrap();
         let (_reserved, listen) = reserved_addr();
         let pidfile = pidfile_path(listen);
         tokio::fs::write(&pidfile, std::process::id().to_string())
             .await
             .unwrap();
-        let out = stop_proxy(listen).await.expect("rollback");
-        assert!(out.contains("stale pidfile"), "out: {out}");
-        assert!(!pidfile.exists());
-    }
 
-    /// A process whose cmdline carries the proxyd name is killed as before.
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn stop_proxy_kills_a_verified_proxyd_process() {
-        use std::os::unix::process::CommandExt;
+        let refused = refuse_a_second_proxy(listen, &pidfile).await;
+        let out = stop_proxy(RunFolder::new(dir.path()), listen).await;
+        let _ = tokio::fs::remove_file(&pidfile).await;
 
-        // argv[0] IS the proxyd name from the moment of exec: no shell
-        // (`dash` lacks `exec -a`, so the previous `sh -c` stand-in never
-        // started on Debian/Ubuntu runners) and no mid-exec /proc race.
-        let Ok(mut child) = std::process::Command::new("sleep")
-            .arg0(PROXYD_BIN)
-            .arg("60")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            return; // no `sleep` on this host — nothing to test
-        };
-        let (_reserved, listen) = reserved_addr();
-        let pidfile = pidfile_path(listen);
-        tokio::fs::write(&pidfile, child.id().to_string())
-            .await
-            .unwrap();
-
-        // Wait for the exec to land: /proc/<pid>/cmdline is empty between
-        // fork and execve, and a loaded CI runner can delay the child's
-        // first scheduling long enough for stop_proxy to read it mid-exec
-        // and refuse the kill as "stale".
-        let cmdline = format!("/proc/{}/cmdline", child.id());
-        let mut execd = false;
-        for _ in 0..100 {
-            if tokio::fs::read(&cmdline)
-                .await
-                .is_ok_and(|c| String::from_utf8_lossy(&c).contains(PROXYD_BIN))
-            {
-                execd = true;
-                break;
-            }
-            // sleep: interval of the bounded poll of /proc above.
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        assert!(execd, "stand-in proxyd never exec'd");
-
-        let out = stop_proxy(listen).await.expect("rollback");
-        assert!(out.contains("stopped"), "out: {out}");
-        assert!(!pidfile.exists());
-        let status = child.wait().expect("reap stand-in daemon");
-        assert!(!status.success(), "stand-in should have been signalled");
+        refused.expect("no proxy runs there");
+        assert_eq!(
+            out.expect("nothing to stop"),
+            format!("no chaos proxy of this run on {listen}")
+        );
     }
 
     fn unique_temp_file(tag: &str) -> PathBuf {
@@ -770,7 +677,9 @@ mod tests {
         // A port this test holds: the pidfile is keyed on the address, and
         // no proxy can serve an address that is taken.
         let (_reserved, listen) = reserved_addr();
-        let err = start_proxy(listen, addr("127.0.0.1:9"), FaultProfile::default())
+        let dir = tempfile::tempdir().unwrap();
+        let run = RunFolder::new(dir.path());
+        let err = start_proxy(run, listen, addr("127.0.0.1:9"), FaultProfile::default())
             .await
             .expect_err("a daemon that never records its pid must fail the start");
         let msg = err.to_string();
@@ -781,7 +690,7 @@ mod tests {
             "no pidfile is left when the daemon never comes up"
         );
         assert!(
-            !log_dir_exists(listen),
+            !run.log_dir(listen).exists(),
             "the log must be removed when the daemon never comes up"
         );
         #[cfg(unix)]
@@ -796,12 +705,12 @@ mod tests {
         let not_exec = unique_temp_file("not-exec-proxyd");
         std::fs::write(&not_exec, b"plain text, no exec bit").unwrap();
         env.set(PROXYD_ENV, &not_exec);
-        let err = start_proxy(listen, addr("127.0.0.1:9"), FaultProfile::default())
+        let err = start_proxy(run, listen, addr("127.0.0.1:9"), FaultProfile::default())
             .await
             .expect_err("a non-executable daemon path must fail to spawn");
         assert!(matches!(err, NetError::Io(_)), "err: {err}");
         assert!(
-            !log_dir_exists(listen),
+            !run.log_dir(listen).exists(),
             "a daemon that never started must leave no log behind"
         );
         let _ = std::fs::remove_file(&not_exec);
@@ -809,21 +718,40 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn a_pid_can_be_signalled_while_its_process_runs_and_not_after_it_is_reaped() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("spawn sleep");
-        let pid = child.id();
+    #[test]
+    fn ps_tells_the_daemon_from_another_process_of_this_user() {
+        use std::os::unix::process::CommandExt;
+        let sleeper = |name: &str| {
+            std::process::Command::new("sleep")
+                .arg0(name)
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep")
+        };
+        let mut daemon = sleeper(PROXYD_BIN);
+        let mut other = sleeper("sleep");
 
-        let while_it_runs = can_be_signalled(pid).await;
-        child.kill().expect("kill sleep");
-        child.wait().expect("reap sleep");
-        let after = can_be_signalled(pid).await;
+        let mut shown = false;
+        for _ in 0..100 {
+            shown = ps_shows_proxyd(daemon.id()).unwrap();
+            if shown {
+                break;
+            }
+            // sleep: interval of the bounded wait for the exec of the child.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let other_shown = ps_shows_proxyd(other.id()).unwrap();
+        for child in [&mut daemon, &mut other] {
+            child.kill().expect("kill sleep");
+            child.wait().expect("reap sleep");
+        }
+        let after = ps_shows_proxyd(daemon.id()).unwrap();
 
-        assert!(while_it_runs, "a running process can be signalled");
-        assert!(!after, "a reaped process cannot");
+        assert!(shown, "the daemon is not known");
+        assert!(!other_shown, "another process counts as the daemon");
+        assert!(!after, "a reaped process counts as the daemon");
+        let without_ps = ps_shows_proxyd_on("/no/such/folder".as_ref(), other.id());
+        assert!(without_ps.is_err(), "nothing tells: {without_ps:?}");
     }
 
     #[tokio::test]
@@ -835,12 +763,13 @@ mod tests {
             corrupt_prob: 1.5,
             ..FaultProfile::default()
         };
-        let err = start_proxy(addr("127.0.0.1:0"), addr("127.0.0.1:9"), profile)
+        let run = RunFolder::new(Path::new("/nowhere"));
+        let err = start_proxy(run, addr("127.0.0.1:0"), addr("127.0.0.1:9"), profile)
             .await
             .expect_err("an out-of-range probability must be rejected");
         match err {
             NetError::InvalidConfig { field, .. } => assert_eq!(field, "corrupt_prob"),
-            other @ NetError::Io(_) => panic!("expected InvalidConfig, got: {other}"),
+            other => panic!("expected InvalidConfig, got: {other}"),
         }
     }
 
@@ -849,66 +778,19 @@ mod tests {
         // listen == upstream is rejected before any daemon lookup, so every
         // action body runs deterministically with no proxyd present.
         let same = addr("127.0.0.1:64123");
+        let run = RunFolder::new(Path::new("/nowhere"));
         let results = [
-            start_proxy(same, same, FaultProfile::default()).await,
-            inject_latency(same, same, 10, 5, 42).await,
-            throttle_bandwidth(same, same, 1024).await,
-            fragment_stream(same, same, 64).await,
-            corrupt_bytes(same, same, 0.5, 7).await,
-            terminate_connections(same, same, 0.25, 7).await,
+            start_proxy(run, same, same, FaultProfile::default()).await,
+            inject_latency(run, same, same, 10, 5, 42).await,
+            throttle_bandwidth(run, same, same, 1024).await,
+            fragment_stream(run, same, same, 64).await,
+            corrupt_bytes(run, same, same, 0.5, 7).await,
+            terminate_connections(run, same, same, 0.25, 7).await,
         ];
         for out in results {
             let err = out.expect_err("a proxy loop must be rejected");
             assert!(err.to_string().contains("proxy loop"), "err: {err}");
         }
-    }
-
-    #[tokio::test]
-    async fn stop_proxy_treats_a_garbage_pidfile_as_nothing_running() {
-        let (_reserved, listen) = reserved_addr();
-        let pidfile = pidfile_path(listen);
-        tokio::fs::write(&pidfile, "not-a-pid").await.unwrap();
-        let out = stop_proxy(listen).await.expect("idempotent rollback");
-        assert!(out.contains("no chaos proxy running"), "out: {out}");
-        // An unparseable pidfile is reported as "nothing running" but left in
-        // place (only a verified-stale one is removed); tidy it up here.
-        assert!(pidfile.exists(), "a garbage pidfile is not removed");
-        let _ = tokio::fs::remove_file(&pidfile).await;
-    }
-
-    #[test]
-    fn a_kill_that_cannot_be_run_is_a_warning() {
-        let failure = Err(std::io::Error::other("kill: command not found"));
-        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::DEBUG, || {
-            log_kill_result(4242, &failure);
-        });
-        let event = &logs.named("net.proxy.kill.failed")[0];
-        assert_eq!(event["level"], "WARN");
-        assert_eq!(event["process.pid"], 4242);
-        assert_eq!(event["error.type"], "io");
-        assert_eq!(event["error.message"], "kill: command not found");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn only_a_kill_that_did_not_signal_is_logged() {
-        use std::os::unix::process::ExitStatusExt;
-
-        // Wait status 0x0100 is "exited with code 1": the daemon was already
-        // gone, which rollback tolerates. Status 0 is a delivered signal.
-        let rejected = Ok(std::process::ExitStatus::from_raw(0x0100));
-        let delivered = Ok(std::process::ExitStatus::from_raw(0));
-        let logs = tumult_otel::logging::testing::capture_json(tracing::Level::DEBUG, || {
-            log_kill_result(4242, &delivered);
-            log_kill_result(4243, &rejected);
-        });
-        // One event for the two kills, and it is the rejected one.
-        assert_eq!(logs.events.len(), 1, "{}", logs.raw);
-        let event = &logs.events[0];
-        assert_eq!(event["event.name"], "net.proxy.kill.rejected");
-        assert_eq!(event["level"], "DEBUG");
-        assert_eq!(event["process.pid"], 4243);
-        assert_eq!(event["process.exit.code"], 1);
     }
 
     #[test]

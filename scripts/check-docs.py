@@ -212,8 +212,8 @@ def check_mcp_inventory(errors: list[str]) -> None:
         path.read_text(encoding="utf-8") for path in schema_dir.glob("*.rs")
     )
     tools = set(re.findall(r'name\s*=\s*"(tumult_[a-z0-9_]+)"', source))
-    if len(tools) != 44:
-        errors.append(f"MCP schemas: expected 44 named tools, found {len(tools)}")
+    if len(tools) != 56:
+        errors.append(f"MCP schemas: expected 56 named tools, found {len(tools)}")
 
     output = (ROOT / "tumult-mcp/src/handler/output_schema.rs").read_text(
         encoding="utf-8"
@@ -222,9 +222,9 @@ def check_mcp_inventory(errors: list[str]) -> None:
     structured = (
         set(re.findall(r'"(tumult_[a-z0-9_]+)"', match.group(1))) if match else set()
     )
-    if len(structured) != 34:
+    if len(structured) != 46:
         errors.append(
-            f"structured MCP schemas: expected 34 tools, found {len(structured)}"
+            f"structured MCP schemas: expected 46 tools, found {len(structured)}"
         )
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -238,8 +238,8 @@ def check_mcp_inventory(errors: list[str]) -> None:
             f"README MCP inventory contains unknown tools: {', '.join(extra)}"
         )
     if (
-        "exposes 44 tools" not in readme
-        or "Thirty-four tools return structured content" not in readme
+        "exposes 56 tools" not in readme
+        or "Forty-six tools return structured content" not in readme
     ):
         errors.append("README MCP totals do not match the checked wording")
 
@@ -262,8 +262,8 @@ def check_stale_claims(errors: list[str]) -> None:
 def check_homepage_claims(errors: list[str]) -> None:
     path = ROOT / "docs/index.html"
     text = path.read_text(encoding="utf-8")
-    if "44 MCP" not in text:
-        fail(errors, path, "homepage must state the current 44-tool MCP surface")
+    if "56 MCP" not in text:
+        fail(errors, path, "homepage must state the current 56-tool MCP surface")
     banned = (
         "24 MCP",
         "13 plugin",
@@ -390,6 +390,52 @@ def check_daemon_metrics(errors: list[str], root: Path = ROOT) -> None:
         page = ENTITY_PAGE if name.startswith("tumultd_entity_") else SETTINGS_PAGE
         if f"`{name}`" not in read(root, page):
             errors.append(f"{page}: does not name the metric {name}")
+
+
+POLICY_READER = "tumult-core/src/tool_policy/file.rs"
+POLICY_PAGE = "docs/security/tool-policy-file.md"
+POLICY_STRUCT = re.compile(r"^pub struct PolicyFile \{\n(.*?)^\}", re.M | re.S)
+POLICY_FIELD = re.compile(r"^    pub (\w+):", re.M)
+POLICY_SECTION = re.compile(r"^#{2,3} `(\w+)`\s*$", re.M)
+POLICY_GLANCE = re.compile(r"^\| \[`(\w+)`\]\(#\1\) \|", re.M)
+SHIPPED_POLICIES = "docker/policies"
+TOON_BLOCK = re.compile(r"^```toon\n(.*?)^```", re.M | re.S)
+
+
+def check_tool_policy_reference(errors: list[str], root: Path = ROOT) -> None:
+    """The reference of the tool policy file has one section, a heading
+    that is the name in backticks, and one row of the table at a glance for
+    each list the reader takes, no section for a list it does not take, and
+    shows each shipped policy file as it is."""
+    struct = POLICY_STRUCT.search(read(root, POLICY_READER))
+    if struct is None:
+        errors.append(f"scripts/check-docs.py: no PolicyFile struct in {POLICY_READER}")
+        return
+    lists = set(POLICY_FIELD.findall(struct.group(1)))
+    sections = set(POLICY_SECTION.findall(read(root, POLICY_PAGE)))
+    for name in sorted(lists - sections):
+        errors.append(
+            f"{POLICY_PAGE}: has no section for {name},"
+            " a list the reader of the tool policy takes"
+        )
+    for name in sorted(sections - lists):
+        errors.append(
+            f"{POLICY_PAGE}: has a section for {name},"
+            " which the reader of the tool policy does not take"
+        )
+    page = read(root, POLICY_PAGE)
+    for name in sorted(lists - set(POLICY_GLANCE.findall(page))):
+        errors.append(
+            f"{POLICY_PAGE}: has no row at a glance for {name},"
+            " a list the reader of the tool policy takes"
+        )
+    blocks = set(TOON_BLOCK.findall(page))
+    for shipped in sorted((root / SHIPPED_POLICIES).glob("*.toon")):
+        if shipped.read_text(encoding="utf-8") not in blocks:
+            name = shipped.relative_to(root).as_posix()
+            errors.append(
+                f"{POLICY_PAGE}: does not show {name} as the repository ships it"
+            )
 
 
 FRONT_MATTER_FIELD = re.compile(r"^(\w+):\s*[\"']?(.*?)[\"']?\s*$", re.M)
@@ -522,6 +568,17 @@ def check_ci_prerequisites(errors: list[str], root: Path = ROOT) -> None:
 # Claims the review of 3.0.10 found wrong: the page, the words, and what
 # the code does instead. A page that says them again fails.
 WRONG_CLAIMS = (
+    (
+        "README.md",
+        "A run from the CLI or the MCP server asks no one",
+        "over HTTP an agent asks the daemon, and a person approves; only the"
+        " CLI and the MCP server over stdio ask no one",
+    ),
+    (
+        "docs/index.html",
+        "<p>A risky run you start in Krönika waits",
+        "a risky run an agent asks for over HTTP waits too",
+    ),
     (
         "docs/architecture/runs-and-approvals.md",
         "in one write",
@@ -771,6 +828,7 @@ def main() -> int:
     check_api_reference(errors)
     check_daemon_settings(errors)
     check_daemon_metrics(errors)
+    check_tool_policy_reference(errors)
     check_nav_orders(errors)
     check_lake_version(errors)
     check_oscal_props(errors)
@@ -785,8 +843,8 @@ def main() -> int:
     print(
         "Documentation checks passed: local links and anchors, repository paths,"
         " 27-post index, MCP inventory, API routes, daemon settings and metrics,"
-        " nav orders, lake version, OSCAL props, CI prerequisites, wrong claims,"
-        " the table of the learn labs."
+        " the lists of the tool policy file, nav orders, lake version, OSCAL props,"
+        " CI prerequisites, wrong claims, the table of the learn labs."
     )
     return 0
 

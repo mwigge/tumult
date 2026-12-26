@@ -9,7 +9,7 @@ use std::path::Path;
 use tumult_graph::{AvailableAction, TestedFaults};
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow, RunVerdict};
 use tumult_plugin::catalog::FaultCatalog;
-use tumult_plugin::discovery::{discover_all_report, plugin_search_paths, DiscoveredPlugin};
+use tumult_plugin::discovery::{listed, DiscoveredPlugin};
 
 use crate::error::RecommendError;
 
@@ -103,13 +103,9 @@ pub(crate) fn read_findings(path: &Path, now_ns: i64) -> Result<Findings, Recomm
     let store = AnalyticsStore::open_read_only(path).map_err(store_error)?;
     let runs = stored_runs(&store).map_err(store_error)?;
     let tested = tumult_query::tested_faults(&store).map_err(store_error)?;
-    let discovery = discover_all_report();
+    let discovery = listed();
     let scripts = discovery.plugins.clone();
-    let catalog = FaultCatalog::new(
-        discovery,
-        plugin_search_paths(),
-        tumult_exec::native_registry(),
-    );
+    let catalog = FaultCatalog::new(discovery, tumult_exec::native_registry());
     let (failing, stale) = experiment_findings(&runs, now_ns);
     Ok(Findings {
         runs: runs.len(),
@@ -135,9 +131,14 @@ fn stored_run(row: QueryRow) -> Result<StoredRun, AnalyticsError> {
     })?;
     let started_at_ns = started.parse().map_err(|e| {
         AnalyticsError::Internal(format!(
-            "a run of {title} started at {started}, which is not a number: {e}"
+            "a run of {} started at {}, which is not a number: {e}",
+            crate::sanitise::lake_value(&title),
+            crate::sanitise::lake_value(&started)
         ))
     })?;
+    // The title and the status stay as the lake holds them: runs are grouped
+    // by the raw title and judged by the raw status. Each is cleaned where a
+    // finding gives it out, in `experiment_findings`.
     Ok(StoredRun {
         title,
         status,
@@ -205,7 +206,8 @@ impl History {
 }
 
 /// The failing and the stale experiments of `runs`, oldest first, at the
-/// time `now_ns`. An experiment whose last judged run failed is failing
+/// time `now_ns`. Runs are grouped by their raw title, and each title and
+/// status a finding gives out is cleaned. An experiment whose last judged run failed is failing
 /// and not also stale: running it again answers both.
 pub(crate) fn experiment_findings(runs: &[StoredRun], now_ns: i64) -> (Vec<Failing>, Vec<Stale>) {
     let mut histories: BTreeMap<&str, History> = BTreeMap::new();
@@ -217,8 +219,8 @@ pub(crate) fn experiment_findings(runs: &[StoredRun], now_ns: i64) -> (Vec<Faili
     for (title, history) in histories {
         if let Some(status) = history.last_failure {
             failing.push(Failing {
-                title: title.to_string(),
-                status,
+                title: crate::sanitise::lake_value(title),
+                status: crate::sanitise::lake_value(&status),
                 failed: history.failed,
                 judged: history.judged,
             });
@@ -227,7 +229,7 @@ pub(crate) fn experiment_findings(runs: &[StoredRun], now_ns: i64) -> (Vec<Faili
         let age_ns = now_ns - history.last_run_ns;
         if age_ns > STALE_AFTER_NS {
             stale.push(Stale {
-                title: title.to_string(),
+                title: crate::sanitise::lake_value(title),
                 days: age_ns / DAY_NS,
             });
         }

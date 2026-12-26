@@ -19,7 +19,7 @@
 //!   leaderboard, fault injection steps.
 //! * `GET /api/timeseries?metric=<name>&interval=&range=` — any
 //!   semantic metric from the metrics directory as a bucketed series.
-//! * `GET /api/experiments?range=&outcome=&target=&fault=&q=` — experiment
+//! * `GET /api/experiments?range=&outcome=&target=&fault=&q=&env=` — experiment
 //!   list, newest first. The outcome is one of completed, deviated, failed,
 //!   aborted, interrupted and halted, read by `tumult_lake::run_outcome_sql`;
 //!   `outcome=incomplete` is a run that has not ended.
@@ -89,6 +89,8 @@
 //!   the Star Map: organisation, ICT entities, systems, components,
 //!   services, workloads and the evidence against them as one graph,
 //!   assembled per request by `tumult_graph::starmap`.
+//! * `GET /api/starmap/dependants?target=&env=&range=`: the nodes of that
+//!   map with the name of each `target`, and what depends on them.
 //! * `POST /api/ask` — natural-language → SQL → rows, guarded by
 //!   `tumult_intelligence::sql_guard`; degrades to `{configured:false}` when no LLM
 //!   is reachable.
@@ -132,10 +134,14 @@
 //! * `GET /api/approvals` — the pending approval queue;
 //!   `POST /api/runs/{id}/approve` / `POST /api/runs/{id}/reject` record an
 //!   decision (one approval starts the run; Approver role, Admin for T3,
-//!   approver ≠ requester, and no rule of the autopilot gate may hold a T3
+//!   another person than the requester in production, and no rule of the autopilot gate may hold a T3
 //!   run); `POST /api/runs/{id}/break-glass`
 //!   (Admin) overrides with a mandatory justification and opens a
 //!   retrospective manual-evidence draft as compliance debt.
+//! * `GET /api/bindings` — the tests an admin allowed, for the environments
+//!   of the caller; `POST /api/bindings` allows one after a dry run, and
+//!   `POST /api/bindings/{id}/delete` takes it back (a person who is an
+//!   admin of every environment).
 //! * `GET /api/scores?range=` — Gremlin-style compliance scorecard
 //!   (freshness-decayed per-experiment scores, target and portfolio rollup).
 //! * `GET /api/gate/{target}?min_score=&max_age_days=&env=` — CI gate: the
@@ -145,10 +151,10 @@
 //!   dependencies, workload manifests) with the coverage matrix;
 //!   `POST /api/risks/{id}/suppress {reason, expires_in_days?}` accepts a
 //!   finding for a while (hash-chained, Operator);
-//!   `POST /api/risks/{id}/recommend` turns a finding into a registered
-//!   experiment (scaffolded from the fault catalog, or the experiment the
-//!   finding is about) and an autopilot candidate with a `risk` trigger,
-//!   gated and recorded when a policy is loaded (Operator);
+//!   `POST /api/risks/{id}/recommend` turns a finding into a draft that
+//!   fits its target (or the experiment the finding is about) and an
+//!   autopilot candidate with a `risk` trigger, gated and recorded when a
+//!   policy is loaded; a 422 when nothing fits (Operator);
 //!   `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary and the top findings.
 //! * `GET /api/dr?target=&environment=&from=&to=&limit=&cursor=`: the DR
@@ -282,8 +288,12 @@
 
 pub mod approvals;
 mod ask;
+mod asked_env;
 pub mod auth;
 pub mod authoring;
+mod backlog;
+pub mod bindings;
+mod drafts;
 pub mod error;
 pub use error::ApiError;
 pub mod events;
@@ -296,6 +306,7 @@ pub mod lake;
 pub mod manual;
 pub mod manual_files;
 pub mod manual_plans;
+pub mod mcp_reads;
 pub mod registry;
 mod release;
 pub mod runs;
@@ -346,6 +357,8 @@ pub struct ApiState {
     /// The daemon is told to use a policy, and it did not load. Its limits
     /// are not known, so T3 approvals are refused (422).
     autopilot_policy_broken: bool,
+    /// Where the operator says that this daemon runs (`TUMULT_ENVIRONMENT`).
+    own_environment: Option<String>,
     /// Whether the API is served over TLS: session cookies get `; Secure`.
     secure_cookies: bool,
     /// Kubernetes manifests the passive risk scanner reads (`KRONIKA_MANIFESTS_DIR`).
@@ -366,6 +379,8 @@ pub struct ApiState {
     /// the deployments and hosts they reported. Stored entities outlive the
     /// flag, so the map asks the flag, not the store.
     entity_events: bool,
+    /// The tokens for MCP made in the last minute, by user.
+    mcp_creations: Arc<auth::McpCreations>,
 }
 
 impl ApiState {
@@ -383,6 +398,16 @@ impl ApiState {
         autopilot_policy: Option<Arc<tumult_autopilot::LoadedPolicy>>,
         secure_cookies: bool,
     ) -> Self {
+        // The run queue can not know it by itself: it judges with this which
+        // allowed test starts alone.
+        if let Some(runs) = &runs {
+            let sources = runs.sources();
+            runs.knows_effects(Arc::new(move |plan| {
+                // A policy that is not taken refuses the plan by its own rule.
+                let policy = sources().ok();
+                tumult_intelligence::agent_policy::effects_of(plan, policy.as_deref())
+            }));
+        }
         Self {
             db_path: Arc::new(db_path),
             metrics_dir: Arc::new(metrics_dir),
@@ -393,6 +418,7 @@ impl ApiState {
             runs,
             autopilot_policy,
             autopilot_policy_broken: false,
+            own_environment: tumult_core::environment::of_this_process(),
             secure_cookies,
             manifests_dir: None,
             // No org file, default parameters, no response cache: the
@@ -403,6 +429,7 @@ impl ApiState {
             forecast_slots: Arc::new(tokio::sync::Semaphore::new(forecast::SIDECAR_SLOTS)),
             starmap_cache: Arc::default(),
             entity_events: false,
+            mcp_creations: Arc::default(),
         }
     }
 
@@ -412,6 +439,16 @@ impl ApiState {
     pub fn with_score_runtime(mut self, runtime: Arc<score::ScoreRuntime>) -> Self {
         self.score = runtime;
         self
+    }
+
+    /// What the runs of this daemon may read of its host: the tool policy
+    /// of its run queue, or nothing without one.
+    #[must_use]
+    pub fn server_sources(&self) -> tumult_ingest::runs::ServerSources {
+        self.runs.as_ref().map_or_else(
+            tumult_ingest::runs::no_server_sources,
+            tumult_ingest::RunQueue::sources,
+        )
     }
 
     /// The shared state of the DORA score endpoints.
@@ -438,9 +475,11 @@ impl ApiState {
         self
     }
 
-    /// Replace the forecasting sidecar's circuit breaker.
-    #[cfg(test)]
-    pub(crate) fn with_forecast_breaker(mut self, breaker: forecast::breaker::Breaker) -> Self {
+    /// Replace the forecasting sidecar's circuit breaker. For tests, which
+    /// give it a clock they move rather than sleep.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_forecast_breaker(mut self, breaker: forecast::breaker::Breaker) -> Self {
         self.forecast_breaker = Arc::new(breaker);
         self
     }
@@ -568,6 +607,28 @@ impl ApiState {
     pub fn with_broken_autopilot_policy(mut self) -> Self {
         self.autopilot_policy_broken = true;
         self
+    }
+
+    /// The operator says that this daemon runs in `environment`, or says
+    /// nothing. [`Self::new`] reads it from `TUMULT_ENVIRONMENT`.
+    #[must_use]
+    pub fn with_own_environment(mut self, environment: Option<String>) -> Self {
+        // The run queue judges a run once more when it starts.
+        if let Some(runs) = &self.runs {
+            runs.runs_in(environment.clone());
+        }
+        self.own_environment = environment;
+        self
+    }
+
+    /// What the rule on approvals reads of this daemon.
+    pub(crate) fn daemon(&self) -> release::Daemon {
+        release::Daemon {
+            db_path: Arc::clone(&self.db_path),
+            sources: self.server_sources(),
+            environment: self.own_environment.clone(),
+            broken_policy: self.autopilot_policy_broken,
+        }
     }
 
     /// Point the passive risk scanner at a directory of Kubernetes manifests.
@@ -703,6 +764,19 @@ pub fn org_file_path(db_path: &std::path::Path) -> Option<PathBuf> {
 
 /// Build the API router. Merge into the daemon's HTTP server.
 pub fn router(state: ApiState) -> Router {
+    // The routes sit behind the auth layer, the ones that no route takes
+    // too, so a caller without a token learns nothing about which paths
+    // exist.
+    routes()
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::auth_middleware,
+        ))
+        .with_state(state)
+}
+
+/// Every route of the API, without the check of who asks.
+fn routes() -> Router<ApiState> {
     let routes = Router::new()
         .route("/api/overview", get(overview))
         .route("/api/timeseries", get(timeseries))
@@ -722,7 +796,11 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/metrics/query", get(metrics_query))
         .route(
             "/api/topology",
-            get(topology).post(handlers::topology::import),
+            get(topology)
+                .post(handlers::topology::import)
+                .layer(DefaultBodyLimit::max(
+                    tumult_graph::topology::MAX_TOPOLOGY_BYTES,
+                )),
         )
         .route("/api/topology/suggest", get(handlers::topology::suggest))
         .route("/api/slo/suggest", get(handlers::slo::suggest))
@@ -736,6 +814,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/slos/{id}/activate", post(handlers::slos::activate))
         .route("/api/slos/{id}/retire", post(handlers::slos::retire))
         .route("/api/starmap", get(handlers::starmap::starmap))
+        .route(
+            "/api/starmap/dependants",
+            get(handlers::starmap_dependants::of_targets),
+        )
         .route("/api/ask", post(ask::ask))
         .route("/api/scores/tree", get(scores_tree))
         .route("/api/org", post(handlers::org::load))
@@ -842,6 +924,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/import/gameday", post(gamedays::import))
         .route("/api/authoring/catalog", get(authoring::catalog))
         .route("/api/authoring/scaffold", post(authoring::scaffold))
+        .route("/api/backlog", get(backlog::backlog))
+        .route("/api/candidates", get(drafts::candidates))
+        .route("/api/drafts", post(drafts::create))
+        .route("/api/drafts/{id}", get(drafts::detail))
         .route("/api/registry", get(runs::registry_list))
         .route("/api/registry/{id}", get(runs::registry_detail))
         .route("/api/runs/validate", post(runs::validate))
@@ -854,6 +940,8 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/schedules/{id}/enable", post(schedules::set_enabled))
         .route("/api/schedules/{id}/delete", post(schedules::delete))
+        .route("/api/bindings", get(bindings::list).post(bindings::create))
+        .route("/api/bindings/{id}/delete", post(bindings::delete))
         .route("/api/events", get(events::list))
         .route("/api/gamedays", get(gamedays::list))
         .route("/api/gamedays/validate", post(gamedays::validate))
@@ -867,6 +955,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/runs/{id}", get(runs::detail))
         .route("/api/runs/{id}/audit/verify", get(runs::audit_verify))
         .route("/api/runs/{id}/stop", post(runs::stop))
+        .route("/api/runs/{id}/retry-rollback", post(runs::retry_rollback))
         .route("/api/approvals", get(approvals::queue))
         .route("/api/runs/{id}/approve", post(approvals::approve))
         .route("/api/runs/{id}/reject", post(approvals::reject))
@@ -894,17 +983,12 @@ pub fn router(state: ApiState) -> Router {
             "/api/tokens",
             get(auth::list_tokens).post(auth::create_token),
         )
-        .route("/api/tokens/{id}/revoke", post(auth::revoke_token));
+        .route("/api/tokens/mine", get(auth::my_tokens))
+        .route("/api/tokens/{id}/revoke", post(auth::revoke_token))
+        .route("/api/mcp/principal", get(auth::mcp_principal));
     // A path or a method that no route takes, and a request that an
-    // extractor refuses, are answered in the JSON error shape too. All of
-    // it sits behind the auth layer, so a caller without a token learns
-    // nothing about which paths exist.
+    // extractor refuses, are answered in the JSON error shape too.
     error::with_unrouted(routes)
         .method_not_allowed_fallback(error::method_not_allowed)
         .layer(axum::middleware::from_fn(error::json_refusals))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            auth::auth_middleware,
-        ))
-        .with_state(state)
 }

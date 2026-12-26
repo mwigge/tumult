@@ -34,7 +34,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: tumultd
-          image: ghcr.io/mwigge/tumultd:3.1.1
+          image: ghcr.io/mwigge/tumultd:3.1.2
           workingDir: /data
           # The image's default CMD runs the daemon (`tumultd` defaults to
           # `serve`); no args needed.
@@ -51,6 +51,13 @@ spec:
               value: "0.0.0.0:4318"
             - name: KRONIKA_METRICS_DIR
               value: /etc/kronika/metrics
+            # Where this daemon runs. In production another person than the
+            # one who asked approves a run. On a cluster for tests, write its
+            # real name, such as staging.
+            - name: TUMULT_ENVIRONMENT
+              value: production
+            # Names that count as production although nothing in them says so:
+            # - { name: TUMULT_PRODUCTION_ENVIRONMENTS, value: "customer-a,customer-b" }
             # REQUIRED — bearer token for /v1/* and OTLP/gRPC ingest.
             - name: KRONIKA_INGEST_TOKEN
               valueFrom:

@@ -166,6 +166,7 @@ fn a_run_whose_action_fails_ends_failed() {
     assert_ended(&ending, &ExperimentStatus::Failed, "failed");
     assert_eq!(ending.completed[0]["deviations"], 0);
     assert!(lab.rolled_back());
+    assert!(ending.stdout.contains("Rollbacks: 1 executed\n"));
 }
 
 #[test]
@@ -238,4 +239,41 @@ fn a_run_that_gets_sigint_ends_interrupted_and_stops_the_step_that_runs() {
     let error = inject.error.unwrap_or_default();
     assert!(error.contains("stopped before it finished"), "{error}");
     assert!(!sleep_is_running(&lab), "the step left a process behind");
+}
+
+/// A run that passes and leaves a process says which one, and does not end
+/// as a run that is done. Its verdict stays.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_that_left_a_process_names_it_and_exits_with_an_error() {
+    let lab = Lab::with_state("ok");
+    let leaves = "setsid sleep 60 > /dev/null 2>&1 & echo $! > sleep.pid; sleep 0.2";
+    let method = step("leaves", "action", leaves);
+
+    let output = lab
+        .run_command(&experiment(&method, &leave_marker()))
+        .output()
+        .expect("run tumult");
+
+    let still_runs = sleep_is_running(&lab);
+    let pid = std::fs::read_to_string(lab.path("sleep.pid")).expect("sleep.pid");
+    let pid = pid.trim();
+    let ended = Command::new("kill").arg(pid).status().expect("end it");
+    assert!(ended.success() && still_runs, "Tumult signalled no claim");
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let journal = lab.journal(&output);
+    assert_eq!(journal.status, ExperimentStatus::Completed);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    let process = format!("{pid} (sleep)");
+    assert!(
+        stderr.contains("a fault may still be active") && stderr.contains(&process),
+        "{stderr}"
+    );
+    assert!(!stdout.contains("Rollbacks:"), "no step undid it: {stdout}");
+    assert_eq!(journal.rollback_failures, 1);
+    let left = tumult_core::runner::left_of(&journal.rollback_results).expect("an entry");
+    assert!(left.contains(&process), "{left}");
 }

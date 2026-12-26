@@ -61,8 +61,7 @@ Resetting the chaos lab: chaos-setup and chaos-target start again from new.
 The chaos lab is up again: chaos-setup exited 0, chaos-target healthy. Krönika keeps every run.
 ```
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/lab-reset-terminal.png,
-make lab-reset LAB=chaos and its last line. -->
+![make lab-reset LAB=chaos and its last line](../images/3.0/screenshots/lab-reset-terminal.png)
 
 The other labs, the demo and Krönika keep running, and Krönika keeps every
 run of the lab. What each lab starts again:
@@ -89,8 +88,7 @@ make demo-reset
 It deletes all the data of the stack, the runs in Krönika too, and starts
 it again. Its last lines give the addresses and the password of `admin`.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/demo-reset-terminal.png,
-the last lines of make demo-reset. -->
+![The last lines of make demo-reset](../images/3.0/screenshots/demo-reset-terminal.png)
 
 ## Next
 

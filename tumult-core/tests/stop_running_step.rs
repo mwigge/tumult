@@ -155,6 +155,7 @@ fn with_guard() -> Experiment {
             name: "state-guard".into(),
             probe: reads_ok("watch"),
             min_breaches: 1,
+            back_within_s: None,
         }],
         ..experiment()
     }
@@ -196,7 +197,7 @@ fn result<'a>(journal: &'a Journal, name: &str) -> &'a ActivityResult {
 fn a_guard_that_breaks_stops_the_step_that_runs() {
     let target = Arc::new(Stoppable::default());
 
-    let (journal, took) = run(&with_guard(), &target, &RunConfig::default());
+    let (journal, took) = run(&with_guard(), &target, &RunConfig::without_policy_file());
 
     assert_eq!(journal.status, ExperimentStatus::Halted);
     assert!(
@@ -215,7 +216,7 @@ fn a_stop_from_outside_stops_the_step_that_runs() {
     let token = CancellationToken::new();
     let config = RunConfig {
         cancellation_token: Some(token.clone()),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let watcher = Arc::clone(&target);
     let stopper = std::thread::spawn(move || {
@@ -239,7 +240,7 @@ fn a_stop_from_outside_stops_the_step_that_runs() {
 fn only_the_steps_of_the_method_can_be_stopped() {
     let target = Arc::new(Stoppable::default());
 
-    let (journal, _) = run(&with_guard(), &target, &RunConfig::default());
+    let (journal, _) = run(&with_guard(), &target, &RunConfig::without_policy_file());
 
     assert_eq!(target.entries("long"), ["execute_until"]);
     assert_eq!(target.entries("steady"), ["execute"]);

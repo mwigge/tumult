@@ -18,8 +18,21 @@ env:
   TRIVY_SHA256_ARM64: ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 
 jobs:
+  # Before anything is built: each image of the repository is on the newest
+  # stable distribution, with the patches it has today.
+  distributions:
+    name: Check the distributions of the images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-distributions.py
+
   build:
     name: Build ${{ matrix.target }}
+    needs: distributions
     runs-on: ${{ matrix.os }}
     # The full test gate of a major release starts from a cold cache.
     timeout-minutes: 180
@@ -99,6 +112,11 @@ jobs:
             echo "full=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Why: the runner forbids user namespaces, and the tests of whom Tumult may signal need one.
+      - name: Let a test make its own pid space
+        if: ${{ runner.os == 'Linux' && !matrix.cross && steps.gate.outputs.full == 'true' }}
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Full test gate (minor/major/prerelease)
         if: ${{ !matrix.cross && steps.gate.outputs.full == 'true' }}
         env:
@@ -114,11 +132,11 @@ jobs:
 
       - name: Build (native)
         if: ${{ !matrix.cross }}
-        run: cargo build --release --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
+        run: cargo build --release --locked --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
 
       - name: Build (cross)
         if: matrix.cross
-        run: cross build --release --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
+        run: cross build --release --locked --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
 
       - name: Verify host-compatible release binaries
         timeout-minutes: 5
@@ -595,14 +613,22 @@ jobs:
 
       # The standalone chaos lab of this release, as a zip and a tar.gz: the
       # lab and the lab kit it builds from (chaos-lab/docker-compose.yml
-      # names ../labs/kit). It runs the Tumult that
-      # chaos-lab/scripts/install_tumult.py pins.
+      # names ../labs/kit). It runs the Tumult of this release: the installer
+      # in the bundle gets the version and the checksums of the archives above.
       - name: Bundle the chaos lab
         run: |
           TAG=${GITHUB_REF#refs/tags/}
+          installer=chaos-lab/scripts/install_tumult.py
+          export GIT_INDEX_FILE="$PWD/bundle-index"
+          git read-tree HEAD
+          git show "HEAD:$installer" > bundle-installer.py
+          python3 scripts/pin-lab.py "${TAG#v}" release bundle-installer.py
+          blob=$(git hash-object -w bundle-installer.py)
+          git update-index --cacheinfo "100644,$blob,$installer"
+          tree=$(git write-tree)
           for format in tar.gz zip; do
             git archive --format="$format" --prefix="tumult-chaos-lab-${TAG}/" \
-              --output="release/tumult-chaos-lab-${TAG}.${format}" HEAD chaos-lab labs/kit
+              --output="release/tumult-chaos-lab-${TAG}.${format}" "$tree" chaos-lab labs/kit
           done
           ls -lh release/tumult-chaos-lab-*
 
@@ -710,11 +736,11 @@ jobs:
             docker run ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} discover
             docker run ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} --help
 
-            # Start MCP server
-            docker run -e TUMULT_MCP_TOKEN=replace-with-a-secret -p 3100:3100 ghcr.io/mwigge/tumult-mcp:${{ steps.version.outputs.version }}
+            # Start MCP server. The daemon says who the token of each caller names
+            docker run -e TUMULT_DAEMON_URL=https://tumultd.example.org:4318 -p 127.0.0.1:3100:3100 ghcr.io/mwigge/tumult-mcp:${{ steps.version.outputs.version }}
 
             # Or start the MCP server from the CLI image
-            docker run -w /workspace -e TUMULT_MCP_TOKEN=replace-with-a-secret -p 3100:3100 ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} mcp serve --transport http --host 0.0.0.0
+            docker run -w /workspace -e TUMULT_DAEMON_URL=https://tumultd.example.org:4318 -p 127.0.0.1:3100:3100 ghcr.io/mwigge/tumult:${{ steps.version.outputs.version }} mcp serve --transport http --host 0.0.0.0
             ```
 
             ## Binary Downloads

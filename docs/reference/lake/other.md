@@ -155,7 +155,7 @@ One row per environment a user may see. A user with no rows may see every enviro
 
 ## `tokens`
 
-One row per API token. The token is never stored, only its hash.
+One row per token, for the API or for MCP. The token is never stored, only its hash.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
@@ -167,6 +167,7 @@ One row per API token. The token is never stored, only its hash.
 | `last_used_at_ns` | `BIGINT` | yes | When the token was last used, in ns since 1970 UTC. | `NULL` |
 | `revoked` | `BOOLEAN` | no | True when the token was revoked. | `false` |
 | `expires_at_ns` | `BIGINT` | yes | When the token stops working, in ns since 1970 UTC. NULL for never. | `NULL` |
+| `kind` | `VARCHAR` | yes | `api`: the token opens the API. `mcp`: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. `api` on the rows stored before schema v35. Default `'api'`. | `api` |
 
 ## `sessions`
 

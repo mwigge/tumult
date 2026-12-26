@@ -141,7 +141,7 @@ It gives numbers and ids, no verdict. Make it with the API or
 [reports reference](../reference/kronika-reports.md#testing-year-report-r6)
 shows.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/maturity-history.png, the history of the maturity on the DORA view of Demo Firm: four quarters with level, index and register version. -->
+![The history of the maturity on the DORA view: four quarters with level, index and register version](../images/3.0/screenshots/dora-history.png)
 
 ## What each stored day keeps
 

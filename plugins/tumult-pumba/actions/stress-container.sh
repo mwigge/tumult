@@ -16,10 +16,15 @@
 #                         That stress-ng picks code by CPU model, so it can stop
 #                         with SIGILL on a VM where AVX-512 cannot run. A
 #                         stress-ng built on Alpine does not do that.
+#                         Pumba does not pull an image of the operator that
+#                         is on this machine already, such as one built here.
 
 set -eu
 
 . "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../../lib/json.sh"
+. "$(dirname "$0")/../lib/pumba.sh"
+pumba_needs_the_socket
 
 CONTAINER="${TUMULT_CONTAINER:?error: TUMULT_CONTAINER is required}"
 DURATION="${TUMULT_DURATION:-30s}"
@@ -48,17 +53,24 @@ case "$STRESS_TYPE" in
 esac
 
 # The pumba argv as discrete quoted words: the stressors are one argument.
-set -- stress -d "${DURATION}" --stress-image "${STRESS_IMAGE}" "--stressors=${STRESSORS}"
+set -- stress --duration "${DURATION}" --stress-image "${STRESS_IMAGE}" "--stressors=${STRESSORS}"
+if [ -n "${TUMULT_STRESS_IMAGE:-}" ] && command -v docker >/dev/null 2>&1 \
+    && docker image inspect "${STRESS_IMAGE}" >/dev/null 2>&1; then
+    set -- "$@" --pull-image=false
+fi
 
+# The error output of Pumba is kept for the journal; its output is not.
+PUMBA_STATUS=0
 if command -v pumba >/dev/null 2>&1; then
-    pumba "$@" "${CONTAINER}" >/dev/null 2>&1
+    PUMBA_ERRORS=$(pumba "$@" "${CONTAINER}" 2>&1 >/dev/null) || PUMBA_STATUS=$?
 else
     DOCKER_SOCK="${DOCKER_HOST:-unix:///var/run/docker.sock}"
     SOCK_PATH="$(echo "$DOCKER_SOCK" | sed 's|unix://||')"
-    docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
-        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" >/dev/null 2>&1
+    PUMBA_ERRORS=$(docker run --rm -v "${SOCK_PATH}:${SOCK_PATH}" -e "DOCKER_HOST=${DOCKER_SOCK}" \
+        "${PUMBA_IMAGE}" "$@" "${CONTAINER}" 2>&1 >/dev/null) || PUMBA_STATUS=$?
 fi
+pumba_result "${PUMBA_STATUS}" "${PUMBA_ERRORS}"
 
 cat <<EOF
-{"chaos.tool":"pumba","chaos.type":"stress","chaos.action":"${STRESS_TYPE}","chaos.container":"${CONTAINER}","chaos.duration":"${DURATION}","stress.cpu_workers":${CPU_WORKERS},"stress.mem_workers":${MEM_WORKERS},"stress.io_workers":${IO_WORKERS},"traceparent":"${TRACEPARENT:-}"}
+{"chaos.tool":"pumba","chaos.type":"stress","chaos.action":$(json_text "${STRESS_TYPE}"),"chaos.container":$(json_text "${CONTAINER}"),"chaos.duration":$(json_text "${DURATION}"),"stress.cpu_workers":${CPU_WORKERS},"stress.mem_workers":${MEM_WORKERS},"stress.io_workers":${IO_WORKERS},"traceparent":$(json_text "${TRACEPARENT:-}")}
 EOF

@@ -45,8 +45,8 @@ done
 # Nothing of the caller's environment may change the stack.
 unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
-    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULT_MCP_TOKEN TUMULTD_FORECAST_URL \
-    LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD LAB_RESET_WAIT LAB_CHECK_WAIT LAB_CHECK_POLL \
+    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
+    LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD DEMO_SECOND_ADMIN_PASSWORD LAB_RESET_WAIT LAB_CHECK_WAIT LAB_CHECK_POLL \
     LAB_CHECK_SETTLE \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES MAKEFLAGS \
     LAB_URL OLLAMA_BASE_URL
@@ -56,7 +56,7 @@ mkdir -p "$work"
 clone="$work/clone-run$run"
 checklog="$work/check-run$run.log"
 ids="$work/ids-run$run.json"
-names=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
     demo-mcp demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 
@@ -106,7 +106,7 @@ PY
 remove() {
     local volumes
     # The demo file needs the token of tumult-mcp to load; down uses none.
-    TUMULT_MCP_TOKEN=down docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
+    docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
         --profile forecast down -v --remove-orphans >/dev/null 2>&1 || true
     volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
     if [[ -n "$volumes" ]]; then
@@ -127,7 +127,7 @@ finish() {
     save_logs
     remove
     rm -rf "$clone"
-    # The hints of make demo print the passwords of admin and of learner.
+    # On a terminal, the hints of make demo show the passwords of admin and of learner.
     # The stack is gone, but the logs are evidence that may be shared.
     for log in "$work"/*-run"$run".log; do
         [[ -f "$log" ]] || continue

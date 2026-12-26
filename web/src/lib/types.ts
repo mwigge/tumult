@@ -564,6 +564,21 @@ export interface StarSamePair {
 }
 
 /** `GET /api/starmap` */
+/** The view of a blast radius: how the nodes of the map depend on its focus. */
+export interface StarBlast {
+    total: number;
+    direct: number;
+    /** Each node that depends on the focus, with its steps from it: 1 when directly. */
+    steps: Record<string, number>;
+    /** The other nodes with the name of the focus: possibly the same. */
+    same: string[];
+    /** The services of a system in focus that one of the others depends on. */
+    parts: string[];
+    /** The depth and the environment of a map that shows everything around the focus. */
+    depth: number;
+    map_env: string | null;
+}
+
 export interface StarMap {
     as_of_ns: number;
     range: string;
@@ -571,6 +586,8 @@ export interface StarMap {
     focus: string | null;
     /** Whether `focus` named a node the caller may see; null without a focus. */
     focus_found: boolean | null;
+    /** Only in the view of a blast radius. */
+    blast?: StarBlast;
     depth: number | null;
     disclaimer: string;
     /** A source table was longer than its row limit; the map is incomplete. */
@@ -1248,6 +1265,8 @@ export interface GameDayDetail {
     scoring: { pass_threshold: number; mttr_target_s: number; recovery_required: boolean };
     /** How the day is held; absent or `null` when the GameDay has no plan. */
     plan?: DayPlan | null;
+    /** The environment to fill in; missing from a daemon before 3.1.2. */
+    suggested_environment?: string | null;
     experiments: {
         path: string;
         compliance_maps: string[];
@@ -1404,6 +1423,8 @@ export interface ValidateGameDayResponse {
     valid: boolean;
     gameday_registry_id: string;
     experiments: { path: string; registry_id: string }[];
+    /** Each file in an older form, and what to write now. Missing from a daemon before 3.1.2. */
+    warnings?: PlanWarning[];
 }
 
 /** `GET /api/schedules` row (plus the joined definition name). */
@@ -1420,6 +1441,8 @@ export interface Schedule {
     next_run_at_ns: number;
     last_run_at_ns: number | null;
     last_run_id: string | null;
+    /** Missing from a daemon before 3.1.2, and in the answer to a new schedule. */
+    last_run_state?: RunExecState | null;
     created_by: string | null;
     created_at_ns: number;
 }
@@ -1447,6 +1470,15 @@ export type RunExecState =
     | 'rejected'
     | 'expired';
 
+/** `POST /api/runs/{id}/retry-rollback`: how the rollback went. `note` says
+    what nobody could check, or who closed the run and what may be left. */
+export interface RetriedRollback {
+    run_id: string;
+    rollback: 'completed' | 'closed' | 'still pending';
+    note?: string;
+    reason?: string;
+}
+
 /** `GET /api/registry` row. */
 export interface RegistryEntry {
     id: string;
@@ -1454,6 +1486,66 @@ export interface RegistryEntry {
     content_hash: string;
     registered_at_ns: number;
     registered_by: string | null;
+    /** The draft it is, when no person registered it. */
+    draft?: { id: string; version: number; environment: string } | null;
+}
+
+/** A step of a draft: the arguments it sets and where each came from. */
+export interface DraftStep {
+    function: string;
+    arguments: { name: string; value: string; source: string }[];
+}
+
+/** One version of a draft. */
+export interface DraftVersion {
+    version: number;
+    registry_id: string;
+    content_hash: string;
+    drafted_at_ns: number;
+}
+
+/** `GET /api/drafts/{id}`: a draft of an experiment with its reasons.
+    `client` is the name the client of an agent gave itself. */
+export interface DraftDetail extends DraftVersion {
+    id: string;
+    kind: string;
+    name: string;
+    environment: string;
+    target: string | null;
+    definition_toon: string;
+    drafted_by: string;
+    client: string | null;
+    candidate: string;
+    reasons: {
+        function: string;
+        why: { rule: string; says: string; inputs: Record<string, string> }[];
+        proves: { hypothesis: string; probe: string };
+        blast_radius: string;
+        fault: DraftStep;
+    };
+    tier: string | null;
+    bound: boolean | null;
+    next: string[];
+    versions: DraftVersion[];
+    /** The number of the newest text; the shown one can be older. */
+    newest_version: number;
+    came_of_it: DraftOutcome;
+}
+
+/** What came of a draft: its runs, the open risks that rest on them, and the
+    re-test of the last run that broke something. */
+export interface DraftOutcome {
+    says: string;
+    runs: {
+        run_id: string;
+        version: number;
+        state: RunExecState;
+        experiment_id: string | null;
+        queued_at_ns: number;
+        ended_at_ns: number | null;
+    }[];
+    risks: { id: string; rule: string; severity: string; title: string }[];
+    retest: { of_run: string; state: 'due' | 'held'; by_run: string | null } | null;
 }
 
 /** `GET /api/registry/{id}` — one definition including the TOON source. */
@@ -1488,6 +1580,8 @@ export interface DryRunPlan {
     guards: unknown;
     method: DryRunStep[];
     rollbacks: DryRunStep[];
+    /** The rollbacks run only once the method started. */
+    rollbacks_only_after_method: boolean;
     controls: unknown;
     regulatory: unknown;
     blast_radius: string | null;
@@ -1496,7 +1590,7 @@ export interface DryRunPlan {
 
 /**
  * The dry-run plan's blast-radius summary (`plan.scope`): the declared note,
- * the fault actions with their target-identifying arguments, the guards and
+ * the actions with their target-identifying arguments, the guards and
  * the concurrent-fault cap. Always present — nulls/empty when undeclared.
  */
 export interface DryRunScope {
@@ -1507,8 +1601,75 @@ export interface DryRunScope {
         action: string;
         targets: Record<string, unknown>;
     }[];
-    guards: { name: string; probe: string; min_breaches: number }[];
+    guards: {
+        name: string;
+        probe: string;
+        min_breaches: number;
+        back_within_s?: number | null;
+    }[];
     max_concurrent_faults: number | null;
+    /** Nothing in the plan can act. A plan with no fault action can still have
+     * a rollback, a control or a load. */
+    only_measures: boolean;
+    /** The target the definition declares; null without one. */
+    target: { system: string; environment: string | null } | null;
+    /** The different targets the steps aim at, and how many steps act and name none. */
+    affects: {
+        targets: { name: string; namespace: string | null }[];
+        steps_without_target: number;
+    };
+}
+
+/** One node of the Star Map that depends on a target. */
+export interface MapDependant {
+    id: string;
+    kind: StarKind;
+    label: string;
+    /** 1 when it depends on the target directly. */
+    hops: number;
+    /** The node through which it depends on the target; null when directly. */
+    through: string | null;
+}
+
+/** One node of the Star Map with the name of a target. */
+export interface TargetNode {
+    id: string;
+    kind: StarKind;
+    label: string;
+    total: number;
+    direct: number;
+    /** The depth at which a focus on this node shows the others. */
+    depth: number;
+    /** The environment the map can be opened in; null for every one. */
+    map_env: string | null;
+    /** The nearest ones; `total` counts them all. */
+    dependants: MapDependant[];
+}
+
+/** `GET /api/starmap/dependants`: what depends on each target. */
+export interface MapDependants {
+    as_of_ns: number;
+    range: string;
+    env: string | null;
+    /** A source table was longer than its row limit; the answer is incomplete. */
+    truncated: boolean;
+    /** The nodes of a target, the one with the most dependants first; none when it is not on the map. */
+    targets: { target: string; nodes: TargetNode[] }[];
+}
+
+/** One rule that says no to a plan: what it stops, and why. */
+export interface DryRunRefusal {
+    rule: string;
+    reason: string;
+    /** `run`: the run would not start. `approval`: its approval is held as things are now. */
+    stops: 'run' | 'approval';
+}
+
+/** What a fault of a plan lacks: a person is warned, an agent is refused.
+    `definition.old_form` is of the file, and stops no one. */
+export interface PlanWarning {
+    rule: string;
+    reason: string;
 }
 
 export type DryRunResponse =
@@ -1516,6 +1677,14 @@ export type DryRunResponse =
           valid: true;
           registry_id: string;
           plan: DryRunPlan;
+          allowed: boolean;
+          refusals: DryRunRefusal[];
+          /** Whether a run waits for an approval; null when it would not start. */
+          needs_approval?: boolean | null;
+          /** Missing from a daemon before 3.1.2. */
+          warnings?: PlanWarning[];
+          /** A line for each step under an entry of the operator. */
+          operator_steps?: string[];
           execution_hash?: string;
           binding_hash?: string;
           execution_context?: {
@@ -1525,9 +1694,73 @@ export type DryRunResponse =
               error?: string | null;
               /** Why no one could approve the run, or null when an approval could. */
               cannot_approve?: CannotApprove | null;
+              /** Why the one who asks could not approve the run themselves; null when they could. */
+              needs_another_person?: string | null;
+              daemon_environment?: string | null;
+              /** Who allowed the test of a run that needs no approval; null for any other. */
+              starts_alone?: string | null;
+              /** Missing from a daemon before 3.1.2; null when its list can not be read. */
+              binding?: PlanAllowance | null;
           } | null;
       }
-    | { valid: false; error: string };
+    | { valid: false; error: string; refusals?: DryRunRefusal[] };
+
+/** Whether an admin allowed a plan in an environment and on a target, and what that changes. */
+export interface PlanAllowance {
+    allowed_here: boolean;
+    /** The tier of a run once an admin allowed the plan here. */
+    tier: 'T0' | ApprovalTier;
+    /** Whether a person still approves each run then. */
+    needs_approval: boolean;
+    /** Who then approves each run; null when none waits. */
+    approver_role: Role | null;
+    /** Why the one who asks could not approve such a run; null when they could. */
+    needs_another_person: string | null;
+    /** What of the test keeps a run waiting, each with what to change. */
+    stops: string[];
+    /** How the fault ends of a run that starts at once, such as `the test undoes its fault`. */
+    ends: string | null;
+    /** What changed since an admin allowed the test here; null when nobody did. */
+    changed: string[] | null;
+    /** The setting that is missing when nobody said what kind of server this is. */
+    how_to_start_alone: string | null;
+    /** The list is a file that only the operator of the server changes. */
+    kept_by_operator: boolean;
+    you_may_change: boolean;
+}
+
+/** The run that a person means: a test, its values, and where it goes. */
+export interface PlannedRun {
+    registry_id: string;
+    vars: Record<string, string>;
+    env: string;
+    target?: string;
+}
+
+/** One allowed test of `GET /api/bindings`. */
+export interface AllowedTest {
+    /** Null for a line that the operator wrote: nobody can remove it here. */
+    id: string | null;
+    name: string | null;
+    registry_id: string | null;
+    version: string | null;
+    env: string;
+    target: string | null;
+    bound_by: string | null;
+    bound_at_ns: number | null;
+    /** It was allowed with an API token, and not by a person who signed in. */
+    with_token: boolean;
+}
+
+/** `GET /api/bindings`. */
+export interface AllowedTests {
+    count: number;
+    bindings: AllowedTest[];
+    kept_by_operator: boolean;
+    you_may_change: boolean;
+    daemon_environment: string | null;
+    how_to_start_alone: string | null;
+}
 
 /** `GET /api/runs` / `GET /api/runs/{id}` run row. */
 export interface RunRow {
@@ -1545,6 +1778,8 @@ export interface RunRow {
     started_at_ns: number | null;
     ended_at_ns: number | null;
     definition_name: string | null;
+    /** The draft it is a run of; the detail of a run has it. */
+    draft?: { id: string; version: number } | null;
 }
 
 /** `GET /api/runs/{id}` audit entry (oldest first). */
@@ -1581,7 +1816,19 @@ export interface ApprovalRequest {
     quorum_required: number;
     /** The role that approves it: `admin` for tier T3, else `approver`. */
     approver_role: Role;
+    /** Goes up each time a change bound the request again; 1 for a new one. */
+    binding: number;
+    /** Each tool the approval binds, with its digest; null on a request of an older version. */
+    tools: Record<string, string> | null;
     requested_by: string;
+    /** The one who reads the page asked for the run. Only while it waits. */
+    asked_by_you?: boolean;
+    /** Why the one who asked may not approve it, and what to do; null when they may. */
+    needs_another_person?: string | null;
+    /** Where the operator says that the daemon runs; null when they say nothing. */
+    daemon_environment?: string | null;
+    /** False when the request named no environment, and `env` is the default. */
+    env_stated?: boolean;
     requested_at_ns: number;
     expires_at_ns: number;
     /** Null while pending; set once the request was consumed (run dispatched). */
@@ -1601,20 +1848,44 @@ export interface CannotApprove {
     hint: string;
 }
 
+/** What a page showed of a request when its reader released the run. */
+export interface ShownRequest {
+    pin_hash: string;
+    binding: number;
+}
+
 /** `GET /api/approvals` queue row: the embedded request, and whether an approval can release it. */
-export type ApprovalQueueRow = ApprovalRequest & { cannot_approve?: CannotApprove | null };
+export type ApprovalQueueRow = ApprovalRequest & {
+    cannot_approve?: CannotApprove | null;
+    /** The schedule that asked for the run; null for any other run. */
+    schedule_name?: string | null;
+};
+
+/** `GET /api/approvals`: the runs that wait. */
+export interface ApprovalQueue {
+    count: number;
+    queue: ApprovalQueueRow[];
+    /** Where the operator says that the daemon runs; null when they say nothing. */
+    daemon_environment?: string | null;
+    /** For an admin of every environment: a sentence for each name that does not say whether it is production. */
+    environment_notes?: string[];
+}
 
 /** One approver decision, oldest first in `approval.decisions`. */
 export interface ApprovalDecision {
     run_id: string;
     approver: string;
-    decision: 'approved' | 'rejected';
+    /** `voided`: an approval that no longer counts, as the plan or a tool changed after it. */
+    decision: 'approved' | 'rejected' | 'voided';
     note: string | null;
     decided_at_ns: number;
 }
 
 export interface RunDetail {
     run: RunRow;
+    /** A line for each step under an entry of the operator, kept before the first
+        step ran; null for a run that keeps no record of them. */
+    operator_steps?: string[] | null;
     audit: RunAuditEntry[];
     /** T10: always present; `request` is null when the run never gated. */
     approval: {
@@ -1622,18 +1893,22 @@ export interface RunDetail {
         decisions: ApprovalDecision[];
         /** Why no approval can release the waiting run; null when one can. */
         cannot_approve?: CannotApprove | null;
+        /** What is known of the approver, or that an admin used break-glass, when no other person is known to have approved the run; else null. */
+        note?: string | null;
     };
 }
 
 // --- Authoring: fault catalog + scaffold -------------------------------------
 
-/** One argument the script of a catalog action reads. Plugin manifests
-    declare no typed parameter schema, so every arg renders as a plain text
-    input. */
+/** One argument of a catalog action: the one its manifest declares, else
+    one its script reads. Every arg renders as a plain text input. */
 export interface CatalogArg {
     name: string;
     required: boolean;
     description: string;
+    /** The kind the manifest declares, such as "whole number"; absent
+        when the manifest declares none. */
+    kind?: string;
 }
 
 /** A single fault action or probe in the fault catalog. */
@@ -1643,6 +1918,8 @@ export interface CatalogAction {
     description: string;
     kind: 'action' | 'probe';
     args: CatalogArg[];
+    /** Its manifest declares no argument, so a step of it takes none. */
+    takes_no_arguments?: boolean;
 }
 
 /** A fault domain and the actions grouped under it. */
@@ -1666,7 +1943,6 @@ export interface ScaffoldRequest {
     action: string;
     args: Record<string, string>;
     target: string;
-    probe_command?: string;
     probe_url?: string;
     probe_expect?: string;
     title?: string;
@@ -1685,8 +1961,20 @@ export interface ScaffoldResponse {
     (content-hash deduped): `registered` is false when the same TOON was
     already in the registry. */
 export type ValidateToonResponse =
-    | { valid: true; registry_id: string; name: string; registered: boolean }
-    | { valid: false; error: string };
+    | {
+          valid: true;
+          registry_id: string;
+          name: string;
+          registered: boolean;
+          /** What to write now in a file of an older form. Missing from a daemon before 3.1.2. */
+          warnings?: PlanWarning[];
+      }
+    | {
+          valid: false;
+          error: string;
+          /** Each rule that refuses the file. Missing when the file itself does not hold. */
+          refusals?: PlanWarning[];
+      };
 
 // --- Passive risk scan and posture (`/api/risks`, `/api/posture`) ---------
 
@@ -1714,6 +2002,8 @@ export interface Risk {
     recommended_kind: string | null;
     evidence: string[];
     suppression: RiskSuppression | null;
+    /** Whether Tumult can make a test of it. Absent for who may not ask. */
+    test?: { can_make: true } | { can_make: false; why_not: string; what_to_do: string };
 }
 
 export interface CoverageCell {
@@ -1751,6 +2041,16 @@ export interface RiskSummary {
     medium: number;
     low: number;
     suppressed: number;
+}
+
+/** `POST /api/risks/{id}/recommend`: the test that would close a finding. */
+export interface RiskTest {
+    experiment: {
+        registry_id: string;
+        name: string;
+        /** The draft that was made; null when the test is one that was there. */
+        draft: { id: string; version: number } | null;
+    };
 }
 
 /** `GET /api/risks` */
@@ -1953,6 +2253,8 @@ export interface DoraEvidenceRow {
      * 25. Absent for a run that named none, and from a daemon older than 3.1.1.
      */
     slos?: DoraSloCost[];
+    /** `approved by the person who asked for it`: no other person looked at the run. Else absent. */
+    approval?: string;
 }
 
 /** What a run cost an active SLO it named: why the test ran then, and what it cost. */

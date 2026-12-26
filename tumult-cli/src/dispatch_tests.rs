@@ -46,6 +46,21 @@ fn write_experiment(dir: &Path) -> PathBuf {
     path
 }
 
+/// The admin of the test allows the `process` steps of the experiment at
+/// `path`: `HOME` is `dir`, and `dir/.tumult/tools.toon` holds an exact
+/// entry for each step.
+fn admin_allows(env: &mut EnvGuard, dir: &Path, path: &Path) {
+    env.set("HOME", dir);
+    tumult_test_utils::allow_steps_named_by(dir, dir, &[path.to_str().unwrap()]);
+}
+
+/// [`admin_allows`] under a lock of its own, kept by the guard it returns.
+fn as_admin_of(dir: &Path, path: &Path) -> EnvGuard {
+    let mut env = EnvGuard::lock();
+    admin_allows(&mut env, dir, path);
+    env
+}
+
 fn test_journal(id: &str) -> tumult_core::types::Journal {
     use tumult_core::types::*;
     Journal {
@@ -85,6 +100,8 @@ fn test_journal(id: &str) -> tumult_core::types::Journal {
         halt: None,
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
+        people: None,
     }
 }
 
@@ -148,6 +165,7 @@ async fn dispatch_validate_ok_and_missing_file_errors() {
     let dir = TempDir::new().unwrap();
     let exp = write_experiment(dir.path());
     let exp_arg = exp.to_str().unwrap();
+    let _admin = as_admin_of(dir.path(), &exp);
 
     run_argv(&["tumult", "validate", exp_arg]).await.unwrap();
 
@@ -155,10 +173,7 @@ async fn dispatch_validate_ok_and_missing_file_errors() {
     let err = run_argv(&["tumult", "validate", missing.to_str().unwrap()])
         .await
         .unwrap_err();
-    assert!(
-        err.to_string().contains("failed to read experiment file"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("there is no file '"), "{err}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -185,7 +200,11 @@ async fn dispatch_init_scaffolds_template_in_cwd() {
 
     // A second init refuses to clobber the scaffold.
     let err = run_argv(&["tumult", "init"]).await.unwrap_err();
-    assert!(err.to_string().contains("already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("is here already, and Tumult does not write over it"),
+        "{err}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -218,6 +237,7 @@ async fn dispatch_templates_and_new() {
 async fn dispatch_run_dry_run_covers_every_rollback_strategy() {
     let dir = TempDir::new().unwrap();
     let exp = write_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp);
     let exp_arg = exp.to_str().unwrap();
     let journal = dir.path().join("journal.toon");
     let journal_arg = journal.to_str().unwrap();
@@ -259,6 +279,7 @@ async fn dispatch_run_dry_run_covers_every_rollback_strategy() {
 async fn dispatch_run_hands_the_recovery_window_flag_to_the_run() {
     let dir = TempDir::new().unwrap();
     let exp = write_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp);
     let exp_arg = exp.to_str().unwrap();
     let dry_run = |window: &'static str| {
         [
@@ -289,6 +310,7 @@ async fn dispatch_run_executes_and_prints_json_journal() {
     env.remove("TUMULT_CLICKHOUSE_URL")
         .remove("TUMULT_DAEMON_URL");
     let exp = write_experiment(dir.path());
+    admin_allows(&mut env, dir.path(), &exp);
     let journal = dir.path().join("journal.toon");
 
     run_argv(&[
@@ -443,10 +465,7 @@ async fn dispatch_store_lifecycle() {
     ])
     .await
     .unwrap_err();
-    assert!(
-        err.to_string().contains("no persistent store found"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("there are no runs yet. "), "{err}");
 
     // Populated store: stats, path, backup, purge all succeed.
     populate_store(&db, &["s-1", "s-2"]);
@@ -655,6 +674,7 @@ async fn dispatch_gameday_create_run_analyze() {
     // A GameDay run stores its runs, so it must write a temp lake.
     let db = use_temp_store(&mut env, dir.path());
     write_experiment(dir.path());
+    admin_allows(&mut env, dir.path(), &dir.path().join("exp.toon"));
     let _cwd = CwdGuard::enter(dir.path());
 
     // Create scaffolds <name>.gameday.toon in the working directory.

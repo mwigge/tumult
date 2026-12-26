@@ -11,7 +11,11 @@
 #   TUMULTD_URL        daemon base URL         (default http://127.0.0.1:24318)
 #   SMOKE_ADMIN_TOKEN  admin kro_ bearer token (default: the dev-daemon value)
 #
-# A suitable local daemon (from the repo root):
+# A suitable local daemon (from the repo root). Its tool policy lists the
+# namespace the smoke plan names; no check here starts a run of it:
+#   mkdir -m 700 /tmp/smoke
+#   (umask 077; echo 'targets[1]: "namespace:smoke"' > /tmp/smoke/tools.toon)
+#   TUMULT_TOOL_POLICY=/tmp/smoke/tools.toon \
 #   TUMULT_LAKE_PATH=/tmp/smoke/lake.duckdb \
 #   KRONIKA_OTLP_GRPC_ADDR=127.0.0.1:24317 KRONIKA_OTLP_HTTP_ADDR=127.0.0.1:24318 \
 #   KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=smoke-admin-pw-123 \
@@ -135,23 +139,27 @@ read -r -d '' SCOPE_TOON << 'TOON' || true
 title: smoke scope experiment
 blast_radius: smoke targets only
 method[1]:
-  - name: pause db
+  - name: stop orders
     activity_type: action
     provider:
       type: native
-      plugin: docker
-      function: pause
+      plugin: tumult-kubernetes
+      function: scale_deployment
       arguments:
-        container: smoke-postgres
+        namespace: smoke
+        name: orders
+        replicas: 0
 rollbacks[1]:
-  - name: unpause db
+  - name: start orders
     activity_type: action
     provider:
       type: native
-      plugin: docker
-      function: unpause
+      plugin: tumult-kubernetes
+      function: scale_deployment
       arguments:
-        container: smoke-postgres
+        namespace: smoke
+        name: orders
+        replicas: 1
 TOON
 REG=$(post /api/runs/validate "$(python3 -c 'import json,sys; print(json.dumps({"toon": sys.argv[1]}))' "$SCOPE_TOON")" \
   | sed -n 's/.*"registry_id":"\([^"]*\)".*/\1/p')
@@ -159,8 +167,8 @@ REG=$(post /api/runs/validate "$(python3 -c 'import json,sys; print(json.dumps({
 SCOPE=$(post /api/runs/dry-run "{\"registry_id\":\"$REG\"}")
 check "scope carries the declared blast radius" \
   bash -c 'grep -q "\"blast_radius\":\"smoke targets only\"" <<< "$0"' "$SCOPE"
-check "scope action targets name the container" \
-  bash -c 'grep -q "\"container\":\"smoke-postgres\"" <<< "$0"' "$SCOPE"
+check "scope action targets name the namespace" \
+  bash -c 'grep -q "\"namespace\":\"smoke\"" <<< "$0"' "$SCOPE"
 check "scope excludes probes from actions" \
   pyjson "assert len(d['plan']['scope']['actions']) == 1" <<< "$SCOPE"
 
@@ -270,9 +278,11 @@ method[1]:
   - name: check-1
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "true"
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: ok
 TOON
 read -r -d '' EXP_TWO << 'TOON' || true
 title: smoke step two
@@ -280,9 +290,11 @@ method[1]:
   - name: check-1
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "true"
+      type: native
+      plugin: tumult-hold
+      function: noop
+      arguments:
+        text: ok
 TOON
 GD_PAYLOAD=$(python3 -c '
 import json, sys

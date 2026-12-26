@@ -8,6 +8,8 @@
 //! reads what its own run added, one run at a time.
 #![cfg(unix)]
 
+mod policy;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -19,7 +21,6 @@ use tumult_core::runner::{
 use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, Provider, Tolerance,
 };
-use tumult_exec::ProviderExecutor;
 use tumult_test_utils::MetricCapture;
 
 const PROBES: &str = "tumult.probes.total";
@@ -60,12 +61,12 @@ fn run(probe: Activity) -> (ExperimentStatus, [f64; 3]) {
     static ONE_RUN: Mutex<()> = Mutex::new(());
     let _one_run = ONE_RUN.lock().unwrap_or_else(PoisonError::into_inner);
     let before = counted();
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
     let experiment = Experiment {
         title: "probe metrics".into(),
         method: vec![probe],
         ..Experiment::default()
     };
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(policy::experiment_executor(&experiment));
     let sampling = SamplingConfig {
         interval: Duration::from_millis(10),
         max_during_samples: 50,
@@ -76,7 +77,7 @@ fn run(probe: Activity) -> (ExperimentStatus, [f64; 3]) {
         &experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &sampling,
     )
     .expect("run");

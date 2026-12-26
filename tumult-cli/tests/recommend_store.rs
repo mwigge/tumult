@@ -14,15 +14,23 @@ use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest};
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
 
-/// `tumult` with `args` in `dir`: a home of its own, the plugin catalog of
-/// `dir/plugins` only, and no variable of the machine that changes the run.
+/// `tumult` with `args` in `dir`: a home of its own, the bundled plugins
+/// and the plugin folders in `dir/plugins`, which the admin allows as they
+/// are now, and no variable of the machine that changes the run.
 fn tumult(dir: &Path, args: &[&str]) -> Output {
+    // The admin of the test allows the process steps of a draft it checks.
+    tumult_test_utils::allow_steps_named_by(dir, dir, args);
+    if dir.join("plugins").is_dir() {
+        let folders = tumult_test_utils::plugin_folders_in(&dir.join("plugins"));
+        let folders: Vec<&Path> = folders.iter().map(std::path::PathBuf::as_path).collect();
+        tumult_test_utils::allow_plugin_folders(dir, &folders);
+    }
     Command::new(env!("CARGO_BIN_EXE_tumult"))
         .args(args)
         .current_dir(dir)
         .env("HOME", dir)
         .env("TUMULT_LAKE_PATH", dir.join("default-lake.duckdb"))
-        .env("TUMULT_PLUGIN_PATH", dir.join("plugins"))
+        .env_remove("TUMULT_PLUGIN_PATH")
         .env_remove("TUMULT_ANALYTICS_PATH")
         .env_remove("TUMULT_DAEMON_URL")
         .env_remove("RUST_LOG")
@@ -89,6 +97,11 @@ fn plugin(dir: &Path, name: &str, actions: &[&str]) {
                 name: (*action).to_string(),
                 script: format!("{action}.sh").into(),
                 description: format!("{action} of the test"),
+                arguments: Vec::new(),
+                programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
+                docker_socket: false,
             })
             .collect(),
         probes: vec![],
@@ -97,7 +110,7 @@ fn plugin(dir: &Path, name: &str, actions: &[&str]) {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("plugin.toon"),
-        toon_format::encode_default(&manifest).unwrap(),
+        tumult_core::toon::write(&manifest).unwrap(),
     )
     .unwrap();
     for action in actions {
@@ -228,8 +241,8 @@ fn the_drafts_of_recommend_pass_tumult_validate() {
     assert_eq!(script_gap["kind"], "coverage_gap", "{gap:#}");
     assert_validates(dir.path(), "gap.toon", &script_gap["draft_toon"]);
     let draft = script_gap["draft_toon"].as_str().unwrap();
-    assert!(draft.contains("plugin: \"ztest-plugin\""), "{draft}");
-    assert!(draft.contains("function: \"uncovered-action\""), "{draft}");
+    assert!(draft.contains("plugin: ztest-plugin\n"), "{draft}");
+    assert!(draft.contains("function: uncovered-action\n"), "{draft}");
 }
 
 #[test]

@@ -122,7 +122,7 @@ next test.
 
 ![The Disaster recovery page: the due register of each target, and its RTO and RPO over time](../images/3.0/screenshots/dr.png)
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/dr-tests-verdicts.png, the list of DR tests of config-service on the DR page, with the columns origin, RTO, RPO and verdict, one row met and one row not recovered. -->
+![The list of DR tests of config-service on the DR page, with the columns origin, RTO, RPO and verdict, one row met and one row not recovered](../images/3.1.2/screenshots/dr-tests-verdicts.png)
 
 | State | When |
 |---|---|

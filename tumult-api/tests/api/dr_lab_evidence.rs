@@ -38,8 +38,9 @@ fn experiment(lesson: &str) -> Value {
     let path = dr_lab().join(format!("drlab/experiments/{lesson}.toon"));
     let text = std::fs::read_to_string(path)
         .unwrap()
-        .replace("${python}", "\"python3\"")
-        .replace("${helper}", "\"dr_activity.py\"")
+        .replace("\"${orders}", "\"http://dr-orders:8080")
+        .replace("\"${pg_primary}", "\"http://lab-pg-primary:8008")
+        .replace("\"${pg_standby}", "\"http://lab-pg-standby:8008")
         .replace("${orders}", "\"http://dr-orders:8080\"")
         .replace("${ledger}", "\"orders.ledger\"")
         .replace("${backup}", "\"backups/orders.dump\"");

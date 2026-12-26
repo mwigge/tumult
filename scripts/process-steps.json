@@ -1,0 +1,26 @@
+{
+ "Kafka broker start (no function starts a broker)": {
+  "docs": 1
+ },
+ "Windows service query (tumult-windows has no such function)": {
+  "docs": 1
+ },
+ "local file work": {
+  "docs": 2
+ },
+ "proof harness with its own operator entry": {
+  "proofs+shots": 2
+ },
+ "query time the shell measures (no function times a query)": {
+  "docs": 1
+ },
+ "redis-cli in the post on the format (it shows the process provider, and a key outside tumult:)": {
+  "docs": 2
+ },
+ "refused step a security page shows from start to fix (the page then moves it to tumult-http)": {
+  "docs": 1
+ },
+ "tests of the process provider (recorded runs, and tests that start a process step under their own allow_steps entry)": {
+  "test data": 32
+ }
+}

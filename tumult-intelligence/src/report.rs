@@ -12,7 +12,7 @@ use tumult_graph::AvailableAction;
 #[must_use]
 pub fn heuristic_report(store_path: &Path) -> String {
     let mut output = String::new();
-    let available_plugins = tumult_plugin::discovery::discover_all_plugins().unwrap_or_default();
+    let available_plugins = tumult_plugin::discovery::listed().into_manifests();
     let available_actions: Vec<AvailableAction> = available_plugins
         .iter()
         .flat_map(|plugin| {
@@ -66,7 +66,13 @@ pub fn heuristic_report(store_path: &Path) -> String {
         writeln!(output, "Most failing experiments:").ok();
         for row in &failures {
             if row.len() >= 2 {
-                writeln!(output, "  {} ({} failures)", row[0], row[1]).ok();
+                writeln!(
+                    output,
+                    "  {} ({} failures)",
+                    crate::sanitise::lake_value(&row[0]),
+                    crate::sanitise::lake_value(&row[1])
+                )
+                .ok();
             }
         }
     }
@@ -83,7 +89,7 @@ pub fn heuristic_report(store_path: &Path) -> String {
         writeln!(output, "Oldest experiments:").ok();
         for row in &stale {
             if let Some(title) = row.first() {
-                writeln!(output, "  - {title}").ok();
+                writeln!(output, "  - {}", crate::sanitise::lake_value(title)).ok();
             }
         }
     }
@@ -151,7 +157,7 @@ fn write_pass_rate(output: &mut String, store: &tumult_lake::AnalyticsStore) {
 }
 
 pub(crate) fn plugin_catalog() -> String {
-    let plugins = tumult_plugin::discovery::discover_all_plugins().unwrap_or_default();
+    let plugins = tumult_plugin::discovery::listed().into_manifests();
     let mut output = String::new();
     for plugin in plugins {
         writeln!(output, "plugin: {}", plugin.name).ok();

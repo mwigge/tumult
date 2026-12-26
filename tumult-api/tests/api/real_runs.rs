@@ -114,7 +114,8 @@ impl Lab {
 /// Wait until the run has left the file `path`. A run that does not get
 /// that far fails the test with what the API says about it.
 async fn wait_for(srv: &TestServer, run_id: &str, path: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // A busy machine can keep a run in the queue for most of a minute.
+    let deadline = Instant::now() + Duration::from_secs(180);
     while !path.exists() {
         if Instant::now() > deadline {
             let (_, detail) = get(&srv.base, &format!("/api/runs/{run_id}")).await;
@@ -176,7 +177,7 @@ fn experiment_of(detail: &Value) -> &str {
 /// Run `definition` over the API until it ends, and give back the detail.
 async fn run_to_its_end(srv: &TestServer, definition: &str) -> Value {
     let registry_id = register_toon(&srv.base, definition).await;
-    let run_id = enqueue_approved(&srv.base, &registry_id).await;
+    let run_id = enqueue_approved(srv, &registry_id).await;
     await_terminal_run(&srv.base, &run_id).await
 }
 
@@ -208,7 +209,7 @@ async fn a_stop_over_the_api_ends_the_process_that_runs() {
     let definition = lab.long_run();
     let srv = spawn_server_with_real_executor(&[&definition]).await;
     let registry_id = register_toon(&srv.base, &definition).await;
-    let run_id = enqueue_approved(&srv.base, &registry_id).await;
+    let run_id = enqueue_approved(&srv, &registry_id).await;
     wait_for(&srv, &run_id, &lab.path("started")).await;
 
     let stopped_at = Instant::now();

@@ -8,9 +8,10 @@ objective, and the checks of the lesson (labkit.journal). The learner
 predicts the result when the run starts; the run keeps the prediction, and
 once the journal is read, the answer and why.
 
-The experiments name Python, the step program, the orders app, the ledger
-of the markers and the backup as `${python}`, `${helper}`, `${orders}`,
-`${ledger}` and `${backup}`; the lab fills them in for each run. The
+The experiments name the orders app, the control programs of the pair, the
+ledger of the markers and the backup as `${orders}`, `${pg_primary}`,
+`${pg_standby}`, `${ledger}` and `${backup}`; the lab fills them in for
+each run. The
 backup is one file the lessons share, so the lab keeps one at most. The
 plugin and psql log in as the superuser postgres with the password of the
 environment of the run, so the experiment and its journal never hold it.
@@ -86,7 +87,7 @@ ORDERS = "dr-orders"
 DR_SYSTEMS = (ORDERS, PRIMARY, STANDBY)
 PAIR = (PRIMARY, STANDBY)
 # The values the lab fills in for each run.
-PLACEHOLDERS = ("python", "helper", "orders", "ledger", "backup")
+PLACEHOLDERS = ("orders", "pg_primary", "pg_standby", "ledger", "backup")
 LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 LEDGER_NAME = "orders.ledger"
 BACKUP = Path("backups") / "orders.dump"
@@ -105,9 +106,10 @@ RESET_HINT = (
 )
 # Why a run failed that was cancelled after Tumult ended.
 CUT_SHORT = "The lab stopped before it put the pair back."
-# A value of the lab in an experiment. Any other $, such as the end of a
-# regex, is text.
-VALUE = re.compile(r"\$\{(\w+)\}")
+# A value of the lab in an experiment, and the quote that opens a string
+# when the value starts one, such as "${orders}/health". Any other $, such
+# as the end of a regex, is text.
+VALUE = re.compile(r"(\"?)\$\{(\w+)\}")
 # How long the restore of a drill by hand may take, with its count.
 DRILL_TIMEOUT_S = 150
 # The restore of a drill found no backup (dr_activity.py restore-check).
@@ -117,15 +119,18 @@ DRILL_HINT = "Press Reset the lab, or run make lab-reset LAB=dr, then restore ag
 
 def fill_values(text: str, values: Mapping[str, str]) -> str:
     """The experiment with each `${name}` as the quoted TOON string of its
-    value; a ValueError names a value the lab does not fill in."""
+    value, and a `${name}` that opens a quoted string as its escaped text in
+    that string; a ValueError names a value the lab does not fill in."""
 
     def value(found: re.Match[str]) -> str:
-        if found[1] not in values:
+        quote, name = found[1], found[2]
+        if name not in values:
             raise ValueError(
-                f"The experiment names ${{{found[1]}}}, a value the DR lab does "
+                f"The experiment names ${{{name}}}, a value the DR lab does "
                 "not fill in."
             )
-        return json.dumps(values[found[1]])
+        quoted = json.dumps(values[name])
+        return quoted[:-1] if quote else quoted
 
     return VALUE.sub(value, text)
 
@@ -687,23 +692,24 @@ class DrLab(RunLifecycle):
             "NO_COLOR": "1",
             "TUMULT_PG_PASSWORD": password,
             "PGPASSWORD": password,
-            # The steps that stop or pause a server of the pair call its
-            # control program (dr_activity.py stop and pause).
+            # The steps that stop or pause a server of the pair send this
+            # token to its control program, as ${secrets.lab.control_token}.
             "LAB_CONTROL_TOKEN": self.control_token,
-            "LAB_PG_PRIMARY_URL": self.targets[PRIMARY].url,
-            "LAB_PG_STANDBY_URL": self.targets[STANDBY].url,
             **sent.environment,
         }
-        plugins = os.environ.get("TUMULT_PLUGIN_PATH")
+        # The restore of the lab (dr_activity.py) reads the plugins folder
+        # of the image, or the one a test names here. Tumult reads no
+        # plugin folder, so the run gets no TUMULT_PLUGIN_PATH.
+        plugins = os.environ.get("LAB_PLUGINS_DIR")
         if plugins:
-            environment["TUMULT_PLUGIN_PATH"] = plugins
+            environment["LAB_PLUGINS_DIR"] = plugins
         return environment
 
     def _experiment_text(self, lesson: DrLesson, folder: Path) -> str:
         values = {
-            "python": sys.executable,
-            "helper": str(HELPER.resolve()),
             "orders": self.orders_url,
+            "pg_primary": self.targets[PRIMARY].url,
+            "pg_standby": self.targets[STANDBY].url,
             "ledger": str((folder / LEDGER_NAME).resolve()),
             "backup": str(self.backup_path.resolve()),
         }
@@ -758,9 +764,18 @@ class DrLab(RunLifecycle):
             explain=question.explain,
         )
 
-    async def _repair(self, record: dict, environment: dict[str, str]) -> None:
+    async def _repair(
+        self, record: dict, environment: dict[str, str], put_back: bool = True
+    ) -> None:
         """After a run that did not complete: restore the orders database
-        from the last backup when the run lost it."""
+        from the last backup when the run lost it.
+
+        It runs when the after hooks could not put the pair back too
+        (`put_back` False): a database the run lost is restored then as
+        well. The primary may be down then, so a check that fails says
+        only that the lab could not check, and the reason of the hooks
+        stays the explanation of the run.
+        """
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             str(HELPER),
@@ -785,6 +800,9 @@ class DrLab(RunLifecycle):
             raise
         if process.returncode != 0:
             why = err.decode(errors="replace").strip() or "it failed"
+            if not put_back:
+                self._event(record, "After the run: " + why)
+                return
             record["explanation"] = (
                 f"The orders database is lost and the lab could not restore it: {why}"
             )
@@ -876,10 +894,11 @@ class DrLab(RunLifecycle):
         """
         record["status"] = "finalizing"
         try:
-            if not await self._put_back(record, lesson):
+            put_back = await self._put_back(record, lesson)
+            if not put_back:
                 outcome = "failed"
-            elif outcome != "completed" and record.get("phase") != "prepare":
-                await self._repair(record, environment)
+            if outcome != "completed" and record.get("phase") != "prepare":
+                await self._repair(record, environment, put_back)
             self._judge_prediction(record, lesson)
             if sent is not None:
                 await self._record_arrival(record, sent)
@@ -996,8 +1015,9 @@ class DrLab(RunLifecycle):
     async def _put_back(self, record: dict, lesson: DrLesson) -> bool:
         """Call the `after` hooks; False, with the explanation, when one fails.
 
-        The pair may then be half way back, with the primary down, so the
-        lab does not check the database: Reset puts the pair right.
+        The pair may then be half way back, with the primary down: Reset
+        puts the pair right. The lab still restores a database the run
+        lost (`_repair`).
         """
         try:
             await self._call_hooks(record, lesson.after, "after")

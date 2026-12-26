@@ -5,7 +5,9 @@
 //!   verdicts, the span call graph, registered definitions, planned manual
 //!   exercises, the DR test register, the open re-tests after a change,
 //!   the reconciliation of the register of information), the optional
-//!   Kubernetes manifests directory and the suppression table.
+//!   Kubernetes manifests directory and the suppression table. An operator
+//!   also reads of each finding whether Tumult can make a test of it, and
+//!   else why not (`recommend::say_of_each`).
 //! * `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary, the coverage matrix and the top findings: the opening
 //!   view of the `/posture` page.
@@ -34,10 +36,11 @@ use tumult_risk::{
     Report, Suppression, TargetEvidence, Verdict,
 };
 
+use super::recommend;
 use super::starmap::{self, Window};
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, unavailable, ApiError};
-use crate::sql_util::{bound_rows, env_trace_exists, internal, now_ns, with_reader};
+use crate::sql_util::{bound_rows, env_trace_exists, internal, now_ns, read_then_build};
 use crate::ApiState;
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
@@ -569,8 +572,8 @@ pub(crate) async fn scan_for(
     let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
     let params = state.score_runtime().params();
     let binding = state.score_runtime().binding();
-    with_reader(&state.db_path, move |reader| {
-        let inputs = gather(
+    let read = move |reader: &Reader| {
+        gather(
             reader,
             as_of_ns,
             as_of_ns - PEER_WINDOW_NS,
@@ -578,11 +581,13 @@ pub(crate) async fn scan_for(
             manifests_dir.as_deref(),
             &params,
             &binding,
-        )?;
+        )
+    };
+    let scan = |inputs: Inputs| {
         let report = tumult_risk::scan(&inputs);
         Ok((inputs, report))
-    })
-    .await
+    };
+    read_then_build(&state.db_path, read, scan).await
 }
 
 pub(crate) async fn risks(
@@ -590,10 +595,12 @@ pub(crate) async fn risks(
     Extension(principal): Extension<Principal>,
     Query(q): Query<ScopeQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let (_, report) = scan_for(&state, &principal, q.env).await?;
-    serde_json::to_value(report)
-        .map(Json)
-        .map_err(|e| internal(e.to_string()))
+    let (inputs, report) = scan_for(&state, &principal, q.env).await?;
+    let mut body = serde_json::to_value(&report).map_err(|e| internal(e.to_string()))?;
+    if recommend::may_ask(&state, &principal) {
+        recommend::say_of_each(&state, &principal, &inputs, &report, &mut body).await?;
+    }
+    Ok(Json(body))
 }
 
 pub(crate) async fn posture(

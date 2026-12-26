@@ -18,7 +18,9 @@
 //! * **Run queue** ([`runs`]): bounded in-process experiment execution for
 //!   tumultd, with e-stop tokens and startup orphan reconciliation.
 
+pub mod alone;
 pub mod approvals;
+pub mod bindings;
 pub mod config;
 pub mod daemon_metrics;
 pub mod daemon_task;
@@ -32,9 +34,15 @@ pub mod listener;
 mod log_guard;
 pub mod manual;
 pub mod otap;
+pub mod own_run;
 pub mod retention;
 pub mod runs;
 pub mod schedules;
+// `test_effects` is a module of the integration tests too.
+#[cfg(test)]
+extern crate self as tumult_ingest;
+#[cfg(test)]
+mod test_effects;
 #[cfg(test)]
 mod test_logs;
 #[cfg(test)]
@@ -46,7 +54,9 @@ pub use config::Config;
 pub use entity_events::{EntityEvents, EntitySettings};
 pub use error::IngestError;
 pub use manual::{ImportSummary, ManualImporter};
-pub use runs::{prepare_run, EnqueueError, RunQueue, RunQueueConfig, RunRequest, StopError};
+pub use runs::{
+    prepare_run, EnqueueError, RetriedRollback, RunQueue, RunQueueConfig, RunRequest, StopError,
+};
 pub use writer::{Batch, EntityPurgeRequest, IngestWriter};
 
 /// Current time as epoch nanoseconds — the receipt timestamp given to

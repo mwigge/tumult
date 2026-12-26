@@ -34,6 +34,9 @@ pub struct RecommendRequest<'a> {
     /// Directory for validated agent-proposed experiments (already
     /// resolved/contained by the caller; requires `agent`).
     pub generate_dir: Option<&'a Path>,
+    /// How many suggested experiments to build, 1 to 50; `None` builds
+    /// the default of 10.
+    pub limit: Option<u64>,
 }
 
 /// The longest time an agent CLI may run for one call, in seconds. The call
@@ -73,6 +76,16 @@ pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, Too
         ));
     }
 
+    let limit = match request.limit {
+        None => None,
+        Some(limit @ 1..=50) => usize::try_from(limit).ok(),
+        Some(other) => {
+            return Err(ToolError::InvalidInput(format!(
+                "limit {other} is outside 1 to 50"
+            )))
+        }
+    };
+
     if request.agent_timeout_secs > AGENT_TIMEOUT_MAX_SECS {
         return Err(ToolError::InvalidInput(format!(
             "agent_timeout_secs {} is above the limit of {AGENT_TIMEOUT_MAX_SECS}",
@@ -106,6 +119,7 @@ pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, Too
         model: request.model.map(str::to_string),
         include_draft: request.include_draft,
         format,
+        limit,
     };
     let heuristic = tumult_intelligence::recommend_output(&options)
         .map_err(|e| ToolError::Store(e.to_string()))?;
@@ -182,7 +196,7 @@ pub fn coverage(store_path: &str) -> Result<StructuredReport, ToolError> {
     let path = std::path::PathBuf::from(store_path);
 
     // Available capabilities
-    let available_plugins = tumult_plugin::discovery::discover_all_plugins().unwrap_or_default();
+    let available_plugins = tumult_plugin::discovery::listed().into_manifests();
     let mut output = String::new();
 
     writeln!(output, "=== Coverage Report ===").ok();
@@ -295,7 +309,23 @@ mod tests {
             agent_model: None,
             agent_timeout_secs: 30,
             generate_dir: None,
+            limit: None,
         }
+    }
+
+    #[test]
+    fn recommend_takes_a_limit_of_1_to_50() {
+        for limit in [0, 51] {
+            let mut req = request("unused.duckdb", "json");
+            req.limit = Some(limit);
+            let err = recommend(&req).expect_err("a limit outside 1 to 50 is refused");
+            assert!(err.to_string().contains("limit"), "{err}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("none.duckdb");
+        let mut req = request(missing.to_str().unwrap(), "json");
+        req.limit = Some(50);
+        assert!(recommend(&req).is_ok());
     }
 
     /// Create an empty analytics store and return its path.
@@ -509,16 +539,26 @@ mod tests {
                     name: "cov-action-tested".into(),
                     script: "actions/tested.sh".into(),
                     description: "tested action".into(),
+                    arguments: Vec::new(),
+                    programs: Vec::new(),
+                    on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
+                    docker_socket: false,
                 },
                 tumult_plugin::manifest::ScriptAction {
                     name: "cov-action-untested".into(),
                     script: "actions/untested.sh".into(),
                     description: "untested action".into(),
+                    arguments: Vec::new(),
+                    programs: Vec::new(),
+                    on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
+                    docker_socket: false,
                 },
             ],
             probes: vec![],
         };
-        let toon = toon_format::encode_default(&manifest).unwrap();
+        let toon = tumult_core::toon::write(&manifest).unwrap();
         std::fs::write(plugin_dir.join("plugin.toon"), toon).unwrap();
         let _plugins = crate::tools::test_support::plugin_path_guard(&dir.path().join("catalog"));
 

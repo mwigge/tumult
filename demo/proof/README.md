@@ -17,7 +17,7 @@ Or directly (standard-library Python only):
 ```bash
 python3 demo/proof/validate.py
 # override the target if needed:
-MCP_URL=http://host:3100 TUMULT_MCP_TOKEN=... python3 demo/proof/validate.py
+MCP_URL=http://host:3100 MCP_TOKEN=kro_... python3 demo/proof/validate.py
 ```
 
 It exits non-zero if any check fails.
@@ -38,6 +38,11 @@ a flat multiplier:
 and (for structured tools) an `outputSchema`; a tool round-trips with
 `structuredContent`; a bad bearer token is rejected; a failing call sets
 `isError`.
+
+**A run over MCP.** The suite asks for `demo-postgres.toon` with
+`tumult_dry_run` and `tumult_submit_run`, as the user `demo-tour`. Then it
+approves the run as `admin`, another user, and prints both names. The daemon
+runs it, and Krönika holds its evidence.
 
 **Agentic trajectories.** Each bundled trajectory pack runs and its contract fires
 as designed — grounding failure cascades to an unhealthy final step, a reflection

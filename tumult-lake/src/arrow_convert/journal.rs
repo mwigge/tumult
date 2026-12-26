@@ -44,6 +44,10 @@ pub fn experiments_schema() -> Schema {
         Field::new("mttr_s", DataType::Float64, true),
         // v26: the plan scenarios the regulatory block names, a JSON list.
         Field::new("dora_scenarios", DataType::Utf8, true),
+        // v36: who asked for the run and who let it start.
+        Field::new("requested_by", DataType::Utf8, true),
+        Field::new("approved_by", DataType::Utf8, true),
+        Field::new("break_glass_by", DataType::Utf8, true),
     ])
 }
 
@@ -74,6 +78,7 @@ pub fn journal_to_experiment_batch(journal: &Journal) -> Result<RecordBatch, Ana
     let objectives = journal.objectives.as_ref();
     let post = journal.post_result.as_ref();
     let recorded = journal.target_version.as_ref();
+    let people = journal.people.clone().unwrap_or_default();
     let shares = recorded
         .filter(|v| !v.shares.is_empty())
         .map(|v| serde_json::to_string(&v.shares))
@@ -130,6 +135,9 @@ pub fn journal_to_experiment_batch(journal: &Journal) -> Result<RecordBatch, Ana
             Arc::new(Int64Array::from(vec![post.and_then(|p| p.recovered_at_ns)])),
             Arc::new(Float64Array::from(vec![post.and_then(|p| p.mttr_s)])),
             Arc::new(StringArray::from(vec![scenarios_json(journal)?])),
+            Arc::new(StringArray::from(vec![people.requested_by])),
+            Arc::new(StringArray::from(vec![people.approved_by])),
+            Arc::new(StringArray::from(vec![people.break_glass_by])),
         ],
     )?)
 }
@@ -300,6 +308,8 @@ mod tests {
             }),
             regulatory: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         }
     }
 
@@ -307,7 +317,7 @@ mod tests {
     fn experiment_batch_schema() {
         let batch = journal_to_experiment_batch(&sample_journal()).unwrap();
         assert_eq!(batch.num_rows(), 1);
-        assert_eq!(batch.num_columns(), 25);
+        assert_eq!(batch.num_columns(), 28);
     }
     #[test]
     fn experiment_batch_values() {

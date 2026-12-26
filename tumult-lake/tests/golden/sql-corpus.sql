@@ -867,7 +867,7 @@ SELECT
     NULL AS blast_radius,
     json_extract_string(g.attrs, '$.target_system') AS target_system,
     json_extract_string(g.attrs, '$.target_technology') AS target_technology,
-    json_extract_string(g.attrs, '$.target_environment') AS target_environment,
+    COALESCE(json_extract_string(g.attrs, '$.target_environment'), a.env) AS target_environment,
     NULL AS plugin_name,
     coalesce(
         e.hypothesis_after_met,
@@ -880,6 +880,19 @@ SELECT
     TRUE AS journal_only
 FROM experiments AS e
 LEFT JOIN graph_nodes AS g ON g.id = 'run:' || e.experiment_id
+LEFT JOIN (
+    SELECT
+        q.experiment_id,
+        CASE WHEN count(DISTINCT COALESCE(q.env, '')) = 1 THEN any_value(q.env) END AS env
+    FROM (
+        SELECT
+            r.experiment_id,
+            COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END)) AS env
+        FROM runs AS r
+        WHERE r.experiment_id IS NOT NULL
+    ) AS q
+    GROUP BY q.experiment_id
+) AS a ON e.experiment_id = a.experiment_id
 WHERE NOT EXISTS (
     SELECT 1 FROM spans AS r
     WHERE
@@ -2009,8 +2022,62 @@ ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS submitted_at_given BOOLEA
 -- the statement is IF NOT EXISTS.
 ALTER TABLE run_slo_impacts ADD COLUMN IF NOT EXISTS band_at_start VARCHAR;
 
+-- tumult-lake/migrations/V35__token_kind.sql
+-- Step 35: a token is for the HTTP API or for MCP. A token for MCP names
+-- its user to the MCP server and opens no route of the API, and a token for
+-- the API does not name anyone to MCP. Each token stored before this step
+-- is a token for the API, as it was. Like the DDL of step 26, the statement
+-- is IF NOT EXISTS.
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS kind VARCHAR DEFAULT 'api';
+
+-- tumult-lake/migrations/V36__approval_binding.sql
+-- Step 36: an approval binds the tools of its plan, and a run names its
+-- people. approval_requests.tools is a JSON object of each tool the plan
+-- uses and its digest, NULL on a request stored before this step: its next
+-- approval stores it. approval_requests.binding counts what the request was
+-- bound to: 1 when it was made, and one more each time a change bound it
+-- again. The experiments columns name who asked for a run of
+-- the daemon, who approved it and who broke the glass, NULL on every other
+-- run and on the rows stored before this step. Like the DDL of step 26,
+-- each statement is IF NOT EXISTS.
+ALTER TABLE approval_requests ADD COLUMN IF NOT EXISTS tools JSON;
+ALTER TABLE approval_requests ADD COLUMN IF NOT EXISTS binding BIGINT DEFAULT 1;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS requested_by VARCHAR;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS approved_by VARCHAR;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS break_glass_by VARCHAR;
+
+-- tumult-lake/migrations/V37__experiment_drafts.sql
+-- Step 37: the drafts of experiments. A draft is a definition of
+-- run_registry with the kind 'draft', which has the text and its hash and an
+-- id of its own: a file with the same text is another row. A row here says
+-- that a version was asked for: the first row of a version made it, and a
+-- later row with the same version asks for its text again, so the newest row
+-- of a draft names the version that was asked for last. It says who asked for it, through which
+-- client, for which environment, from which candidate and why. drafted_by_id
+-- is the id of the user, client the name the client of an agent gave itself,
+-- NULL when no agent asked. reasons_json is what the generator said of the
+-- candidate when the version was made. A row is never changed or removed. No
+-- key and no index, like the other tables that receive writes. The statement
+-- is IF NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS experiment_drafts (
+    id VARCHAR NOT NULL,
+    version BIGINT NOT NULL,
+    kind VARCHAR NOT NULL,
+    registry_id VARCHAR NOT NULL,
+    environment VARCHAR NOT NULL,
+    candidate VARCHAR NOT NULL,
+    drafted_by VARCHAR NOT NULL,
+    drafted_by_id VARCHAR NOT NULL,
+    client VARCHAR,
+    reasons_json VARCHAR NOT NULL,
+    drafted_at_ns BIGINT NOT NULL
+);
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
+
+-- tumult-lake/src/sql/analytics.rs:DELETE_EXPERIMENT
+DELETE FROM experiments WHERE experiment_id = ?;
 
 -- tumult-lake/src/sql/analytics.rs:AGENTIC_RUN_EXISTS
 SELECT count(*) FROM agentic_runs WHERE run_id = ?;
@@ -2094,12 +2161,12 @@ FROM (
 ) AS r;
 
 -- tumult-lake/src/sql/approvals.rs:INSERT_REQUEST
-INSERT INTO approval_requests (run_id, tier, pin_hash, env, target, quorum_required, requested_by, requested_at_ns, expires_at_ns) VALUES (?,?,?,?,?,?,?,?,?);
+INSERT INTO approval_requests (run_id, tier, pin_hash, env, target, quorum_required, requested_by, requested_at_ns, expires_at_ns, tools) VALUES (?,?,?,?,?,?,?,?,?,CAST(? AS JSON));
 
 -- tumult-lake/src/sql/approvals.rs:INSERT_DECISION
 INSERT INTO approval_decisions (run_id, approver, decision, note, decided_at_ns) VALUES (?,?,?,?,?);
 
--- tumult-lake/src/sql/approvals.rs:COUNT_PENDING_RUN
+-- tumult-lake/src/sql/approvals.rs:COUNT_IN_STATE
 SELECT COUNT(*) FROM runs WHERE id = ? AND state = ?;
 
 -- tumult-lake/src/sql/approvals.rs:CONSUME
@@ -2109,13 +2176,43 @@ UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ?;
 UPDATE approval_requests SET break_glass = TRUE, break_glass_by = ?, break_glass_justification = ? WHERE run_id = ?;
 
 -- tumult-lake/src/sql/approvals.rs:QUEUE
-SELECT r.id AS run_id, r.state, r.queued_at_ns, r.params_json, g.name AS definition_name, q.*, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = r.id AND d.decision = 'approved') AS approved_count FROM runs r JOIN approval_requests q ON q.run_id = r.id LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.state = 'pending_approval' ORDER BY q.requested_at_ns;
+SELECT r.id AS run_id, r.state, r.queued_at_ns, r.params_json, g.name AS definition_name, q.*, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = r.id AND d.decision = 'approved') AS approved_count, (SELECT any_value(s.name) FROM run_schedules s WHERE s.last_run_id = r.id) AS schedule_name FROM runs r JOIN approval_requests q ON q.run_id = r.id LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.state = 'pending_approval' ORDER BY q.requested_at_ns;
 
 -- tumult-lake/src/sql/approvals.rs:REQUESTER
-SELECT requested_by FROM approval_requests WHERE run_id = ?;
+SELECT requested_by, env FROM approval_requests WHERE run_id = ?;
 
 -- tumult-lake/src/sql/approvals.rs:DECISION_OF
-SELECT approver FROM approval_decisions WHERE run_id = ? AND approver = ?;
+SELECT approver FROM approval_decisions WHERE run_id = ? AND approver = ? AND decision <> 'voided';
+
+-- tumult-lake/src/sql/approvals.rs:COUNT_BOUND
+SELECT COUNT(*) FROM approval_requests WHERE run_id = ? AND pin_hash = ? AND binding = ?;
+
+-- tumult-lake/src/sql/approvals.rs:COUNT_STANDING
+SELECT COUNT(*) FROM approval_decisions d JOIN approval_requests q ON q.run_id = d.run_id WHERE d.run_id = ? AND d.decision = 'approved' AND q.expires_at_ns >= ? AND NOT EXISTS (SELECT 1 FROM approval_decisions r WHERE r.run_id = d.run_id AND r.decision = 'rejected');
+
+-- tumult-lake/src/sql/approvals.rs:VOID_APPROVALS
+UPDATE approval_decisions SET decision = 'voided' WHERE run_id = ? AND decision = 'approved';
+
+-- tumult-lake/src/sql/approvals.rs:BIND_AGAIN
+UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), tier = ?, binding = binding + 1, break_glass = FALSE, break_glass_by = NULL, break_glass_justification = NULL WHERE run_id = ? AND pin_hash = ? AND binding = ? AND consumed_at_ns IS NULL;
+
+-- tumult-lake/src/sql/approvals.rs:BIND_FILES
+UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), binding = binding + 1 WHERE run_id = ? AND pin_hash = ? AND binding = ? AND break_glass = TRUE AND consumed_at_ns IS NULL;
+
+-- tumult-lake/src/sql/approvals.rs:BIND_TOOLS
+UPDATE approval_requests SET pin_hash = ?, tools = CAST(? AS JSON), binding = binding + 1 WHERE run_id = ? AND pin_hash = ? AND tools IS NULL AND consumed_at_ns IS NULL;
+
+-- tumult-lake/src/sql/approvals.rs:ASKED_BY
+SELECT actor FROM run_audit WHERE run_id = ? AND event IN ('requested', 'enqueued') ORDER BY at_ns LIMIT 1;
+
+-- tumult-lake/src/sql/approvals.rs:ALLOWED
+SELECT detail FROM run_audit WHERE run_id = ? AND event = 'allowed_test' ORDER BY at_ns LIMIT 1;
+
+-- tumult-lake/src/sql/approvals.rs:allowed_runs(50, 0)
+SELECT r.id AS run_id, g.name AS definition_name, r.started_at_ns AS started_at_ns, r.state AS run_state, a.detail AS allowed, json_extract_string(c.detail, '$.env') AS env FROM run_audit a JOIN runs r ON r.id = a.run_id LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN run_audit c ON c.run_id = a.run_id AND c.event = 'requested_context' WHERE a.event = 'allowed_test' AND r.started_at_ns BETWEEN CAST(? AS BIGINT) AND CAST(? AS BIGINT) ORDER BY r.started_at_ns DESC, r.id LIMIT 50;
+
+-- tumult-lake/src/sql/approvals.rs:allowed_runs(50, 2)
+SELECT r.id AS run_id, g.name AS definition_name, r.started_at_ns AS started_at_ns, r.state AS run_state, a.detail AS allowed, json_extract_string(c.detail, '$.env') AS env FROM run_audit a JOIN runs r ON r.id = a.run_id LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN run_audit c ON c.run_id = a.run_id AND c.event = 'requested_context' WHERE a.event = 'allowed_test' AND r.started_at_ns BETWEEN CAST(? AS BIGINT) AND CAST(? AS BIGINT) AND json_extract_string(c.detail, '$.env') IN (?, ?) ORDER BY r.started_at_ns DESC, r.id LIMIT 50;
 
 -- tumult-lake/src/sql/approvals.rs:REQUEST
 SELECT * FROM approval_requests WHERE run_id = ?;
@@ -2124,7 +2221,7 @@ SELECT * FROM approval_requests WHERE run_id = ?;
 SELECT * FROM approval_decisions WHERE run_id = ? ORDER BY decided_at_ns;
 
 -- tumult-lake/src/sql/approvals.rs:requests(50)
-SELECT q.*, g.name AS definition_name, r.state AS run_state, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_count, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'rejected') AS rejected_count FROM approval_requests q LEFT JOIN runs r ON r.id = q.run_id LEFT JOIN run_registry g ON g.id = r.registry_id ORDER BY q.requested_at_ns DESC LIMIT 50;
+SELECT q.*, g.name AS definition_name, r.state AS run_state, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approved_count, (SELECT COUNT(*) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'rejected') AS rejected_count, (SELECT list(d.approver ORDER BY d.decided_at_ns) FROM approval_decisions d WHERE d.run_id = q.run_id AND d.decision = 'approved') AS approvers FROM approval_requests q LEFT JOIN runs r ON r.id = q.run_id LEFT JOIN run_registry g ON g.id = r.registry_id ORDER BY q.requested_at_ns DESC LIMIT 50;
 
 -- tumult-lake/src/sql/approvals.rs:expired_pending(1_774_980_000_000_000_000)
 SELECT r.id AS run_id FROM runs r JOIN approval_requests q ON q.run_id = r.id WHERE r.state = 'pending_approval' AND q.expires_at_ns < 1774980000000000000;
@@ -2157,10 +2254,16 @@ DELETE FROM sessions WHERE id_hash = ?;
 DELETE FROM sessions WHERE user_id = ?;
 
 -- tumult-lake/src/sql/auth.rs:INSERT_TOKEN
-INSERT INTO tokens VALUES (?,?,?,?,?,?,?,?);
+INSERT INTO tokens (id, user_id, name, token_hash, created_at_ns, last_used_at_ns, revoked, expires_at_ns, kind) VALUES (?,?,?,?,?,?,?,?,?);
 
 -- tumult-lake/src/sql/auth.rs:REVOKE_TOKEN
 UPDATE tokens SET revoked = true WHERE id = ?;
+
+-- tumult-lake/src/sql/auth.rs:REVOKE_OWN_TOKEN
+UPDATE tokens SET revoked = true WHERE id = ? AND user_id = ? AND kind = ?;
+
+-- tumult-lake/src/sql/auth.rs:COUNT_LIVE_TOKENS
+SELECT count(*) AS c FROM tokens WHERE kind = ? AND user_id = ? AND revoked = false AND (expires_at_ns IS NULL OR expires_at_ns > ?);
 
 -- tumult-lake/src/sql/auth.rs:REVOKE_USER_TOKENS
 UPDATE tokens SET revoked = true WHERE user_id = ?;
@@ -2186,6 +2289,9 @@ SELECT * FROM users ORDER BY username;
 -- tumult-lake/src/sql/auth.rs:TOKENS
 SELECT * FROM tokens ORDER BY created_at_ns DESC, id DESC;
 
+-- tumult-lake/src/sql/auth.rs:TOKENS_OF_USER
+SELECT * FROM tokens WHERE user_id = ? ORDER BY created_at_ns DESC, id DESC;
+
 -- tumult-lake/src/sql/auth.rs:USER_BY_USERNAME
 SELECT * FROM users WHERE username = ?;
 
@@ -2196,7 +2302,7 @@ SELECT * FROM users WHERE id = ?;
 SELECT s.id_hash, s.user_id, s.created_at_ns, s.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at_ns > ?;
 
 -- tumult-lake/src/sql/auth.rs:TOKEN_WITH_USER
-SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?);
+SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, t.kind, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?);
 
 -- tumult-lake/src/sql/auth.rs:ENV_SCOPES
 SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;
@@ -2240,6 +2346,30 @@ SELECT
       AND (CAST($4 AS BIGINT) IS NULL OR changed_at_ns <= CAST($4 AS BIGINT))
     ORDER BY changed_at_ns DESC, recorded_at_ns DESC, id ASC
     LIMIT $5;
+
+-- tumult-lake/src/sql/drafts.rs:INSERT_DRAFT_DEFINITION
+INSERT INTO run_registry (id, name, definition_toon, content_hash, registered_at_ns, registered_by, kind) VALUES (?,?,?,?,?,?,'draft');
+
+-- tumult-lake/src/sql/drafts.rs:INSERT_DRAFT
+INSERT INTO experiment_drafts (id, version, kind, registry_id, environment, candidate, drafted_by, drafted_by_id, client, reasons_json, drafted_at_ns) VALUES (?,?,?,?,?,?,?,?,?,?,?);
+
+-- tumult-lake/src/sql/drafts.rs:COUNT_DRAFTS_SINCE
+SELECT count(*) FROM experiment_drafts WHERE drafted_by_id = ? AND drafted_at_ns > ?;
+
+-- tumult-lake/src/sql/drafts.rs:VERSIONS
+SELECT d.*, r.name, r.content_hash, r.definition_toon, max(d.drafted_at_ns) OVER (PARTITION BY d.id, d.version) AS asked_at_ns FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE d.id = ? QUALIFY row_number() OVER (PARTITION BY d.id, d.version ORDER BY d.drafted_at_ns) = 1 ORDER BY d.version DESC;
+
+-- tumult-lake/src/sql/drafts.rs:IN_ENVIRONMENTS
+SELECT d.*, r.name, r.content_hash, r.definition_toon, max(d.drafted_at_ns) OVER (PARTITION BY d.id, d.version) AS asked_at_ns FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE $1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment) QUALIFY row_number() OVER (PARTITION BY d.id, d.version ORDER BY d.drafted_at_ns) = 1 ORDER BY asked_at_ns DESC, d.id, d.version DESC;
+
+-- tumult-lake/src/sql/drafts.rs:OF_DEFINITION
+SELECT d.*, r.name, r.content_hash, r.definition_toon, max(d.drafted_at_ns) OVER (PARTITION BY d.id, d.version) AS asked_at_ns FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE r.content_hash = (SELECT k.content_hash FROM run_registry AS k WHERE k.id = ? LIMIT 1) QUALIFY row_number() OVER (PARTITION BY d.id, d.version ORDER BY d.drafted_at_ns) = 1 ORDER BY d.drafted_at_ns, d.id;
+
+-- tumult-lake/src/sql/drafts.rs:DRAFT_DEFINITIONS
+SELECT d.registry_id, min(d.environment) AS environment, min_by(d.version, d.drafted_at_ns) AS version, min_by(d.id, d.drafted_at_ns) AS id FROM experiment_drafts AS d INNER JOIN run_registry AS r ON d.registry_id = r.id WHERE r.kind = 'draft' GROUP BY d.registry_id;
+
+-- tumult-lake/src/sql/drafts.rs:listed(500)
+SELECT r.id, r.name, r.content_hash, r.registered_at_ns, r.registered_by, min(d.environment) AS environment, min_by(d.version, d.drafted_at_ns) AS version, min_by(d.id, d.drafted_at_ns) AS draft FROM run_registry AS r INNER JOIN experiment_drafts AS d ON r.id = d.registry_id WHERE r.kind = 'draft' AND ($1 IS NULL OR list_contains(CAST($1 AS VARCHAR[]), d.environment)) GROUP BY r.id, r.name, r.content_hash, r.registered_at_ns, r.registered_by ORDER BY r.registered_at_ns DESC LIMIT 500;
 
 -- tumult-lake/src/sql/entities.rs:COUNT_VERSIONS
 SELECT count(*) FROM entity_versions;
@@ -2793,6 +2923,9 @@ ORDER BY line, rowid;
 -- tumult-lake/src/sql/runs.rs:INSERT_RUN
 INSERT INTO runs (id, registry_id, state, params_json, queued_at_ns) VALUES (?,?,?,CAST(? AS JSON),?);
 
+-- tumult-lake/src/sql/runs.rs:COUNT_RUN
+SELECT COUNT(*) FROM runs WHERE id = ?;
+
 -- tumult-lake/src/sql/runs.rs:SET_GAMEDAY
 UPDATE runs SET gameday_id = ? WHERE id = ?;
 
@@ -2817,14 +2950,29 @@ UPDATE runs SET state = ?, started_at_ns = ?, experiment_id = COALESCE(?, experi
 -- tumult-lake/src/sql/runs.rs:CLAIM
 UPDATE runs SET state = 'validating' WHERE id = ? AND state = 'queued';
 
+-- tumult-lake/src/sql/runs.rs:COUNT_OWN_EVIDENCE
+SELECT COUNT(*) FROM runs r WHERE r.experiment_id = ? AND NOT EXISTS (SELECT 1 FROM run_audit a WHERE a.run_id = r.id AND a.event = 'imported');
+
+-- tumult-lake/src/sql/runs.rs:WAIT_AGAIN
+UPDATE runs SET state = 'pending_approval' WHERE id = ? AND started_at_ns IS NULL AND state IN ('pending_approval', 'queued', 'validating');
+
+-- tumult-lake/src/sql/runs.rs:DROP_EXECUTION_PIN
+DELETE FROM run_execution_pins WHERE run_id = ?;
+
 -- tumult-lake/src/sql/runs.rs:BEGIN_EXECUTION
-UPDATE runs SET state = 'running', started_at_ns = ? WHERE id = ? AND state = 'validating';
+UPDATE runs SET state = 'running', started_at_ns = ?, experiment_id = ? WHERE id = ? AND state = 'validating';
 
 -- tumult-lake/src/sql/runs.rs:CONSUME_PINNED_APPROVAL
-UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL AND (break_glass = TRUE OR expires_at_ns >= ?);
+UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND binding = ? AND consumed_at_ns IS NULL AND (break_glass = TRUE OR (expires_at_ns >= ? AND EXISTS (SELECT 1 FROM approval_decisions d WHERE d.run_id = approval_requests.run_id AND d.decision = 'approved')));
 
 -- tumult-lake/src/sql/runs.rs:INSERT_RECOVERY_PLAN
 INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON));
+
+-- tumult-lake/src/sql/runs.rs:UPDATE_RECOVERY_PLAN
+UPDATE run_recovery_plans SET plan_json = CAST(? AS JSON) WHERE run_id = ?;
+
+-- tumult-lake/src/sql/runs.rs:PATCH_RECOVERY_PLAN
+UPDATE run_recovery_plans SET plan_json = json_merge_patch(plan_json, CAST(? AS JSON)) WHERE run_id = ?;
 
 -- tumult-lake/src/sql/runs.rs:request_stop()
 UPDATE runs SET state = CASE WHEN started_at_ns IS NULL THEN 'aborted' ELSE 'stopping' END, ended_at_ns = CASE WHEN started_at_ns IS NULL THEN ? ELSE ended_at_ns END, rollback_status = CASE WHEN started_at_ns IS NULL THEN 'not_needed' ELSE rollback_status END, error = CASE WHEN started_at_ns IS NULL THEN 'cancelled before start' ELSE error END WHERE id = ? AND state IN ('queued', 'validating', 'running', 'stopping', 'pending_approval');
@@ -2854,10 +3002,10 @@ SELECT r.id FROM runs r WHERE r.registry_id = ? AND r.gameday_id IS NULL AND r.s
 SELECT * FROM run_registry WHERE id = ?;
 
 -- tumult-lake/src/sql/runs.rs:DEFINITION_BY_HASH
-SELECT * FROM run_registry WHERE content_hash = ? ORDER BY registered_at_ns LIMIT 1;
+SELECT * FROM run_registry WHERE content_hash = ? AND kind IS DISTINCT FROM 'draft' ORDER BY registered_at_ns LIMIT 1;
 
--- tumult-lake/src/sql/runs.rs:definitions(50)
-SELECT id, name, content_hash, registered_at_ns, registered_by FROM run_registry ORDER BY registered_at_ns DESC LIMIT 50;
+-- tumult-lake/src/sql/runs.rs:files(50)
+SELECT id, name, content_hash, registered_at_ns, registered_by FROM run_registry WHERE kind IS NULL ORDER BY registered_at_ns DESC LIMIT 50;
 
 -- tumult-lake/src/sql/runs.rs:runs(true, 50)
 SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id WHERE r.state = ? ORDER BY r.queued_at_ns DESC LIMIT 50;
@@ -2885,6 +3033,9 @@ DELETE FROM run_schedules WHERE id = ?;
 
 -- tumult-lake/src/sql/schedules.rs:FIRED
 UPDATE run_schedules SET last_run_at_ns = ?, last_run_id = ?, next_run_at_ns = ? WHERE id = ?;
+
+-- tumult-lake/src/sql/schedules.rs:MOVED_ON
+UPDATE run_schedules SET next_run_at_ns = ? WHERE id = ?;
 
 -- tumult-lake/src/sql/schedules.rs:LIST
 SELECT * FROM run_schedules ORDER BY name;
@@ -4518,7 +4669,7 @@ INSERT INTO experiments (experiment_id, status)
                  WHERE NOT EXISTS (SELECT 1 FROM experiments cur WHERE cur.experiment_id IS NOT DISTINCT FROM src.experiment_id);
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:select_of(&experiments_schema(), "experiments")
-SELECT experiment_id, title, status, started_at_ns, ended_at_ns, duration_ms, method_step_count, rollback_count, hypothesis_before_met, hypothesis_after_met, estimate_accuracy, resilience_score, test_kind, rto_target_s, rpo_target_s, rto_measured_s, rpo_measured_s, target_version, version_source, version_shares, impact_observed, outage_started_at_ns, recovered_at_ns, mttr_s, dora_scenarios FROM experiments;
+SELECT experiment_id, title, status, started_at_ns, ended_at_ns, duration_ms, method_step_count, rollback_count, hypothesis_before_met, hypothesis_after_met, estimate_accuracy, resilience_score, test_kind, rto_target_s, rpo_target_s, rto_measured_s, rpo_measured_s, target_version, version_source, version_shares, impact_observed, outage_started_at_ns, recovered_at_ns, mttr_s, dora_scenarios, requested_by, approved_by, break_glass_by FROM experiments;
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:select_of(&load_results_schema(), "load_results")
 SELECT experiment_id, tool, started_at_ns, ended_at_ns, duration_s, vus, throughput_rps, latency_p50_ms, latency_p95_ms, latency_p99_ms, error_rate, total_requests, thresholds_met, aborted, truncated, planned_windows, completed_windows, unanswered_windows, lost_to_unanswered, sampled_duration_s, requests_sent, requests_ok, requests_timed_out, requests_transport, requests_http_4xx, requests_http_5xx, requests_http_other, requests_unclassified, censored_windows FROM load_results;
@@ -4876,6 +5027,9 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(run_registry)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'run_registry') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM run_registry t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(experiment_drafts)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'experiment_drafts') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM experiment_drafts t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(run_audit)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'run_audit') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM run_audit t);

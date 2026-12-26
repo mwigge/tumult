@@ -7,7 +7,6 @@ license.workspace = true
 
 [dependencies]
 tumult-core = { path = "../tumult-core" }
-toon-format.workspace = true
 tumult-auth = { path = "../tumult-auth" }
 tumult-authoring = { path = "../tumult-authoring" }
 tumult-autopilot = { path = "../tumult-autopilot" }
@@ -27,6 +26,8 @@ uuid.workspace = true
 # Reads the time an incident report was sent (RFC 3339).
 chrono.workspace = true
 axum.workspace = true
+# Calls the router in this process, for the MCP server without a daemon.
+tower-service = "0.3"
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -35,12 +36,16 @@ tracing.workspace = true
 opentelemetry.workspace = true
 
 [dev-dependencies]
+toon-format = { workspace = true }
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 tokio = { workspace = true, features = ["test-util"] }
 # Builds a request body of many frames, to read the drain of a refused upload.
 http-body = "1"
 tempfile.workspace = true
 # Finds the shipped plugin scripts, to check what the catalog names.
-tumult-plugin = { path = "../tumult-plugin" }
+# The tests find their stand-in programs, never a real program of the machine.
+tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
 async-trait.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 # Captures what a request logs (`logging::testing`).
@@ -50,6 +55,7 @@ tumult-exec = { path = "../tumult-exec" }
 # `EnvGuard` for the tests that read configuration from the environment,
 # and the recording of real runs.
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = [
+    "builders",
     "recorded",
     "sql-corpus",
 ] }

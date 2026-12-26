@@ -2,10 +2,9 @@
 //! each untested plugin, each experiment whose last judged run failed and
 //! each experiment not run for more than 30 days.
 //!
-//! Plugin discovery reads `./plugins` (absent in this crate),
-//! `$HOME/.tumult/plugins` and `$TUMULT_PLUGIN_PATH`. Each test points both
-//! variables at temp dirs under the shared environment guard, so the
-//! catalog is exactly the one the test writes.
+//! The catalog is the bundled plugins and the plugin folders a test
+//! writes, which the listings of the process show while the test holds
+//! the shared environment guard.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,23 +19,34 @@ use tumult_test_utils::EnvGuard;
 
 const DAY_NS: i64 = 86_400 * 1_000_000_000;
 
-/// A plugin catalog of temp dirs, in place while it lives.
+/// A plugin catalog of temp dirs, in place while it lives. The listings
+/// show the bundled plugins only again when it drops.
 struct Catalog {
     _home: tempfile::TempDir,
     _root: tempfile::TempDir,
     _env: EnvGuard,
 }
 
-/// A catalog of `plugins`, each a name and its actions.
+impl Drop for Catalog {
+    fn drop(&mut self) {
+        tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+    }
+}
+
+/// A catalog of `plugins`, each a name and its actions, in admin folders.
 fn catalog(plugins: &[(&str, &[&str])]) -> Catalog {
     let home = tempfile::TempDir::new().unwrap();
     let root = tempfile::TempDir::new().unwrap();
     let mut env = EnvGuard::lock();
-    env.set("HOME", home.path())
-        .set("TUMULT_PLUGIN_PATH", root.path());
+    env.set("HOME", home.path());
+    let mut admin = Vec::new();
     for (name, actions) in plugins {
         write_plugin(root.path(), name, actions);
+        let folder = root.path().join(name);
+        let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+        admin.push((folder, digest));
     }
+    tumult_plugin::discovery::set_listed_admin_folders(admin);
     Catalog {
         _home: home,
         _root: root,
@@ -55,6 +65,11 @@ fn write_plugin(root: &Path, name: &str, actions: &[&str]) {
                 name: (*action).to_string(),
                 script: format!("{action}.sh").into(),
                 description: format!("{action} of the test"),
+                arguments: Vec::new(),
+                programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
+                docker_socket: false,
             })
             .collect(),
         probes: vec![],
@@ -63,7 +78,7 @@ fn write_plugin(root: &Path, name: &str, actions: &[&str]) {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("plugin.toon"),
-        toon_format::encode_default(&manifest).unwrap(),
+        tumult_core::toon::write(&manifest).unwrap(),
     )
     .unwrap();
     for action in actions {
@@ -120,8 +135,21 @@ fn inject(lake: &Path, plugin: &str, action: &str) {
     inject_with(lake, "run-injects", provider);
 }
 
-/// Store one passed run, today, for each fault of the native plugins.
-fn inject_every_native_fault(lake: &Path) {
+/// Store one passed run, today, for each fault of the native plugins and
+/// of the bundled script plugins.
+fn inject_every_shipped_fault(lake: &Path) {
+    for plugin in tumult_plugin::discovery::bundled().plugins {
+        let name = &plugin.manifest.name;
+        for action in &plugin.manifest.actions {
+            let provider = Provider::Script {
+                plugin: name.clone(),
+                function: action.name.clone(),
+                arguments: HashMap::new(),
+                timeout_s: None,
+            };
+            inject_with(lake, &format!("run-{name}-{}", action.name), provider);
+        }
+    }
     let natives = tumult_exec::native_registry();
     for plugin in natives.plugin_names() {
         let executor = natives.get(plugin).unwrap();
@@ -168,15 +196,26 @@ fn advice(path: &Path, change: impl FnOnce(&mut RecommendOptions)) -> Value {
     serde_json::from_str(&rendered).expect("JSON advice")
 }
 
-/// The items of `advice`, but for those about a native plugin: the catalog
-/// always holds the native plugins of the runner.
+/// The items of `advice`, but for those about a native or a bundled
+/// plugin: the catalog always holds the native plugins of the runner and
+/// the bundled script plugins.
 fn items(advice: &Value) -> Vec<&Value> {
-    let natives = tumult_exec::native_registry().plugin_names();
+    let mut always: Vec<String> = tumult_exec::native_registry()
+        .plugin_names()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    always.extend(
+        tumult_plugin::discovery::bundled()
+            .plugins
+            .into_iter()
+            .map(|plugin| plugin.manifest.name),
+    );
     advice["recommendations"]
         .as_array()
         .expect("an item list")
         .iter()
-        .filter(|item| !natives.iter().any(|native| item["subject"] == *native))
+        .filter(|item| !always.iter().any(|name| item["subject"] == name.as_str()))
         .collect()
 }
 
@@ -273,7 +312,7 @@ fn a_store_whose_runs_are_recent_and_passed_has_no_item() {
             29,
         )],
     );
-    inject_every_native_fault(&path);
+    inject_every_shipped_fault(&path);
 
     let advice = advice(&path, |_| {});
 
@@ -370,6 +409,7 @@ fn an_untested_action_gives_an_item_with_a_draft_that_injects_it() {
     let _catalog = catalog(&[("ztest-plugin", &["covered-action", "uncovered-action"])]);
     let dir = tempfile::TempDir::new().unwrap();
     let path = lake(dir.path(), &[]);
+    inject_every_shipped_fault(&path);
     inject(&path, "ztest-plugin", "covered-action");
 
     let advice = advice(&path, |_| {});

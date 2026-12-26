@@ -4,7 +4,7 @@
 //! its argument names, which a run once checked only when the step started.
 //!
 //! The binary reads real files in a lab: the experiment, and the script
-//! plugin `lab-target` in the `plugins` directory it is started in. The
+//! plugin `lab-target` in the `plugins` directory, which the admin allows. The
 //! steps only touch files in the lab.
 #![cfg(unix)]
 
@@ -24,6 +24,10 @@ actions[3]:
   - name: take-down
     script: actions/take-down.sh
     description: change the target
+    arguments[1]:
+      - name: worker_pid
+        type: integer
+    programs[1]: touch
   - name: vanish
     script: actions/vanish.sh
     description: a script that is not there
@@ -35,6 +39,7 @@ probes[1]:
   - name: read
     script: probes/read.sh
     description: read the target
+    programs[1]: cat
 ";
 
 /// A lab with the script plugin `lab-target`. Its scripts leave a file in
@@ -53,12 +58,6 @@ fn lab_with_plugin() -> Lab {
         std::fs::write(file, content).expect("plugin file");
     }
     lab
-}
-
-/// The plugin folder of `lab-target`, as discovery names it.
-fn plugin_folder(lab: &Lab) -> String {
-    let folder = std::fs::canonicalize(lab.path("plugins").join("lab-target"));
-    folder.expect("plugin folder").display().to_string()
 }
 
 /// The first step of each method here. It leaves a file, so a test can
@@ -103,11 +102,10 @@ struct Ended {
 }
 
 fn ended(lab: &Lab, args: &[&str]) -> Ended {
-    let output = lab
-        .command(args)
-        .env_remove("TUMULT_PLUGIN_PATH")
-        .output()
-        .expect("run tumult");
+    // The admin allows the plugin folders of the lab: a run never takes a
+    // plugin from the folder it is started in.
+    lab.allow_the_plugins_in("plugins");
+    let output = lab.command(args).output().expect("run tumult");
     Ended {
         code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -145,7 +143,7 @@ fn refused_alike(lab: &Lab, definition: &str) -> String {
 
 /// The error of a file whose step `fault` cannot run, for `reason`.
 fn cannot_run(reason: &str) -> String {
-    format!("1 step names something this binary cannot run:\n  activity 'fault' uses {reason}")
+    format!("Tumult starts nothing, because 1 step has a mistake:\n  step 'fault' {reason}")
 }
 
 #[test]
@@ -161,7 +159,9 @@ fn a_native_plugin_that_is_not_built_in_stops_the_run_before_its_first_step() {
 
     let error = refused_alike(&lab, &with_fault(fault));
 
-    let expected = cannot_run("unknown native plugin 'tumult-nope' (available: ");
+    let expected = cannot_run(
+        "names the plugin 'tumult-nope', and Tumult has no native plugin of that name. ",
+    );
     assert!(error.starts_with(&expected), "{error}");
 }
 
@@ -174,8 +174,9 @@ fn a_placeholder_that_nothing_fills_stops_the_run_before_its_first_step() {
 
     assert_eq!(
         error,
-        "nothing fills ${REDIS_HOST}: give a ${name} with --var name=value, and declare a \
-         ${config.name} or ${secrets.group.key} under configuration or secrets"
+        "nothing gives a value to ${REDIS_HOST}. Give a ${name} its value with --var name=value. A \
+         ${config.name} or a ${secrets.group.key} needs an entry under configuration or secrets \
+         in the file"
     );
 }
 
@@ -236,10 +237,7 @@ fn a_script_that_is_not_in_its_plugin_folder_stops_the_run_before_its_first_step
 
     assert_eq!(
         error,
-        cannot_run(&format!(
-            "lab-target::vanish: script not found: {}/actions/vanish.sh",
-            plugin_folder(&lab)
-        ))
+        cannot_run("uses lab-target::vanish: script not found: actions/vanish.sh")
     );
 }
 
@@ -251,10 +249,7 @@ fn a_script_outside_its_plugin_folder_stops_the_run_before_its_first_step() {
 
     assert_eq!(
         error,
-        cannot_run(&format!(
-            "lab-target::escape: script is outside its plugin folder: {}/../escape.sh",
-            plugin_folder(&lab)
-        ))
+        cannot_run("uses lab-target::escape: script is outside its plugin folder: ../escape.sh")
     );
     assert!(!lab.path("plugins/escaped").exists(), "the script ran");
 }
@@ -269,7 +264,7 @@ fn an_argument_name_that_is_not_a_variable_name_stops_the_run_before_its_first_s
     assert_eq!(
         error,
         cannot_run(
-            "lab-target::take-down: invalid argument name 'bad-name': it is exported as a \
+            "uses lab-target::take-down: invalid argument name 'bad-name': it is exported as a \
              TUMULT_* env var, so it must match [A-Za-z_][A-Za-z0-9_]* after uppercasing"
         )
     );
@@ -277,7 +272,7 @@ fn an_argument_name_that_is_not_a_variable_name_stops_the_run_before_its_first_s
 
 /// The error names the two arguments in either order.
 fn assert_names_both(error: &str, first: &str, second: &str, variable: &str) {
-    let prefix = cannot_run("lab-target::take-down: conflicting argument names ");
+    let prefix = cannot_run("uses lab-target::take-down: conflicting argument names ");
     let names = error
         .strip_prefix(&prefix)
         .unwrap_or_else(|| panic!("{error}"));
@@ -379,10 +374,7 @@ fn a_game_day_whose_second_experiment_cannot_run_stops_before_its_first_experime
         gameday.error,
         format!(
             "invalid experiment: second.toon: {}",
-            cannot_run(&format!(
-                "lab-target::vanish: script not found: {}/actions/vanish.sh",
-                plugin_folder(&lab)
-            ))
+            cannot_run("uses lab-target::vanish: script not found: actions/vanish.sh")
         )
     );
     for left in ["first-step-ran", "rolled-back", "lab.gameday.journal.toon"] {

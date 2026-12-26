@@ -1,4 +1,5 @@
 use crate::common::*;
+use crate::one_approver::shown_with;
 use serde_json::{json, Value};
 use tumult_lake::{LogRow, MetricSumRow, SpanRow, Store};
 
@@ -137,12 +138,15 @@ async fn approval_t1_flow_end_to_end() {
         &srv.base,
         &format!("/api/runs/{run_id}/approve"),
         &admin,
-        json!({}),
+        shown_with(&srv.base, &admin, &run_id, json!({})).await,
     )
     .await;
     assert_eq!(status, 403, "{body}");
     assert!(
-        body["error"].as_str().unwrap().contains("self-approval"),
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("another person has to approve it"),
         "{body}"
     );
 
@@ -151,7 +155,7 @@ async fn approval_t1_flow_end_to_end() {
         &srv.base,
         &format!("/api/runs/{run_id}/approve"),
         &anna,
-        json!({"note": "looks safe"}),
+        shown_with(&srv.base, &anna, &run_id, json!({"note": "looks safe"})).await,
     )
     .await;
     assert_eq!(status, 200, "{body}");
@@ -221,7 +225,7 @@ async fn approval_reject_makes_run_terminal() {
         &srv.base,
         &format!("/api/runs/{run_id}/approve"),
         &anna,
-        json!({}),
+        shown_with(&srv.base, &anna, &run_id, json!({})).await,
     )
     .await;
     assert_eq!(status, 409, "{body}");
@@ -415,7 +419,7 @@ async fn approval_endpoints_enforce_roles() {
             &srv.base,
             &format!("/api/runs/{run_id}/approve"),
             token,
-            json!({}),
+            shown_with(&srv.base, token, &run_id, json!({})).await,
         )
         .await;
         assert_eq!(status, 403, "{name} must not approve");
@@ -425,7 +429,13 @@ async fn approval_endpoints_enforce_roles() {
         &srv.base,
         &format!("/api/runs/{run_id}/break-glass"),
         &anna,
-        json!({"justification": "prod is down, need signal now"}),
+        shown_with(
+            &srv.base,
+            &anna,
+            &run_id,
+            json!({"justification": "prod is down, need signal now"}),
+        )
+        .await,
     )
     .await;
     assert_eq!(status, 403, "approver must not break glass");
@@ -444,7 +454,13 @@ async fn break_glass_dispatches_and_opens_retrospective_debt() {
         &srv.base,
         &format!("/api/runs/{run_id}/break-glass"),
         &admin,
-        json!({"justification": "short"}),
+        shown_with(
+            &srv.base,
+            &admin,
+            &run_id,
+            json!({"justification": "short"}),
+        )
+        .await,
     )
     .await;
     assert_eq!(status, 400, "justification under 10 chars");
@@ -453,12 +469,19 @@ async fn break_glass_dispatches_and_opens_retrospective_debt() {
         &srv.base,
         &format!("/api/runs/{run_id}/break-glass"),
         &admin,
-        json!({"justification": "prod is down, need signal now"}),
+        shown_with(
+            &srv.base,
+            &admin,
+            &run_id,
+            json!({"justification": "prod is down, need signal now"}),
+        )
+        .await,
     )
     .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["state"], "queued", "{body}");
     assert_eq!(body["break_glass"], true, "{body}");
+    assert_eq!(body["changed"], json!([]), "{body}");
 
     let detail = await_terminal_run_auth(&srv.base, &admin, &run_id).await;
     assert_eq!(detail["run"]["state"], "passed", "{detail}");
@@ -483,6 +506,11 @@ async fn break_glass_dispatches_and_opens_retrospective_debt() {
         .unwrap_or_else(|| panic!("no retrospective draft in {drafts:?}"));
     assert_eq!(retro["entered_by"], "root");
     assert_eq!(retro["status"], "draft");
+    let method = retro["method"].as_str().unwrap();
+    assert!(
+        method.contains("its audit trail has the pin that ran"),
+        "{method}"
+    );
     // The review is an action the admin who broke the glass owns, not a
     // line of the older list of plain texts.
     assert_eq!(retro["action_items"], json!([]));
@@ -550,6 +578,7 @@ async fn add_token_with_expiry(
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     let hash = row.token_hash.clone();
     exec_write(srv, move |w| {
@@ -560,7 +589,11 @@ async fn add_token_with_expiry(
 }
 
 /// POST /api/auth/login; returns (status, body, session cookie value).
-async fn login(base: &str, username: &str, password: &str) -> (u16, Value, Option<String>) {
+pub(crate) async fn login(
+    base: &str,
+    username: &str,
+    password: &str,
+) -> (u16, Value, Option<String>) {
     let resp = reqwest::Client::new()
         .post(format!("{base}/api/auth/login"))
         .json(&json!({"username": username, "password": password}))
@@ -922,7 +955,13 @@ async fn login_cookie_flow_and_failures() {
     let (s2, b2, _) = login(&srv.base, "no-such-user", "not-the-password").await;
     assert_eq!(s2, 401);
     assert_eq!(b1, b2, "{b1} vs {b2}");
-    assert_eq!(b1["error"], "invalid credentials");
+    assert!(
+        b1["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("the username or the password is not right. "),
+        "{b1}"
+    );
 
     // Disabled user: same generic 401.
     exec_write(&srv, move |w| {
@@ -1499,12 +1538,19 @@ async fn login_rate_limit_throttles_failed_burst() {
     for attempt in 1..=5 {
         let (status, body, _) = login(&srv.base, "rl-target", "not-the-password").await;
         assert_eq!(status, 401, "attempt {attempt}");
-        assert_eq!(body["error"], "invalid credentials");
+        let said = body["error"].as_str().unwrap();
+        assert!(
+            said.starts_with("the username or the password is not right. "),
+            "{said}"
+        );
     }
     // Bucket exhausted: throttled, even with the right password.
     let (status, body, _) = login(&srv.base, "rl-target", "not-the-password").await;
     assert_eq!(status, 429);
-    assert_eq!(body["error"], "too many attempts; slow down");
+    assert_eq!(
+        body["error"],
+        "too many tries to sign in. Wait a minute, then try again"
+    );
     let (status, _, _) = login(&srv.base, "rl-target", "rl-target-password").await;
     assert_eq!(status, 429, "throttled until the bucket refills");
 
@@ -2417,4 +2463,35 @@ async fn events_feed_enforces_viewer_role() {
     assert_eq!(resp.status().as_u16(), 401);
     let (status, _body) = get_auth(&srv.base, "/api/events", &vie).await;
     assert_eq!(status, 200);
+}
+
+/// The retry of a pending rollback is an action of an admin only; the
+/// answer is in fixed words.
+#[tokio::test]
+async fn a_rollback_retry_is_for_an_admin_only() {
+    let srv = spawn_server().await;
+    let (admin, anna, _, vicky, olga) = approval_tokens(&srv).await;
+    let registry_id = register_run_def_auth(&srv.base, &admin).await;
+    let (run_id, _) = create_gated(&srv.base, &admin, &registry_id, "dev").await;
+    let path = format!("/api/runs/{run_id}/retry-rollback");
+
+    for (name, token) in [("viewer", &vicky), ("operator", &olga), ("approver", &anna)] {
+        let (status, _) = post_auth(&srv.base, &path, token, json!({})).await;
+        assert_eq!(status, 403, "{name} must not retry a rollback");
+    }
+    let (status, body) = post_auth(&srv.base, &path, &admin, json!({})).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "the run has no pending rollback", "{body}");
+    let (status, body) = post_auth(&srv.base, &path, &admin, json!({"close": true})).await;
+    assert_eq!(status, 409, "only a pending rollback is closed: {body}");
+    let (status, _) = post_auth(&srv.base, &path, &admin, json!({"closed": true})).await;
+    assert_eq!(status, 422, "a word it does not know is refused");
+    let (status, _) = post_auth(
+        &srv.base,
+        "/api/runs/no-such-run/retry-rollback",
+        &admin,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 404);
 }

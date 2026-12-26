@@ -1,6 +1,7 @@
 //! Experiment journal output types.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 use super::definition::{Estimate, Experiment, ExperimentTarget, RegulatoryMapping};
 use super::enums::{ActivityStatus, ActivityType, ExperimentStatus, TestKind};
@@ -228,6 +229,147 @@ pub struct BlastRadiusRecord {
     pub peak_concurrent_faults: u32,
 }
 
+/// Who asked for a run of the daemon and who let it start, by their user
+/// names. The daemon writes it. A run of the CLI has no such record, and
+/// an imported journal loses it: a name in a file proves nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunPeople {
+    /// Who asked for the run, also when an agent asked as this user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by: Option<String>,
+    /// Who approved it. Absent when the run needed no approval, and when
+    /// an admin broke the glass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_by: Option<String>,
+    /// The admin who started it without an approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub break_glass_by: Option<String>,
+    /// Why it needed no approval: who allowed the test, where and when, in
+    /// words. Absent when a person approved it or broke the glass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<String>,
+}
+
+/// Who approved a run, as far as the names of the record prove it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovedBy {
+    /// The person who asked for it: no other person looked at it.
+    Requester,
+    /// Another person: both names are there and differ.
+    Another,
+    /// Nobody: an admin let the run start by break-glass.
+    Nobody,
+    /// A name is missing, or is the one that everybody has while sign-in is
+    /// off.
+    NotKnown,
+}
+
+impl ApprovedBy {
+    /// What a page, a record or a report says of the approver. Nothing for
+    /// another person: both names are there to read.
+    #[must_use]
+    pub fn in_words(self) -> Option<&'static str> {
+        match self {
+            Self::Requester => Some(RunPeople::APPROVED_BY_REQUESTER),
+            Self::Another => None,
+            Self::Nobody => Some(RunPeople::BY_BREAK_GLASS),
+            Self::NotKnown => Some("not known whether another person approved it"),
+        }
+    }
+}
+
+impl RunPeople {
+    /// Who asks for a run while sign-in is off.
+    pub const OPEN_REQUESTER: &'static str = "synthetic";
+
+    /// What a page, a record or a report says of a run that
+    /// [`Self::approved_by_requester`].
+    pub const APPROVED_BY_REQUESTER: &'static str = "approved by the person who asked for it";
+
+    /// What a page, a record or a report says of a run that an admin let
+    /// start by break-glass.
+    pub const BY_BREAK_GLASS: &'static str =
+        "an admin let it start without an approval (break-glass)";
+
+    /// What a page, a record or a report says of a run that started because
+    /// an admin allowed its test; `allowed` is [`Self::allowed`].
+    #[must_use]
+    pub fn started_as_allowed(allowed: &str) -> String {
+        format!("started without an approval: {allowed}")
+    }
+
+    /// The one who approved a run while sign-in was off, before 3.1.2.
+    const OPEN_APPROVER: &'static str = "anonymous";
+
+    /// Whether the person who asked for the run approved it too: no other
+    /// person looked at it.
+    #[must_use]
+    pub fn approved_by_requester(&self) -> bool {
+        Self::is_one_person(self.requested_by.as_deref(), self.approved_by.as_deref())
+    }
+
+    /// Who approved a run that `requester` asked for, by the name
+    /// `approver`.
+    #[must_use]
+    pub fn who_approved(requester: Option<&str>, approver: Option<&str>) -> ApprovedBy {
+        let of_a_person = |name: Option<&str>| {
+            name.is_some_and(|name| {
+                !name.trim().is_empty()
+                    && name != Self::OPEN_REQUESTER
+                    && name != Self::OPEN_APPROVER
+            })
+        };
+        if Self::is_one_person(requester, approver) {
+            return ApprovedBy::Requester;
+        }
+        if of_a_person(requester) && of_a_person(approver) {
+            return ApprovedBy::Another;
+        }
+        ApprovedBy::NotKnown
+    }
+
+    /// Of the people who approved a run of `requester`, `approvers` in the
+    /// order they did: the one the record names. Another person comes
+    /// before the requester, who may have approved it once more.
+    #[must_use]
+    pub fn approver_that_counts<'a>(
+        requester: Option<&str>,
+        approvers: &[&'a str],
+    ) -> Option<&'a str> {
+        let another = approvers
+            .iter()
+            .rfind(|approver| !Self::is_one_person(requester, Some(approver)));
+        another.or(approvers.last()).copied()
+    }
+
+    /// What a record says of the approver of this run, or why it had none.
+    /// `None` for a run that has no approval yet, and for one that another
+    /// person approved.
+    #[must_use]
+    pub fn approval_in_words(&self) -> Option<Cow<'static, str>> {
+        if self.break_glass_by.is_some() {
+            return ApprovedBy::Nobody.in_words().map(Cow::Borrowed);
+        }
+        let Some(approver) = self.approved_by.as_deref() else {
+            let allowed = self.allowed.as_deref()?;
+            return Some(Cow::Owned(Self::started_as_allowed(allowed)));
+        };
+        Self::who_approved(self.requested_by.as_deref(), Some(approver))
+            .in_words()
+            .map(Cow::Borrowed)
+    }
+
+    /// Whether `requester` and `approver` are the same person.
+    #[must_use]
+    pub fn is_one_person(requester: Option<&str>, approver: Option<&str>) -> bool {
+        let (Some(requester), Some(approver)) = (requester, approver) else {
+            return false;
+        };
+        requester == approver
+            || (requester == Self::OPEN_REQUESTER && approver == Self::OPEN_APPROVER)
+    }
+}
+
 /// Complete record of an experiment run, serialized to TOON as the run's
 /// journal. `Option` result fields are `None` when the corresponding phase
 /// did not run.
@@ -294,6 +436,15 @@ pub struct Journal {
     /// SLO, and in a journal written before 3.0.10.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slo_impacts: Vec<SloImpact>,
+    /// The tool policy the run went under: the digest of the policy file of
+    /// the admin, and each step that ran under an entry of it. Absent when
+    /// the run had no policy file, and in a journal written before 3.1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_policy: Option<crate::tool_policy::ToolPolicyRecord>,
+    /// Who asked for the run and who approved it. Absent when the daemon
+    /// did not run it, and in a journal written before 3.1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<RunPeople>,
 }
 
 impl Journal {
@@ -336,6 +487,8 @@ impl Journal {
             target_version: TargetVersion::declared(experiment),
             target: experiment.target.clone(),
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         }
     }
 
@@ -385,6 +538,89 @@ mod tests {
             version: version.into(),
             requests,
         }
+    }
+
+    #[test]
+    fn a_run_is_approved_by_its_requester_when_both_names_are_one_person() {
+        let approved = |requested_by: Option<&str>, approved_by: Option<&str>| {
+            RunPeople {
+                requested_by: requested_by.map(str::to_string),
+                approved_by: approved_by.map(str::to_string),
+                ..RunPeople::default()
+            }
+            .approved_by_requester()
+        };
+        assert!(approved(Some("olga"), Some("olga")));
+        assert!(!approved(Some("olga"), Some("root")));
+        assert!(!approved(Some("olga"), None));
+        assert!(!approved(None, None));
+        // The one identity of a daemon without sign-in, as stored before.
+        assert!(approved(Some("synthetic"), Some("anonymous")));
+        assert!(!approved(Some("synthetic"), Some("root")));
+        assert!(!approved(Some("olga"), Some("anonymous")));
+    }
+
+    #[test]
+    fn another_person_is_claimed_only_with_two_names_that_prove_it() {
+        for (requester, approver, expected) in [
+            (Some("olga"), Some("root"), ApprovedBy::Another),
+            (Some("olga"), Some("olga"), ApprovedBy::Requester),
+            (Some("synthetic"), Some("root"), ApprovedBy::NotKnown),
+            (Some("olga"), Some("anonymous"), ApprovedBy::NotKnown),
+            (Some("olga"), Some("synthetic"), ApprovedBy::NotKnown),
+            (Some(" "), Some("root"), ApprovedBy::NotKnown),
+            (None, Some("root"), ApprovedBy::NotKnown),
+            (Some("olga"), None, ApprovedBy::NotKnown),
+        ] {
+            let found = RunPeople::who_approved(requester, approver);
+            assert_eq!(found, expected, "{requester:?} {approver:?}");
+        }
+        let glass = RunPeople {
+            requested_by: Some("olga".into()),
+            approved_by: Some("olga".into()),
+            break_glass_by: Some("root".into()),
+            allowed: None,
+        };
+        for approved_by in [None, Some("olga".to_string())] {
+            let people = RunPeople {
+                approved_by,
+                ..glass.clone()
+            };
+            assert_eq!(
+                people.approval_in_words().as_deref(),
+                Some("an admin let it start without an approval (break-glass)")
+            );
+        }
+        for (requester, words) in [
+            ("bob", None),
+            ("olga", Some("approved by the person who asked for it")),
+            (
+                "synthetic",
+                Some("not known whether another person approved it"),
+            ),
+        ] {
+            let people = RunPeople {
+                requested_by: Some(requester.into()),
+                break_glass_by: None,
+                ..glass.clone()
+            };
+            assert_eq!(people.approval_in_words().as_deref(), words, "{requester}");
+        }
+        let allowed = RunPeople {
+            requested_by: Some("olga".into()),
+            allowed: Some("root allowed this test in dev on 2026-12-25".into()),
+            ..RunPeople::default()
+        };
+        assert_eq!(
+            allowed.approval_in_words().as_deref(),
+            Some("started without an approval: root allowed this test in dev on 2026-12-25")
+        );
+        let people = ["bob", "olga"];
+        for (requester, counts) in [("olga", "bob"), ("carol", "olga")] {
+            let found = RunPeople::approver_that_counts(Some(requester), &people);
+            assert_eq!(found, Some(counts));
+        }
+        assert_eq!(RunPeople::approver_that_counts(None, &[]), None);
     }
 
     #[test]
@@ -500,6 +736,8 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -530,7 +768,7 @@ mod tests {
             }),
             "a declared version is on every journal built for the experiment"
         );
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(encoded.contains("version_source: declared"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
 
@@ -539,19 +777,19 @@ mod tests {
             version_source: VersionSource::Observed,
             shares: Vec::new(),
         });
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(encoded.contains("version_source: observed"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
 
         journal.target_version =
             TargetVersion::observed(vec![share("1.5.1", 60), share("1.5.0", 40)]);
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(encoded.contains("version_source: mixed"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
 
         // A journal written before the field existed still reads.
         journal.target_version = None;
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(!encoded.contains("target_version"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
     }
@@ -583,7 +821,7 @@ mod tests {
         let journal = journal_on(Some(declared.clone()));
 
         assert_eq!(journal.target, Some(declared));
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(
             encoded.contains("target:\n  system: checkout\n  technology: mysql\n"),
             "{encoded}"
@@ -598,7 +836,7 @@ mod tests {
         assert_eq!(journal.target, None);
         // The journal has no key for it, as one written before the field
         // existed, and such a journal still reads.
-        let encoded = toon_format::encode_default(&journal).expect("encode");
+        let encoded = crate::toon::write(&journal).expect("encode");
         assert!(!encoded.contains("target"), "{encoded}");
         assert_eq!(toon_round_trip(&journal), journal);
     }
@@ -677,6 +915,8 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);

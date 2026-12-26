@@ -10,13 +10,16 @@ use std::sync::Arc;
 
 mod analysis_tests;
 mod background_tests;
+mod caller_tests;
 mod controls_tests;
 mod exec_tests;
 mod gameday_tests;
 mod halt_tests;
 mod load_tests;
 pub(crate) mod log_capture;
+mod outage_tests;
 mod outcome_log_tests;
+mod prepare_tests;
 mod reading_tests;
 mod recovery_clock_tests;
 mod rollback_tests;
@@ -190,7 +193,7 @@ fn experiment_with_hypothesis() -> Experiment {
 }
 
 fn default_config() -> RunConfig {
-    RunConfig::default()
+    RunConfig::without_policy_file()
 }
 
 /// Sampling config with tight intervals and timeouts so tests that leave

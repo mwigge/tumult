@@ -221,6 +221,36 @@ class ReadToonTests(unittest.TestCase):
         )
         self.assertEqual(read["next"], 1)
 
+    def test_an_empty_list_as_3_1_2_writes_it(self):
+        read = checker.read_toon("rows: []\nitems[1]:\n  - tags: []\n    n: 1\n")
+        self.assertEqual(read, {"rows": [], "items": [{"tags": [], "n": 1}]})
+
+    def test_a_table_with_a_key_for_each_row_is_an_object(self):
+        read = checker.read_toon(
+            'slos[2:]{met,left}:\n  checkout: true,0.5\n  "a: b": false,"1,2"\nnext: 1\n'
+        )
+        self.assertEqual(
+            read,
+            {
+                "slos": {
+                    "checkout": {"met": True, "left": 0.5},
+                    "a: b": {"met": False, "left": "1,2"},
+                },
+                "next": 1,
+            },
+        )
+
+    def test_a_table_with_a_group_of_fields(self):
+        read = checker.read_toon("t[1]{id,at{from,to{x}},n}:\n  a,1,2,3\nnext: 1\n")
+        self.assertEqual(
+            read["t"], [{"id": "a", "at": {"from": 1, "to": {"x": 2}}, "n": 3}]
+        )
+        self.assertEqual(read["next"], 1)
+
+    def test_a_table_with_a_key_for_each_row_and_a_wrong_count_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "line 1: s names 2 values and has 1"):
+            checker.read_toon("s[2:]{a}:\n  x: 1\n")
+
     def test_a_list_of_plain_values(self):
         read = checker.read_toon('names[2]:\n  - one\n  - "two: 2"\n')
         self.assertEqual(read, {"names": ["one", "two: 2"]})

@@ -1,16 +1,20 @@
 # Minimal production deployment of the Tumult MCP server on Kubernetes.
 #
-#   1. Create the token secret (do NOT commit a real token):
-#        kubectl create secret generic tumult-mcp-token \
-#          --from-literal=token="$(openssl rand -hex 32)"
+#   1. Deploy the daemon first: deploy/k8s/tumultd.yaml. It checks the token
+#      of each caller. Without a daemon a server like this one only reads.
 #   2. kubectl apply -f deploy/k8s/tumult-mcp.yaml
-#   3. Reach it in-cluster at http://tumult-mcp:3100/mcp with the bearer token.
-#      Expose externally only through an Ingress that terminates TLS, and
-#      add its host to TUMULT_MCP_ALLOWED_HOSTS below.
+#   3. Each user makes a token for MCP in the daemon and gives it to their
+#      agent, which calls http://tumult-mcp:3100/mcp with it. See "Tokens for
+#      agents" in docs/guides/mcp-guide.md. No token of a caller is kept here,
+#      and the server has none of its own: the daemon starts each run an agent
+#      asks for, once a person approves it. A run that only measures (tier
+#      T0) needs no approval.
+#      Expose the server externally only through an Ingress that terminates
+#      TLS, and add its host to TUMULT_MCP_ALLOWED_HOSTS below.
 #
-# The pod binds 0.0.0.0 so the Service can reach it, which is safe ONLY because a
-# bearer token is required (injected from the Secret). See
-# docs/guides/production-deployment.md.
+# The pod binds 0.0.0.0 so the Service can reach it, which is safe ONLY because
+# the daemon of TUMULT_DAEMON_URL says who each token names, and a request with
+# no token is refused. See docs/guides/production-deployment.md.
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -33,13 +37,13 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: tumult-mcp
-          image: ghcr.io/mwigge/tumult-mcp:3.1.1
+          image: ghcr.io/mwigge/tumult-mcp:3.1.2
           # No command: the image entrypoint runs tini as PID 1, then
           # tumult-mcp. The args replace the image CMD.
           args: ["--transport", "http", "--host", "0.0.0.0", "--port", "3100"]
           # The tools read and write files in the workspace only: the
-          # experiments you put there and the journals of their runs. It is a
-          # volume of its own, apart from the one that holds the lake.
+          # experiments you put there. It is a volume of its own, apart from
+          # the one that holds the lake.
           workingDir: /workspace
           ports:
             - { name: mcp, containerPort: 3100 }
@@ -56,9 +60,18 @@ spec:
             # other host name, but for localhost.
             - name: TUMULT_MCP_ALLOWED_HOSTS
               value: tumult-mcp,tumult-mcp.$(NAMESPACE),tumult-mcp.$(NAMESPACE).svc,tumult-mcp.$(NAMESPACE).svc.cluster.local
-            - name: TUMULT_MCP_TOKEN # REQUIRED — server refuses non-loopback HTTP without it
-              valueFrom:
-                secretKeyRef: { name: tumult-mcp-token, key: token }
+            # REQUIRED: the daemon that says who each token names. The server
+            # refuses to start here without it.
+            - name: TUMULT_DAEMON_URL
+              value: http://tumultd:4318
+            # The Service of the daemon is plain HTTP inside the cluster.
+            # Remove this when the daemon has TLS and the URL is https.
+            - name: TUMULT_DAEMON_INSECURE
+              value: "1"
+            # Krönika as a browser reaches it, with no login, for the link to
+            # the page of a run. Without it an agent gets the path of the page.
+            # - name: TUMULT_MCP_KRONIKA_URL
+            #   value: https://kronika.example.org
             # To export telemetry, add OTEL_EXPORTER_OTLP_ENDPOINT with a
             # nonempty gRPC URL, e.g. http://otel-collector.observability:4317.
           livenessProbe:

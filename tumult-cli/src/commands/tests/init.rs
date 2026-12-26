@@ -30,7 +30,11 @@ fn init_at_refuses_to_clobber() {
 
     let err = init_at(&path, None).unwrap_err();
 
-    assert!(err.to_string().contains("already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("is here already, and Tumult does not write over it"),
+        "{err}"
+    );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
 }
 
@@ -89,6 +93,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
                 label_selector: None,
             },
         ],
+        rollbacks_only_after_method: false,
         rollbacks: vec![Activity {
             name: "undo".into(),
             activity_type: ActivityType::Action,
@@ -134,7 +139,8 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
         recovery: None,
     };
     let exp_path = dir.path().join("rich.toon");
-    std::fs::write(&exp_path, toon_format::encode_default(&experiment).unwrap()).unwrap();
+    std::fs::write(&exp_path, tumult_core::toon::write(&experiment).unwrap()).unwrap();
+    let _admin = super::helpers::as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     cmd_run(
@@ -155,7 +161,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
 }
 
 fn dry_run_text(experiment: &Experiment) -> String {
-    let ((), printed) = crate::output::testing::capture(|| print_dry_run(experiment));
+    let ((), printed) = crate::output::testing::capture(|| print_dry_run(experiment, &[]));
     printed.stdout
 }
 
@@ -199,6 +205,7 @@ fn judged_experiment() -> Experiment {
                 start_vus: 1,
                 ramp_up_s: 10.0,
             }),
+            max_rps: None,
         }),
         guards: vec![Guard {
             name: "error-budget".into(),
@@ -208,6 +215,7 @@ fn judged_experiment() -> Experiment {
                 ..Default::default()
             },
             min_breaches: 2,
+            back_within_s: None,
         }],
         method: vec![Activity {
             name: "stop-primary".into(),
@@ -297,4 +305,28 @@ fn dry_run_says_that_a_run_does_not_use_the_baseline_block() {
         "{out}"
     );
     assert!(!out.contains("Phase 1"), "{out}");
+}
+
+#[test]
+fn dry_run_says_when_the_rollbacks_run_only_once_the_method_started() {
+    let mut experiment = Experiment {
+        title: "undo".into(),
+        method: vec![Activity {
+            name: "step".into(),
+            ..Default::default()
+        }],
+        rollbacks: vec![Activity {
+            name: "undo".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let line = "  Run only once the method started";
+
+    let always = dry_run_text(&experiment);
+    experiment.rollbacks_only_after_method = true;
+    let after = dry_run_text(&experiment);
+
+    assert!(!has_line(&always, line), "{always}");
+    assert!(has_line(&after, line), "{after}");
 }

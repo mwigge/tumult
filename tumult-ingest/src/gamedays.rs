@@ -21,8 +21,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use tumult_lake::{rollback_status, run_state, Reader, Store};
 
-use crate::approvals::Tier;
-use crate::execution_policy::classify_execution;
+use crate::execution_policy::RunToJudge;
 use crate::runs::{prepare_run, EnqueueError, RunQueue, RunRequest};
 use crate::IngestWriter;
 
@@ -92,6 +91,12 @@ async fn advance_one(
     parent: &Value,
 ) -> Result<usize, String> {
     let parent_id = parent["id"].as_str().unwrap_or_default().to_string();
+    let env = parent["params_json"]["env"]
+        .as_str()
+        .unwrap_or("dev")
+        .to_string();
+    let env_stated =
+        parent["params_json"]["env"].is_string() && parent["params_json"]["env_stated"] != false;
     let envelope: Value =
         serde_json::from_str(parent["gameday_definition"].as_str().unwrap_or("{}"))
             .map_err(|e| e.to_string())?;
@@ -121,7 +126,7 @@ async fn advance_one(
         return Ok(0); // current step still executing (or parked for approval)
     }
     if children.is_empty() {
-        if let Err(reason) = check_every_step(&reader, runs, &steps) {
+        if let Err(reason) = check_every_step(&reader, runs, &steps, &env) {
             fail_parent(ingest, &parent_id, reason).await?;
             return Ok(0);
         }
@@ -136,10 +141,6 @@ async fn advance_one(
         .registry_definition(&registry_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("campaign step registry row {registry_id} missing"))?;
-    let env = parent["params_json"]["env"]
-        .as_str()
-        .unwrap_or("dev")
-        .to_string();
     let actor = reader
         .run_audit_trail(&parent_id)
         .map_err(|e| e.to_string())?
@@ -150,24 +151,33 @@ async fn advance_one(
     let require_binding =
         crate::execution_policy::actor_requires_binding(db_path, actor.as_deref(), &env)?;
     let (experiment, injected) =
-        prepare_run(&def.definition_toon, &HashMap::new()).map_err(|_| {
+        prepare_run(&def.definition_toon, &HashMap::new(), &runs.sources()).map_err(|_| {
             "campaign definition failed to resolve; check definition and configured sources"
                 .to_string()
         })?;
-    let tier = classify_execution(db_path, &experiment, &injected, &env, None, require_binding)?;
+    let run = RunToJudge {
+        plan: &experiment,
+        injected: &injected,
+        env: &env,
+        target: None,
+    };
+    let judged = runs.judge(run, require_binding)?;
     let request = RunRequest {
         registry_id: def.id,
         definition_toon: def.definition_toon,
         vars: HashMap::new(),
         env,
+        env_stated,
         target: None,
     };
     let expected_hash = crate::execution_policy::execution_hash(&experiment, &injected)?;
-    let child_id = match if tier == Tier::T0 {
+    // An agent started the campaign: its faults wait for a person.
+    let by_an_agent = parent["params_json"]["by_an_agent"] == true;
+    let child_id = match if judged.starts_alone(by_an_agent).is_some() {
         runs.enqueue_checked(request, actor, Some(expected_hash))
             .await
     } else {
-        runs.request_gated_checked(request, tier, actor, Some(expected_hash))
+        runs.request_gated_checked(request, judged.tier, actor, Some(expected_hash))
             .await
     } {
         Ok(id) => id,
@@ -175,7 +185,7 @@ async fn advance_one(
             tracing::warn!(parent = %parent_id, "run queue full; campaign step retries next tick");
             return Ok(0);
         }
-        Err(EnqueueError::Store(e)) => return Err(e),
+        Err(EnqueueError::Store(e) | EnqueueError::Refused(e)) => return Err(e),
     };
 
     // Link the child and mark the parent running.
@@ -208,14 +218,19 @@ async fn advance_one(
 /// The check of every experiment of a campaign, as each run of them gets
 /// it, before the first one starts. The error names the experiment that
 /// fails it.
-fn check_every_step(reader: &Reader, runs: &RunQueue, steps: &[Value]) -> Result<(), String> {
+fn check_every_step(
+    reader: &Reader,
+    runs: &RunQueue,
+    steps: &[Value],
+    env: &str,
+) -> Result<(), String> {
     for step in steps {
         let registry_id = step["registry_id"].as_str().unwrap_or_default();
         let def = reader
             .registry_definition(registry_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("campaign step registry row {registry_id} missing"))?;
-        runs.check_definition(&def.definition_toon, &HashMap::new())
+        runs.check_definition(&def.definition_toon, &HashMap::new(), Some(env))
             .map_err(|e| format!("experiment '{}' ({registry_id}): {e}", def.name))?;
     }
     Ok(())

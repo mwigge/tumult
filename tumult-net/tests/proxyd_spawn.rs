@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tumult_net::actions::start_proxy;
-use tumult_net::FaultProfile;
+use tumult_net::{FaultProfile, RunFolder};
 use tumult_test_utils::EnvGuard;
 
 /// A directory of this test's own, removed with everything in it.
@@ -39,10 +39,16 @@ fn a_proxy_starts_only_when_no_other_spawn_runs() {
     let listen: SocketAddr = "127.0.0.1:1".parse().expect("listen address");
     let upstream: SocketAddr = "127.0.0.1:9".parse().expect("upstream address");
 
+    let run = scratch.0.clone();
     let started = tumult_spawn::alone(|| {
         let started = std::thread::spawn(move || {
             let runtime = tokio::runtime::Runtime::new().expect("runtime");
-            runtime.block_on(start_proxy(listen, upstream, FaultProfile::default()))
+            runtime.block_on(start_proxy(
+                RunFolder::new(&run),
+                listen,
+                upstream,
+                FaultProfile::default(),
+            ))
         });
         // sleep: there is no event for a file that must stay absent; wait
         // past the time the daemon would need to start.

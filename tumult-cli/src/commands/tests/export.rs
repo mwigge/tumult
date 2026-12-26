@@ -64,5 +64,5 @@ fn export_missing_journal_errors() {
     let _cwd = CwdGuard::enter(dir.path());
 
     let err = cmd_export(&dir.path().join("missing.toon"), ExportFormat::Json).unwrap_err();
-    assert!(err.to_string().contains("failed to read journal"), "{err}");
+    assert!(err.to_string().contains("there is no file '"), "{err}");
 }

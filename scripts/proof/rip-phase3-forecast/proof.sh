@@ -10,7 +10,8 @@
 # that the weights it loaded are exactly the tested revision and digest, and
 # that a wrong digest keeps the service from starting. No mocks. Every wait
 # is a poll with a deadline. Exit non-zero on any failed expectation, 2 when
-# the model environment is missing, 3 in offline stub mode (never a proof).
+# the model environment is missing, 3 in offline stub mode (never a proof),
+# 4 on a machine with a system tool policy file: the proof names its own.
 # Run it three times in a row before a release.
 #
 #   cargo build -p tumultd -p tumult-cli && (cd web && npm ci && npm run build)
@@ -35,6 +36,12 @@
 # checks that the processes it started are the ones listening before it
 # posts anything.
 set -euo pipefail
+# Beside the system tool policy file the file this proof names would not
+# rule, and the daemon would not start: stop at once.
+if [[ -e /etc/tumult/tools.toon || -L /etc/tumult/tools.toon ]]; then
+    echo "this machine has a system tool policy file (/etc/tumult/tools.toon): the proof names its own file, so it runs only on a machine without one" >&2
+    exit 4
+fi
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$S/../../.." && pwd)"
 BIN=${TUMULT_BIN_DIR:-$REPO/target/debug}
@@ -107,7 +114,7 @@ poll() {
 # Start the daemon; extra arguments are environment assignments.
 start_daemon() {
     require_free "${DAEMON_PORTS[@]}"
-    env "$@" RUST_LOG=warn "$BIN/tumultd" serve >>"$WORK/tumultd.log" 2>&1 &
+    env "$@" TUMULT_TOOL_POLICY="$WORK/tools.toon" RUST_LOG=warn "$BIN/tumultd" serve >>"$WORK/tumultd.log" 2>&1 &
     DPID=$!
     poll 60 "the daemon's /healthz" curl -fs -o /dev/null "$URL/healthz"
     owns "$DPID" "${DAEMON_PORTS[1]}" ||
@@ -201,6 +208,19 @@ fi
 
 command -v ss >/dev/null || { echo "  this proof needs ss (iproute2) to see who is listening"; exit 2; }
 
+# The run of step 4 has two steps of the proof's own: a probe that slows
+# down while the fault holds and settles over a tail of calls, and the
+# fault that raises its flag. The forecast reads how long each probe call
+# took, and no tool of Tumult answers with that shape on its own. As the
+# operator of this private daemon, the proof allows exactly these two
+# steps in a policy file of its work folder, and nothing else.
+sed -e "s|@PROOF_DIR@|$S|g" -e "s|@STATE_DIR@|$WORK/state|g" "$S/latency-fault.toon.in" >"$WORK/latency-fault.toon"
+for step in health hold-latency-fault; do
+    "$BIN/tumult" tools allow-step "$WORK/latency-fault.toon" "$step" \
+        --reason "the forecast proof's own probe and fault" --policy "$WORK/tools.toon" >/dev/null ||
+        fail "could not allow the step $step"
+done
+
 echo "[1] start tumultd on a fresh lake, no sidecar configured"
 require_free "$SIDECAR_PORT"
 start_daemon
@@ -257,7 +277,6 @@ pass "30-step forecast with an 80 % band; the second call is the cached row with
 
 echo "[4] launch a real run through the daemon: 12 s latency fault, sampled every second"
 owns "$DPID" "${DAEMON_PORTS[1]}" || fail "the daemon on ${DAEMON_PORTS[1]} is not the one this run started"
-sed -e "s|@PROOF_DIR@|$S|g" -e "s|@STATE_DIR@|$WORK/state|g" "$S/latency-fault.toon.in" >"$WORK/latency-fault.toon"
 post() { curl -fs -X POST -H 'content-type: application/json' -d "$2" "$URL$1"; }
 REG=$(python3 -c 'import json,sys; print(json.dumps({"toon": open(sys.argv[1]).read()}))' "$WORK/latency-fault.toon" |
     curl -fs -X POST -H 'content-type: application/json' -d @- "$URL/api/runs/validate" |
@@ -271,7 +290,10 @@ RUN_ID=$(py 'print(d["run_id"])' <"$WORK/run.json")
 # break-glass, which the daemon audits.
 owns "$DPID" "${DAEMON_PORTS[1]}" || fail "the daemon on ${DAEMON_PORTS[1]} is no longer the one this run started"
 if [[ "$(py 'print(d["state"])' <"$WORK/run.json")" == pending_approval ]]; then
-    post "/api/runs/$RUN_ID/break-glass" '{"justification":"forecast proof run on a private throwaway daemon"}' >"$WORK/break-glass.json"
+    # A release says which state of the request it is for.
+    SHOWN=$(curl -fs "$URL/api/runs/$RUN_ID" |
+        py 'r=d["approval"]["request"]; print("\"pin\":\"%s\",\"binding\":%d" % (r["pin_hash"], r["binding"]))')
+    post "/api/runs/$RUN_ID/break-glass" "{\"justification\":\"forecast proof run on a private throwaway daemon\",$SHOWN}" >"$WORK/break-glass.json"
     py 'assert d["break_glass"] is True and d["state"]=="queued", d' <"$WORK/break-glass.json"
 fi
 finished() {

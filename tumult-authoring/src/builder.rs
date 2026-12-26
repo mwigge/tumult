@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use indexmap::IndexMap;
 
 use tumult_core::engine::validate_experiment;
-use tumult_core::types::{Activity, ActivityType, Experiment, Hypothesis, Provider, Tolerance};
+use tumult_core::types::{Activity, ActivityType, Experiment, Hypothesis, Provider};
 
 use crate::catalog::{domain_for, FaultCatalog};
 
@@ -50,67 +50,53 @@ pub enum AuthoringError {
     },
 }
 
-/// A steady-state probe specification. Both variants compile to a `process`
-/// probe with a regex tolerance — the runnable shape used throughout the
-/// example experiments.
+/// A steady-state probe specification. It compiles to a `check` of
+/// `tumult-http`, Tumult's own HTTP tool, so no shell runs it and the tool
+/// policy clears it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeSpec {
-    /// Run a shell command; the probe passes when its output matches `expect`.
-    Exec {
-        /// Shell command line (run via `sh -c`).
-        command: String,
-        /// Regex the output must match for the steady state to hold.
-        expect: String,
-    },
-    /// HTTP health check via `curl`; passes when the response matches `expect`.
+    /// An HTTP check: it passes on a 2xx answer whose body matches `expect`.
     Http {
         /// URL to GET.
         url: String,
-        /// Regex the response must match (default `.` — any response).
+        /// Regex the body must match. Empty or `.`: any body.
         expect: String,
     },
 }
 
+/// The seconds a probe of the builder waits for its answer.
+const PROBE_TIMEOUT_S: u64 = 10;
+
 impl ProbeSpec {
-    /// A sensible default probe for `target`: a shell health check that simply
-    /// confirms the host shell is responsive. Callers that know a real health
-    /// endpoint should prefer [`ProbeSpec::Http`] or a tailored
-    /// [`ProbeSpec::Exec`].
+    /// A default probe for `target`: a check of its health URL,
+    /// `http://<target>/health`. Callers that know the real health endpoint
+    /// give it as [`ProbeSpec::Http`].
     #[must_use]
     pub fn default_for(target: &str) -> Self {
-        Self::Exec {
-            command: format!("echo {} steady-state ok", shell_quote(target)),
-            expect: "steady-state ok".to_string(),
-        }
-    }
-
-    /// Convert to the underlying shell command and expected-output regex.
-    fn command_and_expect(&self) -> (String, String) {
-        match self {
-            Self::Exec { command, expect } => (command.clone(), expect.clone()),
-            Self::Http { url, expect } => (
-                format!("curl -fsS {}", shell_quote(url)),
-                if expect.is_empty() {
-                    ".".to_string()
-                } else {
-                    expect.clone()
-                },
-            ),
+        Self::Http {
+            url: format!("http://{target}/health"),
+            expect: String::new(),
         }
     }
 
     fn to_activity(&self, name: &str) -> Activity {
-        let (command, expect) = self.command_and_expect();
+        let Self::Http { url, expect } = self;
+        let mut arguments = HashMap::from([
+            ("url".to_string(), serde_json::json!(url)),
+            ("timeout_s".to_string(), serde_json::json!(PROBE_TIMEOUT_S)),
+        ]);
+        if !expect.is_empty() && expect != "." {
+            arguments.insert("body_regex".to_string(), serde_json::json!(expect));
+        }
         Activity {
             name: name.to_string(),
             activity_type: ActivityType::Probe,
-            provider: Provider::Process {
-                path: "sh".to_string(),
-                arguments: vec!["-c".to_string(), command],
-                env: HashMap::new(),
-                timeout_s: Some(10.0),
+            provider: Provider::Native {
+                plugin: tumult_core::tool_policy::HTTP_PLUGIN.to_string(),
+                function: "check".to_string(),
+                arguments,
             },
-            tolerance: Some(Tolerance::Regex { pattern: expect }),
+            tolerance: None,
             pause_before_s: None,
             pause_after_s: None,
             background: false,
@@ -138,22 +124,19 @@ pub struct ScaffoldRequest {
     pub probe: ProbeSpec,
 }
 
-/// Single-quote a value for safe interpolation into a `sh -c` command line:
-/// wrapped in single quotes, with embedded quotes escaped as `'\''`.
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
 /// Native (compiled-in Rust) plugin names: the plugins of the shared
 /// composition root, `tumult_exec::native_registry` (a test in `tumult-mcp`,
 /// which sees both, fails when they differ). Every other plugin name is a
 /// script plugin, dispatched through the discovery search paths at runtime.
-pub const NATIVE_PLUGINS: [&str; 5] = [
+pub const NATIVE_PLUGINS: [&str; 8] = [
     "tumult-kubernetes",
     "tumult-ssh",
     "tumult-net",
     "tumult-cloud",
     "tumult-windows",
+    "tumult-http",
+    "tumult-hold",
+    "tumult-agentic",
 ];
 
 /// The provider for a scaffolded step: `native` for the compiled-in plugins,
@@ -197,8 +180,35 @@ pub fn build_experiment(
     catalog: &FaultCatalog,
 ) -> Result<Experiment, AuthoringError> {
     let experiment = build_experiment_unvalidated(request, catalog);
-    validate_experiment(&experiment).map_err(|e| AuthoringError::Validation(e.to_string()))?;
+    validate_built(&experiment)?;
     Ok(experiment)
+}
+
+/// What `tumult validate` checks of a built experiment, and the
+/// `body_regex` of its HTTP probe, which the tool policy judges before a
+/// run.
+///
+/// # Errors
+///
+/// Returns [`AuthoringError::Validation`] when the experiment does not
+/// validate or a `body_regex` is not one the tool policy takes.
+pub fn validate_built(experiment: &Experiment) -> Result<(), AuthoringError> {
+    validate_experiment(experiment).map_err(|e| AuthoringError::Validation(e.to_string()))?;
+    let probes = experiment
+        .steady_state_hypothesis
+        .iter()
+        .flat_map(|hypothesis| hypothesis.probes.iter());
+    for probe in probes {
+        let Provider::Native { arguments, .. } = &probe.provider else {
+            continue;
+        };
+        let Some(pattern) = arguments.get("body_regex").and_then(|value| value.as_str()) else {
+            continue;
+        };
+        tumult_core::tool_policy::body_regex(pattern)
+            .map_err(|rule| AuthoringError::Validation(format!("probe {}: {rule}", probe.name)))?;
+    }
+    Ok(())
 }
 
 /// Build an [`Experiment`] from a scaffold request without validating it.
@@ -304,7 +314,31 @@ pub fn build_experiment_toon(
 ///
 /// Returns [`AuthoringError::Encode`] if TOON encoding fails.
 pub fn encode_experiment(experiment: &Experiment) -> Result<String, AuthoringError> {
-    toon_format::encode_default(experiment).map_err(|e| AuthoringError::Encode(e.to_string()))
+    let mut value =
+        serde_json::to_value(experiment).map_err(|e| AuthoringError::Encode(e.to_string()))?;
+    sort_arguments(&mut value);
+    tumult_core::toon::write(&value).map_err(|e| AuthoringError::Encode(e.to_string()))
+}
+
+/// Sort the keys of each `arguments` map of `value`. A provider keeps its
+/// arguments in a hash map, so without this the same experiment could be
+/// encoded in another order each time, and the registry would see another
+/// definition.
+fn sort_arguments(value: &mut serde_json::Value) {
+    let Some(map) = value.as_object_mut() else {
+        if let Some(items) = value.as_array_mut() {
+            items.iter_mut().for_each(sort_arguments);
+        }
+        return;
+    };
+    for (key, child) in map.iter_mut() {
+        if key == "arguments" {
+            if let Some(arguments) = child.as_object_mut() {
+                arguments.sort_keys();
+            }
+        }
+        sort_arguments(child);
+    }
 }
 
 /// The complementary undo action for a `plugin::action`, if one exists. Used
@@ -315,13 +349,17 @@ pub fn rollback_action(plugin: &str, action: &str) -> Option<&'static str> {
         ("tumult-network", "add-latency" | "add-packet-loss" | "add-corruption") => {
             Some("reset-tc")
         }
-        ("tumult-network", "block-dns" | "redirect-dns") => Some("block-dns-rollback"),
+        ("tumult-network", "block-dns") => Some("block-dns-rollback"),
+        ("tumult-network", "redirect-dns") => Some("redirect-dns-rollback"),
         ("tumult-containers", "pause-container") => Some("unpause-container"),
         ("tumult-containers", "stop-container") => Some("start-container"),
         ("tumult-timewarp", "skew-clock" | "advance-clock-past-cert-expiry") => {
             Some("restore-clock")
         }
         ("tumult-timewarp", "entropy-drain") => Some("stop-entropy-drain"),
+        ("tumult-network", "partition-host") => Some("partition-host-rollback"),
+        ("tumult-kafka", "partition-broker") => Some("partition-broker-rollback"),
+        ("tumult-db-postgres", "stop-primary") => Some("start-primary"),
         _ => None,
     }
 }
@@ -352,6 +390,8 @@ mod tests {
     /// A catalog entry of `tumult-network` whose script reads `args`.
     fn entry(name: &str, args: &[&str]) -> CatalogAction {
         CatalogAction {
+            takes_no_arguments: false,
+            on_a_service: None,
             plugin: "tumult-network".into(),
             name: name.into(),
             description: String::new(),
@@ -360,6 +400,7 @@ mod tests {
                 .iter()
                 .map(|arg| CatalogArg {
                     name: (*arg).into(),
+                    kind: String::new(),
                     required: false,
                     description: String::new(),
                 })
@@ -370,6 +411,7 @@ mod tests {
     /// The network actions of the tests: `add-latency` and its undo.
     fn catalog() -> FaultCatalog {
         FaultCatalog {
+            plugins: Vec::new(),
             domains: vec![CatalogDomain {
                 domain: Domain::Network,
                 label: "Network".into(),
@@ -442,7 +484,7 @@ mod tests {
 
     #[test]
     fn an_undo_action_the_catalog_does_not_list_gets_no_rollback() {
-        let exp = build_experiment(&sample_request(), &FaultCatalog { domains: vec![] }).unwrap();
+        let exp = build_experiment(&sample_request(), &FaultCatalog::default()).unwrap();
 
         assert!(exp.rollbacks.is_empty(), "{:?}", exp.rollbacks);
     }
@@ -509,8 +551,25 @@ mod tests {
         assert!(exp.rollbacks.is_empty());
     }
 
+    /// The arguments of the `tumult-http` check of `probe`.
+    fn check_arguments(probe: &Activity) -> &HashMap<String, serde_json::Value> {
+        let Provider::Native {
+            plugin,
+            function,
+            arguments,
+        } = &probe.provider
+        else {
+            panic!("expected a native step, got {:?}", probe.provider);
+        };
+        assert_eq!(
+            (plugin.as_str(), function.as_str()),
+            ("tumult-http", "check")
+        );
+        arguments
+    }
+
     #[test]
-    fn http_probe_builds_curl_command() {
+    fn an_http_probe_is_a_check_of_tumult_http() {
         let mut req = sample_request();
         req.probe = ProbeSpec::Http {
             url: "http://localhost:8080/health".to_string(),
@@ -518,16 +577,15 @@ mod tests {
         };
         let exp = build_experiment(&req, &catalog()).unwrap();
         let probe = &exp.steady_state_hypothesis.unwrap().probes[0];
-        let Provider::Process { arguments, .. } = &probe.provider else {
-            panic!("expected process provider");
-        };
-        assert!(arguments[1].contains("curl -fsS 'http://localhost:8080/health'"));
+        let arguments = check_arguments(probe);
+        assert_eq!(arguments["url"], "http://localhost:8080/health");
+        assert_eq!(arguments["body_regex"], "ok");
+        assert_eq!(arguments["timeout_s"], 10);
+        assert!(probe.tolerance.is_none(), "{:?}", probe.tolerance);
     }
 
     #[test]
-    fn interpolated_probe_values_are_shell_quoted() {
-        // A URL carrying shell metacharacters must not break out of its
-        // single-quoted slot in the generated `sh -c` command.
+    fn a_probe_url_stays_an_argument_and_is_never_shell_text() {
         let mut req = sample_request();
         req.probe = ProbeSpec::Http {
             url: "http://x/'; rm -rf / #".to_string(),
@@ -535,34 +593,22 @@ mod tests {
         };
         let exp = build_experiment(&req, &catalog()).unwrap();
         let probe = &exp.steady_state_hypothesis.unwrap().probes[0];
-        let Provider::Process { arguments, .. } = &probe.provider else {
-            panic!("expected process provider");
-        };
-        assert_eq!(
-            arguments[1], "curl -fsS 'http://x/'\\''; rm -rf / #'",
-            "url must be single-quoted with embedded quotes escaped: {}",
-            arguments[1]
-        );
+        assert_eq!(check_arguments(probe)["url"], "http://x/'; rm -rf / #");
     }
 
     #[test]
-    fn default_probe_quotes_target() {
-        // Double quotes pass through verbatim inside single quotes; an
-        // embedded single quote is escaped as '\''.
-        let probe = ProbeSpec::default_for("web'; rm -rf /; '");
-        let ProbeSpec::Exec { command, .. } = probe else {
-            panic!("expected exec probe");
-        };
-        assert_eq!(command, "echo 'web'\\''; rm -rf /; '\\''' steady-state ok");
-
-        let probe = ProbeSpec::default_for("web\"; touch /tmp/pwned; \"");
-        let ProbeSpec::Exec { command, .. } = probe else {
-            panic!("expected exec probe");
-        };
+    fn the_default_probe_checks_the_health_url_of_the_target() {
+        let probe = ProbeSpec::default_for("checkout-api");
         assert_eq!(
-            command,
-            "echo 'web\"; touch /tmp/pwned; \"' steady-state ok"
+            probe,
+            ProbeSpec::Http {
+                url: "http://checkout-api/health".to_string(),
+                expect: String::new(),
+            }
         );
+        let exp = build_experiment(&sample_request(), &catalog()).unwrap();
+        let probe = &exp.steady_state_hypothesis.unwrap().probes[0];
+        assert_eq!(check_arguments(probe)["url"], "http://checkout-api/health");
     }
 
     #[test]
@@ -581,7 +627,25 @@ mod tests {
     }
 
     #[test]
-    fn http_probe_with_empty_expect_matches_any_response() {
+    fn the_same_request_is_encoded_the_same_every_time() {
+        let mut req = sample_request();
+        req.probe = ProbeSpec::Http {
+            url: "http://localhost:8080/health".to_string(),
+            expect: "ok".to_string(),
+        };
+        let first = build_experiment_toon(&req, &catalog()).unwrap();
+        for _ in 0..20 {
+            assert_eq!(build_experiment_toon(&req, &catalog()).unwrap(), first);
+        }
+        assert!(first.starts_with("version: v1\ntitle: "), "{first}");
+        let url = first.find("url:").unwrap();
+        let regex = first.find("body_regex:").unwrap();
+        let timeout = first.find("timeout_s: 10").unwrap();
+        assert!(regex < timeout && timeout < url, "{first}");
+    }
+
+    #[test]
+    fn an_http_probe_with_an_empty_expect_has_no_body_rule() {
         let mut req = sample_request();
         req.probe = ProbeSpec::Http {
             url: "http://localhost:8080/health".to_string(),
@@ -589,17 +653,17 @@ mod tests {
         };
         let exp = build_experiment(&req, &catalog()).unwrap();
         let probe = &exp.steady_state_hypothesis.unwrap().probes[0];
-        let Some(Tolerance::Regex { pattern }) = &probe.tolerance else {
-            panic!("expected regex tolerance");
-        };
-        assert_eq!(pattern, ".");
+        let arguments = check_arguments(probe);
+        let mut names: Vec<&String> = arguments.keys().collect();
+        names.sort();
+        assert_eq!(names, ["timeout_s", "url"]);
     }
 
     #[test]
     fn malformed_probe_regex_fails_validation() {
         let mut req = sample_request();
-        req.probe = ProbeSpec::Exec {
-            command: "echo hi".to_string(),
+        req.probe = ProbeSpec::Http {
+            url: "http://localhost:8080/health".to_string(),
             expect: "([invalid".to_string(),
         };
         let err = build_experiment(&req, &catalog()).unwrap_err();
@@ -622,12 +686,15 @@ mod tests {
         ] {
             assert_eq!(rollback_action(plugin, action), Some("reset-tc"));
         }
-        for action in ["block-dns", "redirect-dns"] {
-            assert_eq!(
-                rollback_action("tumult-network", action),
-                Some("block-dns-rollback")
-            );
-        }
+        assert_eq!(
+            rollback_action("tumult-network", "block-dns"),
+            Some("block-dns-rollback")
+        );
+        assert_eq!(
+            rollback_action("tumult-network", "redirect-dns"),
+            Some("redirect-dns-rollback"),
+            "a redirect is undone by its own rollback, as the shipped example does"
+        );
         assert_eq!(
             rollback_action("tumult-containers", "pause-container"),
             Some("unpause-container")
@@ -648,5 +715,28 @@ mod tests {
         );
         assert_eq!(rollback_action("tumult-network", "unknown"), None);
         assert_eq!(rollback_action("unknown-plugin", "add-latency"), None);
+    }
+
+    #[test]
+    fn rollback_action_names_the_undo_of_a_partition_and_of_a_stopped_primary() {
+        for (plugin, action, undo) in [
+            (
+                "tumult-network",
+                "partition-host",
+                "partition-host-rollback",
+            ),
+            (
+                "tumult-kafka",
+                "partition-broker",
+                "partition-broker-rollback",
+            ),
+            ("tumult-db-postgres", "stop-primary", "start-primary"),
+        ] {
+            assert_eq!(
+                rollback_action(plugin, action),
+                Some(undo),
+                "{plugin}::{action}"
+            );
+        }
     }
 }

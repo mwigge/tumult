@@ -1,5 +1,5 @@
 title: config-service restore from backup after a wipe
-description: Disaster recovery test of the config store of the docs pictures, with its RTO and RPO. Write markers, back the store up and write for 2 more seconds. Then the store is lost, as a cyber attack would wipe it, and the backup is restored. The steady state reads the store and the markers it kept. The RTO runs from the first read that saw the outage to the read where the store was back. The RPO is the seconds of confirmed markers the restore lost. The lab is a folder of files that data.py makes.
+description: Disaster recovery test of the config store of the docs pictures, with its RTO and RPO. Write markers, back the store up and write for 2 more seconds. Then the store is lost, as a cyber attack would wipe it, and the backup is restored. The steady state reads the store and the markers it kept. The RTO runs from the first read that saw the outage to the read where the store was back. The RPO is the seconds of confirmed markers the restore lost. The store is a file of tumult-rehearsal in the folder of the run, with one marker kept and backed up before the run.
 
 tags[3]: dr, restore, rpo
 kind: dr
@@ -27,25 +27,57 @@ regulatory:
       evidence: The journal of the run, with its RTO and RPO
   scenarios[1]: cyber_attack
 
+controls[2]:
+  - name: seed-the-store
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: write-markers
+      arguments:
+        area: config
+        at: before_experiment
+        name: store
+        ledger: ledger
+        marker_count: 1
+      timeout_s: 5.0
+  - name: seed-the-backup
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: copy-file
+      arguments:
+        area: config
+        at: before_experiment
+        from: store
+        to: backup
+      timeout_s: 5.0
+
 steady_state_hypothesis:
   title: The config store answers and its markers can be read
   probes[2]:
     - name: store-answers
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[3]: "${lab}/lab.sh", "${lab}", up
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: config
+          name: store
         timeout_s: 5.0
       tolerance:
         type: regex
-        pattern: "^up$"
+        pattern: "^present$"
     - name: markers-lost
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[3]: "${lab}/lab.sh", "${lab}", lost
+        type: script
+        plugin: tumult-rehearsal
+        function: markers-lost
+        arguments:
+          area: config
+          name: store
+          ledger: ledger
         timeout_s: 5.0
       tolerance:
         type: number
@@ -54,38 +86,61 @@ method[5]:
   - name: write-before-the-backup
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[4]: "${lab}/lab.sh", "${lab}", write, "3"
+      type: script
+      plugin: tumult-rehearsal
+      function: write-markers
+      arguments:
+        area: config
+        name: store
+        ledger: ledger
+        marker_count: 6
+        interval_ms: 500
       timeout_s: 10.0
   - name: back-up-the-store
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[3]: "${lab}/lab.sh", "${lab}", backup
+      type: script
+      plugin: tumult-rehearsal
+      function: copy-file
+      arguments:
+        area: config
+        from: store
+        to: backup
       timeout_s: 5.0
   - name: write-after-the-backup
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[4]: "${lab}/lab.sh", "${lab}", write, "2"
+      type: script
+      plugin: tumult-rehearsal
+      function: write-markers
+      arguments:
+        area: config
+        name: store
+        ledger: ledger
+        marker_count: 4
+        interval_ms: 500
       timeout_s: 10.0
   - name: lose-the-store
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "rm -f '${lab}/up' '${lab}/store' && echo the store is gone"
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: config
+        name: store
       timeout_s: 5.0
     pause_after_s: 3.0
   - name: restore-the-backup
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[3]: "${lab}/lab.sh", "${lab}", restore
+      type: script
+      plugin: tumult-rehearsal
+      function: copy-file
+      arguments:
+        area: config
+        from: backup
+        to: store
       timeout_s: 5.0
 
 rollbacks[0]:

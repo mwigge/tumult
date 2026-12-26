@@ -123,7 +123,8 @@ jobs:
     # JSON/Parquet add native compilation; allow that work and cache upload
     # to finish so the next run does not repeat another cold build. The
     # 3.0 workspace (35 crates, DuckDB 2.0) was still linking after 66 min.
-    timeout-minutes: 150
+    # The 10,000 tests of 3.1.2 were cut off at 150 min on a slow runner.
+    timeout-minutes: 240
     env:
       # Linking the big test binaries (duckdb/parquet static libs) with full
       # debuginfo nearly fills the runner disk and ld dies with SIGBUS —
@@ -177,7 +178,10 @@ jobs:
       # Fail on unused dependencies declared in Cargo.toml (respects
       # [package.metadata.cargo-machete] ignore lists).
       - run: cargo machete --with-metadata
-      - run: cargo nextest run --all-features
+      # Why: the runner forbids user namespaces, and the tests of whom Tumult may signal need one.
+      - name: Let a test make its own pid space
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: cargo nextest run --all-features --no-fail-fast
       # A browser without a network opens the report the binary of this
       # build writes: every chart is drawn, and no text of a journal is
       # markup.
@@ -392,11 +396,24 @@ jobs:
       # in ALLOWED inside the script.
       - run: python3 scripts/test-check-sql-quoting.py
       - run: python3 scripts/check-sql-quoting.py
+      # A check, an approval and a run read one TOON text alike: only
+      # tumult-core/src/toon.rs calls the library.
+      - run: python3 scripts/test-check-toon-reader.py
+      - run: python3 scripts/check-toon-reader.py
+      # A value of a step reaches a bundled plugin script as a TUMULT_*
+      # variable, and no script runs it as code or changes the host beyond
+      # its fault (the rules are in the script).
+      - run: python3 scripts/test-check-plugin-scripts.py
+      - run: python3 scripts/check-plugin-scripts.py
       # The lake column reference (docs/reference/lake/) lists every table,
       # view and column of the kept catalog of a fresh lake, with its type.
       - run: python3 scripts/test-check-lake-docs.py
       - run: python3 scripts/check-lake-docs.py
       - run: python3 scripts/test-distribution.py
+      # The images: the programs of the tools, the user and what is writable.
+      - run: python3 scripts/test-container-images.py
+      # The proxy before the Docker socket of the demo, with a stand-in Docker.
+      - run: python3 scripts/test-docker-proxy.py
       - run: python3 scripts/test-lab-reset.py
       - run: python3 scripts/test-lab-check.py
       - run: python3 scripts/test-lab-journey.py
@@ -405,8 +422,14 @@ jobs:
       # (chaos-lab/scripts/install_tumult.py), so a release can not leave
       # the pin behind.
       - run: python3 scripts/test-check-lab-pin.py
+      - run: python3 scripts/test-check-distributions.py
       - run: python3 scripts/check-lab-pin.py
+      # Free process steps per group and place must not go up; the groups
+      # that moved to tumult-http, tumult-hold or a bundled script stay at zero.
+      - run: python3 scripts/test-check-process-steps.py
+      - run: python3 scripts/check-process-steps.py --check
       - run: python3 scripts/test-demo-slos.py
+      - run: python3 scripts/test-demo-seed.py
       - run: bash -n scripts/smoke-daemon-image.sh
       - run: python3 scripts/test-smoke-daemon-image.py
       - run: python3 scripts/test-smoke-daemon-binary.py
@@ -415,9 +438,13 @@ jobs:
       - run: bash -n scripts/demo-check.sh
       - run: python3 scripts/test-starmap-check.py
       - run: python3 scripts/test-check-proof-journals.py
+      - run: python3 scripts/test-run-examples-proof.py
       - run: python3 scripts/test-dr-check.py
       - run: python3 scripts/test-incident-check.py
       - run: python3 scripts/test-slo-dora-check.py
+      - run: python3 scripts/test-stack-run.py
+      # Nothing calls a tool over HTTP that the MCP server refuses there.
+      - run: python3 scripts/test-mcp-tools-over-http.py
       - run: bash -n scripts/demo-topology.sh
       - run: python3 scripts/test-demo-topology.py
       - run: python3 scripts/test-demo-star-map-topology.py
@@ -429,6 +456,9 @@ jobs:
       # Every picture a page names exists, and every picture of docs/images
       # and docs/assets is named by a page or listed in images-allow.txt.
       - run: python3 scripts/test-check-images.py
+      # The list of the docs pictures: every picture a page asks for has an
+      # entry, and every address, id and text of an entry is in the source.
+      - run: python3 scripts/test-docs-shots.py
       - run: python3 scripts/test-check-docs.py
       # A docs page has a diagram, a table and no long run of prose.
       - run: python3 scripts/test-check-doc-density.py

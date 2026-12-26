@@ -201,6 +201,7 @@ pub(crate) fn experiment_builder() -> Experiment {
         controls: vec![],
         steady_state_hypothesis: None,
         method: vec![action("inject-fault")],
+        rollbacks_only_after_method: false,
         rollbacks: vec![],
         estimate: None,
         baseline: None,

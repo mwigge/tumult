@@ -234,6 +234,7 @@ mod tests {
             duration_s,
             thresholds: HashMap::new(),
             profile,
+            max_rps: None,
         }
     }
 

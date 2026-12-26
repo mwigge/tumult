@@ -227,9 +227,17 @@ async fn the_gameday_filter_of_the_run_list_keeps_the_scope_rule() {
 /// Preview data must never carry server-resolved credentials, even for an operator.
 #[tokio::test]
 async fn preview_redacts_resolved_secrets() {
-    let srv = spawn_server().await;
+    let folder = tempfile::tempdir().unwrap();
+    // The secret folder is apart from the folder of the policy file.
+    let secrets = folder.path().join("secrets");
+    std::fs::create_dir(&secrets).unwrap();
+    let policy =
+        tumult_test_utils::tool_policy_listing(folder.path(), &[], &[secrets.as_path()], &[]);
+    let sources: tumult_ingest::runs::ServerSources =
+        std::sync::Arc::new(move || Ok(std::sync::Arc::clone(&policy)));
+    let srv = spawn_server_reading(sources.clone()).await;
     let token = add_scoped_token(&srv, "preview-op", "operator", &[]).await;
-    let secret = tempfile::NamedTempFile::new().unwrap();
+    let secret = tempfile::NamedTempFile::new_in(&secrets).unwrap();
     std::fs::write(secret.path(), "synthetic-preview-secret-123").unwrap();
     let toon = format!("title: secret preview\nsecrets:\n  demo:\n    token:\n      type: file\n      path: {}\nmethod[1]:\n  - name: preview\n    activity_type: probe\n    provider:\n      type: process\n      path: echo\n      arguments[1]: \"${{secrets.demo.token}}\"\n", secret.path().display());
     let (status, registered) = post_auth(
@@ -255,7 +263,8 @@ async fn preview_redacts_resolved_secrets() {
         "preview exposed a secret"
     );
     assert!(preview.to_string().contains("[REDACTED]"));
-    let (resolved, injected) = tumult_ingest::prepare_run(&toon, &Default::default()).unwrap();
+    let (resolved, injected) =
+        tumult_ingest::prepare_run(&toon, &Default::default(), &sources).unwrap();
     let private_hash =
         tumult_ingest::execution_policy::execution_hash(&resolved, &injected).unwrap();
     assert_ne!(
@@ -515,7 +524,6 @@ async fn scoped_admin_cannot_escape_through_global_operations() {
     }
     for path in [
         "/api/users",
-        "/api/tokens",
         "/api/webhooks",
         "/api/lake/export",
         "/api/import/journal",
@@ -525,6 +533,14 @@ async fn scoped_admin_cannot_escape_through_global_operations() {
             403,
             "{path}"
         );
+    }
+    // A user with environments makes only a token for MCP of their own.
+    for body in [
+        json!({"name": "wider"}),
+        json!({"name": "wider", "kind": "mcp", "user_id": "u-other"}),
+    ] {
+        let (status, said) = post_auth(&srv.base, "/api/tokens", &token, body).await;
+        assert_eq!(status, 403, "{said}");
     }
 }
 
@@ -674,6 +690,7 @@ impl Parked {
                 requested_by: "requester".into(),
                 requested_at_ns: now_ns(),
                 expires_at_ns: now_ns() + 3600 * NS,
+                tools: None,
             })
             .map_err(|e| e.to_string())?;
         }

@@ -19,8 +19,9 @@ use crate::tools::{cap_text, StructuredReport};
 /// Returns [`ToolError::Execution`] if plugin discovery fails or the catalog
 /// cannot be serialized.
 pub fn fault_catalog() -> Result<StructuredReport, ToolError> {
-    let catalog =
-        tumult_authoring::build_catalog().map_err(|e| ToolError::Execution(e.to_string()))?;
+    let mut catalog = tumult_authoring::build_catalog();
+    tumult_authoring::catalog::add_native_functions(&mut catalog, tumult_exec::native_registry());
+    as_a_service_offers(&mut catalog);
 
     let structured = tumult_authoring::catalog_summary(&catalog);
     let text = serde_json::to_string_pretty(&serde_json::Value::Object(structured.clone()))
@@ -29,6 +30,97 @@ pub fn fault_catalog() -> Result<StructuredReport, ToolError> {
         text: cap_text(text, "full catalog in structuredContent"),
         structured,
     })
+}
+
+/// A value of a target of `kind`, as a step names one.
+fn sample_target(kind: tumult_plugin::manifest::TargetKind) -> &'static str {
+    use tumult_plugin::manifest::TargetKind;
+    match kind {
+        TargetKind::Host => "db.lab.test",
+        TargetKind::HostPort => "db.lab.test:9092",
+        TargetKind::Address | TargetKind::AddressList => "10.0.0.5",
+        TargetKind::Container => "app",
+        TargetKind::Url => "http://db.lab.test:8080/",
+        TargetKind::Namespace => "shop",
+    }
+}
+
+/// A step of `function` of `plugin` that names a sample target in each of
+/// its required target arguments and gives no other argument, as the judge
+/// sees a step that runs it.
+pub(crate) fn sample_step(
+    plugins: &tumult_plugin::discovery::DiscoveryReport,
+    plugin: &str,
+    function: &str,
+) -> tumult_core::types::Provider {
+    use tumult_core::types::Provider;
+    let mut arguments = std::collections::HashMap::new();
+    if let Some(native) = tumult_exec::native_registry().get(plugin) {
+        for (name, kind) in native.targets(function) {
+            let required = native
+                .arguments(function)
+                .iter()
+                .any(|argument| argument.name == *name && argument.required);
+            if required {
+                arguments.insert((*name).to_string(), sample_target(*kind).into());
+            }
+        }
+        return Provider::Native {
+            plugin: plugin.to_string(),
+            function: function.to_string(),
+            arguments,
+        };
+    }
+    let declared = plugins
+        .find(plugin)
+        .and_then(|found| found.manifest.function(function))
+        .map(|found| found.arguments.to_vec())
+        .unwrap_or_default();
+    for argument in declared {
+        if let (Some(kind), true) = (argument.target, argument.required) {
+            arguments.insert(argument.name, sample_target(kind).into());
+        }
+    }
+    Provider::Script {
+        plugin: plugin.to_string(),
+        function: function.to_string(),
+        arguments,
+        timeout_s: None,
+    }
+}
+
+/// Keep in `catalog` what a service may run, by the judge of a service with
+/// an empty tool policy on the [`sample_step`] of each function: a function
+/// it always refuses, such as one on a Kubernetes node, is left out, and one
+/// it runs only under an entry of the operator says so, with why.
+fn as_a_service_offers(catalog: &mut tumult_authoring::FaultCatalog) {
+    use tumult_core::tool_policy::{Rule, Seat, ToolPolicy, Verdict};
+    let policy = ToolPolicy::without_file().on_seat(Seat::Service);
+    let plugins = tumult_exec::policy::plugins_of(&policy);
+    for domain in &mut catalog.domains {
+        domain.actions.retain_mut(|action| {
+            let step = sample_step(&plugins, &action.plugin, &action.name);
+            match tumult_exec::policy::judge(&policy, &plugins, &step) {
+                Verdict::Cleared { .. } => true,
+                Verdict::Refused {
+                    rule: Rule::ClusterWide,
+                } => false,
+                Verdict::Refused { rule } => {
+                    action.on_a_service = Some(operator_note(&rule));
+                    true
+                }
+            }
+        });
+    }
+    catalog.domains.retain(|domain| !domain.actions.is_empty());
+}
+
+/// What a service needs before a step of `action` runs: the `rule` its
+/// sample step meets first. The judge meets the `service_functions` entry
+/// of a function its manifest marks before any other list, so the note of
+/// such a function names the exact form of its entry.
+fn operator_note(rule: &tumult_core::tool_policy::Rule) -> String {
+    format!("needs an operator entry: {rule}")
 }
 
 /// Inputs for [`scaffold_experiment`], mirroring the tool's argument schema.
@@ -43,12 +135,13 @@ pub struct ScaffoldArgs<'a> {
     pub args: &'a serde_json::Map<String, serde_json::Value>,
     /// Logical target of the fault.
     pub target: &'a str,
-    /// Shell command for the steady-state probe (mutually exclusive with
-    /// `probe_url`; falls back to a default health check when both are absent).
+    /// A shell command for the steady-state probe: refused, since a step
+    /// runs only the tools Tumult provides.
     pub probe_command: Option<&'a str>,
-    /// HTTP URL for the steady-state probe (health check via `curl`).
+    /// HTTP URL for the steady-state probe, a check of `tumult-http`.
+    /// Without it, the probe checks `http://<target>/health`.
     pub probe_url: Option<&'a str>,
-    /// Regex the probe output/response must match.
+    /// Regex the body of the answer must match.
     pub probe_expect: Option<&'a str>,
     /// Experiment title (defaults to `<action> — <target>`).
     pub title: Option<&'a str>,
@@ -73,8 +166,7 @@ pub struct ScaffoldArgs<'a> {
 /// the catalog, or [`ToolError::Execution`] if plugin discovery or TOON
 /// encoding fails.
 pub fn scaffold_experiment(args: &ScaffoldArgs<'_>) -> Result<StructuredReport, ToolError> {
-    let catalog =
-        tumult_authoring::build_catalog().map_err(|e| ToolError::Execution(e.to_string()))?;
+    let catalog = tumult_authoring::build_catalog();
     let outcome = tumult_authoring::scaffold_from_catalog(
         &catalog,
         &ScaffoldInput {
@@ -89,9 +181,9 @@ pub fn scaffold_experiment(args: &ScaffoldArgs<'_>) -> Result<StructuredReport, 
         },
     )
     .map_err(|e| match e {
-        ScaffoldError::UnqualifiedAction | ScaffoldError::UnknownAction(_) => {
-            ToolError::InvalidInput(e.to_string())
-        }
+        ScaffoldError::UnqualifiedAction
+        | ScaffoldError::UnknownAction(_)
+        | ScaffoldError::ProbeCommand => ToolError::InvalidInput(e.to_string()),
         ScaffoldError::Encode(inner) => ToolError::Execution(inner.to_string()),
     })?;
 
@@ -107,14 +199,170 @@ pub fn scaffold_experiment(args: &ScaffoldArgs<'_>) -> Result<StructuredReport, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tumult_core::tool_policy::{Rule, Seat, ToolPolicy, Verdict};
 
-    /// Scaffolding resolves actions against the live catalog, so tests point
-    /// discovery at the workspace's real `plugins/` directory for as long as
-    /// the returned guard lives.
-    fn point_discovery_at_workspace_plugins() -> tumult_test_utils::EnvGuard {
-        crate::tools::test_support::plugin_path_guard(
-            &crate::tools::test_support::workspace_plugins_dir(),
-        )
+    /// Scaffolding resolves actions against the live catalog, so tests hold
+    /// the listings at the bundled plugins for as long as the returned guard
+    /// lives.
+    fn point_discovery_at_workspace_plugins() -> crate::tools::test_support::PluginsGuard {
+        crate::tools::test_support::bundled_only_guard()
+    }
+
+    #[test]
+    fn the_fault_catalog_lists_the_native_functions_that_declare_their_arguments() {
+        let _plugins = point_discovery_at_workspace_plugins();
+
+        let report = fault_catalog().unwrap();
+
+        let actions: Vec<&serde_json::Value> = report.structured["domains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|domain| domain["actions"].as_array().unwrap())
+            .collect();
+        let check = actions
+            .iter()
+            .find(|a| a["plugin"] == "tumult-http" && a["name"] == "check")
+            .expect("tumult-http check in the catalog");
+        assert_eq!(check["kind"], "probe");
+        assert_eq!(check["args"][0]["name"], "url");
+        assert_eq!(check["args"][0]["required"], true);
+        assert!(actions
+            .iter()
+            .any(|a| a["plugin"] == "tumult-hold" && a["name"] == "hold" && a["kind"] == "action"));
+        // Every native function declares the arguments it reads, so it
+        // joins the catalog with them, in the order it declares them.
+        let delete_pod = actions
+            .iter()
+            .find(|a| a["plugin"] == "tumult-kubernetes" && a["name"] == "delete_pod")
+            .expect("tumult-kubernetes delete_pod in the catalog");
+        let names: Vec<&str> = delete_pod["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["namespace", "name", "grace_period_seconds"]);
+    }
+
+    /// The verdict of a service with an empty tool policy on the sample
+    /// step of `action`.
+    fn on_an_empty_service(action: &serde_json::Value) -> Verdict {
+        let policy = ToolPolicy::without_file().on_seat(Seat::Service);
+        let plugins = tumult_exec::policy::plugins_of(&policy);
+        let step = sample_step(
+            &plugins,
+            action["plugin"].as_str().unwrap(),
+            action["name"].as_str().unwrap(),
+        );
+        tumult_exec::policy::judge(&policy, &plugins, &step)
+    }
+
+    #[test]
+    fn the_fault_catalog_offers_what_a_service_runs_and_marks_what_needs_an_operator_entry() {
+        let _plugins = point_discovery_at_workspace_plugins();
+
+        let report = fault_catalog().unwrap();
+
+        let actions: Vec<&serde_json::Value> = report.structured["domains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|domain| domain["actions"].as_array().unwrap())
+            .collect();
+        let find = |plugin: &str, name: &str| {
+            actions
+                .iter()
+                .find(|a| a["plugin"] == plugin && a["name"] == name)
+                .copied()
+        };
+        for node in ["cordon_node", "uncordon_node", "drain_node", "node_status"] {
+            assert!(find("tumult-kubernetes", node).is_none(), "{node}");
+        }
+        // The mark names the rule a step of the function meets first: the
+        // entry of a marked function, in the form its step needs, else a
+        // target it must name.
+        for (plugin, name, rule) in [
+            (
+                "tumult-net",
+                "inject_latency",
+                "uses tumult-net/inject_latency, which this server runs only when it is listed. An admin \
+                 lists each function that can do much harm. Ask an admin, who can list it with: \
+                 tumult tools allow-function tumult-net/inject_latency",
+            ),
+            (
+                "tumult-db-postgres",
+                "drop-database",
+                "uses tumult-db-postgres/drop-database, which this server runs only when it is listed. An admin \
+                 lists each function that can do much harm. Ask an admin, who can list it with: \
+                 tumult tools allow-function tumult-db-postgres/drop-database --for <the pg_database of the \
+                 step>",
+            ),
+            (
+                "tumult-containers",
+                "kill-container",
+                "names a target in container_id that is not listed",
+            ),
+            (
+                "tumult-windows",
+                "network_blackhole",
+                "uses tumult-windows/network_blackhole, which this server runs only when it is listed. An admin \
+                 lists each function that can do much harm. Ask an admin, who can list it with: \
+                 tumult tools allow-function tumult-windows/network_blackhole --for every-address",
+            ),
+            (
+                "tumult-process",
+                "kill-process",
+                "uses tumult-process/kill-process, which this server runs only when it is listed",
+            ),
+        ] {
+            let action = find(plugin, name).expect("in the catalog");
+            let note = action["on_a_service"].as_str().unwrap_or_default();
+            assert!(
+                note.starts_with(&format!("needs an operator entry: the step {rule}")),
+                "{action}"
+            );
+        }
+        // A step that names a target runs on a service only under an entry.
+        for (plugin, name) in [
+            ("tumult-containers", "kill-container"),
+            ("tumult-net", "inject_latency"),
+            ("tumult-kubernetes", "delete_pod"),
+            ("tumult-http", "check"),
+            ("tumult-cloud", "aws_ec2_stop_instance"),
+        ] {
+            let action = find(plugin, name).expect("in the catalog");
+            assert!(action.get("on_a_service").is_some(), "{action}");
+        }
+        let hold = find("tumult-hold", "hold").expect("hold");
+        assert!(hold.get("on_a_service").is_none(), "{hold}");
+        for action in &actions {
+            match on_an_empty_service(action) {
+                Verdict::Cleared { .. } => {
+                    assert!(action.get("on_a_service").is_none(), "{action}");
+                }
+                Verdict::Refused { rule } => {
+                    assert_ne!(rule, Rule::ClusterWide, "{action}");
+                    let note = format!("needs an operator entry: {rule}");
+                    // A function its manifest marks meets its own entry
+                    // first, in the exact form its sample step needs.
+                    let plugin = action["plugin"].as_str().unwrap();
+                    let name = action["name"].as_str().unwrap();
+                    let plugins = tumult_exec::policy::plugins_of(&ToolPolicy::without_file());
+                    if tumult_exec::policy::listed_on_a_service(&plugins, plugin, name) {
+                        assert!(
+                            matches!(&rule, Rule::FunctionNotListed { function, .. } if *function == format!("{plugin}/{name}")),
+                            "{action}: {rule:?}"
+                        );
+                    }
+                    assert_eq!(action["on_a_service"], note, "{action}");
+                }
+            }
+        }
+        assert_eq!(
+            report.structured["action_count"],
+            serde_json::json!(actions.len())
+        );
     }
 
     #[test]
@@ -171,8 +419,8 @@ mod tests {
             action: "add-latency",
             args: &args,
             target: "x",
-            probe_command: Some("echo hi"),
-            probe_url: None,
+            probe_command: None,
+            probe_url: Some("http://x/health"),
             probe_expect: Some("(unclosed"),
             title: None,
         })

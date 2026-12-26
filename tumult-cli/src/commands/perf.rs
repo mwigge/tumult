@@ -581,7 +581,7 @@ pub async fn cmd_perf(args: &PerfArgs) -> Result<()> {
         .clone()
         .or_else(|| std::env::var(DAEMON_URL_ENV).ok())
         .filter(|s| !s.is_empty())
-        .with_context(|| format!("no daemon URL: pass --daemon-url or set {DAEMON_URL_ENV}"))?;
+        .context(super::daemon_client::NO_DAEMON_URL)?;
     if let Some(warning) = gate_warning(args) {
         crate::errln!("{warning}");
     }
@@ -598,8 +598,7 @@ pub async fn cmd_perf(args: &PerfArgs) -> Result<()> {
     let resp = request
         .send()
         .await
-        .map_err(|e| anyhow::Error::msg(super::daemon_client::transport_error(e)))
-        .with_context(|| format!("perf request to {url} failed"))?;
+        .map_err(|e| anyhow::Error::msg(super::daemon_client::no_answer(&base, e)))?;
     let status = resp.status();
     let body: Value = resp
         .json()
@@ -618,7 +617,7 @@ pub async fn cmd_perf(args: &PerfArgs) -> Result<()> {
             .get("error")
             .and_then(Value::as_str)
             .unwrap_or("unknown error");
-        bail!("perf answered HTTP {status}: {msg}");
+        bail!(super::daemon_client::refused(status, msg));
     }
     let parsed = PerfResponse::from_value(&body)?;
     ensure_stored(args, &parsed)?;
@@ -1094,6 +1093,9 @@ mod tests {
             ..args()
         };
         let err = cmd_perf(&args).await.unwrap_err();
-        assert!(err.to_string().contains("no daemon URL"), "{err}");
+        assert!(
+            err.to_string().contains("does not know where it is"),
+            "{err}"
+        );
     }
 }

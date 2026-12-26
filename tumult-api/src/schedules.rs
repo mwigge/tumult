@@ -32,7 +32,8 @@ fn schedule_json(s: &ScheduleRow, definition_name: Option<&str>) -> Value {
         "definition_name": definition_name,
         "interval_s": s.interval_s,
         "vars_json": s.vars_json,
-        "env": s.env,
+        "env": s.environment(),
+        "env_stated": !s.env.is_empty(),
         "target": s.target,
         "enabled": s.enabled,
         "next_run_at_ns": s.next_run_at_ns,
@@ -62,37 +63,37 @@ async fn schedule_or_404(
     })
     .await?;
     found
-        .filter(|s| principal.env_allowed(&s.env))
+        .filter(|s| principal.env_allowed(s.environment()))
         .ok_or_else(|| not_found("unknown schedule"))
 }
 
-/// `GET /api/schedules` — every schedule with its definition name, ordered
-/// by name.
+/// `GET /api/schedules` — every schedule with its definition name and the
+/// state of its last run (`last_run_state`), ordered by name.
 pub async fn list(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
 ) -> Result<Json<Value>, ApiError> {
     let rows = with_reader(&state.db_path, move |reader| {
-        let names: HashMap<String, String> = reader
-            .registry_list(500)
-            .map_err(|e| e.to_string())?
-            .iter()
-            .filter_map(|d| {
-                Some((
-                    d["id"].as_str()?.to_string(),
-                    d["name"].as_str()?.to_string(),
-                ))
-            })
-            .collect();
         let mut out = Vec::new();
         for s in reader.list_schedules().map_err(|e| e.to_string())? {
-            if !principal.env_allowed(&s.env) {
+            if !principal.env_allowed(s.environment()) {
                 continue;
             }
-            out.push(schedule_json(
-                &s,
-                names.get(&s.registry_id).map(String::as_str),
-            ));
+            let definition = reader
+                .registry_definition(&s.registry_id)
+                .map_err(|e| e.to_string())?;
+            let definition = definition
+                .as_ref()
+                .map(|definition| definition.name.as_str());
+            let mut told = schedule_json(&s, definition);
+            told["last_run_state"] = match &s.last_run_id {
+                Some(id) => reader
+                    .run_get(id)
+                    .map_err(|e| e.to_string())?
+                    .map_or(Value::Null, |run| run["state"].clone()),
+                None => Value::Null,
+            };
+            out.push(told);
         }
         Ok(out)
     })
@@ -108,21 +109,19 @@ pub struct CreateScheduleRequest {
     interval_s: i64,
     #[serde(default)]
     vars: HashMap<String, String>,
-    #[serde(default = "default_env")]
-    env: String,
+    #[serde(default)]
+    env: crate::asked_env::AskedEnv,
     #[serde(default)]
     target: Option<String>,
-}
-
-fn default_env() -> String {
-    "dev".into()
 }
 
 /// `POST /api/schedules` — create an enabled interval schedule. Validates
 /// the interval bounds, that the registry id resolves, and that the
 /// definition resolves with the supplied variables (the same pipeline the
 /// scheduler fires, so a bad schedule fails fast with 400 instead of
-/// erroring every tick). A GameDay is a 422: it does not run on a
+/// erroring every tick). A plan the daemon could not start, as the tool
+/// policy refuses a step or a program is missing, is a 422 with each
+/// refusal, as for a run. A GameDay is a 422: it does not run on a
 /// schedule. The first fire is one interval from creation.
 /// A scoped principal may only schedule into its own environments: any
 /// other `env` is a 403.
@@ -134,7 +133,7 @@ pub async fn create(
     if !principal.env_allowed(&req.env) {
         return Err(forbidden(format!(
             "environment {:?} is outside the principal's scopes",
-            req.env
+            req.env.name
         )));
     }
     let name = req.name.trim().to_string();
@@ -149,26 +148,44 @@ pub async fn create(
             "interval_s must be between {MIN_INTERVAL_S} and {MAX_INTERVAL_S} seconds"
         )));
     }
-    let registry_id = req.registry_id.clone();
-    let def = with_reader(&state.db_path, move |reader| {
-        reader
-            .registry_definition(&registry_id)
-            .map_err(|e| e.to_string())
-    })
-    .await?
-    .ok_or_else(|| not_found("unknown registry id"))?;
-    crate::runs::require_runnable(&state, &def).await?;
-    let (experiment, injected) =
-        crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
-    tumult_ingest::execution_policy::classify_execution(
-        &state.db_path,
-        &experiment,
-        &injected,
-        &req.env,
+    let def = crate::runs::registry_or_404(
+        &state,
+        &principal,
+        &req.registry_id,
+        Some(&*req.env),
         req.target.as_deref(),
-        !principal.env_scopes.is_empty(),
     )
-    .map_err(forbidden)?;
+    .await?;
+    crate::runs::require_runnable(&state, &def).await?;
+    let (experiment, injected) = crate::runs::prepared(&state, &def.definition_toon, &req.vars)
+        .await?
+        .map_err(bad_request)?;
+    if principal.is_an_agent() {
+        let known = crate::runs::known(&state, &experiment, &req.env).await?;
+        if !known.only_measures(&experiment) {
+            return Err(forbidden(NOT_FOR_AN_AGENT));
+        }
+    }
+    let refusals = crate::runs::refusals_of(
+        &state,
+        &def.definition_toon,
+        &req.vars,
+        &experiment,
+        Some(&*req.env),
+    )
+    .await?;
+    if !refusals.is_empty() {
+        return Err(crate::runs::can_not_start(&refusals));
+    }
+    let run = crate::runs::Run {
+        plan: experiment,
+        injected,
+        env: req.env.name.clone(),
+        target: req.target.clone(),
+    };
+    let scoped = !principal.env_scopes.is_empty();
+    let (judged, _) = crate::runs::judge(&state, run, scoped, false).await?;
+    judged.map_err(forbidden)?;
 
     let Some(ingest) = state.ingest_handle() else {
         return Err(unavailable(
@@ -187,7 +204,12 @@ pub async fn create(
         registry_id: def.id,
         interval_s: req.interval_s,
         vars_json,
-        env: req.env,
+        // Empty: the runs go to `dev`, and no one said so.
+        env: if req.env.stated {
+            req.env.name
+        } else {
+            String::new()
+        },
         target: req.target,
         enabled: true,
         next_run_at_ns: now + req.interval_s * 1_000_000_000,
@@ -209,6 +231,11 @@ pub async fn create(
     ))
 }
 
+/// What an agent reads that may not let a schedule run a fault.
+const NOT_FOR_AN_AGENT: &str =
+    "An agent can not make a schedule of a test with a fault, or turn a schedule on: its runs could \
+     start without a person who looks at them. Open the page Schedules in Krönika and do it there.";
+
 /// JSON body for `POST /api/schedules/{id}/enable`.
 #[derive(Debug, Deserialize)]
 pub struct EnableScheduleRequest {
@@ -229,6 +256,9 @@ pub async fn set_enabled(
         ));
     };
     let enabled = req.enabled;
+    if enabled && principal.is_an_agent() {
+        return Err(forbidden(NOT_FOR_AN_AGENT));
+    }
     ingest
         .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
             writer

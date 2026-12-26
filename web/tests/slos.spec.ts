@@ -236,7 +236,11 @@ test('the approver who saved a draft is not offered to activate it, and is told 
     const ada = { auth_required: true, authenticated: true, username: 'ada', role: 'approver' };
     await open(page, '/slos/orders-latency', { '/api/slos/orders-latency': latencyDetail }, ada);
 
-    await expect(page.getByText('You saved it, so another approver activates it.')).toBeVisible();
+    await expect(
+        page.getByText(
+            'You saved it, so another person has to activate it: a user with the approver or the admin role.',
+        ),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retire' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0);
 });
@@ -244,7 +248,8 @@ test('the approver who saved a draft is not offered to activate it, and is told 
 test('a refused decision shows the reason of the API and leaves the SLO as it was', async ({
     page,
 }) => {
-    const reason = 'ada saved this draft of the SLO orders-latency; another approver activates it';
+    const reason =
+        'ada saved this draft of the SLO orders-latency, so another person has to activate it. Ask a user with the approver or the admin role.';
     await open(page, '/slos/orders-latency', {
         '/api/slos/orders-latency': latencyDetail,
         '/api/slos/orders-latency/activate': new Refusal(403, { error: reason }),

@@ -63,6 +63,8 @@ export interface SnapshotPage {
     /** For a state of a page: what it shows, and the clicks that open it. */
     shows?: string;
     open?: (page: Page) => Promise<void>;
+    /** A state that is read on a phone too. */
+    phoneToo?: boolean;
 }
 
 const DAY_NS = 24 * HOUR_NS;
@@ -131,6 +133,7 @@ const runs = [
 
 const runDetail = (row: RunRow) => ({
     run: row,
+    operator_steps: [],
     audit: [],
     approval: { request: null, decisions: [] },
 });
@@ -148,6 +151,141 @@ const scope = {
     ],
     guards: [],
     max_concurrent_faults: null,
+    only_measures: false,
+    target: { system: 'pg-eu-north', environment: 'staging' },
+    affects: { targets: [{ name: 'pg-eu-north', namespace: null }], steps_without_target: 0 },
+};
+
+/** What the Star Map says of the target of `scope`: two nodes of its name, one with dependants. */
+const dependants = {
+    as_of_ns: NOW_NS,
+    range: '7d',
+    env: null,
+    truncated: false,
+    targets: [
+        {
+            target: 'pg-eu-north',
+            nodes: [
+                {
+                    id: 'svc:pg-eu-north',
+                    kind: 'service',
+                    label: 'pg-eu-north',
+                    total: 2,
+                    direct: 1,
+                    depth: 2,
+                    map_env: null,
+                    dependants: [
+                        {
+                            id: 'svc:orders',
+                            kind: 'service',
+                            label: 'orders',
+                            hops: 1,
+                            through: null,
+                        },
+                        {
+                            id: 'svc:shop',
+                            kind: 'service',
+                            label: 'shop',
+                            hops: 2,
+                            through: 'orders',
+                        },
+                    ],
+                },
+                {
+                    id: 'sys:staging/pg-eu-north',
+                    kind: 'system',
+                    label: 'pg-eu-north',
+                    total: 0,
+                    direct: 0,
+                    depth: 1,
+                    map_env: null,
+                    dependants: [],
+                },
+            ],
+        },
+    ],
+};
+
+/** A draft that an agent asked for, in its second version. */
+const draft = {
+    id: 'draft-1',
+    version: 2,
+    newest_version: 2,
+    kind: 'experiment',
+    name: 'simulate-hang on cache',
+    environment: 'staging',
+    target: 'cache',
+    registry_id: 'reg-draft-2',
+    content_hash: 'b'.repeat(64),
+    drafted_at_ns: NOW_NS - 60e9,
+    definition_toon: 'title: simulate-hang on cache\nkind: chaos\n',
+    drafted_by: 'olga',
+    client: 'claude-code',
+    candidate: 'cand-1',
+    reasons: {
+        function: 'tumult-db-redis::simulate-hang',
+        why: [
+            {
+                rule: 'never-tested',
+                says: 'No run injected tumult-db-redis::simulate-hang on cache.',
+                inputs: { runs: '0' },
+            },
+        ],
+        proves: {
+            hypothesis: 'cache stays healthy while the fault acts on it.',
+            probe: 'tumult-db-redis::redis-ping',
+        },
+        blast_radius: 'One redis, cache, in staging: it ends by itself.',
+        fault: {
+            function: 'tumult-db-redis::simulate-hang',
+            arguments: [
+                { name: 'duration', value: '20', source: 'the one who asked for the draft' },
+                { name: 'redis_host', value: 'cache.shop', source: 'the definition cache drill' },
+            ],
+        },
+    },
+    tier: 'T3',
+    bound: false,
+    next: [
+        'A person reads the draft and its reasons.',
+        'Dry-run it for staging and ask for the run. It waits until an admin approves it: the dry run says whether that may be you.',
+    ],
+    versions: [
+        {
+            version: 2,
+            registry_id: 'reg-draft-2',
+            content_hash: 'b'.repeat(64),
+            drafted_at_ns: NOW_NS - 60e9,
+        },
+        {
+            version: 1,
+            registry_id: 'reg-draft-1',
+            content_hash: 'a'.repeat(64),
+            drafted_at_ns: NOW_NS - 3600e9,
+        },
+    ],
+    came_of_it: {
+        says: 'Tested: it broke in the run run-1, which ended deviated. No run since shows a fix.',
+        runs: [
+            {
+                run_id: 'run-1',
+                version: 1,
+                state: 'deviated',
+                experiment_id: 'exp-1',
+                queued_at_ns: NOW_NS - 1800e9,
+                ended_at_ns: NOW_NS - 1700e9,
+            },
+        ],
+        risks: [
+            {
+                id: 'r_1',
+                rule: 'latest_run_failed',
+                severity: 'high',
+                title: 'The latest run failed: simulate-hang on cache',
+            },
+        ],
+        retest: { of_run: 'run-1', state: 'due', by_run: null },
+    },
 };
 
 const definition = {
@@ -283,6 +421,8 @@ const approval: ApprovalRequest = {
     target: 'cluster-a',
     quorum_required: 1,
     approver_role: 'approver',
+    binding: 1,
+    tools: { 'tumult-process': 'b'.repeat(64) },
     requested_by: 'operator',
     requested_at_ns: NOW_NS - HOUR_NS,
     expires_at_ns: NOW_NS + DAY_NS,
@@ -291,6 +431,34 @@ const approval: ApprovalRequest = {
     break_glass_by: null,
     break_glass_justification: null,
     approved_count: 0,
+};
+
+/** A dry run of a plan with a step under an entry of the operator. */
+const allowedByTheOperator = {
+    valid: true,
+    registry_id: 'reg-1',
+    allowed: true,
+    refusals: [],
+    operator_steps: ["step 'check the ledger' runs under an allow_steps entry of the tool policy"],
+    warnings: [{ rule: 'agent.guard', reason: 'a fault needs a guard: add one under guards' }],
+    plan: { title: 'pg-failover', hypothesis: null, method: [], rollbacks: [], scope },
+    execution_context: {
+        env: 'staging',
+        tier: 'T3',
+        binding: {
+            allowed_here: false,
+            tier: 'T2',
+            needs_approval: false,
+            approver_role: null,
+            needs_another_person: null,
+            how_to_start_alone: null,
+            stops: [],
+            ends: 'the test undoes its fault',
+            changed: null,
+            kept_by_operator: false,
+            you_may_change: true,
+        },
+    },
 };
 
 /** Why no approval can release a request, as the API says it. */
@@ -483,6 +651,39 @@ const starmap = (url: URL) => ({
 
 const lake = fullLake(NOW_MS);
 
+/** A test that an admin allowed, and a line that the operator wrote. */
+const allowedTests = {
+    count: 2,
+    bindings: [
+        {
+            id: 'b-1',
+            name: 'Pause the cache',
+            registry_id: 'reg-demo',
+            version: 'abc',
+            env: 'dev',
+            target: null,
+            bound_by: 'root',
+            bound_at_ns: NOW_NS - HOUR_NS,
+            with_token: false,
+        },
+        {
+            id: null,
+            name: null,
+            registry_id: null,
+            version: null,
+            env: 'staging',
+            target: 'cache',
+            bound_by: null,
+            bound_at_ns: null,
+            with_token: false,
+        },
+    ],
+    kept_by_operator: false,
+    you_may_change: true,
+    daemon_environment: 'dev',
+    how_to_start_alone: null,
+};
+
 const charts = (...paths: string[]) => Object.fromEntries(paths.map((p) => [p, bodies[p]]));
 
 export const PAGES: SnapshotPage[] = [
@@ -596,6 +797,7 @@ export const PAGES: SnapshotPage[] = [
             '/api/runs/run-1/impact': new Refusal(404, { error: 'not found' }),
             '/api/experiments/exp-1': { experiment: null, spans: [], logs: [], metrics: [] },
             '/api/runs/dry-run': { valid: true, registry_id: 'reg-1', plan: { scope } },
+            '/api/starmap/dependants': dependants,
         },
     },
     {
@@ -605,6 +807,16 @@ export const PAGES: SnapshotPage[] = [
         api: {
             '/api/registry': { count: 1, definitions: [definition] },
             '/api/registry/reg-demo': { definition },
+        },
+    },
+    {
+        name: 'draft',
+        path: '/drafts/draft-1',
+        heading: 'simulate-hang on cache',
+        api: {
+            '/api/drafts/draft-1': draft,
+            '/api/runs/dry-run': { valid: true, registry_id: 'reg-draft-2', plan: { scope } },
+            '/api/starmap/dependants': dependants,
         },
     },
     {
@@ -664,7 +876,10 @@ export const PAGES: SnapshotPage[] = [
         name: 'approvals',
         path: '/approvals',
         heading: 'Approvals',
-        api: { '/api/approvals': { count: 1, queue: [approval] } },
+        api: {
+            '/api/approvals': { count: 1, queue: [approval] },
+            '/api/bindings': allowedTests,
+        },
     },
     {
         name: 'manual',
@@ -877,6 +1092,7 @@ export const STATES: SnapshotPage[] = [
         api: {
             '/api/runs/run-1': {
                 run: { ...runs[0], state: 'pending_approval', rollback_status: 'failed' },
+                operator_steps: [],
                 audit: [
                     {
                         run_id: 'run-1',
@@ -906,6 +1122,40 @@ export const STATES: SnapshotPage[] = [
                     ],
                 },
             },
+        },
+    }),
+    stateOf('run', {
+        name: 'run-operator-steps',
+        path: '/runs/run-1',
+        shows: 'a waiting run with a step the operator allowed',
+        phoneToo: true,
+        api: {
+            '/api/runs/run-1': {
+                ...runDetail({
+                    ...runs[0],
+                    state: 'pending_approval',
+                    started_at_ns: null,
+                    ended_at_ns: null,
+                }),
+                operator_steps: null,
+            },
+            '/api/runs/dry-run': allowedByTheOperator,
+        },
+    }),
+    stateOf('runs-new', {
+        name: 'runs-new-notes',
+        path: '/runs/new?registry_id=reg-demo',
+        shows: 'a dry run with a step the operator allowed and a fault that lacks a guard',
+        phoneToo: true,
+        api: {
+            '/api/runs/dry-run': allowedByTheOperator,
+            '/api/starmap/dependants': dependants,
+        },
+        open: async (page) => {
+            await page.getByRole('textbox', { name: 'host' }).fill('ledger');
+            await page.getByRole('textbox', { name: 'Environment' }).fill('staging');
+            await page.getByRole('button', { name: 'Dry run' }).click();
+            await expect(page.getByTestId('plan-warnings')).toBeVisible();
         },
     }),
     stateOf('run', {
@@ -958,7 +1208,12 @@ export const STATES: SnapshotPage[] = [
     stateOf('approvals', {
         name: 'approvals-open',
         path: '/approvals',
-        shows: 'an open row',
+        shows: 'an open row with a step the operator allowed',
+        phoneToo: true,
+        api: {
+            '/api/runs/run-9': runDetail(runs[0]),
+            '/api/runs/dry-run': allowedByTheOperator,
+        },
         open: opens('tr.clickable', 'tr.detail-row'),
     }),
     stateOf('approvals', {

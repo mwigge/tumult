@@ -21,14 +21,13 @@ ARG TUMULT_IMAGE=tumult
 FROM ${TUMULT_IMAGE} AS tumult
 
 # ── Runtime: the base of the chaos lab (Debian 13) ──────────
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS runtime
 
 # psql, pg_dump and pg_restore of PostgreSQL 16 come first on the PATH, so a
 # lab never runs the wrapper of another major.
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp \
     PATH=/usr/lib/postgresql/16/bin:$PATH \
     PYTHONPATH=/app:/app/chaos \
-    TUMULT_PLUGIN_PATH=/opt/tumult/plugins \
     LAB_TABLE=/app/labs.json
 WORKDIR /app
 
@@ -49,10 +48,14 @@ RUN python /tmp/install_tools.py /usr/local/bin /tmp/debs && \
     oha --version && psql --version
 
 COPY --from=chaos agent/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001:10001 /data
+RUN pip install --no-cache-dir -r requirements.txt && python -m pip uninstall -y pip \
+    && mkdir /data && chown 10001:10001 /data \
+    && install -d -m 0755 /etc/tumult
 
 COPY --from=tumult /usr/local/bin/tumult /usr/local/bin/tumult
 COPY --from=tumult /usr/local/bin/tumult-net-proxyd /usr/local/bin/tumult-net-proxyd
+# Tumult runs its script plugins from the binary. The folder stays for the
+# lessons that read a plugin script by its path: the restore of the DR lab.
 COPY plugins/ /opt/tumult/plugins/
 COPY --from=kit labkit/ /app/labkit/
 COPY --from=chaos agent/ /app/chaos/agent/
@@ -64,6 +67,36 @@ COPY labs/engine/tour/ /app/tour/
 COPY labs/engine/labs_app.py /app/labs_app.py
 # The lab table: which labs the shell hosts, at which path, and their resets.
 COPY labs/labs.json /app/labs.json
+# The tool policy of the labs (docker/policies/labs.toon) as the system
+# policy, owned by root with mode 0644, as Tumult wants. The labs run
+# tumult on the CLI, where a plain request needs no entry; the list says
+# which hosts the lessons call, so a run on a service takes them too. A
+# step that sends the control token of the lab goes only to a listed host,
+# on the CLI too. While this file is there the CLI does not read
+# ~/.tumult/tools.toon, and the tumult tools allow commands refuse to
+# write it. The file allows no process step: the lessons run only the tools
+# of Tumult. It passes PGPASSWORD to the steps of the Postgres plugin, and
+# puts the PostgreSQL 16 client first on the path where the plugin finds
+# psql, pg_dump and pg_restore.
+# shop:5000: baseline, fault, regression, saturation, slo, soak, tail of
+#   the performance lab; budget-heavy, budget-small, gameday-fallback,
+#   gameday-payday, payday-failover, slow-third-party, timeout-and-fallback
+#   of the resilience lab
+# chaos-target:5000: bounded of the chaos lab; budget-heavy,
+#   gameday-fallback, slow-third-party, timeout-and-fallback of the
+#   resilience lab (the payment provider)
+# dr-orders:8080: backup-restore, failover, missed-target, rto-rpo,
+#   switchover of the DR lab; gameday-payday, payday-failover of the
+#   resilience lab
+# lab-pg-primary:8008: failover, switchover of the DR lab; gameday-payday,
+#   payday-failover of the resilience lab
+# lab-pg-standby:8008: failover of the DR lab
+# A step starts with a small environment: step_env passes PGPASSWORD to
+# the Postgres plugin, and step_path puts the PostgreSQL 16 client first,
+# as PATH does above. service_functions names the backup, and the drop
+# and the restore of the one database orders, of the DR lab: a service
+# needs them, the CLI of the engine does not.
+COPY --chmod=0644 docker/policies/labs.toon /etc/tumult/tools.toon
 
 USER 10001:10001
 EXPOSE 8000

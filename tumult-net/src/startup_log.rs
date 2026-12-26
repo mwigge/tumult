@@ -2,15 +2,13 @@
 //!
 //! It is where the daemon's structured events land for as long as it runs,
 //! and what the start action reads back to say why a daemon died on arrival.
-//! The directory it lives in has a predictable name, and the system temp
-//! directory is shared with every other user of the host. So the directory
-//! is opened once, without following a link, and checked through that open
+//! It is in the folder of the run, whose steps can write there. So the
+//! directory is opened once, without following a link, and checked through that open
 //! handle to belong to the current user alone; the file is then created,
 //! read and unlinked relative to the handle, never through the name again.
 //! The file is always created anew, and removed unless the daemon it belongs
 //! to came up.
 
-use std::ffi::OsString;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,24 +27,14 @@ const READ_LIMIT_BYTES: u64 = 8 * 1024;
 
 const FILE_NAME: &str = "stderr.log";
 
-/// Where the log directory of the daemon whose pidfile is `pidfile` may be,
-/// the preferred place first: in `runtime_dir` (the user's
-/// `$XDG_RUNTIME_DIR`, which no other user can enter) when that is an
-/// absolute path, and next to the pidfile.
-pub(crate) fn dirs_for(pidfile: &Path, runtime_dir: Option<OsString>) -> Vec<PathBuf> {
-    let beside = pidfile.with_extension("log.d");
-    let Some(preferred) = in_runtime_dir(&beside, runtime_dir) else {
-        return vec![beside];
-    };
-    vec![preferred, beside]
-}
-
-fn in_runtime_dir(beside: &Path, runtime_dir: Option<OsString>) -> Option<PathBuf> {
-    let runtime_dir = PathBuf::from(runtime_dir?);
-    if !runtime_dir.is_absolute() {
-        return None;
-    }
-    Some(runtime_dir.join(beside.file_name()?))
+/// Make the folder `path` for this user alone, or check the one that is
+/// there.
+///
+/// # Errors
+///
+/// It can not be made, or it is not a private folder of this user.
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
+    PrivateDir::create(path).map(drop)
 }
 
 /// A freshly created log, removed when dropped unless [`keep`](Self::keep)
@@ -76,26 +64,6 @@ impl StartupLog {
             keep: false,
         };
         Ok((log, file))
-    }
-
-    /// [`create`](Self::create) in the first of `dirs` that can be used. A
-    /// directory that cannot is logged and the next one tried.
-    ///
-    /// # Errors
-    ///
-    /// The failure of the last directory when none can be used.
-    pub(crate) fn create_in_first(dirs: &[PathBuf]) -> io::Result<(Self, File)> {
-        let mut last = io::Error::new(io::ErrorKind::NotFound, "no log directory to try");
-        for dir in dirs {
-            match Self::create(dir) {
-                Ok(created) => return Ok(created),
-                Err(error) => {
-                    log_unusable(dir, &error);
-                    last = error;
-                }
-            }
-        }
-        Err(last)
     }
 
     #[cfg(test)]
@@ -142,18 +110,6 @@ impl Drop for StartupLog {
         // and a destructor cannot await one.
         log_remove_failure(&self.path, remove_from(&self.dir, &self.path));
     }
-}
-
-fn log_unusable(dir: &Path, error: &io::Error) {
-    tracing::warn!(
-        name: "net.proxy.log.dir_unusable",
-        {
-            file.path = %dir.display(),
-            error.type = "io",
-            error.message = %err(error),
-        },
-        "a directory for the chaos proxy's log could not be used"
-    );
 }
 
 /// Removes the log directory `dir` and the log in it. Neither existing is
@@ -433,54 +389,6 @@ mod tests {
             .permissions()
             .mode()
             & 0o777
-    }
-
-    #[test]
-    fn the_log_directory_is_named_after_the_pidfile() {
-        let pidfile = Path::new("/tmp/tumult-net-127-0-0-1-8080.pid");
-        let beside = PathBuf::from("/tmp/tumult-net-127-0-0-1-8080.log.d");
-
-        assert_eq!(dirs_for(pidfile, None), std::slice::from_ref(&beside));
-        // Not a place: an empty or relative value is ignored.
-        for unusable in ["", "run/user/1000", "."] {
-            assert_eq!(
-                dirs_for(pidfile, Some(unusable.into())),
-                std::slice::from_ref(&beside),
-                "{unusable:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_runtime_directory_of_the_user_is_preferred_to_the_temp_directory() {
-        let pidfile = Path::new("/tmp/tumult-net-127-0-0-1-8080.pid");
-
-        assert_eq!(
-            dirs_for(pidfile, Some("/run/user/1000".into())),
-            [
-                PathBuf::from("/run/user/1000/tumult-net-127-0-0-1-8080.log.d"),
-                PathBuf::from("/tmp/tumult-net-127-0-0-1-8080.log.d"),
-            ]
-        );
-    }
-
-    #[test]
-    fn the_log_goes_to_the_first_directory_that_can_be_used() {
-        let scratch = Scratch::new("first");
-        let missing = scratch.0.join("no-such-runtime-dir").join("proxy.log.d");
-        let dirs = [missing.clone(), scratch.log_dir()];
-
-        let logs = tumult_otel::logging::testing::LogCapture::start(tracing::Level::DEBUG);
-        let (log, _file) = StartupLog::create_in_first(&dirs).unwrap();
-
-        assert_eq!(log.path(), scratch.log_dir().join(FILE_NAME));
-        let logged = logs.snapshot();
-        let skipped = logged.named("net.proxy.log.dir_unusable");
-        assert_eq!(skipped.len(), 1, "{}", logged.raw);
-        assert_eq!(skipped[0]["file.path"], missing.display().to_string());
-
-        let error = StartupLog::create_in_first(&[missing]).expect_err("nowhere to log");
-        assert_eq!(error.kind(), io::ErrorKind::NotFound, "{error}");
     }
 
     #[cfg(unix)]

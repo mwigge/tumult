@@ -5,22 +5,86 @@
 //! enriching the span with result metrics when the load test is stopped.
 
 use super::{LoadExecutor, LoadHandle, RunConfig, RunnerError, TRACER_NAME};
-use crate::types::{Experiment, LoadConfig, LoadResult};
+use crate::types::{shown_address, Experiment, LoadConfig, LoadResult};
 
 use opentelemetry::trace::{TraceContextExt, Tracer};
 use opentelemetry::KeyValue;
 
 /// The adapter that runs `load`: the one the run was given, else the one
 /// of the tool the load names. Experiments and game days both ask here. A
-/// tool without an adapter is a [`RunnerError::LoadStart`].
+/// tool without an adapter is a [`RunnerError::LoadStart`]. The script of
+/// a k6 load is one the tool policy takes
+/// ([`crate::tool_policy::ToolPolicy::load_script`]), checked before the
+/// run starts, a [`RunnerError::LoadScriptRefused`], and again when the
+/// load starts.
 pub(super) fn executor_for(
     load: &LoadConfig,
     config: &RunConfig,
+    steps: Option<&dyn super::ActivityExecutor>,
 ) -> Result<std::sync::Arc<dyn LoadExecutor>, RunnerError> {
     if let Some(executor) = &config.load_executor {
         return Ok(executor.clone());
     }
-    super::load_executor_for(&load.tool).map_err(RunnerError::LoadStart)
+    let claims = steps
+        .map(super::ActivityExecutor::load_claims)
+        .transpose()
+        .map_err(RunnerError::LoadStart)?
+        .flatten();
+    let adapter = super::claimed_load_executor_for(&load.tool, &config.tool_policy, claims)
+        .map_err(RunnerError::LoadStart)?;
+    if let crate::tool_policy::Verdict::Refused { rule } =
+        config.tool_policy.judge_load_target(load)
+    {
+        return Err(RunnerError::LoadStart(rule.to_string()));
+    }
+    if load.tool != crate::types::LoadTool::K6 {
+        return Ok(adapter);
+    }
+    let checked = ScriptChecked {
+        adapter,
+        policy: config.tool_policy.clone(),
+        places: steps.map_or_else(
+            crate::tool_policy::LoadPlaces::of_this_process,
+            super::ActivityExecutor::load_places,
+        ),
+    };
+    checked
+        .script_of(load)
+        .map_err(RunnerError::LoadScriptRefused)?;
+    Ok(std::sync::Arc::new(checked))
+}
+
+/// A load adapter that starts only a script the tool policy takes, by the
+/// full path the policy gives.
+struct ScriptChecked {
+    adapter: std::sync::Arc<dyn LoadExecutor>,
+    policy: std::sync::Arc<crate::tool_policy::ToolPolicy>,
+    places: crate::tool_policy::LoadPlaces,
+}
+
+impl ScriptChecked {
+    fn script_of(&self, load: &LoadConfig) -> Result<std::path::PathBuf, String> {
+        self.policy.load_script(&load.script, &self.places)
+    }
+}
+
+impl LoadExecutor for ScriptChecked {
+    fn start(&self, config: &LoadConfig) -> Result<LoadHandle, String> {
+        let script = self.script_of(config)?;
+        let config = LoadConfig {
+            script,
+            ..config.clone()
+        };
+        self.adapter.start(&config)
+    }
+
+    fn stop(&self, handle: LoadHandle) -> Result<LoadResult, String> {
+        self.adapter.stop(handle)
+    }
+
+    fn abort(&self, handle: LoadHandle) -> Result<LoadResult, String> {
+        self.adapter.abort(handle)
+    }
 }
 
 /// Start the background load test (if configured) and open the
@@ -46,7 +110,7 @@ pub(super) fn start_load(
                 ),
                 KeyValue::new(
                     "resilience.load.script",
-                    load_config.script.display().to_string(),
+                    shown_address(&load_config.script.to_string_lossy()).into_owned(),
                 ),
             ])
             .start(&load_tracer);
@@ -63,7 +127,7 @@ pub(super) fn start_load(
             Ok(handle) => {
                 tracing::info!(
                     tool = %load_config.tool,
-                    script = %load_config.script.display(),
+                    script = %shown_address(&load_config.script.to_string_lossy()),
                     "load test started"
                 );
                 Some(handle)

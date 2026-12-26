@@ -10,8 +10,10 @@
 # In CI the base is the GHCR image from the previous job:
 #   --build-arg BASE=ghcr.io/mwigge/tumult:1.0.0
 #
-# Run, with the experiments of this folder in the workspace of the server:
-#   docker run -e TUMULT_MCP_TOKEN=... -p 3100:3100 -v "$PWD:/workspace" tumult-mcp
+# Run, with the experiments of this folder in the workspace of the server. The
+# daemon says who the token of each caller names; without one, set a shared
+# token with TUMULT_MCP_TOKEN, and the server only reads:
+#   docker run -e TUMULT_DAEMON_URL=https://... -p 127.0.0.1:3100:3100 -v "$PWD:/workspace" tumult-mcp
 
 ARG BASE=tumult
 FROM ${BASE}
@@ -19,6 +21,18 @@ FROM ${BASE}
 # The server takes its start folder as the workspace, unless
 # TUMULT_MCP_WORKSPACE names another: the tools read and write files there only.
 WORKDIR /workspace
+
+# The tool policy of the demo stack: docker/docker-compose.demo.yml names it
+# with TUMULT_TOOL_POLICY, so tumult_validate judges a file as the daemon of
+# that stack does. COPY leaves it owned by root, as Tumult wants of a
+# policy file; a bind mount would be owned by the user of the host and be
+# refused. The mode is set, since the mode in the checkout follows its umask
+# and Tumult refuses a policy file that the group may write. No other stack
+# names it, so it changes nothing there. The server runs as the user of the
+# base image, who may read the file and not change it. The base image makes
+# the folder: COPY would give a folder it makes the mode 0644 too, and then
+# no user but root could enter it.
+COPY --chmod=0644 docker/policies/demo.toon /etc/tumult/policies/demo.toon
 
 # tini comes from the base image and stays PID 1, as in the CLI image.
 ENTRYPOINT ["/usr/bin/tini", "--", "tumult-mcp"]

@@ -6,6 +6,9 @@
 // Each test file uses its own part of this module.
 #![allow(dead_code)]
 
+pub mod daemon;
+pub mod facts_lake;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -17,15 +20,40 @@ use serde_json::{json, Value};
 /// How long a test waits for an answer that has to come.
 const ANSWER_WAIT: Duration = Duration::from_secs(120);
 
+/// The folder the admin of a test server keeps its tool policy in.
+fn admin_of(home: &Path) -> PathBuf {
+    home.join(".admin")
+}
+
+/// The admin of a test server allows the steps of the experiments in
+/// `workspace` as they are now, in the tool policy file its operator names.
+fn allow_the_steps_in(home: &Path, workspace: &Path) {
+    tumult_test_utils::allow_steps_in_folder(&admin_of(home), workspace);
+}
+
 /// The `tumult-mcp` program with `home` as its home and `lake` as its lake,
-/// and without any setting of the machine the test runs on.
+/// and without any setting of the machine the test runs on. Its operator
+/// names the tool policy file of [`allow_the_steps_in`].
 fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> Command {
+    // The file the operator names is there before the server starts.
+    let policy = admin_of(home).join(".tumult").join("tools.toon");
+    if !policy.exists() {
+        let folder = admin_of(home).join(".tumult");
+        std::fs::create_dir_all(&folder).expect("the folder of the admin");
+        tumult_test_utils::write_tool_policy(&folder, std::iter::empty());
+    }
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"));
     command
         .current_dir(workspace)
+        // As a shell does: without it a server in a folder behind a link, such
+        // as each temp folder on macOS, does not know the name with the link.
+        .env("PWD", workspace)
         .env("HOME", home)
         .env("TUMULT_LAKE_PATH", lake)
-        .env("TUMULT_PLUGIN_PATH", home.join("plugins"));
+        .env(
+            "TUMULT_TOOL_POLICY",
+            admin_of(home).join(".tumult").join("tools.toon"),
+        );
     for setting in [
         "TUMULT_ANALYTICS_PATH",
         "TUMULT_MCP_TOKEN",
@@ -33,13 +61,15 @@ fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> 
         "TUMULT_MCP_WORKSPACE",
         "TUMULT_MCP_ALLOWED_HOSTS",
         "TUMULT_MCP_ALLOWED_ORIGINS",
-        "TUMULT_MCP_HTTP_ALLOW",
+        "TUMULT_MCP_KRONIKA_URL",
         "TUMULT_MCP_RATE_LIMIT_RPS",
         "TUMULT_MCP_RATE_LIMIT_BURST",
+        "TUMULT_MCP_CALLS_AT_ONCE",
         "TUMULT_DAEMON_URL",
         "TUMULT_DAEMON_TOKEN",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "RUST_LOG",
+        "TUMULT_PLUGIN_PATH",
     ] {
         command.env_remove(setting);
     }
@@ -78,6 +108,8 @@ pub struct Server {
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     next_id: u64,
+    home: PathBuf,
+    workspace: PathBuf,
 }
 
 impl Server {
@@ -113,13 +145,34 @@ impl Server {
         env: &[(&str, &str)],
         args: &[&str],
     ) -> Self {
-        let mut child = program(workspace, home, lake, env)
+        let child = program(workspace, home, lake, env)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("start tumult-mcp");
+        Self::of(child, workspace, home)
+    }
+
+    /// The server on stdio with a health port of its own, and that port.
+    pub fn start_with_health(workspace: &Path, home: &Path, lake: &Path) -> (Self, u16) {
+        let mut child = program(workspace, home, lake, &SAYS_ITS_PORTS)
+            .args(["--health-port", "0"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start tumult-mcp");
+        let log = log_of(&mut child);
+        let mut server = Self::of(child, workspace, home);
+        let [port] = ports_said(&log, ["mcp.health.listening"]);
+        server.initialize("2025-06-18");
+        (server, port)
+    }
+
+    /// The server that runs as `child`, which gives its input and output.
+    fn of(mut child: Child, workspace: &Path, home: &Path) -> Self {
         let stdin = child.stdin.take();
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
         let (sender, lines) = channel();
@@ -135,6 +188,8 @@ impl Server {
             stdin,
             lines,
             next_id: 0,
+            home: home.to_path_buf(),
+            workspace: workspace.to_path_buf(),
         }
     }
 
@@ -151,6 +206,7 @@ impl Server {
 
     /// Send one line as it is, also one that is no JSON.
     pub fn send_line(&mut self, line: &str) {
+        allow_the_steps_in(&self.home, &self.workspace);
         let stdin = self.stdin.as_mut().expect("stdin is open");
         writeln!(stdin, "{line}").expect("write a request");
         stdin.flush().expect("flush a request");
@@ -316,7 +372,7 @@ impl Setup {
         let (ours, theirs) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
         let child = program(&self.workspace, &self.home, &self.lake, &[])
             .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("start tumult-mcp");
@@ -326,6 +382,23 @@ impl Setup {
     /// [`Setup::server`], with the variables of `env` set as well.
     pub fn server_with(&self, env: &[(&str, &str)]) -> Server {
         Server::start_with(&self.workspace, &self.home, &self.lake, env)
+    }
+
+    /// The `tumult-mcp` program of this setup, with the variables of `env`
+    /// set, for a test that reads what the server says when it ends.
+    pub fn command(&self, env: &[(&str, &str)]) -> Command {
+        program(&self.workspace, &self.home, &self.lake, env)
+    }
+
+    /// The tool policy file the operator of a test server names.
+    pub fn named_policy(&self) -> PathBuf {
+        admin_of(&self.home).join(".tumult").join("tools.toon")
+    }
+
+    /// [`Setup::named_policy`], with the steps of the workspace allowed.
+    pub fn policy_of_the_steps(&self) -> PathBuf {
+        allow_the_steps_in(&self.home, &self.workspace);
+        self.named_policy()
     }
 
     /// [`Setup::server_with`], without the handshake.
@@ -361,7 +434,54 @@ pub fn token(role: &str) -> String {
 /// Write, as `name` in `dir`, an experiment whose one action runs `path`
 /// with `arguments`.
 pub fn write_process_experiment(dir: &Path, name: &str, path: &str, arguments: &[&str]) {
-    let experiment = tumult_core::types::Experiment {
+    write_experiment(dir, name, &process_experiment(path, arguments));
+}
+
+/// [`write_process_experiment`], with what an agent has to give a fault: a
+/// guard, a rollback, an environment and a blast radius.
+pub fn write_whole_experiment(dir: &Path, name: &str, path: &str, arguments: &[&str]) {
+    use tumult_core::types::{Activity, ActivityType, ExperimentTarget, Guard};
+    let mut experiment = process_experiment(path, arguments);
+    experiment.rollbacks = vec![Activity {
+        name: "undo".into(),
+        ..process_experiment("true", &[]).method.remove(0)
+    }];
+    experiment.guards = vec![Guard {
+        name: "healthy".into(),
+        probe: Activity {
+            name: "look".into(),
+            activity_type: ActivityType::Probe,
+            provider: process_experiment("echo", &["up"])
+                .method
+                .remove(0)
+                .provider,
+            tolerance: Some(tumult_core::types::Tolerance::Regex {
+                pattern: "^up".into(),
+            }),
+            ..Default::default()
+        },
+        min_breaches: 1,
+        back_within_s: None,
+    }];
+    experiment.target = Some(ExperimentTarget {
+        system: "shop".into(),
+        technology: None,
+        environment: Some("staging".into()),
+        criticality: None,
+        namespace: None,
+        version: None,
+    });
+    experiment.blast_radius = Some("One file".into());
+    write_experiment(dir, name, &experiment);
+}
+
+fn write_experiment(dir: &Path, name: &str, experiment: &tumult_core::types::Experiment) {
+    let toon = tumult_core::toon::write(experiment).expect("encode the experiment");
+    std::fs::write(dir.join(name), toon).expect("write the experiment");
+}
+
+fn process_experiment(path: &str, arguments: &[&str]) -> tumult_core::types::Experiment {
+    tumult_core::types::Experiment {
         title: "Stdio test experiment".into(),
         method: vec![tumult_core::types::Activity {
             name: "echo-action".into(),
@@ -375,23 +495,57 @@ pub fn write_process_experiment(dir: &Path, name: &str, path: &str, arguments: &
             ..Default::default()
         }],
         ..Default::default()
-    };
-    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
-    std::fs::write(dir.join(name), toon).expect("write the experiment");
+    }
 }
 
-/// Bind an ephemeral port and release it, so a server can take it.
-pub fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bind a port")
-        .local_addr()
-        .expect("the address of the port")
-        .port()
+/// The settings that make a server write each of its start lines as JSON.
+const SAYS_ITS_PORTS: [(&str, &str); 2] = [("RUST_LOG", "info"), ("TUMULT_LOG_FORMAT", "json")];
+
+/// The log lines of `child`, read to their end so that it never waits for
+/// its reader.
+fn log_of(child: &mut Child) -> Receiver<String> {
+    let stderr = BufReader::new(child.stderr.take().expect("stderr"));
+    let (sender, lines) = channel();
+    std::thread::spawn(move || {
+        for line in stderr.lines().map_while(Result::ok) {
+            // The test stops listening once it knows the ports.
+            let _ = sender.send(line);
+        }
+    });
+    lines
+}
+
+/// The ports a server on port 0 got, by the name of the log line that says
+/// so. The system picks them as the server binds, so no other process can
+/// take one in between.
+fn ports_said<const N: usize>(log: &Receiver<String>, events: [&str; N]) -> [u16; N] {
+    let mut seen = String::new();
+    let mut ports = [None; N];
+    let start = Instant::now();
+    while ports.contains(&None) {
+        let left = ANSWER_WAIT.saturating_sub(start.elapsed());
+        let line = log
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("the server did not say its ports: {seen}"));
+        let said: Value = serde_json::from_str(&line).unwrap_or_default();
+        for (event, port) in events.iter().zip(&mut ports) {
+            if said["event.name"] == *event {
+                *port = said["server.port"]
+                    .as_u64()
+                    .map(|port| u16::try_from(port).expect("a port"));
+            }
+        }
+        seen.push_str(&line);
+        seen.push('\n');
+    }
+    ports.map(|port| port.expect("each port was said"))
 }
 
 /// A `tumult-mcp` server on Streamable HTTP, on a loopback port of its own.
 pub struct HttpServer {
     child: Child,
+    home: PathBuf,
+    workspace: PathBuf,
     pub port: u16,
     pub health_port: u16,
     client: reqwest::Client,
@@ -400,16 +554,15 @@ pub struct HttpServer {
 
 impl HttpServer {
     fn start(setup: &Setup, env: &[(&str, &str)]) -> Self {
-        let (port, health_port) = (free_port(), free_port());
-        let child = program(&setup.workspace, &setup.home, &setup.lake, env)
-            .args(["--transport", "http"])
-            .args(["--port", &port.to_string()])
-            .args(["--health-port", &health_port.to_string()])
+        let mut child = program(&setup.workspace, &setup.home, &setup.lake, env)
+            .envs(SAYS_ITS_PORTS)
+            .args(["--transport", "http", "--port", "0", "--health-port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("start tumult-mcp");
+        let log = log_of(&mut child);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -417,8 +570,10 @@ impl HttpServer {
             .expect("a runtime");
         let mut server = Self {
             child,
-            port,
-            health_port,
+            home: setup.home.clone(),
+            workspace: setup.workspace.clone(),
+            port: 0,
+            health_port: 0,
             client: reqwest::Client::builder()
                 .no_proxy()
                 .pool_max_idle_per_host(0)
@@ -426,21 +581,9 @@ impl HttpServer {
                 .expect("an HTTP client"),
             runtime,
         };
-        server.wait_until_it_listens();
+        [server.port, server.health_port] =
+            ports_said(&log, ["mcp.server.listening", "mcp.health.listening"]);
         server
-    }
-
-    fn wait_until_it_listens(&mut self) {
-        for _ in 0..1500 {
-            if std::net::TcpStream::connect(("127.0.0.1", self.port)).is_ok() {
-                return;
-            }
-            let ended = self.child.try_wait().expect("ask for the exit status");
-            assert!(ended.is_none(), "the server ended: {ended:?}");
-            // sleep: interval of the bounded connect poll
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        panic!("the server never listened on port {}", self.port);
     }
 
     /// POST `body` to `/mcp` with the MCP headers and `headers`, and read
@@ -455,6 +598,7 @@ impl HttpServer {
         headers: &[(&str, &str)],
         body: Option<&Value>,
     ) -> Reply {
+        allow_the_steps_in(&self.home, &self.workspace);
         let mut request = self
             .client
             .request(method, format!("http://127.0.0.1:{}/mcp", self.port))

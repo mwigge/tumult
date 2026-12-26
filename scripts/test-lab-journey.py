@@ -145,7 +145,7 @@ class JourneyTests(unittest.TestCase):
         )
         self.assertEqual(
             listed.stdout.splitlines()[2],
-            "03 tour-run: Run the first lesson: it is saved in Krönika",
+            "03 tour-run: Run the first lesson: it asks, and waits for a person",
         )
 
     def test_every_step_has_an_action_and_a_name_of_its_own(self):
@@ -291,6 +291,25 @@ class JourneyTests(unittest.TestCase):
                     walk.run_link(state, href, lab)
                 self.assertIn(said, str(failed.exception))
 
+    def test_the_request_link_must_go_to_the_page_of_a_run_of_this_krönika(self):
+        state = walk.State(
+            walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:14318", ADMIN),
+            walk.Walk("light", 1440),
+            "",
+            None,
+        )
+        good = "http://localhost:14318/runs/request-1"
+        self.assertEqual(walk.request_path(state, good), "/runs/request-1")
+        for href, said in (
+            (None, "no link to the request"),
+            (good.replace("14318", "24318"), "another Krönika"),
+            ("http://localhost:14318/approvals", "not the page of a run"),
+        ):
+            with self.subTest(href=href):
+                with self.assertRaises(walk.StepFailed) as failed:
+                    walk.request_path(state, href)
+                self.assertIn(said, str(failed.exception))
+
     def test_it_reads_the_env_file_as_make_lab_check_does(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(
@@ -337,13 +356,15 @@ class JourneyTests(unittest.TestCase):
                     "/api/users",
                     {
                         "username": "lab-journey",
-                        "role": "viewer",
+                        "role": "admin",
                         "password": server.seen[1][2]["password"],
                     },
                 ),
                 ("POST", "/api/users/u-new/password", {"password": password}),
                 ("POST", "/api/users/u-new/disable", {"disabled": False}),
                 ("GET", "/api/users", None),
+                # A user of an older walk only read: an admin approves.
+                ("POST", "/api/users/u-new/role", {"role": "admin"}),
                 ("POST", "/api/users/u-new/disable", {"disabled": True}),
             ],
         )

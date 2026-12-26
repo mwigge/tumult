@@ -21,8 +21,7 @@ done.
 On <http://localhost:8088/perf/>, select **Load the shop during a fault**.
 The run promises p95 at most 25 ms, and at most 1 % failed checkouts.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-fault.png, the
-lesson with its promises. -->
+![The lesson with its promises](../images/3.0/screenshots/perf-fault.png)
 
 ## 2. Predict
 
@@ -42,8 +41,7 @@ about 40 ms for the 10 windows of the fault, and 20 ms again after it.
 The windows of the fault are in the other colour: they are over the 25 ms
 the run promises.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-fault-windows.png,
-the windows of the run, a step up for the fault and down again. -->
+![The windows of the run, a step up for the fault and down again](../images/3.0/screenshots/perf-fault-windows.png)
 
 4 users need 4 workers. With 2 workers left, each checkout waits for one
 ahead of it: 20 ms more. Had the shop lost 4 workers, each user would
@@ -56,8 +54,7 @@ run, and the errors met: the queue held the users, so no checkout failed.
 **Journal checks** expects that, the shop healthy after the run, and a
 rollback that worked. The panel says **Lesson done**.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-fault-checks.png,
-the promises and the journal checks. -->
+![The promises and the journal checks](../images/3.0/screenshots/perf-fault-checks.png)
 
 ## 6. Open the run in Krönika
 

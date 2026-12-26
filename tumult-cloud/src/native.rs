@@ -16,7 +16,7 @@ use crate::gcp::ComputeClient;
 const PROBES: &[&str] = &["aws_fis_experiment_status", "azure_chaos_status"];
 
 /// Functions `tumult-cloud` provides to the experiment runner.
-const FUNCTIONS: &[&str] = &[
+pub(crate) const FUNCTIONS: &[&str] = &[
     "aws_fis_start_experiment",
     "aws_fis_stop_experiment",
     "aws_fis_experiment_status",
@@ -127,12 +127,25 @@ impl NativeExecutor for CloudExecutor {
         "tumult-cloud"
     }
 
+    /// A terminated instance and its disks are gone.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &["aws_ec2_terminate_instance"]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn arguments(&self, function: &str) -> &'static [tumult_plugin::native::NativeArgument] {
+        crate::parts::declared(function)
+    }
+
+    fn malformed_argument(&self, function: &str, args: &NativeArgs) -> Option<&'static str> {
+        crate::parts::refused_argument(function, args)
     }
 
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError> {
@@ -262,12 +275,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            CloudExecutor.listed_on_a_service(),
+            ["aws_ec2_terminate_instance"]
+        );
+    }
+
+    #[test]
     fn metadata_names_plugin_and_functions() {
         let executor = CloudExecutor;
         assert_eq!(executor.name(), "tumult-cloud");
         assert!(executor.functions().contains(&"aws_fis_start_experiment"));
         assert!(executor.functions().contains(&"azure_chaos_start"));
         assert!(executor.functions().contains(&"gcp_compute_stop_instance"));
+    }
+
+    #[test]
+    fn the_executor_tells_the_arguments_of_each_function() {
+        for function in CloudExecutor.functions() {
+            assert!(!CloudExecutor.arguments(function).is_empty(), "{function}");
+        }
     }
 
     #[test]
@@ -371,6 +399,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_plugin_names_the_argument_whose_value_is_out_of_its_form() {
+        let args = NativeArgs::from([
+            (
+                "subscription".into(),
+                serde_json::json!("00000000-0000-0000-0000-000000000000"),
+            ),
+            ("resource_group".into(), serde_json::json!("rg/../x")),
+            ("experiment_id".into(), serde_json::json!("exp1")),
+        ]);
+        assert_eq!(
+            CloudExecutor.malformed_argument("azure_chaos_cancel", &args),
+            Some("resource_group")
+        );
+        let fine = NativeArgs::from([("instance_id".into(), serde_json::json!("i-0123abcd"))]);
+        assert_eq!(
+            CloudExecutor.malformed_argument("aws_ec2_stop_instance", &fine),
+            None
+        );
+    }
+
     #[tokio::test]
     async fn gcp_missing_project_is_typed_error_before_network() {
         let err = CloudExecutor
@@ -453,7 +502,7 @@ mod tests {
             );
             assert_eq!(
                 err.to_string(),
-                format!("invalid argument `{key}`: expected text, got 42"),
+                format!("argument `{key}`: expected text, got 42"),
                 "{function}"
             );
         }
@@ -462,7 +511,7 @@ mod tests {
     #[test]
     fn a_region_that_is_not_text_is_refused_and_not_read_from_the_environment() {
         let args = NativeArgs::from([("region".into(), serde_json::json!(["eu-north-1"]))]);
-        let expected = "invalid argument `region`: expected text, got a list";
+        let expected = "argument `region`: expected text, got a list";
         let Err(fis) = fis_client(&args) else {
             panic!("a region of the wrong type must be refused");
         };

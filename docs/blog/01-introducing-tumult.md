@@ -72,7 +72,7 @@ Here is the same steady-state probe in JSON versus TOON:
     value: 200
 ```
 
-*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins; use `type: process` or a plugin action.)*
+*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins. Update 3.1.2: use the native `tumult-http` tool or a plugin action.)*
 
 The structural difference is modest. But at scale; experiment definitions with dozens of steps, journals capturing hundreds of runs; TOON produces approximately **40-50% fewer tokens** than equivalent JSON. That is not a cosmetic improvement. It directly reduces the cost and latency of feeding experiment results to LLMs for automated analysis, and it makes journals readable by engineers without a JSON formatter.
 
@@ -129,13 +129,13 @@ steady_state_hypothesis:
     - name: health-check
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[8]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "5", "http://localhost:8080/health"
-        timeout_s: 10.0
-      tolerance:
-        type: regex
-        pattern: "200"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          expect_status: 200
+          timeout_s: 5
 
 method[1]:
   - name: kill-db-connections
@@ -152,13 +152,15 @@ rollbacks[1]:
   - name: wait-for-reconnect
     activity_type: action
     provider:
-      type: process
-      path: pg_isready
-      arguments[2]: "-h", "localhost"
+      type: script
+      plugin: tumult-db-postgres
+      function: ready
+      arguments:
+        pg_host: localhost
       timeout_s: 10.0
 ```
 
-*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins; use `type: process` or a plugin action.)*
+*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins. Update 3.1.2: use the native `tumult-http` tool or a plugin action.)*
 
 Run it:
 

@@ -67,8 +67,8 @@ done
 # Nothing of the caller's environment may change the lab or the stack.
 unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
-    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULT_MCP_TOKEN TUMULTD_FORECAST_URL \
-    LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD LAB_PORT \
+    KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
+    LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD DEMO_SECOND_ADMIN_PASSWORD LAB_PORT \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES MAKEFLAGS \
     LAB_URL OLLAMA_BASE_URL
 
@@ -82,7 +82,7 @@ if [[ "$mode" == standalone ]]; then
     ports=("$port")
 else
     project=tumult-demo
-    url="http://127.0.0.1:8088/chaos/"
+    url="http://127.0.0.1:$(python3 "$repo/scripts/proof/ports.py" LABS_PORT)/chaos/"
     ports=(5433 8080 2222 3100 3301 8087 8088 18888 14317 14318)
 fi
 
@@ -137,7 +137,7 @@ remove() {
         [[ -d "$clone/chaos-lab" ]] && lab_compose down -v --remove-orphans >/dev/null 2>&1 || true
     else
         # The demo file needs the token of tumult-mcp to load; down uses none.
-        TUMULT_MCP_TOKEN=down docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
+        docker compose -p "$project" -f "$repo/docker/docker-compose.demo.yml" \
             --profile forecast down -v --remove-orphans >/dev/null 2>&1 || true
     fi
     volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
@@ -163,7 +163,7 @@ finish() {
     rm -rf "$clone"
     for log in "$work"/*-"$mode"-run"$run".log; do
         [[ -f "$log" ]] || continue
-        # The hints of make demo print the password of admin.
+        # On a terminal, the hints of make demo show the password of admin.
         sed -i.bak 's/^\(  Password:  \).*/\1(removed)/' "$log" && rm -f "$log.bak"
     done
     exit "$status"

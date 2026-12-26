@@ -54,8 +54,8 @@ tumult run perf-lab/perflab/experiments/slo.toon --slo perf-lab/perflab/slos/che
 |---|---|---|
 | `tumult run` | `--slo <file>`, once for each SLO | Refused before the first step |
 | `tumult gameday run` | `--slo <file>`, for every experiment of the GameDay | Refused before the first experiment |
-| MCP `tumult_run_experiment` and `tumult_gameday_run` | `slo_paths`, a list of SLO files in the workspace | Refused before the first step or experiment |
-| A daemon run from Krönika, the API or a schedule, and a daemon GameDay | The SLOs the lake keeps, a draft or active | Refused by validate, by the dry run and by `POST /api/runs`, and when the run starts |
+| MCP `tumult_run_experiment` and `tumult_gameday_run`, over stdio | `slo_paths`, a list of SLO files in the workspace | Refused before the first step or experiment |
+| A daemon run from Krönika, the API, a schedule or MCP `tumult_submit_run`, and a daemon GameDay | The SLOs the lake keeps, a draft or active | Refused by validate, by the dry run and by `POST /api/runs`, and when the run starts |
 | An MCP autopilot playbook | None | Refused before the first step |
 
 For a retired SLO, the daemon says to save it again as a draft. A run on
@@ -152,7 +152,7 @@ Alert ticket: burn rate 158.62 over the last 3d and 158.62 over the last 6h, fir
 Target missed by this run: 20.69 % is below 99.5 %
 ```
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-slo-check.png, tumult slo check of the checkout SLO on the journal of the SLO lesson of the performance lab, with the lines above and exit code 1. -->
+![tumult slo check of the checkout SLO on the journal of the SLO lesson of the performance lab, with the lines above and exit code 1](../images/3.1.2/screenshots/terminal-slo-check.png)
 
 With `--json` it prints one object with `slo_id`, `target`,
 `window_days`, `probes`, `good`, `valid`, `attainment`, `budget_left`,

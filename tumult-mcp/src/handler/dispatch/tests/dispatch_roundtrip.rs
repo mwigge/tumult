@@ -2,6 +2,9 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_run_experiment_persists_journal_and_ingests() {
+    // Beside a daemon the journal goes there.
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove("TUMULT_DAEMON_URL");
     let tmp = tempfile::tempdir().unwrap();
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
@@ -255,14 +258,14 @@ fn conformance_record() -> tumult_lake::NewManualExperiment {
 #[allow(clippy::too_many_lines)]
 async fn structured_content_conforms_to_advertised_schema_for_all_structured_tools() {
     // `tumult_scaffold_experiment` resolves its action against the live
-    // fault catalog; point discovery at the workspace's real `plugins/`.
-    let _plugins = crate::tools::test_support::plugin_path_guard(
-        &crate::tools::test_support::workspace_plugins_dir(),
-    );
+    // fault catalog: the bundled plugins.
+    let mut plugins = crate::tools::test_support::bundled_only_guard();
     let tmp = tempfile::tempdir().unwrap();
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
     let store_path = tmp.path().join("analytics.duckdb");
+    // The tools of the facts read the lake the server is set up with.
+    plugins.set("TUMULT_LAKE_PATH", &store_path);
     let missing_store = tmp.path().join("missing.duckdb");
     drop(tumult_lake::AnalyticsStore::open(&store_path).unwrap());
 
@@ -296,6 +299,21 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
                 policy_hash: "conf-hash".into(),
                 autonomy_score: None,
             })
+            .unwrap();
+    }
+
+    // Two runs for `tumult_compare_runs`.
+    for id in ["conf-run-1", "conf-run-2"] {
+        let journal = crate::tools::test_support::journal_of(
+            id,
+            "Conformance run",
+            tumult_core::types::ExperimentStatus::Completed,
+            &["step"],
+            &[],
+        );
+        tumult_lake::AnalyticsStore::open(&store_path)
+            .unwrap()
+            .ingest_journal(&journal)
             .unwrap();
     }
 
@@ -466,10 +484,36 @@ async fn structured_content_conforms_to_advertised_schema_for_all_structured_too
             "tumult_manual_plans_list",
             serde_json::json!({ "store_path": store_path.to_str().unwrap() }),
         ),
+        ("tumult_risks", serde_json::json!({})),
+        ("tumult_due", serde_json::json!({})),
+        ("tumult_suggest_experiments", serde_json::json!({})),
+        ("tumult_backlog", serde_json::json!({})),
+        (
+            "tumult_draft_text",
+            serde_json::json!({ "kind": "evidence", "article": "25" }),
+        ),
+        ("tumult_run_findings", serde_json::json!({})),
+        (
+            "tumult_compare_runs",
+            serde_json::json!({ "before": "conf-run-1", "after": "conf-run-2" }),
+        ),
+        ("tumult_evidence", serde_json::json!({ "article": "25" })),
+        (
+            "tumult_dry_run",
+            serde_json::json!({ "experiment_path": "test.toon" }),
+        ),
+    ];
+    // These need a daemon: `tests/requests.rs` and `tests/drafts.rs` call them
+    // beside one.
+    let of_a_daemon = [
+        "tumult_submit_run",
+        "tumult_run_status",
+        "tumult_draft_experiment",
     ];
 
     // This test must exercise every tool that advertises an output schema.
     let mut covered: Vec<&str> = calls.iter().map(|(name, _)| *name).collect();
+    covered.extend(of_a_daemon);
     covered.sort_unstable();
     let mut expected = crate::handler::output_schema::STRUCTURED_TOOLS.to_vec();
     expected.sort_unstable();
@@ -767,6 +811,9 @@ async fn call_tool_recommend_rejects_unknown_adapter_listing_available() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn call_tool_recommend_heuristic_over_real_store_matches_intelligence_shape() {
+    // Beside a daemon the journal goes there, and another test names one.
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove("TUMULT_DAEMON_URL");
     let tmp = tempfile::tempdir().unwrap();
     crate::tools::test_support::write_valid_experiment(tmp.path());
     let handler = open_handler(tmp.path());
@@ -786,6 +833,12 @@ async fn call_tool_recommend_heuristic_over_real_store_matches_intelligence_shap
         .await
         .unwrap();
     assert!(result.is_error.is_none(), "{}", result_text(&result));
+
+    assert!(
+        store_path.exists(),
+        "the run was stored: {}",
+        result_text(&result)
+    );
 
     let params = call_params(
         "tumult_recommend",

@@ -18,6 +18,15 @@ pub enum ExecutorError {
     Timeout(f64),
     #[error("script stopped before it finished")]
     Stopped,
+    /// It was told to end, for `why`, and its first process still runs: a
+    /// script that turned into a program of another user takes no signal.
+    #[error("{why}, and it still runs")]
+    NotEnded {
+        /// Why it was told to end.
+        why: String,
+        /// The pid of its first process.
+        pid: Option<u32>,
+    },
     #[error("null byte in script argument key or value: {0}")]
     NullByteInArgument(String),
     #[error(
@@ -172,7 +181,7 @@ fn is_valid_env_identifier(name: &str) -> bool {
 /// with every link followed, stay inside `plugin_root`. This stops a
 /// manifest with `script: ../../etc/passwd` from reaching outside the plugin
 /// folder (PLUGIN-SEC-01). `tumult validate` and `tumult run` call it before
-/// the first step, and [`execute_script_until`] again when the step starts.
+/// the first step, and [`execute_script_on`] again when the step starts.
 ///
 /// # Errors
 ///
@@ -194,8 +203,11 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
     Ok(())
 }
 
-/// Execute a script at the given path with TUMULT_* env vars, ended early
-/// when `stop` completes.
+/// Execute a script at the given path in the small environment
+/// `environment` of the run with TUMULT_* env vars, ended early when `stop`
+/// completes. The script gets no other variable of this process. Its `PATH`
+/// is `programs`, the folder that holds the programs it may start
+/// ([`crate::programs::link_programs`]), and never the `PATH` of Tumult.
 ///
 /// `plugin_root` is the canonical directory the plugin was loaded from.
 /// The script path is resolved relative to `plugin_root` and must remain
@@ -206,6 +218,10 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
 /// killed (Unix), so children the script spawned don't survive it. A stop
 /// kills the process group of the script, like a timeout does, so
 /// children the script started do not outlive it.
+///
+/// The step ends when the script exited and its output came to its end. A
+/// process the script left that holds the output keeps the step running,
+/// at most until the timeout or the stop; it is read no further then.
 ///
 /// # Errors
 ///
@@ -220,21 +236,33 @@ pub fn check_script_path(script_path: &Path, plugin_root: &Path) -> Result<(), E
 /// Returns [`ExecutorError::Stopped`] if `stop` completes before the script
 /// ends.
 #[cfg(not(windows))]
-pub async fn execute_script_until<S: std::hash::BuildHasher>(
+pub async fn execute_script_on<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    environment: &tumult_spawn::environment::StepEnvironment,
+    programs: &Path,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
-    // Pre-compute the display string once to avoid repeated allocations
-    // (PLUGIN-ALLOC-01: was called 3-4× via .display().to_string() inline).
-    let path_str = script_path.display().to_string();
+    // The script as its plugin names it. A viewer reads the logs and the
+    // traces, and learns no folder of the host from them.
+    let path_str = script_path
+        .strip_prefix(plugin_root)
+        .unwrap_or(script_path)
+        .display()
+        .to_string();
     let timeout_f64 = timeout.map(|d| d.as_secs_f64());
     let _span = crate::telemetry::begin_execute(&path_str, timeout_f64);
     crate::telemetry::event_script_started(&path_str);
 
-    check_script_path(script_path, plugin_root)?;
+    check_script_path(script_path, plugin_root).map_err(|error| match error {
+        ExecutorError::ScriptNotFound(_) => ExecutorError::ScriptNotFound(path_str.clone()),
+        ExecutorError::ScriptOutsidePlugin(_) => {
+            ExecutorError::ScriptOutsidePlugin(path_str.clone())
+        }
+        other => other,
+    })?;
 
     validate_arguments(arguments)?;
     let mut env_vars = build_env_vars(arguments)?;
@@ -254,7 +282,12 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
 
     let mut cmd = tokio::process::Command::new("/bin/sh");
     cmd.arg(script_path);
+    cmd.env_clear();
+    cmd.envs(environment.pairs());
     cmd.envs(&env_vars);
+    // The one place that sets the PATH of a script. An argument can not
+    // reach it: each argument is a TUMULT_* variable.
+    cmd.env("PATH", programs);
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
     // Put the shell in its own process group so a timeout can kill the whole
@@ -267,38 +300,29 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
 
     let mut child = tumult_spawn::alone(|| cmd.spawn()).map_err(ExecutorError::ExecutionFailed)?;
 
-    // Drain the pipes concurrently with waiting: a script whose output
-    // exceeds the OS pipe buffer would otherwise block on write and be
-    // killed as a false timeout.
-    let stdout_task = child
-        .stdout
-        .take()
-        .map(|out| tokio::spawn(read_capped(out, "stdout")));
-    let stderr_task = child
-        .stderr
-        .take()
-        .map(|err| tokio::spawn(read_capped(err, "stderr")));
-
-    let status = match wait_for_exit(&mut child, timeout, stop).await {
-        Waited::Exited(status) => status.map_err(ExecutorError::ExecutionFailed)?,
+    let (status, stdout, stderr) = match wait_for_end(&mut child, timeout, stop).await {
+        Waited::Ended(status, stdout, stderr) => {
+            let status = status.map_err(ExecutorError::ExecutionFailed)?;
+            (status, stdout, stderr)
+        }
         Waited::TimedOut(duration) => {
-            end_child(&mut child).await;
+            let ended = end_child(&mut child).await;
             log_timed_out(&path_str, duration);
             crate::telemetry::event_script_timed_out(&path_str, duration.as_secs_f64());
             crate::telemetry::record_execution(false);
-            return Err(ExecutorError::Timeout(duration.as_secs_f64()));
+            return Err(ended_or_not(
+                ExecutorError::Timeout(duration.as_secs_f64()),
+                ended,
+                &child,
+            ));
         }
         Waited::Stopped => {
-            end_child(&mut child).await;
+            let ended = end_child(&mut child).await;
             log_stopped(&path_str);
             crate::telemetry::record_execution(false);
-            return Err(ExecutorError::Stopped);
+            return Err(ended_or_not(ExecutorError::Stopped, ended, &child));
         }
     };
-
-    // The reader tasks finish at EOF once the process group is dead.
-    let stdout = collect_output(stdout_task, "stdout").await;
-    let stderr = collect_output(stderr_task, "stderr").await;
 
     let exit_status = match status.code() {
         Some(n) => ScriptExitStatus::Code(n),
@@ -323,19 +347,39 @@ pub async fn execute_script_until<S: std::hash::BuildHasher>(
 /// How the wait for a script ended.
 #[cfg(not(windows))]
 enum Waited {
-    Exited(std::io::Result<std::process::ExitStatus>),
+    /// The script exited and its output came to its end.
+    Ended(
+        std::io::Result<std::process::ExitStatus>,
+        Captured,
+        Captured,
+    ),
     TimedOut(Duration),
     Stopped,
 }
 
-/// Wait until the script exits, `timeout` passes or `stop` completes,
-/// whichever comes first.
+/// Wait until the script ended with its output, `timeout` passes or `stop`
+/// completes, whichever comes first. A process the script left can hold its
+/// output after the script exited: the time and the stop count then too.
+///
+/// The output is read to its end before the script is reaped. So a script
+/// that exited while its output is still held keeps its pid, and the signal
+/// to its process group after a timeout or a stop reaches no other group.
+/// The pipes are drained while the script runs: one whose output exceeds
+/// the pipe buffer of the system would otherwise block on a write.
 #[cfg(not(windows))]
-async fn wait_for_exit(
+async fn wait_for_end(
     child: &mut tokio::process::Child,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Waited {
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let ended = async {
+        let (stdout, stderr) = tokio::join!(
+            read_optional(stdout, "stdout"),
+            read_optional(stderr, "stderr")
+        );
+        Waited::Ended(child.wait().await, stdout, stderr)
+    };
     let timed_out = async {
         match timeout {
             Some(duration) => {
@@ -346,13 +390,13 @@ async fn wait_for_exit(
         }
     };
     tokio::select! {
-        status = child.wait() => Waited::Exited(status),
+        ended = ended => ended,
         duration = timed_out => Waited::TimedOut(duration),
         () = stop => Waited::Stopped,
     }
 }
 
-/// Windows counterpart of the POSIX [`execute_script_until`]: script
+/// Windows counterpart of the POSIX [`execute_script_on`]: script
 /// plugins run through `/bin/sh`, which does not exist on Windows, so
 /// dispatch fails fast with a clear error rather than an opaque spawn
 /// failure.
@@ -361,14 +405,23 @@ async fn wait_for_exit(
 ///
 /// Always returns [`ExecutorError::UnsupportedPlatform`].
 #[cfg(windows)]
-pub async fn execute_script_until<S: std::hash::BuildHasher>(
+pub async fn execute_script_on<S: std::hash::BuildHasher>(
     script_path: &Path,
     plugin_root: &Path,
     arguments: &HashMap<String, String, S>,
+    environment: &tumult_spawn::environment::StepEnvironment,
+    programs: &Path,
     timeout: Option<Duration>,
     stop: impl std::future::Future<Output = ()>,
 ) -> Result<ScriptResult, ExecutorError> {
-    let _ = (script_path, plugin_root, arguments, timeout);
+    let _ = (
+        script_path,
+        plugin_root,
+        arguments,
+        environment,
+        programs,
+        timeout,
+    );
     drop(stop);
     Err(ExecutorError::UnsupportedPlatform)
 }
@@ -485,22 +538,15 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
     captured
 }
 
-/// Collects a reader task's output. A reader that panicked or was cancelled
-/// yields empty output and is logged.
+/// [`read_capped`] of a pipe; nothing for a child without one.
 #[cfg(not(windows))]
-async fn collect_output(
-    task: Option<tokio::task::JoinHandle<Captured>>,
+async fn read_optional<R: tokio::io::AsyncRead + Unpin>(
+    reader: Option<R>,
     stream: &'static str,
 ) -> Captured {
-    let Some(handle) = task else {
-        return Captured::default();
-    };
-    match handle.await {
-        Ok(captured) => captured,
-        Err(error) => {
-            log_reader_failed(stream, &error);
-            Captured::default()
-        }
+    match reader {
+        Some(reader) => read_capped(reader, stream).await,
+        None => Captured::default(),
     }
 }
 
@@ -524,19 +570,6 @@ fn log_truncated(stream: &'static str, bytes_total: usize) {
         name: "plugin.script.output.truncated",
         { process.stream = stream, max_bytes = OUTPUT_CAP, bytes_total },
         "script output exceeded the capture limit and was truncated"
-    );
-}
-
-#[cfg(not(windows))]
-fn log_reader_failed(stream: &'static str, error: &tokio::task::JoinError) {
-    tracing::warn!(
-        name: "plugin.script.output.reader_failed",
-        {
-            process.stream = stream,
-            error.type = "join",
-            error.message = %error,
-        },
-        "script output reader did not finish, captured output is empty"
     );
 }
 
@@ -590,53 +623,79 @@ fn log_non_zero_exit(
     );
 }
 
+/// `error`, or that the script still runs when it did not end.
+#[cfg(not(windows))]
+fn ended_or_not(error: ExecutorError, ended: bool, child: &tokio::process::Child) -> ExecutorError {
+    if ended {
+        return error;
+    }
+    ExecutorError::NotEnded {
+        why: error.to_string(),
+        pid: child.id(),
+    }
+}
+
+/// How long the shell of a script has to end once its group got `SIGKILL`.
+#[cfg(unix)]
+const ENDS_WITHIN: Duration = Duration::from_secs(5);
+
 /// The most times the group of a killed script gets `SIGKILL` again after
 /// its shell is reaped, and the pause between two of them: 100 ms at most.
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 const REKILL_ROUNDS: u32 = 20;
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 const REKILL_PAUSE: Duration = Duration::from_millis(5);
 
 /// Kill the whole process group of a child that timed out or was stopped, so
 /// children the script spawned don't survive the shell; fall back to killing
-/// only the direct child where there are no process groups. Always reaps the
-/// child.
+/// only the direct child where there are no process groups. Reaps the child,
+/// and says whether it ended.
+#[cfg(not(windows))]
+async fn end_child(child: &mut tokio::process::Child) -> bool {
+    #[cfg(not(unix))]
+    return child.kill().await.is_ok();
+    #[cfg(unix)]
+    end_group(child).await
+}
+
 #[cfg(unix)]
-async fn end_child(child: &mut tokio::process::Child) {
+async fn end_group(child: &mut tokio::process::Child) -> bool {
     let group = child.id();
     if let Some(pid) = group {
         // An error is a group with no process left in it.
         let _ = kill_process_group(pid);
     }
-    reap_group(child, group).await;
+    reap_group(child, group, ENDS_WITHIN).await
 }
 
 /// Reap the shell of a script whose process group `group` was sent
-/// `SIGKILL`, then send the group `SIGKILL` again until no process is left
-/// in it. A child that the shell forked while the first `SIGKILL` went out
+/// `SIGKILL`, within `within`; whether it ended. On macOS the group then gets
+/// `SIGKILL` again until no process is left in it. A child that the shell forked while the first `SIGKILL` went out
 /// can miss it on macOS, where a signal to a group does not undo a fork in
 /// flight as it does on Linux. The child is in the group, and the group
 /// lasts while it has a process, so a `SIGKILL` sent after the shell died
 /// reaches it. The rounds are bounded: a killed process stays in the group
-/// until its new parent reaps it.
+/// until its new parent reaps it. On Linux the group gets no signal here: its
+/// number may be of another group once the shell is reaped.
 #[cfg(unix)]
-async fn reap_group(child: &mut tokio::process::Child, group: Option<u32>) {
-    let _ = child.wait().await;
-    let Some(pid) = group else {
-        return;
-    };
-    for _ in 0..REKILL_ROUNDS {
-        if kill_process_group(pid).is_err() {
-            return;
+async fn reap_group(
+    child: &mut tokio::process::Child,
+    group: Option<u32>,
+    within: Duration,
+) -> bool {
+    let ended = tokio::time::timeout(within, child.wait()).await.is_ok();
+    #[cfg(target_os = "macos")]
+    if let Some(pid) = group.filter(|_| ended) {
+        for _ in 0..REKILL_ROUNDS {
+            if kill_process_group(pid).is_err() {
+                break;
+            }
+            tokio::time::sleep(REKILL_PAUSE).await;
         }
-        tokio::time::sleep(REKILL_PAUSE).await;
     }
-}
-
-/// Non-Unix counterpart of [`end_child`].
-#[cfg(not(any(unix, windows)))]
-async fn end_child(child: &mut tokio::process::Child) {
-    let _ = child.kill().await;
+    #[cfg(not(target_os = "macos"))]
+    let _ = group;
+    ended
 }
 
 /// Send `SIGKILL` to the process group whose id is `pid` (the shell is
@@ -667,7 +726,15 @@ mod tests {
         script_path
     }
 
-    /// [`execute_script_until`] with a stop that never comes.
+    /// The folder of the programs the test scripts start, in `root`.
+    fn programs_in(root: &Path) -> std::path::PathBuf {
+        let folder = root.join(".programs");
+        let names = ["sleep", "head", "touch", "tr", "cat", "setsid"].map(String::from);
+        crate::programs::link_programs(&names, &folder).unwrap();
+        folder
+    }
+
+    /// [`execute_script_on`] with a stop that never comes.
     async fn run_to_end(
         script_path: &Path,
         plugin_root: &Path,
@@ -675,7 +742,25 @@ mod tests {
         timeout: Option<Duration>,
     ) -> Result<ScriptResult, ExecutorError> {
         let never = std::future::pending();
-        execute_script_until(script_path, plugin_root, arguments, timeout, never).await
+        let environment = test_environment();
+        let programs = programs_in(plugin_root);
+        execute_script_on(
+            script_path,
+            plugin_root,
+            arguments,
+            &environment,
+            &programs,
+            timeout,
+            never,
+        )
+        .await
+    }
+
+    /// The small environment of a step whose home and temp folder are the
+    /// temp folder of the system.
+    fn test_environment() -> tumult_spawn::environment::StepEnvironment {
+        let tmp = std::env::temp_dir();
+        tumult_spawn::environment::StepEnvironment::new(&tmp, &tmp, &[])
     }
 
     // ── build_env_vars ─────────────────────────────────────────
@@ -848,17 +933,110 @@ mod tests {
         );
     }
 
+    /// A script that exits at once and leaves `left`, which holds its
+    /// output and writes its pid in a file, and that file.
+    #[cfg(target_os = "linux")]
+    fn leaving(dir: &Path, left: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let pid = dir.join("left.pid");
+        let content = format!(
+            "#!/bin/sh\n{left} &\necho $! > '{}'\necho done\n",
+            pid.display()
+        );
+        (create_test_script(dir, "leaves.sh", &content), pid)
+    }
+
+    /// End the process that a script left, whose pid is in `file`, and say
+    /// whether it still ran.
+    #[cfg(target_os = "linux")]
+    fn end_the_left(file: &Path) -> bool {
+        let pid: i32 = std::fs::read_to_string(file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let runs = || {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|stat| !stat.contains(") Z "))
+        };
+        for _ in 0..50 {
+            if !runs() {
+                return false;
+            }
+            // sleep: poll interval; a signalled process is gone a moment later.
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ran = runs();
+        if ran {
+            // Safety: the process the script of this test left.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        ran
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_child_that_holds_the_output_holds_the_step_no_longer_than_its_timeout() {
+        // In the group of the script the child ends with it; in a session
+        // of its own it is not the script any more, and it lives on.
+        for (left, ends) in [("sleep 20", true), ("setsid sleep 20", false)] {
+            let dir = TempDir::new().unwrap();
+            let (script, pid) = leaving(dir.path(), left);
+            let started = std::time::Instant::now();
+
+            let result = run_to_end(
+                &script,
+                dir.path(),
+                &HashMap::new(),
+                Some(Duration::from_millis(500)),
+            )
+            .await;
+
+            let took = started.elapsed();
+            let ran = end_the_left(&pid);
+            assert!(
+                matches!(result, Err(ExecutorError::Timeout(_))),
+                "{left}: {result:?}"
+            );
+            assert!(took < Duration::from_secs(10), "{left}: {took:?}");
+            assert_eq!(ran, !ends, "{left}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_stop_does_not_wait_for_a_child_that_holds_the_output() {
+        let dir = TempDir::new().unwrap();
+        let (script, pid) = leaving(dir.path(), "setsid sleep 20");
+        let started = std::time::Instant::now();
+
+        let result = execute_script_on(
+            &script,
+            dir.path(),
+            &HashMap::new(),
+            &test_environment(),
+            &programs_in(dir.path()),
+            None,
+            stop_after(Duration::from_millis(500)),
+        )
+        .await;
+
+        let took = started.elapsed();
+        end_the_left(&pid);
+        assert!(matches!(result, Err(ExecutorError::Stopped)), "{result:?}");
+        assert!(took < Duration::from_secs(10), "{took:?}");
+    }
+
     /// A shell in a process group of its own that sleeps, and a second
     /// process in its group; both sleep for `seconds`.
     #[cfg(unix)]
     fn a_group_of_two(seconds: u32) -> (tokio::process::Child, tokio::process::Child) {
         let sleeper = |group: i32| {
-            tokio::process::Command::new("/bin/sh")
+            let mut command = tokio::process::Command::new("/bin/sh");
+            command
                 .args(["-c", &format!("sleep {seconds}")])
                 .process_group(group)
-                .kill_on_drop(true)
-                .spawn()
-                .unwrap()
+                .kill_on_drop(true);
+            tumult_spawn::alone(|| command.spawn()).unwrap()
         };
         let shell = sleeper(0);
         let group = i32::try_from(shell.id().unwrap()).unwrap();
@@ -867,8 +1045,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_process_the_kill_of_its_group_missed_dies_when_the_shell_is_reaped() {
-        use std::os::unix::process::ExitStatusExt as _;
+    async fn only_macos_signals_a_group_again_once_its_shell_is_reaped() {
         // On macOS a child forked while the SIGKILL of its group goes out
         // can miss it, and lives on in the group. The test makes that state
         // on any Unix: the shell is killed, the other member of its group
@@ -880,32 +1057,53 @@ mod tests {
             libc::kill(i32::try_from(group.unwrap()).unwrap(), libc::SIGKILL);
         }
 
-        reap_group(&mut shell, group).await;
+        let ended = reap_group(&mut shell, group, ENDS_WITHIN).await;
 
-        let status = missed.wait().await.unwrap();
-        assert_eq!(
-            status.signal(),
-            Some(libc::SIGKILL),
-            "a member of the group outlived the reap of its shell: {status}"
+        // sleep: a signalled process is gone a moment later.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let signalled = missed.try_wait().unwrap().is_some();
+        assert!(ended);
+        assert_eq!(signalled, cfg!(target_os = "macos"));
+    }
+
+    /// A program that takes no signal of this user, as one behind sudo, holds
+    /// the step no longer.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_shell_that_does_not_end_is_waited_for_within_a_bound() {
+        let (mut shell, _other) = a_group_of_two(5);
+        let group = shell.id();
+
+        let ended = reap_group(&mut shell, group, Duration::from_millis(100)).await;
+
+        assert!(!ended);
+        let error = ended_or_not(ExecutorError::Timeout(1.0), ended, &shell);
+        assert!(
+            matches!(&error, ExecutorError::NotEnded { pid, .. } if *pid == group),
+            "{error:?}"
         );
+        assert_eq!(
+            error.to_string(),
+            "script timed out after 1s, and it still runs"
+        );
+        let stopped = ended_or_not(ExecutorError::Stopped, true, &shell);
+        assert!(matches!(stopped, ExecutorError::Stopped));
     }
 
     #[cfg(unix)]
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn the_reap_of_a_group_that_is_gone_ends_at_once() {
         // A group with no process left gets no more signals: its id may
         // name another group later.
-        let mut shell = tokio::process::Command::new("/bin/sh")
-            .args(["-c", "exit 0"])
-            .process_group(0)
-            .spawn()
-            .unwrap();
+        let mut command = tokio::process::Command::new("/bin/sh");
+        command.args(["-c", "exit 0"]).process_group(0);
+        let mut shell = tumult_spawn::alone(|| command.spawn()).unwrap();
         let group = shell.id();
         let started = tokio::time::Instant::now();
 
-        reap_group(&mut shell, group).await;
+        reap_group(&mut shell, group, ENDS_WITHIN).await;
 
-        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]
@@ -1236,21 +1434,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reader_task_that_dies_is_logged_and_yields_empty_output() {
-        let dead = tokio::spawn(std::future::pending::<Captured>());
-        dead.abort();
-        let logs = capture(tracing::Level::DEBUG);
-        let captured = collect_output(Some(dead), "stdout").await;
-        let logs = logs.snapshot();
-
-        assert!(captured.bytes.is_empty());
-        let event = &logs.named("plugin.script.output.reader_failed")[0];
-        assert_eq!(event["level"], "WARN");
-        assert_eq!(event["process.stream"], "stdout");
-        assert!(event["error.message"].is_string(), "{event}");
-    }
-
-    #[tokio::test]
     async fn a_non_zero_exit_is_a_debug_observation_and_a_zero_exit_is_silent() {
         let dir = TempDir::new().unwrap();
         let failing = create_test_script(
@@ -1275,7 +1458,7 @@ mod tests {
         assert_eq!(exits.len(), 1, "{}", after_the_failing_script.raw);
         let event = exits[0];
         assert_eq!(event["level"], "DEBUG");
-        assert_eq!(event["file.path"], failing.to_str().unwrap());
+        assert_eq!(event["file.path"], "fail.sh", "no folder of the host");
         assert_eq!(event["process.exit.code"], 3);
         assert_eq!(event["stdout_bytes"], 4);
         assert_eq!(event["stderr_bytes"], 8);
@@ -1309,10 +1492,12 @@ mod tests {
         let script = create_test_script(dir.path(), "slow.sh", "#!/bin/sh\nsleep 30\n");
         let started = std::time::Instant::now();
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
+            &programs_in(dir.path()),
             Some(Duration::from_secs(60)),
             stop_after(Duration::from_millis(100)),
         )
@@ -1343,10 +1528,12 @@ mod tests {
             ),
         );
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
+            &programs_in(dir.path()),
             None,
             stop_after(Duration::from_millis(100)),
         )
@@ -1364,10 +1551,12 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let script = create_test_script(dir.path(), "quick.sh", "#!/bin/sh\necho done\n");
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
+            &programs_in(dir.path()),
             None,
             stop_after(Duration::from_secs(60)),
         )
@@ -1383,10 +1572,12 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let script = create_test_script(dir.path(), "slow.sh", "#!/bin/sh\nsleep 30\n");
 
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
+            &programs_in(dir.path()),
             Some(Duration::from_millis(100)),
             stop_after(Duration::from_secs(60)),
         )
@@ -1400,10 +1591,12 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let script = create_test_script(dir.path(), "slow.sh", "#!/bin/sh\nsleep 30\n");
         let logs = capture(tracing::Level::INFO);
-        let result = execute_script_until(
+        let result = execute_script_on(
             &script,
             dir.path(),
             &HashMap::new(),
+            &test_environment(),
+            &programs_in(dir.path()),
             None,
             stop_after(Duration::from_millis(100)),
         )
@@ -1413,7 +1606,7 @@ mod tests {
         assert!(matches!(result, Err(ExecutorError::Stopped)));
         let event = &logs.named("plugin.script.stopped")[0];
         assert_eq!(event["level"], "INFO");
-        assert_eq!(event["file.path"], script.to_str().unwrap());
+        assert_eq!(event["file.path"], "slow.sh", "no folder of the host");
     }
 
     #[tokio::test]
@@ -1433,7 +1626,22 @@ mod tests {
         assert!(matches!(result, Err(ExecutorError::Timeout(_))));
         let event = &logs.named("plugin.script.timed_out")[0];
         assert_eq!(event["level"], "WARN");
-        assert_eq!(event["file.path"], script.to_str().unwrap());
+        assert_eq!(event["file.path"], "slow.sh", "no folder of the host");
         assert_eq!(event["timeout_s"], 0.1);
+    }
+
+    #[tokio::test]
+    async fn a_script_never_gets_the_path_of_tumult() {
+        let dir = TempDir::new().unwrap();
+        let script =
+            create_test_script(dir.path(), "path.sh", "#!/bin/sh\nprintf '%s' \"$PATH\"\n");
+
+        let result = run_to_end(&script, dir.path(), &HashMap::new(), None)
+            .await
+            .unwrap();
+
+        let tumult = std::env::var("PATH").unwrap_or_default();
+        assert_ne!(result.stdout, tumult);
+        assert_eq!(result.stdout, programs_in(dir.path()).display().to_string());
     }
 }

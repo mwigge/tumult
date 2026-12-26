@@ -15,41 +15,50 @@ use tumult_test_utils::{write_executable, EnvGuard};
 
 /// The tools of the machine that the scripts may use: none of them reaches
 /// further than the files it is given.
-const SHELL_TOOLS: [&str; 20] = [
+const SHELL_TOOLS: [&str; 26] = [
     "sh",
     "awk",
     "cat",
     "cut",
     "date",
     "dirname",
+    "du",
+    "find",
+    "flock",
     "grep",
     "head",
     "mkdir",
     "mktemp",
     "mv",
+    "ps",
     "rm",
     "rmdir",
     "sed",
+    "setsid",
     "sha256sum",
     "sleep",
+    "tail",
     "touch",
     "tr",
     "uname",
     "wc",
 ];
 
+/// The tools of [`SHELL_TOOLS`] that macOS does not have, or not in each
+/// version. A step that needs one does not run there: Tumult names it
+/// before the run.
+const NOT_ON_MACOS: [&str; 3] = ["flock", "setsid", "sha256sum"];
+
 /// Every variable the operator can name a program, an image or a folder in.
-const SETTINGS: [&str; 12] = [
-    "TUMULT_FAKETIME_CMD",
-    "TUMULT_TARGET_CMD",
-    "TUMULT_K6_BINARY",
-    "TUMULT_KAFKA_DIR",
+const SETTINGS: [&str; 10] = [
     "TUMULT_PUMBA_IMAGE",
     "TUMULT_STRESS_IMAGE",
     "TUMULT_K8S_NETEM_IMAGE",
     "TUMULT_K8S_STRESS_IMAGE",
     "TUMULT_FILES_DIR",
     "DOCKER_HOST",
+    "DOCKER_CONTEXT",
+    "DOCKER_CONFIG",
     "K6_AUTO_EXTENSION_RESOLUTION",
     "K6_BINARY_PROVISIONING",
 ];
@@ -57,7 +66,7 @@ const SETTINGS: [&str; 12] = [
 /// What each stand-in does after it wrote its name and its arguments on a
 /// line of `calls`. `docker exec` and `faketime` run the command they are
 /// given, as the real ones do, and `k6` and `pg_dump` write their file.
-const STAND_INS: [(&str, &str); 8] = [
+const STAND_INS: [(&str, &str); 11] = [
     ("docker", "[ \"$1\" = exec ] || exit 0\nshift 2\nexec \"$@\""),
     ("faketime", "shift\nexec \"$@\""),
     (
@@ -72,6 +81,9 @@ const STAND_INS: [(&str, &str); 8] = [
     ("kafka-broker-api-versions.sh", ""),
     ("kafka-consumer-groups.sh", ""),
     ("kafka-topics.sh", ""),
+    ("pg_restore", ""),
+    ("pgrep", "echo 4242"),
+    ("pkill", ""),
 ];
 
 /// A temporary folder with the stand-ins, and the environment of the
@@ -89,7 +101,12 @@ impl Bench {
         let root = dir.path();
         std::fs::create_dir_all(root.join("bin")).expect("bin");
         for tool in SHELL_TOOLS {
-            std::os::unix::fs::symlink(on_the_machine(tool), root.join("bin").join(tool))
+            let Some(real) = on_the_machine(tool) else {
+                let may_lack = cfg!(target_os = "macos") && NOT_ON_MACOS.contains(&tool);
+                assert!(may_lack, "{tool} is not on this machine");
+                continue;
+            };
+            std::os::unix::fs::symlink(real, root.join("bin").join(tool))
                 .expect("link a shell tool");
         }
         for (tool, then) in STAND_INS {
@@ -101,22 +118,21 @@ impl Bench {
         for name in SETTINGS {
             env.remove(name);
         }
+        // The programs of a step are looked up in the folder of the bench.
         env.set("PATH", root.join("bin"))
+            .set("TUMULT_TEST_SYSTEM_PATH", root.join("bin"))
             .set("HOME", root)
             .set("TMPDIR", root)
             .set("KUBECONFIG", root.join("kubeconfig"))
             .set("CALLS", root.join("calls"))
-            .set("TUMULT_LAKE_PATH", root.join("lake.duckdb"))
-            .set("TUMULT_PLUGIN_PATH", bundled_plugins());
-        // The files a script writes when no argument names them are in /tmp.
-        // The operator of the bench keeps them here.
-        env.set("TUMULT_K6_PIDFILE", root.join("k6.pid"))
-            .set(
-                "TUMULT_K6_OUT",
-                format!("json={}", root.join("k6.json").display()),
-            )
-            .set("TUMULT_K6_RESULTS", root.join("k6.json"))
-            .set("TUMULT_TW_STATE_DIR", root.join("timewarp"));
+            .set("TUMULT_LAKE_PATH", root.join("lake.duckdb"));
+        // The output of k6 that no argument names. The operator of the bench
+        // keeps it here.
+        env.set(
+            "TUMULT_K6_OUT",
+            format!("json={}", root.join("k6.json").display()),
+        )
+        .set("TUMULT_K6_RESULTS", root.join("k6.json"));
         let before = std::env::current_dir().expect("current folder");
         std::env::set_current_dir(root).expect("change the folder");
         Self { env, dir, before }
@@ -161,9 +177,93 @@ impl Bench {
     }
 }
 
+/// The targets that the steps of these tests name: this host, the
+/// stand-in containers, the hosts of the stand-in clients and the
+/// namespace of the Kubernetes steps. Nothing is reached: every program is
+/// a stand-in. An entry of this machine needs its port: no range lifts it.
+pub const LOCAL_TARGETS: &str = "targets[7]: \"localhost:5432\", \"localhost:6379\", \
+     \"localhost:3306\", \"localhost:9092\", app, \"tumult-*\", \"namespace:lab\"\n";
+
+/// A policy file with only the entries of [`LOCAL_TARGETS`].
+pub fn local_targets() -> tumult_core::tool_policy::PolicyFile {
+    tumult_core::tool_policy::PolicyFile::from_bytes(LOCAL_TARGETS.as_bytes())
+        .expect("the local targets")
+}
+
+/// An executor on a service with the tools Tumult provides only: the
+/// native actions and the plugins bundled in the binary. Its policy file
+/// lists [`LOCAL_TARGETS`] and every marked function, so a step meets the
+/// rules of its targets, files and arguments. It injects `injected_env`.
+pub fn provided_only(injected_env: HashMap<String, String>) -> ProviderExecutor {
+    let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
+    let path = calls.with_file_name("provided.toon");
+    let file = tumult_core::tool_policy::PolicyFile {
+        service_functions: marked_functions(),
+        ..local_targets()
+    };
+    std::fs::write(&path, with_calls(file)).expect("write the policy");
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
+    ProviderExecutor::new(std::sync::Arc::new(policy), injected_env)
+}
+
+/// `file` as TOON, with `CALLS`, where the stand-ins write what they were
+/// called with, passed to the steps, and the folder of the stand-ins as
+/// the `PATH` of the steps.
+pub fn with_calls(mut file: tumult_core::tool_policy::PolicyFile) -> String {
+    file.step_env.push("CALLS".into());
+    file.step_path = bench_path()
+        .iter()
+        .map(|folder| folder.display().to_string())
+        .collect();
+    file.to_toon().expect("the policy as TOON")
+}
+
+/// The folder of the stand-ins and the shell tools, as the `PATH` of the
+/// steps: the bench put it in `PATH`.
+fn bench_path() -> Vec<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
+}
+
+/// An executor whose policy file lists `images`, written in the folder of
+/// `bench`, besides the tools Tumult provides.
+pub fn listing_images(bench: &Bench, images: &[&str]) -> ProviderExecutor {
+    let file = tumult_core::tool_policy::PolicyFile {
+        images: images.iter().map(|image| (*image).to_string()).collect(),
+        ..local_targets()
+    };
+    let path = bench.write("tools.toon", &with_calls(file));
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader).expect("the policy");
+    ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new())
+}
+
 /// Run one step of a bundled script plugin.
 pub fn script(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
-    script_with(&ProviderExecutor::new(), plugin, function, arguments)
+    script_with(&provided_only(HashMap::new()), plugin, function, arguments)
+}
+
+/// An executor of the CLI whose policy file lists no target, only what
+/// the stand-ins need: a step may name any target but a metadata address.
+pub fn on_the_cli() -> ProviderExecutor {
+    let calls = PathBuf::from(std::env::var_os("CALLS").expect("a bench"));
+    let path = calls.with_file_name("cli.toon");
+    std::fs::write(
+        &path,
+        with_calls(tumult_core::tool_policy::PolicyFile::default()),
+    )
+    .expect("write the policy");
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let policy = tumult_core::tool_policy::ToolPolicy::load(&reader)
+        .expect("the policy")
+        .on_seat(tumult_core::tool_policy::Seat::Cli);
+    ProviderExecutor::new(std::sync::Arc::new(policy), HashMap::new())
 }
 
 /// Run one step of a bundled script plugin with `executor`.
@@ -183,7 +283,7 @@ pub fn script_with(
 
 /// Run one step of a native plugin.
 pub fn native(plugin: &str, function: &str, arguments: &[(&str, &str)]) -> ActivityOutcome {
-    ProviderExecutor::new().execute(&step(Provider::Native {
+    provided_only(HashMap::new()).execute(&step(Provider::Native {
         plugin: plugin.into(),
         function: function.into(),
         arguments: values(arguments),
@@ -233,10 +333,59 @@ pub fn bundled_plugins() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins")
 }
 
-/// Where a tool of the machine is.
-fn on_the_machine(tool: &str) -> PathBuf {
-    std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
-        .map(|folder| folder.join(tool))
+/// The shell tool `tool` on the system path, the one a step finds outside
+/// a test. A wrapper on the `PATH` of the caller that looks up its own name
+/// again would find itself in the folder of the bench.
+fn on_the_machine(tool: &str) -> Option<PathBuf> {
+    tumult_core::spawn::environment::STEP_PATH
+        .iter()
+        .map(|folder| Path::new(folder).join(tool))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("{tool} is not on this machine"))
+}
+
+/// An entry of every bundled function a manifest or a native plugin
+/// marks: `plugin/function`, with `plugin/function:every-address` for one
+/// a step may give no target that reaches every address, or
+/// `plugin/function:orders` for one whose entry names its database.
+pub fn marked_functions() -> Vec<String> {
+    let plugins =
+        tumult_exec::policy::plugins_of(&tumult_core::tool_policy::ToolPolicy::without_file());
+    let mut functions: Vec<(String, String)> = Vec::new();
+    for found in &plugins.plugins {
+        let manifest = &found.manifest;
+        let actions = manifest.actions.iter().map(|action| action.name.clone());
+        let probes = manifest.probes.iter().map(|probe| probe.name.clone());
+        functions.extend(
+            actions
+                .chain(probes)
+                .map(|name| (manifest.name.clone(), name)),
+        );
+    }
+    let registry = tumult_exec::native_registry();
+    for plugin in registry.plugin_names() {
+        let native = registry.get(plugin).expect("registered");
+        functions.extend(
+            native
+                .functions()
+                .iter()
+                .map(|function| (plugin.to_string(), (*function).to_string())),
+        );
+    }
+    functions
+        .into_iter()
+        .filter(|(plugin, function)| {
+            tumult_exec::policy::listed_on_a_service(&plugins, plugin, function)
+        })
+        .flat_map(|(plugin, function)| {
+            let named = format!("{plugin}/{function}");
+            // The steps of the bench drop and restore the database orders,
+            // and may leave out a target that means every address.
+            let every = tumult_exec::policy::reaches_every_address(&plugins, &plugin, &function);
+            match tumult_exec::policy::entry_names(&plugins, &plugin, &function) {
+                Some(_) => vec![format!("{named}:orders")],
+                None if every => vec![named.clone(), format!("{named}:every-address")],
+                None => vec![named],
+            }
+        })
+        .collect()
 }

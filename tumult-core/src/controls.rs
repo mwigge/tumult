@@ -57,6 +57,61 @@ impl LifecycleEvent {
     }
 }
 
+/// What Tumult tells a `process` control at one lifecycle event: the
+/// event, and the activity for an activity event. It stays apart from the
+/// step the control declares, so the step is judged as it is written, and
+/// is added to its environment after the judge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlIdentity {
+    event: String,
+    activity: Option<String>,
+}
+
+impl ControlIdentity {
+    /// The identity of `event`.
+    #[must_use]
+    pub fn of(event: &LifecycleEvent) -> Self {
+        Self {
+            event: event.event_name().to_string(),
+            activity: event.activity_name().map(str::to_string),
+        }
+    }
+
+    /// The variables a `process` control gets: `TUMULT_CONTROL_EVENT`,
+    /// and `TUMULT_CONTROL_ACTIVITY` for an activity event.
+    #[must_use]
+    pub fn env(&self) -> Vec<(String, String)> {
+        let mut env = vec![("TUMULT_CONTROL_EVENT".to_string(), self.event.clone())];
+        if let Some(activity) = &self.activity {
+            env.push(("TUMULT_CONTROL_ACTIVITY".to_string(), activity.clone()));
+        }
+        env
+    }
+
+    /// `activity` with the identity over any declared value: in the
+    /// environment of a `process` step, as the arguments `control_event`
+    /// and `control_activity` of a `script` or `native` step.
+    #[must_use]
+    pub fn given_to(&self, activity: &Activity) -> Activity {
+        let mut given = activity.clone();
+        match &mut given.provider {
+            Provider::Process { env, .. } => {
+                env.remove("TUMULT_CONTROL_EVENT");
+                env.remove("TUMULT_CONTROL_ACTIVITY");
+                env.extend(self.env());
+            }
+            Provider::Script { arguments, .. } | Provider::Native { arguments, .. } => {
+                arguments.retain(|key, _| !crate::tool_policy::is_a_control_argument(key));
+                arguments.insert("control_event".into(), self.event.clone().into());
+                if let Some(activity) = &self.activity {
+                    arguments.insert("control_activity".into(), activity.clone().into());
+                }
+            }
+        }
+        given
+    }
+}
+
 /// A control handler that receives lifecycle events.
 pub trait ControlHandler: Send + Sync {
     fn name(&self) -> &str;
@@ -70,16 +125,20 @@ pub trait ControlHandler: Send + Sync {
 /// once per event with the event identity injected, and the hook decides
 /// whether to act:
 ///
+/// The executor judges the step as declared, through
+/// [`ActivityExecutor::execute_control`], then adds the identity over any
+/// declared value. A step that declares it itself is refused:
+///
 /// * `process` providers receive `TUMULT_CONTROL_EVENT` (plus
-///   `TUMULT_CONTROL_ACTIVITY` for activity events) as environment variables;
+///   `TUMULT_CONTROL_ACTIVITY` for activity events) as environment
+///   variables;
 /// * `script` providers receive them as `control_event` / `control_activity`
 ///   arguments, which the script executor exports as the same `TUMULT_*`
 ///   environment variables;
 /// * `native` providers receive them as `control_event` / `control_activity`
 ///   entries in the arguments map.
 ///
-/// Entries already present in the declared provider win over the injected
-/// ones. A failing control is logged and never aborts the run — the registry
+/// A failing control is logged and never aborts the run: the registry
 /// contains panics, and a non-success outcome is reported via `tracing`.
 pub struct ProviderControl {
     control: Control,
@@ -94,73 +153,12 @@ impl ProviderControl {
         Self { control, executor }
     }
 
-    /// Build the activity-shaped invocation for one event: the declared
-    /// provider plus the injected event identity.
-    fn invocation(&self, event: &LifecycleEvent) -> Activity {
-        let provider = match &self.control.provider {
-            Provider::Process {
-                path,
-                arguments,
-                env,
-                timeout_s,
-            } => {
-                let mut env = env.clone();
-                env.entry("TUMULT_CONTROL_EVENT".to_string())
-                    .or_insert_with(|| event.event_name().to_string());
-                if let Some(name) = event.activity_name() {
-                    env.entry("TUMULT_CONTROL_ACTIVITY".to_string())
-                        .or_insert_with(|| name.to_string());
-                }
-                Provider::Process {
-                    path: path.clone(),
-                    arguments: arguments.clone(),
-                    env,
-                    timeout_s: *timeout_s,
-                }
-            }
-            Provider::Script {
-                plugin,
-                function,
-                arguments,
-                timeout_s,
-            } => {
-                let mut arguments = arguments.clone();
-                arguments
-                    .entry("control_event".to_string())
-                    .or_insert_with(|| event.event_name().into());
-                if let Some(name) = event.activity_name() {
-                    arguments
-                        .entry("control_activity".to_string())
-                        .or_insert_with(|| name.into());
-                }
-                Provider::Script {
-                    plugin: plugin.clone(),
-                    function: function.clone(),
-                    arguments,
-                    timeout_s: *timeout_s,
-                }
-            }
-            Provider::Native {
-                plugin,
-                function,
-                arguments,
-            } => {
-                let mut arguments = arguments.clone();
-                arguments
-                    .entry("control_event".to_string())
-                    .or_insert_with(|| event.event_name().into());
-                if let Some(name) = event.activity_name() {
-                    arguments
-                        .entry("control_activity".to_string())
-                        .or_insert_with(|| name.into());
-                }
-                Provider::Native {
-                    plugin: plugin.clone(),
-                    function: function.clone(),
-                    arguments,
-                }
-            }
-        };
+    /// Build the activity-shaped invocation: the declared provider. The
+    /// event identity stays apart.
+    fn invocation(&self) -> Activity {
+        // The step is given as declared: the executor adds the event
+        // identity after it judges the step.
+        let provider = self.control.provider.clone();
         Activity {
             name: format!("control:{}", self.control.name),
             activity_type: ActivityType::Action,
@@ -180,7 +178,9 @@ impl ControlHandler for ProviderControl {
     }
 
     fn on_event(&self, event: &LifecycleEvent) {
-        let outcome = self.executor.execute(&self.invocation(event));
+        let outcome = self
+            .executor
+            .execute_control(&self.invocation(), &ControlIdentity::of(event));
         if !outcome.success {
             tracing::error!(
                 control = %self.control.name,
@@ -403,6 +403,167 @@ mod tests {
         }
     }
 
+    /// Executor that keeps what it is given for a control: the declared
+    /// step and the identity of the event, apart.
+    struct ControlRecorder {
+        calls: Arc<Mutex<Vec<(crate::types::Activity, ControlIdentity)>>>,
+    }
+
+    impl crate::runner::ActivityExecutor for ControlRecorder {
+        fn execute(&self, _activity: &crate::types::Activity) -> ActivityOutcome {
+            panic!("a control goes through execute_control");
+        }
+
+        fn execute_control(
+            &self,
+            activity: &crate::types::Activity,
+            identity: &ControlIdentity,
+        ) -> ActivityOutcome {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((activity.clone(), identity.clone()));
+            ActivityOutcome {
+                success: true,
+                output: None,
+                error: None,
+                duration_ms: 1,
+            }
+        }
+    }
+
+    /// The step a control declares is judged as it is written: the event
+    /// identity comes apart from it, for the executor to add after the
+    /// judge.
+    #[test]
+    fn a_process_control_is_judged_as_declared_and_gets_the_event_apart() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let executor: Arc<dyn crate::runner::ActivityExecutor> = Arc::new(ControlRecorder {
+            calls: calls.clone(),
+        });
+        let declared = std::collections::HashMap::from([("MODE".to_string(), "fast".to_string())]);
+        let mut registry = ControlRegistry::new();
+        registry.register(Box::new(ProviderControl::new(
+            process_control(declared.clone()),
+            executor,
+        )));
+
+        registry.emit(&LifecycleEvent::BeforeActivity {
+            name: "kill-pod".into(),
+        });
+
+        let calls = calls.lock().unwrap();
+        let [(activity, identity)] = calls.as_slice() else {
+            panic!("one call: {calls:?}");
+        };
+        let crate::types::Provider::Process { env, .. } = &activity.provider else {
+            panic!("expected process provider");
+        };
+        assert_eq!(env, &declared);
+        assert_eq!(
+            identity.env(),
+            vec![
+                (
+                    "TUMULT_CONTROL_EVENT".to_string(),
+                    "before_activity".to_string()
+                ),
+                (
+                    "TUMULT_CONTROL_ACTIVITY".to_string(),
+                    "kill-pod".to_string()
+                ),
+            ]
+        );
+    }
+
+    /// For a script or a native control too, the event comes from Tumult:
+    /// a declared value gives way, and an event of the experiment carries
+    /// no activity.
+    #[test]
+    fn the_engine_sets_the_event_of_a_script_or_native_control_over_a_declared_value() {
+        let declared = std::collections::HashMap::from([
+            ("control_event".to_string(), serde_json::json!("declared")),
+            (
+                "control_activity".to_string(),
+                serde_json::json!("declared"),
+            ),
+            ("mode".to_string(), serde_json::json!("fast")),
+        ]);
+        let providers = [
+            crate::types::Provider::Script {
+                plugin: "hooks".into(),
+                function: "notify".into(),
+                arguments: declared.clone(),
+                timeout_s: None,
+            },
+            crate::types::Provider::Native {
+                plugin: "tumult-http".into(),
+                function: "get".into(),
+                arguments: declared.clone(),
+            },
+        ];
+        for provider in providers {
+            let activity = crate::types::Activity {
+                name: "control:notify".into(),
+                provider,
+                ..crate::types::Activity::default()
+            };
+            let at_a_step = ControlIdentity::of(&LifecycleEvent::BeforeActivity {
+                name: "kill-pod".into(),
+            });
+            let at_the_start = ControlIdentity::of(&LifecycleEvent::BeforeExperiment);
+
+            for (identity, event, step) in [
+                (at_a_step, "before_activity", Some("kill-pod")),
+                (at_the_start, "before_experiment", None),
+            ] {
+                let given = identity.given_to(&activity);
+                let arguments = match &given.provider {
+                    crate::types::Provider::Script { arguments, .. }
+                    | crate::types::Provider::Native { arguments, .. } => arguments,
+                    crate::types::Provider::Process { .. } => unreachable!(),
+                };
+                assert_eq!(arguments["control_event"], serde_json::json!(event));
+                assert_eq!(
+                    arguments.get("control_activity"),
+                    step.map(|step| serde_json::json!(step)).as_ref()
+                );
+                assert_eq!(arguments["mode"], serde_json::json!("fast"));
+            }
+        }
+    }
+
+    /// The step of a script or native control goes to the executor as it
+    /// is declared, as a process step does.
+    #[test]
+    fn a_script_control_is_given_as_declared_with_the_event_apart() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let executor: Arc<dyn crate::runner::ActivityExecutor> = Arc::new(ControlRecorder {
+            calls: calls.clone(),
+        });
+        let declared = crate::types::Provider::Script {
+            plugin: "hooks".into(),
+            function: "notify".into(),
+            arguments: std::collections::HashMap::new(),
+            timeout_s: None,
+        };
+        let mut registry = ControlRegistry::new();
+        registry.register(Box::new(ProviderControl::new(
+            Control {
+                name: "notify".into(),
+                provider: declared.clone(),
+            },
+            executor,
+        )));
+
+        registry.emit(&LifecycleEvent::BeforeExperiment);
+
+        let calls = calls.lock().unwrap();
+        let [(activity, _)] = calls.as_slice() else {
+            panic!("one call: {calls:?}");
+        };
+        assert_eq!(activity.provider, declared);
+    }
+
     fn process_control(env: std::collections::HashMap<String, String>) -> Control {
         Control {
             name: "notify".into(),
@@ -452,26 +613,32 @@ mod tests {
     }
 
     #[test]
-    fn declared_env_entries_win_over_injected_event_identity() {
+    fn the_engine_sets_the_event_identity_over_a_declared_value() {
         let activities = Arc::new(Mutex::new(Vec::new()));
         let executor: Arc<dyn crate::runner::ActivityExecutor> = Arc::new(RecordingExecutor {
             activities: activities.clone(),
             success: true,
         });
-        let control = process_control(std::collections::HashMap::from([(
-            "TUMULT_CONTROL_EVENT".to_string(),
-            "declared".to_string(),
-        )]));
+        let control = process_control(std::collections::HashMap::from([
+            ("TUMULT_CONTROL_EVENT".to_string(), "declared".to_string()),
+            (
+                "TUMULT_CONTROL_ACTIVITY".to_string(),
+                "declared".to_string(),
+            ),
+        ]));
 
         let mut registry = ControlRegistry::new();
         registry.register(Box::new(ProviderControl::new(control, executor)));
-        registry.emit(&LifecycleEvent::AfterExperiment);
+        registry.emit(&LifecycleEvent::BeforeActivity {
+            name: "kill-pod".into(),
+        });
 
         let recorded = activities.lock().unwrap();
         let crate::types::Provider::Process { env, .. } = &recorded[0].provider else {
             panic!("expected process provider");
         };
-        assert_eq!(env.get("TUMULT_CONTROL_EVENT").unwrap(), "declared");
+        assert_eq!(env.get("TUMULT_CONTROL_EVENT").unwrap(), "before_activity");
+        assert_eq!(env.get("TUMULT_CONTROL_ACTIVITY").unwrap(), "kill-pod");
     }
 
     #[test]

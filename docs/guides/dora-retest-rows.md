@@ -135,4 +135,4 @@ tumult gate payments-api --env prod --service-version 1.6.0 --fail-on never
 The answer compares `1.6.0` with the version deployed last in `prod`, and
 names the rows that would ask.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/retest-finding.png, the Resilience page with an open retest_after_change finding: the service, the changes, the function, the row and the day it is due. -->
+![The Resilience page with an open retest_after_change finding: the service, the changes, the function, the row and the day it is due](../images/3.1.2/screenshots/retest-finding.png)

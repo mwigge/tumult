@@ -12,6 +12,25 @@ An experiment of `kind: dr`: the method takes the system down and brings it
 back, and the probes say when it is back. The verdict is on
 [Disaster recovery](disaster-recovery.md).
 
+## Start from a test that runs
+
+```bash
+tumult new --from dr-starter
+tumult run dr-starter.toon
+```
+
+It needs nothing but Tumult: a file stands for the service, is away for 4
+seconds and comes back. The run ends with `Objectives: 1 met`. Then try a test
+that misses its target of 30 seconds:
+
+```bash
+tumult new --from dr-starter --set down_s=40 --out too-slow.toon
+tumult run too-slow.toon --journal-path too-slow.journal.toon
+```
+
+Now change the steps to your own failover or restore, and the check to your
+own service.
+
 ## The fields of a DR test
 
 | Field | Type | What it means | Example |
@@ -35,8 +54,8 @@ All other fields are in the [experiment format](experiment-format.md#the-section
 | 1 | `write-before-the-backup` | action | `tumult-db-postgres` `write-markers` | Writes 3 markers, and notes each in the ledger |
 | 2 | `back-up-the-database` | action | `tumult-db-postgres` `backup` | Backs up the database `orders` |
 | 3 | `write-after-the-backup` | action | `tumult-db-postgres` `write-markers` | Writes more markers, which the backup misses |
-| 4 | `lose-the-database` | action | `psql` | Drops the database |
-| 5 | `orders-app-lost-the-database` | probe | the lab helper | Waits until the app is down, must print `lost` |
+| 4 | `lose-the-database` | action | `psql` | Drops the database. The one process step of the labs: the policy of the labs image lists it |
+| 5 | `orders-app-lost-the-database` | probe | `tumult-http` `wait_until` | Waits until the app answers 503, at most 10 s |
 | 6 | `restore-the-backup` | action | `tumult-db-postgres` `restore` | Restores the backup |
 
 The head of the file, with the targets and the RPO probe:
@@ -71,13 +90,16 @@ steady_state_hypothesis:
     - name: orders-app
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, health, ${orders}
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "${orders}/health"
+          expect_status: 200
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "^200$"
+        pattern: "\"status\":200\\b"
     - name: orders-lost
       activity_type: probe
       provider:
@@ -120,6 +142,12 @@ flowchart LR
 | A failed read, then a passing read | From the first failure to the first pass after the last failure | `met` or `breached` |
 | A failed read, and no pass before the window ended | At least the time it watched | `breached`, with `recovered: false` |
 | No failed read | None: the run saw no outage | `inconclusive`. It is no evidence of recovery |
+
+**Inconclusive, with "no outage observed"?** No check of the steady state
+failed. The system must stay down for longer than one read, so longer than
+`recovery.interval_s` (1 second). A step `tumult-hold` `hold` with its
+`seconds` between the fault and the repair does that, as in `dr-starter`. Or
+the check does not look at what you broke.
 
 A recorded run of this restore:
 

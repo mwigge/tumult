@@ -1,12 +1,21 @@
 # Tumult MCP Server — resilience intelligence platform container
 #
 # Provides the full Tumult platform as an MCP-accessible service.
-# Connects to the chaos targets and observability stack.
+# Connects to the observability stack. The server starts no step of an
+# experiment, so it holds no Docker socket.
 #
 # Usage:
 #   docker compose -f docker-compose.tumult.yml up -d
 #   # or via start.sh:
 #   ./start.sh tumult
+#
+# This file starts no daemon. Such a server only reads: it takes the shared
+# token TUMULT_MCP_TOKEN, which can not start a run. To run experiments, name
+# a tumultd that this container reaches, and turn the shared token off:
+#   TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318 TUMULT_MCP_TOKEN= \
+#     ./start.sh tumult
+# Each user then makes a token for MCP in that daemon and gives it to their
+# agent: see "Tokens for agents" in docs/guides/mcp-guide.md.
 
 services:
   tumult-mcp:
@@ -15,11 +24,20 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.tumult-mcp
     ports:
-      - "3100:3100"
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:3100:3100"
+    # User 10001 of the image, with a read-only root. It writes the lake
+    # (tumult-store, the same volume as before 3.1.2, now in the home of
+    # that user), the workspace and /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      tumult-mcp-volumes:
+        condition: service_completed_successfully
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - tumult-store:/root/.tumult
-      - ../plugins:/opt/tumult/plugins:ro
+      - tumult-store:/home/tumult/.tumult
       # The tools read and write files in the workspace only: the examples,
       # the GameDays and the journals of the runs.
       - tumult-workspace:/workspace
@@ -29,14 +47,41 @@ services:
       TUMULT_MCP_WORKSPACE: /workspace
       # The other containers call the server by this name; localhost always
       # works. To call it from another machine, name the address or the host
-      # of this machine in TUMULT_MCP_ALLOWED_HOSTS.
+      # of this machine in TUMULT_MCP_ALLOWED_HOSTS, and publish the port
+      # there with TUMULT_BIND_ADDRESS. Set a strong TUMULT_MCP_TOKEN first.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:-tumult-dev}
-      TUMULT_PLUGIN_PATH: /opt/tumult/plugins
+      # The daemon that says who each token names. Empty: the server only
+      # reads. It must be https, or on a network you trust with
+      # TUMULT_MCP_DAEMON_INSECURE=1.
+      TUMULT_DAEMON_URL: ${TUMULT_MCP_DAEMON_URL:-}
+      TUMULT_DAEMON_INSECURE: ${TUMULT_MCP_DAEMON_INSECURE:-}
+      # That daemon as a browser reaches it, with no login: every caller sees
+      # it in the link to a run. Empty: the link is the path alone.
+      TUMULT_MCP_KRONIKA_URL: ${TUMULT_MCP_KRONIKA_URL:-}
+      # The shared token. It only reads. Set it to nothing to turn it off.
+      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}
       TUMULT_OTEL_ENABLED: "true"
     networks:
       - tumult-e2e
+
+  # Gives the volumes of tumult-mcp to its user before it starts. Before
+  # 3.1.2 it ran as root, so its volumes hold files that root owns. It may
+  # change owners, and read the private folders that tumult-mcp made.
+  tumult-mcp-volumes:
+    image: ghcr.io/mwigge/tumult-mcp:latest
+    user: "0:0"
+    entrypoint: []
+    command: ["chown", "-R", "10001:10001", "/home/tumult/.tumult", "/workspace"]
+    volumes:
+      - tumult-store:/home/tumult/.tumult
+      - tumult-workspace:/workspace
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
 
 volumes:
   tumult-store:

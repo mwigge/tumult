@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import time
 from pathlib import Path
 
 import httpx
@@ -41,13 +40,25 @@ def main() -> None:
         )
         response.raise_for_status()
         run_id = response.json()["id"]
-        for _ in range(100):
-            run = client.get(f"/api/runs/{run_id}").json()
-            if run["phase"] == "during":
-                break
-            time.sleep(0.1)
-        else:
-            raise AssertionError("Fault did not become active.")
+        # The target says when the fault is on: the lab knows no more than that
+        # Tumult runs.
+        compose(
+            "exec",
+            "-T",
+            "target",
+            "python",
+            "-",
+            input="""
+import json,time,urllib.request
+started=time.monotonic()
+def fault():
+    with urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3) as response:
+        return json.load(response)['fault']
+while fault() != 'latency':
+    assert time.monotonic()-started < 30, 'Fault did not become active.'
+    time.sleep(.05)
+""",
+        )
         compose("stop", "--timeout", "0", "lab")
         try:
             observation = compose(

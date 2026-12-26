@@ -9,6 +9,7 @@ use tumult_core::compliance::{
     requirement_id, Requirement, EVIDENCE_DISCLAIMER, REQUIREMENTS, REQUIREMENTS_VERSION,
 };
 use tumult_core::types::TesterKind;
+use tumult_core::types::{ApprovedBy, RunPeople};
 use tumult_lake::approvals::APPROVALS_REQUIRED;
 use tumult_lake::bind::Binds;
 use tumult_lake::{scope, MaturityDailyRow, Reader, ScoreInputs, SqlParam};
@@ -564,6 +565,87 @@ fn scope_line(framework: &str, from_ns: Option<i64>, as_of_ns: i64, tests: usize
     )
 }
 
+/// The decisions on the approval request `row`: how many, and in words what
+/// is known of the approver when no other person is known to have approved
+/// it. A request that someone rejected was not released by its approval, so
+/// it says nothing of the approver. One whose glass was broken says so.
+fn decisions_text(row: &Value) -> String {
+    let count = |key: &str| row[key].as_i64().unwrap_or(0);
+    let (approved, rejected) = (count("approved_count"), count("rejected_count"));
+    let counted = format!("approved×{approved}, rejected×{rejected}");
+    let glass = row["break_glass"] == true;
+    let who = if glass {
+        ApprovedBy::Nobody
+    } else {
+        RunPeople::who_approved(cell(row, "requested_by"), cell(row, "approved_by"))
+    };
+    let released = glass || (approved > 0 && rejected == 0);
+    match who.in_words().filter(|_| released) {
+        Some(words) => format!("{counted}; {words}"),
+        None => counted,
+    }
+}
+
+/// The most runs of allowed tests that a pack lists.
+const MAX_ALLOWED_RUNS: u32 = 500;
+
+/// The runs that started without an approval because their test is allowed,
+/// each with who allowed it, where and when, and a sentence when there are
+/// more than the pack lists. Nothing when there is none.
+fn allowed_runs(
+    reader: &Reader,
+    envs: &[String],
+    from_ns: Option<i64>,
+    as_of_ns: i64,
+) -> Result<Vec<Block>, String> {
+    let period = (from_ns.unwrap_or(i64::MIN), as_of_ns);
+    // One more than the pack lists says that there are more.
+    let mut runs = reader
+        .allowed_runs(MAX_ALLOWED_RUNS + 1, envs, period)
+        .map_err(|e| e.to_string())?;
+    if runs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let is_cut = runs.len() > MAX_ALLOWED_RUNS as usize;
+    runs.truncate(MAX_ALLOWED_RUNS as usize);
+    let rows = runs
+        .iter()
+        .map(|run| {
+            let id: String = cell(run, "run_id").unwrap_or("—").chars().take(8).collect();
+            let started = run["started_at_ns"].as_i64();
+            vec![
+                Cell::text(id),
+                Cell::text(cell(run, "definition_name").unwrap_or("—")),
+                Cell::text(cell(run, "env").unwrap_or("—")),
+                Cell::text(started.map_or("—".into(), fmt_date)),
+                Cell::text(cell(run, "allowed").unwrap_or("—")),
+                Cell::status(cell(run, "run_state").unwrap_or("—")),
+            ]
+        })
+        .collect();
+    let mut said = "Runs that started without an approval: the test is allowed in the \
+                    environment, by an admin or by the operator of the server, and nobody \
+                    approved the single run."
+        .to_string();
+    if is_cut {
+        said.push_str(&format!(
+            " There are more: this list holds the {MAX_ALLOWED_RUNS} newest of this scope and \
+             period. The audit trail has the event allowed_test for each."
+        ));
+    }
+    Ok(vec![
+        Block::Paragraph(said),
+        Block::Table {
+            headers: ["Run", "Definition", "Env", "Started", "Why", "Run state"]
+                .map(String::from)
+                .to_vec(),
+            rows,
+            numeric_cols: vec![],
+            widths: Some(vec![0.8, 1.4, 0.6, 0.8, 2.4, 0.8]),
+        },
+    ])
+}
+
 /// Build the R2 evidence pack for `framework` ("dora" | "nis2" |
 /// "iso27001" | "soc2"). `envs` confines the scorecard, test register,
 /// approval chain and attestation appendix to the given environments
@@ -740,9 +822,11 @@ pub fn build_evidence_pack(
     blocks.push(Block::Paragraph(
         "Approval-gated runs (tiers T1–T3) execute only after explicit human \
          approval — the change-management evidence for SOC 2 CC8.1. Each request \
-         pins the exact change content by hash, needs one approval from another \
-         person than the one who asked (an approver, or an admin for tier T3), \
-         and lapses on a TTL; approvals are single-use and \
+         pins the exact change content by hash, needs one approval (from an \
+         approver, or an admin for tier T3), \
+         and lapses on a TTL; in production another person than the one who asked \
+         gives it. A row that says \"approved by the person who asked for it\" \
+         had no review by another person; approvals are single-use and \
          break-glass overrides carry a mandatory justification. Pin hashes are \
          re-verified at dispatch, and the full per-run, hash-chained `run_audit` \
          trail is available via the API. Runs are shown by their id prefix; the \
@@ -804,7 +888,6 @@ pub fn build_evidence_pack(
                 .iter()
                 .map(|a| {
                     let approved = ns_of(a, "approved_count").unwrap_or(0);
-                    let rejected = ns_of(a, "rejected_count").unwrap_or(0);
                     let break_glass = a
                         .get("break_glass")
                         .and_then(serde_json::Value::as_bool)
@@ -827,7 +910,7 @@ pub fn build_evidence_pack(
                             ns_of(a, "requested_at_ns").map_or("—".into(), fmt_date)
                         )),
                         Cell::text(format!("{approved}/{}", required(a))),
-                        Cell::text(format!("approved×{approved}, rejected×{rejected}")),
+                        Cell::text(decisions_text(a)),
                         Cell::text(if break_glass {
                             format!("yes — {}", cell(a, "break_glass_by").unwrap_or("?"))
                         } else {
@@ -846,6 +929,8 @@ pub fn build_evidence_pack(
             widths: Some(vec![0.9, 1.3, 0.45, 0.5, 1.15, 0.75, 1.2, 0.9, 0.85, 0.95]),
         });
     }
+
+    blocks.extend(allowed_runs(reader, envs, from_ns, as_of_ns)?);
 
     // Attestation appendix: one entry per verified manual record.
     let mut binds = Binds::new();

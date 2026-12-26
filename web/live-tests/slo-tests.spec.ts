@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-import { binary, startDaemon } from './daemon';
+import { allowSteps, binary, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 const SLO_ID = 'live-state';
@@ -112,6 +112,7 @@ async function saveSlo(): Promise<void> {
 function runExperiment(): Journal {
     writeFileSync(join(daemon.home, 'state'), 'ok\n');
     writeFileSync(join(daemon.home, 'experiment.toon'), EXPERIMENT);
+    allowSteps(daemon, 'experiment.toon', ['state', 'break', 'heal']);
     writeFileSync(join(daemon.home, 'state.slo.yaml'), SLO_FILE);
     const done = spawnSync(
         binary('TUMULT_BIN'),

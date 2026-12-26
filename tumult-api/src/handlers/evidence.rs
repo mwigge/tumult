@@ -7,13 +7,13 @@ use tumult_lake::{Reader, SqlParam};
 
 /// The most probe samples a page carries. `probe_samples_total` says how
 /// many the run has.
-const MAX_PROBE_SAMPLES: usize = 5000;
+pub(crate) const MAX_PROBE_SAMPLES: usize = 5000;
 
 /// The most steps and objectives a page carries.
-const MAX_ROWS: usize = 2000;
+pub(crate) const MAX_ROWS: usize = 2000;
 
 /// The most values of load windows a page reads: ten series a window.
-const MAX_WINDOW_VALUES: usize = 20_000;
+pub(crate) const MAX_WINDOW_VALUES: usize = 20_000;
 
 /// What every series of a load window is named after in `probe_samples`.
 const LOAD_SERIES_PREFIX: &str = "load.";

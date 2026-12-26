@@ -39,6 +39,7 @@ fn quoted(word: &str) -> String {
 /// What a terminal shows when `tumult args` runs in the lab, and the exit
 /// code.
 fn on_a_terminal(lab: &Lab, args: &[&str]) -> (Option<i32>, String) {
+    lab.allow_the_steps_of(args);
     let line: Vec<String> = std::iter::once(env!("CARGO_BIN_EXE_tumult"))
         .chain(args.iter().copied())
         .map(quoted)
@@ -188,8 +189,9 @@ fn a_second_run_into_the_same_journal_is_refused_with_both_ways_on() {
     assert_eq!(second.status.code(), Some(1));
     assert_eq!(
         fatal_error(&second.stderr),
-        "journal already exists: journal.toon — to replace it: tumult run mine.toon --force; \
-         to keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon"
+        "'journal.toon' holds the result of an earlier run, and Tumult does not write over it.\n\
+         To replace it: tumult run mine.toon --force\n\
+         To keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon"
     );
     assert_eq!(
         std::fs::read(lab.path("journal.toon")).expect("journal"),

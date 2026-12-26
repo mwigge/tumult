@@ -62,6 +62,12 @@ struct Cli {
     /// that is not a folder stops the start
     #[arg(long)]
     workspace: Option<std::path::PathBuf>,
+    /// The tool policy file of the operator, read when
+    /// /etc/tumult/tools.toon is not there; with both there the server does
+    /// not start (default: `TUMULT_TOOL_POLICY`). A run uses only the tools
+    /// Tumult provides and the entries of the file
+    #[arg(long)]
+    tool_policy: Option<std::path::PathBuf>,
 }
 
 impl From<Cli> for ServeOptions {
@@ -85,6 +91,7 @@ impl From<Cli> for ServeOptions {
             port: cli.port,
             health_port: cli.health_port,
             workspace: cli.workspace,
+            tool_policy: cli.tool_policy,
         }
     }
 }

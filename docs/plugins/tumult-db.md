@@ -34,6 +34,52 @@ temporary `.pgpass` file, not to the command line).
 | `connection-count` | probe | The number of connections | `pg_database` (optional: only that database) |
 | `replication-lag` | probe | Replica lag in seconds, 0 on a primary | |
 | `pool-utilization` | probe | JSON: `current_connections`, `max_connections`, `utilization_pct` | |
+| `ready` | probe | `accepting connections` when the server takes connections (`pg_isready`) | `pg_database` (`postgres`) |
+| `server-version` | probe | The text of `SELECT version();` | `pg_database` (`postgres`) |
+| `query-scalar` | probe | The answer to one named question | `question` (required), `pg_database` (`postgres`), `pg_table` |
+| `restart-if-down` | action | Restarts the container when the server does not answer | `container_id` (required), `pg_database` (`postgres`), `runtime` |
+
+`kill-connections` also takes `only_idle` (`false`): with `true` it ends
+only the idle connections.
+
+### A server in a container
+
+`kill-connections`, `ready`, `server-version`, `query-scalar` and
+`restart-if-down` take `container_id` (a container name) and `runtime`
+(`docker` or `podman`, default `docker`). With `container_id` the client
+runs inside that container, as `docker exec` does, and the step takes no
+`pg_host`, `pg_port` or `pg_password`. The tool policy of a service judges
+`container_id` and `pg_host` against its targets (see
+[targets a service may reach](index.md#targets-a-service-may-reach)).
+
+### Named questions
+
+`query-scalar` asks one question from a fixed list. A step can not give
+SQL.
+
+| `question` | The answer |
+|---|---|
+| `select-one` | `1` when a query runs |
+| `connection-count` | The number of connections to `pg_database` |
+| `in-recovery` | `t` on a standby, `f` on a primary |
+| `row-count` | The number of rows in `pg_table` (a name of letters, digits and `_`) |
+
+```toon
+- name: orders-table-is-there
+  activity_type: probe
+  provider:
+    type: script
+    plugin: tumult-db-postgres
+    function: query-scalar
+    arguments:
+      container_id: demo-postgres
+      pg_database: orders
+      question: row-count
+      pg_table: orders
+  tolerance:
+    type: regex
+    pattern: "^[0-9]+$"
+```
 
 ## PostgreSQL disaster recovery
 
@@ -63,8 +109,9 @@ flowchart LR
 
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
-| `backup` | action | Writes the database to a file with `pg_dump -Fc`. Prints `path`, `size_bytes` and `finished_at`. A failed dump keeps an older file at the path | `pg_database`, `backup_path` (both required) |
-| `restore` | action | Drops the database, makes it again and restores the file in one transaction. Prints `finished_at`. A file that is no archive drops nothing | `pg_database`, `backup_path` (both required) |
+| `backup` | action | Writes the database to a file with `pg_dump -Fc`. Prints `path`, `size_bytes` and `finished_at`. A failed dump keeps an older file at the path. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-postgres/backup` | `pg_database`, `backup_path` (both required) |
+| `restore` | action | Drops the database, makes it again and restores the file in one transaction. Prints `finished_at`. A file that is no archive drops nothing. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-postgres/restore --for <database>` | `pg_database`, `backup_path` (both required) |
+| `drop-database` | action | Drops one database on purpose: the loss a test then restores from. Prints `dropped_at` | `pg_database`, `confirm: true` (both required), `force` (`false`) |
 | `stop-primary` | action | Checks that the server is a primary, then stops its container. Prints `stopped_at` | `container_id` (required), `stop_mode` (`fast`, or `kill` for a crash), `runtime` (`docker`), `timeout` in seconds (10) |
 | `start-primary` | action | Starts the container of the primary again: the rollback of `stop-primary` | `container_id` (required), `runtime` (`docker`) |
 | `promote-replica` | action | Promotes the standby with `pg_promote()`, then checks that it takes writes. Prints `writable_at`, by the clock of the server | `timeout` in seconds (60) |
@@ -214,6 +261,43 @@ method[4]:
         backup_path: orders.dump
 ```
 
+### Example: lose the database
+
+`drop-database` is the disaster of a restore test. It runs one fixed
+statement, `DROP DATABASE <name>`, and takes no SQL of the step.
+
+> **Warning:** the database and its data are gone. Run it only on a
+> database you can restore, and restore it in the same run.
+
+On the daemon or the MCP server, a run drops a database only when the
+operator lists the function with that database:
+`tumult tools allow-function tumult-db-postgres/drop-database --for orders`.
+`restore` takes the same form. The CLI needs no entry.
+
+| Argument | Type | Meaning | Example |
+|---|---|---|---|
+| `pg_database` | text, required | The database: a lower-case letter or `_`, then letters, digits and `_`, at most 63. Never `postgres`, `template0` or `template1` | `orders` |
+| `confirm` | `true`, required | Says the step means to drop it. Any other value fails the step | `true` |
+| `force` | true or false | `true` ends the sessions on it first, as `WITH (FORCE)` does. Default `false` | `true` |
+| `pg_host`, `pg_port`, `pg_user`, `pg_password` | as above | The server | `db.internal` |
+
+```toon
+  - name: lose-the-database
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: drop-database
+      arguments:
+        pg_host: db.internal
+        pg_database: orders
+        confirm: true
+        force: true
+```
+
+The output is one line:
+`{"database":"orders","dropped_at":1700000000.250,"force":true}`.
+
 ### Example: read the data lost
 
 `markers-lost` is a probe of the steady state. After the restore above it
@@ -293,9 +377,27 @@ rollbacks[1]:
 Arguments of every function: `mysql_host` (`localhost`), `mysql_port`
 (`3306`), `mysql_user` (`root`), `mysql_password` (empty).
 
+`kill-connections` and `connection-count` also take `container_id` in place
+of `mysql_host` and `mysql_port`: they run the `mysql` client inside that
+container, so the machine that runs Tumult needs none. `runtime` is `docker`
+(the default) or `podman`.
+
+A newer MariaDB client, such as the one of Debian 13, Fedora or Arch Linux,
+refuses a server whose certificate it can not check: `TLS/SSL error:
+self-signed certificate`. The machine that runs Tumult decides that in a file
+of the client, such as `/etc/mysql/conf.d/tumult.cnf`:
+
+| You want | Put under `[client]` |
+|---|---|
+| The check, with the certificate of your own authority | `ssl-ca=/etc/ssl/my-ca.pem` |
+| An encrypted connection with no check, as before | `ssl-verify-server-cert=0` |
+
+The `tumult` image has the second one. Mount a file of your own over it for
+the first.
+
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
-| `kill-connections` | action | Kills the connections to a database and prints how many it killed | `mysql_database` (required) |
+| `kill-connections` | action | Kills the connections to a database and prints how many it killed | `mysql_database` (required), `only_idle` (false) |
 | `lock-table` | action | Holds `LOCK TABLES ... WRITE` | `mysql_database`, `mysql_table` (required), `duration` in seconds (10) |
 | `connection-count` | probe | The number of connections | |
 
@@ -306,14 +408,30 @@ Arguments of every function: `redis_host` (`localhost`), `redis_port`
 
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
-| `flush-all` | action | Deletes every key in every database (`FLUSHALL`). It cannot be undone. | |
+| `flush-all` | action | Deletes every key in every database (`FLUSHALL`). It cannot be undone. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-redis/flush-all` | |
 | `block-clients` | action | Pauses all clients (`CLIENT PAUSE`) | `duration` in milliseconds (5000) |
-| `simulate-hang` | action | Makes Redis hang (`DEBUG SLEEP`) and returns at once | `duration` in seconds (5) |
+| `simulate-hang` | action | Makes Redis hang (`DEBUG SLEEP`) and returns within a second. Fails when Redis refuses it: Redis 7 needs `enable-debug-command` | `duration` in seconds (5) |
 | `redis-ping` | probe | `PONG` when Redis answers | |
 | `redis-info` | probe | JSON: `connected_clients`, `used_memory_bytes`, `ops_per_sec` and more. A reply without these fields fails the probe. | |
+| `set-key` | action | Sets a key a test owns: its name starts with `tumult:` | `key` (required), `value` (required, up to 512 letters, digits, spaces and `_.:,=/+-`) |
+| `delete-key` | action | Deletes a key that starts with `tumult:` | `key` (required) |
+| `flush-db` | action | Deletes every key of one numbered database (`FLUSHDB`) | `redis_db` (1 to 255, required), `confirm` (`true`, required) |
+| `get-key` | probe | The value of a key | `key` (required) |
+| `key-exists` | probe | `1` when the key is there, else `0` | `key` (required) |
+| `dbsize` | probe | The number of keys in the database | |
+
+The new functions and `redis-ping` also take `redis_db` (the database
+number), `container_id` and `runtime`. With `container_id` the client runs
+inside that container and the step takes no `redis_host`, `redis_port` or
+`redis_auth`.
+
+`flush-db` never empties database 0, the one most apps use, and it needs
+`confirm: true`. A test keeps its keys in a database of its own. To empty
+every database, `flush-all` is there, and it says so in its name.
 
 `simulate-failover` is the old name of `simulate-hang`. It still runs, and
-it writes a warning to the step: Redis hangs, nothing fails over. Use
+it writes a warning to the step: Redis hangs, nothing fails over. It takes
+the arguments of `simulate-hang`, and its host is judged the same way. Use
 `simulate-hang`.
 
 ## Example

@@ -45,8 +45,7 @@ of Demo Firm under Art. 24 and 25.
 6. Open the evidence of a row of Art. 24, such as Art. 24(6). A run that
    names an active SLO has the same line there.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/dora-slo-cost.png, the
-   evidence drawer of Art. 24(6) with a run that named an SLO. -->
+   ![The evidence drawer of Art. 24(6) with a run that named an SLO](../images/3.0/screenshots/dora-slo-cost.png)
 
 ## What you see
 
@@ -57,9 +56,7 @@ of Demo Firm under Art. 24 and 25.
 - An SLO that no run named yet says so, and says how to name it in an
   objective.
 
-  <!-- Screenshot to come: docs/images/3.0/screenshots/slo-no-tests.png, the
-  page of an SLO that no run named, with the panel that says how to name it.
-  -->
+  ![The page of an SLO that no run named, with the panel that says how to name it](../images/3.0/screenshots/slo-no-tests.png)
 
 - The budget burned of each run is the cost of that run alone. The budget
   left of the SLO is counted from the telemetry of the service, day by

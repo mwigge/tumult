@@ -36,15 +36,22 @@ mime_guess.workspace = true
 uuid.workspace = true
 # The SHA-256 of a DR report the report subcommand writes.
 sha2.workspace = true
+base64 = "0.22"
 # The JSON answer of `/readyz`.
 serde_json.workspace = true
 
 [dev-dependencies]
+# The tests find their stand-in programs, never a real program of the machine.
+tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 tempfile.workspace = true
-tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["tls"] }
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["builders", "tls"] }
 # The paused clock, for tests that only wait on tasks.
 tokio = { workspace = true, features = ["test-util"] }
 async-trait.workspace = true
+# A test ends the process it started, by its pid.
+libc.workspace = true
 # A client of the HTTPS server, held to one TLS version.
 reqwest.workspace = true
 

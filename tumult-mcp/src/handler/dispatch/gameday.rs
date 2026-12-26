@@ -47,6 +47,13 @@ pub(super) fn gameday_create(
 pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParams) -> Dispatched {
     let args: GameDayRunTool = parse_args(params)?;
     let path = handler.resolve_path(&args.gameday_path)?;
+    // The journal of the day is written beside it.
+    handler.refuse_a_kept_place(
+        "gameday_path",
+        &format!("the journal of {}", args.gameday_path),
+        &std::path::Path::new(&path).with_extension("journal.toon"),
+        tumult_core::tool_policy::Written::File,
+    )?;
     let slo_paths = handler.resolve_paths(args.slo_paths.as_deref().unwrap_or_default())?;
     // A campaign runs its experiments sequentially under one enactment slot
     // (see run_experiment); refuse while another enactment is in flight.
@@ -58,6 +65,7 @@ pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParam
         )));
     };
     let store_path = crate::handler::schema::default_store_path();
+    let tool_policy = handler.tool_policy();
     let result = tokio::task::block_in_place(|| {
         tools::gameday_run(
             &handler.workspace_root,
@@ -65,6 +73,7 @@ pub(super) fn gameday_run(handler: &TumultHandler, params: &CallToolRequestParam
             args.force,
             &slo_paths,
             std::path::Path::new(&store_path),
+            &tool_policy,
         )
     });
     drop(guard);

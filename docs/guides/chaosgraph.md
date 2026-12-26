@@ -59,9 +59,10 @@ replaces the edges of that run.
 
 ## A worked example: one run in the graph
 
-The recorded run of `examples/container-pause-recovery.toon` (actions
-`sh -c "docker pause docker-redis-1"` and `... unpause ...`) completed. It
-adds:
+The recorded run of `examples/container-pause-recovery.toon` completed.
+It was recorded before the example moved to the `tumult-containers`
+plugin, so its actions are `sh -c "docker pause docker-redis-1"` and
+`... unpause ...`. It adds:
 
 | `graph_nodes.id` | `kind` | `label` | `attrs` |
 |---|---|---|---|
@@ -96,9 +97,13 @@ ends `failed`. It also adds:
 
 | Step | Service |
 |---|---|
-| Native or script | The first of the arguments `upstream`, `target`, `host`, `service`, `endpoint`, `address`, `url`, `pod`, without scheme, path or port: `upstream = "api:8080"` is `svc:api` |
+| Native or script, on a container | `container_id`, `container` or `target_container`: `container_id = "orders-db"` is `svc:orders-db` |
+| Native or script, on a server | The first of `upstream`, `target`, `host`, `pg_host`, `mysql_host`, `redis_host`, `kafka_bootstrap`, `remote_host`, `target_host`, `service`, `endpoint`, `address`, `url`, `pod`, without scheme, path or port: `upstream = "api:8080"` is `svc:api` |
 | `process`: `docker` or `podman` with `exec`, `pause`, `unpause`, `restart`, `kill`, `stop`, `start` and others | the container |
 | `process`: an `http://` or `https://` URL, or `ssh` | its host |
+
+A database, Kafka or SSH server on `localhost`, or a list of servers,
+names no service.
 
 Two `process` steps with the same name share one fault node, across
 experiments. Name steps by what they break.
@@ -124,14 +129,14 @@ RETURN e.id, f.id, s.id
 On the run above: two rows, `fault:pause-container` and
 `fault:unpause-container`, each with `svc:docker-redis-1`.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png, tumult chaosgraph neighbors on the experiment node of a demo run, depth 1, with its faults, services and runs. -->
+![tumult chaosgraph neighbors on the experiment node of a demo run, depth 1, with its fault and its runs](../images/3.1.2/screenshots/terminal-chaosgraph-neighbors.png)
 
 ### The fault catalog
 
 `coverage-gaps` and the recommender read the actions that
-`tumult discover` lists (probes are not faults). With no script plugin in
-`./plugins`, `~/.tumult/plugins` or `TUMULT_PLUGIN_PATH`, the answer ends
-with a `hint:` line.
+`tumult discover` lists (probes are not faults): the bundled script
+plugins, the plugins an admin allowed with `tumult tools allow-plugin`,
+and the native plugins.
 
 ## Declare your topology
 
@@ -166,6 +171,10 @@ tumult topology import topology.toml
 | `owner` | no | The team |
 
 - An unknown key, such as `depend_on`, stops the import and names it.
+- A file is at most 2 MiB, with at most 5000 services and 20000
+  dependencies. A text is at most 255 characters. An empty name and a hidden
+  character are refused: a line break, a mark that turns the text around, a
+  character that shows nothing, and any space but the plain one. The command, the API and the MCP tool have the same rules.
 - An import replaces the whole topology. Runs and evidence stay.
 - `tumult topology discover-k8s` proposes a file from a cluster.
 - With `tumultd` running, see
@@ -194,7 +203,8 @@ depends_on = [
 | Point | Detail |
 |---|---|
 | Stored | Nothing, until a person imports the file |
-| Left out | Calls to external peers, such as a database |
+| Left out | Calls to external peers, such as a database, and calls whose names an import refuses |
+| A file that an import refuses | A comment at the top names each limit it is over and each declared text to correct. A declared service is never left out, since an import would delete it |
 | API | `GET /api/topology/suggest` (Operator). With no daemon, a stopped lake is read |
 | `--range` | `15m`, `1h`, `6h`, `24h`, `7d` (default), `14d`, `30d` |
 
@@ -260,7 +270,7 @@ the reason `fits:` names the rule. A service with no fit is listed under
 `tumult_compliance_lineage`, `tumult_recommend_injection` (Viewer).
 `make demo-topology` runs the whole loop on the demo stack.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-topology-map.png, tumult topology map --framework dora after make demo-topology, with one broken, one evidenced and one untested service and the recommendations. -->
+![tumult topology map --framework dora after make demo-topology, with one broken, one evidenced and one untested service and the recommendations](../images/3.1.2/screenshots/terminal-topology-map.png)
 
 ## Next
 

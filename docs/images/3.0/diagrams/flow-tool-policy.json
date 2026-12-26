@@ -1,0 +1,249 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "What decides a step: two seats, one judge",
+    "output": "flow-tool-policy.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/mwigge/tumult",
+      "revision": "0bac1c29b836757a32e3ef2155bbd060c214a615"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Who starts the run"
+        },
+        "database": {
+          "label": "Tool policy file"
+        },
+        "security": {
+          "label": "Check or stop"
+        },
+        "backend": {
+          "label": "Step runs"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "cli",
+      "label": "Person at the terminal"
+    },
+    {
+      "id": "judge",
+      "label": "Both seats"
+    },
+    {
+      "id": "service",
+      "label": "A service"
+    },
+    {
+      "id": "stop",
+      "label": "Refused",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "cli-start",
+    "cli-file",
+    "plan",
+    "step",
+    "run"
+  ],
+  "nodes": [
+    {
+      "id": "cli-start",
+      "lane": "cli",
+      "col": 0,
+      "type": "frontend",
+      "label": "tumult run",
+      "sublabel": "gameday run, autopilot",
+      "sources": [
+        {
+          "path": "tumult-cli/src/commands/validate.rs",
+          "line": 225,
+          "end_line": 227
+        }
+      ]
+    },
+    {
+      "id": "cli-file",
+      "lane": "cli",
+      "col": 1,
+      "type": "database",
+      "label": "/etc/tumult/tools.toon",
+      "sublabel": "else ~/.tumult/tools.toon",
+      "sources": [
+        {
+          "path": "tumult-core/src/tool_policy/file.rs",
+          "line": 64,
+          "end_line": 72
+        }
+      ]
+    },
+    {
+      "id": "svc-start",
+      "lane": "service",
+      "col": 0,
+      "type": "frontend",
+      "label": "tumultd or MCP",
+      "sublabel": "a caller sends the run",
+      "sources": [
+        {
+          "path": "tumult-ingest/src/runs/worker.rs",
+          "line": 147,
+          "end_line": 158
+        }
+      ]
+    },
+    {
+      "id": "svc-file",
+      "lane": "service",
+      "col": 1,
+      "type": "database",
+      "label": "/etc/tumult/tools.toon",
+      "sublabel": "else TUMULT_TOOL_POLICY",
+      "sources": [
+        {
+          "path": "tumult-core/src/tool_policy/file.rs",
+          "line": 73,
+          "end_line": 84
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "lane": "judge",
+      "col": 2,
+      "type": "security",
+      "label": "Judge the whole plan",
+      "sublabel": "values filled, rollbacks too",
+      "sources": [
+        {
+          "path": "tumult-exec/src/check.rs",
+          "line": 415,
+          "end_line": 445
+        }
+      ]
+    },
+    {
+      "id": "step",
+      "lane": "judge",
+      "col": 3,
+      "type": "security",
+      "label": "Judge each step again",
+      "sublabel": "when it starts",
+      "sources": [
+        {
+          "path": "tumult-exec/src/lib.rs",
+          "line": 253,
+          "end_line": 275
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "lane": "judge",
+      "col": 4,
+      "type": "backend",
+      "label": "Run the tool",
+      "sublabel": "from the checked copy",
+      "sources": [
+        {
+          "path": "tumult-exec/src/copies.rs",
+          "line": 50,
+          "end_line": 60
+        }
+      ]
+    },
+    {
+      "id": "no-start",
+      "lane": "stop",
+      "col": 2,
+      "type": "security",
+      "label": "No step runs",
+      "sublabel": "every refused step named",
+      "sources": [
+        {
+          "path": "tumult-core/src/tool_policy/refusal.rs",
+          "line": 140,
+          "end_line": 173
+        }
+      ]
+    },
+    {
+      "id": "step-refused",
+      "lane": "stop",
+      "col": 3,
+      "type": "security",
+      "label": "Step fails",
+      "sublabel": "activity is refused",
+      "sources": [
+        {
+          "path": "tumult-exec/src/lib.rs",
+          "line": 463,
+          "end_line": 471
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "c-f",
+      "from": "cli-start",
+      "to": "cli-file",
+      "variant": "emphasis"
+    },
+    {
+      "id": "f-p",
+      "from": "cli-file",
+      "to": "plan",
+      "label": "CLI rules",
+      "variant": "emphasis"
+    },
+    {
+      "id": "s-f",
+      "from": "svc-start",
+      "to": "svc-file"
+    },
+    {
+      "id": "sf-p",
+      "from": "svc-file",
+      "to": "plan",
+      "label": "service rules"
+    },
+    {
+      "id": "p-s",
+      "from": "plan",
+      "to": "step",
+      "label": "cleared",
+      "variant": "emphasis"
+    },
+    {
+      "id": "s-r",
+      "from": "step",
+      "to": "run",
+      "label": "cleared",
+      "variant": "emphasis"
+    },
+    {
+      "id": "p-n",
+      "from": "plan",
+      "to": "no-start",
+      "label": "refused",
+      "variant": "dashed",
+      "role": "error"
+    },
+    {
+      "id": "s-n",
+      "from": "step",
+      "to": "step-refused",
+      "label": "refused",
+      "variant": "dashed",
+      "role": "error"
+    }
+  ]
+}

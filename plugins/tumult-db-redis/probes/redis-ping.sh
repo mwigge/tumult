@@ -1,17 +1,17 @@
 #!/bin/sh
 # Probe: check if Redis is responsive
-# Outputs: "PONG" on success, error message on failure
+# Outputs: "PONG" on success; a failed call fails the probe.
+#
+# Environment variables:
+#   TUMULT_REDIS_HOST     - Redis host (default: localhost)
+#   TUMULT_REDIS_PORT     - Redis port (default: 6379)
+#   TUMULT_REDIS_AUTH     - AUTH password (optional, not with a container)
+#   TUMULT_CONTAINER_ID   - Run redis-cli inside this container, in place of a host
+#   TUMULT_RUNTIME        - Container runtime: docker or podman (default: docker)
 set -eu
 
-HOST="${TUMULT_REDIS_HOST:-localhost}"
-PORT="${TUMULT_REDIS_PORT:-6379}"
+. "$(dirname "$0")/../../lib/validate.sh"
+. "$(dirname "$0")/../lib/redis.sh"
 
-if ! command -v redis-cli >/dev/null 2>&1; then
-    echo "error: redis-cli not found" >&2
-    exit 1
-fi
-
-
-export REDISCLI_AUTH="${TUMULT_REDIS_AUTH:-}"
-
-redis-cli -h "${HOST}" -p "${PORT}" PING
+redis_target
+redis_at PING

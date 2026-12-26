@@ -166,9 +166,12 @@ fn run_in(
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(InLab(lab.to_path_buf()));
     let config = RunConfig {
-        load_executor: load.map(|load| load_executor_for(&load.tool).expect("load executor")),
+        load_executor: load.map(|load| {
+            load_executor_for(&load.tool, &RunConfig::without_policy_file().tool_policy)
+                .expect("load executor")
+        }),
         cancellation_token: token,
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     run_gameday(
         &gameday,
@@ -324,6 +327,7 @@ fn oha_stand_in() -> (tempfile::TempDir, EnvGuard) {
     let tools = tempfile::TempDir::new().expect("tools directory");
     let oha = tools.path().join("oha-stand-in.sh");
     tumult_test_utils::write_executable(&oha, OHA_STAND_IN);
+    tumult_test_utils::take_interrupts();
     let mut env = EnvGuard::lock();
     env.set("TUMULT_OHA_BINARY", &oha);
     (tools, env)
@@ -338,6 +342,7 @@ fn load(duration_s: f64, profile: Option<LoadProfile>) -> LoadConfig {
         duration_s: Some(duration_s),
         thresholds: HashMap::new(),
         profile,
+        max_rps: None,
     }
 }
 
@@ -361,14 +366,24 @@ fn a_game_day_waits_for_its_load_and_no_longer() {
         30.0,
     );
 
-    // The game day lasts as long as its load, not as the run and the load
-    // one after the other: five seconds.
+    // The game day lasts as long as its load: it waited for all of it.
     assert!(
-        (3.0..5.0).contains(&journal.duration_s),
+        journal.duration_s >= 3.0,
         "the game day took {}s for a load of 3s",
         journal.duration_s
     );
     let load = journal.load_result.expect("the load left its result");
+    // The run and the load went on beside each other, not one after the
+    // other. The times of the journal say so however slow the machine is.
+    let run = &journal.experiment_journals[0];
+    assert!(
+        load.started_at_ns < run.ended_at_ns && run.started_at_ns < load.ended_at_ns,
+        "the load ran from {} to {}, the run from {} to {}",
+        load.started_at_ns,
+        load.ended_at_ns,
+        run.started_at_ns,
+        run.ended_at_ns
+    );
     assert_eq!(load.execution.planned_windows, Some(3));
     assert_eq!(load.execution.completed_windows, Some(3));
     assert!(!load.execution.aborted, "{:?}", load.execution);

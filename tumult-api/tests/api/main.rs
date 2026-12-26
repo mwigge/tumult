@@ -5,10 +5,18 @@
 //! End-to-end tests for the query API: a seeded store served on an ephemeral
 //! port, every endpoint exercised over HTTP.
 
+#[cfg(unix)]
+mod agent_policy;
+mod approval_binding;
 mod approval_hints;
+#[cfg(unix)]
+mod approval_review;
+mod approval_ways_out;
 mod ask_llm;
 mod auth_approvals;
 mod authoring;
+mod bindings;
+mod blast_radius;
 mod bound_values;
 mod changes;
 mod common;
@@ -19,6 +27,9 @@ mod dora_test_types;
 mod dr;
 mod dr_lab_evidence;
 mod dr_reports;
+mod drafts;
+#[cfg(unix)]
+mod dry_run;
 mod endpoints;
 mod entities;
 mod error_shape;
@@ -32,6 +43,7 @@ mod forecast;
 mod gamedays;
 mod gate;
 mod incidents;
+mod install_programs;
 mod journal_only;
 mod kept_lake;
 mod lab_evidence;
@@ -42,11 +54,14 @@ mod manual_dora;
 mod manual_files;
 mod manual_plans;
 mod manual_signoffs;
+mod mcp_tokens;
 mod metrics_query;
 mod old_journals;
 mod one_approver;
+mod operator_steps;
 mod org;
 mod overview_answers;
+mod own_run;
 mod perf;
 mod query;
 #[cfg(unix)]
@@ -55,6 +70,7 @@ mod reconciliation;
 mod recovery;
 mod reports;
 mod reports_page;
+mod request_keys;
 mod resilience_lab_evidence;
 mod retest;
 mod risks;
@@ -65,6 +81,7 @@ mod runs_list;
 mod schedules;
 mod scoped_telemetry;
 mod scopes;
+mod server_sources;
 mod short_ranges;
 mod slo_freeze_approvals;
 mod slo_runs;

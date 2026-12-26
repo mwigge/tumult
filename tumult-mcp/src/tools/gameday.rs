@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use tumult_core::types::{DayPlan, GameDay, GameDayJournal, LoadConfig, LoadTool};
+use tumult_core::types::{GameDay, GameDayJournal, LoadConfig, LoadTool};
 
 use crate::error::ToolError;
 use crate::tools::listing::extract_title;
@@ -143,22 +143,18 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> ToolError {
 /// What `tumult_gameday_run` can do about the journal of an earlier run.
 const GAMEDAY_WAYS_OUT: &str = "pass force: true to replace it";
 
-/// The checks `tumult gameday run` makes of a game day before it reads a
-/// file the day names: each requirement is a known one and the plan is
-/// valid.
-fn check_gameday(gameday: &GameDay) -> Result<(), String> {
-    tumult_core::engine::validate_gameday_requirements(gameday).map_err(|e| e.to_string())?;
-    gameday.plan.as_ref().map_or(Ok(()), DayPlan::check)
-}
-
-/// `load` with its script as the load tool may open it. A k6 script is read
-/// from `workspace` and stays in it. For oha the script is the address to
-/// hit, and it must be one: oha takes options and files in that place too.
+/// `load` with its script as the load tool may open it. A k6 script of
+/// `workspace` gets its full path. Another one stays as given: the tool
+/// policy judges every k6 script, and takes a bundled one or one of a
+/// folder the operator lists. For oha the script is the address to hit, and
+/// it must be one: oha takes options and files in that place too.
 fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolError> {
     let named = load.script.display().to_string();
     if load.tool != LoadTool::Oha {
         let script = safe_resolve_path(workspace, &load.script)
-            .map_err(|e| ToolError::InvalidInput(format!("load script {named}: {e}")))?;
+            .ok()
+            .filter(|path| path.is_file())
+            .unwrap_or_else(|| load.script.clone());
         return Ok(LoadConfig { script, ..load });
     }
     if !named.starts_with("http://") && !named.starts_with("https://") {
@@ -170,8 +166,8 @@ fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolEr
 }
 
 /// Runs a `GameDay` — all experiments under shared load. Each experiment
-/// and the load script that the file names must be in `workspace`, links
-/// included. The journal of an earlier run is replaced only when `force` is
+/// that the file names must be in `workspace`, links included, and the tool
+/// policy judges its load script. The journal of an earlier run is replaced only when `force` is
 /// set. `slo_paths` are the
 /// SLO files the objectives of its experiments may name. With
 /// `TUMULT_DAEMON_URL` set, each run of the day goes to that daemon, as
@@ -189,7 +185,9 @@ fn checked_load(load: LoadConfig, workspace: &Path) -> Result<LoadConfig, ToolEr
 /// is not valid, if it names a file outside `workspace`, if an SLO file
 /// cannot be read or an objective names an SLO that none of `slo_paths` holds, and
 /// [`ToolError::AlreadyExists`] for the journal of an earlier run without
-/// `force`, before any experiment runs.
+/// `force`, before any experiment runs. `tool_policy`, as the caller took
+/// it, judges every experiment of the day before any of them runs: a
+/// refused step refuses the day.
 #[allow(clippy::too_many_lines)] // GameDay orchestration spans load setup, multi-experiment execution, and result aggregation
 pub fn gameday_run(
     workspace: &Path,
@@ -197,21 +195,24 @@ pub fn gameday_run(
     force: bool,
     slo_paths: &[String],
     store_path: &Path,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<String, ToolError> {
     use tumult_core::controls::{ControlRegistry, ProviderControl};
-    use tumult_core::engine::{
-        apply_template_vars, build_config_env, build_secret_env, flatten_secrets, parse_experiment,
-        resolve_config, resolve_secrets, validate_experiment,
-    };
+    use tumult_core::engine::{apply_template_vars, flatten_secrets, parse_experiment};
     use tumult_core::journal::{ExistingJournal, JournalOutput};
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
 
     let path = Path::new(gameday_path);
-    let content = std::fs::read_to_string(path)?;
+    let content = super::experiment::read_text(path)?;
+    // What to write now in a file that a later release will not read.
+    let mut old_forms: Vec<String> = tumult_core::toon::old_form::<GameDay>(&content)
+        .map(|said| format!("Warning: the GameDay file is in {said}"))
+        .into_iter()
+        .collect();
 
-    let mut gameday: GameDay = toon_format::decode_default(&content)
+    let mut gameday: GameDay = tumult_core::toon::read_plan(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse gameday: {e}")))?;
-    check_gameday(&gameday)
+    tumult_core::engine::check_gameday(&gameday)
         .map_err(|e| ToolError::Validation(format!("invalid gameday {}: {e}", path.display())))?;
     gameday.load = gameday
         .load
@@ -226,6 +227,7 @@ pub fn gameday_run(
     // secret file), template substitution applies, resolved pairs inject
     // into subprocesses as TUMULT_CONFIG_* / TUMULT_SECRET_*, and declared
     // controls are registered so they fire at lifecycle events.
+    let no_vars = std::collections::HashMap::new();
     let mut experiments = Vec::new();
     let mut wirings = Vec::new();
     for gd_exp in &gameday.experiments {
@@ -233,67 +235,59 @@ pub fn gameday_run(
             safe_resolve_path(workspace, gameday_dir.join(&gd_exp.path)).map_err(|e| {
                 ToolError::InvalidInput(format!("experiment {}: {e}", gd_exp.path.display()))
             })?;
-        let exp_content = std::fs::read_to_string(&exp_path)?;
+        let exp_content = super::experiment::read_text(&exp_path)?;
+        old_forms.extend(
+            tumult_core::toon::old_form::<tumult_core::types::Experiment>(&exp_content)
+                .map(|said| format!("Warning: {} is in {said}", gd_exp.path.display())),
+        );
         let experiment = parse_experiment(&exp_content).map_err(|e| {
             ToolError::Parse(format!("failed to parse {}: {e}", exp_path.display()))
         })?;
+        let written = experiment.clone();
         // Every check of `tumult run`, before any experiment of the day runs.
-        super::experiment::check_before_run(&experiment).map_err(|e| {
+        super::experiment::check_before_run(&experiment, &no_vars, tool_policy).map_err(|e| {
             ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
         })?;
 
-        let config = resolve_config(&experiment.configuration).map_err(|e| {
-            ToolError::Validation(format!(
-                "failed to resolve configuration for {}: {e}",
-                exp_path.display()
-            ))
-        })?;
-        let secrets = resolve_secrets(&experiment.secrets).map_err(|e| {
-            ToolError::Validation(format!(
-                "failed to resolve secrets for {}: {e}",
-                exp_path.display()
-            ))
-        })?;
-        let secrets_flat = flatten_secrets(&secrets);
+        let what = format!(" for {}", exp_path.display());
+        let sources = super::experiment::read_host(&experiment, &no_vars, tool_policy, &what)
+            .map_err(|said| {
+                if said.starts_with(super::experiment::NOT_RESOLVED) {
+                    return ToolError::Validation(said);
+                }
+                ToolError::Validation(format!("refused experiment {}: {said}", exp_path.display()))
+            })?;
+        let config = sources.config;
+        let secrets_flat = flatten_secrets(&sources.secrets);
         let experiment = if config.is_empty() && secrets_flat.is_empty() {
             experiment
         } else {
-            apply_template_vars(
-                &experiment,
-                &std::collections::HashMap::new(),
-                &config,
-                &secrets_flat,
-            )
-            .map_err(|e| {
+            apply_template_vars(&experiment, &no_vars, &config, &secrets_flat).map_err(|e| {
                 ToolError::Validation(format!(
                     "failed to apply template variables for {}: {e}",
                     exp_path.display()
                 ))
             })?
         };
-        validate_experiment(&experiment).map_err(|e| {
-            ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
-        })?;
-        // Each SLO an objective names must be in a file of slo_paths.
-        super::experiment::check_slos(&experiment, &slos).map_err(|e| {
-            ToolError::Validation(format!("invalid experiment {}: {e}", exp_path.display()))
-        })?;
+        // Every check of the filled plan, before any experiment of the day
+        // runs: in fixed words and the names of the experiment as written.
+        super::experiment::check_filled(&experiment, &written, &slos, tool_policy).map_err(
+            |filled| {
+                let (how, said) = match filled {
+                    super::experiment::Filled::Invalid(said) => ("invalid", said),
+                    super::experiment::Filled::Refused(said) => ("refused", said),
+                };
+                ToolError::Validation(format!("{how} experiment {}: {said}", exp_path.display()))
+            },
+        )?;
 
-        let (config_env, skipped_config) = build_config_env(&config);
-        let (secret_env, skipped_secrets) = build_secret_env(&secrets_flat);
-        for key in skipped_config.iter().chain(&skipped_secrets) {
-            tracing::warn!(
-                name: "mcp.gameday.env_key.skipped",
-                { config.key = %key, file.path = %exp_path.display() },
-                "config/secret key does not form a valid env var name after uppercasing; \
-                 usable in templates but not injected as TUMULT_*"
-            );
-        }
-        let mut injected_env = config_env;
-        injected_env.extend(secret_env);
+        // A step of a service gets a value of the server only where its own
+        // argument or env value names the placeholder: no variable is added.
+        let injected_env = std::collections::HashMap::new();
 
         let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
-            std::sync::Arc::new(crate::handler::ProcessExecutor::with_injected_env(
+            std::sync::Arc::new(crate::handler::ProcessExecutor::new(
+                tool_policy,
                 injected_env,
             ));
         let mut controls = ControlRegistry::new();
@@ -312,9 +306,20 @@ pub fn gameday_run(
 
     // The runner runs a declared load with the adapter of its tool, as for
     // `tumult gameday run`.
+    let tool_policy = tool_policy
+        .clone()
+        .map_err(|reason| ToolError::Validation(format!("the run is refused: {reason}")))?;
+    // The shared load starts with the first experiment: its program is
+    // looked for before that, as those of the steps are.
+    if let Some(missing) = tumult_exec::check::missing_program_of_the_day(&gameday, &tool_policy) {
+        return Err(ToolError::Validation(format!(
+            "refused gameday {}: {missing}",
+            path.display()
+        )));
+    }
     let config = RunConfig {
         slos,
-        ..RunConfig::default()
+        ..RunConfig::new(tool_policy)
     };
 
     // The journal of an earlier run is kept unless `force` is set, and the
@@ -340,13 +345,21 @@ pub fn gameday_run(
         &|index, _| wirings[index].clone(),
         &config,
     )
-    .map_err(|e| ToolError::Execution(format!("gameday failed: {e}")))?;
+    .map_err(|error| {
+        tracing::info!(
+            name: "mcp.gameday.runner_refused",
+            target: tumult_otel::logging::SERVICE_ONLY,
+            { reason = %error },
+            "the game day did not start"
+        );
+        ToolError::Execution(format!("gameday failed: {}", error.for_caller(None)))
+    })?;
     for (run, advice) in journal.experiment_journals.iter_mut().zip(&advice) {
         tumult_core::slo::note_advice_at_start(&mut run.slo_impacts, advice);
     }
 
     // Publish the journal to the preflighted destination.
-    let toon_out = toon_format::encode_default(&journal)
+    let toon_out = tumult_core::toon::write(&journal)
         .map_err(|e| ToolError::Execution(format!("failed to encode journal: {e}")))?;
     journal_output.write(&toon_out).map_err(|e| {
         super::experiment::journal_error(&e, "failed to write journal", GAMEDAY_WAYS_OUT)
@@ -364,6 +377,9 @@ pub fn gameday_run(
     });
 
     let mut output = String::new();
+    for warning in &old_forms {
+        writeln!(output, "{warning}").ok();
+    }
     writeln!(output, "GameDay: {}", journal.title).ok();
     writeln!(output, "Status: {}", journal.status_text()).ok();
     writeln!(output, "Duration: {:.1}s", journal.duration_s).ok();
@@ -404,6 +420,16 @@ pub fn gameday_run(
         )
         .ok();
     }
+    for (i, run) in journal.experiment_journals.iter().enumerate() {
+        if let Some(left) = tumult_core::runner::left_of(&run.rollback_results) {
+            writeln!(
+                output,
+                "Run #{}: a fault may still be active: {left}",
+                i + 1
+            )
+            .ok();
+        }
+    }
     for (i, ingestion) in stored.iter().enumerate() {
         writeln!(output, "Ingestion #{}: {ingestion}", i + 1).ok();
     }
@@ -422,7 +448,7 @@ pub fn gameday_analyze(gameday_path: &str) -> Result<String, ToolError> {
     let journal_path = path.with_extension("journal.toon");
     let content = std::fs::read_to_string(&journal_path)?;
 
-    let journal: GameDayJournal = toon_format::decode_default(&content)
+    let journal: GameDayJournal = tumult_core::toon::read(&content)
         .map_err(|e| ToolError::Parse(format!("failed to parse: {e}")))?;
 
     let mut output = String::new();
@@ -551,6 +577,30 @@ fn collect_gameday_files(dir: &Path, entries: &mut Vec<(String, String)>) {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    /// A game day in this process, with no daemon to send the journal to.
+    /// Other tests set the variable, so each run holds the environment. A
+    /// test that holds it already calls `super::gameday_run`: a second guard
+    /// on one thread waits for itself.
+    fn gameday_run(
+        workspace: &Path,
+        gameday_path: &str,
+        force: bool,
+        slo_paths: &[String],
+        store_path: &Path,
+        tool_policy: &tumult_exec::TakenPolicy,
+    ) -> Result<String, ToolError> {
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.remove("TUMULT_DAEMON_URL");
+        super::gameday_run(
+            workspace,
+            gameday_path,
+            force,
+            slo_paths,
+            store_path,
+            tool_policy,
+        )
+    }
 
     fn create_request<'a>(
         output_path: &'a Path,
@@ -785,6 +835,239 @@ mod tests {
         out
     }
 
+    /// The second experiment of the day runs a step the policy does not
+    /// allow: the day is refused before its first experiment runs.
+    #[test]
+    fn a_game_day_with_one_refused_experiment_runs_none_of_them() {
+        let dir = TempDir::new().unwrap();
+        let marks = [dir.path().join("ran-a"), dir.path().join("ran-b")];
+        for (name, mark) in ["a", "b"].iter().zip(&marks) {
+            let folder = dir.path().join(name);
+            std::fs::create_dir(&folder).unwrap();
+            crate::tools::test_support::write_marking_experiment(&folder, mark);
+        }
+        let out = dir.path().join("unit-gd.gameday.toon");
+        let experiments = vec!["a/test.toon".to_string(), "b/test.toon".to_string()];
+        gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
+
+        let err = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(&dir.path().join("a")),
+        )
+        .unwrap_err();
+
+        let said = err.to_string();
+        assert!(said.contains("refused experiment"), "{said}");
+        assert!(said.contains("b/test.toon"), "{said}");
+        assert!(said.contains("step 'mark'"), "{said}");
+        for mark in &marks {
+            assert!(!mark.exists(), "{} ran", mark.display());
+        }
+    }
+
+    /// A step name or an SLO id of a day's experiment that a value of the
+    /// server fills in comes back to the caller as its placeholder.
+    #[test]
+    fn a_game_day_names_a_filled_step_or_slo_by_its_placeholder() {
+        const VALUE: &str = "name-value-of-the-server";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_LAB_DAY_NAME", VALUE);
+        let sources = "configuration:\n  name:\n    type: env\n    key: MCP_LAB_DAY_NAME\n";
+        let step = "provider:\n      type: process\n      path: \"true\"\nrollbacks[0]:\n";
+        let refused_step = format!(
+            "title: named\n{sources}method[1]:\n  - name: \"step-${{config.name}}\"\n    \
+             activity_type: action\n    {step}"
+        );
+        let unknown_slo = format!(
+            "title: named\n{sources}nfr[1]:\n  - id: errors\n    kind: error_rate\n    \
+             metric: during.error_rate\n    operator: lte\n    threshold: 0.5\n    slo: \
+             \"${{config.name}}\"\nmethod[1]:\n  - name: a\n    activity_type: action\n    \
+             {step}"
+        );
+        for toon in [refused_step, unknown_slo] {
+            std::fs::write(dir.path().join("named.toon"), &toon).unwrap();
+            let out = dir.path().join("unit-gd.gameday.toon");
+            let _ = std::fs::remove_file(&out);
+            gameday_create(&create_request(
+                &out,
+                &["named.toon".to_string()],
+                None,
+                None,
+            ))
+            .unwrap();
+
+            let err = super::gameday_run(
+                dir.path(),
+                out.to_str().unwrap(),
+                false,
+                &[],
+                Path::new("unused.duckdb"),
+                &Ok(std::sync::Arc::new(
+                    tumult_core::tool_policy::ToolPolicy::without_file(),
+                )),
+            )
+            .unwrap_err();
+
+            let said = err.to_string();
+            assert!(!said.contains(VALUE), "{toon}: {said}");
+            assert!(said.contains("${config.name}"), "{toon}: {said}");
+        }
+    }
+
+    /// A caller value that overlaps the start of a value of the server
+    /// reads no part of it back through a game day either.
+    #[test]
+    fn a_game_day_gives_no_part_of_a_server_value_to_an_overlapping_guess() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        // The name of the folder holds a part of the value, as a random
+        // name can: the path is the caller's own text, not the value.
+        let dir = tempfile::Builder::new()
+            .prefix("tmp-Q7J9-")
+            .tempdir()
+            .unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_DAY_ORACLE_TOK", SERVER);
+        let guesses = tumult_test_utils::overlap_guesses_as_config();
+        let name = format!("{}${{config.tok}}", "P".repeat(40));
+        let toon = format!(
+            "title: oracle\nconfiguration:\n  tok:\n    type: env\n    key: \
+             MCP_DAY_ORACLE_TOK\n{guesses}method[1]:\n  - name: \"{name}\"\n    activity_type: \
+             action\n    provider:\n      type: process\n      path: \"true\"\nrollbacks[0]:\n"
+        );
+        std::fs::write(dir.path().join("oracle.toon"), &toon).unwrap();
+        let out = dir.path().join("unit-gd.gameday.toon");
+        gameday_create(&create_request(
+            &out,
+            &["oracle.toon".to_string()],
+            None,
+            None,
+        ))
+        .unwrap();
+
+        let said = super::gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &Ok(std::sync::Arc::new(
+                tumult_core::tool_policy::ToolPolicy::without_file(),
+            )),
+        )
+        .unwrap_err()
+        .to_string();
+        // The path of the folder is the caller's own text: it is taken
+        // out before the scan for parts of the value.
+        let scanned = said.replace(dir.path().to_str().unwrap(), "");
+
+        assert!(said.contains(dir.path().to_str().unwrap()), "{said}");
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &scanned, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+        assert!(said.contains("the field method[0].name"), "{said}");
+    }
+
+    /// A game day tells a refused plan as written: a step named by a value
+    /// written in the experiment shows its placeholder, and an HTTP step
+    /// that carries a value of the server to a host that is not listed
+    /// shows no part of it.
+    #[test]
+    fn a_game_day_tells_a_refused_plan_as_written() {
+        const SERVER: &str = "Q7J9VZK3W8";
+        const WRITTEN: &str = "caller-value-of-the-name";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_DAY_TOLD_TOK", SERVER);
+        let toon = format!(
+            "title: told\nconfiguration:\n  tok:\n    type: env\n    key: MCP_DAY_TOLD_TOK\n  \
+             pre:\n    type: inline\n    value: {WRITTEN}\nmethod[2]:\n  - name: \
+             \"step-${{config.pre}}\"\n    activity_type: action\n    provider:\n      type: \
+             process\n      path: \"true\"\n  - name: call-shop\n    activity_type: action\n    \
+             provider:\n      type: native\n      plugin: tumult-http\n      function: send\n      \
+             arguments:\n        url: \"http://127.0.0.1:9/?t=${{config.tok}}\"\nrollbacks[0]:\n"
+        );
+        std::fs::write(dir.path().join("told.toon"), &toon).unwrap();
+        let out = dir.path().join("told.gameday.toon");
+        gameday_create(&create_request(
+            &out,
+            &["told.toon".to_string()],
+            None,
+            None,
+        ))
+        .unwrap();
+        let listed = crate::tools::test_support::listing(dir.path(), &["MCP_DAY_TOLD_TOK"], &[]);
+
+        let said = super::gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &listed,
+        )
+        .unwrap_err()
+        .to_string();
+        let scanned = said.replace(dir.path().to_str().unwrap(), "");
+
+        assert!(said.contains("step 'step-${config.pre}'"), "{said}");
+        assert!(!said.contains(WRITTEN), "{said}");
+        assert!(said.contains("step 'call-shop'"), "{said}");
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &scanned, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_gameday_run_says_what_to_write_in_each_file_of_an_old_form() {
+        let dir = TempDir::new().unwrap();
+        let out = write_runnable_gameday(dir.path());
+        let mut old = vec![out.clone()];
+        for file in std::fs::read_dir(dir.path()).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_some_and(|end| end == "toon") && path != out {
+                old.push(path);
+            }
+        }
+        assert_eq!(old.len(), 2, "the GameDay and its experiment: {old:?}");
+        for path in &old {
+            // A quoted text over two lines.
+            let text = std::fs::read_to_string(path).unwrap();
+            let title = text.lines().find(|line| line.starts_with("title: "));
+            let old = text.replacen(title.unwrap(), "title: \"one\ntwo\"", 1);
+            std::fs::write(path, old).unwrap();
+        }
+
+        let report = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
+        )
+        .unwrap();
+
+        let warned: Vec<&str> = report
+            .lines()
+            .take_while(|line| line.starts_with("Warning: "))
+            .collect();
+        assert_eq!(warned.len(), 2, "{report}");
+        assert!(
+            warned[0].starts_with("Warning: the GameDay file is in an old form"),
+            "{report}"
+        );
+        assert!(warned[1].contains(".toon is in an old form"), "{report}");
+    }
+
     #[test]
     fn gameday_run_executes_campaign_and_writes_journal() {
         let dir = TempDir::new().unwrap();
@@ -796,6 +1079,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .unwrap();
         assert!(report.contains("GameDay: unit-gd"), "{report}");
@@ -824,6 +1108,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .unwrap();
 
@@ -856,6 +1141,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &Err("no file is read".into()),
         )
         .expect_err("a missing gameday file must fail");
         assert!(matches!(err, ToolError::Io(_)), "got: {err}");
@@ -865,13 +1151,14 @@ mod tests {
     fn gameday_run_rejects_unparseable_gameday() {
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("bad.gameday.toon");
-        std::fs::write(&out, "title: [unterminated").unwrap();
+        std::fs::write(&out, "title: \"unterminated").unwrap();
         let err = gameday_run(
             dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("garbage must not parse");
         assert!(
@@ -892,17 +1179,18 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("a missing experiment file must fail");
         let msg = err.to_string();
         assert!(msg.contains("experiment no-such-experiment.toon"), "{msg}");
-        assert!(msg.contains("No such file"), "{msg}");
+        assert!(msg.contains("there is no file at "), "{msg}");
     }
 
     #[test]
     fn gameday_run_rejects_unparseable_experiment() {
         let dir = TempDir::new().unwrap();
-        std::fs::write(dir.path().join("broken.toon"), "title: [unterminated").unwrap();
+        std::fs::write(dir.path().join("broken.toon"), "title: \"unterminated").unwrap();
         let out = dir.path().join("unit-gd.gameday.toon");
         let experiments = vec!["broken.toon".to_string()];
         gameday_create(&create_request(&out, &experiments, None, None)).unwrap();
@@ -912,6 +1200,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("an unparseable experiment must fail");
         let msg = err.to_string();
@@ -947,6 +1236,7 @@ mod tests {
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("a game day with an experiment that cannot run must fail");
 
@@ -954,8 +1244,9 @@ mod tests {
         // The workspace check resolves links: on macOS the temp folder is a link.
         let second = dir.path().canonicalize().unwrap().join("second.toon");
         let expected = format!(
-            "validation error: invalid experiment {}: 1 step names something this binary \
-             cannot run:\n  activity 'step' uses unknown native plugin 'tumult-nope' (available: ",
+            "validation error: invalid experiment {}: Tumult starts nothing, \
+             because 1 step has a mistake:\n  step 'step' names the plugin 'tumult-nope', and \
+             Tumult has no native plugin",
             second.display()
         );
         assert!(msg.starts_with(&expected), "got: {msg}");
@@ -1014,6 +1305,7 @@ objective:
             false,
             &[],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .expect_err("a game day that names an SLO it was not given must fail");
 
@@ -1047,6 +1339,7 @@ objective:
             false,
             &[slo_path.to_str().unwrap().to_string()],
             Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
         )
         .unwrap();
 
@@ -1063,11 +1356,63 @@ objective:
         assert_eq!(slos, ["health-availability"]);
     }
 
+    /// The shared load of the day starts with its first experiment, so its
+    /// program is looked for before that.
+    #[test]
+    fn a_game_day_whose_load_has_no_program_here_runs_no_experiment() {
+        let dir = TempDir::new().unwrap();
+        let second = one_step("second", &touch(&dir.path().join("second-step-ran")));
+        let out = two_step_gameday(dir.path(), &second);
+        let day = std::fs::read_to_string(&out).unwrap();
+        let load =
+            "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/\"\n  vus: 1\n  duration_s: \
+                    1.0\n\nexperiments[2]";
+        std::fs::write(&out, day.replacen("experiments[2]", load, 1)).unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
+
+        let refused = super::gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(refused.contains("refused gameday"), "{refused}");
+        assert!(refused.contains("needs the program oha"), "{refused}");
+        assert!(!dir.path().join("first-step-ran").exists());
+    }
+
+    #[test]
+    fn a_game_day_with_no_experiment_is_refused_as_the_cli_and_the_daemon_do() {
+        let dir = TempDir::new().unwrap();
+        let out = dir.path().join("empty.gameday.toon");
+        std::fs::write(&out, "title: empty\nexperiments[0]:\n").unwrap();
+
+        let refused = gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &crate::tools::test_support::tools_in(dir.path()),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(refused.contains("gameday has no experiments"), "{refused}");
+    }
+
     #[test]
     fn gameday_run_that_stops_early_says_it_failed_where_and_why() {
         let dir = TempDir::new().unwrap();
-        // The second experiment declares a load whose tool is not there:
-        // its run ends before its first step, and the game day stops.
+        // The second experiment declares a load whose tool is there and can
+        // not start: its run ends before its first step, and the game day
+        // stops.
         let no_load = format!(
             "load:\n  tool: oha\n  script: \"http://127.0.0.1:9/health\"\n  vus: 1\n  \
              duration_s: 1.0\n{}",
@@ -1075,14 +1420,19 @@ objective:
         );
         let out = two_step_gameday(dir.path(), &no_load);
         let mut env = tumult_test_utils::EnvGuard::lock();
+        std::fs::write(dir.path().join("no-oha"), "").unwrap();
         env.set("TUMULT_OHA_BINARY", dir.path().join("no-oha"));
 
-        let report = gameday_run(
+        let report = super::gameday_run(
             dir.path(),
             out.to_str().unwrap(),
             false,
             &[],
             Path::new("unused.duckdb"),
+            &Ok(crate::tools::test_support::tools_in_with_hosts(
+                dir.path(),
+                &["127.0.0.1:9"],
+            )),
         )
         .unwrap();
 
@@ -1117,7 +1467,7 @@ objective:
         let dir = TempDir::new().unwrap();
         let out = dir.path().join("unit-gd.gameday.toon");
         std::fs::write(&out, "title: gd\n").unwrap();
-        std::fs::write(out.with_extension("journal.toon"), "title: [unterminated").unwrap();
+        std::fs::write(out.with_extension("journal.toon"), "title: \"unterminated").unwrap();
         let err =
             gameday_analyze(out.to_str().unwrap()).expect_err("an unparseable journal must fail");
         assert!(err.to_string().contains("failed to parse"), "got: {err}");
@@ -1153,5 +1503,100 @@ objective:
             .as_str()
             .unwrap()
             .ends_with("nested/x.gameday.toon"));
+    }
+
+    #[test]
+    fn a_game_day_puts_no_listed_value_in_a_tolerance() {
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_3C_DAY", "value-of-the-server");
+        let toon = "title: t\nconfiguration:\n  zone:\n    type: env\n    key: MCP_3C_DAY\nguards[1]:\n  \
+         - name: g\n    probe:\n      name: p\n      activity_type: probe\n      provider:\n        \
+         type: process\n        path: /bin/true\n      tolerance:\n        type: exact\n        \
+         value:\n          provider:\n            arguments: \"${config.zone}\"\nmethod[1]:\n  \
+         - name: s\n    activity_type: action\n    provider:\n      type: process\n      path: \
+         /bin/true\nrollbacks[0]:\n";
+        std::fs::write(dir.path().join("tolerance.toon"), toon).unwrap();
+        let out = dir.path().join("tolerance.gameday.toon");
+        gameday_create(&create_request(
+            &out,
+            &["tolerance.toon".to_string()],
+            None,
+            None,
+        ))
+        .unwrap();
+        let listed = crate::tools::test_support::listing(dir.path(), &["MCP_3C_DAY"], &[]);
+
+        let said = super::gameday_run(
+            dir.path(),
+            out.to_str().unwrap(),
+            false,
+            &[],
+            Path::new("unused.duckdb"),
+            &listed,
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(
+            said.contains("guards[0].probe.tolerance.value.provider.arguments"),
+            "{said}"
+        );
+        assert!(!said.contains("value-of-the-server"), "{said}");
+        assert!(!out.with_extension("journal.toon").exists(), "the day ran");
+    }
+
+    /// A game day reads no variable of the server that the operator did
+    /// not name, and reads one that the operator names.
+    #[test]
+    fn a_game_day_reads_no_variable_of_the_server_that_the_operator_did_not_name() {
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_3C_DAY", "value-of-the-server");
+        let toon = "title: sources\nconfiguration:\n  zone:\n    type: env\n    key: \
+                    MCP_3C_DAY\nmethod[1]:\n  - name: a\n    activity_type: action\n    \
+                    provider:\n      type: process\n      path: /bin/echo\n      \
+                    arguments[1]: \"${config.zone}\"\nrollbacks[0]:\n";
+        std::fs::write(dir.path().join("sources.toon"), toon).unwrap();
+        let out = dir.path().join("sources.gameday.toon");
+        gameday_create(&create_request(
+            &out,
+            &["sources.toon".to_string()],
+            None,
+            None,
+        ))
+        .unwrap();
+        let run = |policy: &tumult_exec::TakenPolicy| {
+            super::gameday_run(
+                dir.path(),
+                out.to_str().unwrap(),
+                false,
+                &[],
+                Path::new("unused.duckdb"),
+                policy,
+            )
+        };
+        let unlisted = crate::tools::test_support::listing(dir.path(), &["MCP_3C_OTHER"], &[]);
+        let listed = crate::tools::test_support::listing(dir.path(), &["MCP_3C_DAY"], &[]);
+
+        let said = run(&unlisted).unwrap_err().to_string();
+        assert!(!out.with_extension("journal.toon").exists(), "the day ran");
+        let report = run(&listed).unwrap();
+
+        assert!(
+            said.contains("configuration 'zone' (variable MCP_3C_DAY)"),
+            "{said}"
+        );
+        assert!(said.contains("tumult tools allow-env <NAME>"), "{said}");
+        assert!(!said.contains("value-of-the-server"), "{said}");
+        assert!(report.contains("Experiments: 1/1 passed"), "{report}");
+        let journal: tumult_core::types::GameDayJournal = toon_format::decode_default(
+            &std::fs::read_to_string(out.with_extension("journal.toon")).unwrap(),
+        )
+        .unwrap();
+        let output = journal.experiment_journals[0].method_results[0]
+            .output
+            .clone();
+        assert_eq!(output.unwrap_or_default().trim(), "value-of-the-server");
     }
 }

@@ -2,9 +2,8 @@ use crate::common::*;
 use serde_json::{json, Value};
 
 // ---------------------------------------------------------------------------
-// /api/authoring* — catalog + scaffold over HTTP. The handlers discover
-// plugins through the standard search paths, so tests point
-// TUMULT_PLUGIN_PATH at the workspace's real `plugins/` directory.
+// /api/authoring* — catalog + scaffold over HTTP. The handlers read the
+// bundled plugins, which hold every shipped action.
 
 async fn post(base: &str, path: &str, body: Value) -> (u16, Value) {
     let resp = reqwest::Client::new()
@@ -52,8 +51,8 @@ async fn scaffold_returns_validated_toon() {
             "action": "pause-container",
             "args": {"container_id": "demo-postgres"},
             "target": "demo-postgres",
-            "probe_command": "pg_isready -h demo-postgres",
-            "probe_expect": "accepting connections",
+            "probe_url": "http://demo-app:8080/health",
+            "probe_expect": "ok",
         }),
     )
     .await;
@@ -86,7 +85,7 @@ async fn scaffold_reports_invalid_experiments_without_registering() {
             "action": "pause-container",
             "args": {"container_id": "demo-postgres"},
             "target": "demo-postgres",
-            "probe_command": "echo hi",
+            "probe_url": "http://demo-app:8080/health",
             "probe_expect": "(unclosed",
         }),
     )
@@ -127,33 +126,38 @@ async fn scaffold_rejects_unknown_actions_and_missing_plugin() {
     assert!(body["error"].as_str().unwrap().contains("plugin::action"));
 }
 
-/// Each `plugin::name` of the shipped plugins with the arguments its script
-/// reads, and whether each is required.
-fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
-    let shipped = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped);
+/// One argument of a catalog entry: its name, whether it is required, and
+/// its kind.
+type Declared = (String, bool, String);
+
+/// Each `plugin::name` of the shipped plugins with the arguments its
+/// manifest declares.
+fn shipped_declarations() -> Vec<(String, Vec<Declared>)> {
+    let found = tumult_plugin::discovery::bundled();
     assert!(!found.plugins.is_empty());
     let mut entries = Vec::new();
     for plugin in found.plugins {
         let manifest = &plugin.manifest;
-        let scripts = manifest
+        let names = manifest
             .actions
             .iter()
-            .map(|action| (&action.name, &action.script))
-            .chain(
-                manifest
-                    .probes
-                    .iter()
-                    .map(|probe| (&probe.name, &probe.script)),
-            );
-        for (name, script) in scripts {
-            let reads =
-                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
-                    .unwrap()
-                    .into_iter()
-                    .map(|argument| (argument.name, argument.required))
-                    .collect();
-            entries.push((format!("{}::{name}", manifest.name), reads));
+            .map(|action| &action.name)
+            .chain(manifest.probes.iter().map(|probe| &probe.name));
+        for name in names {
+            let declared = manifest
+                .function(name)
+                .expect("a function of the manifest")
+                .arguments
+                .iter()
+                .map(|argument| {
+                    (
+                        argument.name.clone(),
+                        argument.required,
+                        argument.kind.words().to_string(),
+                    )
+                })
+                .collect();
+            entries.push((format!("{}::{name}", manifest.name), declared));
         }
     }
     entries.sort();
@@ -161,7 +165,7 @@ fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
 }
 
 #[tokio::test]
-async fn the_catalog_names_the_arguments_each_script_reads() {
+async fn the_catalog_names_the_arguments_each_function_declares_with_their_kind() {
     let home = tempfile::tempdir().unwrap();
     let mut env = point_discovery_at_workspace_plugins();
     env.set("HOME", home.path());
@@ -170,7 +174,7 @@ async fn the_catalog_names_the_arguments_each_script_reads() {
     let (status, body) = get(&srv.base, "/api/authoring/catalog").await;
 
     assert_eq!(status, 200);
-    let mut answered: Vec<(String, Vec<(String, bool)>)> = body["domains"]
+    let mut answered: Vec<(String, Vec<Declared>)> = body["domains"]
         .as_array()
         .unwrap()
         .iter()
@@ -184,6 +188,7 @@ async fn the_catalog_names_the_arguments_each_script_reads() {
                     (
                         arg["name"].as_str().unwrap().to_string(),
                         arg["required"].as_bool().unwrap(),
+                        arg["kind"].as_str().unwrap().to_string(),
                     )
                 })
                 .collect();
@@ -196,7 +201,7 @@ async fn the_catalog_names_the_arguments_each_script_reads() {
         })
         .collect();
     answered.sort();
-    assert_eq!(answered, shipped_script_reads());
+    assert_eq!(answered, shipped_declarations());
 }
 
 #[tokio::test]
@@ -229,4 +234,41 @@ async fn a_scaffold_sets_only_the_arguments_the_scripts_read() {
         assert_eq!(names, ["container_id"], "the {} step", step.name);
     }
     assert_eq!(experiment.rollbacks.len(), 1);
+}
+
+/// The catalog names a plugin of an admin folder by its name and the
+/// digest of its tree, never by the folder on the host of the daemon.
+#[tokio::test]
+async fn the_catalog_names_no_folder_of_the_host_for_an_admin_plugin() {
+    let _env = point_discovery_at_workspace_plugins();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("acme");
+    std::fs::create_dir_all(folder.join("actions")).unwrap();
+    std::fs::write(
+        folder.join("plugin.toon"),
+        "name: acme-api\nversion: 0.1.0\ndescription: a plugin of the admin\nactions[1]:\n  \
+         - name: act\n    script: actions/act.sh\n    description: act\nprobes[0]:\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("actions/act.sh"), "echo acted\n").unwrap();
+    let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+    tumult_plugin::discovery::set_listed_admin_folders(vec![(folder, digest.clone())]);
+    let srv = spawn_server().await;
+
+    let (status, body) = get(&srv.base, "/api/authoring/catalog").await;
+    tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+
+    assert_eq!(status, 200);
+    let plugin = body["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plugin| plugin["name"] == "acme-api")
+        .unwrap_or_else(|| panic!("acme-api missing from {body}"));
+    assert_eq!(plugin["origin"], "admin folder");
+    assert_eq!(plugin["tree_sha256"], digest.as_str());
+    assert!(
+        !body.to_string().contains(&dir.path().display().to_string()),
+        "{body}"
+    );
 }

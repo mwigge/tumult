@@ -18,6 +18,11 @@
 //! that SLO sets `freeze_holds`: no run starts, the schedule moves to its
 //! next fire, and the event `schedule.run.held` names the SLO and its error
 //! budget left.
+//!
+//! A fire whose plan the daemon could not run now, as the tool policy refuses
+//! a step or a program is missing, makes a run that has failed already, with
+//! each step and its rule as its error. No one is asked to approve it, and no
+//! step starts. The event `schedule.run.refused` says the same.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,9 +33,8 @@ use tumult_core::slo::named_slos;
 use tumult_core::types::Experiment;
 use tumult_lake::{ScheduleRow, Store};
 
-use crate::approvals::Tier;
-use crate::execution_policy::classify_execution;
-use crate::runs::{held_by, prepare_run, Held, RunQueue, RunRequest};
+use crate::execution_policy::RunToJudge;
+use crate::runs::{held_by, prepare_run, Held, RunQueue, RunRequest, ServerSources};
 use crate::{Batch, IngestWriter};
 
 fn now_ns() -> i64 {
@@ -87,19 +91,20 @@ pub async fn fire_due_schedules(
     let mut fired = 0usize;
     for schedule in due {
         let fire = fire_one(db_path, runs, &schedule).await;
-        if matches!(fire, Fire::NotStarted) && !schedule_broken(db_path, &schedule) {
+        if matches!(fire, Fire::NotStarted) && !schedule_broken(db_path, &schedule, &runs.sources())
+        {
             // Queue full (or a transient store error): leave next_run_at_ns
             // alone so the fire is retried next tick.
             continue;
         }
-        // Fired, held by an SLO in freeze, or a broken definition (advanced
+        // Fired, held by an SLO in freeze, waiting still, or a broken definition (advanced
         // anyway, so a bad schedule does not error every tick — fire
         // attempts resume once the operator fixes the definition). A crash
         // between fire and advance refires on the next tick: at-least-once,
         // like the run queue itself.
         let fired_run = match fire {
             Fire::Started(run_id) => Some(run_id),
-            Fire::Held | Fire::NotStarted => None,
+            Fire::Held | Fire::Waits | Fire::NotStarted => None,
         };
         fired += usize::from(fired_run.is_some());
         if fired_run.is_some() {
@@ -109,9 +114,11 @@ pub async fn fire_due_schedules(
         let next = now + schedule.interval_s.max(1) * 1_000_000_000;
         ingest
             .write(Batch::Exec(Box::new(move |writer| {
-                writer
-                    .schedule_fired(&id, fired_run.as_deref(), now, next)
-                    .map_err(|e| e.to_string())
+                match fired_run {
+                    Some(run_id) => writer.schedule_fired(&id, &run_id, now, next),
+                    None => writer.schedule_moved_on(&id, next),
+                }
+                .map_err(|e| e.to_string())
             })))
             .await
             .map_err(|e| e.to_string())?;
@@ -121,7 +128,7 @@ pub async fn fire_due_schedules(
 
 /// Whether the schedule's definition fails to resolve — checked cheaply
 /// after a failed fire to distinguish "broken" from "queue full".
-fn schedule_broken(db_path: &Path, schedule: &ScheduleRow) -> bool {
+fn schedule_broken(db_path: &Path, schedule: &ScheduleRow, sources: &ServerSources) -> bool {
     let Ok(reader) = Store::at(db_path).read_only() else {
         return false;
     };
@@ -129,7 +136,7 @@ fn schedule_broken(db_path: &Path, schedule: &ScheduleRow) -> bool {
         return true;
     };
     let vars = parse_vars(schedule);
-    prepare_run(&def.definition_toon, &vars).is_err()
+    prepare_run(&def.definition_toon, &vars, sources).is_err()
 }
 
 fn parse_vars(schedule: &ScheduleRow) -> HashMap<String, String> {
@@ -142,11 +149,14 @@ fn parse_vars(schedule: &ScheduleRow) -> HashMap<String, String> {
 
 /// What a fire of a schedule did.
 enum Fire {
-    /// A run was enqueued, or parked for approval: its id.
+    /// A run was enqueued, parked for approval, or failed at once as the
+    /// daemon could not run its plan: its id.
     Started(String),
     /// Held: an SLO the run names is in freeze and its policy holds a
     /// scheduled run.
     Held,
+    /// Nothing new: the run of an earlier fire still waits for an approval.
+    Waits,
     /// Nothing was enqueued: a broken definition, a full queue or an error.
     NotStarted,
 }
@@ -155,6 +165,24 @@ enum Fire {
 /// `POST /api/runs` and enqueue (T0) or park for approval (T1–T3), unless an
 /// SLO it names holds it.
 async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fire {
+    match still_waits(db_path, schedule) {
+        Ok(false) => {}
+        Ok(true) => {
+            tracing::info!(
+                name: "schedule.run.waits",
+                {
+                    schedule.id = %schedule.id,
+                    resilience.run.id = schedule.last_run_id.as_deref(),
+                },
+                "a schedule asks for no second run while its last one waits for an approval"
+            );
+            return Fire::Waits;
+        }
+        Err(error) => {
+            tracing::warn!(schedule = %schedule.id, %error, "the last run of a schedule could not be read; retrying next tick");
+            return Fire::NotStarted;
+        }
+    }
     let definition = match Store::at(db_path).read_only() {
         Ok(reader) => match reader.registry_definition(&schedule.registry_id) {
             Ok(Some(def)) => def,
@@ -176,7 +204,7 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
     let require_binding = match crate::execution_policy::actor_requires_binding(
         db_path,
         actor.as_deref(),
-        &schedule.env,
+        schedule.environment(),
     ) {
         Ok(required) => required,
         Err(error) => {
@@ -188,10 +216,15 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
         registry_id: definition.id,
         definition_toon: definition.definition_toon,
         vars: parse_vars(schedule),
-        env: schedule.env.clone(),
+        env: schedule.environment().to_string(),
+        env_stated: !schedule.env.is_empty(),
         target: schedule.target.clone(),
     };
-    let (experiment, injected) = match prepare_run(&request.definition_toon, &request.vars) {
+    let (experiment, injected) = match prepare_run(
+        &request.definition_toon,
+        &request.vars,
+        &runs.sources(),
+    ) {
         Ok(prepared) => prepared,
         Err(_) => {
             // Resolved parser/validation errors can quote credential values.
@@ -219,15 +252,35 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
             return Fire::NotStarted;
         }
     }
-    let tier = match classify_execution(
-        db_path,
-        &experiment,
-        &injected,
-        &schedule.env,
-        schedule.target.as_deref(),
-        require_binding,
-    ) {
-        Ok(tier) => tier,
+    // The plan was judged when the schedule was made; the policy of the
+    // operator may have changed since.
+    if let Err(reason) =
+        runs.judge_stored(&request.definition_toon, &request.vars, Some(&request.env))
+    {
+        tracing::warn!(
+            name: "schedule.run.refused",
+            { schedule.id = %schedule.id, error.message = %reason },
+            "a scheduled run is refused: the daemon can not run its plan"
+        );
+        return match runs
+            .record_refused(request, actor, (&experiment, &injected), reason)
+            .await
+        {
+            Ok(run_id) => Fire::Started(run_id),
+            Err(error) => {
+                tracing::warn!(schedule = %schedule.id, %error, "the refused run could not be stored; retrying next tick");
+                Fire::NotStarted
+            }
+        };
+    }
+    let run = RunToJudge {
+        plan: &experiment,
+        injected: &injected,
+        env: schedule.environment(),
+        target: schedule.target.as_deref(),
+    };
+    let judged = match runs.judge(run, require_binding) {
+        Ok(judged) => judged,
         Err(e) => {
             tracing::warn!(schedule = %schedule.id, error = %e, "scheduled execution binding rejected");
             return Fire::NotStarted;
@@ -240,11 +293,11 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
             return Fire::NotStarted;
         }
     };
-    let outcome = if tier == Tier::T0 {
+    let outcome = if judged.starts_alone(false).is_some() {
         runs.enqueue_checked(request, actor, Some(expected_hash))
             .await
     } else {
-        runs.request_gated_checked(request, tier, actor, Some(expected_hash))
+        runs.request_gated_checked(request, judged.tier, actor, Some(expected_hash))
             .await
     };
     match outcome {
@@ -252,12 +305,22 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
         Err(e) => {
             let reason = match e {
                 crate::runs::EnqueueError::Full => "run queue full; retrying next tick".to_string(),
-                crate::runs::EnqueueError::Store(e) => e,
+                crate::runs::EnqueueError::Store(e) | crate::runs::EnqueueError::Refused(e) => e,
             };
             tracing::warn!(schedule = %schedule.id, error = %reason, "scheduled fire rejected");
             Fire::NotStarted
         }
     }
+}
+
+/// Whether the last run of `schedule` waits for an approval.
+fn still_waits(db_path: &Path, schedule: &ScheduleRow) -> Result<bool, String> {
+    let Some(run_id) = &schedule.last_run_id else {
+        return Ok(false);
+    };
+    let reader = Store::at(db_path).read_only().map_err(|e| e.to_string())?;
+    let run = reader.run_get(run_id).map_err(|e| e.to_string())?;
+    Ok(run.is_some_and(|run| run["state"] == tumult_lake::run_state::PENDING_APPROVAL))
 }
 
 /// Why the scheduled run of `experiment` is held now, read from the lake at

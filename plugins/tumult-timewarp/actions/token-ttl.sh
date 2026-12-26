@@ -17,7 +17,6 @@
 #   TUMULT_TOKEN_TTL_SECONDS - token lifetime in seconds (default: 2)
 #   TUMULT_SKEW_SECONDS      - how far to advance the validator's clock (default: 3600)
 #   TUMULT_TOKEN_SECRET      - HMAC secret (default: tumult-timewarp-demo)
-#   TUMULT_TW_STATE_DIR      - state/marker dir (default: /tmp/tumult-timewarp)
 #
 # Exit codes: 0 = scenario reproduced (accepted now, rejected under skew);
 #             1 = tooling missing or scenario could not be reproduced.
@@ -28,7 +27,9 @@ set -eu
 TTL="${TUMULT_TOKEN_TTL_SECONDS:-2}"
 SKEW="${TUMULT_SKEW_SECONDS:-3600}"
 SECRET="${TUMULT_TOKEN_SECRET:-tumult-timewarp-demo}"
-STATE_DIR="${TUMULT_TW_STATE_DIR:-/tmp/tumult-timewarp}"
+# The files of the clock actions live in the folder that Tumult gives
+# each run, under a fixed name.
+STATE_DIR="${TUMULT_RUN_DIR:?Tumult gives each run a folder in TUMULT_RUN_DIR}/timewarp"
 
 validate_integer "TUMULT_TOKEN_TTL_SECONDS" "${TTL}"
 validate_integer "TUMULT_SKEW_SECONDS" "${SKEW}"

@@ -29,9 +29,10 @@ load:
 | Field | Meaning |
 |---|---|
 | `tool` | `k6` or `oha` |
-| `script` | The k6 script, or the URL that oha calls |
+| `script` | The k6 script, or the URL that oha calls. See [where a k6 script may be](#where-a-k6-script-may-be) |
 | `vus` | Virtual users (default 10) |
 | `duration_s` | Seconds of load (default 30). A `profile` needs it |
+| `max_rps` | The most requests a second of all users together, 1 to 10000. Left out, the users send as many as they can. k6 gets it as `--rps`, oha as `-q` |
 | `thresholds` | Bounds for oha: `latency_p50_ms`, `latency_p95_ms`, `latency_p99_ms`, `error_rate` (upper) and `throughput_rps` (lower). k6 uses the thresholds of its script and ignores these, with a warning |
 | `profile` | The shape of the traffic, see below |
 
@@ -41,6 +42,46 @@ The same from the command line, which replaces the `load` of the file:
 tumult run experiment.toon --load oha --load-script http://127.0.0.1:8080/health --load-vus 20 --load-duration 60s
 tumult run experiment.toon --load none   # run without the load of the file
 ```
+
+## Where a k6 script may be
+
+The `script` of the load section and the `k6_script` of a
+[tumult-loadtest](../plugins/tumult-loadtest.md) step follow one rule:
+
+| Where the run starts | The k6 script is |
+|---|---|
+| `tumult run` | A file inside the working folder of the run, or the folder for files (`~/.tumult/files`, or `TUMULT_FILES_DIR`) |
+| The daemon or the MCP server | A bundled script, or a file in a folder that the admin lists with `tumult tools allow-load-folder <folder>` |
+
+The script is a regular file. Tumult follows every link, and a `..` may
+not lead out of the folder. Any other script is refused before k6 starts.
+
+A k6 script is code. It can import or open any file that k6 can read. List
+a folder only when you trust every script in it. On the daemon and the MCP
+server two more rules keep a caller from adding a script:
+
+| Rule | What you do |
+|---|---|
+| No tool of the server writes a file in a listed folder, also through a link | Nothing: the tool is refused |
+| The script and each folder from it up to the listed folder are read-only to the user of the service | Make them read-only (`chmod a-w <folder> <folder>/*.js`), give them another owner than that user, or mount the folder read-only, as the compose files do |
+| A service that runs as root may write any file | Mount the folder read-only: a mode bit or an owner is not enough |
+
+Check that the folder holds only your own scripts before you list it or
+make it read-only. A tool may have written a file there before the folder
+was listed, and read-only it would pass. `allow-load-folder` shows what
+the folder holds and asks you to check it.
+
+```bash
+tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
+chmod a-w /srv/tumult/load /srv/tumult/load/*.js
+```
+
+Tumult refuses to list these folders:
+
+| Refused | Folders |
+|---|---|
+| The root and the system | `/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib*`, `/var`, `/boot`, `/root`, and `/home` itself. On macOS also `/Users`, `/private`, `/System` and `/Library` |
+| The kernel and devices | `/proc`, `/sys`, `/dev`, or a pseudo file system |
 
 ## When the load runs
 
@@ -57,7 +98,8 @@ flowchart TD
 
 Make the method as long as `duration_s`. When the method ends first, the run
 does not wait: k6 gets 10 seconds to end, and oha stops after the window it
-is in. The windows that never ran make the run `deviated`.
+is in. The windows that never ran make the run `deviated`. When the daemon
+crashes during a run, its next start ends the load.
 
 ## Traffic profiles
 
@@ -90,7 +132,16 @@ oha runs one process per window and waits for the requests still in flight,
 so a slow answer is measured, not dropped. A request gives up after the length
 of its window (at most 30 seconds); `TUMULT_OHA_REQUEST_TIMEOUT_S` sets
 another limit. The error rate counts transport errors and answers outside
-2xx and 3xx.
+2xx and 3xx. oha follows no redirect, so the load stays on the host you
+named.
+
+Tumult looks for k6 and oha in the system folders only, or in the folders of
+`step_path` in the tool policy, never on your own `PATH`. For an oha that
+Cargo installed:
+
+```bash
+export TUMULT_OHA_BINARY="$HOME/.cargo/bin/oha"
+```
 
 ## A k6 script with an extension
 
@@ -148,31 +199,37 @@ nfr[2]:
     threshold: 10
 ```
 
-- A drift needs at least four windows, one in each quarter. A window in
-  which nothing was answered is not kept, so a drift does not see it.
-- The recovery needs a window before the spike and one after it. A window
-  that started during the spike is neither.
-- With too few windows the verdict is `inconclusive`, with the reason
-  `too few load windows to judge`.
-- When no window after the spike is back in the band, the objective is
-  `breached`. The verdict says `recovered: false`, and its `observed` is
-  the time from the end of the spike to the end of the load. The true time
-  is longer.
-- `tumult validate` refuses a drift on a load that is not a soak, and the
-  recovery on a load that is not a spike with `sample_interval_s`.
+| What the load kept | The verdict |
+|---|---|
+| Fewer than four windows for a drift, one in each quarter | `inconclusive`: `too few load windows to judge` |
+| No window before the spike, or none after it | The same. A window that started during the spike is neither |
+| No window after the spike back in the band | `breached`, with `recovered: false`. Its `observed` is the time from the end of the spike to the end of the load. The true time is longer |
+| A window in which nothing was answered | Not kept, so a drift does not see it |
+
+`tumult validate` refuses a drift on a load that is not a soak, and the
+recovery on a load that is not a spike with `sample_interval_s`.
 
 ## Where the numbers go
 
-- The journal keeps the `load_result`, with planned and completed windows.
-- The lake keeps each oha window as `probe_samples` series in the `during`
-  phase: `load.throughput_rps`, `load.latency_p50_ms`, `load.latency_p95_ms`,
-  `load.latency_p99_ms`, `load.error_rate` and `load.window_s`.
-- [Objectives](objectives.md) read the `load.*` metrics, and the
-  [performance verdict](performance-regression.md) compares the p95 of each
-  window between builds.
-- The [DORA score](dora-rows.md#what-counts-as-a-capacity-test) counts a
-  load that ran its whole plan, with an objective on latency, throughput
-  or capacity judged, for Art. 9 of RTS 2024/1774.
+| Where | What it holds |
+|---|---|
+| The journal | `load_result`, with planned and completed windows |
+| `probe_samples` in the lake, phase `during` | Each oha window: `load.throughput_rps`, `load.latency_p50_ms`, `load.latency_p95_ms`, `load.latency_p99_ms`, `load.error_rate` and `load.window_s` |
+| [Objectives](objectives.md) | A verdict on the `load.*` metrics |
+| The [performance verdict](performance-regression.md) | The p95 of each window, build against build |
+| The [DORA score](dora-rows.md#what-counts-as-a-capacity-test) | Art. 9 of RTS 2024/1774: a load that ran its whole plan, with an objective on latency, throughput or capacity judged |
+| Your collector | The metrics of k6 itself, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set |
+
+### Metrics of k6 in your collector
+
+k6 sends its metrics over OTLP gRPC, with its output `opentelemetry`, to the
+collector Tumult sends its own to.
+
+| Point | Detail |
+|---|---|
+| Address | The host and port of the URL, with no TLS for `http` |
+| Token | k6 gets no header, so a collector that wants a token does not take its metrics |
+| Version | k6 1.4.0 or newer. An older k6 refuses to start while the variable is set |
 
 To start k6 as a step of the method instead, see the
 [tumult-loadtest](../plugins/tumult-loadtest.md) plugin.

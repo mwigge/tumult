@@ -121,7 +121,7 @@ async fn a_gameday_that_names_an_experiment_outside_the_workspace_runs_nothing()
         let result = fenced.run_day(&day("", &["test.toon", named])).await;
         fenced.assert_nothing_ran(&result, &format!("experiment {named}"));
         assert!(
-            result_text(&result).contains("outside"),
+            result_text(&result).contains("a path inside the workspace"),
             "{named}: {}",
             result_text(&result)
         );
@@ -155,27 +155,94 @@ async fn a_gameday_with_a_load_script_outside_the_workspace_runs_nothing() {
         let result = fenced
             .run_day(&day(&load("k6", script), &["test.toon"]))
             .await;
-        fenced.assert_nothing_ran(&result, &format!("load script {script}"));
+        fenced.assert_nothing_ran(&result, "the load script is refused");
     }
 }
 
+/// A k6 script of a `GameDay` starts at the workspace, and runs only from
+/// a folder the operator lists in `load_scripts`: a caller can write a file
+/// in the workspace.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_load_script_of_a_gameday_starts_at_the_workspace() {
+async fn a_load_script_of_a_gameday_runs_only_from_a_folder_the_operator_listed() {
     let fenced = Fenced::new();
-    std::fs::create_dir(fenced.workspace.join("k6")).unwrap();
-    let script = fenced.workspace.join("k6/load.js");
+    let folder = fenced.workspace.join("k6");
+    std::fs::create_dir(&folder).unwrap();
+    let script = folder.join("load.js");
     std::fs::write(&script, "// a load").unwrap();
+    let k6_load = day(&load("k6", "k6/load.js"), &["test.toon"]);
 
-    fenced
-        .run_day(&day(&load("k6", "k6/load.js"), &["test.toon"]))
-        .await;
+    let refused = fenced.run_day(&k6_load).await;
+    fenced.assert_nothing_ran(&refused, "tumult tools allow-load-folder");
+
+    let admin = fenced.workspace.join(".admin").join(".tumult");
+    std::fs::create_dir_all(&admin).unwrap();
+    let policy = tumult_core::tool_policy::PolicyFile {
+        load_scripts: vec![folder.canonicalize().unwrap()],
+        ..Default::default()
+    };
+    let file = admin.join("tools.toon");
+    std::fs::write(&file, policy.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    // The service can change a script in a folder it may write: refused.
+    let writable = fenced.run_day(&k6_load).await;
+    fenced.assert_nothing_ran(&writable, "read-only");
+    let read_only = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    std::fs::set_permissions(&script, read_only(0o444)).unwrap();
+    std::fs::set_permissions(&folder, read_only(0o555)).unwrap();
+    fenced.run_day(&k6_load).await;
+    std::fs::set_permissions(&folder, read_only(0o755)).unwrap();
 
     let log = std::fs::read_to_string(fenced.log_of("k6")).expect("k6 was started");
-    let script = script.canonicalize().unwrap();
-    assert!(
-        log.trim_end().ends_with(script.to_str().unwrap()),
-        "k6 got: {log}"
-    );
+    // From the private copy of the listed folder, not from its source.
+    let folder = folder.canonicalize().unwrap();
+    assert!(log.trim_end().ends_with("/load/load.js"), "k6 got: {log}");
+    assert!(!log.contains(folder.to_str().unwrap()), "k6 got: {log}");
+}
+
+/// A day follows the rule an experiment follows: the policy judges its k6
+/// script, and takes a bundled one, and one of a listed folder outside the
+/// workspace.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gameday_starts_a_bundled_load_script_and_one_of_a_listed_folder_elsewhere() {
+    let mode = |mode: u32| std::os::unix::fs::PermissionsExt::from_mode(mode);
+    let fenced = Fenced::new();
+    std::fs::create_dir(fenced.outside.join("k6")).unwrap();
+    let folder = fenced.outside.join("k6").canonicalize().unwrap();
+    let listed = folder.join("load.js");
+    std::fs::write(&listed, "// a load").unwrap();
+    let admin = fenced.workspace.join(".admin").join(".tumult");
+    std::fs::create_dir_all(&admin).unwrap();
+    let policy = tumult_core::tool_policy::PolicyFile {
+        load_scripts: vec![folder.clone()],
+        ..Default::default()
+    };
+    let file = admin.join("tools.toon");
+    std::fs::write(&file, policy.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&file, mode(0o600)).unwrap();
+    std::fs::set_permissions(&listed, mode(0o444)).unwrap();
+    std::fs::set_permissions(&folder, mode(0o555)).unwrap();
+
+    let mut started = Vec::new();
+    // A listed folder is started from the private copy of the run.
+    for (script, end) in [
+        ("examples/http-api.js", "/examples/http-api.js"),
+        (listed.to_str().unwrap(), "/load/load.js"),
+    ] {
+        let result = fenced
+            .run_day(&day(&load("k6", script), &["test.toon"]))
+            .await;
+        let log = std::fs::read_to_string(fenced.log_of("k6")).unwrap_or_default();
+        started.push((
+            script,
+            log.trim_end().ends_with(end) && !log.contains(folder.to_str().unwrap()),
+            result_text(&result),
+        ));
+    }
+    std::fs::set_permissions(&folder, mode(0o755)).unwrap();
+
+    for (script, ran, said) in started {
+        assert!(ran, "k6 did not start {script}: {said}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -192,6 +259,16 @@ async fn a_gameday_whose_oha_load_names_no_web_address_runs_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_oha_load_of_a_gameday_takes_an_http_and_an_https_address() {
     let fenced = Fenced::new();
+    // On a server the host of the URL of an oha load must be listed.
+    let admin = fenced.workspace.join(".admin").join(".tumult");
+    std::fs::create_dir_all(&admin).unwrap();
+    let policy = tumult_core::tool_policy::PolicyFile {
+        http_hosts: vec!["shop.invalid".into()],
+        ..Default::default()
+    };
+    let file = admin.join("tools.toon");
+    std::fs::write(&file, policy.to_toon().unwrap()).unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     for address in ["http://shop.invalid/", "https://shop.invalid/"] {
         fenced
             .run_day(&day(&load("oha", address), &["test.toon"]))
@@ -224,7 +301,8 @@ async fn a_gameday_with_a_plan_or_a_requirement_that_is_not_valid_runs_nothing()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gameday_create_refuses_a_line_break_in_every_name_it_writes_down() {
     let fenced = Fenced::new();
-    let handler = open_handler(&fenced.workspace);
+    // Nothing runs, so the operator names no tool policy file.
+    let handler = TumultHandler::with_auth(fenced.workspace.clone(), McpAuth::none());
     let injected = "x\ndescription: not what the caller was shown";
     for (argument, arguments) in [
         (

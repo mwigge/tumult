@@ -5,8 +5,9 @@
 //! (in-cluster service account, `KUBECONFIG`, or `~/.kube/config`) per call.
 
 use tumult_plugin::arguments::{K8S_NETEM_IMAGE, K8S_STRESS_IMAGE};
+use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{
-    arg_num, arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor,
+    arg_num, arg_opt_str, arg_str, NativeArgs, NativeArgument, NativeError, NativeExecutor,
 };
 
 use crate::inject::{self, StressKind};
@@ -40,6 +41,14 @@ const FUNCTIONS: &[&str] = &[
     "service_has_endpoints",
     "count_pods_in_phase",
 ];
+
+/// The functions of [`FUNCTIONS`] that reach the whole cluster: they
+/// name a node, not a namespace.
+const CLUSTER_WIDE: &[&str] = &["cordon_node", "uncordon_node", "drain_node", "node_status"];
+
+/// The target of every other function: its namespace. On a service the
+/// tool policy lets a step name only a listed namespace.
+const NAMESPACE_TARGET: &[(&str, TargetKind)] = &[("namespace", TargetKind::Namespace)];
 
 /// The image of an in-pod fault: the one the operator names in `variable`,
 /// else `default`. The registry refuses an `image` argument.
@@ -88,6 +97,141 @@ fn stress_kind(args: &NativeArgs) -> Result<StressKind, NativeError> {
     }
 }
 
+/// One declared argument.
+const fn argument(
+    name: &'static str,
+    kind: &'static str,
+    required: bool,
+    meaning: &'static str,
+) -> NativeArgument {
+    NativeArgument {
+        name,
+        kind,
+        required,
+        meaning,
+    }
+}
+
+const NAMESPACE: NativeArgument = argument("namespace", "text", true, "the namespace");
+const NAME: NativeArgument = argument("name", "text", true, "the name of the object");
+const GRACE: NativeArgument = argument(
+    "grace_period_seconds",
+    "whole number",
+    false,
+    "the seconds a pod has to stop; 0 stops it at once",
+);
+const POD: NativeArgument = argument("pod", "text", false, "the pod; or give label_selector");
+const SELECTOR: NativeArgument = argument(
+    "label_selector",
+    "text",
+    false,
+    "the labels of the pods, such as app=web",
+);
+const DURATION_S: NativeArgument = argument(
+    "duration_s",
+    "whole number",
+    false,
+    "how long the fault lasts in seconds; default 30",
+);
+
+/// The arguments of each function, as [`NativeExecutor::execute`] reads
+/// them.
+const ARGUMENTS: &[(&str, &[NativeArgument])] = &[
+    ("delete_pod", &[NAMESPACE, NAME, GRACE]),
+    (
+        "scale_deployment",
+        &[
+            NAMESPACE,
+            NAME,
+            argument("replicas", "whole number", true, "the number of replicas"),
+        ],
+    ),
+    ("cordon_node", &[NAME]),
+    ("uncordon_node", &[NAME]),
+    ("drain_node", &[NAME, GRACE]),
+    (
+        "apply_network_policy",
+        &[
+            NAMESPACE,
+            argument("policy", "object", true, "a NetworkPolicy object"),
+        ],
+    ),
+    ("delete_network_policy", &[NAMESPACE, NAME]),
+    (
+        "pod_network_latency",
+        &[
+            NAMESPACE,
+            POD,
+            SELECTOR,
+            argument(
+                "delay_ms",
+                "whole number",
+                true,
+                "the delay in milliseconds",
+            ),
+            argument(
+                "jitter_ms",
+                "whole number",
+                false,
+                "the jitter in milliseconds; default 0",
+            ),
+            DURATION_S,
+            argument(
+                "iface",
+                "text",
+                false,
+                "the network interface of the pod; default eth0",
+            ),
+        ],
+    ),
+    (
+        "pod_stress",
+        &[
+            NAMESPACE,
+            POD,
+            SELECTOR,
+            DURATION_S,
+            argument(
+                "cpu_workers",
+                "whole number",
+                false,
+                "the CPU workers; or give mem_bytes",
+            ),
+            argument(
+                "mem_bytes",
+                "whole number",
+                false,
+                "the bytes of memory to hold",
+            ),
+            argument(
+                "target_container",
+                "text",
+                false,
+                "the container of the pod to stress",
+            ),
+        ],
+    ),
+    ("pod_is_ready", &[NAMESPACE, NAME]),
+    ("deployment_is_ready", &[NAMESPACE, NAME]),
+    (
+        "all_pods_ready",
+        &[
+            NAMESPACE,
+            argument("label_selector", "text", true, "the labels of the pods"),
+        ],
+    ),
+    ("node_status", &[NAME]),
+    ("service_has_endpoints", &[NAMESPACE, NAME]),
+    (
+        "count_pods_in_phase",
+        &[
+            NAMESPACE,
+            argument("label_selector", "text", true, "the labels of the pods"),
+            argument("phase", "text", true, "the phase, such as Running"),
+        ],
+    ),
+];
+
 /// [`NativeExecutor`] for the `tumult-kubernetes` plugin.
 pub struct KubernetesExecutor;
 
@@ -97,12 +241,31 @@ impl NativeExecutor for KubernetesExecutor {
         "tumult-kubernetes"
     }
 
+    /// Deleting a pod or a network policy destroys what it names.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &["delete_pod", "delete_network_policy"]
+    }
+
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
     }
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        ARGUMENTS
+            .iter()
+            .find(|(name, _)| *name == function)
+            .map_or(&[], |(_, arguments)| arguments)
+    }
+
+    fn targets(&self, function: &str) -> &'static [(&'static str, TargetKind)] {
+        if CLUSTER_WIDE.contains(&function) || !FUNCTIONS.contains(&function) {
+            return &[];
+        }
+        NAMESPACE_TARGET
     }
 
     #[allow(clippy::too_many_lines)] // Flat dispatch over all registered functions; one match arm per function
@@ -283,6 +446,27 @@ impl NativeExecutor for KubernetesExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
+        assert_eq!(
+            KubernetesExecutor.listed_on_a_service(),
+            ["delete_pod", "delete_network_policy"]
+        );
+    }
+
+    #[test]
+    fn each_function_but_those_of_a_node_names_its_namespace_as_its_target() {
+        for function in FUNCTIONS {
+            let expected: &[(&str, TargetKind)] = if function.contains("node") {
+                &[]
+            } else {
+                &[("namespace", TargetKind::Namespace)]
+            };
+            assert_eq!(KubernetesExecutor.targets(function), expected, "{function}");
+        }
+        assert!(KubernetesExecutor.targets("no_such").is_empty());
+    }
 
     #[test]
     fn the_six_read_only_functions_are_probes() {

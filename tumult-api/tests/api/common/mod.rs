@@ -22,16 +22,11 @@ assignments:
     criticality: {pg-failover: critical}
 ";
 
-/// Points plugin discovery at the workspace's real `plugins/` directory,
-/// where every catalog action lives, for as long as the guard is held.
+/// Holds the process-wide environment lock while a test reads the fault
+/// catalog, which holds the bundled plugins, where every catalog action
+/// lives.
 pub fn point_discovery_at_workspace_plugins() -> EnvGuard {
-    let plugins = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
-        .canonicalize()
-        .expect("workspace plugins directory");
-    let mut env = EnvGuard::lock();
-    env.set("TUMULT_PLUGIN_PATH", plugins);
-    env
+    EnvGuard::lock()
 }
 
 pub fn now_ns() -> i64 {
@@ -435,6 +430,8 @@ pub struct TestServer {
     pub pass_log_ts: i64,
     pub db_path: PathBuf,
     pub ingest: tumult_ingest::IngestWriter,
+    /// The run queue of the server, for a test that is its scheduler.
+    pub runs: tumult_ingest::RunQueue,
     /// Milliseconds the Star Map cache's clock has been moved ahead of
     /// the moment the server started. It stands still otherwise: a test
     /// stores a larger value instead of sleeping.
@@ -552,6 +549,31 @@ pub async fn spawn_server_with_forecast_sidecar(
     .await
 }
 
+/// [`spawn_server_with_forecast_sidecar`], where the time of the cool-down
+/// passes only when the test adds seconds to the clock handed back.
+pub async fn spawn_server_with_forecast_clock(
+    url: &str,
+    cooldown: std::time::Duration,
+) -> (TestServer, Arc<std::sync::atomic::AtomicU64>) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tumult_api::forecast::breaker::{Breaker, Clock};
+    let url = url.to_string();
+    let ahead_s = Arc::new(AtomicU64::new(0));
+    let ahead = Arc::clone(&ahead_s);
+    let started = std::time::Instant::now();
+    let clock =
+        Clock::new(move || started + std::time::Duration::from_secs(ahead.load(Ordering::SeqCst)));
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    let srv = spawn(factory, ORG_YAML, &[], move |state| {
+        state
+            .with_forecast_url(Some(url))
+            .expect("a usable sidecar URL")
+            .with_forecast_breaker(Breaker::new(cooldown).with_clock(clock))
+    })
+    .await;
+    (srv, ahead_s)
+}
+
 async fn spawn_server_with_factory(factory: tumult_ingest::runs::ExecutorFactory) -> TestServer {
     spawn(factory, ORG_YAML, &[], |state| state).await
 }
@@ -559,9 +581,29 @@ async fn spawn_server_with_factory(factory: tumult_ingest::runs::ExecutorFactory
 /// A server whose runs go through the executor of the daemon: every step is
 /// a real process. `definitions` are the experiments its policy lets run.
 pub async fn spawn_server_with_real_executor(definitions: &[&str]) -> TestServer {
+    // The tool policy of the operator allows the process steps of each
+    // definition exactly.
+    let folder = tempfile::tempdir().expect("temp dir");
+    let providers: Vec<tumult_core::types::Provider> = definitions
+        .iter()
+        .map(|definition| tumult_core::engine::parse_experiment(definition).expect("a definition"))
+        .flat_map(|experiment| tumult_test_utils::providers_of(&experiment))
+        .collect();
+    let policy = tumult_test_utils::tool_policy_allowing(folder.path(), &providers);
     let factory: tumult_ingest::runs::ExecutorFactory =
-        Arc::new(|env| Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env)));
+        Arc::new(move |env| Arc::new(tumult_exec::ProviderExecutor::new(policy.clone(), env)));
     spawn(factory, ORG_YAML, definitions, |state| state).await
+}
+
+/// The test server of a daemon whose operator says that it runs in
+/// `environment`, or says nothing.
+pub async fn spawn_server_in(environment: Option<&str>) -> TestServer {
+    let environment = environment.map(str::to_string);
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    spawn(factory, ORG_YAML, &[], |state| {
+        state.with_own_environment(environment)
+    })
+    .await
 }
 
 /// The test server without an autopilot policy. `definitions` are the
@@ -605,11 +647,70 @@ pub async fn spawn_server_with_a_broken_autopilot_policy() -> TestServer {
     .await
 }
 
+/// The test server of a daemon whose runs read the values of its host
+/// that the tool policy of `sources` lists.
+pub async fn spawn_server_reading(sources: tumult_ingest::runs::ServerSources) -> TestServer {
+    spawn_with_sources(
+        Arc::new(|_env| Arc::new(SlowNoopExecutor)),
+        ORG_YAML,
+        &[],
+        |state| state,
+        sources,
+    )
+    .await
+}
+
+/// The test server with the executor, the check and the sources of the
+/// daemon, under the tool policy file `policy_file`, read again for each
+/// run. A plan is tier T3 there: no binding names it.
+pub async fn spawn_server_under_the_policy_file(policy_file: PathBuf) -> TestServer {
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(policy_file),
+    };
+    let (for_steps, for_check) = (reader.clone(), reader.clone());
+    spawn_checking(
+        Arc::new(move |env| tumult_exec::for_service(&for_steps, env)),
+        ORG_YAML,
+        &[],
+        |state| state,
+        Arc::new(move || tumult_exec::take_policy(&reader)),
+        Arc::new(move |experiment, vars| {
+            let policy = tumult_exec::take_policy(&for_check)?;
+            tumult_exec::check::check_under(experiment, vars, &policy, |_| ())
+                .map_err(|e| e.to_string())
+        }),
+    )
+    .await
+}
+
 async fn spawn(
     factory: tumult_ingest::runs::ExecutorFactory,
     org_yaml: &str,
     definitions: &[&str],
     tune: impl FnOnce(tumult_api::ApiState) -> tumult_api::ApiState,
+) -> TestServer {
+    let sources = tumult_ingest::runs::no_server_sources();
+    spawn_with_sources(factory, org_yaml, definitions, tune, sources).await
+}
+
+async fn spawn_with_sources(
+    factory: tumult_ingest::runs::ExecutorFactory,
+    org_yaml: &str,
+    definitions: &[&str],
+    tune: impl FnOnce(tumult_api::ApiState) -> tumult_api::ApiState,
+    sources: tumult_ingest::runs::ServerSources,
+) -> TestServer {
+    let check = tumult_ingest::runs::definition_check();
+    spawn_checking(factory, org_yaml, definitions, tune, sources, check).await
+}
+
+async fn spawn_checking(
+    factory: tumult_ingest::runs::ExecutorFactory,
+    org_yaml: &str,
+    definitions: &[&str],
+    tune: impl FnOnce(tumult_api::ApiState) -> tumult_api::ApiState,
+    sources: tumult_ingest::runs::ServerSources,
+    check: tumult_ingest::runs::RunCheck,
 ) -> TestServer {
     let tmp = tempfile::TempDir::new().unwrap();
     let db_path = tmp.path().join("k.duckdb");
@@ -632,11 +733,17 @@ async fn spawn(
         crate::gamedays::EXP_A,
         crate::gamedays::EXP_B,
         crate::runs::PROBE_ONLY_TOON,
+        &crate::request_keys::AGENT_TOON,
     ]
     .iter()
     .chain(definitions)
     {
-        let (experiment, injected) = tumult_ingest::prepare_run(toon, &Default::default()).unwrap();
+        let (experiment, injected) = tumult_ingest::prepare_run(
+            toon,
+            &Default::default(),
+            &tumult_ingest::runs::no_server_sources(),
+        )
+        .unwrap();
         let hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected).unwrap();
         for env in ["dev", "staging", "prod", "production"] {
             bindings.push(serde_json::json!({"sha256":hash,"env":env,"target":null}));
@@ -663,7 +770,7 @@ async fn spawn(
     // plus a real bounded run queue over a slow noop executor (HTTP tests can
     // catch a run mid-method for the e-stop endpoint).
     let ingest = tumult_ingest::IngestWriter::spawn(Store::at(&db_path).writer().unwrap(), 16).0;
-    let run_queue = tumult_ingest::RunQueue::spawn(
+    let run_queue = tumult_ingest::RunQueue::spawn_serving(
         ingest.clone(),
         db_path.clone(),
         tumult_ingest::RunQueueConfig {
@@ -672,6 +779,8 @@ async fn spawn(
             sweep_interval: std::time::Duration::from_secs(3600),
         },
         factory,
+        check,
+        sources,
     );
     let state = tumult_api::ApiState::new(
         db_path.clone(),
@@ -680,7 +789,7 @@ async fn spawn(
         llm,
         tumult_compliance::OrgTree::from_yaml(org_yaml).unwrap(),
         Some(ingest.clone()),
-        Some(run_queue),
+        Some(run_queue.clone()),
         None,
         false,
     );
@@ -694,7 +803,8 @@ async fn spawn(
         let ahead = ahead.load(std::sync::atomic::Ordering::SeqCst);
         started + std::time::Duration::from_millis(ahead)
     }));
-    let state = tune(state);
+    // Nothing says where this daemon runs, unless the test does.
+    let state = tune(state.with_own_environment(None));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -709,6 +819,7 @@ async fn spawn(
         pass_log_ts,
         db_path,
         ingest,
+        runs: run_queue,
         starmap_ahead_ms,
     }
 }
@@ -783,6 +894,7 @@ pub async fn add_token(srv: &TestServer, user_id: &str, name: &str) -> (String, 
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     let hash = row.token_hash.clone();
     exec_write(srv, move |w| {

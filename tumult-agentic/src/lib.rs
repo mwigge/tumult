@@ -6,6 +6,7 @@ pub mod engine;
 pub mod faults;
 pub mod journal;
 pub mod model;
+pub mod native;
 pub mod orchestrator;
 pub mod profiles;
 pub mod proxy;

@@ -211,6 +211,9 @@ fn a_v25_lake(path: &std::path::Path) -> String {
     // `experiments` goes and comes back around the drop.
     for sql in [
         "DROP INDEX idx_experiments_id",
+        "ALTER TABLE experiments DROP COLUMN requested_by",
+        "ALTER TABLE experiments DROP COLUMN approved_by",
+        "ALTER TABLE experiments DROP COLUMN break_glass_by",
         "ALTER TABLE experiments DROP COLUMN dora_scenarios",
         "CREATE UNIQUE INDEX idx_experiments_id ON experiments (experiment_id)",
         "ALTER TABLE manual_experiments DROP COLUMN scenarios",
@@ -238,7 +241,7 @@ fn a_v25_lake_gains_the_scenario_columns_and_keeps_its_runs_and_records() {
             CURRENT_SCHEMA_VERSION
         );
     }
-    assert_eq!(CURRENT_SCHEMA_VERSION, 34);
+    assert_eq!(CURRENT_SCHEMA_VERSION, 37);
     let store = Store::open(&path).unwrap();
 
     // The rows stored before know of no scenario.

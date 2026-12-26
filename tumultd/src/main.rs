@@ -17,7 +17,8 @@
 //! the live store — this works while the daemon holds the write lock, unlike
 //! the `report` subcommand which needs the daemon stopped.
 //!
-//! Both listeners default to `0.0.0.0`; on a non-loopback bind the daemon
+//! Both listeners default to `127.0.0.1`, or to `0.0.0.0` with
+//! `KRONIKA_INGEST_TOKEN`; on a non-loopback bind the daemon
 //! fails closed without `KRONIKA_INGEST_TOKEN` (unauthenticated ingest would
 //! accept telemetry from anywhere) and without API users (see
 //! `enforce_bind_guard`). TLS is optional via `KRONIKA_TLS_CERT` /
@@ -88,7 +89,15 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the ingest daemon (default when no subcommand is given).
-    Serve,
+    Serve {
+        /// The tool policy file of the operator: what a run may start
+        /// besides the tools Tumult provides, read when
+        /// /etc/tumult/tools.toon is not there; with both there the daemon
+        /// does not start. Without the flag, TUMULT_TOOL_POLICY names the
+        /// file.
+        #[arg(long, value_name = "FILE")]
+        tool_policy: Option<PathBuf>,
+    },
     /// Manually import a CSV or tumult journal JSON file into the store.
     Import {
         /// Path to the file to import.
@@ -179,8 +188,8 @@ fn run_to_exit<F: std::future::Future>(
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    match cli.command.unwrap_or(Command::Serve) {
-        Command::Serve => serve::serve().await,
+    match cli.command.unwrap_or(Command::Serve { tool_policy: None }) {
+        Command::Serve { tool_policy } => serve::serve(tool_policy).await,
         Command::Import { file, label } => admin::import(file, label),
         Command::Report { metric, dr, out } => match (metric, out) {
             (Some(metric), out) => reports::report(metric, out),

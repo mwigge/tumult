@@ -14,8 +14,8 @@ use cli::{
     AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, DoraAction,
     DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
     IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
-    OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackStrategy,
-    SloAction, StoreAction, TopologyAction, TrendFormat,
+    OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackAction,
+    RollbackStrategy, SloAction, StoreAction, ToolsAction, TopologyAction, TrendFormat,
 };
 
 mod cli;
@@ -52,6 +52,7 @@ async fn main() -> ExitCode {
     let _telemetry_guard =
         TelemetryShutdown(tumult_otel::telemetry::TumultTelemetry::new(otel_config));
 
+    commands::list_the_plugins_a_run_may_use(shows_host_paths(&cli.command));
     match dispatch(cli.command).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -59,6 +60,13 @@ async fn main() -> ExitCode {
             exit_code_for(&error)
         }
     }
+}
+
+/// Whether the texts of `command` name the folder of an admin plugin on
+/// the host. The user of the CLI owns the host, so they do; the MCP server
+/// the CLI runs names none to its callers.
+fn shows_host_paths(command: &Commands) -> bool {
+    !matches!(command, Commands::Mcp { .. })
 }
 
 /// Says why the command failed. Off a terminal, stderr is a log: the
@@ -86,6 +94,7 @@ fn report_failure(error: &anyhow::Error, on_a_terminal: bool) {
 /// SLO check that did not pass.
 fn already_shown(error: &anyhow::Error) -> bool {
     error.is::<commands::NotCompleted>()
+        || error.is::<commands::LeftBehind>()
         || error.is::<commands::NotStored>()
         || error.is::<commands::NotPassed>()
         || error.is::<commands::SloCheckFailed>()
@@ -119,7 +128,7 @@ fn exit_code_for(error: &anyhow::Error) -> ExitCode {
 fn print_journal_json(path: &Path) -> anyhow::Result<()> {
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read journal: {}", path.display()))?;
-    let journal: tumult_core::types::Journal = toon_format::decode_default(&content)
+    let journal: tumult_core::types::Journal = tumult_core::toon::read(&content)
         .with_context(|| format!("failed to decode journal: {}", path.display()))?;
     let json = serde_json::to_string_pretty(&journal)
         .with_context(|| format!("failed to encode journal as JSON: {}", path.display()))?;
@@ -195,10 +204,11 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             if json && wrote_journal {
                 print_journal_json(&journal_path)?;
             }
-            ended?;
+            ended.map_err(|error| commands::name_the_file(error, &experiment))?;
         }
         Commands::Validate { experiment, vars } => {
-            commands::cmd_validate(&experiment, &parse_var_args(&vars)?)?;
+            commands::cmd_validate(&experiment, &parse_var_args(&vars)?)
+                .map_err(|error| commands::name_the_file(error, &experiment))?;
         }
         Commands::Discover { plugin } => {
             commands::cmd_discover(plugin.as_deref())?;
@@ -261,6 +271,86 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Import { parquet_dir } => {
             commands::cmd_import(&parquet_dir)?;
         }
+        Commands::Tools { action } => match action {
+            ToolsAction::Install { tool, yes, dry_run } => {
+                let options = commands::InstallOptions { yes, dry_run };
+                commands::cmd_tools_install(&tool, options).await?;
+            }
+            ToolsAction::AllowStep {
+                experiment,
+                activity,
+                vars,
+                reason,
+                policy,
+                store_values_in_clear,
+            } => commands::cmd_tools_allow_step(
+                &experiment,
+                &activity,
+                &parse_var_args(&vars)?,
+                &commands::AllowStepOptions {
+                    reason: reason.as_deref(),
+                    policy: policy.as_deref(),
+                    store_values_in_clear: &store_values_in_clear,
+                },
+            )?,
+            ToolsAction::AllowHost { host, policy } => {
+                commands::cmd_tools_allow_host(&host, policy.as_deref())?;
+            }
+            ToolsAction::AllowPlugin {
+                folder,
+                reason,
+                policy,
+            } => commands::cmd_tools_allow_plugin(
+                &folder,
+                &commands::AllowPluginOptions {
+                    reason: reason.as_deref(),
+                    policy: policy.as_deref(),
+                },
+            )?,
+            ToolsAction::AllowEnv { name, policy } => commands::cmd_tools_allow_name(
+                commands::NameList::EnvNames,
+                &name,
+                policy.as_deref(),
+            )?,
+            ToolsAction::AllowSecretFolder { folder, policy } => {
+                commands::cmd_tools_allow_secret_folder(&folder, policy.as_deref())?;
+            }
+            ToolsAction::AllowStepEnv { name, policy } => commands::cmd_tools_allow_name(
+                commands::NameList::StepEnv,
+                &name,
+                policy.as_deref(),
+            )?,
+            ToolsAction::CheckHost { host, policy, seat } => {
+                commands::cmd_tools_check_host(&host, policy.as_deref(), seat.into())?;
+            }
+            ToolsAction::AllowFunction {
+                function,
+                value,
+                policy,
+            } => {
+                commands::cmd_tools_allow_function(
+                    &function,
+                    value.as_deref(),
+                    &commands::AllowLoadFolderOptions {
+                        policy: policy.as_deref(),
+                    },
+                )?;
+            }
+            ToolsAction::AllowTarget { target, policy } => {
+                commands::cmd_tools_allow_target(&target, policy.as_deref())?;
+            }
+            ToolsAction::AllowCloud { function, policy } => {
+                commands::cmd_tools_allow_cloud(&function, policy.as_deref())?;
+            }
+            ToolsAction::AllowLoadFolder { folder, policy } => {
+                commands::cmd_tools_allow_load_folder(
+                    &folder,
+                    &commands::AllowLoadFolderOptions {
+                        policy: policy.as_deref(),
+                    },
+                )?;
+            }
+        },
         Commands::Store { action } => match action {
             StoreAction::Stats => commands::cmd_store_stats()?,
             StoreAction::Backup { output } => commands::cmd_store_backup(&output)?,
@@ -289,6 +379,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             agent_model,
             agent_timeout,
             generate_experiments,
+            limit,
         } => {
             let options = tumult_intelligence::RecommendOptions {
                 store_path: match store_path {
@@ -300,6 +391,7 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 model,
                 include_draft: !no_draft,
                 format: format.into(),
+                limit: limit.map(usize::from),
             };
             let agent_args = agent.map(|agent| commands::AgentArgs {
                 agent,
@@ -410,21 +502,21 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 token,
                 auth_config,
                 workspace,
+                tool_policy,
             } => {
                 let transport = match transport {
                     McpTransport::Stdio => commands::McpTransportKind::Stdio,
                     McpTransport::Http => commands::McpTransportKind::Http,
                 };
-                commands::cmd_mcp_serve(
+                let options = commands::McpServeOptions {
                     transport,
                     host,
                     port,
                     health_port,
-                    token,
-                    auth_config,
                     workspace,
-                )
-                .await?;
+                    tool_policy,
+                };
+                commands::cmd_mcp_serve(options, token, auth_config).await?;
             }
         },
         Commands::ChaosGraph { action } => match action {
@@ -749,6 +841,18 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
         Commands::Incident { daemon_url, action } => {
             dispatch_incident(daemon_url.as_deref(), action).await?;
         }
+        Commands::Rollback { daemon_url, action } => {
+            let daemon = commands::Daemon::connect(daemon_url.as_deref())?;
+            match action {
+                RollbackAction::Retry {
+                    run_id,
+                    close,
+                    json,
+                } => {
+                    commands::cmd_rollback_retry(&daemon, &run_id, close, json).await?;
+                }
+            }
+        }
         Commands::Tui {
             store,
             refresh_secs,
@@ -1004,3 +1108,26 @@ async fn dispatch_manual_plans(
 
 #[cfg(test)]
 mod dispatch_tests;
+
+#[cfg(test)]
+mod host_path_tests {
+    use clap::Parser as _;
+
+    fn command_of(args: &[&str]) -> crate::cli::Commands {
+        crate::cli::Cli::try_parse_from(args).unwrap().command
+    }
+
+    #[test]
+    fn the_mcp_server_of_the_cli_names_no_folder_of_the_host() {
+        assert!(!super::shows_host_paths(&command_of(&[
+            "tumult", "mcp", "serve"
+        ])));
+    }
+
+    #[test]
+    fn the_other_commands_of_the_cli_name_the_folder_of_an_admin_plugin() {
+        assert!(super::shows_host_paths(&command_of(&[
+            "tumult", "discover"
+        ])));
+    }
+}

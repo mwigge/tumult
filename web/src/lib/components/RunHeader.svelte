@@ -3,6 +3,7 @@
     // two-step e-stop confirm, the post-redirect "awaiting approval" notice,
     // and the run metadata grid (timestamps, duration, actor, rollback,
     // experiment/registry links).
+    import { draftHref } from '#lib/drafts.js';
     import { api, fmtAgo, fmtDuration, fmtTs } from '#lib/api.js';
     import { runTimeNs, runWaitNs } from '#lib/duration.js';
     import type { RunRow } from '#lib/types.js';
@@ -21,6 +22,7 @@
         awaitingTier,
         triggerActor,
         blockedHint = null,
+        youMayApprove = false,
     }: {
         run: RunRow;
         runId: string;
@@ -30,7 +32,12 @@
         triggerActor: string | null;
         /** Why no approval can release the run, as the API says it; null when one can. */
         blockedHint?: string | null;
+        /** The reader may approve the run. */
+        youMayApprove?: boolean;
     } = $props();
+
+    // The run gives its tier: an admin approves T3, an approver the others too.
+    const approver = $derived(awaitingTier === 'T3' ? 'an admin' : 'an approver or an admin');
 
     let confirmingStop = $state(false);
     let stopping = $state(false);
@@ -90,7 +97,10 @@
             {#if blockedHint}
                 {blockedHint}
             {:else}
-                Awaiting approval (tier {awaitingTier}): the run starts once one person approves it.
+                Awaiting approval (tier {awaitingTier}): the run starts once {approver} approves it.
+                {youMayApprove
+                    ? 'You may approve it on this page.'
+                    : 'Send them the link to this page.'}
             {/if}
         </span>
         <a href="/approvals">view the approvals queue →</a>
@@ -139,7 +149,9 @@
     </Panel>
     <Panel variant="meta" title="Experiment">
         <b class="mono">
-            {#if run.experiment_id}
+            {#if run.experiment_id && active}
+                {run.experiment_id}
+            {:else if run.experiment_id}
                 <a href="/experiments/{run.experiment_id}">{run.experiment_id}</a>
             {:else}
                 —
@@ -147,6 +159,11 @@
         </b>
     </Panel>
     <Panel variant="meta" title="Registry"><b class="mono">{run.registry_id}</b></Panel>
+    {#if run.draft}
+        <Panel variant="meta" title="Draft">
+            <b><a href={draftHref(run.draft)}>version {run.draft.version}</a></b>
+        </Panel>
+    {/if}
 </MetaRow>
 
 <style>

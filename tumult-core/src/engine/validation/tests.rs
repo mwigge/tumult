@@ -15,7 +15,7 @@ fn validate_rejects_unsupported_version() {
         ..Default::default()
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("unsupported experiment version"));
+    assert!(err.to_string().contains("this Tumult reads only v1"));
 }
 
 #[test]
@@ -44,6 +44,7 @@ fn validate_rejects_empty_method() {
         controls: vec![],
         steady_state_hypothesis: None,
         method: vec![],
+        rollbacks_only_after_method: false,
         rollbacks: vec![],
         estimate: None,
         baseline: None,
@@ -90,6 +91,7 @@ fn validate_rejects_empty_hypothesis_probes() {
             background: false,
             label_selector: None,
         }],
+        rollbacks_only_after_method: false,
         rollbacks: vec![],
         estimate: None,
         baseline: None,
@@ -106,7 +108,9 @@ fn validate_rejects_empty_hypothesis_probes() {
         recovery: None,
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("no probes"));
+    assert!(err
+        .to_string()
+        .contains("checks nothing. Add at least one probe"));
 }
 
 #[test]
@@ -134,6 +138,7 @@ fn validate_accepts_experiment_with_method() {
             background: false,
             label_selector: None,
         }],
+        rollbacks_only_after_method: false,
         rollbacks: vec![],
         estimate: None,
         baseline: None,
@@ -162,6 +167,7 @@ fn guard_with_tolerance(name: &str, tolerance: Option<Tolerance>, min_breaches: 
             ..Default::default()
         },
         min_breaches,
+        back_within_s: None,
     }
 }
 
@@ -224,6 +230,37 @@ fn validate_rejects_guard_with_zero_min_breaches() {
 }
 
 #[test]
+fn a_planned_outage_needs_a_time_and_a_step_that_makes_it() {
+    let checked = |back_within_s: f64, first: ActivityType| {
+        let tolerance = Some(Tolerance::Range { from: 0.0, to: 1.0 });
+        let mut guard = guard_with_tolerance("slo", tolerance, 1);
+        guard.back_within_s = Some(back_within_s);
+        validate_experiment(&Experiment {
+            title: "guarded".into(),
+            guards: vec![guard],
+            method: vec![Activity {
+                name: "first".into(),
+                activity_type: first,
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+    };
+    for fine in [0.1, 10.0, 3_600.0] {
+        assert!(checked(fine, ActivityType::Action).is_ok(), "{fine}");
+    }
+    for wrong in [0.0, -1.0, 3_600.1, f64::NAN, f64::INFINITY] {
+        let said = checked(wrong, ActivityType::Action).unwrap_err();
+        assert!(said.to_string().contains("at most 3600"), "{said}");
+    }
+    let said = checked(10.0, ActivityType::Probe).unwrap_err().to_string();
+    assert!(
+        said.contains("'slo'") && said.contains("is no action"),
+        "{said}"
+    );
+}
+
+#[test]
 fn validate_rejects_guard_with_bad_regex() {
     let exp = Experiment {
         version: "v1".into(),
@@ -242,7 +279,11 @@ fn validate_rejects_guard_with_bad_regex() {
         ..Default::default()
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid regex"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("'slo' is not a regular expression"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -262,7 +303,10 @@ fn validate_rejects_guard_with_inverted_range() {
         ..Default::default()
     };
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid tolerance range"), "{err}");
+    assert!(
+        err.to_string().contains("'slo' starts at 1 and ends at 0"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -337,7 +381,8 @@ fn validate_rejects_script_provider_bad_names() {
     for (plugin, function) in cases {
         let err = validate_experiment(&script_experiment(plugin, function)).unwrap_err();
         assert!(
-            err.to_string().contains("invalid script provider"),
+            err.to_string()
+                .contains("names its script tool in a way that cannot be read"),
             "plugin={plugin:?} function={function:?} should be rejected, got: {err}"
         );
     }
@@ -367,7 +412,11 @@ fn validate_checks_script_provider_in_rollbacks_and_hypothesis() {
         ..Default::default()
     });
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid script provider"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("names its script tool in a way that cannot be read"),
+        "{err}"
+    );
 
     let mut exp = script_experiment("tumult-network", "redirect-dns");
     exp.steady_state_hypothesis = Some(Hypothesis {
@@ -595,6 +644,7 @@ fn with_load(
             duration_s,
             thresholds: HashMap::new(),
             profile,
+            max_rps: None,
         }),
         ..Default::default()
     })
@@ -757,7 +807,8 @@ fn with_tool(tool: LoadTool, thresholds: &[(&str, f64)]) -> Experiment {
 /// with the reason the runner gives, which it asks of the same function.
 #[test]
 fn a_load_tool_without_an_adapter_is_refused_with_the_reason_of_the_runner() {
-    let Err(runner_reason) = crate::runner::load_executor_for(&LoadTool::Jmeter) else {
+    let policy = crate::tool_policy::ToolPolicy::without_file();
+    let Err(runner_reason) = crate::runner::load_executor_for(&LoadTool::Jmeter, &policy) else {
         panic!("jmeter has no adapter");
     };
     assert_eq!(load_error(&with_tool(LoadTool::Jmeter, &[])), runner_reason);
@@ -1139,7 +1190,11 @@ fn validate_checks_the_script_provider_of_a_guard() {
         ..Default::default()
     });
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid script provider"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("names its script tool in a way that cannot be read"),
+        "{err}"
+    );
     assert!(err.to_string().contains("watch"), "{err}");
 }
 
@@ -1153,7 +1208,11 @@ fn validate_checks_the_script_provider_of_a_control() {
         ..Default::default()
     });
     let err = validate_experiment(&exp).unwrap_err();
-    assert!(err.to_string().contains("invalid script provider"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("names its script tool in a way that cannot be read"),
+        "{err}"
+    );
     assert!(err.to_string().contains("audit"), "{err}");
 }
 
@@ -1252,17 +1311,17 @@ fn seconds_error(exp: &Experiment) -> String {
 #[test]
 fn a_negative_timeout_is_refused_with_the_step_and_the_value_in_every_place() {
     for (place, owner) in [
-        ("method", "activity 'inject'"),
-        ("background", "activity 'load-in-background'"),
-        ("rollback", "activity 'heal'"),
-        ("probe", "activity 'answers'"),
+        ("method", "step 'inject'"),
+        ("background", "step 'load-in-background'"),
+        ("rollback", "step 'heal'"),
+        ("probe", "step 'answers'"),
         ("guard", "guard 'safety'"),
         ("control", "control 'logging'"),
     ] {
         assert_eq!(
             seconds_error(&file_with(place, "-1", "5")),
             format!(
-                "invalid timeout_s in {owner}: -1 is not a number of seconds from 0 up to 2^64"
+                "the timeout_s of {owner} is -1, and it must be a number of seconds from 0 up to 2^64"
             ),
             "{place}"
         );
@@ -1272,15 +1331,15 @@ fn a_negative_timeout_is_refused_with_the_step_and_the_value_in_every_place() {
 #[test]
 fn a_negative_pause_is_refused_with_the_step_and_the_value_in_every_place() {
     for (place, owner, field) in [
-        ("pause_before", "activity 'inject'", "pause_before_s"),
-        ("pause_after", "activity 'inject'", "pause_after_s"),
-        ("probe_pause", "activity 'answers'", "pause_before_s"),
+        ("pause_before", "step 'inject'", "pause_before_s"),
+        ("pause_after", "step 'inject'", "pause_after_s"),
+        ("probe_pause", "step 'answers'", "pause_before_s"),
         ("guard_pause", "guard 'safety'", "pause_after_s"),
     ] {
         assert_eq!(
             seconds_error(&file_with(place, "-0.5", "5")),
             format!(
-                "invalid {field} in {owner}: -0.5 is not a number of seconds from 0 up to 2^64"
+                "the {field} of {owner} is -0.5, and it must be a number of seconds from 0 up to 2^64"
             ),
             "{place}"
         );
@@ -1291,7 +1350,7 @@ fn a_negative_pause_is_refused_with_the_step_and_the_value_in_every_place() {
 fn a_timeout_too_large_to_wait_on_is_refused() {
     let error = seconds_error(&file_with("method", "1e20", "5"));
     assert!(
-        error.starts_with("invalid timeout_s in activity 'inject': 100000000000000000000 is not"),
+        error.starts_with("the timeout_s of step 'inject' is 100000000000000000000, and it must"),
         "{error}"
     );
 }
@@ -1314,7 +1373,7 @@ fn a_timeout_that_is_not_a_number_or_is_infinite_is_refused() {
         };
         assert_eq!(
             seconds_error(&exp),
-            format!("invalid timeout_s in activity 'inject': {shown} is not a number of seconds from 0 up to 2^64")
+            format!("the timeout_s of step 'inject' is {shown}, and it must be a number of seconds from 0 up to 2^64")
         );
     }
 }
@@ -1336,7 +1395,7 @@ fn a_flat_load_with_a_duration_that_is_not_a_number_of_seconds_is_refused() {
         assert_eq!(
             seconds_error(&with_load(None, None, Some(seconds))),
             format!(
-                "invalid duration_s in load: {shown} is not a number of seconds from 0 up to 2^64"
+                "the duration_s of load is {shown}, and it must be a number of seconds from 0 up to 2^64"
             )
         );
     }
@@ -1507,4 +1566,26 @@ fn validate_refuses_a_plan_scenario_the_rts_does_not_name_and_names_the_nearest(
     );
     // A run of the file still runs, as with an unknown requirement.
     assert!(validate_experiment(&tagged(&["power_outages"])).is_ok());
+}
+
+#[test]
+fn a_script_step_waits_at_most_an_hour() {
+    for (place, owner) in [
+        ("guard", "guard 'safety'"),
+        ("control", "control 'logging'"),
+    ] {
+        assert_eq!(
+            seconds_error(&file_with(place, "3601", "5")),
+            format!(
+                "the timeout_s of {owner} is 3601, and a script step runs at most 3600 seconds"
+            ),
+            "{place}"
+        );
+        assert!(
+            validate_experiment(&file_with(place, "3600", "5")).is_ok(),
+            "{place}"
+        );
+    }
+    // A process step keeps the bounds it had.
+    assert!(validate_experiment(&file_with("method", "7200", "5")).is_ok());
 }

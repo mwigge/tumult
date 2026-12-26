@@ -1,55 +1,87 @@
 title: lab chaos ${fault} on the teaching API
-description: Fixed process activities against an isolated educational HTTP target
+description: Fixed activities against an isolated educational HTTP target
 tags[2]: lab, simulation
 target:
   system: chaos-target
   environment: lab
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+
 steady_state_hypothesis:
   title: All responses succeed and p95 is at most 200 ms
   probes[1]:
     - name: steady
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[2]: ${helper}, "steady"
-        timeout_s: 20.0
+        type: native
+        plugin: tumult-http
+        function: sample
+        arguments:
+          url: "${target}/work"
+          count: 8
+          gap_ms: 80
+          timeout_s: 2
       tolerance:
         type: regex
-        pattern: "\"healthy\":\\s*true"
+        pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{1,2}(\\.[0-9]+)?|200(\\.0+)?),"
 method[2]:
   - name: inject
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[2]: ${helper}, "inject"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${target}/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: ${fault}
+          duration_s: 12
+        expect_status: 200
+        timeout_s: 2
   - name: during
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[2]: ${helper}, "during"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: sample
+      arguments:
+        url: "${target}/work"
+        count: 8
+        gap_ms: 80
+        timeout_s: 2
     tolerance:
       type: regex
-      pattern: "\"healthy\":\\s*true"
+      pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{1,2}(\\.[0-9]+)?|200(\\.0+)?),"
 rollbacks[2]:
   - name: reset
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[2]: ${helper}, "reset"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${target}/reset"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+        expect_status: 200
+        timeout_s: 2
   - name: recovery
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[2]: ${helper}, "recovery"
-      timeout_s: 20.0
+      type: native
+      plugin: tumult-http
+      function: sample
+      arguments:
+        url: "${target}/work"
+        count: 8
+        gap_ms: 80
+        timeout_s: 2
     tolerance:
       type: regex
-      pattern: "\"healthy\":\\s*true"
+      pattern: "\"expected\":8,.*\"p95_ms\":(1?[0-9]{1,2}(\\.[0-9]+)?|200(\\.0+)?),"

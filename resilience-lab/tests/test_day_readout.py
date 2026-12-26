@@ -4,6 +4,7 @@ verdicts, its time in the day and the forecast it was judged on, and the
 windows of the shared load with the run each saw."""
 
 import copy
+import json
 
 import pytest
 
@@ -28,6 +29,12 @@ def window(at_s: float, error_rate: float = 0.0) -> dict:
     }
 
 
+def http_line(body: dict) -> str:
+    """The line a tumult-http step prints when it got `body`."""
+    line = {"body": json.dumps(body), "host": "shop", "port": 5000, "status": 200}
+    return json.dumps(line)
+
+
 FALLBACK = {
     "experiment_title": "lab resilience gameday a slow third party on build 1.5.0",
     "experiment_id": "run-one",
@@ -36,7 +43,13 @@ FALLBACK = {
     "started_at_ns": at_ns(0.2),
     "ended_at_ns": at_ns(33.1),
     "method_results": [
-        {"name": "how-the-shop-paid", "output": "fallback", "started_at_ns": at_ns(30)}
+        {
+            "name": "how-the-shop-paid",
+            "output": http_line({"payment": {"fallbacks": 1}}),
+            "started_at_ns": at_ns(30),
+        },
+        # A step that prints no line of tumult-http gives its text.
+        {"name": "hold-to-the-end", "output": '{"held_s": 3.0}'},
     ],
     "objectives": {
         "verdicts": [
@@ -64,7 +77,7 @@ PAYDAY = {
     "method_results": [
         {
             "name": "orders-app-writes-to-the-standby",
-            "output": "lab-pg-standby:5432",
+            "output": http_line({"server": "lab-pg-standby:5432", "status": "ok"}),
             "started_at_ns": at_ns(60),
         }
     ],
@@ -209,13 +222,20 @@ def test_each_run_has_its_verdicts_its_time_in_the_day_and_its_forecast():
             }
         ],
         "recovery": None,
-        "printed": {"how-the-shop-paid": "fallback"},
+        # A tumult-http step gives the JSON body it got.
+        "printed": {
+            "how-the-shop-paid": {"payment": {"fallbacks": 1}},
+            "hold-to-the-end": '{"held_s": 3.0}',
+        },
         "forecast": None,
     }
     assert (payday["number"], payday["kind"], payday["from_s"]) == (2, "dr", 33.2)
     assert payday["recovery"]["rto_measured_s"] == 11.4
     assert payday["printed"] == {
-        "orders-app-writes-to-the-standby": "lab-pg-standby:5432"
+        "orders-app-writes-to-the-standby": {
+            "server": "lab-pg-standby:5432",
+            "status": "ok",
+        }
     }
     assert payday["forecast"] == {
         "expected_outcome": "recovered",

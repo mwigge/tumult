@@ -38,6 +38,18 @@ describe('an opened record', () => {
         expect(html).toContain('>Verify audit trail<');
         expect(html).toContain('I attest');
     });
+
+    it('shows the whole record and its evidence above the sign-off', () => {
+        const html = render(ManualRecordDetail, {
+            props: { detail, actor: 'bob', canReview: true, canWrite: true },
+        }).body;
+        const approve = html.indexOf('>Approve<');
+        expect(approve).toBeGreaterThan(-1);
+        for (const part of ['I attest', 'Hypothesis', 'Findings', 'No evidence attached yet.']) {
+            expect(html.indexOf(part), part).toBeGreaterThan(-1);
+            expect(html.indexOf(part), part).toBeLessThan(approve);
+        }
+    });
 });
 
 describe('the entry form', () => {
@@ -64,6 +76,34 @@ describe('the entry form', () => {
         expect(html).toContain('Attestation reference');
         expect(html).toContain('Test summary report reference');
         expect(html).toContain('Remediation plan');
+    });
+});
+
+describe('what a new entry needs', () => {
+    const entry = (allowedEnvironments: string[]) =>
+        render(ManualEntryTab, {
+            props: {
+                actor: 'alice',
+                allowedEnvironments,
+                form: emptyForm(),
+                entryMsg: { ok: false, text: 'Not saved yet.', problems: ['One.', 'Two.'] },
+                busy: false,
+            },
+        }).body;
+
+    it('marks the fields that a record can not do without', () => {
+        expect(entry([]).match(/ required=""/g)).toHaveLength(6);
+        // A person who may see some environments has to name one of them.
+        expect(entry(['lab']).match(/ required=""/g)).toHaveLength(7);
+    });
+
+    it('lists every problem, and picks no outcome', () => {
+        const html = entry([]);
+        expect(html).toContain('Not saved yet.');
+        expect(html.replace(/<!--.*?-->/g, '')).toMatch(
+            /<li[^>]*>One\.<\/li>\s*<li[^>]*>Two\.<\/li>/,
+        );
+        expect(html).toContain('Choose the outcome');
     });
 });
 

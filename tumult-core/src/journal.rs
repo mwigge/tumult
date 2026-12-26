@@ -13,11 +13,15 @@ pub enum JournalError {
     #[error("failed to encode journal to TOON: {0}")]
     EncodeError(String),
     /// The TOON content could not be deserialized into a journal.
-    #[error("failed to decode journal from TOON: {0}")]
+    #[error("the file is not a journal that Tumult can read: {0}")]
     DecodeError(String),
-    /// The journal file could not be read or written.
-    #[error("failed to write journal file: {0}")]
+    /// The journal file could not be written.
+    #[error("the journal could not be written: {0}")]
     WriteError(#[from] std::io::Error),
+    /// The journal file could not be read. The text names no path: a remote
+    /// caller may read it.
+    #[error("the journal cannot be read: {0}")]
+    ReadError(std::io::Error),
     /// A journal is already at the path, and the output keeps it.
     #[error("journal already exists: {}", .0.display())]
     Exists(std::path::PathBuf),
@@ -59,7 +63,7 @@ impl ExistingJournal {
 ///
 /// Returns [`JournalError::EncodeError`] if the journal cannot be serialized.
 pub fn encode_journal(journal: &Journal) -> Result<String, JournalError> {
-    toon_format::encode_default(journal).map_err(|e| JournalError::EncodeError(e.to_string()))
+    crate::toon::write(journal).map_err(|e| JournalError::EncodeError(e.to_string()))
 }
 
 /// Write a journal to a file in TOON format, in the place of a file that is
@@ -169,11 +173,11 @@ fn refused(error: std::io::Error, path: &Path) -> JournalError {
 ///
 /// # Errors
 ///
-/// Returns [`JournalError::WriteError`] if the file cannot be read.
+/// Returns [`JournalError::ReadError`] if the file cannot be read.
 /// Returns [`JournalError::DecodeError`] if the TOON content is malformed.
 pub fn read_journal(path: &Path) -> Result<Journal, JournalError> {
-    let content = std::fs::read_to_string(path)?;
-    toon_format::decode_default(&content).map_err(|e| JournalError::DecodeError(e.to_string()))
+    let content = std::fs::read_to_string(path).map_err(JournalError::ReadError)?;
+    crate::toon::read(&content).map_err(|e| JournalError::DecodeError(e.to_string()))
 }
 
 /// Which journals a view over many of them is about: the runs that started
@@ -344,6 +348,8 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         }
     }
 
@@ -516,7 +522,7 @@ mod tests {
     #[test]
     fn read_nonexistent_file_returns_error() {
         let result = read_journal(Path::new("/nonexistent/journal.toon"));
-        assert!(matches!(result, Err(JournalError::WriteError(_))));
+        assert!(matches!(result, Err(JournalError::ReadError(_))));
     }
 
     /// A journal that 3.0.3 recorded holds none of the facts of the

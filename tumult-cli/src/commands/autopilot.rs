@@ -37,10 +37,20 @@ pub fn cmd_autopilot_once(
         limit,
         0,
         None,
+        &cli_tool_policy(),
     )
     .map_err(|e| anyhow!(e.to_string()))?;
     crate::outln!("{}", report.text);
     Ok(())
+}
+
+/// The tool policy of the user of the CLI, for the guard probes and the
+/// playbook runs of the autopilot: `/etc/tumult/tools.toon`, else
+/// `~/.tumult/tools.toon`. `TUMULT_TOOL_POLICY` is the setting of a
+/// service, and the CLI never reads it. A file that can not be taken
+/// refuses each run, and a decision can still be denied.
+fn cli_tool_policy() -> tumult_exec::TakenPolicy {
+    super::tool_policy().map_err(|error| format!("{error:#}"))
 }
 
 /// `autopilot status`: recorded decisions with their latest lifecycle
@@ -96,6 +106,7 @@ pub fn cmd_autopilot_respond(
         policy.map(|p| p.to_string_lossy()).as_deref(),
         0,
         None,
+        &cli_tool_policy(),
     )
     .map_err(|e| anyhow!(e.to_string()))?;
     crate::outln!("{}", report.text);

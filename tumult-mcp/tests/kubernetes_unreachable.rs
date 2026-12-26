@@ -33,21 +33,27 @@ users:
   user: {}
 ";
 
-/// One Kubernetes step: delete a pod.
-const DELETE_A_POD: &str = r"title: Delete a pod
+/// One Kubernetes step: scale a deployment. A server runs it with no
+/// entry of the operator, as it deletes nothing.
+const SCALE_A_DEPLOYMENT: &str = r"title: Scale a deployment
 description: One Kubernetes step on a cluster that cannot be reached
 method[1]:
-  - name: delete-pod
+  - name: scale-api
     activity_type: action
     provider:
       type: native
       plugin: tumult-kubernetes
-      function: delete_pod
+      function: scale_deployment
       arguments:
         namespace: shop
-        name: api-0
+        name: api
+        replicas: 2
 rollbacks[0]:
 ";
+
+/// The tool policy of the operator: a service reaches the namespace of the
+/// step only when the policy lists it.
+const POLICY: &str = "targets[1]: \"namespace:shop\"\n";
 
 /// What the error of a step says when the cluster refused the connection.
 const NOT_REACHED: &str = "client error (Connect)";
@@ -63,13 +69,14 @@ struct Server {
 }
 
 impl Server {
-    fn start(home: &Path) -> Self {
+    fn start(home: &Path, policy: &Path) -> Self {
         let log = File::create(home.join("stderr.log")).expect("a log file");
         let mut process = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"))
             .current_dir(home)
             .env("HOME", home)
             .env("TUMULT_LAKE_PATH", home.join("lake.duckdb"))
             .env("KUBECONFIG", home.join("kubeconfig.yaml"))
+            .env("TUMULT_TOOL_POLICY", policy)
             .env_remove("KUBERNETES_SERVICE_HOST")
             .env_remove("KUBERNETES_SERVICE_PORT")
             .env_remove("RUST_LOG")
@@ -131,9 +138,12 @@ impl Drop for Server {
 fn a_kubernetes_step_run_over_mcp_fails_with_a_connection_error() {
     let home = tempfile::tempdir().expect("a home");
     std::fs::write(home.path().join("kubeconfig.yaml"), KUBECONFIG).expect("kubeconfig");
-    std::fs::write(home.path().join("experiment.toon"), DELETE_A_POD).expect("experiment");
+    std::fs::write(home.path().join("experiment.toon"), SCALE_A_DEPLOYMENT).expect("experiment");
+    let admin = tempfile::tempdir().expect("a folder of the admin");
+    let policy = admin.path().join("tools.toon");
+    std::fs::write(&policy, POLICY).expect("tool policy");
     let lake = home.path().join("lake.duckdb");
-    let mut server = Server::start(home.path());
+    let mut server = Server::start(home.path(), &policy);
 
     server.send(&json!({
         "jsonrpc": "2.0",
@@ -165,7 +175,7 @@ fn a_kubernetes_step_run_over_mcp_fails_with_a_connection_error() {
 
     let report = &ran["result"]["structuredContent"];
     let step = &report["journal"]["method_results"][0];
-    assert_eq!(step["name"], "delete-pod", "{ran}");
+    assert_eq!(step["name"], "scale-api", "{ran}");
     assert_eq!(step["status"], "failed", "{ran}");
     let error = step["error"].as_str().unwrap_or_default();
     assert!(!error.contains("panicked"), "{error}");

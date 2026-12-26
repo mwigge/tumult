@@ -46,69 +46,100 @@ regulatory:
       evidence: The journal of the run, under the scenario third_party_failure, with what the users saw while the payment provider was slow and the shop used its fallback
   scenarios[1]: third_party_failure
 
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
+
 steady_state_hypothesis:
   title: Checkouts work
   probes[1]:
     - name: checkout
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, checkout, ${checkout}
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "^200$"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: ${checkout}
+          expect_status: 200
+          timeout_s: 3
 
 method[6]:
   - name: before-the-fault
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "4"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 4
   - name: slow-payments
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${payment}/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: latency
+          duration_s: 15
+        timeout_s: 3
   - name: hold-while-payments-are-slow
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "13"
-      timeout_s: 25.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 13
   - name: keep-payments-slow
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[4]: ${helper}, slow-payments, ${payment}, "15"
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${payment}/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: latency
+          duration_s: 15
+        timeout_s: 3
   - name: hold-for-the-load
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${shop_helper}, hold, "14"
-      timeout_s: 25.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 14
   - name: how-the-shop-paid
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, paid, ${shop}
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "${shop}/health"
+        body_regex: "\"payment\":\\s*\\{"
+        timeout_s: 3
 
 rollbacks[1]:
   - name: end-the-slow-payments
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, payment-reset, ${payment}
-      timeout_s: 10.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${payment}/reset"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+        timeout_s: 3

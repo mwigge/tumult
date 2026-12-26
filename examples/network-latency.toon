@@ -1,5 +1,5 @@
 title: Network latency — verify connectivity survives injected loopback delay
-description: Changes this host: sudo tc adds a 100 ms delay to the loopback interface and removes it again. Confirm loopback ping works, add netem latency, confirm it still works, reset
+description: Changes this host: tc adds a 100 ms delay to the loopback interface and removes it again. tc needs root, so run it with sudo. Confirm loopback ping works, add netem latency, confirm it still works, reset
 
 tags[3]: network, resilience, host-changing
 kind: chaos
@@ -14,45 +14,61 @@ steady_state_hypothesis:
     - name: ping-baseline
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "ping -c 1 -W 2 127.0.0.1"
+        type: script
+        plugin: tumult-network
+        function: ping-latency
+        arguments:
+          target_host: "127.0.0.1"
+          ping_count: 1
+          wait_s: 2
         timeout_s: 10.0
       tolerance:
         type: regex
-        pattern: "1 received"
+        pattern: "^[0-9]+([.][0-9]+)?$"
 
 method[3]:
   - name: add-latency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sudo tc qdisc add dev lo root netem delay 100ms && echo added"
+      type: script
+      plugin: tumult-network
+      function: add-latency
+      arguments:
+        interface: lo
+        delay_ms: 100
+        jitter_ms: 0
       timeout_s: 10.0
   - name: verify-under-latency
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "ping -c 1 -W 2 127.0.0.1"
+      type: script
+      plugin: tumult-network
+      function: ping-latency
+      arguments:
+        target_host: "127.0.0.1"
+        ping_count: 1
+        wait_s: 2
       timeout_s: 10.0
     tolerance:
       type: regex
-      pattern: "1 received"
+      pattern: "^[0-9]+([.][0-9]+)?$"
   - name: reset-tc
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sudo tc qdisc del dev lo root && echo reset"
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: lo
       timeout_s: 10.0
 
 rollbacks[1]:
   - name: ensure-tc-reset
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sudo tc qdisc del dev lo root 2>/dev/null || true"
+      type: script
+      plugin: tumult-network
+      function: reset-tc
+      arguments:
+        interface: lo
       timeout_s: 10.0

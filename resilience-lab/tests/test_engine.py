@@ -6,6 +6,7 @@ app, a stub payment provider and a fake Tumult."""
 
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from conftest import PASSWORD, PAYDAY, TOKEN, Server, act, journal_of
 
 from labkit.journal_reader import read_toon
 from labkit.kronika import Kronika
+from labkit.runs import target_host
 from perflab.engine import SLO_FILE
 from reslab.engine import RESET_HINT, ResilienceLab
 
@@ -49,6 +51,17 @@ def make_lab(tmp_path: Path, shop, pair, orders, tumult: Path, payment, **option
     return ResilienceLab(**settings)
 
 
+def allowed_hosts(folder: Path) -> list[str]:
+    """The hosts the lab let the run in `folder` send its token to, from the
+    calls of `tumult tools allow-host` the stand-in kept."""
+    calls = [json.loads(line) for line in (folder / "allowed").read_text().splitlines()]
+    assert all(call[:2] == ["tools", "allow-host"] for call in calls)
+    assert all(
+        call[3:] == ["--policy", str(folder / ".tumult/tools.toon")] for call in calls
+    )
+    return [call[2] for call in calls]
+
+
 async def finished(lab: ResilienceLab, run_id: str) -> dict:
     for _ in range(400):
         run = await lab.get(run_id)
@@ -80,7 +93,7 @@ def lab(tmp_path, shop, pair, orders_app, fake_tumult, payment):
 
 
 def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
-    lab, shop, orders_app
+    lab, shop, orders_app, pair
 ):
     run = asyncio.run(run_lesson(lab))
     assert run["status"] == "completed", run["explanation"]
@@ -104,22 +117,32 @@ def test_a_lesson_runs_tumult_with_its_slo_and_the_values_of_the_lab(
     # Tumult refuses a ledger outside this folder.
     assert env["TUMULT_FILES_DIR"] == str(lab.data_dir.resolve())
     text = (folder / "experiment.toon").read_text()
-    assert "${" not in text
+    # Only the control token is left: Tumult fills it from the environment.
+    assert set(re.findall(r"\$\{[^}]*\}", text)) == {"${secrets.lab.control_token}"}
     assert PASSWORD not in text and TOKEN not in text
     experiment = read_toon(text)
     assert experiment["load"]["script"] == shop.url + "/checkout"
     checkout = experiment["steady_state_hypothesis"]["probes"][0]["provider"]
-    assert checkout["arguments"][0].endswith("reslab/resilience_activity.py")
-    assert checkout["arguments"][1:] == ["checkout", shop.url + "/checkout"]
+    assert checkout["plugin"] == "tumult-http"
+    assert checkout["arguments"]["url"] == shop.url + "/checkout"
     lost = experiment["steady_state_hypothesis"]["probes"][1]["provider"]
     assert lost["arguments"]["ledger_path"] == str((folder / "orders.ledger").resolve())
     steps = {step["name"]: step["provider"] for step in experiment["method"]}
-    crash = steps["crash-the-primary"]["arguments"]
-    assert crash[0].endswith("drlab/dr_activity.py")
-    assert crash[1:] == ["stop", "lab-pg-primary", "kill"]
-    assert steps["orders-app-writes-to-the-standby"]["arguments"][2] == orders_app.url
-    hold = steps["hold-for-the-load"]["arguments"]
-    assert hold[0].endswith("perflab/shop_activity.py")
+    crash = steps["crash-the-primary"]
+    assert (crash["plugin"], crash["function"]) == ("tumult-http", "send")
+    assert crash["arguments"]["url"] == pair.url("lab-pg-primary") + "/stop"
+    assert crash["arguments"]["json"] == {"mode": "kill"}
+    writes = steps["orders-app-writes-to-the-standby"]["arguments"]
+    assert writes["url"] == orders_app.url + "/health"
+    # The run may send the token to the targets of the lab alone.
+    targets = (
+        shop.url,
+        lab.payment_url,
+        *(pair.url(name) for name in ("lab-pg-primary", "lab-pg-standby")),
+    )
+    assert allowed_hosts(folder) == sorted({target_host(url) for url in targets})
+    hold = steps["hold-for-the-load"]
+    assert (hold["plugin"], hold["arguments"]) == ("tumult-hold", {"seconds": 40})
 
 
 def test_each_run_is_checked_against_the_slo_of_the_shop(lab):
@@ -558,11 +581,12 @@ def test_a_target_that_answers_no_json_object_reads_unknown(
     }
 
 
-def test_a_run_finds_the_plugins_of_the_image(lab, monkeypatch, tmp_path):
+def test_a_run_gets_no_plugin_folder(lab, monkeypatch, tmp_path):
+    # Tumult reads no plugin folder and warns when the variable is set.
     monkeypatch.setenv("TUMULT_PLUGIN_PATH", str(tmp_path / "plugins"))
     run = asyncio.run(run_lesson(lab))
     env = json.loads((lab.data_dir / run["id"] / "env").read_text())
-    assert env["TUMULT_PLUGIN_PATH"] == str(tmp_path / "plugins")
+    assert "TUMULT_PLUGIN_PATH" not in env
 
 
 def test_a_restart_marks_a_run_it_cut_short_and_says_to_reset(lab, fake_tumult):
@@ -667,14 +691,14 @@ def test_a_slow_third_party_runs_tumult_with_the_values_of_the_lab_and_no_slo(
     assert "--slo" not in args
     assert args[-1] == "--no-ingest"
     text = (folder / "experiment.toon").read_text()
-    assert "${" not in text and TOKEN not in text
+    assert "${secrets.lab.control_token}" in text and TOKEN not in text
     steps = {step["name"]: step["provider"] for step in read_toon(text)["method"]}
-    assert steps["slow-payments"]["arguments"][1:] == [
-        "slow-payments",
-        payment.url,
-        "15",
-    ]
-    assert steps["how-the-shop-paid"]["arguments"][1:] == ["paid", shop.url]
+    slow = steps["slow-payments"]["arguments"]
+    assert (slow["url"], slow["json"]) == (
+        payment.url + "/fault",
+        {"fault": "latency", "duration_s": 15},
+    )
+    assert steps["how-the-shop-paid"]["arguments"]["url"] == shop.url + "/health"
     env = json.loads((folder / "env").read_text())
     assert env["LAB_CONTROL_TOKEN"] == TOKEN
 

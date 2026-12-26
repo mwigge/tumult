@@ -95,8 +95,30 @@ pub fn note_advice_at_start(impacts: &mut [SloImpact], advice: &BTreeMap<String,
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("objective {objective} names the SLO {slo}, and the run has no SLO of that id")]
 pub struct UnknownSlo {
+    /// The place of the objective in the `nfr` list.
+    pub index: usize,
     pub objective: String,
     pub slo: String,
+}
+
+impl UnknownSlo {
+    /// The same refusal with the objective and the SLO as `experiment`
+    /// writes them at the same place: given the experiment as written, it
+    /// holds no value that was filled in.
+    #[must_use]
+    pub fn as_in(&self, experiment: &crate::types::Experiment) -> Self {
+        let written = experiment.nfr.get(self.index);
+        Self {
+            index: self.index,
+            objective: written.map_or_else(
+                || format!("{}", self.index + 1),
+                |objective| objective.id.clone(),
+            ),
+            slo: written
+                .and_then(|objective| objective.slo.clone())
+                .unwrap_or_default(),
+        }
+    }
 }
 
 /// Check that every SLO the `objectives` name is one of `slos`.
@@ -104,12 +126,13 @@ pub struct UnknownSlo {
 /// # Errors
 /// [`UnknownSlo`] for the first objective that names an SLO not in `slos`.
 pub fn check_named(objectives: &[NfrObjective], slos: &[SloDefinition]) -> Result<(), UnknownSlo> {
-    for objective in objectives {
+    for (index, objective) in objectives.iter().enumerate() {
         let Some(slo) = &objective.slo else {
             continue;
         };
         if !slos.iter().any(|known| known.id() == slo) {
             return Err(UnknownSlo {
+                index,
                 objective: objective.id.clone(),
                 slo: slo.clone(),
             });

@@ -1,4 +1,4 @@
-//! `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=` —
+//! `GET /api/starmap?range=&env=&focus=&depth=&kinds=&budget=&include=&view=` —
 //! the Star Map: organisation, ICT entities, systems, components,
 //! services, workloads and the evidence against them as one graph.
 //!
@@ -60,11 +60,13 @@ use crate::handlers::starmap_cache::{
 };
 use crate::handlers::{conformance, risks};
 use crate::sql_util::{
-    bound_rows, invalid_range, now_ns, parse_range, with_reader, PARENT_LOOKBACK_NS,
+    bound_rows, invalid_range, now_ns, parse_range, read_then_build, PARENT_LOOKBACK_NS,
 };
 use crate::ApiState;
 
 const DEFAULT_RANGE: &str = "7d";
+/// The only value `view` accepts: a focus with only what depends on it.
+const VIEW_BLAST: &str = "blast";
 /// The only value `include` accepts.
 const INCLUDE_RUNS: &str = "runs";
 /// Namespace a manifest without one deploys to.
@@ -98,11 +100,11 @@ const GRAPH_ROW_LIMIT: usize = 50_000;
 /// spellings (an IP, a pod name); no map shows more nodes than the
 /// largest budget, so the read stops there and the map says `truncated`.
 const PEER_ROW_LIMIT: usize = MAX_BUDGET;
-/// The service names the runner reports as: `tumult`, and `tumult-mcp`
-/// in the demo, where the experiments run in the container of the MCP
-/// server. Their client spans are probes of the systems they test, not
+/// The service names a runner reports as: `tumult` for the CLI, `tumultd`
+/// for a run of the daemon, and `tumult-mcp` for the MCP server and the CLI
+/// in its container. Their client spans are probes of the systems they test, not
 /// calls the system makes, so they name no peer.
-const RUNNER_SERVICES: &[&str] = &["tumult", "tumult-mcp"];
+const RUNNER_SERVICES: &[&str] = &["tumult", "tumult-mcp", "tumultd"];
 
 #[derive(Deserialize)]
 pub(crate) struct StarMapParams {
@@ -113,6 +115,7 @@ pub(crate) struct StarMapParams {
     kinds: Option<String>,
     budget: Option<usize>,
     include: Option<String>,
+    view: Option<String>,
 }
 
 /// The time window and environments every query is confined to.
@@ -126,11 +129,27 @@ pub(super) struct Window {
 /// What a valid request asks for. It carries no time: the window is
 /// taken when the lake is read, which can be well after the request
 /// arrived when it waited for another build of the same map.
-struct Plan {
-    query: StarQuery,
+pub(super) struct Plan {
+    pub(super) query: StarQuery,
     range_s: i64,
     /// Empty means every environment.
     envs: Vec<String>,
+}
+
+impl StarMapParams {
+    /// The parameters of the whole map of `env` over `range`.
+    pub(super) fn of_window(range: Option<String>, env: Option<String>) -> Self {
+        Self {
+            range,
+            env,
+            focus: None,
+            depth: None,
+            kinds: None,
+            budget: None,
+            include: None,
+            view: None,
+        }
+    }
 }
 
 impl Plan {
@@ -183,6 +202,19 @@ fn check_include(include: Option<&str>) -> Result<bool, ApiError> {
     }
 }
 
+/// Whether the request asks for the view of a blast radius, which needs a
+/// `focus`.
+fn check_view(view: Option<&str>, focus: Option<&str>) -> Result<bool, ApiError> {
+    match view {
+        None | Some("") => Ok(false),
+        Some(VIEW_BLAST) if focus.is_some() => Ok(true),
+        Some(VIEW_BLAST) => Err(bad_request("view=blast needs a focus")),
+        Some(other) => Err(bad_request(format!(
+            "invalid view {other:?}; expected {VIEW_BLAST}"
+        ))),
+    }
+}
+
 /// Environments the request may read: the requested one when the
 /// principal is allowed it, else the principal's own scopes.
 fn envs_for(principal: &Principal, env: Option<&str>) -> Result<Vec<String>, ApiError> {
@@ -197,7 +229,7 @@ fn envs_for(principal: &Principal, env: Option<&str>) -> Result<Vec<String>, Api
     Ok(vec![env.to_string()])
 }
 
-fn validate(params: StarMapParams, principal: &Principal) -> Result<Plan, ApiError> {
+pub(super) fn validate(params: StarMapParams, principal: &Principal) -> Result<Plan, ApiError> {
     let range = params.range.unwrap_or_else(|| DEFAULT_RANGE.to_string());
     let Some(range_s) = parse_range(&range) else {
         return Err(bad_request(invalid_range(&range)));
@@ -206,6 +238,7 @@ fn validate(params: StarMapParams, principal: &Principal) -> Result<Plan, ApiErr
     let focus = params.focus.filter(|f| !f.is_empty());
     let depth = check_depth(params.depth)?.filter(|_| focus.is_some());
     let kinds = params.kinds.as_deref().map(parse_kinds).transpose()?;
+    let blast = check_view(params.view.as_deref(), focus.as_deref())?;
     let query = StarQuery {
         range,
         env: params.env,
@@ -215,6 +248,9 @@ fn validate(params: StarMapParams, principal: &Principal) -> Result<Plan, ApiErr
         kinds: kinds.filter(|k| !k.is_empty()),
         budget: check_budget(params.budget)?,
         include_runs: check_include(params.include.as_deref())?,
+        blast,
+        // As in `GET /api/starmap/dependants`, so the two name the same nodes.
+        keep_without_env: blast && principal.env_scopes.is_empty(),
     };
     Ok(Plan {
         query,
@@ -1580,7 +1616,7 @@ fn assemble_traced(
 /// The cache key: every parameter that shapes the response, and the
 /// principal's scopes, never only the `env` parameter. JSON keeps the
 /// parts apart whatever characters they carry.
-fn cache_key(query: &StarQuery, scopes: &[String]) -> String {
+pub(super) fn cache_key(query: &StarQuery, scopes: &[String]) -> String {
     let mut scopes = scopes.to_vec();
     scopes.sort();
     scopes.dedup();
@@ -1601,6 +1637,7 @@ fn cache_key(query: &StarQuery, scopes: &[String]) -> String {
         "kinds": query.kinds.as_ref().map(|_| kinds),
         "budget": query.budget,
         "runs": query.include_runs,
+        "blast": query.blast,
     })
     .to_string()
 }
@@ -1618,7 +1655,7 @@ fn wants_fresh(headers: &HeaderMap) -> bool {
 /// The oldest stored response this request accepts. `no-cache` is
 /// honoured down to [`REFRESH_FLOOR`] and no further, so no viewer can
 /// make every request read the lake.
-fn max_age(headers: &HeaderMap) -> Duration {
+pub(super) fn max_age(headers: &HeaderMap) -> Duration {
     if wants_fresh(headers) {
         return REFRESH_FLOOR;
     }
@@ -1640,7 +1677,7 @@ fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
 /// The response for a serialised map: `304` when the caller already
 /// holds it. `private` because the body depends on who asked, `no-cache`
 /// so a browser revalidates with the `ETag` instead of trusting a copy.
-fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
+pub(super) fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
     let validators = [
         (ETAG, map.etag.clone()),
         (CACHE_CONTROL, "private, no-cache".to_string()),
@@ -1654,25 +1691,10 @@ fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
 
 /// Read, assemble and serialise on the blocking pool.
 async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<CachedMap, ApiError> {
-    let org = state.org();
-    let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
-    let params = state.score_runtime().params();
-    let binding = state.score_runtime().binding();
-    let entity_events = state.entity_events;
     let parent = tracing::Span::current();
-    with_reader(&state.db_path, move |reader| {
-        let caps = Caps::of_a_map();
-        let inputs = load(
-            reader,
-            &window,
-            manifests_dir.as_deref(),
-            &org,
-            caps,
-            &params,
-            &binding,
-            entity_events,
-        )?;
-        let map = assemble_traced(&parent, &inputs, &query, window.envs.len());
+    let envs = window.envs.len();
+    build_with(state, window, move |inputs| {
+        let map = assemble_traced(&parent, &inputs, &query, envs);
         serde_json::to_vec(&map)
             .map(CachedMap::new)
             .map_err(|e| e.to_string())
@@ -1680,9 +1702,36 @@ async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<Cac
     .await
 }
 
+/// Read the rows of the map in `window` and give them to `answer`, both on
+/// the blocking pool.
+pub(super) async fn build_with(
+    state: &ApiState,
+    window: Window,
+    answer: impl FnOnce(StarInputs) -> Result<CachedMap, String> + Send + 'static,
+) -> Result<CachedMap, ApiError> {
+    let org = state.org();
+    let manifests_dir: Option<PathBuf> = state.manifests_dir().cloned();
+    let params = state.score_runtime().params();
+    let binding = state.score_runtime().binding();
+    let entity_events = state.entity_events;
+    let read = move |reader: &Reader| {
+        load(
+            reader,
+            &window,
+            manifests_dir.as_deref(),
+            &org,
+            Caps::of_a_map(),
+            &params,
+            &binding,
+            entity_events,
+        )
+    };
+    read_then_build(&state.db_path, read, answer).await
+}
+
 /// The map `plan` asks for: the stored one, or the one `read` returns
 /// for the window as it is when the read starts.
-async fn cached<F, Fut>(
+pub(super) async fn cached<F, Fut>(
     cache: &StarMapCache,
     key: &str,
     max_age: Duration,
@@ -2324,17 +2373,18 @@ mod tests {
         assert!(q.sql.contains("m.target_environment IN ($3, $4)"));
         assert_eq!(q.binds.params(), ["demo", "o'hare", "demo", "o'hare"]);
         let q = peers_sql(&window);
-        assert!(q.sql.contains("s.service_name NOT IN ($1, $2)"));
+        assert!(q.sql.contains("s.service_name NOT IN ($1, $2, $3)"));
         assert!(q
             .sql
-            .contains("s.ts_ns >= CAST($3 AS BIGINT) AND s.ts_ns < CAST($4 AS BIGINT)"));
-        assert!(q.sql.contains("s.target_environment IN ($6, $7)"));
+            .contains("s.ts_ns >= CAST($4 AS BIGINT) AND s.ts_ns < CAST($5 AS BIGINT)"));
+        assert!(q.sql.contains("s.target_environment IN ($7, $8)"));
         let child_from = (100 - PARENT_LOOKBACK_NS).to_string();
         assert_eq!(
             q.binds.params(),
             [
                 "tumult",
                 "tumult-mcp",
+                "tumultd",
                 "100",
                 "200",
                 child_from.as_str(),
@@ -2393,12 +2443,12 @@ mod tests {
         );
         let q = peers_sql(&window);
         assert!(
-            q.sql.contains("ch.ts_ns >= CAST($5 AS BIGINT)"),
+            q.sql.contains("ch.ts_ns >= CAST($6 AS BIGINT)"),
             "{}",
             q.sql
         );
         assert_eq!(
-            q.binds.params()[4],
+            q.binds.params()[5],
             hour.to_string(),
             "the answer is looked for from one hour before the window"
         );

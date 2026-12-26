@@ -69,13 +69,14 @@
 //! function per `ict.entity.id` seen in telemetry, so an unregistered
 //! deployment is scored (at the bottom) rather than hidden.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde_json::Value;
 use tumult_core::compliance::{entity_id_is_valid, requirement_id, truncated, EntityProfile, Feed};
 use tumult_core::slo::WINDOW_DAYS_MAX;
-use tumult_core::types::canonical_kind;
+use tumult_core::types::{canonical_kind, ApprovedBy, RunPeople};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, ChangeFilter, IctFunction, IctFunctionService, IctLegalEntity, IctRegister, Reader,
@@ -536,15 +537,39 @@ fn runs_sql(as_of_ns: i64, envs: &[String]) -> Bound {
          e.rpo_measured_s AS rpo_measured_s, {UNRECOVERED_SQL} AS unrecovered, \
          from_json(e.dora_scenarios, '[\"VARCHAR\"]') AS scenarios, \
          {LOAD_RAN_PLAN_SQL} AS load_ran_plan, {LOAD_JUDGED_SQL} AS load_judged, \
-         e.target_version AS version, e.version_source AS version_source \
+         e.target_version AS version, e.version_source AS version_source, \
+         COALESCE(e.requested_by, a.requested_by) AS requested_by, \
+         e.approved_by AS approved_by, e.break_glass_by AS break_glass_by, \
+         a.break_glass AS break_glass, a.approvers AS approvers, w.allowed AS allowed \
          FROM run_roots s {completions} \
          LEFT JOIN experiments e ON e.experiment_id = s.experiment_id \
+         LEFT JOIN ({APPROVALS_SQL}) a ON a.experiment_id = s.experiment_id \
+         LEFT JOIN ({ALLOWED_SQL}) w ON w.experiment_id = s.experiment_id \
          WHERE s.experiment_name IS NOT NULL \
          AND s.ts_ns <= {as_of_ns}{scope} \
          ORDER BY s.ts_ns, id"
     );
     Bound { sql, binds }
 }
+
+/// The approval of each run of the daemon that needed one, by the id of its
+/// evidence: who asked, whether an admin broke the glass, and who approved
+/// it, in the order they did. The evidence of a run before schema v36 holds
+/// no names, and these tables do.
+const APPROVALS_SQL: &str = "SELECT r.experiment_id AS experiment_id, \
+     any_value(q.requested_by) AS requested_by, bool_or(q.break_glass) AS break_glass, \
+     list(d.approver ORDER BY d.decided_at_ns) FILTER (WHERE d.decision = 'approved') AS approvers \
+     FROM runs r \
+     INNER JOIN approval_requests q ON q.run_id = r.id \
+     LEFT JOIN approval_decisions d ON d.run_id = r.id \
+     WHERE r.experiment_id IS NOT NULL GROUP BY r.experiment_id";
+
+/// Who allowed the test of each run that needed no approval, where and when,
+/// by the id of its evidence.
+const ALLOWED_SQL: &str =
+    "SELECT r.experiment_id AS experiment_id, any_value(u.detail) AS allowed \
+     FROM runs r INNER JOIN run_audit u ON u.run_id = r.id AND u.event = 'allowed_test' \
+     WHERE r.experiment_id IS NOT NULL GROUP BY r.experiment_id";
 
 /// What each run cost each SLO it named, in the order the run kept them:
 /// the run, the SLO, the share of the error budget the run burned and the
@@ -739,7 +764,11 @@ fn topology_sql(as_of_ns: i64, envs: &[String], params: &HouseParams) -> Bound {
 
 fn schedules_sql(envs: &[String]) -> Bound {
     let mut binds = Binds::new();
-    let scope = scope::and(scope::in_list("env", envs, &mut binds));
+    let scope = scope::and(scope::in_list(
+        "COALESCE(NULLIF(env, ''), 'dev')",
+        envs,
+        &mut binds,
+    ));
     let sql = format!(
         "SELECT target AS target FROM run_schedules \
          WHERE enabled AND target IS NOT NULL{scope} ORDER BY 1"
@@ -811,6 +840,7 @@ fn run_of(row: &Value, functions: Vec<String>) -> Option<Evidence> {
         scenarios: scenarios(row),
         load: load_of(row),
         version: version_of(row),
+        approval: approval_of(row),
         ..Evidence::run(&id, "", "", int(row, "ts")?)
     })
 }
@@ -823,6 +853,26 @@ fn version_of(row: &Value) -> Option<String> {
         return None;
     }
     text(row, "version")
+}
+
+/// What is known of the approver of a run ([`Evidence::approval`]): from the
+/// names its evidence holds, else from its approval request, or why it
+/// needed none.
+fn approval_of(row: &Value) -> Option<Cow<'static, str>> {
+    if row["break_glass"] == true || !row["break_glass_by"].is_null() {
+        return ApprovedBy::Nobody.in_words().map(Cow::Borrowed);
+    }
+    if let Some(allowed) = text(row, "allowed") {
+        return Some(Cow::Owned(RunPeople::started_as_allowed(&allowed)));
+    }
+    let named = text(row, "approved_by");
+    let asked = named.is_some() || !row["break_glass"].is_null();
+    let approver = named.or_else(|| tumult_lake::approvals::approver_that_counts(row));
+    let requester = text(row, "requested_by");
+    RunPeople::who_approved(requester.as_deref(), approver.as_deref())
+        .in_words()
+        .filter(|_| asked)
+        .map(Cow::Borrowed)
 }
 
 /// What the load of a run shows of capacity and performance; `None` when

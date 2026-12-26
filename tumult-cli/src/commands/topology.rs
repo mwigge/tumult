@@ -434,20 +434,19 @@ mod tests {
         assert!(out.contains(" on svc:db\n"), "{out}");
         assert!(!out.contains(" on svc:api\n"), "{out}");
 
-        // No script plugin: the catalog holds the native faults, and the
-        // link between the two services makes the network plugin fit both.
+        // The catalog holds the native faults and the bundled plugins: the
+        // name of svc:db says db, and so does a bundled database plugin.
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("HOME", dir.path().join("home"));
-        env.set("TUMULT_PLUGIN_PATH", dir.path().join("catalog"));
         let (result, printed) =
             capture(|| cmd_topology_recommend(Some(&db), Some("dora"), 3, "text"));
         result.unwrap();
         let out = printed.stdout;
         assert!(
-            out.starts_with("3 recommendation(s)\n1. tumult-net::"),
+            out.starts_with("3 recommendation(s)\n1. tumult-db-mysql::"),
             "{out}"
         );
-        assert!(out.contains("\nhint: no script plugin found in "), "{out}");
+        assert!(!out.contains("\nhint: "), "{out}");
 
         let (result, printed) =
             capture(|| cmd_topology_recommend(Some(&db), Some("dora"), 3, "json"));
@@ -456,11 +455,14 @@ mod tests {
         let recs = report["recommendations"].as_array().expect("a list");
         assert_eq!(recs.len(), 3, "{report}");
         assert!(
-            recs.iter().all(|rec| rec["plugin"] == "tumult-net"),
+            recs.iter().all(|rec| rec["plugin"] == "tumult-db-mysql"),
             "{report}"
         );
         assert_eq!(report["no_fit"], serde_json::json!([]), "{report}");
-        assert!(report["hint"].is_string(), "{report}");
+        assert!(
+            report.get("hint").is_none_or(serde_json::Value::is_null),
+            "{report}"
+        );
     }
 
     #[test]

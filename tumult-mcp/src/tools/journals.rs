@@ -32,7 +32,7 @@ pub fn read_journal(
     }
 
     let raw = std::fs::read_to_string(journal_path).map_err(ToolError::Io)?;
-    let journal: Journal = toon_format::decode_default(&raw)
+    let journal: Journal = tumult_core::toon::read(&raw)
         .map_err(|e| ToolError::Parse(format!("not a valid journal file: {e}")))?;
 
     let summary = serde_json::json!({
@@ -108,34 +108,37 @@ pub fn list_journals(
 
 /// Discover plugins of both kinds and list their actions.
 ///
-/// Script plugins are read from the filesystem search paths; native plugins
-/// come from the shared composition root (`tumult_exec::native_registry`)
-/// that MCP runs steps through, so the plugins it can dispatch to are the
-/// ones reported here.
+/// Script plugins are those that may run under the tool policy of the
+/// server: each is listed with its origin (bundled, or the admin folder)
+/// and the digest of its tree. Native plugins come from the shared
+/// composition root (`tumult_exec::native_registry`) that MCP runs steps
+/// through, so the plugins it can dispatch to are the ones reported here.
 #[must_use]
 pub fn discover_plugins() -> String {
-    use tumult_plugin::discovery::discover_all_plugins;
     use tumult_plugin::registry::PluginRegistry;
 
     let mut registry = PluginRegistry::new();
-    if let Ok(manifests) = discover_all_plugins() {
-        for manifest in manifests {
-            registry.register_script(manifest);
-        }
+    let discovery = tumult_plugin::discovery::listed();
+    // (name, kind) pairs, merged and sorted by name.
+    let mut plugins: Vec<(String, String)> = discovery
+        .plugins
+        .iter()
+        .map(|found| {
+            (
+                found.manifest.name.clone(),
+                format!("script, {}, tree {}", found.origin, found.digest),
+            )
+        })
+        .collect();
+    for found in discovery.plugins {
+        registry.register_script(found.manifest);
     }
     let native = tumult_exec::native_registry();
-
-    // (name, kind) pairs, merged and sorted by name.
-    let mut plugins: Vec<(String, &str)> = registry
-        .list_plugins()
-        .into_iter()
-        .map(|name| (name, "script"))
-        .collect();
     plugins.extend(
         native
             .plugin_names()
             .into_iter()
-            .map(|name| (name.to_string(), "native")),
+            .map(|name| (name.to_string(), "native".to_string())),
     );
     plugins.sort();
 
@@ -525,9 +528,11 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         };
         let path = dir.path().join("traced.toon");
-        std::fs::write(&path, toon_format::encode_default(&journal).unwrap()).unwrap();
+        std::fs::write(&path, tumult_core::toon::write(&journal).unwrap()).unwrap();
 
         let output = query_traces(path.to_str().unwrap()).unwrap();
         assert!(

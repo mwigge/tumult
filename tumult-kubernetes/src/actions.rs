@@ -225,7 +225,8 @@ pub async fn apply_network_policy(
     Ok(format!("network policy {namespace}/{name} applied"))
 }
 
-/// Delete a network policy from a namespace.
+/// Delete a network policy from a namespace. One that is not there is no
+/// error: this undoes [`apply_network_policy`], and an undo may run twice.
 ///
 /// # Errors
 ///
@@ -239,8 +240,13 @@ pub async fn delete_network_policy(
 ) -> Result<String, KubeError> {
     let _span = crate::telemetry::begin_delete_network_policy(namespace, name);
     let policies: Api<NetworkPolicy> = Api::namespaced(client, namespace);
-    policies.delete(name, &DeleteParams::default()).await?;
-    Ok(format!("network policy {namespace}/{name} deleted"))
+    match policies.delete(name, &DeleteParams::default()).await {
+        Ok(_) => Ok(format!("network policy {namespace}/{name} deleted")),
+        Err(kube::Error::Api(status)) if status.code == 404 => Ok(format!(
+            "network policy {namespace}/{name} is not there; nothing to do"
+        )),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(test)]

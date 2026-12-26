@@ -41,9 +41,9 @@ kronika-evidence-scenarios.png, resilience-evidence-answers.png,
 resilience-evidence-done.png, resilience-budget.png,
 kronika-budget-slo.png, resilience-budget-refused.png,
 resilience-budget-run.png, resilience-budget-checks.png,
-kronika-budget-art25.png and resilience-phone.png. The picture of the
-GameDay in Krönika, resilience-gameday-kronika.png, is the docs picture of
-the release. To sign in to Krönika, admin gives learner a new one-time
+kronika-budget-art25.png and resilience-phone.png, and
+resilience-gameday-kronika.png, the first screen of the GameDay in Krönika.
+To sign in to Krönika, admin gives learner a new one-time
 password with the token of admin in the .env that LAB_ENV_FILE names.
 Exits 1 on the first failed expectation. LABS_URL names another address of
 the shell.
@@ -62,7 +62,11 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+SHELL = os.environ.get("LABS_URL", ports.url("LABS_PORT"))
 MANIFEST = Path(__file__).resolve().parents[3] / "resilience-lab/reslab/lessons.json"
 LESSONS = json.loads(MANIFEST.read_text())["lessons"]
 EVIDENCE = "Read the evidence"
@@ -216,7 +220,7 @@ def slow_third_party(page: Page, out: Path) -> str:
     expect(page.locator("#run-objectives li.pass")).to_have_count(1)
     expect(page.locator("#run-misses")).to_contain_text("p95 of the checkout")
     expect(page.locator("#run-checks li.pass")).to_have_count(6)
-    expect(page.locator("#run-checks")).to_contain_text("waited")
+    expect(page.locator("#run-checks")).to_contain_text("payment.fallbacks is 0")
     page.locator("#checks-panel").screenshot(
         path=str(out / "resilience-slow-checks.png")
     )
@@ -449,6 +453,7 @@ def read_kronika(kronika: Page, links: list[str], runs: dict, out: Path) -> None
         timeout=60000
     )
     kronika.screenshot(path=str(out / "kronika-evidence-gameday.png"), full_page=True)
+    kronika.screenshot(path=str(out / "resilience-gameday-kronika.png"))
 
     kronika.goto(dora)
     expect(kronika.get_by_test_id("dora-header")).to_contain_text(

@@ -450,6 +450,7 @@ fn runner_in(lake: &Path) -> String {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     writer.create_user(&user).expect("the user is made");
     writer.create_token(&row).expect("the token is made");
@@ -604,7 +605,12 @@ fn a_run_with_a_token_the_daemon_refuses_keeps_no_band_and_says_why() {
     let lab = Lab::with_state("ok");
     let daemon = Daemon::keeping(&Kept::Bad(6));
 
-    let output = run_beside(&lab, &daemon.base, "kro_a-token-it-does-not-know", &[]);
+    let output = run_beside(
+        &lab,
+        &daemon.base,
+        "kro_a-token-it-does-not-know",
+        &["--no-ingest"],
+    );
 
     assert_eq!(
         advice_notice(&output),
@@ -613,6 +619,36 @@ fn a_run_with_a_token_the_daemon_refuses_keeps_no_band_and_says_why() {
          daemon knows"
     );
     assert_eq!(lab.journal(&output).slo_impacts[0].advice_at_start, None);
+}
+
+/// The daemon would not take the journal: that is said before the first
+/// step, not after the run.
+#[test]
+fn a_run_the_daemon_would_not_store_stops_before_its_first_step_and_says_how_to_get_a_token() {
+    let lab = Lab::with_state("ok");
+    let daemon = Daemon::keeping(&Kept::Nothing);
+
+    for (token, why) in [
+        (
+            "",
+            "it asks who sends the run, and TUMULT_DAEMON_TOKEN is not set",
+        ),
+        (
+            "kro_a-token-it-does-not-know",
+            "it does not take the token in TUMULT_DAEMON_TOKEN",
+        ),
+    ] {
+        let output = run_beside(&lab, &daemon.base, token, &[]);
+
+        let error = fatal_error(&output.stderr);
+        assert!(error.starts_with("the run did not start, "), "{error}");
+        assert!(error.contains(why), "{error}");
+        assert!(
+            error.contains("An admin makes it on the page Users of Krönika"),
+            "{error}"
+        );
+        assert!(!lab.path("journal.toon").exists(), "the run started");
+    }
 }
 
 #[test]

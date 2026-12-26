@@ -1,0 +1,10 @@
+http_hosts[3]: "demo-app:8080", "demo-app:9999", "127.0.0.1:18080"
+targets[4]: "127.0.0.1:18080", demo-app, demo-postgres, demo-postgres-standby
+load_scripts[1]: /demo/examples/k6
+service_functions[14]: tumult-db-postgres/backup, "tumult-db-postgres/drop-database:orders", "tumult-db-postgres/restore:orders", tumult-net/inject_latency, tumult-net/stop_proxy, tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker, tumult-stress/cpu-stress, tumult-timewarp/rng-pressure, tumult-timewarp/token-ttl
+step_env[1]: DOCKER_HOST
+allow_remote[4]{host,user,port,command,key_file,accept_any_host_key}:
+  demo-sshd,tumult,22,echo alive,/demo/ssh-key/id_ed25519,true
+  demo-sshd,tumult,22,uname -a,/demo/ssh-key/id_ed25519,true
+  demo-sshd,tumult,22,"pkill -x stress-ng || true",/demo/ssh-key/id_ed25519,true
+  demo-sshd,tumult,22,"stress-ng --cpu 1 --timeout 3s --metrics-brief",/demo/ssh-key/id_ed25519,true

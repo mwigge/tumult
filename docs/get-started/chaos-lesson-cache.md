@@ -33,8 +33,7 @@ Lesson 3 of [the chaos lab](chaos-lab.md). How a service couples to what it depe
 4. Tick **I understand this changes only the bundled sandbox**.
 5. Select **Run experiment**. A run takes less than a minute.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/chaos-cache-run.png,
-the run of the lesson Unavailable cache with its three phases. -->
+![The run of the lesson Unavailable cache with its three phases](../images/3.1.2/screenshots/chaos-cache-run.png)
 
 ## What you see
 
@@ -42,8 +41,7 @@ The teaching API acts as if its cache does not answer, and fails the request. Th
 
 The requests of the fault window fail. The service has no fallback, so a lost cache is a lost answer.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/chaos-cache-verdict.png,
-the verdict of the lesson Unavailable cache, your prediction and the journal checks. -->
+![The verdict of the lesson Unavailable cache, your prediction and the journal checks](../images/3.1.2/screenshots/chaos-cache-verdict.png)
 
 The rest is as in lesson 1. **Your prediction** says **Right** or **Not
 this time**. **Journal checks** lists each check with pass or fail.

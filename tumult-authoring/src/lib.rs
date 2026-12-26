@@ -26,11 +26,11 @@ pub mod templates;
 
 pub use builder::{
     build_experiment, build_experiment_toon, build_experiment_unvalidated, encode_experiment,
-    rollback_action, AuthoringError, ProbeSpec, ScaffoldRequest,
+    rollback_action, validate_built, AuthoringError, ProbeSpec, ScaffoldRequest,
 };
 pub use catalog::{
-    build_catalog, build_catalog_with_config, catalog_from_plugins, domain_for, ActionKind,
-    CatalogAction, CatalogArg, CatalogDomain, Domain, FaultCatalog,
+    build_catalog, catalog_from_plugins, domain_for, ActionKind, CatalogAction, CatalogArg,
+    CatalogDomain, CatalogPlugin, Domain, FaultCatalog,
 };
 pub use scaffold::{
     catalog_summary, scaffold_from_catalog, ScaffoldError, ScaffoldInput, ScaffoldOutcome,

@@ -54,7 +54,7 @@ The links: [Disaster recovery](disaster-recovery.md#the-data-model).
 An agent over MCP may draft a record; only a person submits and signs it.
 See also [Manual](../reference/kronika-manual.md#manual).
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/manual-plans.png, the plans of the Manual page, with config-db yearly failover fulfilled and checkout database backup planned, with its due date. -->
+![The plans of the Manual page, with config-db yearly failover fulfilled and checkout database backup planned, with its due date](../images/3.1.2/screenshots/manual-plans.png)
 
 ## The plan
 
@@ -66,8 +66,8 @@ See also [Manual](../reference/kronika-manual.md#manual).
 | `function_id` | text | The function of the register it tests | |
 | `scope` | text | What it will test | `Promote the standby config database by the runbook` |
 | `owner` | text | Required: who makes sure it runs | `admin` |
-| `planned_at_ns` | time | When it is set to run. Not after `due_at_ns` | |
-| `due_at_ns` | time | Required: when it must have run | |
+| `planned_at` | time | When it is set to run. Not after `due_at` | |
+| `due_at` | time | Required: when it must have run | `2026-11-18` |
 | `interval_days` | days | 1 to 3650. When a record fulfils the plan, a new plan comes back, due this many days after the exercise ran. Without it, no plan comes back | `365` |
 | `rto_target_s`, `rpo_target_s` | seconds | The targets of the exercise | `900`, `60` |
 
@@ -80,7 +80,7 @@ A DR plan also sets the due interval of its target: see
 |---|---|---|---|
 | `experiment_name` | text | Required | `config-db failover drill` |
 | `exercise_type` | text | As for a plan. A record that fulfils a plan has its type | `failover` |
-| `executed_at_ns` | time | Required: when it ran | |
+| `executed_at` | time | Required: when it ran | `2026-11-17T07:20:00Z` |
 | `hypothesis`, `method` | text | Required: what you expected, and what you did | |
 | `outcome_status` | text | `passed`, `failed`, `partial` or `inconclusive` | `passed` |
 | `hypothesis_met` | boolean | | `true` |
@@ -93,14 +93,16 @@ A DR plan also sets the due interval of its target: see
 | `data_verified` | boolean | `true` the data was checked and complete, `false` a loss was found, empty not checked | `true` |
 | `plan_id` | text | The plan it fulfils once it is verified | |
 | `participants` | list | `name` and `role` of each person | |
-| `steps` | list | The timeline: `title`, `actor`, `started_at_ns`, `ended_at_ns`, `result`, `note` | |
-| `actions` | list | `title`, `owner`, `due_at_ns`, `ticket`, `severity` | |
+| `steps` | list | The timeline: `title`, `actor`, `started_at`, `ended_at`, `result`, `note` | |
+| `actions` | list | `title`, `owner`, `due_at`, `ticket`, `severity` | |
 | `tester` | object | `name`, and `kind` `internal` or `external` | `external` |
 | `framework_refs` | list | Requirements it gives evidence for. A DORA one must be known to the registry | `dora.art11.6.switchover` |
 | `scenarios` | list | Plan scenarios of RTS 2024/1774 | `backup_restore` |
 | `attestation` | text | Required: the statement the author stands by | |
 
-A field the API does not know is refused.
+A time is a date or an RFC 3339 time. The API itself takes nanoseconds since
+1970, under the same name with `_ns` at its end, such as `executed_at_ns`.
+A field it does not know is refused.
 
 ## Worked example: the failover drill of config-db
 
@@ -114,7 +116,7 @@ The docs demo plans a failover of `config-db`. `plan.json`:
   "target_environment": "demo",
   "scope": "Promote the standby config database by the runbook",
   "owner": "admin",
-  "due_at_ns": 1795000000000000000,
+  "due_at": "2026-11-18",
   "rto_target_s": 900,
   "rpo_target_s": 60
 }
@@ -126,7 +128,7 @@ The docs demo plans a failover of `config-db`. `plan.json`:
 {
   "experiment_name": "config-db failover drill",
   "exercise_type": "failover",
-  "executed_at_ns": 1794900000000000000,
+  "executed_at": "2026-11-17T07:20:00Z",
   "hypothesis": "The standby takes over within 15 minutes and loses at most a minute of changes",
   "method": "Stop the primary config database, promote the standby by the runbook and check the last changes",
   "outcome_status": "passed",

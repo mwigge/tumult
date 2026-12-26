@@ -5,11 +5,13 @@
     // experiments it picked. A run sheet says how to hold the day; it is
     // guidance and is not saved. The raw TOON stays as an advanced option.
     import { onMount } from 'svelte';
+    import { page } from '$app/state';
     import { api } from '#lib/api.js';
     import { DEFAULT_TIERS, MEDAL_ICON, fmtScore } from '#lib/gameday.js';
     import {
         DEFAULT_AGENDA,
         DEFAULT_ROLES,
+        hasSteadyState,
         PLAN_DEFAULTS,
         type PlanAgendaItem,
         type PlanRole,
@@ -19,6 +21,7 @@
         planProblems,
         planToon,
         stepPath,
+        stepsOfLink,
     } from '#lib/gameday-plan.js';
     import type { GameDayBoard, RegistryEntry } from '#lib/types.js';
     import Panel from './Panel.svelte';
@@ -45,12 +48,14 @@
     let mttrTargetS = $state<number>(PLAN_DEFAULTS.mttrTargetS);
     let recoveryRequired = $state<boolean>(PLAN_DEFAULTS.recoveryRequired);
     let pick = $state('');
+    // Whether each picked experiment can show a recovery, by registry id.
+    let recovers = $state<Record<string, boolean>>({});
 
     // The frame of the day. The start is the value of a datetime-local field.
     let startLocal = $state('');
-    let durationMin = $state<number | null>(120);
+    let durationMin = $state<number | null>(PLAN_DEFAULTS.durationMin);
     let location = $state('');
-    let aim = $state('gold');
+    let aim = $state<string>(PLAN_DEFAULTS.aim);
     let teams = $state('');
     let roles = $state<PlanRole[]>(DEFAULT_ROLES.map((role) => ({ role, who: '' })));
     let agenda = $state<PlanAgendaItem[]>(DEFAULT_AGENDA.map((item) => ({ ...item })));
@@ -86,9 +91,28 @@
 
     onMount(() => {
         api.registry()
-            .then((r) => (definitions = r.definitions))
+            .then((r) => {
+                definitions = r.definitions;
+                // A draft of a GameDay links here with its experiments.
+                steps = stepsOfLink(page.url.searchParams, r.definitions);
+            })
             .catch((e) => (loadError = String(e)));
     });
+
+    // Ask once for each experiment that is picked, also by a link. When it can
+    // not be read its step has no word; registering it says why.
+    $effect(() => {
+        for (const { registryId } of steps) {
+            if (registryId in asked) continue;
+            asked[registryId] = true;
+            api.registryDefinition(registryId)
+                .then((r) => {
+                    recovers[registryId] = hasSteadyState(r.definition.definition_toon);
+                })
+                .catch(() => delete asked[registryId]);
+        }
+    });
+    const asked: Record<string, true> = {};
 
     function addStep() {
         const def = definitions?.find((d) => d.id === pick);
@@ -190,8 +214,8 @@
                     <State kind="loading" height={60} />
                 {:else if definitions.length === 0}
                     <State kind="empty">
-                        No experiments registered yet. Write one on <a href="/author">Author</a>
-                        first.
+                        There is no experiment to pick yet. Write one, or open your own file, on
+                        <a href="/author">Author</a> first.
                     </State>
                 {:else}
                     <div class="pick">
@@ -211,7 +235,15 @@
                     <ol class="steps" data-testid="plan-steps">
                         {#each steps as step, i (i)}
                             <li>
-                                <span class="step-name">{step.name}</span>
+                                <span class="step-name">
+                                    {step.name}
+                                    {#if recovers[step.registryId] === false}
+                                        <span class="hint" data-testid="step-no-recovery">
+                                            It has no steady state, so it can not show a recovery.
+                                            The recovery score leaves it out.
+                                        </span>
+                                    {/if}
+                                </span>
                                 <label class="maps">
                                     Requirements it covers<input
                                         type="text"
@@ -283,7 +315,7 @@
                     The campaign passes when {Math.round(passThreshold * 100)}% of its steps pass. A
                     step must be back within {mttrTargetS} s unless its experiment sets its own RTO target.
                     {recoveryRequired
-                        ? 'A step that measured no recovery counts as a recovery that failed.'
+                        ? 'A step that saw no outage counts as a recovery that failed, also when the step passed.'
                         : 'A step that measured no recovery is left out of the recovery score.'}
                 </p>
             </fieldset>
@@ -478,8 +510,8 @@
                     the teams who respond, observers, and a scribe.
                 </li>
                 <li>
-                    Ask an administrator to bind each step to the environment, so no step waits for
-                    an approval on the day.
+                    On the page of the GameDay, look at its steps: it says which ones wait for an
+                    approval, and an admin can allow them there before the day.
                 </li>
                 <li>
                     Check that the org file names the team of each experiment, for the leaderboard.

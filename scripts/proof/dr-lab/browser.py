@@ -48,7 +48,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 
-SHELL = os.environ.get("LABS_URL", "http://127.0.0.1:8088/")
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+SHELL = os.environ.get("LABS_URL", ports.url("LABS_PORT"))
 ANSWER = "The orders written after the backup"
 RTO_ANSWER = "From the first order that fails to the first order that works again"
 MISS_ANSWER = "Deviated: the RPO target is breached"
@@ -176,7 +180,8 @@ def switch_lesson(
     no more than its target, the checks name the server the orders app
     writes to after the switch, and the pair is back after the run. The
     pictures are dr-<name>*.png."""
-    run_next_lesson(page, title, answer, out / name, steps=False, lesson=lesson)
+    shot = out / f"dr-{name}"
+    run_next_lesson(page, title, answer, shot, steps=False, lesson=lesson)
     expect(page.locator("#run-description")).to_contain_text("Tumult status: completed")
     expect(page.locator("#misses-panel")).to_be_hidden()
     expect(page.locator("#run-objectives li.pass")).to_have_count(2)
@@ -247,7 +252,7 @@ def review(browser: Browser, link: str, out: Path) -> None:
         expect(kronika.get_by_role("heading", name="Sign-off")).to_be_visible()
         kronika.get_by_role("button", name="Approve", exact=True).click()
         expect(
-            kronika.get_by_text("Verified with 1 of 1 approvals").first
+            kronika.get_by_text("Approved. Verified with 1 approval").first
         ).to_be_visible()
         kronika.get_by_role("button", name="Verify audit trail").click()
         expect(kronika.get_by_test_id("audit-verdict")).to_contain_text(

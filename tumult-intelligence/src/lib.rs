@@ -2,9 +2,11 @@
 
 mod advice;
 mod agent;
+pub mod agent_policy;
 mod context;
 mod error;
 mod findings;
+pub mod generator;
 mod recommend;
 mod render;
 mod report;

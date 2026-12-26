@@ -1,8 +1,6 @@
 //! Tests for `tumult templates` and `tumult new` (template instantiation,
 //! overrides, output handling, and the non-TTY interactive guard).
 
-use std::path::PathBuf;
-
 use super::super::new::{picked_toon, Answers};
 use super::super::*;
 use tempfile::TempDir;
@@ -17,10 +15,7 @@ fn templates_lists_every_curated_starter() {
     let out = printed.stdout;
     let templates = tumult_authoring::templates::all_templates();
     assert!(
-        out.starts_with(&format!(
-            "Curated starter templates ({}):\n",
-            templates.len()
-        )),
+        out.starts_with(&format!("Templates to start from ({}):\n", templates.len())),
         "{out}"
     );
     assert!(!templates.is_empty());
@@ -51,17 +46,14 @@ fn new_from_template_applies_set_overrides() {
 
     cmd_new(
         Some("cpu-stress"),
-        &[
-            "target=staging-host".to_string(),
-            "duration=30s".to_string(),
-        ],
+        &["target=staging-host".to_string(), "seconds=30".to_string()],
         Some(&out),
     )
     .unwrap();
 
     let content = std::fs::read_to_string(&out).unwrap();
     assert!(content.contains("staging-host"), "{content}");
-    assert!(content.contains("30s"), "{content}");
+    assert!(content.contains("timeout: \"30\""), "{content}");
 }
 
 #[test]
@@ -75,7 +67,7 @@ fn new_unknown_template_errors_listing_available() {
     .unwrap_err();
     assert!(
         err.to_string()
-            .contains("unknown template 'no-such-template'"),
+            .contains("there is no template 'no-such-template'"),
         "{err}"
     );
     assert!(err.to_string().contains("cpu-stress"), "{err}");
@@ -100,7 +92,11 @@ fn new_refuses_to_clobber_existing_output() {
     std::fs::write(&out, "precious").unwrap();
 
     let err = cmd_new(Some("cpu-stress"), &[], Some(&out)).unwrap_err();
-    assert!(err.to_string().contains("already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("is here already, and Tumult does not write over it"),
+        "{err}"
+    );
     // The pre-existing file is untouched.
     assert_eq!(std::fs::read_to_string(&out).unwrap(), "precious");
 }
@@ -116,21 +112,20 @@ fn script_reads(
         .iter()
         .find(|action| action.name == function)
         .unwrap_or_else(|| panic!("{} names no script for {function}", plugin.manifest.name));
-    tumult_authoring::script_args::read_script_arguments(&plugin.root.join(&action.script))
-        .unwrap()
-        .into_iter()
-        .map(|argument| argument.name)
-        .collect()
+    tumult_authoring::script_args::script_arguments(
+        plugin
+            .text_of(&action.script)
+            .expect("the script is in the tree"),
+    )
+    .into_iter()
+    .map(|argument| argument.name)
+    .collect()
 }
 
 #[test]
 fn the_picker_writes_only_arguments_the_scripts_read_for_every_shipped_action() {
-    let shipped = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins");
-    let config = tumult_plugin::discovery::PluginDiscoveryConfig {
-        plugin_paths: vec![shipped.clone()],
-    };
-    let catalog = tumult_authoring::catalog::build_catalog_with_config(&config).unwrap();
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped);
+    let found = tumult_plugin::discovery::bundled();
+    let catalog = tumult_authoring::catalog::catalog_from_plugins(&found.plugins);
     assert!(!found.plugins.is_empty());
 
     for plugin in &found.plugins {

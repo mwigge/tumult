@@ -2,7 +2,7 @@
 //!
 //! Two provider shapes are supported:
 //!
-//! * **Native providers** carry structured arguments; the service is the first
+//! * **Native and script providers** carry structured arguments; the service is the first
 //!   present of a small set of well-known keys (`upstream`, `host`, …),
 //!   normalised to a bare host name.
 //! * **Process providers** carry a shell command line. We extract a service
@@ -14,10 +14,38 @@
 
 use std::collections::HashMap;
 
-/// Argument keys, in priority order, that name the service/target a native
-/// fault acts on. The first present string value wins.
+/// Argument keys, in priority order, that name the service/target the step of
+/// a tool acts on. The first that names one wins. A step on a container that
+/// also names the server in it acts on the container.
 const SERVICE_ARG_KEYS: &[&str] = &[
-    "upstream", "target", "host", "service", "endpoint", "address", "url", "pod",
+    "container_id",
+    "container",
+    "target_container",
+    "upstream",
+    "target",
+    "host",
+    "pg_host",
+    "mysql_host",
+    "redis_host",
+    "kafka_bootstrap",
+    "remote_host",
+    "target_host",
+    "service",
+    "endpoint",
+    "address",
+    "url",
+    "pod",
+];
+
+/// The keys of the servers our tools connect to. A server on the machine of
+/// the run, or a list of servers, names no service.
+const SERVER_KEYS: &[&str] = &[
+    "pg_host",
+    "mysql_host",
+    "redis_host",
+    "kafka_bootstrap",
+    "remote_host",
+    "target_host",
 ];
 
 /// Extract a short service name from a native provider's arguments, stripping a
@@ -26,11 +54,20 @@ const SERVICE_ARG_KEYS: &[&str] = &[
 pub(crate) fn service_from_arguments(
     arguments: &HashMap<String, serde_json::Value>,
 ) -> Option<String> {
-    let raw = SERVICE_ARG_KEYS
-        .iter()
-        .find_map(|key| arguments.get(*key).and_then(serde_json::Value::as_str))?;
-    let host = normalize_service(raw);
-    (!host.is_empty()).then_some(host)
+    SERVICE_ARG_KEYS.iter().find_map(|key| {
+        let host = normalize_service(arguments.get(*key)?.as_str()?);
+        let names_none = SERVER_KEYS.contains(key) && (is_loopback(&host) || host.contains(','));
+        (!host.is_empty() && !names_none).then_some(host)
+    })
+}
+
+/// Whether `host` is the machine that asks.
+fn is_loopback(host: &str) -> bool {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    bare.eq_ignore_ascii_case("localhost")
+        || bare
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
 }
 
 /// Reduce a raw target string to a bare host name.
@@ -200,9 +237,59 @@ fn strip_quotes(s: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn args(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn the_container_or_the_database_host_of_a_step_is_its_service() {
+        for (arguments, service) in [
+            (json!({"container_id": "demo-postgres"}), "demo-postgres"),
+            // A step in a container that also names the server in it.
+            (json!({"container": "db-1", "pg_host": "localhost"}), "db-1"),
+            (json!({"target_container": "api"}), "api"),
+            (json!({"pg_host": "orders-db", "pg_user": "x"}), "orders-db"),
+            (json!({"mysql_host": "shop-db"}), "shop-db"),
+            (json!({"redis_host": "cache:6379"}), "cache"),
+            (json!({"kafka_bootstrap": "broker-1:9092"}), "broker-1"),
+            (json!({"remote_host": "db-2"}), "db-2"),
+            (json!({"target_host": "api.example"}), "api.example"),
+        ] {
+            assert_eq!(
+                service_from_arguments(&arguments_of(&arguments)).as_deref(),
+                Some(service),
+                "{arguments}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_server_on_the_machine_of_the_run_or_a_list_of_servers_names_no_service() {
+        for arguments in [
+            json!({"pg_host": "localhost"}),
+            json!({"mysql_host": "127.0.0.1"}),
+            json!({"redis_host": "[::1]:6379"}),
+            json!({"kafka_bootstrap": "broker-1:9092,broker-2:9092"}),
+            json!({"container_id": ""}),
+        ] {
+            assert_eq!(
+                service_from_arguments(&arguments_of(&arguments)),
+                None,
+                "{arguments}"
+            );
+        }
+        // The next argument that does name one is taken.
+        let both = json!({"pg_host": "localhost", "service": "orders"});
+        assert_eq!(
+            service_from_arguments(&arguments_of(&both)).as_deref(),
+            Some("orders")
+        );
+    }
+
+    fn arguments_of(value: &serde_json::Value) -> HashMap<String, serde_json::Value> {
+        serde_json::from_value(value.clone()).unwrap()
     }
 
     #[test]

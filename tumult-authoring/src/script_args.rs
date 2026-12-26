@@ -11,6 +11,10 @@ use std::path::Path;
 /// The prefix of every variable a step argument becomes.
 const PREFIX: &str = "TUMULT_";
 
+/// The variables Tumult gives each step of a run, which no step sets: the
+/// folder of the run.
+const GIVEN_BY_TUMULT: [&str; 1] = ["run_dir"];
+
 /// One argument a script reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptArgument {
@@ -57,7 +61,9 @@ pub fn script_arguments(text: &str) -> Vec<ScriptArgument> {
     }
     let mut arguments: Vec<ScriptArgument> = Vec::new();
     for name in names {
-        if arguments.iter().any(|argument| argument.name == name) {
+        if GIVEN_BY_TUMULT.contains(&name.as_str())
+            || arguments.iter().any(|argument| argument.name == name)
+        {
             continue;
         }
         let required = required.contains(&name);
@@ -136,6 +142,13 @@ mod tests {
             .iter()
             .map(|(name, required)| ((*name).to_string(), *required))
             .collect()
+    }
+
+    #[test]
+    fn the_folder_of_the_run_is_no_argument_a_step_sets() {
+        let text = "RUN_DIR=\"${TUMULT_RUN_DIR:?Tumult gives it}\"\nX=\"${TUMULT_TARGET:?}\"\n";
+
+        assert_eq!(names(text), pairs(&[("target", true)]));
     }
 
     #[test]

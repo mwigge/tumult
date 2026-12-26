@@ -2,8 +2,10 @@
     // Star Map: one graph of everything Tumult knows, from the organisation
     // at the centre out to workloads, with the evidence, risk and
     // conformance lenses over the same nodes. Positions come from the pure
-    // `layoutStar` and `spread`, so the map looks the same on every load. Range,
-    // environment, lens, selection and focus live in the URL. The canvas
+    // `layoutStar` and `spread`, so the map looks the same on every load. With
+    // `view=blast` the map is the blast radius of its focus: the target and what
+    // depends on it, in the places of `layoutBlast`. Range, environment, lens,
+    // selection, focus and view live in the URL. The canvas
     // cannot be reached from the keyboard, so the same nodes are also a
     // list of buttons below it. The map reloads every 30 seconds while the
     // page is visible, and on the Refresh button. A reload keeps each node
@@ -19,6 +21,14 @@
     import StarDrawer from '#lib/components/StarDrawer.svelte';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { ChartTheme, EChartsCoreOption } from '#lib/echarts.js';
+    import { dependsText, sameText } from '#lib/blast-radius.js';
+    import {
+        blastNote,
+        blastNotes,
+        blastText,
+        layoutBlast,
+        listBlast,
+    } from '#lib/starmap/blast.js';
     import { spread } from '#lib/starmap/force.js';
     import { keepPlaces } from '#lib/starmap/keep.js';
     import { layoutStar } from '#lib/starmap/layout.js';
@@ -45,6 +55,7 @@
     import State from '#lib/components/State.svelte';
 
     const CLUSTER = 'cluster:';
+    const BLAST = 'blast';
     /** Most buttons the node list renders at once; the filter narrows it. */
     const LISTED = 200;
     /** Size of the chart; the width is measured once it is on the page. */
@@ -56,6 +67,7 @@
     const focus = $derived(param('focus'));
     const depth = $derived(param('depth'));
     const sel = $derived(param('sel'));
+    const view = $derived(focus && param('view') === BLAST ? BLAST : '');
     const lens: Lens = $derived(LENSES.find((l) => l === param('lens')) ?? 'evidence');
 
     let map = $state<StarMap | null>(null);
@@ -72,6 +84,7 @@
     let shownKey = '';
     let latest = 0;
     let ticker: Ticker | null = null;
+    // The places of the whole map; a blast radius has its own.
     let positions: Map<string, Point> = $state.raw(new Map());
     // Environments seen so far, so the filter keeps its choices once one is set.
     let envs: string[] = $state([]);
@@ -106,7 +119,7 @@
 
     /** What the map is asked for: the range, environment, focus and depth of the URL. */
     function query(): Record<string, string> {
-        return { range, env, focus, depth: focus ? depth : '' };
+        return { range, env, focus, view, depth: focus && !view ? depth : '' };
     }
 
     /**
@@ -177,6 +190,18 @@
 
     const selected: StarNode | null = $derived(map?.nodes.find((n) => n.id === sel) ?? null);
 
+    /** The target of the blast radius on screen, with how the others depend on it. */
+    const blast = $derived.by(() => {
+        const target = map?.nodes.find((n) => n.id === map?.focus);
+        return map?.blast && target ? { ...map.blast, target } : null;
+    });
+    const canvas = $derived({ width: width || CANVAS.width, height: CANVAS.height });
+    const layout = $derived(
+        map && blast
+            ? layoutBlast(map.nodes, map.edges, blast.target.id, blast, canvas.width)
+            : { at: positions, height: canvas.height, down: false },
+    );
+
     const context: StyleContext = $derived({
         lens,
         tokens: chartTokens(theme),
@@ -206,6 +231,10 @@
     const described = $derived.by(() => {
         if (!map) return '';
         const c = map.counts;
+        if (blast) {
+            const said = blastText(map.nodes, blast.target.id, blast);
+            return `${said} The node list below the map has every node.`;
+        }
         return (
             `Star map of ${plural(c.nodes, 'node')} and ${plural(c.edges, 'edge')}: ` +
             `${c.risks_open} open risks, ${plural(c.gaps, 'gap')}. ` +
@@ -218,13 +247,20 @@
         const series = starSeries({
             nodes: map.nodes,
             edges: map.edges,
-            positions,
-            canvas: { width: width || CANVAS.width, height: CANVAS.height },
+            positions: layout.at,
+            canvas: { width: canvas.width, height: layout.height },
             context,
             hidden: new Set(hidden),
             hiddenRels: new Set(hiddenRels),
             focused: Boolean(focus),
             light: theme === 'tumult-light',
+            blast: blast
+                ? {
+                      target: blast.target.id,
+                      notes: blastNotes(map.nodes, blast.target.id, blast),
+                      above: layout.down,
+                  }
+                : undefined,
         });
         return {
             tooltip: {
@@ -328,7 +364,10 @@
         return `${n} ${word}${n === 1 ? '' : 's'}`;
     }
 
-    const matching = $derived(listNodes(map?.nodes ?? [], filter));
+    const matching = $derived.by(() => {
+        const found = listNodes(map?.nodes ?? [], filter);
+        return blast ? listBlast(found, blast.target.id, blast) : found;
+    });
     const listed = $derived(matching.slice(0, LISTED));
     // Two nodes of one kind and name show their environment in the list.
     const twins = $derived(twinEnvs(map?.nodes ?? []));
@@ -373,10 +412,36 @@
     </div>
 </PageHeader>
 
-{#if focus}
+{#if blast}
+    {@const { target } = blast}
+    {@const twins = (map?.nodes ?? []).filter((n) => blast.same.includes(n.id))}
+    {@const same = sameText(target.label, [target, ...twins])}
+    <div class="blast" data-testid="starmap-blast">
+        <h2>Blast radius of {target.label}</h2>
+        <p>
+            {dependsText(target.label, blast)}
+            {env ? `Shown is ${env}, and what names no environment.` : ''}
+        </p>
+        {#if same}<p>{same}</p>{/if}
+        <p class="ways">
+            <button
+                onclick={() =>
+                    setParams({ view: null, depth: String(blast.depth), env: blast.map_env })}
+            >
+                show everything around it
+            </button>
+            <button onclick={() => setParams({ view: null, focus: null, depth: null })}>
+                show the whole map
+            </button>
+        </p>
+    </div>
+{:else if focus}
     <p class="focus">
         Showing the neighbourhood of <span class="mono">{focus}</span>
-        <button onclick={() => setParams({ focus: null, depth: null })} aria-label="Clear focus">
+        <button
+            onclick={() => setParams({ focus: null, depth: null, view: null })}
+            aria-label="Clear focus"
+        >
             show everything
         </button>
     </p>
@@ -404,9 +469,9 @@
                     id="starmap"
                     label={described}
                     {option}
-                    height={CANVAS.height}
+                    height={layout.height}
                     merge
-                    viewKey={focus}
+                    viewKey={`${view} ${focus}`}
                     onclick={onNode}
                     ondblclick={onNodeTwice}
                     onroam={onRoam}
@@ -426,7 +491,9 @@
                     · {plural(map.counts.clustered, 'node')} collapsed into clusters
                 {/if}
                 {#if map.counts.pruned > 0}
-                    · {plural(map.counts.pruned, 'node')} outside the focus
+                    · {plural(map.counts.pruned, 'node')} outside {blast
+                        ? 'this view'
+                        : 'the focus'}
                 {/if}
                 {#if map.truncated}
                     · incomplete: a source table is longer than its row limit
@@ -510,6 +577,9 @@
                                 {n.label}
                                 {#if twins.has(n.id)}<span class="kind">
                                         · {twins.get(n.id)}
+                                    </span>{/if}
+                                {#if blast}<span class="note">
+                                        {blastNote(n, blast.target.id, blast)}
                                     </span>{/if}
                             </button>
                         </li>
@@ -654,6 +724,37 @@
         color: var(--text-dim);
         font-size: var(--font-size-xs);
         margin: 0 0 var(--space-3);
+    }
+    .blast {
+        margin: 0 0 var(--space-3);
+    }
+    .blast h2 {
+        font-size: var(--font-size-lg);
+        margin: 0;
+    }
+    .blast p {
+        color: var(--text-dim);
+        font-size: var(--font-size-md);
+        margin: var(--space-1) 0 0;
+        overflow-wrap: anywhere;
+    }
+    .blast button {
+        background: transparent;
+        border: none;
+        color: var(--accent);
+        cursor: pointer;
+        font-size: var(--font-size-md);
+        padding: 0;
+    }
+    .blast .ways {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-4);
+    }
+    .nodes .note {
+        color: var(--text-dim);
+        font-size: var(--font-size-3xs);
+        margin-left: var(--space-1);
     }
     .focus button {
         background: transparent;

@@ -7,13 +7,20 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tumult_test_utils::{capture_spans_async, EnvGuard};
 
-use super::{serve, ServeOptions, Transport};
+use super::{serve, serve_on, ServeOptions, Transport};
+
+mod identity;
+mod sessions;
+// The callers of these tests come from many addresses of 127.0.0.0/8. Only
+// Linux has more than 127.0.0.1 on its loopback. The rules themselves are
+// tested on every system in `server::sources`.
+#[cfg(target_os = "linux")]
+mod sources;
 
 const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
 const OPERATOR_TOKEN: &str = "operator-token-of-the-transport-tests-0123456789";
 const ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
 const HOSTS_ENV: &str = "TUMULT_MCP_ALLOWED_HOSTS";
-const ALLOW_ENV: &str = "TUMULT_MCP_HTTP_ALLOW";
 
 const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"transport-test","version":"1.0.0"}}}"#;
 const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
@@ -21,12 +28,15 @@ const WHOAMI: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
 const RUN_EXPERIMENT: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tumult_run_experiment","arguments":{"experiment_path":"none.toon"}}}"#;
 
 /// How a test server checks tokens.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Tokens {
     /// No token is set: the server is open (loopback only).
     None,
     /// A viewer token and an operator token from an auth config file.
     ViewerAndOperator,
+    /// The daemon at the URL checks each token for MCP, and the old shared
+    /// tokens of [`Tokens::ViewerAndOperator`] are set too.
+    Daemon(String),
 }
 
 /// A running test server. The temp dir holds its home, its lake, its auth
@@ -42,17 +52,28 @@ impl TestServer {
     }
 }
 
-/// Bind an ephemeral port and release it, so the server can take it.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// Start the real server on `host`, reached on loopback.
+async fn start(
+    env: &mut EnvGuard,
+    host: &str,
+    tokens: Tokens,
+    named_origins: Option<&str>,
+) -> TestServer {
+    env.remove("TUMULT_MCP_RATE_LIMIT_RPS");
+    env.remove("TUMULT_MCP_RATE_LIMIT_BURST");
+    launch(env, host, tokens, named_origins).await
 }
 
-/// Start the real server on `host` and wait until it answers on loopback.
-async fn start(
+/// Start the real server on loopback as [`start`] does, where each caller
+/// may send `burst` requests and then almost none.
+async fn start_limited(env: &mut EnvGuard, tokens: Tokens, burst: u32) -> TestServer {
+    env.set("TUMULT_MCP_RATE_LIMIT_RPS", "0.01");
+    env.set("TUMULT_MCP_RATE_LIMIT_BURST", burst.to_string());
+    launch(env, "127.0.0.1", tokens, None).await
+}
+
+/// Start the real server with the rate limits of the environment.
+async fn launch(
     env: &mut EnvGuard,
     host: &str,
     tokens: Tokens,
@@ -62,15 +83,20 @@ async fn start(
     env.set("HOME", home.path());
     env.set("TUMULT_LAKE_PATH", home.path().join("lake.duckdb"));
     env.remove("TUMULT_DAEMON_URL");
+    env.remove("TUMULT_DAEMON_TOKEN");
     env.remove("TUMULT_MCP_TOKEN");
+    if !matches!(&tokens, Tokens::Daemon(_)) {
+        env.remove("TUMULT_MCP_CALLS_AT_ONCE");
+    }
     env.remove(HOSTS_ENV);
-    env.remove("TUMULT_MCP_RATE_LIMIT_RPS");
-    env.remove("TUMULT_MCP_RATE_LIMIT_BURST");
+    if let Tokens::Daemon(url) = &tokens {
+        env.set("TUMULT_DAEMON_URL", url);
+    }
     match tokens {
         Tokens::None => {
             env.remove("TUMULT_MCP_AUTH_CONFIG");
         }
-        Tokens::ViewerAndOperator => {
+        Tokens::ViewerAndOperator | Tokens::Daemon(_) => {
             let path = home.path().join("mcp-auth.toml");
             std::fs::write(
                 &path,
@@ -90,31 +116,32 @@ async fn start(
 
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let port = free_port();
+    // Bound here and handed over: no other process can take the port before
+    // the server has it, and a client may connect at once.
+    let listener = tokio::net::TcpListener::bind((host, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
     let options = ServeOptions {
         transport: Transport::Http,
         host: host.to_string(),
         port,
-        health_port: Some(free_port()),
+        health_port: Some(0),
         workspace: Some(workspace),
+        // The operator names the tool policy file of the test home.
+        tool_policy: Some(tumult_test_utils::write_tool_policy(
+            &home.path().join(".admin/.tumult"),
+            std::iter::empty(),
+        )),
     };
     tokio::spawn(async move {
-        if let Err(error) = serve(options).await {
+        if let Err(error) = serve_on(Some(listener), options).await {
             panic!("the test server stopped: {error}");
         }
     });
-    for attempt in 0..100 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port))
-            .await
-            .is_ok()
-        {
-            return TestServer { port, home };
-        }
-        assert!(attempt < 99, "the server never listened on port {port}");
-        // sleep: interval of the bounded connect poll
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    unreachable!("the poll returns or fails above")
+    // The answer comes once the server has read its settings, so a test may
+    // change the environment after this. No path but /mcp has a check.
+    let ready = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    assert_eq!(exchange(port, &ready, None).await.status, 404);
+    TestServer { port, home }
 }
 
 /// One HTTP reply: the status code, the head and the body as text.
@@ -254,7 +281,6 @@ async fn a_client_without_origin_and_without_a_token_gets_401() {
     let reply = exchange(server.port, &post_mcp(server.port, &[], INITIALIZE), None).await;
 
     assert_eq!(reply.status, 401, "{}\n{}", reply.head, reply.body);
-    assert!(reply.body.contains("invalid_token"), "{}", reply.body);
     let challenge = reply
         .header("www-authenticate")
         .expect("a 401 names the scheme");
@@ -308,38 +334,33 @@ async fn the_paths_of_the_removed_sse_transport_get_the_404_of_any_unknown_path(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_client_without_origin_and_with_an_unknown_token_is_refused_by_the_tool() {
+async fn a_client_without_origin_and_with_an_unknown_token_gets_401() {
     let mut env = EnvGuard::lock();
     let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let headers = [("Authorization", "Bearer not-a-configured-token")];
 
-    let reply = call_tool(
+    let reply = exchange(
         server.port,
-        &[("Authorization", "Bearer not-a-configured-token")],
-        WHOAMI,
+        &post_mcp(server.port, &headers, INITIALIZE),
+        None,
     )
     .await;
 
-    assert!(reply.body.contains("Unauthorized"), "{}", reply.body);
-    assert!(
-        !reply.body.contains(r#""authenticated":true"#),
-        "{}",
-        reply.body
-    );
+    assert_eq!(reply.status, 401, "{}\n{}", reply.head, reply.body);
+    assert!(reply.header("mcp-session-id").is_none(), "{}", reply.head);
+    assert!(!reply.body.contains("not-a-configured"), "{}", reply.body);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_client_without_origin_keeps_the_role_check_of_its_token() {
+async fn a_client_without_origin_keeps_the_rule_of_its_shared_token() {
     let mut env = EnvGuard::lock();
     let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-    let bearer = format!("Bearer {VIEWER_TOKEN}");
 
-    let reply = call_tool(server.port, &[("Authorization", &bearer)], RUN_EXPERIMENT).await;
-
-    assert!(
-        reply.body.contains("requires the 'operator' role"),
-        "{}",
-        reply.body
-    );
+    for token in [VIEWER_TOKEN, OPERATOR_TOKEN] {
+        let bearer = format!("Bearer {token}");
+        let reply = call_tool(server.port, &[("Authorization", &bearer)], RUN_EXPERIMENT).await;
+        assert!(reply.body.contains("shared token"), "{}", reply.body);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -464,76 +485,6 @@ async fn a_wide_bind_without_the_setting_refuses_a_host_name_origin() {
     assert_eq!(reply.status, 403, "{}\n{}", reply.head, reply.body);
 }
 
-/// Write an experiment into the workspace of `server`, run it over HTTP with
-/// `option` next to its path, and give the reply and whether it ran.
-async fn run_over_http(server: &TestServer, option: &str) -> (Reply, bool) {
-    let mark = server.home.path().join("ran");
-    let _ = std::fs::remove_file(&mark);
-    crate::tools::test_support::write_marking_experiment(&server.workspace(), &mark);
-    let bearer = format!("Bearer {OPERATOR_TOKEN}");
-    let call = format!(
-        r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"tumult_run_experiment","arguments":{{"experiment_path":"test.toon","force":true,{option}}}}}}}"#
-    );
-    let reply = call_tool(server.port, &[("Authorization", &bearer)], &call).await;
-    (reply, mark.exists())
-}
-
-const NEVER: &str = r#""rollback_strategy":"never""#;
-const NO_INGEST: &str = r#""no_ingest":true"#;
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_run_over_http_is_refused_without_a_rollback_and_without_a_stored_journal() {
-    let mut env = EnvGuard::lock();
-    env.remove(ALLOW_ENV);
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-
-    for (option, argument, name) in [
-        (NEVER, "rollback_strategy", "never"),
-        (NO_INGEST, "no_ingest", "no_ingest"),
-    ] {
-        let (reply, ran) = run_over_http(&server, option).await;
-
-        assert!(!ran, "{option}: {}", reply.body);
-        assert!(reply.body.contains(argument), "{option}: {}", reply.body);
-        assert!(
-            reply.body.contains(&format!("{name} in {ALLOW_ENV}")),
-            "{option}: {}",
-            reply.body
-        );
-    }
-    assert!(!server.workspace().join("journal.toon").exists());
-
-    for option in [
-        r#""rollback_strategy":"always""#,
-        r#""rollback_strategy":"on-deviation","no_ingest":false"#,
-    ] {
-        let (reply, ran) = run_over_http(&server, option).await;
-        assert!(ran, "{option}: {}", reply.body);
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_setting_allows_over_http_the_options_it_names_and_no_other() {
-    for (setting, allowed, refused) in [
-        (" never ", &[NEVER][..], &[NO_INGEST][..]),
-        ("no_ingest", &[NO_INGEST][..], &[NEVER][..]),
-        ("never,no_ingest,", &[NEVER, NO_INGEST][..], &[][..]),
-        ("", &[][..], &[NEVER, NO_INGEST][..]),
-    ] {
-        let mut env = EnvGuard::lock();
-        env.set(ALLOW_ENV, setting);
-        let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-        for option in allowed {
-            let (reply, ran) = run_over_http(&server, option).await;
-            assert!(ran, "{setting:?} {option}: {}", reply.body);
-        }
-        for option in refused {
-            let (reply, ran) = run_over_http(&server, option).await;
-            assert!(!ran, "{setting:?} {option}: {}", reply.body);
-        }
-    }
-}
-
 /// The error of a server over HTTP that `setting` with `value` stops.
 async fn refused_start(setting: &str, value: &str) -> String {
     let home = tempfile::tempdir().unwrap();
@@ -547,8 +498,8 @@ async fn refused_start(setting: &str, value: &str) -> String {
         Duration::from_secs(5),
         serve(ServeOptions {
             transport: Transport::Http,
-            port: free_port(),
-            health_port: Some(free_port()),
+            port: 0,
+            health_port: Some(0),
             workspace: Some(home.path().to_path_buf()),
             ..ServeOptions::default()
         }),
@@ -559,13 +510,6 @@ async fn refused_start(setting: &str, value: &str) -> String {
     started
         .expect_err("a setting that is not valid")
         .to_string()
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_name_the_setting_does_not_know_stops_the_start_over_http() {
-    let error = refused_start(ALLOW_ENV, "never,always").await;
-    assert!(error.contains(ALLOW_ENV), "{error}");
-    assert!(error.contains("'always'"), "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

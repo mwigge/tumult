@@ -73,7 +73,7 @@ standby holds every marker the primary confirmed.
 ## 5. Read which server takes the orders
 
 **Journal checks** has a check that reads a step of the run:
-`step.orders-app-writes-to-the-standby` is `lab-pg-standby:5432`. After
+`step.orders-app-writes-to-the-standby.body.server` is `lab-pg-standby:5432`. After
 the switch, the orders app writes to the standby. Nobody told it to: its
 address names both servers and asks for the one that takes writes. The
 other checks say the run completed, the RTO and the RPO are met, and
@@ -90,8 +90,7 @@ the standby streams a copy, and the orders app writes to lab-pg-primary.
 **What an auditor reads** says what the run shows as evidence: DORA Art.
 11(6), second subparagraph, asks that a switchover is tested.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/dr-switchover-after.png,
-the pair put back and what an auditor reads. -->
+![The pair put back and what an auditor reads](../images/3.0/screenshots/dr-switchover-after.png)
 
 ## Next
 

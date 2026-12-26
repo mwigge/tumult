@@ -13,7 +13,9 @@ mod report_page;
 use std::path::{Path, PathBuf};
 
 use lab::Lab;
-use report_page::{chart_script, columns, has_section, report, section, words};
+use report_page::{
+    chart_script, chart_script_source, columns, has_section, report, section, words,
+};
 use tumult_core::journal::{read_journal, write_journal};
 use tumult_core::slo::{run_impacts, SloDefinition};
 use tumult_core::types::{NfrCriticality, NfrKind, NfrObjective, NfrOperator};
@@ -63,6 +65,7 @@ fn the_report_of_a_run_that_cost_an_slo_is_the_one_kept_with_the_tests() {
     let version = concat!("<strong>Tumult</strong> v", env!("CARGO_PKG_VERSION"));
 
     let html = report(&lab)
+        .replace(&chart_script_source(), "'{sha256 of the script}'")
         .replace(&chart_script(), "{report-charts.js}")
         .replace(version, "<strong>Tumult</strong> v{version}");
 

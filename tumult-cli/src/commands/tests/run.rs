@@ -11,6 +11,7 @@ use tumult_core::execution::RollbackStrategy;
 async fn run_valid_experiment_produces_journal() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     let result = cmd_run(
@@ -35,6 +36,7 @@ async fn run_valid_experiment_produces_journal() {
 fn run_prints_the_sha256_of_the_journal_it_wrote() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -66,6 +68,7 @@ fn run_prints_the_sha256_of_the_journal_it_wrote() {
 async fn run_dry_run_does_not_create_journal() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     let result = cmd_run(
@@ -142,6 +145,7 @@ async fn run_empty_method_returns_error() {
 async fn run_refuses_to_overwrite_existing_journal_without_force() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     // First run writes the journal.
@@ -171,7 +175,11 @@ async fn run_refuses_to_overwrite_existing_journal_without_force() {
     )
     .await
     .unwrap_err();
-    assert!(err.to_string().contains("journal already exists"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("holds the result of an earlier run"),
+        "{err}"
+    );
     assert!(err.to_string().contains("--force"), "{err}");
 
     // With --force the rerun succeeds.
@@ -193,6 +201,7 @@ async fn run_refuses_to_overwrite_existing_journal_without_force() {
 async fn dry_run_ignores_existing_journal() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
     std::fs::write(&journal_path, "previous run").unwrap();
 
@@ -228,6 +237,7 @@ async fn run_config_secrets_experiment_injects_env_and_journals_no_secret() {
     env.set(SECRET_ENV_VAR, SECRET_MARKER);
     let dir = TempDir::new().unwrap();
     let exp_path = write_config_secrets_experiment(dir.path());
+    admin_allows(&mut env, dir.path(), &exp_path);
     let journal_path = dir.path().join("journal.toon");
 
     let result = cmd_run(
@@ -315,6 +325,7 @@ async fn run_with_missing_template_vars_fails_naming_all() {
 async fn run_executes_declared_controls_at_lifecycle_events() {
     let dir = TempDir::new().unwrap();
     let (exp_path, events_file) = write_control_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
 
     cmd_run(
         &exp_path,
@@ -351,6 +362,7 @@ async fn run_executes_declared_controls_at_lifecycle_events() {
 fn validate_valid_experiment_succeeds() {
     let dir = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(dir.path());
+    let _admin = as_admin_of(dir.path(), &exp_path);
 
     let result = cmd_validate(&exp_path, &std::collections::HashMap::new());
     assert!(result.is_ok());
@@ -385,11 +397,11 @@ fn validate_http_provider_returns_unknown_variant_error() {
     let err = cmd_validate(&exp_path, &std::collections::HashMap::new()).unwrap_err();
     let msg = format!("{err:#}");
     assert!(
-        msg.contains("unknown variant `http`"),
+        msg.contains("does not know: 'http' (line "),
         "error should name the unknown provider type: {msg}"
     );
     assert!(
-        msg.contains("expected"),
+        msg.contains("native, script, process"),
         "error should list the supported provider types: {msg}"
     );
 }
@@ -421,7 +433,7 @@ fn discover_nonexistent_plugin_returns_error() {
 #[test]
 fn discover_lists_native_plugins_with_kind_and_functions() {
     let registry = tumult_plugin::registry::PluginRegistry::new();
-    let output = render_discover(None, &registry, native_registry()).unwrap();
+    let output = render_discover(None, &registry, native_registry(), &[]).unwrap();
 
     assert!(output.contains("tumult-kubernetes (native)"));
     assert!(output.contains("tumult-net (native)"));
@@ -441,13 +453,18 @@ fn discover_labels_script_and_native_kinds() {
             name: "broker-kill".into(),
             script: "actions/broker-kill.sh".into(),
             description: "Kill a broker".into(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
+            on_a_service: tumult_plugin::manifest::OnAService::default(),
+            entry_names: None,
+            docker_socket: false,
         }],
         probes: vec![],
     });
 
-    let output = render_discover(None, &registry, native_registry()).unwrap();
+    let output = render_discover(None, &registry, native_registry(), &[]).unwrap();
 
-    assert!(output.contains("(1 script, 5 native)"));
+    assert!(output.contains("(1 script, 8 native)"));
     assert!(output.contains("tumult-kafka (script)"));
     assert!(output.contains("tumult-kafka::broker-kill"));
 }
@@ -455,7 +472,7 @@ fn discover_labels_script_and_native_kinds() {
 #[test]
 fn discover_filter_matches_native_plugin() {
     let registry = tumult_plugin::registry::PluginRegistry::new();
-    let output = render_discover(Some("tumult-ssh"), &registry, native_registry()).unwrap();
+    let output = render_discover(Some("tumult-ssh"), &registry, native_registry(), &[]).unwrap();
 
     assert!(output.contains("Plugin: tumult-ssh (native)"));
     assert!(output.contains("- execute"));
@@ -471,11 +488,21 @@ fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
             name: "break-thing".into(),
             script: "actions/break-thing.sh".into(),
             description: "Break the thing".into(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
+            on_a_service: tumult_plugin::manifest::OnAService::default(),
+            entry_names: None,
+            docker_socket: false,
         }],
         probes: vec![tumult_plugin::manifest::ScriptProbe {
             name: "thing-is-up".into(),
             script: "probes/thing-is-up.sh".into(),
             description: "Say if the thing is up".into(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
+            on_a_service: tumult_plugin::manifest::OnAService::default(),
+            entry_names: None,
+            docker_socket: false,
         }],
     }
 }
@@ -496,7 +523,7 @@ fn discover_lists_each_probe_as_a_probe_and_each_action_as_an_action() {
     let mut registry = tumult_plugin::registry::PluginRegistry::new();
     registry.register_script(example_plugin("tumult-example"));
 
-    let output = render_discover(None, &registry, native_registry()).unwrap();
+    let output = render_discover(None, &registry, native_registry(), &[]).unwrap();
 
     let actions = section(&output, "Actions: ");
     let probes = section(&output, "Probes: ");
@@ -528,7 +555,8 @@ fn discover_of_one_script_plugin_shows_its_actions_and_probes_with_descriptions(
     let mut registry = tumult_plugin::registry::PluginRegistry::new();
     registry.register_script(example_plugin("tumult-example"));
 
-    let output = render_discover(Some("tumult-example"), &registry, native_registry()).unwrap();
+    let output =
+        render_discover(Some("tumult-example"), &registry, native_registry(), &[]).unwrap();
 
     assert_eq!(
         section(&output, "Actions:"),
@@ -544,7 +572,8 @@ fn discover_of_one_script_plugin_shows_its_actions_and_probes_with_descriptions(
 fn discover_of_one_native_plugin_splits_its_actions_and_probes() {
     let registry = tumult_plugin::registry::PluginRegistry::new();
 
-    let output = render_discover(Some("tumult-kubernetes"), &registry, native_registry()).unwrap();
+    let output =
+        render_discover(Some("tumult-kubernetes"), &registry, native_registry(), &[]).unwrap();
 
     let actions = section(&output, "Actions:");
     let probes = section(&output, "Probes:");
@@ -555,42 +584,67 @@ fn discover_of_one_native_plugin_splits_its_actions_and_probes() {
 }
 
 #[test]
+fn discover_of_a_native_plugin_lists_the_arguments_each_function_declares() {
+    let registry = tumult_plugin::registry::PluginRegistry::new();
+
+    let http = render_discover(Some("tumult-http"), &registry, native_registry(), &[]).unwrap();
+    let hold = render_discover(Some("tumult-hold"), &registry, native_registry(), &[]).unwrap();
+
+    assert!(http.starts_with("Plugin: tumult-http (native)\n"), "{http}");
+    assert!(section(&http, "Actions:").contains(&"- send"), "{http}");
+    assert!(section(&http, "Probes:").contains(&"- check"), "{http}");
+    assert!(
+        http.contains("\n      url (text, required): an http or https URL"),
+        "{http}"
+    );
+    assert!(http.contains("\n      deadline_s (number): "), "{http}");
+    assert!(
+        hold.contains("- hold\n      seconds (number, required): how long to wait"),
+        "{hold}"
+    );
+}
+
+#[test]
 fn discover_of_an_unknown_plugin_lists_the_known_names() {
     let mut registry = tumult_plugin::registry::PluginRegistry::new();
     registry.register_script(example_plugin("tumult-example"));
 
-    let err = render_discover(Some("tumult-db"), &registry, native_registry()).unwrap_err();
+    let err = render_discover(Some("tumult-db"), &registry, native_registry(), &[]).unwrap_err();
 
     let message = err.to_string();
     assert!(
-        message.starts_with("plugin 'tumult-db' not found. Discovered 6 plugin(s): "),
+        message.starts_with("plugin 'tumult-db' not found. Discovered 9 plugin(s): "),
         "{message}"
     );
     assert!(
-        message.contains("tumult-cloud, tumult-example, tumult-kubernetes"),
+        message
+            .contains("tumult-cloud, tumult-example, tumult-hold, tumult-http, tumult-kubernetes"),
         "{message}"
     );
 }
 
 #[test]
 fn a_script_plugin_with_the_name_of_a_native_plugin_gets_one_warning() {
-    let found = [
+    let found = ["tumult-ssh", "tumult-example"].map(|name| {
+        let tree = tumult_plugin::tree::PluginTree::from_files(Vec::new(), "");
         tumult_plugin::discovery::DiscoveredPlugin {
-            root: "/plugins/tumult-ssh".into(),
-            manifest: example_plugin("tumult-ssh"),
-        },
-        tumult_plugin::discovery::DiscoveredPlugin {
-            root: "/plugins/tumult-example".into(),
-            manifest: example_plugin("tumult-example"),
-        },
-    ];
+            origin: tumult_plugin::discovery::PluginOrigin::Admin {
+                folder: format!("/plugins/{name}").into(),
+            },
+            digest: tree.digest(),
+            tree: std::sync::Arc::new(tree),
+            manifest: example_plugin(name),
+        }
+    });
 
+    // The CLI names the folder of an admin plugin: its user owns the host.
+    let _shown = HostPathsShown::set(true);
     let warnings = super::super::validate::native_name_warnings(&found, native_registry());
 
     assert_eq!(
         warnings,
         [
-            "script plugin 'tumult-ssh' at /plugins/tumult-ssh has the name of a native plugin; \
+            "script plugin 'tumult-ssh' of the admin folder /plugins/tumult-ssh has the name of a native plugin; \
           plugin names must be unique, so rename it"
         ]
     );
@@ -659,6 +713,7 @@ rollbacks[1]:
         ),
     )
     .unwrap();
+    let _admin = as_admin_of(dir.path(), &experiment);
     let journal = dir.path().join("journal.toon");
     cmd_run_with_baseline_mode(
         &experiment,
@@ -706,6 +761,7 @@ async fn run_with_version(
 ) -> anyhow::Result<tumult_core::types::Journal> {
     let experiment = dir.join("versioned.toon");
     std::fs::write(&experiment, toon).unwrap();
+    let _admin = as_admin_of(dir, &experiment);
     let journal = dir.join("journal.toon");
     cmd_run_with_baseline_mode(
         &experiment,
@@ -840,6 +896,7 @@ async fn run_outage(
     std::fs::write(&up, "").unwrap();
     let experiment = lab.join("outage.toon");
     std::fs::write(&experiment, outage_toon(&up, 0.5)).unwrap();
+    let _admin = as_admin_of(lab, &experiment);
     let journal = lab.join("journal.toon");
     let ended = cmd_run_with_baseline_mode(
         &experiment,
@@ -921,4 +978,26 @@ async fn run_refuses_a_recovery_window_above_an_hour_before_anything_executes() 
     assert!(format!("{error:#}").contains("3600"), "{error:#}");
     assert!(journal.is_none());
     assert!(lab.path().join("up").exists(), "the method ran");
+}
+
+/// The process-wide environment lock, while the texts of this process name
+/// host paths as `shown` says. The old value comes back on drop.
+struct HostPathsShown {
+    old: bool,
+    _env: tumult_test_utils::EnvGuard,
+}
+
+impl HostPathsShown {
+    fn set(shown: bool) -> Self {
+        let env = tumult_test_utils::EnvGuard::lock();
+        let old = tumult_plugin::discovery::host_paths_shown();
+        tumult_plugin::discovery::set_host_paths_shown(shown);
+        Self { old, _env: env }
+    }
+}
+
+impl Drop for HostPathsShown {
+    fn drop(&mut self) {
+        tumult_plugin::discovery::set_host_paths_shown(self.old);
+    }
 }

@@ -75,7 +75,10 @@ The service `checkout` sends one server span. Its resource says:
 - `malformed_id`: the agreed form is lower-case parts joined by `-`, such
   as `cif-0042`, at most 63 characters.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/starmap-spine-checkout.png, the Star Map focused on svc:checkout with depth 2: the team, the entity, the system, the component and the call to ledger. -->
+The demo has a service `checkout` too, declared in its topology file. With the
+focus on it and depth 1, the map shows it with its direct neighbours:
+
+![The Star Map of the demo focused on svc:checkout with depth 1: cdn-edge needs it, and it needs api-worker and session-cache](../images/3.1.2/screenshots/starmap-spine-checkout.png)
 
 Spans show within 30 seconds; `Cache-Control: no-cache` gets a map at most
 2 seconds old. A service with no span in the range is not on the map,
@@ -96,7 +99,7 @@ a database, a broker or a vendor API.
 | Client span of `checkout` | Peer on the map |
 |---|---|
 | `db.system.name=postgresql`, `db.namespace=orders`, `server.address=DB.internal` | `ext:orders`, technology `postgresql`: `db.namespace` comes first |
-| Any client span of `tumult` or `tumult-mcp` | none: these are probes of what Tumult tests |
+| Any client span of `tumult`, `tumult-mcp` or `tumultd` | none: these are probes of what Tumult tests |
 | Past 5,000 pairs of caller and peer | the map says `truncated` |
 
 Each key is in [Star Map mapping](../reference/star-map-mapping.md#ext-peers).

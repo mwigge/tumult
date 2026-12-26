@@ -153,6 +153,40 @@ mod tests {
         );
     }
 
+    /// A lake filled by 3.1.1 may hold a name with a hidden character.
+    #[test]
+    fn a_stored_name_an_import_refuses_now_stays_in_the_suggestion_with_a_word_on_it() {
+        let (_dir, store) = lake();
+        let writer = store.writer().unwrap();
+        for statement in [
+            "INSERT INTO graph_nodes (id, kind, label, attrs) VALUES \
+             ('svc:db\u{200b}', 'service', 'db\u{200b}', '{\"declared\": true}')",
+            "INSERT INTO graph_edges (src, rel, dst, run_id, ts) VALUES \
+             ('svc:ledger', 'depends_on', 'svc:db\u{200b}', '__topology__', 0)",
+        ] {
+            writer.execute(statement, ()).unwrap();
+        }
+        drop(writer);
+        let to_ns = crate::lake::now_ns();
+
+        let text = store
+            .read_only()
+            .unwrap()
+            .suggest_topology("7d", to_ns - 7 * 86_400 * NS, to_ns, &[])
+            .unwrap();
+
+        assert!(text.contains("name = \"db\u{200b}\"\n"), "{text}");
+        assert!(
+            text.contains("\n# - the name \"db<U+200B>\" holds a hidden character\n"),
+            "{text}"
+        );
+        // What the comment names is what the import refuses.
+        assert!(tumult_graph::parse_topology(&text).is_err());
+        let corrected = text.replace('\u{200b}', "");
+        let suggested = tumult_graph::parse_topology(&corrected).expect("parses once corrected");
+        assert_eq!(suggested.services.len(), 5, "{text}");
+    }
+
     #[test]
     fn calls_outside_the_environments_asked_for_suggest_nothing() {
         let (_dir, store) = lake();

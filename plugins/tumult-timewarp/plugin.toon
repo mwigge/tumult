@@ -7,32 +7,146 @@ actions[7]:
   - name: skew-clock
     script: actions/skew-clock.sh
     description: Shift a process's perceived wall-clock by N seconds via libfaketime (per-process, LD_PRELOAD)
+    fits[1]: host
+    on_a_service: listed
+    programs[4]: date,dirname,"docker?","faketime?"
+    arguments[2]:
+      - name: skew_seconds
+        type: integer
+        default: "3600"
+        min: -315360000
+        max: 315360000
+        description: "Offset in seconds; may be negative"
+      - name: target
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Optional container to docker exec into"
   - name: advance-clock-past-cert-expiry
     script: actions/advance-clock-past-cert-expiry.sh
     description: Prove clock skew breaks TLS auth by verifying a short-lived cert at a future time via openssl -attime
+    on_a_service: listed
+    programs[5]: date,dirname,mkdir,openssl,rm
+    arguments[2]:
+      - name: cert_ttl_seconds
+        type: integer
+        default: "5"
+        min: 0
+        max: 31536000
+        description: "cert lifetime in seconds"
+      - name: skew_seconds
+        type: integer
+        default: "8640000"
+        min: 0
+        max: 315360000
+        description: "how far to advance the clock"
   - name: token-ttl
     script: actions/token-ttl.sh
     description: Prove clock skew breaks token auth by validating a short-TTL HMAC token at a skewed now
+    on_a_service: listed
+    programs[6]: cut,date,dirname,mkdir,rm,sha256sum
+    arguments[3]:
+      - name: skew_seconds
+        type: integer
+        default: "3600"
+        min: 0
+        max: 315360000
+        description: "how far to advance the validator's clock"
+      - name: token_secret
+        type: text
+        default: "tumult-timewarp-demo"
+        description: "HMAC secret"
+      - name: token_ttl_seconds
+        type: integer
+        default: "2"
+        min: 0
+        max: 31536000
+        description: "token lifetime in seconds"
   - name: entropy-drain
     script: actions/entropy-drain.sh
     description: Apply /dev/random read pressure with background reader workers (records a pidfile for rollback)
+    fits[1]: host
+    on_a_service: listed
+    programs[11]: cat,date,dd,dirname,mkdir,"openssl?",rm,setsid,sh,sleep,touch
+    arguments[2]:
+      - name: drain_duration
+        type: integer
+        default: "60"
+        min: 0
+        max: 3600
+        description: "seconds each worker runs before self-exit"
+      - name: drain_workers
+        type: integer
+        default: "4"
+        min: 0
+        max: 64
+        description: "number of reader workers"
   - name: rng-pressure
     script: actions/rng-pressure.sh
     description: Sustain crypto/RNG load (random-byte generation loop) to stress the CRNG path (records a pidfile)
+    fits[1]: host
+    on_a_service: listed
+    programs[10]: date,dd,dirname,mkdir,"openssl?",rm,setsid,sh,sleep,touch
+    arguments[2]:
+      - name: rng_duration
+        type: integer
+        default: "60"
+        min: 0
+        max: 3600
+        description: "seconds each worker runs before self-exit"
+      - name: rng_workers
+        type: integer
+        default: "4"
+        min: 0
+        max: 64
+        description: "number of workers"
   - name: stop-entropy-drain
     script: actions/stop-entropy-drain.sh
     description: Rollback — stop entropy-drain / rng-pressure worker process groups via pidfile
+    programs[3]: dirname,rm,tr
   - name: restore-clock
     script: actions/restore-clock.sh
     description: Rollback — remove temp cert/token state (a faketime helper exits with the command it wraps)
+    programs[2]: rm,rmdir
 
-probes[3]:
+probes[4]:
   - name: entropy-available
     script: probes/entropy-available.sh
     description: Read /proc/sys/kernel/random/entropy_avail (available entropy in bits)
+    fits[1]: host
+    programs[3]: cat,dirname,"docker?"
+    arguments[1]:
+      - name: target
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "optional container to read from via docker exec"
   - name: crypto-throughput
     script: probes/crypto-throughput.sh
     description: Measure milliseconds to complete a fixed RNG/crypto operation (higher under pressure)
+    programs[4]: date,dd,dirname,openssl
+    arguments[1]:
+      - name: crypto_bytes
+        type: integer
+        default: "33554432"
+        min: 0
+        max: 1073741824
+        description: "bytes of randomness to generate"
   - name: clock-offset
     script: probes/clock-offset.sh
     description: Measure wall-clock offset in seconds between a target and the runner (0 when clocks agree)
+    fits[1]: host
+    programs[3]: date,dirname,docker
+    arguments[1]:
+      - name: target
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "container to compare against"
+  - name: token-result
+    script: probes/token-result.sh
+    description: The result line that token-ttl wrote in the folder of this run; it runs no check again
+    programs[1]: cat

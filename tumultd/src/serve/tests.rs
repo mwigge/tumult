@@ -594,9 +594,10 @@ fn daemon() -> Daemon {
     let db = dir.path().join("lake.duckdb");
     let store = tumult_lake::Store::open(&db).unwrap();
     let (ingest, writer) = tumult_ingest::IngestWriter::spawn(store.writer().unwrap(), 16);
-    let factory: tumult_ingest::runs::ExecutorFactory = std::sync::Arc::new(|env| {
-        std::sync::Arc::new(tumult_exec::ProviderExecutor::with_injected_env(env))
-    });
+    // The tool policy of the operator, when the test names one.
+    let reader = super::tool_policy_reader(None);
+    let factory: tumult_ingest::runs::ExecutorFactory =
+        std::sync::Arc::new(move |env| tumult_exec::for_service(&reader, env));
     let run_queue = tumult_ingest::RunQueue::spawn(
         ingest.clone(),
         db,
@@ -1129,6 +1130,167 @@ async fn the_daemon_answers_its_unknown_paths_in_the_json_shape_and_pages_with_t
     assert!(result.is_ok(), "daemon returned an error: {result:?}");
 }
 
+/// The headers of `path` that tell a browser what an answer may do.
+#[derive(Debug, PartialEq, Eq)]
+struct Told {
+    policy: Option<String>,
+    sniffing: Option<String>,
+    referrer: Option<String>,
+}
+
+/// What the answer to `GET path` tells a browser, asked for as HTML first
+/// when `as_page`, and its status and body.
+async fn told(http_port: u16, path: &str, as_page: bool) -> (u16, Told, String) {
+    let mut request = reqwest::Client::new().get(format!("http://127.0.0.1:{http_port}{path}"));
+    if as_page {
+        request = request.header("accept", BROWSER_ACCEPT);
+    }
+    let resp = request.send().await.unwrap();
+    let header = |name: &str| {
+        let mut values = resp.headers().get_all(name).iter();
+        let first = values.next().map(|v| v.to_str().unwrap().to_owned());
+        assert!(values.next().is_none(), "{path} has two {name} headers");
+        first
+    };
+    let told = Told {
+        policy: header("content-security-policy"),
+        sniffing: header("x-content-type-options"),
+        referrer: header("referrer-policy"),
+    };
+    (resp.status().as_u16(), told, resp.text().await.unwrap())
+}
+
+/// The sources that `policy` gives for `directive`, or nothing.
+fn sources<'a>(policy: &'a str, directive: &str) -> Option<Vec<&'a str>> {
+    policy.split(';').find_map(|part| {
+        let mut words = part.split_whitespace();
+        (words.next() == Some(directive)).then(|| words.collect())
+    })
+}
+
+/// The whole daemon in-process: each page of Krönika has a policy with the
+/// hash of its own inline script and no way for another site to frame it,
+/// each report has one that lets no script run, and a browser guesses the
+/// type of no answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_daemon_tells_a_browser_what_a_page_a_report_and_an_answer_may_do() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("metrics")).unwrap();
+    std::fs::write(
+        dir.path().join("metrics/experiment_count.yaml"),
+        METRIC_YAML,
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("reports/v2")).unwrap();
+    let kept = "<p>kept</p><script>a()</script>";
+    std::fs::write(dir.path().join("reports/kept.html"), kept).unwrap();
+    std::fs::write(dir.path().join("reports/v2/KRK-kept.html"), kept).unwrap();
+    let (grpc, grpc_port) = loopback_listener().await;
+    let (http, http_port) = loopback_listener().await;
+    daemon_env(&mut env, dir.path(), grpc_port, http_port);
+    let bound = Bound {
+        grpc: Some(grpc),
+        http: Some(http),
+    };
+    let mut daemon = tokio::spawn(serve_on(bound));
+    wait_until_serving(http_port, &mut daemon).await;
+
+    for path in ["/", "/index.html", "/runs.html", "/runs/a/b", "/metrics"] {
+        let (status, told, body) = told(http_port, path, true).await;
+        assert_eq!(status, 200, "{path}");
+        assert_eq!(told.sniffing.as_deref(), Some("nosniff"), "{path}");
+        assert_eq!(told.referrer.as_deref(), Some("same-origin"), "{path}");
+        let policy = told.policy.expect(path);
+        let script = body.split_once("<script>").expect(path).1;
+        let script = script.split_once("</script>").expect(path).0;
+        let hash = format!("'{}'", sha256_source(script));
+        assert_eq!(
+            sources(&policy, "script-src"),
+            Some(vec!["'self'", hash.as_str()]),
+            "{path}: {policy}"
+        );
+        for (directive, only) in [
+            ("default-src", "'none'"),
+            ("base-uri", "'none'"),
+            ("frame-ancestors", "'none'"),
+            ("connect-src", "'self'"),
+            ("img-src", "'self'"),
+            ("frame-src", "'self'"),
+            ("form-action", "'self'"),
+            ("style-src-elem", "'self'"),
+        ] {
+            assert_eq!(
+                sources(&policy, directive),
+                Some(vec![only]),
+                "{path}: {directive} of {policy}"
+            );
+        }
+        assert!(!policy.contains("unsafe-eval"), "{path}: {policy}");
+    }
+
+    for path in [
+        "/report?metric=experiment_count",
+        "/api/reports/kept.html",
+        "/api/reports/v2/KRK-kept/html",
+    ] {
+        let (status, told, body) = told(http_port, path, true).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert_eq!(told.sniffing.as_deref(), Some("nosniff"), "{path}");
+        assert_eq!(told.referrer.as_deref(), Some("same-origin"), "{path}");
+        let policy = told.policy.expect(path);
+        assert_eq!(sources(&policy, "default-src"), Some(vec!["'none'"]));
+        assert_eq!(sources(&policy, "script-src"), None, "{path}: {policy}");
+        assert_eq!(sources(&policy, "frame-ancestors"), Some(vec!["'self'"]));
+        assert_eq!(
+            sources(&policy, "sandbox"),
+            Some(vec![]),
+            "{path}: {policy}"
+        );
+    }
+
+    let asset = UiAssets::iter()
+        .find(|p| p.ends_with(".js"))
+        .expect("the web UI has scripts");
+    for (path, expected) in [
+        (format!("/{asset}"), 200),
+        ("/api/overview".into(), 200),
+        ("/api/nope".into(), 404),
+        ("/healthz".into(), 200),
+        ("/metrics".into(), 200),
+        ("/report".into(), 400),
+        ("/v1/traces".into(), 405),
+    ] {
+        let (status, told, body) = told(http_port, &path, false).await;
+        assert_eq!(status, expected, "{path}: {body}");
+        assert_eq!(told.sniffing.as_deref(), Some("nosniff"), "{path}");
+        assert_eq!(told.policy, None, "{path} is no page");
+    }
+
+    let status = std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(std::process::id().to_string())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let result = tokio::time::timeout(std::time::Duration::from_secs(30), daemon)
+        .await
+        .expect("daemon did not stop within 30s of SIGTERM")
+        .expect("daemon task panicked");
+    assert!(result.is_ok(), "daemon returned an error: {result:?}");
+}
+
+/// The source expression of `script` as a policy names it.
+fn sha256_source(script: &str) -> String {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(script.as_bytes());
+    format!(
+        "sha256-{}",
+        base64::engine::general_purpose::STANDARD.encode(digest)
+    )
+}
+
 /// A client that speaks only `version` of TLS and trusts the CA in
 /// `ca_pem` and no other.
 fn https_client(ca_pem: &str, version: reqwest::tls::Version) -> reqwest::Client {
@@ -1360,11 +1522,12 @@ fn entity_events_follow_the_environment_flag() {
     assert_eq!(on.options().observer, "anonymous");
 }
 
-/// The check of the run queue is the check of `tumult run`, with the
-/// plugins the daemon finds each time a run is dispatched: a script that
-/// is not there is refused, and once it is there the same run passes.
+/// The check of the run queue reads the tool policy each time a run is
+/// dispatched: a script that is not there is refused, a tree that changed
+/// after the admin allowed it is refused with the command that allows it,
+/// and once the admin allows the new tree the same run passes.
 #[test]
-fn the_run_check_reads_the_plugin_folders_each_time() {
+fn the_run_check_reads_the_tool_policy_and_the_plugin_folder_each_time() {
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("lab-target");
@@ -1376,28 +1539,155 @@ fn the_run_check_reads_the_plugin_folders_each_time() {
          description: change the target\nprobes[0]:\n",
     )
     .unwrap();
-    env.set("HOME", dir.path())
-        .set("TUMULT_PLUGIN_PATH", dir.path());
+    env.set("HOME", dir.path());
+    let admin = dir.path().join("admin");
+    tumult_test_utils::allow_plugin_folders(&admin, &[&folder]);
     let experiment = tumult_core::engine::parse_experiment(
         "title: checked\nmethod[1]:\n  - name: fault\n    activity_type: action\n    provider:\n      \
          type: script\n      plugin: lab-target\n      function: take-down\n",
     )
     .unwrap();
-    let check = super::run_check();
+    let check = super::run_check(super::tool_policy_reader(Some(
+        admin.join(".tumult").join("tools.toon"),
+    )));
     let no_vars = std::collections::HashMap::new();
 
-    let refused = check(&experiment, &no_vars).unwrap_err();
+    let missing = check(&experiment, &no_vars).unwrap_err();
     std::fs::write(folder.join("actions/take-down.sh"), "true\n").unwrap();
+    let changed = check(&experiment, &no_vars).unwrap_err();
+    tumult_test_utils::allow_plugin_folders(&admin, &[&folder]);
     let passed = check(&experiment, &no_vars);
 
-    let canonical = std::fs::canonicalize(&folder).unwrap();
-    assert_eq!(
-        refused,
-        format!(
-            "1 step names something this binary cannot run:\n  activity 'fault' uses \
-             lab-target::take-down: script not found: {}/actions/take-down.sh",
-            canonical.display()
-        )
+    assert!(
+        missing.contains("lab-target::take-down: script not found: actions/take-down.sh"),
+        "{missing}"
+    );
+    // The daemon names no folder of its host to a caller: the plugin, both
+    // digests and the command, with the folder left to the admin.
+    assert!(
+        changed.contains("the plugin 'lab-target' of an admin folder changed"),
+        "{changed}"
+    );
+    assert!(
+        changed.contains("tumult tools allow-plugin <folder>"),
+        "{changed}"
+    );
+    assert!(
+        !changed.contains(&dir.path().display().to_string()),
+        "{changed}"
     );
     assert_eq!(passed, Ok(()));
+}
+
+/// The flag of the operator names the tool policy file, else
+/// `TUMULT_TOOL_POLICY`; an empty value names none.
+#[test]
+fn the_operator_names_the_tool_policy_by_flag_else_by_its_variable() {
+    use tumult_core::tool_policy::Reader;
+    let mut env = EnvGuard::lock();
+    let operator = |path: &str| Reader::Service {
+        operator: Some(path.into()),
+    };
+
+    env.set("TUMULT_TOOL_POLICY", "");
+    let empty = super::tool_policy_reader(None);
+    env.set("TUMULT_TOOL_POLICY", "/srv/tools.toon");
+    let named = super::tool_policy_reader(None);
+    let flagged = super::tool_policy_reader(Some("/opt/tools.toon".into()));
+
+    assert_eq!(empty, Reader::Service { operator: None });
+    assert_eq!(named, operator("/srv/tools.toon"));
+    assert_eq!(flagged, operator("/opt/tools.toon"));
+}
+
+/// An SSH step that runs the bundled tool `tumult-process::process-exists`
+/// on `port` of loopback.
+fn bundled_tool_over_ssh(port: u16) -> tumult_core::types::Activity {
+    tumult_core::types::Activity {
+        name: "look on the host".into(),
+        activity_type: tumult_core::types::ActivityType::Probe,
+        provider: tumult_core::types::Provider::Native {
+            plugin: "tumult-ssh".into(),
+            function: "run_tool".into(),
+            arguments: serde_json::json!({
+                "host": "127.0.0.1", "user": "ops", "port": port,
+                "plugin": "tumult-process", "function": "process-exists",
+                "arguments": {"name": "nginx"}
+            })
+            .as_object()
+            .unwrap()
+            .clone()
+            .into_iter()
+            .collect(),
+        },
+        ..tumult_core::types::Activity::default()
+    }
+}
+
+/// A run of the daemon makes no SSH connection to a host that no
+/// `allow_remote` entry of the operator names, with its user and its
+/// port. The entry that `tumult tools allow-step` writes lets it connect.
+#[test]
+fn a_daemon_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
+    let mut env = EnvGuard::lock();
+    let dir = tempfile::tempdir().unwrap();
+    env.set("HOME", dir.path()).set("TUMULT_TOOL_POLICY", "");
+    let door = tumult_test_utils::Door::open();
+    let step = bundled_tool_over_ssh(door.port());
+    let experiment = tumult_core::types::Experiment {
+        title: "remote".into(),
+        method: vec![step.clone()],
+        ..tumult_core::types::Experiment::default()
+    };
+    let factory = |reader: &tumult_core::tool_policy::Reader| {
+        tumult_exec::for_service(reader, std::collections::HashMap::new())
+    };
+
+    let unlisted = factory(&super::tool_policy_reader(None));
+    let refused = unlisted.clear_plan(&experiment).unwrap_err();
+    let outcome = unlisted.execute(&step);
+
+    assert!(
+        refused
+            .named_in(&experiment)
+            .contains("signs in to another machine that this server may not sign in to"),
+        "{}",
+        refused.named_in(&experiment)
+    );
+    assert!(!outcome.success);
+    assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");
+
+    let policy = tumult_test_utils::write_remote_policy(dir.path(), [&step.provider]);
+    let listed = factory(&super::tool_policy_reader(Some(policy)));
+    assert!(listed.clear_plan(&experiment).is_ok());
+    let _ = listed.execute(&step);
+    assert_eq!(door.knocks(), 1, "the listed host was not reached");
+}
+
+/// The start line of a tool policy file that was not taken names the file
+/// and the rule, and no word of the file.
+#[test]
+fn the_start_line_of_a_policy_that_was_not_taken_names_the_file_and_the_rule() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tools.toon");
+    std::fs::write(&path, "secret_word: 1\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path.clone()),
+    };
+
+    let logs = tumult_otel::logging::testing::capture_json(tracing::Level::ERROR, || {
+        super::announce_tool_policy(&reader);
+    });
+    tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+
+    let logged = logs.named("tool_policy.not_taken");
+    assert_eq!(logged.len(), 1, "{}", logs.raw);
+    assert_eq!(logged[0]["file.path"], path.display().to_string());
+    assert_eq!(
+        logged[0]["error.message"],
+        "the tool policy file the operator names is not valid"
+    );
+    assert!(!logs.raw.contains("secret_word"), "{}", logs.raw);
 }

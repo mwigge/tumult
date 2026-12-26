@@ -125,7 +125,7 @@
         { "fact": "objectives.rpo", "op": "equals", "value": "met" },
         { "fact": "rpo_measured_s", "op": "equals", "value": 0 },
         {
-          "fact": "step.orders-app-writes-to-the-standby",
+          "fact": "step.orders-app-writes-to-the-standby.body.server",
           "op": "equals",
           "value": "lab-pg-standby:5432"
         }
@@ -185,7 +185,7 @@
         { "fact": "objectives.rpo", "op": "equals", "value": "met" },
         { "fact": "rpo_measured_s", "op": "at_least", "value": 3 },
         {
-          "fact": "step.orders-app-writes-to-the-standby",
+          "fact": "step.orders-app-writes-to-the-standby.body.server",
           "op": "equals",
           "value": "lab-pg-standby:5432"
         }

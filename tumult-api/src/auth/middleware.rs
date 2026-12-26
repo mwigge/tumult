@@ -3,7 +3,7 @@
 
 use crate::error::ApiError;
 pub(crate) use crate::error::{bad_request, forbidden, not_found, unavailable};
-use crate::handlers::entities::{purge_refused_for_role, INSUFFICIENT_ROLE};
+use crate::handlers::entities::purge_refused_for_role;
 use std::sync::{Arc, Mutex, Once};
 
 use axum::extract::{Request, State};
@@ -25,6 +25,19 @@ use super::{Principal, SESSION_COOKIE};
 
 // ---------------------------------------------------------------------------
 // Middleware
+
+/// What a caller with no session and no token that counts reads. It does
+/// not say which of the two is wrong.
+pub(crate) const NOT_SIGNED_IN: &str = "you are not signed in, or your token is not valid. Sign \
+     in again, or send another token";
+
+/// What a person with the role `role` reads where `needed` is the least.
+fn role_refusal(role: Role, needed: Role) -> String {
+    format!(
+        "your role is {role}, and this needs the role {needed}. Ask an admin of Tumult to do it, or \
+         to change your role"
+    )
+}
 
 /// 401 JSON response.
 pub(crate) fn unauthorized(msg: &str) -> ApiError {
@@ -78,31 +91,81 @@ pub(crate) fn session_set_cookie(value: &str, max_age_s: i64, secure: bool) -> S
 enum Resolve {
     /// Zero users: auth is open.
     Open,
-    /// Valid credential (the token hash to touch, when a bearer token
-    /// authenticated).
-    Authenticated(Principal, Option<String>),
+    /// Valid credential: the id of the token when it is a token for MCP,
+    /// the principal, and the token hash to touch, when a bearer token
+    /// authenticated.
+    Authenticated(Option<String>, Principal, Option<String>),
     /// No/invalid credential, disabled user, or unparseable stored role.
     Rejected,
 }
 
+/// The route where the MCP server asks who a token for MCP names. Only a
+/// token for MCP opens it: a token for the API, or a session, names no one
+/// there.
+const MCP_PRINCIPAL_PATH: &str = "/api/mcp/principal";
+
+/// The routes a token for MCP opens besides [`MCP_PRINCIPAL_PATH`] and the
+/// reads of [`crate::mcp_reads::READS`], as a token for the API does: the
+/// MCP server looks at a run and asks for it as the user of the token. A
+/// token for MCP opens no other route: none that approves, rejects or stops
+/// a run, or breaks the glass.
+const ALSO_FOR_MCP: &[(&str, &str)] = &[
+    ("POST", "/api/drafts"),
+    ("POST", "/api/runs"),
+    ("POST", "/api/runs/dry-run"),
+    ("POST", "/api/runs/validate"),
+];
+
+/// The kinds of token a request to `method` and `path` may carry.
+fn token_kinds_for(method: &str, path: &str) -> &'static [&'static str] {
+    if (method, path) == ("GET", MCP_PRINCIPAL_PATH) {
+        return &[tumult_lake::TOKEN_FOR_MCP];
+    }
+    if ALSO_FOR_MCP.contains(&(method, path)) || crate::mcp_reads::opens(method, path) {
+        return &[tumult_lake::TOKEN_FOR_API, tumult_lake::TOKEN_FOR_MCP];
+    }
+    &[tumult_lake::TOKEN_FOR_API]
+}
+
+/// The header in which the MCP server names the client of the agent.
+const AGENT_CLIENT_HEADER: &str = "tumult-agent-client";
+
+/// The name of the client of an agent, from `headers`, as text that is
+/// safe to keep; see [`tumult_auth::client_name`].
+fn agent_client(headers: &HeaderMap) -> String {
+    let said = headers
+        .get(AGENT_CLIENT_HEADER)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    tumult_auth::client_name(said.as_deref())
+}
+
 /// Resolve the request's credentials against the store. Runs inside
-/// `spawn_blocking` (DuckDB is synchronous).
+/// `spawn_blocking` (DuckDB is synchronous). A bearer token counts only
+/// when its kind is one of `kinds`; a session counts only where a token
+/// for the API does.
 fn resolve(
     reader: &Reader,
     bearer: Option<&str>,
     cookie: Option<&str>,
     now: i64,
+    kinds: &[&str],
 ) -> Result<Resolve, String> {
     if !reader.real_users_exist().map_err(|e| e.to_string())? {
         return Ok(Resolve::Open);
     }
+    let cookie = cookie.filter(|_| kinds.contains(&tumult_lake::TOKEN_FOR_API));
+    let mut for_mcp = None;
     let resolved: Option<(UserRow, Option<String>)> =
         if let Some(token) = bearer.filter(|t| t.starts_with("kro_")) {
             let hash = tumult_auth::sha256_hex(token);
             reader
                 .token_with_user(&hash, now)
                 .map_err(|e| e.to_string())?
-                .map(|(_, user)| (user, Some(hash)))
+                .filter(|(token, _)| kinds.contains(&token.kind.as_str()))
+                .map(|(token, user)| {
+                    for_mcp = (token.kind == tumult_lake::TOKEN_FOR_MCP).then_some(token.id);
+                    (user, Some(hash))
+                })
         } else if let Some(session_id) = cookie {
             let hash = tumult_auth::sha256_hex(session_id);
             reader
@@ -126,6 +189,7 @@ fn resolve(
         .user_env_scopes(&user.id)
         .map_err(|e| e.to_string())?;
     Ok(Resolve::Authenticated(
+        for_mcp,
         Principal {
             user_id: user.id,
             username: user.username,
@@ -133,6 +197,9 @@ fn resolve(
             env_scopes,
             must_change: user.must_change,
             synthetic: false,
+            through_agent: None,
+            for_a_client: false,
+            by_token: token_hash.is_some(),
         },
         token_hash,
     ))
@@ -175,9 +242,10 @@ pub async fn auth_middleware(
     let cookie = session_cookie(req.headers());
     let now = now_ns();
     let db = state.db_path.as_ref().clone();
+    let kinds = token_kinds_for(&method, &path);
     let resolved = tokio::task::spawn_blocking(move || {
         let reader = Store::at(&db).read_only().map_err(|e| e.to_string())?;
-        resolve(&reader, bearer.as_deref(), cookie.as_deref(), now)
+        resolve(&reader, bearer.as_deref(), cookie.as_deref(), now, kinds)
     })
     .await;
     let resolved = match resolved {
@@ -190,15 +258,24 @@ pub async fn auth_middleware(
         Resolve::Open => {
             // Zero users: the API behaves exactly as before auth existed.
             warn_open_auth_once();
-            req.extensions_mut().insert(Principal::synthetic());
+            let mut principal = Principal::synthetic();
+            principal.for_a_client = req.headers().contains_key(AGENT_CLIENT_HEADER);
+            req.extensions_mut().insert(principal);
         }
         Resolve::Rejected => {
             if !is_login && !is_me {
-                return unauthorized("authentication required").into_response();
+                return unauthorized(NOT_SIGNED_IN).into_response();
             }
             // login / me pass through without a principal.
         }
-        Resolve::Authenticated(principal, token_hash) => {
+        Resolve::Authenticated(for_mcp, mut principal, token_hash) => {
+            principal.for_a_client = req.headers().contains_key(AGENT_CLIENT_HEADER);
+            if let Some(token_id) = for_mcp {
+                principal.through_agent = Some(crate::auth::Agent {
+                    client: agent_client(req.headers()),
+                    token_id,
+                });
+            }
             if is_login || is_me {
                 // Already-authenticated callers may re-login or inspect
                 // themselves; no gates apply to these two routes.
@@ -252,14 +329,25 @@ pub async fn auth_middleware(
             ]
             .iter()
             .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
-            if global_resource && !principal.env_scopes.is_empty() {
-                return forbidden("this global operation requires an unscoped principal")
+            // A user with environments makes, lists and revokes their own
+            // tokens for MCP: they have the same environments, and the
+            // handler checks the rest.
+            let own_token = (method == "POST" && path == "/api/tokens")
+                || (method == "GET" && path == "/api/tokens/mine")
+                || (method == "POST"
+                    && matches!(
+                        path.split('/').collect::<Vec<_>>()[..],
+                        ["", "api", "tokens", _, "revoke"]
+                    ));
+            if global_resource && !own_token && !principal.env_scopes.is_empty() {
+                return forbidden("you may act only in some environments, and this belongs to all of them. Ask an \
+                     admin who may act in every environment")
                     .into_response();
             }
             let required = required_role(&method, &path);
             if principal.role < required {
                 purge_refused_for_role(&method, req.uri(), &principal);
-                return forbidden(INSUFFICIENT_ROLE).into_response();
+                return forbidden(role_refusal(principal.role, required)).into_response();
             }
             req.extensions_mut().insert(principal);
         }

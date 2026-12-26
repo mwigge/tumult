@@ -40,9 +40,11 @@ steady_state_hypothesis:
     - name: redis-ping
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "docker exec docker-redis-1 redis-cli ping"
+        type: script
+        plugin: tumult-db-redis
+        function: redis-ping
+        arguments:
+          container_id: docker-redis-1
         timeout_s: 5.0
       tolerance:
         type: regex
@@ -52,23 +54,29 @@ method[3]:
   - name: pause-container
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker pause docker-redis-1 && echo paused"
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 10.0
   - name: unpause-container
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause docker-redis-1 && echo unpaused"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 10.0
   - name: verify-recovered
     activity_type: probe
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker exec docker-redis-1 redis-cli ping"
+      type: script
+      plugin: tumult-db-redis
+      function: redis-ping
+      arguments:
+        container_id: docker-redis-1
       timeout_s: 5.0
     tolerance:
       type: regex
@@ -78,9 +86,12 @@ rollbacks[1]:
   - name: ensure-unpaused
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause docker-redis-1 2>/dev/null || true"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: docker-redis-1
+        if_not: not-paused
       timeout_s: 10.0
 ```
 
@@ -108,6 +119,7 @@ flowchart TD
 | `steady_state_hypothesis` | object | A `title` and at least one probe in `probes`: what healthy is | |
 | `method` | list of steps | Required. The steps that inject and observe the fault | |
 | `rollbacks` | list of steps | The steps that undo the fault | |
+| `rollbacks_only_after_method` | true or false | Run the rollbacks only once the method started. Default `false` | `true` |
 | `guards` | list | Probes read during the method. See [Guards and controls](#guards-and-controls) | |
 | `controls` | list | Hooks called at each event of the run. See [Guards and controls](#guards-and-controls) | |
 | `configuration`, `secrets` | map | Values for the steps. See [Variables and secrets](variables-and-secrets.md) | |
@@ -140,14 +152,14 @@ written twice, is an error.
 
 | Provider `type` | Fields | Runs | Example |
 |---|---|---|---|
-| `process` | `path`, `arguments` (list), `env` (map), `timeout_s` | A program on this machine. Use `curl` to probe an HTTP endpoint | `path: sh` |
+| `process` | `path`, `arguments` (list), `env` (map), `timeout_s` | A program on this machine. It runs only under an `allow_steps` entry of the tool policy. To probe an HTTP endpoint, use `tumult-http` | `path: sh` |
 | `script` | `plugin`, `function`, `arguments` (map), `timeout_s` | An action or probe of a script plugin, through `/bin/sh` (not on Windows) | `plugin: tumult-db-postgres` |
-| `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-ssh`, `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows` | `plugin: tumult-kubernetes` |
+| `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-ssh`, `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`, `tumult-http`, `tumult-hold` | `plugin: tumult-kubernetes` |
 
 | Note | Detail |
 |---|---|
 | `env` of a `process` step | A number or `true` is passed as text: `WORKERS: 4` needs no quotes |
-| Where a script plugin is found | `./plugins/`, then `~/.tumult/plugins/`, then `TUMULT_PLUGIN_PATH`. `tumult discover` lists them |
+| Where a script plugin is found | In the binary, or in a folder an admin allows with `tumult tools allow-plugin`. `tumult discover` lists them |
 | Script arguments | Environment variables: `dns_domain` becomes `TUMULT_DNS_DOMAIN` |
 | Where a step runs | On the machine that runs Tumult. Use [tumult-ssh](../plugins/tumult-ssh.md) (`execute`) or [tumult-kubernetes](../plugins/tumult-kubernetes.md) to reach further |
 
@@ -195,8 +207,17 @@ it still run, and so does the steady state after the method.
 | `name` | text | | `checkout-answers` |
 | `probe` | step | Read once a second while the method runs. It must have a tolerance: the safe range | |
 | `min_breaches` | number | How many reads in a row outside the tolerance stop the run. Default 1, at least 1 | `3` |
+| `back_within_s` | number | For a method whose first step takes the target down by design: the seconds from the start of the method in which it has to be healthy again. Above 0, at most 3600 | `10` |
 
 A breach stops the method, runs the rollbacks and ends the run `halted`.
+
+With `back_within_s`, a failed read before that time is the planned outage. At
+that time the guard reads once more, and a target that is still not healthy
+halts the run. Such a read may take one and a half times the pause between two
+reads. The outage is over with the first healthy read: from then on
+`min_breaches` counts as in any other guard. When no read saw the outage, the
+run ends `failed`: it shows nothing. It is no recovery target, so
+the run does not become a DR test. For that, set `rto_target_s`.
 
 | Control field | Type | What it means |
 |---|---|---|
@@ -215,12 +236,15 @@ guards[1]:
       name: checkout-health
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[2]: "-fsS", "http://localhost:8080/health"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          body_contains: ok
       tolerance:
         type: regex
-        pattern: "ok"
+        pattern: "\"status\":2[0-9][0-9]"
 
 controls[1]:
   - name: event-log
@@ -233,9 +257,11 @@ method[1]:
   - name: restart-cache
     activity_type: action
     provider:
-      type: process
-      path: docker
-      arguments[2]: "restart", "checkout-cache-1"
+      type: script
+      plugin: tumult-containers
+      function: restart-container
+      arguments:
+        container_id: checkout-cache-1
 ```
 
 Events, in order: `before_experiment`, `before_hypothesis`,
@@ -247,8 +273,9 @@ Events, in order: `before_experiment`, `before_hypothesis`,
 | `process` | `TUMULT_CONTROL_EVENT` | `TUMULT_CONTROL_ACTIVITY` |
 | `script` or `native` | the argument `control_event` | the argument `control_activity` |
 
-A value the file sets for these names wins. A failing control is logged
-and the run goes on.
+Only Tumult sets these values. A step or a control that sets one of
+them is refused before it starts. A failing control is logged and the
+run goes on.
 
 ## Rollbacks
 
@@ -262,6 +289,16 @@ and the run goes on.
 
 An aborted run started no fault, yet its rollbacks run: make them safe on
 a healthy system.
+
+Set `rollbacks_only_after_method: true` when an undo would change a target
+that was already down. Then a run whose check before fails runs no
+rollback, whatever the strategy. Nor does a run that a guard or a stop ends
+before its first step started. A run that started a step runs them as the
+strategy says, also when that step was stopped at once. On the daemon this holds for a stop that comes after
+the run ended, and for a run found after a crash: before the first method
+step, the daemon writes `method_started` to the audit of the run. A run
+found after a crash with no such event gets no rollback; with it, the run
+is rolled back.
 
 ## Objectives
 
@@ -397,7 +434,7 @@ during the pause failed (`ok: false`); the read after passed.
 | `probe_samples` | `probe_samples` | 2: one `during`, one `post` |
 | `objectives.verdicts` | `nfr_verdicts` | 0: the file has no objectives |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-validate.png, tumult validate examples/container-pause-recovery.toon in a terminal, and the line that says the file is valid. -->
+![tumult validate examples/container-pause-recovery.toon in a terminal, and the line that says the file is valid](../images/3.1.2/screenshots/terminal-validate.png)
 
 ## Write it in the web UI
 

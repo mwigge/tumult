@@ -164,5 +164,8 @@ right, the lesson is done.
 
 ## Next
 
-This is the last lesson of the DR lab. Select **Back to all labs**. To
-start the DR lab again from nothing, see [Reset a lab](reset-a-lab.md).
+This is the last lesson of the DR lab. Select **Back to all labs**.
+
+- Test your own restore or failover: [Your own server](your-own-server.md),
+  then [Write a DR test](../guides/dr-write-a-test.md).
+- Start the DR lab again from nothing: [Reset a lab](reset-a-lab.md).

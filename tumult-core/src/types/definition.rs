@@ -102,6 +102,14 @@ pub struct Guard {
     /// transient spikes. Defaults to 1 (halt on the first breach).
     #[serde(default = "default_min_breaches")]
     pub min_breaches: u32,
+    /// For a method whose first step takes the target down by design: the
+    /// seconds from the start of the method in which it has to be healthy
+    /// again. A failed look before that is the planned outage. A target that
+    /// is not back by then halts the run, and a run in which no look saw the
+    /// outage fails: it shows nothing. It is no recovery target
+    /// (`rto_target_s`): the run stays an experiment, not a DR test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_within_s: Option<f64>,
 }
 
 fn default_min_breaches() -> u32 {
@@ -290,7 +298,14 @@ pub struct LoadConfig {
     /// Traffic shape; `None` is a flat `vus` for `duration_s`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<LoadProfile>,
+    /// The most requests a second of all users together, 1 to
+    /// [`MAX_LOAD_RPS`]; `None` is as many as the users can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rps: Option<u32>,
 }
+
+/// The highest `max_rps` a load may name.
+pub const MAX_LOAD_RPS: u32 = 10_000;
 
 // ── Regulatory Mapping ─────────────────────────────────────────
 
@@ -514,6 +529,13 @@ pub struct Experiment {
     /// Activities executed to undo injected faults, per the rollback strategy.
     #[serde(default)]
     pub rollbacks: Vec<Activity>,
+    /// Run the rollbacks only once the method has started. When the steady
+    /// state fails before the method, nothing was injected, so no rollback
+    /// runs, whatever the rollback strategy: an undo would change a target
+    /// that was already in that state. `false` (the default) keeps the
+    /// rollbacks of an aborted run.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rollbacks_only_after_method: bool,
     /// Phase 0 prediction, recorded in the journal for analysis.
     #[serde(default)]
     pub estimate: Option<Estimate>,
@@ -549,12 +571,19 @@ impl Default for Experiment {
             max_concurrent_faults: None,
             method: vec![],
             rollbacks: vec![],
+            rollbacks_only_after_method: false,
             estimate: None,
             baseline: None,
             load: None,
             regulatory: None,
         }
     }
+}
+
+/// Whether `flag` is unset, so a field left at its default is not written.
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 fn default_version() -> String {
@@ -596,6 +625,62 @@ impl Experiment {
                 .count(),
         }
     }
+
+    /// Whether this plan names another environment for its target than `env`,
+    /// in any case and without the spaces around it. One that names none is
+    /// for no other.
+    #[must_use]
+    pub fn is_for_another_environment(&self, env: &str) -> bool {
+        let named = self.target.as_ref().and_then(|t| t.environment.as_deref());
+        named
+            .map(str::trim)
+            .is_some_and(|named| !named.is_empty() && !named.eq_ignore_ascii_case(env.trim()))
+    }
+
+    /// Whether nothing in this plan can act: every step the engine runs is a
+    /// probe, and there is no control and no load. A control runs a provider
+    /// at each of its hooks and has no type that says it only reads, and a
+    /// load sends traffic, so each of them acts.
+    #[must_use]
+    pub fn only_measures(&self) -> bool {
+        // Each field is named, with no `..`: a new one does not compile
+        // until someone says here whether it can act.
+        let Self {
+            method,
+            rollbacks,
+            steady_state_hypothesis,
+            guards,
+            controls,
+            load,
+            version: _,
+            title: _,
+            description: _,
+            tags: _,
+            kind: _,
+            target: _,
+            nfr: _,
+            rto_target_s: _,
+            rpo_target_s: _,
+            recovery: _,
+            configuration: _,
+            secrets: _,
+            blast_radius: _,
+            max_concurrent_faults: _,
+            rollbacks_only_after_method: _,
+            estimate: _,
+            baseline: _,
+            regulatory: _,
+        } = self;
+        let steady_state = steady_state_hypothesis.iter().flat_map(|h| &h.probes);
+        let mut steps = method
+            .iter()
+            .chain(rollbacks)
+            .chain(steady_state)
+            .chain(guards.iter().map(|guard| &guard.probe));
+        controls.is_empty()
+            && load.is_none()
+            && steps.all(|step| step.activity_type == ActivityType::Probe)
+    }
 }
 
 #[cfg(test)]
@@ -605,6 +690,104 @@ mod tests {
     use indexmap::IndexMap;
     use std::collections::HashMap;
     use std::path::PathBuf;
+
+    fn step(activity_type: ActivityType) -> Activity {
+        Activity {
+            activity_type,
+            ..Activity::default()
+        }
+    }
+
+    /// A plan with a probe in each place that has steps.
+    fn a_probe_in_each_place() -> Experiment {
+        Experiment {
+            method: vec![step(ActivityType::Probe)],
+            rollbacks: vec![step(ActivityType::Probe)],
+            steady_state_hypothesis: Some(Hypothesis {
+                title: "up".into(),
+                probes: vec![step(ActivityType::Probe)],
+            }),
+            guards: vec![Guard {
+                name: "limit".into(),
+                probe: step(ActivityType::Probe),
+                min_breaches: 1,
+                back_within_s: None,
+            }],
+            ..Experiment::default()
+        }
+    }
+
+    #[test]
+    fn a_plan_is_for_another_environment_only_when_it_names_one() {
+        for (named, env, another) in [
+            (None, "dev", false),
+            (Some(" "), "dev", false),
+            (Some("dev"), "dev", false),
+            (Some(" Dev "), " dEV", false),
+            (Some("staging"), "dev", true),
+        ] {
+            let target = named.map(|name| ExperimentTarget {
+                system: "orders".into(),
+                technology: None,
+                environment: Some(name.into()),
+                criticality: None,
+                namespace: None,
+                version: None,
+            });
+            let plan = Experiment {
+                target,
+                ..Experiment::default()
+            };
+            let found = plan.is_for_another_environment(env);
+            assert_eq!(found, another, "{named:?} {env:?}");
+        }
+    }
+
+    #[test]
+    fn a_plan_only_measures_when_no_place_of_it_can_act() {
+        type Change = fn(&mut Experiment);
+        let probes = a_probe_in_each_place();
+        assert!(probes.only_measures());
+        assert!(Experiment::default().only_measures());
+
+        let places: [(&str, Change); 6] = [
+            ("the method", |plan| {
+                plan.method.push(step(ActivityType::Action));
+            }),
+            ("the rollbacks", |plan| {
+                plan.rollbacks.push(step(ActivityType::Action));
+            }),
+            ("the steady state", |plan| {
+                let steady_state = plan.steady_state_hypothesis.as_mut().unwrap();
+                steady_state.probes.push(step(ActivityType::Action));
+            }),
+            ("a guard", |plan| {
+                plan.guards[0].probe = step(ActivityType::Action);
+            }),
+            ("a control", |plan| {
+                plan.controls.push(Control {
+                    name: "watch".into(),
+                    provider: step(ActivityType::Probe).provider,
+                });
+            }),
+            ("the load", |plan| {
+                plan.load = Some(LoadConfig {
+                    tool: LoadTool::Oha,
+                    script: PathBuf::from("http://127.0.0.1:9/"),
+                    vus: Some(1),
+                    duration_s: Some(1.0),
+                    thresholds: HashMap::new(),
+                    profile: None,
+                    max_rps: None,
+                });
+            }),
+        ];
+        for (place, acts_in) in places {
+            let mut plan = probes.clone();
+            acts_in(&mut plan);
+            assert!(!plan.only_measures(), "{place} acts");
+        }
+    }
 
     #[test]
     fn activity_with_label_selector_round_trips() {
@@ -744,6 +927,7 @@ mod tests {
                 ("http_req_failed_rate".into(), 0.01),
             ]),
             profile: None,
+            max_rps: None,
         };
         let decoded: LoadConfig = toon_round_trip(&config);
         assert_eq!(decoded, config);
@@ -801,7 +985,7 @@ mod tests {
                     description: d\n    evidence: e\n";
         let plain: RegulatoryMapping = toon_format::decode_default(text).unwrap();
         assert!(plain.scenarios.is_empty());
-        let written = toon_format::encode_default(&plain).unwrap();
+        let written = crate::toon::write(&plain).unwrap();
         assert!(!written.contains("scenarios"), "{written}");
 
         let tagged = format!("{text}scenarios[2]: power_outage,premises_loss\n");
@@ -831,6 +1015,7 @@ mod tests {
             rpo_target_s: None,
             recovery: None,
             method: vec![],
+            rollbacks_only_after_method: false,
             rollbacks: vec![],
             estimate: None,
             baseline: None,
@@ -865,6 +1050,7 @@ mod tests {
                 label_selector: None,
             },
             min_breaches: 3,
+            back_within_s: None,
         };
         let decoded: Guard = toon_round_trip(&guard);
         assert_eq!(decoded, guard);
@@ -891,6 +1077,7 @@ mod tests {
                     ..Default::default()
                 },
                 min_breaches: 2,
+                back_within_s: None,
             }],
             blast_radius: Some("payments namespace only".into()),
             max_concurrent_faults: Some(2),
@@ -957,7 +1144,7 @@ mod tests {
         // block.
         let old: Experiment = toon_format::decode_default("title: t\n").expect("parse");
         assert_eq!(old.recovery, None);
-        let written = toon_format::encode_default(&old).expect("encode");
+        let written = crate::toon::write(&old).expect("encode");
         assert!(!written.contains("recovery"), "{written}");
 
         // A key the block does not know is an error.
@@ -1050,7 +1237,7 @@ mod tests {
 
         let without = spike.replace("    sample_interval_s: 2\n", "");
         let exp: Experiment = toon_format::decode_default(&without).expect("parse spike");
-        let written = toon_format::encode_default(&exp).expect("encode");
+        let written = crate::toon::write(&exp).expect("encode");
         assert!(!written.contains("sample_interval_s"), "{written}");
     }
 
@@ -1059,7 +1246,7 @@ mod tests {
         let toon = "title: t\nload:\n  tool: k6\n  script: load.js\n";
         let exp: Experiment = toon_format::decode_default(toon).expect("parse");
         assert_eq!(exp.load.as_ref().and_then(|l| l.profile.clone()), None);
-        let encoded = toon_format::encode_default(&exp).expect("encode");
+        let encoded = crate::toon::write(&exp).expect("encode");
         assert!(!encoded.contains("profile"), "{encoded}");
     }
 

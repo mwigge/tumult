@@ -14,10 +14,11 @@ steady_state_hypothesis:
     - name: broker-answers
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "echo healthy"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: healthy
       tolerance:
         type: regex
         pattern: "^healthy$"
@@ -26,9 +27,10 @@ method[1]:
   - name: restart-broker
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 1; echo restarted"
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 1
 
 rollbacks[0]:

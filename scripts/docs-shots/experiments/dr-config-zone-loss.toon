@@ -1,5 +1,5 @@
 title: config-service zone loss, no failover
-description: Disaster recovery test of the config store of the docs pictures that does not recover. The store is lost and nothing brings it back while the run watches, so the run breaches its RTO with the time it watched as a lower bound. The rollback restores the backup. The lab is a folder of files that data.py makes.
+description: Disaster recovery test of the config store of the docs pictures that does not recover. The store is lost and nothing brings it back while the run watches, so the run breaches its RTO with the time it watched as a lower bound. The rollback restores the backup. The store is a file of tumult-rehearsal in the folder of the run, with one marker kept and backed up before the run.
 
 tags[2]: dr, zone-loss
 kind: dr
@@ -12,34 +12,69 @@ recovery:
   window_s: 12
   interval_s: 1
 
+controls[2]:
+  - name: seed-the-store
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: write-markers
+      arguments:
+        area: config
+        at: before_experiment
+        name: store
+        ledger: ledger
+        marker_count: 1
+      timeout_s: 5.0
+  - name: seed-the-backup
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: copy-file
+      arguments:
+        area: config
+        at: before_experiment
+        from: store
+        to: backup
+      timeout_s: 5.0
+
 steady_state_hypothesis:
   title: The config store answers
   probes[1]:
     - name: store-answers
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[3]: "${lab}/lab.sh", "${lab}", up
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: config
+          name: store
         timeout_s: 5.0
       tolerance:
         type: regex
-        pattern: "^up$"
+        pattern: "^present$"
 
 method[1]:
   - name: lose-the-zone
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "rm -f '${lab}/up' '${lab}/store' && echo the store is gone"
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: config
+        name: store
       timeout_s: 5.0
 
 rollbacks[1]:
   - name: restore-the-backup
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[3]: "${lab}/lab.sh", "${lab}", restore
+      type: script
+      plugin: tumult-rehearsal
+      function: copy-file
+      arguments:
+        area: config
+        from: backup
+        to: store
       timeout_s: 5.0

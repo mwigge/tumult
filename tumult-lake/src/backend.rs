@@ -190,6 +190,8 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         };
 
         assert!(backend.ingest_journal(&journal).unwrap());
@@ -240,6 +242,8 @@ mod tests {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         };
         // First pass: all three are new. Second pass: all duplicates.
         let batch = [journal("bj-1"), journal("bj-2"), journal("bj-3")];

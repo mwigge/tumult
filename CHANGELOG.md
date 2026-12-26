@@ -6,85 +6,313 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+An experiment now runs only the tools Tumult provides, and an agent asks for a run in place of starting one. Read [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md) before you upgrade: it has one row for each breaking change, with who it touches and what to do.
+
+### Breaking changes
+
+Experiments:
+
+- A `process` step or an SSH command runs only under an exact entry of an admin in the [tool policy file](docs/security/tool-policy-file.md). `tumult tools allow-step <experiment> <activity>` writes the entry.
+- A script plugin of your own runs only from a folder that `tumult tools allow-plugin <folder>` lists, with the digest of its files. Run the command again after each change of the plugin.
+- A plugin of your own declares its arguments and programs in its manifest, and can not have the name of a plugin of Tumult.
+- An experiment can not name a program or an image that a plugin starts, such as `k6_binary`, `kafka_dir` or `pumba_image`. The refusal names the variable the operator sets in its place.
+- A plugin refuses an argument it does not declare, a name in another case, and a value outside its limits. `tumult discover --plugin <name>` lists what it takes.
+- A file that a step names, such as a backup, stays in the folder for files: `~/.tumult/files`, or the one `TUMULT_FILES_DIR` names.
+- A step starts with a small environment and a `HOME` of its run. `tumult tools allow-step-env <NAME>` passes one more variable, such as `DOCKER_HOST`.
+- A step may not set a variable that changes how a shell, the loader, a tool, TLS or a proxy works.
+- `tumult run`, its `--dry-run` and `tumult gameday run` refuse a plan before the first fault when a program is missing. `tumult validate` only warns.
+- A GameDay file whose shared `load` breaks a rule of an experiment's load, such as `max_rps: 0`, is refused.
+- A script step ends after 300 seconds when it gives no `timeout_s`, and may ask for 3600 at most.
+- `tumult-process` takes a `name` as the whole name of a process, and signals one process unless the step gives `count`.
+- `kill-broker` of `tumult-kafka` no longer takes `broker_host`, and the timewarp actions no longer take `tw_state_dir`. Both keep to the machine or the run they act in.
+- k6 no longer downloads another k6 for a script that needs an extension. Name your own in `TUMULT_K6_BINARY` for a `load:` block.
+- A process that a script leaves behind keeps the run waiting in `rollback_pending`. `tumult run` names the process and exits 1.
+- A proxy of `tumult-net` ends with the run that started it, and `stop_proxy` stops only the proxy of its own run.
+- The templates `cpu-stress` and `memory-stress` take `seconds`, `net-latency` takes `delay_ms`, and `clock-skew` takes no `plugins_dir`. The scaffold takes `probe_url` in place of `probe_command`.
+- A TOON file is read by version 0.7 of the format. An experiment or a GameDay with a value that 3.1.1 read otherwise, such as `1.` or a tab at the end, is refused with its line and what to write. A key written twice is refused in every kind of file. See [Older TOON files](docs/security/upgrade-to-3-1-2.md#older-toon-files).
+
+The daemon and the MCP server:
+
+- A run on a service reaches only the hosts, containers, namespaces and cloud functions the operator lists. See [Set up a daemon after the upgrade](docs/security/daemon-after-the-upgrade.md).
+- A bundled function that drops data or acts on the host of the service runs there only under an entry of `tumult tools allow-function`.
+- A run on a service reads a variable or a secret file of its host only when `env_names` or `secret_sources` lists it. See [Server values](docs/security/server-values.md).
+- A k6 script on a service is a bundled one, or a file in a read-only folder that `load_scripts` lists.
+- There is one tool policy file. A file you name beside `/etc/tumult/tools.toon` is an error, and nothing starts.
+- One person approves a run, whatever its tier. For T3 that person is an admin.
+- The person who asked for a run may approve it outside production. 3.1.1 refused that everywhere. In production another person approves, and also where the operator says nothing. Set `TUMULT_ENVIRONMENT` on the daemon: see [Who may approve a run](docs/architecture/runs-and-approvals.md#who-may-approve-a-run).
+- You already set `TUMULT_ENVIRONMENT`, or have bindings, with a name such as `eu-west-1`? Tumult can not know that it is production, so people may approve their own runs there. List it in `TUMULT_PRODUCTION_ENVIRONMENTS` before you start 3.1.2. The daemon warns of such names.
+- Where `TUMULT_ENVIRONMENT` is set and nothing says production, a run of a test that an admin allowed starts without an approval when its fault ends by itself or the test undoes it, also from a schedule or a GameDay. The run, its audit trail, the DORA view and the evidence pack say who allowed it, where and when. Production, a test that nobody allowed, a fault that stays and a fault that an agent asks for still wait for a person, and the dry run says what stops a test. A line in your bindings file counts too: see [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md#the-daemon).
+- A run of the daemon is filed under the environment of its plan, else under the one it was asked for in. `TUMULT_ENVIRONMENT` and `OTEL_RESOURCE_ATTRIBUTES` of the daemon no longer give its runs, metrics and logs in the lake an environment.
+- A client that says it is an agent approves, rejects and breaks the glass for no run, whatever token it holds.
+- A plan that calls a fault a `probe` does not count as one that only measures: the manifest of the plugin says what a step does. The shipped `ssh` experiments call `execute` an action now.
+- Such a client also makes no schedule of a test with a fault, and turns no schedule on.
+- The records and the DORA view say of a run that started by break-glass that an admin let it start without an approval. A run of the daemon that left only its journal shows to the readers of the environment it was asked for in.
+- Only a plan that measures and nothing more is tier T0. A bound plan of probes with an acting rollback, a control or a load needs one approval now.
+- More environment names count as production or staging, such as `eu-prod`, `prd` and `eu-staging`. Runs there get a higher tier.
+- An approval holds for one exact plan: its steps, environment, target and tools. When one changes, the approval is void and the run waits for a new one.
+- To approve a run or break the glass over the API, send the `pin` and the `binding` you read. Without them the answer is a 409 with the values of now.
+- The `execution_hash` of a dry run is good for its own `env` and `target` only. A dry run with no `env` answers for `dev`.
+- The daemon refuses a plan that could not run with a 422 and its `refusals`, before it asks a person.
+- One person verifies a manual record. The house parameter `manual_required_signoffs` has no effect, and `tumult org check` warns of it.
+
+MCP:
+
+- Over HTTP no tool runs a step on the host of the server. An agent calls `tumult_dry_run`, then `tumult_submit_run`, and the daemon runs it.
+- Without `TUMULT_DAEMON_URL`, a server over HTTP reads and validates only. With it, every request needs a token, on loopback too.
+- The server over HTTP answers only to host names it knows. Name yours in `TUMULT_MCP_ALLOWED_HOSTS`.
+- The tools read and write files in one folder, the workspace: `--workspace`, else `TUMULT_MCP_WORKSPACE`, else the folder the server starts in.
+- `tumult_topology_import` needs the role `admin`, and `tumult_autopilot_respond` needs `approver`.
+- A tool refuses an argument it does not know. `tumult_report` writes a new file only.
+- The server refuses a batch of requests. An unknown method gets -32601, where it got -32603, and a call with broken params gets -32602, where it got -32601.
+- `initialize` for a revision the server does not know is answered with 2025-11-25. The end of a session gets 202 with no body, and a session ends after 30 minutes without use.
+
+Images and compose files:
+
+- `tumult` and `tumult-mcp` run as user 10001, not as root. Mount the lake at `/home/tumult/.tumult`.
+- The images run on Debian 13, and hold the Docker client without the Docker server. `wget` is gone: use `curl`. `stress-ng` is built from the source of Debian without its GPU test, so the graphics libraries are gone too.
+- The `tumult` image has no compiler, and holds only the programs its tools start. Add k6, oha, Pumba or the Kafka tools in an image of your own.
+- `tumult-mcp` has no Docker socket and no key of a target. In the demo stack `tumultd` runs the steps, and reaches Docker through a proxy.
+- A Pumba fault needs the Docker socket. Where the steps reach Docker over TCP, also through a Docker context, its plan is refused before anyone approves it. In the demo stack, run it with the CLI on your machine.
+- Every port of the compose files is on 127.0.0.1. `TUMULT_BIND_ADDRESS` changes that for the test targets, the MCP server, SigNoz and Grafana.
+- The test targets are the compose project `tumult-targets`, not `docker`. `make up-targets` stops the old project and keeps its data.
+- `make demo` and `install.sh` show the passwords on a terminal only. A log names the file and the key.
+
+Labs of your own:
+
+- A control call is a `tumult-http` `send` that carries the token from `${secrets.lab.control_token}`. List your target with `tumult tools allow-host`, or give the lab its `targets`.
+- A check that read a printed word reads a value of the answer now, such as `step.<name>.body.server`. A printed status is the line `"status":200` of `tumult-http`.
+- A wait that runs out of time fails its step. Files last for one run, in the folder of the run.
+
 ### Added
 
-- The MCP server has a setting for its workspace, the one folder its tools read and write files in: `--workspace`, else `TUMULT_MCP_WORKSPACE`, else the folder the server starts in. A path that is not a folder stops the start.
-- `TUMULT_MCP_HTTP_ALLOW` names the options of a run that a caller over HTTP may use: `never`, `no_ingest`.
-- The MCP server speaks revision 2026-07-28 of the standard beside 2025-11-25 and the older ones, over stdio and over HTTP. A client of 2026-07-28 needs no handshake and no session, and `server/discover` tells it what the server offers. Each result says how long the client may keep it.
-- `TUMULT_MCP_ALLOWED_HOSTS` names more hosts the MCP server answers to over HTTP. The compose files and the Kubernetes file name the hosts their own clients use. See [Host names](docs/guides/mcp-guide.md#host-names).
-- The span of a tool call over MCP joins the trace of a caller that sends a `traceparent`, in the `_meta` of the call or as a header.
-- CI and `make precommit` run the official conformance suite of the MCP standard against `tumult-mcp`, for both revisions.
-- Docs: a lake column reference, `docs/reference/lake/`: every column of every table and view of the lake, with its type, whether it can be empty, what it means and an example. The column and type cells are made from the kept catalog of a fresh lake.
-- CI: `scripts/check-lake-docs.py` fails when a table, view or column of the lake is missing from the column reference, when the reference names one the schema lacks, or when a type differs.
-- Docs: how data gets in and out of the lake, on one diagram and one table, in [The lake and its upgrades](docs/operate/lake.md#how-data-gets-in-and-out).
+Agents over MCP:
+
+- An agent asks the daemon for a run with `tumult_dry_run`, `tumult_submit_run` and `tumult_run_status`. No tool approves, rejects or stops a run. See [Ask for a run](docs/guides/mcp-guide.md#ask-for-a-run).
+- An agent has to give a fault a guard, a rollback when the fault does not end by itself, an environment and a blast radius. `tumult_dry_run` and `tumult_submit_run` name what is missing. The run is asked for in the environment of its plan, and a guard waits for at most 10 failed looks. A person gets the same as warnings, in **New run** and in `tumult validate`.
+- Each user makes tokens for MCP in the daemon. An agent with such a token acts as that user, and can not approve what it asked for.
+- Five tools answer from the facts in your lake: `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs` and `tumult_evidence`.
+- `tumult_suggest_experiments` gives candidates with their reasons, and `tumult_draft_experiment` keeps a draft of one. A draft runs nothing until a person approves its run. See [Work with AI agents](docs/guides/ai-agents.md).
+- `tumult_draft_text` writes a DR test plan, a GameDay or the evidence of a DORA article for a person to finish.
+- `tumult_backlog` says what came of each draft: its runs, the risks still open and the re-test.
+- Seven prompts start the common jobs, and resources give each risk, run and Star Map node an address of its own.
+- The server speaks revision 2026-07-28 of the standard beside 2025-11-25, over stdio and HTTP. CI runs the official conformance suite for both.
+- `make mcp-token` gives your own agent a token for the demo stack.
+- Each tool call writes the audit line `mcp.tool.audit` with the user, the tool and the outcome. A call joins the trace of a caller that sends a `traceparent`.
+- Each user has a rate and a number of open calls of their own, so one account can not hold back the others. The [MCP guide](docs/guides/mcp-guide.md) lists the settings.
+- `TUMULT_MCP_KRONIKA_URL` names Krönika as a browser reaches it, so an answer about a run links its page.
+
+Krönika and the API:
+
+- A dry run says whether the daemon would run the plan, its tier, who approves it, its tools, and each refusal with its reason.
+- New run says in plain words what refuses a plan, and what to do.
+- An admin allows a test in one environment with one click, on New run, on the page of a GameDay and before a schedule is made. Each page says what a run then waits for. The page Approvals lists the allowed tests, with **Remove**. It counts for the test, its values and its tools: after a change of a script or a plugin the run waits again. No one copies a fingerprint into a file any more, and old bindings files still work. See [Execution bindings](docs/guides/execution-bindings.md).
+- `GET /api/bindings`, `POST /api/bindings` and `POST /api/bindings/{id}/delete` do the same.
+- A test that is allowed in one environment can be asked for in another one, where an admin approves the run. 3.1.1 refused it.
+- A schedule asks for no second run while its last one waits for an approval. The page Schedules says so and links it, Approvals names the schedule, and the form says what each run will do before you save. The form fills in the environment of the server, no longer always `dev`.
+- New run and the page of a GameDay fill in the environment.
+- Set `TUMULT_ENVIRONMENT=dev` on a test server, and a run of an allowed test starts at once. A click alone does not say that a server is a test server. The page names the setting when it is missing.
+- The page of a draft shows its text, who drafted it and why, its versions and its runs.
+- The blast radius of a plan names the systems that depend on its target. The Star Map has a view for it, `view=blast`.
+- On the page of a run whose rollback failed, an admin retries the rollback or closes the run without it. `tumult rollback retry <RUN_ID>` does the same, with `--close` to end the run.
+- A run says who asked for it, who approved it and who broke the glass, on its page, in its journal and in the lake.
+- `POST /api/runs` takes a `request_key`: the same request sent twice starts one run.
+- `GET /api/experiments` takes `env`, for the newest runs of one environment.
+- The audit trail and webhooks have the new events `request_changed`, `approval_voided`, `rollback_tools_changed`, `files_bound_again`, `packages_installed`, `under_operator_entries`, `method_started`, `through_agent`, `rollback_retry_requested` and `rollback_closed`.
+
+What an experiment can do:
+
+- `tumult-http` checks a URL, sends a control call, waits for a state and samples response times. A step needs no `curl`.
+- `tumult-hold` waits a number of seconds, and stops at once when the run is stopped. Its `noop` is a placeholder step.
+- `tumult-rehearsal` rehearses a fault on files and a stand-in worker in the folder of the run.
+- `run_tool` of `tumult-ssh` runs a bundled script on a remote host, and installs nothing there.
+- `tumult-agentic` runs the agentic smoke and trajectory packs as native steps.
+- New functions for databases: `ready`, `server-version`, `query-scalar`, `restart-if-down` and `drop-database` for PostgreSQL, and keys, `flush-db` and `dbsize` for Redis.
+- New functions for Kafka, containers and networks: `topic-exists`, `wait-topic`, `broker-count`, `create-topic`, `start-container`, `container-state` and `host-lookup`.
+- `answers` of `tumult-net` says whether a port answers a greeting in time. A paused container keeps its port open and does not.
+- `if_not` lets a container step pass when the container is in the wanted state already.
+- `max_rps` of a load, 1 to 10000, holds the requests of all users together.
+- `rollbacks_only_after_method: true` runs no rollback when the run ends before its first step.
+- The template `dr-starter` is a first disaster recovery test. It needs nothing but Tumult: `tumult new --from dr-starter`. A DR run that saw no outage says what to change.
+
+Tools and their policy:
+
+- `tumult tools install <tool>` shows the packages a tool lacks, asks, and installs them with apt, apk, dnf, pacman or brew. It never starts `sudo`. See [Install the programs of a tool](docs/security/install-programs.md).
+- `install_in` in the tool policy names the test environments in which a run installs those packages itself. A production name is refused, and the approval lists each package.
+- `tumult tools` writes each list of the policy: `allow-target`, `allow-host`, `allow-cloud`, `allow-function`, `allow-env`, `allow-secret-folder` and `allow-load-folder`. `check-host` says whether a host is listed.
+- `--tool-policy <file>`, else `TUMULT_TOOL_POLICY`, names the policy file of `tumultd` and of the MCP server.
+- A manifest marks a function that gives the Docker socket to a container with `docker_socket: true`.
+- The journal records the digest of the policy, the entries a run used, each plugin with its origin and digest, and the names of the values it read. It never holds a value.
+
+Suggestions without a model:
+
+- `tumult recommend` suggests experiments for what your lake holds: the target, the fault, why, what it would prove, and a draft that passes `tumult validate`.
+- A suggestion is a fault that ends by itself or that the draft can undo, and never one on the machine that runs Tumult. See [How Tumult suggests an experiment](docs/concepts/suggested-experiments.md).
+- The busiest minute of a service becomes a load candidate with the rate of that minute.
+- A draft whose fault takes its target down undoes it in the method, and says within how many seconds the target is back. Its guard stops the run when that takes longer.
+- A guard can wait for a planned outage with `back_within_s`. A target that is not healthy again by then halts the run, and a run in which no look saw the outage fails: it shows nothing.
+- A draft acts on a container or a host only when the registered experiments show that it is the target. Otherwise there is no draft, and the reason names whose it is.
+- A draft for an application uses the health check of its experiment. Without one it says that only the state of the container was looked at.
+- An address with a user, a query or a fragment gets no draft, and no reason, log or trace repeats these parts.
+- A dry run shows each address without its user, query, fragment and any part that looks like a key, and no value of a header.
+- A draft reaches its target as the registered steps do: the same user, database and container. Where they need a password there is no draft, and the reason says so.
+
+The demo and the labs:
+
+- `docker-proxy` is the one service of the demo stack with the Docker socket. It passes the calls of the demo steps and refuses every other call. See [The Docker proxy of the demo](docs/guides/production-deployment.md#the-docker-proxy-of-the-demo).
+- The demo sets `TUMULT_ENVIRONMENT=demo`, so `admin` can ask for a run and approve it. `second-admin` is the other person for an example in `prod`. `make demo` writes its password to `.env`, as `DEMO_SECOND_ADMIN_PASSWORD`.
+- The tour shows how an agent asks for a run. You approve it in Krönika, and the page follows it to its evidence.
+- The labs say that nobody approves a run there, and that a person does on your own server. The home page of the labs leads to a test of your own service.
+
+Docs:
+
+- [From SLI to DORA](docs/sli-to-dora/index.md): short how-to pages from the number your users feel to the files for DORA.
+- [What the labs bring](docs/get-started/learn-labs.md), and a page for each chaos lesson.
+- A [Security section](docs/security/index.md), with how to add a tool and what a browser is told.
+- A reference of every table, view and column of the lake in `docs/reference/lake/`, checked against the schema in CI.
+- The large guides are split by task, each with a data model, tables and worked examples. Old links keep working.
+- [Your own server](docs/get-started/your-own-server.md): from the program `tumultd` to a first approved run, without Docker.
 
 ### Changed
 
-- The docs have a new series, [From SLI to DORA](docs/sli-to-dora/index.md): six short how-to pages, from the number your users feel to the files for DORA. A new page, [What the labs bring](docs/get-started/learn-labs.md), says what each lab teaches and gives you, and each chaos lesson has a page of its own. The sidebar puts the labs, the series and a Security section first.
-- The release workflow publishes the images and the GitHub release when the three Linux builds pass, even if GitHub gives the macOS builds no runner, once the repository variable `RELEASE_LINUX_ONLY` names the tag. The rule is three failed macOS attempts in a release first. The release notes then say that the macOS binaries come with the next release, and the CHANGELOG section of that release says that it has none because GitHub had no macOS runner.
-- The standalone chaos lab runs Tumult 3.1.1.
-- A file that an argument of `tumult-db-postgres`, `tumult-loadtest` or `tumult-timewarp` names stays in the folder for files: `TUMULT_FILES_DIR`, by default `~/.tumult/files`. A relative name starts there, and no longer in the folder of the run. Use a plain name, or set `TUMULT_FILES_DIR` to the folder you used before. A step that names no file does not change.
-- k6 no longer fetches another k6 binary for a script that imports an extension. `examples/k6/build-k6.sh` builds the k6 that `examples/k6/pg-load.js` needs, and `TUMULT_K6_BINARY` names it.
-- One person approves a run, whatever its tier. Tier T3 asked for two approvers; it now needs one admin who did not ask for the run. The approval of a run without an execution binding binds that exact plan to the environment and the target of the request, for that one run, so no bindings file is edited. When the plan changes after the request, the run ends `failed` and no step starts. A run that waits from an earlier version is released by one approval, also when it already has one of two.
-- One person approves a manual record of every exercise type, DR failovers included. The house parameter `manual_required_signoffs` has no effect. An org file that sets it is still read, `tumult org check` warns of it, and the daemon logs it.
-- A daemon without an autopilot policy runs a tier T3 run that a person asked for and an admin approved. Where `KRONIKA_AUTOPILOT_POLICY` names a policy, its limits still hold the approval: the policy is off, the target is not enrolled, another run is active, the daily limit, or the business hours. An SLO in freeze holds the approval with and without a policy. A policy file that does not load refuses every T3 approval. **Approve** answers 422 with the `rule` and a `reason`.
-- The approval request of `GET /api/runs/{id}` and `GET /api/approvals` has `approver_role`, the role that approves it. The Approvals page shows it, and offers **Approve** for a T3 run only to an admin. An approver can still reject it.
-- The evidence pack says that one person approves a change, and shows an older request for two approvers as it was asked and approved.
-- Each deployment gives `tumult-mcp` a workspace apart from the lake: `/workspace` in the image, in `docker-compose.tumult.yml` and on Kubernetes (a new claim, `tumult-workspace`), `/var/lib/tumult-workspace` with systemd, and `/demo` in the demo stack. Copy your experiments and journals there when you upgrade: see [the MCP server in production](docs/guides/production-deployment.md#mcp-server).
-- `tumult_topology_import` needs the role `admin`, as `POST /api/topology` does, and has the destructive hint. `TUMULT_MCP_TOKEN` is an operator: name an admin in an auth file.
-- `tumult_report` writes a new file only. `force` of `tumult_run_experiment` and `tumult_gameday_run` replaces a journal and no other file.
-- `agent_timeout_secs` of `tumult_recommend` is 600 at most.
-- The SSH library `russh` is at 0.66. Keys with a passphrase, ECDSA keys and servers that take only AES or a classic key exchange work as before.
-- The images of the labs run Python 3.13, and the SSH test server of the demo runs Alpine 3.25.
-- The packages of the web UI, the labs, the demo app, the diagrams and the checks are at their current versions. Rust stays at 1.92 and Node at 22, in the images as in CI.
-- The second round of package updates is in: `jsonschema`, `clap`, `hyper-util`, `tonic-prost-build`, Playwright, the test tools, the Node types and two CI actions. TypeScript stays at 6: version 7 is a new compiler that the lint tools do not take yet.
-- The MCP server runs on `rmcp`, the official Rust SDK, in place of `rust-mcp-sdk`. The 44 tools, their arguments, their answers and their roles stay as they were. The list of tools now also describes the items of the lists `tumult_manual_create_draft` takes.
-- What an MCP client sees differently after the move:
-  - A request before `initialize` gets an answer: an error that says which fields it lacks, or the result when it is a full request of 2026-07-28. Before, `tools/list` was answered and `server/discover` got no answer.
-  - `initialize` for a revision the server does not know is answered with 2025-11-25. Before, it got no answer or the same revision back.
-  - A method the server does not have gets -32601 (before -32603), and a tool call with broken params gets -32602 (before -32601). `resources/templates/list` gives an empty list.
-  - A batch, more than one message in one request, is refused.
-  - Over HTTP a refused request has a plain text body where the SDK refuses it (400, 404, 406, 413, 415). The 401 and 403 of Tumult stay as they were. The end of a session gets 202 with no body, and only the answer to `initialize` has the session id header.
-  - A session over HTTP ends after 24 hours without a request.
-  - A client without a session has the rate limit of its token.
-- docs: Star Map data, ChaosGraph, entity events, disaster recovery, the experiment format, the lake and SQL guide, telemetry and the HTTP API each open with a data model diagram, with field tables and worked examples. Star Map data and disaster recovery are split by task; old links keep working. A new page, What the lake holds, maps every lake table.
-- docs: the DORA score page is split by task into eight short pages, each with a data model diagram, field tables and a score worked out step by step. Old links keep working.
-- docs: the SLIs and SLOs guide is split by task into six pages, with a data model of the SLO tables and the demo SLOs counted step by step.
-- docs: objectives, DORA exports, data portability, regulations, the regulatory mapping and the resilience metadata standard each open with a data model diagram, with tables and worked examples from the demo and the shipped examples.
-- scripts: `check-doc-density.py` reports a docs page with no diagram, no table, or more than 300 words of prose with no picture, table or code.
-- Docs: the SQL analytics guide is rebuilt around worked queries, each with the rows it returns on a lake of seven small runs.
-- The kept catalog of a fresh lake (`tumult-lake/tests/golden/catalog.txt`) lists the columns of each view.
-- Docs: the Krönika pages reference is split into one page for each area of the app: shared parts, evidence, recovery, runs, manual records, telemetry, reports and admin. The old address keeps an index with a table of every page of the app (route, what it answers, who may open it) and the old anchors. Each page has a data model and a parts table that names the endpoint and the lake table of each part.
-- CI: `scripts/check-kronika-pages.py` reads the split pages. It also fails when a route of the app is missing from the index table, when an indexed route has no section, when the role in the index differs from the route table of the daemon, and when a parts table names an endpoint that the page does not call.
-- Docs: the incident file, read the evidence, Star Map, how a run works and logging pages open with a data model, put their main things in tables, and work through real examples.
-- The web UI and the pages of the labs are checked with ESLint 10.17, and the web UI with svelte-check 4.8.
-- The agent of the chaos lab uses the certificate bundle of certifi 2026.11.20.
-- The `uuid` library is at 1.29.3.
-- The release workflow builds and signs in to the registry with docker/setup-buildx-action 4.4.1 and docker/login-action 4.8.0.
+- The CLI, Krönika, the API, the MCP server, the installer and the demo say in simple words what happened, why, and what to do next. A run that does not complete names the step that failed and its reason. Rule names, exit codes and JSON fields stay. See the [message standard](docs/reference/message-standard.md).
+- The lake moves from schema v34 to v37, for tokens for MCP, the tools an approval binds, who asked and approved, and drafts. The first open copies the lake, then upgrades it.
+- A run judges its whole plan before the first step, with its values filled in: method, rollbacks, steady state, guards, controls and load. It judges each step again when it starts.
+- `tumult validate`, the dry runs, GameDays, the daemon and the MCP tools use one check and give the same answer.
+- `POST /api/risks/{id}/recommend` gives a draft of a fault that fits the target of the risk, or a 422 that says why nothing fits. It took one fixed fault for each discipline before.
+- `POST /api/schedules` refuses a plan the daemon can not run. A schedule whose plan is refused later makes a run that has failed at once, with the step and the rule, and asks no one for an approval.
+- Krönika shows which steps run under an entry of an admin: in **New run**, in **Approvals** and on the page of the run.
+- **Author** in Krönika takes your own experiment file: open it or paste it, and go on to the dry run. A file the server does not take shows one line for each reason.
+- **Top risks** on the Resilience page makes a test from a finding with one click, or opens **Author** with the target filled in.
+- A manual record shows all that was entered above **Approve**. The entry form marks the required fields, lists all that is missing at once, and has no default outcome.
+- A new GameDay no longer asks every step to show a recovery, in Krönika, in `tumult gameday create` and in a draft over MCP. Set `recovery_required: true` to ask for it. GameDays you have keep their setting.
+- The page of a run says who has to approve it, and its waterfall names the step or the script of each row.
+- The bundled script plugins are in the binary. A run uses a private copy of each plugin it needs, and checks the copy before each step.
+- k6 runs from a private copy of its folder, so what runs is what was approved. The folder holds at most 2000 files and 64 MiB.
+- Shipped examples, GameDays, demo experiments, labs and templates use tools of Tumult in place of a shell. Only those that run commands over SSH need an entry.
+- `tumult init` and `tumult new --from starter` write a starter that needs nothing but Tumult.
+- `network-latency` and the template `net-latency` change the network of the host, so they need root.
+- `partition-broker` of `tumult-kafka` drops only the Kafka traffic between the broker and its peers, both ways. It runs on the machine of the broker.
+- After a crash, the next start of the daemon ends what a run left on the host before it runs the rollbacks. When it can not tell, the run waits for a person.
+- A daemon without an autopilot policy runs a T3 run that an admin approved. With one, its limits still hold the approval, and an SLO in freeze holds it in both cases.
+- Break-glass is refused on a run that an approval can start already. Its answer lists the files that changed since the request.
+- The daemon refuses the import of a journal with the id of one of its own runs. An imported journal keeps no names of who asked and who approved.
+- The topology import takes at most 2 MiB, 5000 services and 20000 dependencies, and refuses an empty name or a hidden character.
+- A caller of the API or of an MCP tool learns no path of the host and no filled value from a refusal. The log of the service has the full text.
+- The MCP server runs on `rmcp`, the official Rust SDK. `tools/list` is shorter, and says of each tool when to use it.
+- An answer over MCP with facts holds at most 32 kB of text, and says what it left out. Text from journals and telemetry is marked as data from outside.
+- `docker/docker-compose.tumult.yml` starts no daemon, so its MCP server only reads. Name a daemon with `TUMULT_MCP_DAEMON_URL`.
+- `demo-stress` loads the CPU next to `demo-app` with `tumult-stress`, in place of Pumba in its container.
+- `make demo-check` asks for each run as an agent does, approves it as `admin`, and judges the evidence in Krönika. It also checks the health and the SLO of the Docker proxy.
+- The memory limits of the demo stack add up to 11.5 GB, or 7.5 GB with `SIGNOZ=0`.
+- The labs run only tools of Tumult too. A lab lesson can check a value of a JSON answer, as `step.<name>.body.<key>`.
+- The README and the landing page tell three stories: the labs, from an SLI to DORA, and how Tumult stays safe.
+- The release checks run before the tag. A release goes out with Linux alone after three failed macOS builds.
+- The libraries, the images and the test tools are at newer versions: Python 3.13 in the labs, MySQL 8.4 in the test targets, and `russh` 0.66 for SSH.
+- The TOON library moves from 0.5 to 0.7. A file may hold comments, on lines that start with `#`. What Tumult writes keeps its layout.
+- The standalone chaos lab of a release runs the Tumult of that release. It ran the release before it.
+- `tumultd` starts with no setting: without `KRONIKA_INGEST_TOKEN` it listens on this machine only. Before, it refused to start until you set both addresses. With the token it listens on every address, as before.
+- The start of `tumultd` ends with the address to open in a browser. It warns when `TUMULT_ENVIRONMENT` is not set, and names the one setting for a test server.
+- With `TUMULT_DAEMON_URL` set, `tumult run` and `tumult gameday run` first ask the daemon whether it would store the run. With no token, a wrong one, or that of a viewer, they stop before the first step and say how to get a token.
+- A refusal of the daemon names the host of your step and the file of the server in the command of the admin, so the command works as it stands.
+- `tumult run` says what a failed check should have given. When a program is missing, it also names the folders where it did not look, because others may write there.
+- The files of `tumult manual create` and `tumult manual plans create` take a date, such as `executed_at: 2026-11-18T09:00:00Z`.
+- On the Resilience page, **make this test** shows only where Tumult can make the test. Elsewhere one short line says what to do, and **why** gives the whole reason.
+- For an operator, `GET /api/risks` says of each finding whether Tumult can make a test of it, and else why not and what to do, in the field `test`. A viewer and an agent do not get the field.
+
+### Deprecated
+
+- macOS: 3.1.3 is the last release for it. From 3.1.4 on, Tumult is for Linux only.
+- The shared MCP token over HTTP (`TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG`) only reads in this release, and goes in the next one. Give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents).
+- Some older forms of a TOON file, such as a blank line inside a list. They are still read, and `tumult validate`, the dry runs, a GameDay and Krönika say what to write now.
+
+### Removed
+
+- Tumult no longer reads plugins from `./plugins`, `~/.tumult/plugins` or `TUMULT_PLUGIN_PATH`. Use `tumult tools allow-plugin <folder>`.
+- The demo stack no longer reads `TUMULT_MCP_TOKEN`. You may delete the line from `.env`.
+- `TUMULT_FAKETIME_CMD`, `TUMULT_TARGET_CMD` and `TUMULT_KAFKA_DIR` are no longer read. List the folder of a program under `step_path` in the tool policy.
 
 ### Fixed
 
-- The approval of a tier T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
-- A run whose approval came while the run queue was full starts with the next **Approve** of the same person.
-- An approval whose request was rejected, used or expired in the meantime answers 409 with the reason. It answered 200 with the state `pending_approval`.
-- `k6-stop` checks on every system that the process of its PID file is k6 before it stops it. On macOS it stopped whatever process had that id.
-- CI: the code scan runs again. Both CodeQL steps use the same version, and Dependabot now moves them together.
+Runs and rollbacks:
+
+- A run that ended while another program read the lake without a pause could
+  lose the wait for its turn, and was not stored. New reads now let a writer
+  that waits go first.
+- The approval of a T3 run that a person asked for works. It answered 422 for every such run, so only break-glass could start one.
+- A run says it is done only when nothing of it is left. A stop, a timeout, a guard, a recovery and a retry all look for its processes.
+- A stop that comes while a run ends gets its rollback. The run ended `aborted` with the fault still active.
+- A stop of a run that has ended or waits for its rollback answers 409 with the state. It answered 500.
+- A run waits in `rollback_pending` only until an admin retries its rollback or closes it. The page of the run says what to do.
+- A step whose program does not end when told to, as one behind `sudo`, fails after 5 seconds. A script step ends at its `timeout_s` also when a process it left holds its output.
+- An approval that came while the queue was full can be given again. One whose request was used, rejected or expired answers 409, where it answered 200.
+- Two runs that start at the same moment no longer fail a step with "Text file busy".
+- The steps of script plugins work where `/tmp` is mounted with `noexec`.
+
+Tools:
+
+- A run with the container or database tools counts for the system it acts on, on the compliance map and in the recommendations. It counted for none.
+- A refused argument of an MCP call names the tool that was called.
+- Over HTTP the MCP tools give each path as it is in the workspace, and no folder of the server. A path that leaves the workspace gets the same answer whether the file is there or not.
+- A run of a draft on another target than its own is refused, as one in another environment is.
+- `tumult-db-redis` fails when Redis refuses a command, such as `DEBUG` on Redis 7. The step passed, and nothing hung. `exhaust-connections` fails when PostgreSQL takes no connection.
+- k6 sends its metrics over OTLP. Tumult set a variable that k6 does not read.
+- `k6-start` ends once k6 runs, and fails with the last lines of k6 when it does not. It lasted as long as the load, so the next step came too late.
+- `k6-stop` stops only the k6 of its own run.
+- Pumba gets its options in the order it reads them, and a failed Pumba keeps its error for the journal.
+- The undo functions of `tumult-network` and `tumult-kafka` fail when a rule can not be read or removed. They said that the rules were cleared.
+- `block-dns-rollback` removes the rules of `block-dns` on every port, not only on port 53.
+- The `tumult tools` commands keep the comments of the tool policy file.
+- A quoted key with a dot, such as the label `"app.kubernetes.io/name"`, reaches its step as written. It got a hidden character in front when it was not the first key.
+- An experiment that a scaffold or a recommendation writes twice is the same text, so the registry finds the same definition.
+
+Krönika and the lake:
+
+- The blast radius of a plan names the target of every bundled step, and counts targets, not steps. Most plans said "Affects 0 targets".
+- The page of a run reads its plan in the environment of the run. A user with other environment scopes saw no blast radius.
+- On a phone, the audit trail and the decisions of a run wrap in place of being cut.
+- The list of experiments in `GET /api/registry` has a share of its own, so GameDays no longer push experiments out.
+- The Star Map no longer shows the target of a daemon run as an untested peer.
+- Two commands that each write once to the lake, such as two imports, wait up to a minute for each other. A write of one thing, such as the result of a run, waits up to 40 seconds for readers.
+- When the connection of `tumultd` to its lake breaks, the daemon opens it again without holding up its other work.
+
+The demo and the servers:
+
+- SigNoz of the demo receives traces and metrics after a first start. Its receiver gave up before its tables were there, and SigNoz stayed empty.
+- The collectors of `examples/otel` and `docker/docker-compose.kronika-collector.yml` listen to other containers. What an app sent was lost.
+- On a new SigNoz, the import of the dashboards stops at the first refusal and says what to do. Set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` in `.env`, and each start imports them.
+- `demo-app` stops at once when Docker stops it.
+- `scripts/lab-check.py --help` no longer deletes the data of the demo.
+- `tumultd` and `tumult-mcp` take port 0, and name the port they got in the log.
+- macOS: a step finds the programs of Homebrew. Its installer lets the group `admin` write `/opt/homebrew/bin`, and Tumult left such a folder out of the path of the steps, so `k6`, `stress-ng` or `redis-cli` from Homebrew counted as missing. The members of `admin` may become root anyway; any other group that may write a folder still leaves it out.
+- A secret file whose link is replaced at the moment it is read is read again, also where the system answers "invalid argument".
+- The finding of an experiment that is registered and has never run opens that experiment. It answered that no such definition is registered.
+- An experiment with a "/" in its name is found again when a finding asks to run it again.
+- A finding of old evidence runs the newest registered experiment of that discipline again, or drafts a test that fits. It looked for an experiment with the name of the discipline.
+- MCP: a full path that begins with the name the operator gave the workspace is taken also when the workspace is a link or lies behind one. Before, the server knew only the folder the link leads to, and refused such a path as one outside the workspace.
 
 ### Security
 
-- The scan of the whole history for secrets passes. It stopped on the made-up tokens of one test in two old commits; `.gitleaks.toml` names those commits and that file.
-- Only the operator names what a plugin starts. A step that gives `k6_binary`, `kafka_dir`, `faketime_cmd`, `target_cmd`, `pumba_image`, `stress_image` or the `image` of a Kubernetes fault is refused before the run. The message names the variable to set in the environment of Tumult. The images of the Kubernetes faults have two new ones, `TUMULT_K8S_NETEM_IMAGE` and `TUMULT_K8S_STRESS_IMAGE`.
-- A container name of `tumult-pumba` that starts with `-` is refused, so Pumba cannot read it as an option.
-- `k6-stop` removes a PID file only when `k6-start` wrote it.
-- A test refuses a bundled script that starts a program, an image or shell code that an experiment names.
-- Every MCP tool refuses an argument it does not know, and names it. Before, the argument was dropped and the tool ran.
-- A GameDay file and an autopilot policy run over MCP can only name files in the workspace, links included. `tumult_gameday_run` makes the plan check and the requirement check of `tumult gameday run`, and `tumult_gameday_create` refuses a line break in a name.
-- Over HTTP the MCP server refuses the rollback strategy `never` and `no_ingest`, unless `TUMULT_MCP_HTTP_ALLOW` allows them. Over stdio both stay.
-- No MCP tool writes over the lake or a file DuckDB keeps next to it.
-- An agent CLI that the MCP server starts gets no token or password of the server. It starts in an empty folder, and the programs it starts end with it.
-- Every MCP tool a viewer may call reads the lake of the server, and no other.
-- Over HTTP the MCP server refuses a request to a host name it does not know, with a 403. Localhost, the address it binds and the hosts of `TUMULT_MCP_ALLOWED_ORIGINS` work. Name every other host your clients use in `TUMULT_MCP_ALLOWED_HOSTS` when you upgrade.
-- The role of an MCP call comes from the token of that request. Before, two clients that shared one HTTP session could get the role of each other. Two such clients may also use the same request id at the same time, and each gets its own answer.
+- An HTTP step never reaches a link-local or cloud metadata address, unless an exact entry names it. Every address a name resolves to is judged, and so is each redirect.
+- On the CLI, an HTTP step that carries a secret goes only to a listed host. It does not follow a redirect to another host.
+- An argument of a step is data. A bundled script takes each one in a checked form and never runs it as code, and a lint in CI holds this for every script.
+- Tumult signals a process that a run left only when that process shows that it comes from the run. It never signals process 1, itself or its parents.
+- The role of an MCP call comes from the token of that request. Two clients that shared one session could get the role of each other.
+- No tool writes over the lake, the policy file or a folder the policy lists, also not through a link.
+- The MCP server bounds its open sessions: 64 of one user and 1024 in all. One more gets a 429 or 503 that says what to do. `TUMULT_MCP_SESSIONS_PER_USER` and `TUMULT_MCP_SESSIONS` set other bounds.
+- A redirect to another host, port or scheme leaves the `Authorization` and `Cookie` headers of an HTTP step behind, also those typed into the file.
+- A link that takes the place of the tool policy file while it is read is not followed: the file is looked up and checked again.
+- Every build of a release or an image takes the exact versions of the lock file.
+- Each release checks before it builds that every image is on the newest stable distribution with its patches. The security scan does the same each week.
+- An agent CLI that the MCP server starts gets no token or password of the server.
+- The daemon and the MCP server take a policy file only when root or their own user owns it, and nobody else may write it.
+- `tumult-mcp` of the demo never gets the token of `admin`.
+- Krönika sends a content security policy with each page: only its own scripts run, and no other site can show it in a frame. A report runs no script and loads nothing.
+- A short TOON text can not take much memory: very long field names of a table in a file of many lines are refused. The MCP server reads at most 1 MB of an experiment.
+- Dependencies past known flaws: pageant 0.2.5, setuptools 84.2.1 in the image of forecastd, hono 4.13.28 in the MCP conformance suite. lru 0.12.5 and 34 other packages leave `Cargo.lock`, since Tumult builds the TOON library without its command line program.
+- The services of the demo stack drop every right they do not need, except SigNoz, which stays as its image is.
+- macOS: `/Users`, `/private`, `/System` and `/Library` can not be listed as a secret folder or a folder of load scripts, nor a home folder below `/Users` as a secret folder, as `/home`, `/etc` and `/var` could not already.
+- MCP over HTTP: an answer, a refusal or a resource no longer names the folder of the workspace when the workspace is a link or lies behind one. The server hid only the resolved name of the folder. It now hides both names.
+- MCP over HTTP: a run read by its address (`tumult://run/...`) names no folder of the server, as the answer of `tumult_run_findings` did not already.
 
 ## [3.1.1] - 2026-12-17
 

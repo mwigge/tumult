@@ -26,30 +26,105 @@ pub struct CreateRunRequest {
     registry_id: String,
     #[serde(default)]
     vars: HashMap<String, String>,
-    #[serde(default = "default_env")]
-    env: String,
+    #[serde(default)]
+    env: crate::asked_env::AskedEnv,
     #[serde(default)]
     target: Option<String>,
     execution_hash: Option<String>,
+    /// The name of the request, chosen by the caller: a second one of the
+    /// same user with the same name gives the first run back.
+    request_key: Option<String>,
 }
 
-fn default_env() -> String {
-    "dev".into()
+/// The longest name of a request, in characters.
+const MAX_KEY_CHARS: usize = 128;
+
+/// The id of the run that `principal` asks for under `key`: the same for
+/// the same user and key, so a second request finds the first.
+fn run_id_for(principal: &Principal, key: &str) -> Result<String, ApiError> {
+    use sha2::Digest as _;
+    if key.trim().is_empty() || key.chars().count() > MAX_KEY_CHARS {
+        return Err(bad_request(format!(
+            "request_key has 1 to {MAX_KEY_CHARS} characters"
+        )));
+    }
+    let named = json!(["request for a run", principal.user_id, key]).to_string();
+    let digest = sha2::Sha256::digest(named.as_bytes());
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    let id = uuid::Builder::from_custom_bytes(bytes).into_uuid();
+    Ok(id.to_string())
+}
+
+/// The answer to a second request of `principal` for the run `run_id`, or
+/// `None` when it was not asked for yet. A key that named another request
+/// is a 409 that names the first run, when `principal` may read it.
+async fn already_asked(
+    state: &ApiState,
+    principal: &Principal,
+    run_id: &str,
+    req: &CreateRunRequest,
+) -> Result<Option<Response>, ApiError> {
+    let lookup = run_id.to_string();
+    let found = with_reader(&state.db_path, move |reader| {
+        let Some(run) = reader.run_get(&lookup).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        let trail = reader.run_audit_trail(&lookup).map_err(|e| e.to_string())?;
+        let context = trail
+            .iter()
+            .find(|event| event["event"] == "requested_context")
+            .and_then(|event| event["detail"].as_str())
+            .and_then(|detail| serde_json::from_str::<Value>(detail).ok())
+            .unwrap_or_default();
+        Ok(Some((run, context)))
+    })
+    .await?;
+    let Some((run, context)) = found else {
+        return Ok(None);
+    };
+    let vars = run["params_json"].as_object().cloned().unwrap_or_default();
+    let same = run["registry_id"] == json!(req.registry_id)
+        && Value::Object(vars) == json!(req.vars)
+        && context["env"] == json!(req.env.name)
+        && context["target"] == json!(req.target);
+    if !same {
+        let may_read = context["env"]
+            .as_str()
+            .is_some_and(|env| principal.env_allowed(env));
+        let first = if may_read {
+            let now = run["state"].as_str().unwrap_or_default();
+            format!(", the run {run_id}, which is {now}")
+        } else {
+            String::new()
+        };
+        return Err(crate::error::conflict(format!(
+            "this request_key names another request of yours{first}: choose a new one for this run"
+        )));
+    }
+    let body = json!({"run_id": run_id, "state": run["state"], "already_asked": true});
+    Ok(Some((StatusCode::OK, Json(body)).into_response()))
 }
 
 /// `POST /api/runs` — classify the definition into a risk tier (T0–T3,
-/// [`tumult_ingest::approvals::classify`], ADR-013) at request time. T0
+/// [`tumult_ingest::approvals::classify`], ADR-013) at request time. T0, and
+/// outside production a T1 or T2 run of a test that an admin allowed,
 /// enqueues directly onto the daemon's bounded run queue: 202 with the run
 /// id, 429 when the waiting queue is at capacity (backpressure, never
-/// silent unbounded queueing). T1–T3 park in `pending_approval` (202 with
+/// silent unbounded queueing). Any other run parks in `pending_approval` (202 with
 /// the tier) until one person approves them, see
 /// [`crate::approvals`]. The definition is re-validated here, so an invalid
 /// definition now fails with 400 at request time instead of failing the run
 /// at dispatch; so does one whose objective names a retired SLO, or one the
-/// lake does not keep. A GameDay is a 422: it starts on its own page. The
+/// lake does not keep. A run that could not start, as the tool policy
+/// refuses a step or a program is missing, is a 422 with each refusal, so
+/// no one is asked to approve it; so is one that an agent asks for with a
+/// fault that lacks what an agent has to give it
+/// ([`tumult_intelligence::agent_policy`]). A GameDay is a 422: it starts on its own page. The
 /// `enqueued`/`requested` audit event records the authenticated principal
 /// as actor. A scoped principal may only launch into its own environments:
-/// any other `env` is a 403.
+/// any other `env` is a 403. A `request_key` names the request: a second one
+/// with it starts nothing and is a 200 with the first run.
 pub async fn create(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -63,58 +138,137 @@ pub async fn create(
     if !principal.env_allowed(&req.env) {
         return Err(forbidden(format!(
             "environment {:?} is outside the principal's scopes",
-            req.env
+            req.env.name
         )));
     }
-    let def = super::registry_or_404(&state, &req.registry_id).await?;
-    super::require_runnable(&state, &def).await?;
-    let (experiment, injected) =
-        crate::runs::prepare_for_api(&def.definition_toon, &req.vars).map_err(bad_request)?;
-    if let Some(refusal) = super::slo_refusal(&state, &experiment).await? {
+    let run_id = match req.request_key.as_deref() {
+        Some(key) => Some(run_id_for(&principal, key)?),
+        None => None,
+    };
+    let Some(asked) = run_id.clone() else {
+        return ask(&state, queue, &principal, None, &req).await;
+    };
+    if let Some(answer) = already_asked(&state, &principal, &asked, &req).await? {
+        return Ok(answer);
+    }
+    match ask(&state, queue, &principal, run_id, &req).await {
+        Ok(answer) => Ok(answer),
+        // The same request came at the same moment, and was first.
+        Err(error) => already_asked(&state, &principal, &asked, &req)
+            .await?
+            .ok_or(error),
+    }
+}
+
+/// Refuse the plan with the private hash `actual` when the preview token
+/// `expected`, which a dry run gave, is not of it in `env` on `target`.
+pub(crate) fn require_the_seen_plan(
+    expected: &str,
+    actual: &str,
+    env: &str,
+    target: Option<&str>,
+) -> Result<(), ApiError> {
+    let token = tumult_ingest::execution_policy::preview_token(actual, Some(env), target);
+    if tumult_auth::constant_time_eq(expected, &token) {
+        return Ok(());
+    }
+    Err(crate::error::conflict(
+        "this is not the run that was seen: the execution_hash is of another plan, \
+         environment or target, or the daemon restarted since; dry-run again with the \
+         environment and the target of the run",
+    ))
+}
+
+/// Check the run `req` of `principal` and ask the run queue for it, under
+/// the id `run_id` when the request has a name.
+async fn ask(
+    state: &ApiState,
+    queue: &tumult_ingest::RunQueue,
+    principal: &Principal,
+    run_id: Option<String>,
+    req: &CreateRunRequest,
+) -> Result<Response, ApiError> {
+    let def = super::registry_or_404(
+        state,
+        principal,
+        &req.registry_id,
+        Some(&*req.env),
+        req.target.as_deref(),
+    )
+    .await?;
+    super::require_runnable(state, &def).await?;
+    let (experiment, injected) = super::prepared(state, &def.definition_toon, &req.vars)
+        .await?
+        .map_err(bad_request)?;
+    if let Some(refusal) = super::slo_refusal(state, &experiment, &def.definition_toon).await? {
         return Err(bad_request(refusal));
+    }
+    let mut refusals = super::refusals_of(
+        state,
+        &def.definition_toon,
+        &req.vars,
+        &experiment,
+        Some(&*req.env),
+    )
+    .await?;
+    if principal.is_an_agent() {
+        let preview = super::previewed(&def.definition_toon, &req.vars)
+            .await?
+            .map_err(bad_request)?;
+        refusals.extend(super::lacks_for_an_agent(state, preview, &experiment, &req.env).await?);
+    }
+    if !refusals.is_empty() {
+        return Err(super::can_not_start(&refusals));
     }
     if let Some(expected) = req.execution_hash.as_deref() {
         let actual = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
             .map_err(bad_request)?;
-        let token = tumult_ingest::execution_policy::preview_token(&actual);
-        if !tumult_auth::constant_time_eq(expected, &token) {
-            return Err(crate::error::conflict(
-                "execution inputs changed or preview expired after restart; dry-run again",
-            ));
-        }
+        require_the_seen_plan(expected, &actual, &req.env, req.target.as_deref())?;
     }
-    let tier = tumult_ingest::execution_policy::classify_execution(
-        &state.db_path,
-        &experiment,
-        &injected,
-        &req.env,
-        req.target.as_deref(),
-        !principal.env_scopes.is_empty(),
-    )
-    .map_err(forbidden)?;
+    let run = super::Run {
+        plan: experiment.clone(),
+        injected: injected.clone(),
+        env: req.env.name.clone(),
+        target: req.target.clone(),
+    };
+    let scoped = !principal.env_scopes.is_empty();
+    let (judged, _) = super::judge(state, run, scoped, principal.is_an_agent()).await?;
+    let judged = judged.map_err(forbidden)?;
     let expected_hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
         .map_err(bad_request)?;
     let request = RunRequest {
         registry_id: def.id,
         definition_toon: def.definition_toon,
-        vars: req.vars,
-        env: req.env,
-        target: req.target,
+        vars: req.vars.clone(),
+        env: req.env.name.clone(),
+        env_stated: req.env.stated,
+        target: req.target.clone(),
     };
-    if tier != tumult_ingest::approvals::Tier::T0 {
+    if judged.starts_alone(principal.is_an_agent()).is_none() {
+        let tier = judged.tier;
         return match queue
-            .request_gated_checked(request, tier, principal.actor(), Some(expected_hash))
+            .request_gated_through(
+                run_id,
+                request,
+                tier,
+                principal.actor(),
+                principal.through_agent_detail(),
+                Some(expected_hash),
+            )
             .await
         {
-            Ok(run_id) => Ok((
-                StatusCode::ACCEPTED,
-                Json(json!({
-                    "run_id": run_id,
-                    "state": run_state::PENDING_APPROVAL,
-                    "tier": tier.as_str(),
-                })),
-            )
-                .into_response()),
+            Ok(run_id) => {
+                log_the_agent(principal, &run_id);
+                Ok((
+                    StatusCode::ACCEPTED,
+                    Json(json!({
+                        "run_id": run_id,
+                        "state": run_state::PENDING_APPROVAL,
+                        "tier": tier.as_str(),
+                    })),
+                )
+                    .into_response())
+            }
             Err(EnqueueError::Full) => Err((
                 StatusCode::TOO_MANY_REQUESTS,
                 Json(json!({"error": "run queue full; retry later"})),
@@ -122,17 +276,27 @@ pub async fn create(
                 .into_response()
                 .into()),
             Err(EnqueueError::Store(e)) => Err(internal(e)),
+            Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
         };
     }
     match queue
-        .enqueue_checked(request, principal.actor(), Some(expected_hash))
+        .enqueue_through(
+            run_id,
+            request,
+            principal.actor(),
+            principal.through_agent_detail(),
+            Some(expected_hash),
+        )
         .await
     {
-        Ok(run_id) => Ok((
-            StatusCode::ACCEPTED,
-            Json(json!({"run_id": run_id, "state": run_state::QUEUED})),
-        )
-            .into_response()),
+        Ok(run_id) => {
+            log_the_agent(principal, &run_id);
+            Ok((
+                StatusCode::ACCEPTED,
+                Json(json!({"run_id": run_id, "state": run_state::QUEUED})),
+            )
+                .into_response())
+        }
         Err(EnqueueError::Full) => Err((
             StatusCode::TOO_MANY_REQUESTS,
             Json(json!({"error": "run queue full; retry later"})),
@@ -140,14 +304,38 @@ pub async fn create(
             .into_response()
             .into()),
         Err(EnqueueError::Store(e)) => Err(internal(e)),
+        Err(EnqueueError::Refused(reason)) => Err(refused_source(&reason)),
     }
+}
+
+/// When the user asked for the run through an agent, with a token for MCP,
+/// the daemon writes its own audit line: the user, the id of the token and
+/// the client name the caller stated. The trail of the run keeps the same
+/// name, marked as stated, in the transaction of the run. The user is the
+/// requester, as for any request of theirs, so in production the user may
+/// not approve the run.
+fn log_the_agent(principal: &Principal, run_id: &str) {
+    let Some(agent) = &principal.through_agent else {
+        return;
+    };
+    tracing::info!(
+        name: "api.run.through_agent",
+        {
+            enduser.id = principal.user_id.as_str(),
+            enduser.name = principal.username.as_str(),
+            tumult.token.id = agent.token_id.as_str(),
+            mcp.client.name = agent.client.as_str(),
+            tumult.run.id = run_id,
+        },
+        "a run asked for with a token for MCP"
+    );
 }
 
 /// `POST /api/runs/{id}/stop` — e-stop a run: a running experiment's token
 /// is cancelled (the runner ends a running process or script step, starts
 /// no further step and runs rollbacks); a still-queued run is cancelled
 /// before it starts. 404 when the run is unknown, 409 when it already
-/// reached a terminal state.
+/// reached a terminal state or waits for its rollback.
 pub async fn stop(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -159,14 +347,90 @@ pub async fn stop(
     crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
     match queue.stop(&id, principal.actor().as_deref()).await {
         Ok(()) => Ok(Json(json!({"run_id": id, "stop": "requested"}))),
-        Err(StopError::NotFound) => Err(not_found(format!("unknown run id {id:?}"))),
+        Err(StopError::NotFound) => Err(not_found(crate::error::unknown_run(&id))),
         Err(StopError::Terminal(state)) => Err((
             StatusCode::CONFLICT,
-            Json(json!({"error": "run already terminal", "state": state})),
+            Json(json!({"error": "this run ended already, so there is nothing to stop", "state": state})),
+        )
+            .into_response()
+            .into()),
+        Err(StopError::RollbackPending) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "the run ended and waits for its rollback; retry it",
+                "state": "rollback_pending",
+            })),
+        )
+            .into_response()
+            .into()),
+        Err(StopError::Orphaned) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "an earlier process of the daemon left the run; its rollback comes first",
+                "state": "orphaned",
+            })),
         )
             .into_response()
             .into()),
         Err(StopError::Store(e)) => Err(internal(e)),
+    }
+}
+
+/// The body of [`retry_rollback`]. It may be left out.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetryRollbackRequest {
+    /// End the run as it is when its rollback can still not run to its end.
+    #[serde(default)]
+    close: bool,
+}
+
+/// `POST /api/runs/{id}/retry-rollback` (admin): run the stored rollback
+/// of a run in `rollback_pending` once more, after the admin fixed what
+/// kept it from running, without a restart of the daemon. The audit trail
+/// of the run names who asked. The answer is in fixed words: it holds no
+/// value and no path of the host; the log of the service says why a
+/// rollback is still pending. With `close`, such a run ends as it is, and
+/// its error says who closed it and what may still be active.
+pub async fn retry_rollback(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+    body: Option<Json<RetryRollbackRequest>>,
+) -> Result<Json<Value>, ApiError> {
+    use tumult_ingest::RetriedRollback;
+    let Some(queue) = state.runs_handle() else {
+        return Err(unavailable("run queue is not wired"));
+    };
+    crate::auth::scopes::authorize_run(&state, &principal, &id).await?;
+    let actor = principal.actor();
+    let Json(request) = body.unwrap_or_default();
+    let retried = if request.close {
+        queue.close_rollback(&id, actor.as_deref()).await
+    } else {
+        queue.retry_rollback(&id, actor.as_deref()).await
+    };
+    match retried {
+        Ok(RetriedRollback::Completed) => Ok(Json(json!({"run_id": id, "rollback": "completed"}))),
+        Ok(RetriedRollback::Unchecked(note)) => Ok(Json(
+            json!({"run_id": id, "rollback": "completed", "note": note}),
+        )),
+        Ok(RetriedRollback::Closed(note)) => Ok(Json(
+            json!({"run_id": id, "rollback": "closed", "note": note}),
+        )),
+        Ok(RetriedRollback::StillPending) => Ok(Json(json!({
+            "run_id": id,
+            "rollback": "still pending",
+            "reason": "the stored rollback did not run to its end; the log of the service says why",
+        }))),
+        Ok(RetriedRollback::NotPending(state)) => Err((
+            StatusCode::CONFLICT,
+            Json(json!({"error": "the run has no pending rollback", "state": state})),
+        )
+            .into_response()
+            .into()),
+        Ok(RetriedRollback::NotFound) => Err(not_found(crate::error::unknown_run(&id))),
+        Err(e) => Err(internal(e)),
     }
 }
 
@@ -254,7 +518,12 @@ where
         let id = row["id"].as_str().unwrap_or_default().to_string();
         match stop(id.clone()).await {
             Ok(()) => summary.stopped += 1,
-            Err(StopError::Terminal(_) | StopError::NotFound) => summary.skipped_terminal += 1,
+            Err(
+                StopError::Terminal(_)
+                | StopError::RollbackPending
+                | StopError::Orphaned
+                | StopError::NotFound,
+            ) => summary.skipped_terminal += 1,
             Err(StopError::Store(e)) => {
                 tracing::warn!(run = %id, error = %e, "global halt: stop failed; continuing with the remaining runs");
                 summary.failed.push(json!({"run_id": id, "error": e}));
@@ -287,6 +556,17 @@ fn haltable_sql(scopes: &[String]) -> Bound {
         crate::auth::scopes::run_telemetry_join()
     );
     Bound { sql, binds }
+}
+
+/// The answer to a run whose tool policy refuses a value of the host it
+/// names. The text holds no value: see [`EnqueueError::Refused`].
+fn refused_source(reason: &str) -> ApiError {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"error": reason})),
+    )
+        .into_response()
+        .into()
 }
 
 /// The statements of the run controls, for the SQL corpus.

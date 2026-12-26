@@ -70,11 +70,14 @@ use tumult_authoring::{
 /// probes share a namespace there, so the fixture must too).
 fn fixture_catalog() -> FaultCatalog {
     FaultCatalog {
+        plugins: Vec::new(),
         domains: vec![CatalogDomain {
             domain: Domain::Container,
             label: "Containers".into(),
             actions: vec![
                 CatalogAction {
+                    takes_no_arguments: false,
+                    on_a_service: None,
                     plugin: "tumult-containers".into(),
                     name: "pause-container".into(),
                     description: "Pause a running container (freeze all processes)".into(),
@@ -82,23 +85,28 @@ fn fixture_catalog() -> FaultCatalog {
                     args: vec![
                         CatalogArg {
                             name: "container_id".into(),
+                            kind: String::new(),
                             required: true,
                             description: "Target container id or name".into(),
                         },
                         CatalogArg {
                             name: "runtime".into(),
+                            kind: String::new(),
                             required: false,
                             description: "Container runtime (docker/podman)".into(),
                         },
                     ],
                 },
                 CatalogAction {
+                    takes_no_arguments: false,
+                    on_a_service: None,
                     plugin: "tumult-containers".into(),
                     name: "container-status".into(),
                     description: "Check if a container is running".into(),
                     kind: ActionKind::Probe,
                     args: vec![CatalogArg {
                         name: "container_id".into(),
+                        kind: String::new(),
                         required: true,
                         description: "Target container id or name".into(),
                     }],
@@ -127,8 +135,11 @@ fn catalog_json_mirrors_the_mcp_tool_shape() {
 
 #[test]
 fn catalog_json_empty_catalog_is_a_valid_response() {
-    let body = catalog_json(&FaultCatalog { domains: vec![] });
-    assert_eq!(body, json!({"action_count": 0, "domains": []}));
+    let body = catalog_json(&FaultCatalog::default());
+    assert_eq!(
+        body,
+        json!({"action_count": 0, "domains": [], "plugins": []})
+    );
 }
 
 #[test]
@@ -140,8 +151,8 @@ fn scaffold_json_builds_a_valid_experiment() {
             "action": "pause-container",
             "args": {"container_id": "demo-postgres", "runtime": "docker"},
             "target": "demo-postgres",
-            "probe_command": "pg_isready -h demo-postgres",
-            "probe_expect": "accepting connections",
+            "probe_url": "http://demo-app:8080/health",
+            "probe_expect": "ok",
             "title": "Pause postgres",
         })),
     )
@@ -209,7 +220,7 @@ fn scaffold_json_reports_an_invalid_probe_as_invalid() {
             "plugin": "tumult-containers",
             "action": "pause-container",
             "target": "x",
-            "probe_command": "echo hi",
+            "probe_url": "http://x/health",
             "probe_expect": "(unclosed",
         })),
     )
@@ -264,8 +275,8 @@ fn scaffold_json_rejects_probes_as_actions() {
 }
 
 #[test]
-fn scaffold_json_prefers_probe_url_over_probe_command() {
-    let body = scaffold_json(
+fn scaffold_json_refuses_a_probe_command() {
+    let (status, Json(body)) = scaffold_json(
         &fixture_catalog(),
         &scaffold_body(json!({
             "plugin": "tumult-containers",
@@ -275,12 +286,28 @@ fn scaffold_json_prefers_probe_url_over_probe_command() {
             "probe_command": "echo should-not-appear",
         })),
     )
+    .unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("probe_url"),
+        "{body}"
+    );
+}
+
+#[test]
+fn scaffold_json_writes_an_http_probe_as_a_check_of_tumult_http() {
+    let body = scaffold_json(
+        &fixture_catalog(),
+        &scaffold_body(json!({
+            "plugin": "tumult-containers",
+            "action": "pause-container",
+            "target": "demo-app",
+            "probe_url": "http://demo-app:8080/health",
+        })),
+    )
     .unwrap();
     assert_eq!(body["valid"], json!(true), "{body}");
     let toon = body["toon"].as_str().unwrap();
-    assert!(
-        toon.contains("curl -fsS 'http://demo-app:8080/health'"),
-        "{toon}"
-    );
-    assert!(!toon.contains("should-not-appear"), "{toon}");
+    assert!(toon.contains("plugin: tumult-http\n"), "{toon}");
+    assert!(!toon.contains("type: process"), "{toon}");
 }

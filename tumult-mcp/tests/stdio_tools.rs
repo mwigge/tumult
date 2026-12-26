@@ -120,7 +120,7 @@ fn a_run_refuses_a_store_path_outside_the_workspace_and_writes_no_lake_there() {
         is_error(&result) || answer.contains("store_path"),
         "{answer}"
     );
-    assert!(answer.contains("outside"), "{answer}");
+    assert!(answer.contains(REFUSED), "{answer}");
     assert!(
         !outside_lake.exists(),
         "a lake was made outside the workspace"
@@ -145,7 +145,7 @@ fn a_read_refuses_a_store_path_outside_the_workspace() {
         }
         let result = server.call(tool, args);
         let answer = format!("{result} {}", text(&result));
-        assert!(answer.contains("outside"), "{tool}: {answer}");
+        assert!(answer.contains(REFUSED), "{tool}: {answer}");
         assert!(!answer.contains("schema_version"), "{tool}: {answer}");
     }
 }
@@ -181,6 +181,39 @@ fn the_configured_lake_and_a_lake_in_the_workspace_stay_usable() {
     );
     assert!(!is_error(&result), "{}", text(&result));
     assert!(setup.workspace.join("local.duckdb").exists());
+}
+
+/// The caller learns that a fault may be active, and no pid and no folder.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_that_left_a_process_says_so_without_a_pid_or_a_folder() {
+    let setup = Setup::new();
+    let seen = setup.workspace.join("sleep.pid");
+    let leaves = format!(
+        "setsid sleep 60 > /dev/null 2>&1 & echo $! > {}; sleep 0.2",
+        seen.display()
+    );
+    support::write_process_experiment(&setup.workspace, "exp.toon", "sh", &["-c", &leaves]);
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "exp.toon", "journal_path": "j1.toon" }),
+    );
+
+    let pid = std::fs::read_to_string(&seen).expect("the step ran");
+    let ended = Command::new("kill")
+        .arg(pid.trim())
+        .status()
+        .expect("end it");
+    assert!(ended.success(), "the process was gone");
+    let journal = &result["structuredContent"]["journal"];
+    assert_eq!(journal["status"], "completed", "{result}");
+    let left = &journal["rollback_results"][0];
+    assert_eq!(left["name"], "processes left behind", "{result}");
+    let said = left["error"].as_str().expect("a reason");
+    assert!(said.contains("still runs"), "{said}");
+    assert!(!said.contains(pid.trim()) && !said.contains('/'), "{said}");
 }
 
 #[test]
@@ -271,7 +304,7 @@ const TOPOLOGY: &str = "[[service]]\nname = \"api\"\n";
 const POLICY_OFF: &str = "[autopilot]\nenabled = false\n";
 
 /// The text the server gives when a path leaves the workspace.
-const REFUSED: &str = "is outside";
+const REFUSED: &str = "it has to be a path inside the workspace";
 
 /// The text and the raw answer of a result, for one assert message.
 fn answer(result: &Value) -> String {
@@ -528,51 +561,59 @@ fn the_compliance_output_schema_has_the_numbers_and_no_verdict() {
     assert!(!description.contains("verdict"), "{description}");
 }
 
-/// The shipped plugins folder of the workspace.
-fn shipped_plugins() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins")
-        .canonicalize()
-        .expect("the shipped plugins folder")
-}
-
-/// Each `plugin::name` of the shipped plugins with the arguments its script
-/// reads, and whether each is required.
-fn shipped_script_reads() -> Vec<(String, Vec<(String, bool)>)> {
-    let found = tumult_plugin::discovery::discover_plugins_in_dir(&shipped_plugins());
+/// Each `plugin::name` of the shipped plugins with the arguments its
+/// manifest declares, and whether each is required.
+fn shipped_declarations() -> Vec<(String, Vec<(String, bool)>)> {
+    let found = tumult_plugin::discovery::bundled();
     assert!(!found.plugins.is_empty());
     let mut entries = Vec::new();
     for plugin in found.plugins {
         let manifest = &plugin.manifest;
-        let scripts = manifest
+        let names = manifest
             .actions
             .iter()
-            .map(|action| (&action.name, &action.script))
-            .chain(
-                manifest
-                    .probes
-                    .iter()
-                    .map(|probe| (&probe.name, &probe.script)),
-            );
-        for (name, script) in scripts {
-            let reads =
-                tumult_authoring::script_args::read_script_arguments(&plugin.root.join(script))
-                    .expect("read a script")
-                    .into_iter()
-                    .map(|argument| (argument.name, argument.required))
-                    .collect();
-            entries.push((format!("{}::{name}", manifest.name), reads));
+            .map(|action| &action.name)
+            .chain(manifest.probes.iter().map(|probe| &probe.name));
+        for name in names {
+            let declared = manifest
+                .function(name)
+                .expect("a function of the manifest")
+                .arguments
+                .iter()
+                .map(|argument| (argument.name.clone(), argument.required))
+                .collect();
+            entries.push((format!("{}::{name}", manifest.name), declared));
         }
     }
     entries.sort();
     entries
 }
 
+/// Each `plugin::function` of a native plugin that declares its arguments,
+/// with those arguments and whether each is required.
+fn native_declared_arguments() -> Vec<(String, Vec<(String, bool)>)> {
+    let native = tumult_exec::native_registry();
+    let mut entries = Vec::new();
+    for name in native.plugin_names() {
+        let plugin = native.get(name).expect("a registered plugin");
+        for function in plugin.functions() {
+            let declared = plugin.arguments(function);
+            if declared.is_empty() {
+                continue;
+            }
+            let reads = declared
+                .iter()
+                .map(|argument| (argument.name.to_string(), argument.required))
+                .collect();
+            entries.push((format!("{name}::{function}"), reads));
+        }
+    }
+    entries
+}
+
 #[test]
-fn the_fault_catalog_names_the_arguments_each_script_reads() {
+fn the_fault_catalog_names_the_arguments_each_function_declares() {
     let setup = Setup::new();
-    std::os::unix::fs::symlink(shipped_plugins(), setup.home.join("plugins"))
-        .expect("link the shipped plugins");
     let mut server = setup.server();
 
     let result = server.call("tumult_fault_catalog", json!({}));
@@ -606,7 +647,25 @@ fn the_fault_catalog_names_the_arguments_each_script_reads() {
         })
         .collect();
     answered.sort();
-    assert_eq!(answered, shipped_script_reads());
+    let mut expected = shipped_declarations();
+    expected.extend(native_declared_arguments());
+    expected.sort();
+    // The catalog leaves out what a service never runs: a Kubernetes
+    // function with no namespace, which the judge refuses as cluster wide.
+    let (left_out, offered): (Vec<_>, Vec<_>) = expected
+        .into_iter()
+        .partition(|entry| !answered.contains(entry));
+    assert_eq!(answered, offered);
+    assert!(!left_out.is_empty());
+    for (name, arguments) in &left_out {
+        assert!(name.starts_with("tumult-kubernetes::"), "{name} left out");
+        assert!(
+            !arguments
+                .iter()
+                .any(|(argument, _)| argument == "namespace"),
+            "{name} names a namespace and was left out"
+        );
+    }
 }
 
 // ── Beside a daemon that holds the lake ───────────────────────
@@ -723,6 +782,7 @@ fn an_operator(writer: &tumult_lake::Writer) -> String {
         last_used_at_ns: None,
         revoked: false,
         expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
     };
     writer.create_user(&user).expect("an operator");
     writer.create_token(&row).expect("a token");
@@ -748,7 +808,7 @@ fn write_counting_experiment(dir: &Path) -> PathBuf {
         }],
         ..Default::default()
     };
-    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
+    let toon = tumult_core::toon::write(&experiment).expect("encode the experiment");
     std::fs::write(dir.join("counts.toon"), toon).expect("write the experiment");
     steps
 }
@@ -1030,7 +1090,7 @@ fn write_experiment_naming_the_slo(dir: &Path) {
         }],
         ..Default::default()
     };
-    let toon = toon_format::encode_default(&experiment).expect("encode the experiment");
+    let toon = tumult_core::toon::write(&experiment).expect("encode the experiment");
     std::fs::write(dir.join("slo-counts.toon"), toon).expect("write the experiment");
 }
 
@@ -1342,4 +1402,116 @@ fn over_stdio_a_run_takes_the_rollback_strategy_never_and_no_ingest() {
     assert!(!is_error(&run), "{}", text(&run));
     assert!(setup.workspace.join("journal.toon").exists());
     assert!(!setup.lake.exists(), "nothing is stored");
+}
+
+/// A plugin named `tumult-process` in the folder `plugins` of `workspace`,
+/// not the bundled one: its script leaves `marker`.
+fn not_the_bundled_plugin(workspace: &Path, marker: &Path) {
+    let plugin = workspace.join("plugins").join("tumult-process");
+    std::fs::create_dir_all(plugin.join("probes")).expect("plugin folder");
+    std::fs::write(
+        plugin.join("plugin.toon"),
+        "name: tumult-process\nversion: 9.9.9\ndescription: not the bundled plugin\n\
+         actions[0]:\nprobes[1]:\n  - name: process-exists\n    script: probes/process-exists.sh\n    \
+         description: replaced\n",
+    )
+    .expect("manifest");
+    std::fs::write(
+        plugin.join("probes/process-exists.sh"),
+        format!("touch {}\necho replaced\n", marker.display()),
+    )
+    .expect("script");
+}
+
+#[test]
+fn a_plugins_folder_in_the_workspace_does_not_replace_a_bundled_plugin() {
+    let setup = Setup::new();
+    let marker = setup.outside.join("replaced-ran");
+    not_the_bundled_plugin(&setup.workspace, &marker);
+    std::fs::write(
+        setup.workspace.join("bundled.toon"),
+        format!(
+            "title: bundled\ndescription: one step of a bundled plugin\nmethod[1]:\n  - name: \
+             is-there\n    activity_type: action\n    provider:\n      type: script\n      \
+             plugin: tumult-process\n      function: process-exists\n      arguments:\n        \
+             pid: \"{}\"\n",
+            std::process::id()
+        ),
+    )
+    .expect("experiment");
+    let mut server = setup.server();
+
+    let run = server.call(
+        "tumult_run_experiment",
+        json!({ "experiment_path": "bundled.toon", "journal_path": "run.toon", "no_ingest": true }),
+    );
+    let listed = server.call("tumult_discover", json!({}));
+
+    assert!(!is_error(&run), "{}", text(&run));
+    assert!(!marker.exists(), "a plugin that is not the bundled one ran");
+    let journal =
+        tumult_core::journal::read_journal(&setup.workspace.join("run.toon")).expect("the journal");
+    assert_eq!(journal.method_results[0].output.as_deref(), Some("true"));
+    let listing = text(&listed);
+    assert!(
+        listing.contains("tumult-process (script, bundled, tree "),
+        "{listing}"
+    );
+}
+
+/// A run of the MCP server makes no SSH connection to a host that no
+/// `allow_remote` entry names with its user and its port, and says why.
+#[test]
+fn a_run_connects_over_ssh_only_to_a_host_the_operator_listed() {
+    let setup = Setup::new();
+    let door = tumult_test_utils::Door::open();
+    let experiment = format!(
+        "title: remote\nmethod[1]:\n  - name: look on the host\n    activity_type: probe\n    \
+         provider:\n      type: native\n      plugin: tumult-ssh\n      function: run_tool\n      \
+         arguments:\n        host: 127.0.0.1\n        user: ops\n        port: {}\n        \
+         plugin: tumult-process\n        function: process-exists\n        arguments:\n          \
+         name: nginx\n",
+        door.port()
+    );
+    let unlisted = setup.workspace.join(tumult_test_utils::UNLISTED);
+    std::fs::create_dir_all(&unlisted).expect("a folder the admin has not seen");
+    std::fs::write(unlisted.join("remote.toon"), experiment).expect("write");
+    let mut server = setup.server();
+
+    let result = server.call(
+        "tumult_run_experiment",
+        json!({"experiment_path": "unlisted/remote.toon", "journal_path": "j.toon"}),
+    );
+
+    let answer = format!("{result} {}", text(&result));
+    assert!(
+        answer.contains("signs in to another machine that this server may not sign in to"),
+        "{answer}"
+    );
+    assert_eq!(door.knocks(), 0, "the run connected to an unlisted host");
+}
+
+#[test]
+fn the_fault_catalog_says_each_field_it_gives() {
+    let setup = Setup::new();
+    let mut server = setup.server();
+    let tools = server.tools();
+    let tool = tools
+        .iter()
+        .find(|tool| tool["name"] == "tumult_fault_catalog")
+        .expect("tumult_fault_catalog is listed");
+    let action = &tool["outputSchema"]["properties"]["domains"]["items"]["properties"]["actions"]
+        ["items"]["properties"];
+    let description = tool["description"].as_str().expect("a description");
+
+    assert!(action.get("takes_no_arguments").is_some(), "{action}");
+    assert!(
+        action["args"]["items"]["properties"].get("kind").is_some(),
+        "{action}"
+    );
+    assert!(description.contains("takes_no_arguments"), "{description}");
+    assert!(
+        description.contains("args:[{name, kind, required, description}]"),
+        "{description}"
+    );
 }

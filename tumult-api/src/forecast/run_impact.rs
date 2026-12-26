@@ -174,6 +174,22 @@ struct ProbeImpact {
     degenerate_band: bool,
 }
 
+/// A probe with no sample while the fault was there.
+const NOT_DURING: &str =
+    "it has no sample from the time of the fault, so there is nothing to compare";
+
+/// Why a probe was not compared, for a person to read.
+fn in_words(error: ForecastError) -> String {
+    match error {
+        // Samples of less than a second fall into one step, the one of the fault.
+        ForecastError::EmptyContext => "its samples before and after the fault are too few or too \
+                                        close to it to compare. Sample it for longer"
+            .to_string(),
+        ForecastError::InvalidWindow(why) => why,
+        other => other.to_string(),
+    }
+}
+
 /// The counterfactual for one probe. The error is the probe's own: the
 /// caller reports it next to the probes that worked.
 async fn probe_impact(
@@ -182,14 +198,14 @@ async fn probe_impact(
     name: &str,
     samples: &ProbeSamples,
 ) -> Result<ProbeImpact, String> {
-    let (series, fault) = probe_series(samples).ok_or("no during-phase samples")?;
-    let plan = impact::plan(&series.values, fault).map_err(|e| e.to_string())?;
+    let (series, fault) = probe_series(samples).ok_or(NOT_DURING)?;
+    let plan = impact::plan(&series.values, fault).map_err(in_words)?;
     // What a busy sidecar's `Retry-After` is remembered against.
     let held_as = format!("impact\u{1f}{run_id}\u{1f}{name}");
     let covariates = Some(&plan.covariates);
     let produced = produce(state, &held_as, &plan.context, plan.horizon, covariates)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(in_words)?;
     let forecast = produced.forecast;
     let (series, impact) = tokio::task::spawn_blocking(move || {
         let impact = plan.evaluate(forecast, &series.values, STABLE_STEPS)?;
@@ -197,7 +213,7 @@ async fn probe_impact(
     })
     .await
     .map_err(|e| format!("the evaluation did not finish: {e}"))?
-    .map_err(|e| e.to_string())?;
+    .map_err(in_words)?;
     let peak = impact.summary.during_peak;
     Ok(ProbeImpact {
         json: impact_json(name, &series, &impact, produced.fallback_reason),
@@ -319,7 +335,7 @@ pub(crate) async fn run_impact(
     }
     let loaded = load_samples(&state, id.clone(), principal.env_scopes.clone()).await?;
     let Some((experiment_id, rows)) = loaded else {
-        return Err(not_found(format!("unknown run id {id:?}")));
+        return Err(not_found(crate::error::unknown_run(&id)));
     };
     if rows.is_empty() {
         return Err(not_found(format!("run {id:?} has no probe samples")));

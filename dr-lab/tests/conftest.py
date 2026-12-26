@@ -142,6 +142,10 @@ if sys.argv[1:] == ["--version"]:
     raise SystemExit(0)
 here = pathlib.Path(sys.argv[0]).resolve().parent
 folder = pathlib.Path.cwd()
+if sys.argv[1:3] == ["tools", "allow-host"]:
+    with (folder / "allowed").open("a") as allowed:
+        allowed.write(json.dumps(sys.argv[1:]) + "\\n")
+    raise SystemExit(0)
 if sys.argv[1:3] == ["slo", "check"]:
     (folder / "slo-args").write_text(json.dumps(sys.argv[1:]))
     lesson = (folder / "lesson").read_text()
@@ -335,7 +339,7 @@ def pg_tools(tmp_path: Path, monkeypatch) -> Path:
     actions.mkdir(parents=True)
     (actions / "restore.sh").write_text(FAKE_RESTORE)
     monkeypatch.setenv("PATH", f"{folder}:{os.environ.get('PATH', os.defpath)}")
-    monkeypatch.setenv("TUMULT_PLUGIN_PATH", str(tmp_path / "plugins"))
+    monkeypatch.setenv("LAB_PLUGINS_DIR", str(tmp_path / "plugins"))
     (folder / "tools.log").write_text("")
     return folder
 

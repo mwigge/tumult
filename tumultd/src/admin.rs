@@ -2,14 +2,13 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use tumult_ingest::{Config, ManualImporter};
-use tumult_lake::{Store, TokenRow, UserRow};
+use tumult_lake::{Hold, Store, TokenRow, UserRow};
 
 #[allow(clippy::print_stdout)] // the import summary is this subcommand's output, not a log event
 pub(crate) fn import(file: PathBuf, label: Option<String>) -> Result<()> {
     let config = Config::from_env().map_err(anyhow::Error::msg)?;
-    let store = Store::open(&config.db_path)
+    let (_, writer) = Store::open_to_write(&config.db_path, Hold::OneWrite)
         .context("open store (stop the daemon first if it is running, or set TUMULT_LAKE_PATH)")?;
-    let writer = store.writer()?;
     let summary = ManualImporter::new(&writer)
         .import_file(&file, label)
         .with_context(|| format!("import {}", file.display()))?;
@@ -66,7 +65,7 @@ fn insert_user(
 pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
     let config = Config::from_env().map_err(anyhow::Error::msg)?;
     let db_path = db.unwrap_or(config.db_path);
-    let store = Store::open(&db_path).context(
+    let (store, writer) = Store::open_to_write(&db_path, Hold::OneWrite).context(
         "open store (stop the daemon first if it is running, or create the user through it \
          with POST /api/users, or set TUMULT_LAKE_PATH)",
     )?;
@@ -79,7 +78,6 @@ pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
     {
         anyhow::bail!("user {username:?} already exists");
     }
-    let writer = store.writer()?;
     let password = tumult_auth::new_password();
     insert_user(&writer, username, &password, "admin", true)?;
     println!("created admin user: {username}");
@@ -185,6 +183,7 @@ pub(crate) fn enforce_bind_guard(
                 last_used_at_ns: None,
                 revoked: false,
                 expires_at_ns: None,
+                kind: tumult_lake::TOKEN_FOR_API.into(),
             })?;
             tracing::warn!(
                 name: "auth.bootstrap.token.provisioned",

@@ -4,10 +4,10 @@
 //! item: run a first experiment.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
-use tumult_authoring::script_args::{read_script_arguments, ScriptArgument};
+use tumult_authoring::script_args::{script_arguments, ScriptArgument};
 use tumult_authoring::{
     build_experiment_unvalidated, catalog_from_plugins, encode_experiment, AuthoringError,
     ProbeSpec, ScaffoldRequest,
@@ -29,6 +29,19 @@ const PRECONDITIONS: [&str; 2] = [
 /// script needs, until the operator sets the real one. It is the default
 /// target of `tumult new`.
 const DRAFT_TARGET: &str = "demo-target";
+
+/// The value of a draft for an argument whose declaration refuses
+/// [`DRAFT_TARGET`].
+const DRAFT_NAME: &str = "demo_target";
+
+/// The value of a draft for an argument that takes an address: one of the
+/// addresses kept for documentation (RFC 5737), which no host has.
+const DRAFT_ADDRESS: &str = "192.0.2.10";
+
+/// The values of a draft for an argument that takes a name with the
+/// prefix of a test: a key under `tumult:` and a topic that starts with
+/// `tumult-`.
+const DRAFT_PREFIXED: [&str; 2] = ["tumult:demo-target", "tumult-demo-target"];
 
 /// The end of the next step of a gap.
 const CHECK_AND_RUN: &str = "Check it with `tumult validate`, then run it with `tumult run`.";
@@ -116,8 +129,8 @@ fn first_run(draft: Option<String>) -> RecommendationItem {
         ),
         kind: "first_run".to_string(),
         subject: None,
-        next_step: "Run `tumult init` to write experiment.toon, a first experiment that reads \
-                    the system and injects no fault. Then run it with \
+        next_step: "Run `tumult init` to write experiment.toon, a first experiment that takes \
+                    a file of its own run away and puts it back. Then run it with \
                     `tumult run experiment.toon`."
             .to_string(),
         draft_toon: draft,
@@ -146,14 +159,15 @@ impl<'a> Reads<'a> {
     }
 }
 
-/// The path of the script that `found` names for `action`.
+/// The path of the script that `found` names for `action`, from the
+/// folder of the plugin.
 fn script_path(found: &DiscoveredPlugin, action: &str) -> Option<PathBuf> {
     found
         .manifest
         .actions
         .iter()
         .find(|candidate| candidate.name == action)
-        .map(|candidate| found.root.join(&candidate.script))
+        .map(|candidate| candidate.script.clone())
 }
 
 /// The arguments the script that `found` names for `action` reads.
@@ -164,14 +178,22 @@ fn arguments_of(found: &DiscoveredPlugin, action: &str) -> Result<Vec<ScriptArgu
             found.manifest.name
         ));
     };
-    read_script_arguments(&path)
-        .map_err(|e| format!("its script {} could not be read: {e}", path.display()))
+    read_arguments(found, &path)
+}
+
+/// The arguments the script at `path` of `found` reads, from its tree.
+fn read_arguments(found: &DiscoveredPlugin, path: &Path) -> Result<Vec<ScriptArgument>, String> {
+    found
+        .text_of(path)
+        .map(script_arguments)
+        .ok_or_else(|| format!("its script {} could not be read", path.display()))
 }
 
 /// A draft that injects the first untested action of `gap`, built by the
 /// code of `tumult new`. Each step sets only the arguments its script
-/// reads: the ones it needs, at [`DRAFT_TARGET`]. A rollback the plugin
-/// does not list is left out.
+/// reads: the ones it needs, at [`DRAFT_TARGET`]. A rollback gets the
+/// same: what its script and its manifest say it needs. A rollback the
+/// plugin does not list is left out.
 fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
     let (found, arguments) = match reads {
         Reads::Script(found, arguments) => (*found, arguments),
@@ -195,18 +217,26 @@ fn gap_draft(gap: &Gap, reads: &Reads<'_>) -> Result<String, String> {
         },
         &catalog_from_plugins(std::slice::from_ref(found)),
     );
-    let set = draft_values(arguments, &HashMap::new());
+    let mut set = draft_values(arguments, &HashMap::new());
+    set.extend(declared_required(found, action));
     for step in &mut experiment.method {
         set_arguments(step, set.clone());
+        fit_declarations(found, step);
+        refuse_unfit(found, step)?;
     }
     let mut rollbacks = Vec::new();
     for mut step in std::mem::take(&mut experiment.rollbacks) {
-        let Some(path) = script_function(&step).and_then(|undo| script_path(found, undo)) else {
+        let Some(undo) = script_function(&step).map(str::to_string) else {
             continue;
         };
-        let undo = read_script_arguments(&path)
-            .map_err(|e| format!("its script {} could not be read: {e}", path.display()))?;
-        set_arguments(&mut step, draft_values(&undo, &set));
+        let Some(path) = script_path(found, &undo) else {
+            continue;
+        };
+        let mut values = draft_values(&read_arguments(found, &path)?, &set);
+        values.extend(declared_required(found, &undo));
+        set_arguments(&mut step, values);
+        fit_declarations(found, &mut step);
+        refuse_unfit(found, &step)?;
         rollbacks.push(step);
     }
     experiment.rollbacks = rollbacks;
@@ -226,6 +256,111 @@ fn draft_values(
         .filter(|argument| argument.required || set.contains_key(&argument.name))
         .map(|argument| (argument.name.clone(), DRAFT_TARGET.into()))
         .collect()
+}
+
+/// Give each argument of the script step `step` that its declaration
+/// refuses at [`DRAFT_TARGET`] the value [`DRAFT_NAME`] instead, such as a
+/// database name that takes no `-`, or else an address, or else the least
+/// number it takes.
+pub(crate) fn fit_declarations(found: &DiscoveredPlugin, step: &mut Activity) {
+    let Provider::Script {
+        function,
+        arguments,
+        ..
+    } = &mut step.provider
+    else {
+        return;
+    };
+    let Some(declared) = found.manifest.function(function) else {
+        return;
+    };
+    for declaration in declared.arguments {
+        let takes = |value: &str| tumult_plugin::declared::check_value(declaration, value).is_ok();
+        if takes(DRAFT_TARGET) {
+            continue;
+        }
+        let typed = typed_value(declaration);
+        let fitting = [DRAFT_NAME, DRAFT_ADDRESS]
+            .into_iter()
+            .chain(DRAFT_PREFIXED)
+            .chain(typed.as_deref())
+            .find(|value| takes(value))
+            .unwrap_or(DRAFT_NAME);
+        if let Some(value) = arguments.get_mut(&declaration.name) {
+            *value = fitting.into();
+        }
+    }
+}
+
+/// The arguments the manifest of `found` says `function` needs, at
+/// [`DRAFT_TARGET`]: a script may read one with a default and still need it.
+fn declared_required(
+    found: &DiscoveredPlugin,
+    function: &str,
+) -> HashMap<String, serde_json::Value> {
+    found
+        .manifest
+        .function(function)
+        .map(|declared| {
+            declared
+                .arguments
+                .iter()
+                .filter(|argument| argument.required)
+                .map(|argument| (argument.name.clone(), DRAFT_TARGET.into()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Fail when a draft value of the script step `step` is still one its
+/// declaration refuses, such as `confirm`, which only a person may set.
+fn refuse_unfit(found: &DiscoveredPlugin, step: &Activity) -> Result<(), String> {
+    let Provider::Script {
+        function,
+        arguments,
+        ..
+    } = &step.provider
+    else {
+        return Ok(());
+    };
+    let Some(declared) = found.manifest.function(function) else {
+        return Ok(());
+    };
+    for declaration in declared.arguments {
+        let Some(value) = arguments.get(&declaration.name).and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if tumult_plugin::declared::check_value(declaration, value).is_err() {
+            return Err(format!(
+                "{function} needs {} from a person: no draft value fits it",
+                declaration.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The value of a draft for an argument of a type that takes no name: the
+/// first choice, the least number, or a switch left off.
+fn typed_value(declaration: &tumult_plugin::manifest::ScriptArgument) -> Option<String> {
+    match declaration.kind {
+        // A choice of one value that the step must set is a confirmation:
+        // only a person gives it.
+        tumult_plugin::manifest::ArgumentType::Choice
+            if declaration.required && declaration.values.len() == 1 =>
+        {
+            None
+        }
+        tumult_plugin::manifest::ArgumentType::Choice => declaration.values.first().cloned(),
+        tumult_plugin::manifest::ArgumentType::Boolean => Some("false".into()),
+        tumult_plugin::manifest::ArgumentType::Integer
+        | tumult_plugin::manifest::ArgumentType::Number
+        | tumult_plugin::manifest::ArgumentType::Duration => {
+            Some(declaration.min.unwrap_or(1).to_string())
+        }
+        tumult_plugin::manifest::ArgumentType::Text
+        | tumult_plugin::manifest::ArgumentType::Path => None,
+    }
 }
 
 /// The function of a script step.

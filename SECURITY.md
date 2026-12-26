@@ -30,6 +30,31 @@ we did about each.
 - Images: trivy scans each image before a release tags it, and the release
   ships an SBOM of the source and of each image.
 
+## What an experiment may run
+
+- An experiment runs only the tools Tumult provides. A `process` step, an
+  SSH command, a plugin of your own or an image of your own runs only under
+  an entry of the admin in one
+  [tool policy file](docs/security/tool-policy-file.md). No switch turns
+  this off. See [What an experiment may run](docs/security/what-an-experiment-may-run.md).
+- On the daemon and the MCP server, a step reaches only the hosts, targets,
+  namespaces and cloud functions the operator lists, and a run reads only
+  the variables and secret files the operator lists. See
+  [Server values](docs/security/server-values.md).
+- On the daemon and the MCP server, a bundled function that drops data on
+  purpose or acts on the host of the service, such as a database drop or a
+  disk fill, runs only when the operator lists it under
+  [`service_functions`](docs/security/tool-policy-file.md#service_functions).
+- When a run ends, Tumult ends the processes its bundled scripts started
+  to outlive a step, on Linux.
+- Tumult checks the whole plan before the first step, rollbacks too, and
+  each step again when it starts. A plugin runs from a private copy of the
+  files that were checked.
+- After the upgrade to 3.1.2, a daemon lists what its runs need:
+  [Set up a daemon after the upgrade](docs/security/daemon-after-the-upgrade.md).
+  Every other change is in
+  [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md).
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability in Tumult, please report it responsibly.

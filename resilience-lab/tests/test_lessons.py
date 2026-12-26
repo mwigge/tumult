@@ -21,14 +21,12 @@ from reslab.engine import LESSONS, lesson_plan, load_lessons, slo_values
 
 REPO = Path(__file__).resolve().parents[2]
 FOLDER = LESSONS.parent
-# The values the lab fills in for each run (ResilienceLab._experiment_text).
+# The values the experiment of the lesson names. The lab fills them in for
+# each run (ResilienceLab._experiment_text), with others it does not name.
 VALUES = {
-    "python",
-    "helper",
-    "dr_helper",
-    "shop_helper",
     "checkout",
     "orders",
+    "pg_primary",
     "ledger",
 }
 
@@ -81,7 +79,7 @@ def test_each_check_of_the_lesson_passes_on_the_journal_of_its_run(lesson):
         ("rto_measured_s", True),
         ("objectives.rpo", True),
         ("objectives.back-to-normal", True),
-        ("step.orders-app-writes-to-the-standby", True),
+        ("step.orders-app-writes-to-the-standby.body.server", True),
         ("windows.cover_outage", True),
         ("windows.with_errors_during_outage", True),
         ("slo.lab-checkout-availability.downtime_seen_s", True),
@@ -95,9 +93,9 @@ def test_each_check_of_the_lesson_passes_on_the_journal_of_its_run(lesson):
     [
         # A run that never failed over: the orders app writes to the primary.
         (
-            '"orders-app-writes-to-the-standby",probe,succeeded,1797252549735893916,63,"lab-pg-standby:5432"',
-            '"orders-app-writes-to-the-standby",probe,succeeded,1797252549735893916,63,"lab-pg-primary:5432"',
-            "step.orders-app-writes-to-the-standby",
+            "lab-pg-standby:5432",
+            "lab-pg-primary:5432",
+            "step.orders-app-writes-to-the-standby.body.server",
         ),
         # An outage that costs more than 1 % of the budget.
         (
@@ -164,7 +162,7 @@ def test_the_method_lasts_longer_than_the_load(experiment):
     method = {step["name"]: step for step in experiment["method"]}
     writes = method["write-under-load"]["provider"]["arguments"]["duration"]
     decide = method["orders-app-lost-the-primary"]["pause_after_s"]
-    hold = float(method["hold-for-the-load"]["provider"]["arguments"][2])
+    hold = float(method["hold-for-the-load"]["provider"]["arguments"]["seconds"])
     assert writes + decide + hold > experiment["load"]["duration_s"]
     # The outage falls well inside the load: after 15 s, for about 12 s.
     assert writes + decide < experiment["load"]["duration_s"] / 2
@@ -185,7 +183,8 @@ def test_the_experiment_names_the_values_the_lab_fills_in_and_no_other(lesson):
     text = lesson.experiment_file.read_text()
     assert set(re.findall(r"\$\{(\w+)\}", text)) == VALUES
     filled = fill_values(text, {name: f"/value/{name}" for name in VALUES})
-    assert "${" not in filled
+    # The control token is Tumult's to fill, from the environment of the run.
+    assert re.findall(r"\$\{[^}]*\}", filled) == ["${secrets.lab.control_token}"]
     journal_reader.read_toon(filled)
 
 
@@ -413,7 +412,7 @@ def test_a_broken_slow_third_party_stops_the_lab_and_names_the_field(
 
 SLOW_LESSONS = ("slow-third-party", "timeout-and-fallback")
 # The values the lab fills in for a lesson of a slow payment provider.
-PAYMENT_VALUES = {"python", "helper", "shop_helper", "checkout", "payment", "shop"}
+PAYMENT_VALUES = {"checkout", "payment", "shop"}
 # The longest fault the teaching API of the chaos lab takes, and the p95 of
 # the baseline lesson of the performance lab: 4 users on build 1.0.0, a
 # checkout of 20 ms plus the call to the payment provider.
@@ -468,11 +467,14 @@ def test_the_provider_stays_slow_from_the_fourth_second_to_the_end_of_the_load(
     at, leases = 0.0, []
     for step in experiment["method"]:
         arguments = step["provider"]["arguments"]
-        if arguments[1] == "hold":
-            at += float(arguments[2])
-        if arguments[1] == "slow-payments":
-            assert int(arguments[3]) <= LEASE_S
-            leases.append((at, at + int(arguments[3])))
+        if step["provider"].get("plugin") == "tumult-hold":
+            at += float(arguments["seconds"])
+            continue
+        if arguments.get("url") == "${payment}/fault":
+            lasting = arguments["json"]["duration_s"]
+            assert arguments["json"]["fault"] == "latency"
+            assert lasting <= LEASE_S
+            leases.append((at, at + lasting))
     # The method lasts as long as the load, so every window runs.
     assert at > experiment["load"]["duration_s"]
     assert leases[0][0] == 4
@@ -483,7 +485,7 @@ def test_the_provider_stays_slow_from_the_fourth_second_to_the_end_of_the_load(
     assert leases[-1][1] >= experiment["load"]["duration_s"]
     assert experiment["method"][-1]["name"] == "how-the-shop-paid"
     [rollback] = experiment["rollbacks"]
-    assert rollback["provider"]["arguments"][1] == "payment-reset"
+    assert rollback["provider"]["arguments"]["url"] == "${payment}/reset"
 
 
 def test_the_two_runs_differ_in_the_build_of_the_shop_alone(manifest):
@@ -548,14 +550,14 @@ def test_without_a_timeout_the_p95_follows_the_provider_and_no_checkout_fails():
     facts = journal_facts(SLOW)
     assert facts["load.latency_p95_ms"] > 100
     assert facts["load.error_rate"] == 0
-    assert facts["step.how-the-shop-paid"] == "waited"
+    assert facts["step.how-the-shop-paid.body.payment.fallbacks"] == 0
 
 
 def test_with_the_breaker_the_p95_stays_near_the_baseline():
     facts = journal_facts(FALLBACK)
     assert facts["load.latency_p95_ms"] <= 1.5 * BASELINE_P95_MS
     assert facts["load.error_rate"] == 0
-    assert facts["step.how-the-shop-paid"] == "fallback"
+    assert facts["step.how-the-shop-paid.body.payment.fallbacks"] >= 1
 
 
 EVIDENCE = "read-the-evidence"
@@ -662,3 +664,20 @@ def test_a_run_lesson_with_no_prediction_is_refused(tmp_path):
     refused = broken(tmp_path, lambda lesson, folder: lesson.pop("predict"))
     assert "lessons[0].predict" in refused.fields
     assert "a run lesson of this lab asks for a prediction first" in str(refused)
+
+
+def test_a_wait_for_the_build_of_the_shop_fails_as_the_switch_it_was_part_of():
+    """The helper switched the build and waited for it in one action. Now a
+    send switches it and a wait_until waits: the wait is an action too, so a
+    shop that does not switch fails the fault as before and is no finding
+    about the shop."""
+    waits = []
+    for path in sorted((LESSONS.parent / "experiments").glob("*.toon")):
+        experiment = journal_reader.read_toon(path.read_text())
+        for step in experiment.get("method") or []:
+            if step["name"].startswith("the-shop-runs-build-"):
+                waits.append((path.name, step["name"], step["activity_type"]))
+    assert waits == [
+        ("gameday-fallback.toon", "the-shop-runs-build-1.5.0", "action"),
+        ("gameday-payday.toon", "the-shop-runs-build-1.0.0", "action"),
+    ]

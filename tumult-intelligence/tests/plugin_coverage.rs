@@ -1,11 +1,9 @@
-//! Coverage-math test for the heuristic report with a fully controlled
-//! plugin catalog.
+//! Coverage-math test for the heuristic report with a controlled plugin
+//! catalog.
 //!
-//! Plugin discovery scans `./plugins` (absent in this crate), `$HOME/.tumult/
-//! plugins`, and `$TUMULT_PLUGIN_PATH`. This file overrides both environment
-//! variables to point at temp directories, making the catalog exactly the
-//! one manifest written below. Env vars are process-wide, so the test holds
-//! the shared environment guard, which restores both when it ends.
+//! The catalog is the bundled plugins and the one admin plugin folder a
+//! test writes, which the listings of the process show while the test
+//! holds the shared environment guard.
 
 use std::collections::HashMap;
 
@@ -17,14 +15,45 @@ use tumult_intelligence::heuristic_report;
 use tumult_lake::AnalyticsStore;
 use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest};
 
+/// The listings show the plugin folders in a temp dir while it lives, and
+/// the bundled plugins only again when it drops.
+struct Listed {
+    _env: tumult_test_utils::EnvGuard,
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        tumult_plugin::discovery::set_listed_admin_folders(Vec::new());
+    }
+}
+
+/// Let the listings show each plugin folder in `root` as it is now.
+fn list_the_plugins_in(root: &std::path::Path, env: tumult_test_utils::EnvGuard) -> Listed {
+    let admin = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|folder| {
+            let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+            (folder, digest)
+        })
+        .collect();
+    tumult_plugin::discovery::set_listed_admin_folders(admin);
+    Listed { _env: env }
+}
+
+/// How many actions the bundled plugins have.
+fn bundled_actions() -> usize {
+    tumult_plugin::discovery::bundled()
+        .plugins
+        .iter()
+        .map(|plugin| plugin.manifest.actions.len())
+        .sum()
+}
+
 #[test]
 fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
-    // Hermetic discovery: empty $HOME, catalog only via TUMULT_PLUGIN_PATH.
-    let home = tempfile::TempDir::new().unwrap();
     let plugin_root = tempfile::TempDir::new().unwrap();
-    let mut env = tumult_test_utils::EnvGuard::lock();
-    env.set("HOME", home.path())
-        .set("TUMULT_PLUGIN_PATH", plugin_root.path());
+    let env = tumult_test_utils::EnvGuard::lock();
 
     let manifest = ScriptPluginManifest {
         name: "ztest-plugin".to_string(),
@@ -35,11 +64,21 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
                 name: "covered-action".to_string(),
                 script: "covered.sh".into(),
                 description: "already exercised".to_string(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
+                docker_socket: false,
             },
             ScriptAction {
                 name: "uncovered-action".to_string(),
                 script: "uncovered.sh".into(),
                 description: "never exercised".to_string(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
+                docker_socket: false,
             },
         ],
         probes: vec![],
@@ -48,9 +87,10 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
     std::fs::create_dir_all(&plugin_dir).unwrap();
     std::fs::write(
         plugin_dir.join("plugin.toon"),
-        toon_format::encode_default(&manifest).expect("encode manifest"),
+        tumult_core::toon::write(&manifest).expect("encode manifest"),
     )
     .unwrap();
+    let _listed = list_the_plugins_in(plugin_root.path(), env);
 
     // History exercising exactly one of the two actions, through a step
     // whose name is not the name of the action: the plugin function counts.
@@ -110,6 +150,8 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
             halt: None,
             blast_radius: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         };
         assert!(store
             .ingest_journal_with_experiment(&journal, Some(&definition))
@@ -118,18 +160,22 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
 
     let report = heuristic_report(&store_path);
 
+    let all = bundled_actions() + 2;
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "the report rounds a small count the same way"
+    )]
+    let percent = 100.0 / all as f64;
     assert!(
-        report.contains("Coverage: 1/2 actions tested (50%)"),
+        report.contains(&format!("Coverage: 1/{all} actions tested ({percent:.0}%)")),
         "tested action must count against the catalog: {report}"
     );
     assert!(
-        report.contains("Untested actions (1):"),
-        "exactly one action is untested: {report}"
+        report.contains(&format!("Untested actions ({}):", all - 1)),
+        "every other action is untested: {report}"
     );
-    assert!(
-        report.contains("- ztest-plugin::uncovered-action"),
-        "the untested action must be named: {report}"
-    );
+    // The list shows the first 15 untested actions, those of the bundled
+    // plugins; the plugin of the test comes after them.
     assert!(
         !report.contains("- ztest-plugin::covered-action"),
         "tested actions must not be listed as untested: {report}"
@@ -139,11 +185,8 @@ fn coverage_counts_tested_actions_and_lists_only_untested_ones() {
 /// The report over an empty store and a catalog of one plugin with
 /// `actions` actions, none of them tested.
 fn report_of_untested_catalog(actions: usize) -> String {
-    let home = tempfile::TempDir::new().unwrap();
     let plugin_root = tempfile::TempDir::new().unwrap();
-    let mut env = tumult_test_utils::EnvGuard::lock();
-    env.set("HOME", home.path())
-        .set("TUMULT_PLUGIN_PATH", plugin_root.path());
+    let env = tumult_test_utils::EnvGuard::lock();
 
     let manifest = ScriptPluginManifest {
         name: "ztest-plugin".to_string(),
@@ -154,6 +197,11 @@ fn report_of_untested_catalog(actions: usize) -> String {
                 name: format!("action-{n:02}"),
                 script: format!("action-{n:02}.sh").into(),
                 description: "never exercised".to_string(),
+                arguments: Vec::new(),
+                programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
+                docker_socket: false,
             })
             .collect(),
         probes: vec![],
@@ -162,9 +210,10 @@ fn report_of_untested_catalog(actions: usize) -> String {
     std::fs::create_dir_all(&plugin_dir).unwrap();
     std::fs::write(
         plugin_dir.join("plugin.toon"),
-        toon_format::encode_default(&manifest).expect("encode manifest"),
+        tumult_core::toon::write(&manifest).expect("encode manifest"),
     )
     .unwrap();
+    let _listed = list_the_plugins_in(plugin_root.path(), env);
 
     let store_dir = tempfile::TempDir::new().unwrap();
     let store_path = store_dir.path().join("analytics.duckdb");
@@ -174,17 +223,27 @@ fn report_of_untested_catalog(actions: usize) -> String {
 
 #[test]
 fn the_report_lists_fifteen_untested_actions_and_counts_the_rest() {
-    let fifteen = report_of_untested_catalog(15);
-    assert!(fifteen.contains("Untested actions (15):"), "{fifteen}");
-    assert!(fifteen.contains("- ztest-plugin::action-15"), "{fifteen}");
-    assert!(!fifteen.contains("more"), "{fifteen}");
-
-    let seventeen = report_of_untested_catalog(17);
-    assert!(seventeen.contains("Untested actions (17):"), "{seventeen}");
+    let bundled = bundled_actions();
     assert!(
-        seventeen.contains("- ztest-plugin::action-15"),
-        "{seventeen}"
+        bundled > 15,
+        "the bundled plugins have more than 15 actions"
     );
-    assert!(!seventeen.contains("action-16"), "{seventeen}");
-    assert!(seventeen.contains("... and 2 more"), "{seventeen}");
+    let report = report_of_untested_catalog(2);
+    let all = bundled + 2;
+
+    assert!(
+        report.contains(&format!("Untested actions ({all}):")),
+        "{report}"
+    );
+    let listed = report
+        .lines()
+        .skip_while(|line| !line.starts_with("Untested actions"))
+        .skip(1)
+        .take_while(|line| line.trim_start().starts_with("- "))
+        .count();
+    assert_eq!(listed, 15, "{report}");
+    assert!(
+        report.contains(&format!("... and {} more", all - 15)),
+        "{report}"
+    );
 }

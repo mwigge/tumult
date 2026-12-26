@@ -333,10 +333,12 @@ fn parse_recommend_defaults() {
         agent_model,
         agent_timeout,
         generate_experiments,
+        limit,
     } = cli.command
     else {
         panic!("expected Recommend command");
     };
+    assert!(limit.is_none(), "the generator builds its default of 10");
     assert!(goal.is_none());
     assert!(store_path.is_none());
     assert!(model.is_none());
@@ -380,6 +382,26 @@ fn parse_recommend_all_flags() {
     assert_eq!(model.as_deref(), Some("qwen3"));
     assert!(no_draft);
     assert_eq!(format, RecommendFormat::Json);
+}
+
+#[test]
+fn parse_recommend_limit_takes_1_to_50() {
+    for (value, ok) in [
+        ("1", true),
+        ("50", true),
+        ("0", false),
+        ("51", false),
+        ("x", false),
+    ] {
+        let parsed = Cli::try_parse_from(["tumult", "recommend", "--limit", value]);
+        assert_eq!(parsed.is_ok(), ok, "--limit {value}");
+        if let Ok(cli) = parsed {
+            let Commands::Recommend { limit, .. } = cli.command else {
+                panic!("expected Recommend command");
+            };
+            assert_eq!(limit.map(u64::from), value.parse().ok());
+        }
+    }
 }
 
 #[test]

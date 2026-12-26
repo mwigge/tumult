@@ -1,24 +1,19 @@
 //! Fault catalog derived from the live plugin catalog.
 //!
-//! The catalog is built from [`tumult_plugin::discovery::discover_all_plugins`]
-//! so it never drifts from the shipped plugins. Each discovered plugin's
+//! The catalog is built from [`tumult_plugin::discovery::listed`], the script
+//! plugins that may run, so it never drifts from the shipped plugins. Each discovered plugin's
 //! actions and probes are grouped into a fault [`Domain`] via a small curated
 //! `plugin -> domain` map (unknown plugins fall into [`Domain::Other`]).
 //!
-//! Script-plugin manifests do not declare per-action arguments, so each
-//! action lists the arguments its script reads, from the script text (see
-//! [`crate::script_args`]). Native plugins are not in this catalog.
-
-use std::path::Path;
+//! Each action and probe lists the arguments its manifest declares, the
+//! only ones a run takes. One that declares none is marked as taking none.
+//! A function of a native plugin joins the catalog through
+//! [`add_native_functions`] when it declares its arguments, in the same
+//! shape.
 
 use serde::{Deserialize, Serialize};
 
-use tumult_plugin::discovery::{
-    discover_all_report, discover_report_with_config, DiscoveredPlugin, DiscoveryError,
-    PluginDiscoveryConfig,
-};
-
-use crate::script_args::{read_script_arguments, ScriptArgument};
+use tumult_plugin::discovery::{listed, DiscoveredPlugin};
 
 /// A fault domain groups related plugins (Network, Database, …). The name is
 /// stable and used verbatim in the CLI picker and the MCP catalog tool.
@@ -106,16 +101,20 @@ pub enum ActionKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogArg {
     pub name: String,
+    /// The kind of value it takes, in words, as the manifest declares it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
     pub required: bool,
     pub description: String,
 }
 
-impl From<ScriptArgument> for CatalogArg {
-    fn from(argument: ScriptArgument) -> Self {
+impl From<&tumult_plugin::manifest::ScriptArgument> for CatalogArg {
+    fn from(argument: &tumult_plugin::manifest::ScriptArgument) -> Self {
         Self {
-            name: argument.name,
+            name: argument.name.clone(),
+            kind: argument.kind.words().to_string(),
             required: argument.required,
-            description: argument.description,
+            description: argument.description.clone(),
         }
     }
 }
@@ -131,9 +130,15 @@ pub struct CatalogAction {
     pub description: String,
     /// Whether this is an `action` (fault) or a `probe`.
     pub kind: ActionKind,
-    /// The arguments its script reads (the manifest declares none
-    /// per-action).
+    /// The arguments its manifest declares. A run refuses any other.
     pub args: Vec<CatalogArg>,
+    /// Its manifest declares no argument, so a step of it takes none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_no_arguments: bool,
+    /// What a service needs to run a step of it, as `needs an operator
+    /// entry: <why>`, when its tool policy must name something first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_a_service: Option<String>,
 }
 
 /// A fault domain and the actions grouped under it.
@@ -146,10 +151,26 @@ pub struct CatalogDomain {
     pub actions: Vec<CatalogAction>,
 }
 
-/// The full fault catalog: domains, each with their actions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The full fault catalog: domains, each with their actions, and the
+/// script plugins they come from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FaultCatalog {
     pub domains: Vec<CatalogDomain>,
+    /// Each script plugin of the catalog: where it comes from and the
+    /// digest of its tree.
+    #[serde(default)]
+    pub plugins: Vec<CatalogPlugin>,
+}
+
+/// A script plugin of the catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogPlugin {
+    pub name: String,
+    /// `bundled`, or `admin folder`; the CLI adds the folder:
+    /// `admin folder <folder>`.
+    pub origin: String,
+    /// The SHA-256 of its tree, as 64 hex digits.
+    pub tree_sha256: String,
 }
 
 impl FaultCatalog {
@@ -178,30 +199,12 @@ impl FaultCatalog {
     }
 }
 
-/// Build the fault catalog from the live plugin discovery paths (cwd-relative
-/// `./plugins`, `~/.tumult/plugins`, and `TUMULT_PLUGIN_PATH`).
-///
-/// # Errors
-///
-/// Returns [`DiscoveryError`] if a plugin directory cannot be read or a
-/// manifest is malformed.
-pub fn build_catalog() -> Result<FaultCatalog, DiscoveryError> {
-    Ok(catalog_from_plugins(&discover_all_report().plugins))
-}
-
-/// Build the fault catalog using an explicit discovery config. Used by tests
-/// and callers that know exactly where the shipped `plugins/` directory lives.
-///
-/// # Errors
-///
-/// Returns [`DiscoveryError`] if a plugin directory cannot be read or a
-/// manifest is malformed.
-pub fn build_catalog_with_config(
-    config: &PluginDiscoveryConfig,
-) -> Result<FaultCatalog, DiscoveryError> {
-    Ok(catalog_from_plugins(
-        &discover_report_with_config(config).plugins,
-    ))
+/// Build the fault catalog from the script plugins that may run in this
+/// process: the bundled ones and those of the admin folders of its tool
+/// policy.
+#[must_use]
+pub fn build_catalog() -> FaultCatalog {
+    catalog_from_plugins(&listed().plugins)
 }
 
 /// The fault catalog of `plugins`: each action and probe with the arguments
@@ -223,7 +226,9 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 name: action.name.clone(),
                 description: action.description.clone(),
                 kind: ActionKind::Action,
-                args: script_args(plugin, &action.script),
+                args: args_of(&action.arguments),
+                takes_no_arguments: action.arguments.is_empty(),
+                on_a_service: None,
             });
         }
         for probe in &manifest.probes {
@@ -232,7 +237,9 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 name: probe.name.clone(),
                 description: probe.description.clone(),
                 kind: ActionKind::Probe,
-                args: script_args(plugin, &probe.script),
+                args: args_of(&probe.arguments),
+                takes_no_arguments: probe.arguments.is_empty(),
+                on_a_service: None,
             });
         }
     }
@@ -250,7 +257,83 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
         })
         .collect();
 
-    FaultCatalog { domains }
+    let plugins = plugins
+        .iter()
+        .map(|plugin| CatalogPlugin {
+            name: plugin.manifest.name.clone(),
+            origin: plugin.origin.to_string(),
+            tree_sha256: plugin.digest.clone(),
+        })
+        .collect();
+    FaultCatalog { domains, plugins }
+}
+
+/// Add to `catalog` each function of the native plugins of `native` that
+/// declares its arguments, with those arguments, in the domain of its
+/// plugin. A function that declares none is left out: the catalog could
+/// say nothing of what it takes.
+pub fn add_native_functions(
+    catalog: &mut FaultCatalog,
+    native: &tumult_plugin::native::NativeExecutorRegistry,
+) {
+    for name in native.plugin_names() {
+        let Some(plugin) = native.get(name) else {
+            continue;
+        };
+        let domain = domain_for(name);
+        for function in plugin.functions() {
+            let declared = plugin.arguments(function);
+            if declared.is_empty() {
+                continue;
+            }
+            let action = CatalogAction {
+                plugin: name.to_string(),
+                name: (*function).to_string(),
+                description: String::new(),
+                kind: if plugin.is_probe(function) {
+                    ActionKind::Probe
+                } else {
+                    ActionKind::Action
+                },
+                args: declared
+                    .iter()
+                    .map(|argument| CatalogArg {
+                        name: argument.name.to_string(),
+                        kind: argument.kind.to_string(),
+                        required: argument.required,
+                        description: argument.meaning.to_string(),
+                    })
+                    .collect(),
+                takes_no_arguments: false,
+                on_a_service: None,
+            };
+            domain_bucket(catalog, domain).push(action);
+        }
+    }
+}
+
+/// The actions of `domain` in `catalog`, a new domain in its place when
+/// the catalog has none. The domains of a catalog are in the order of
+/// [`domain_order`].
+fn domain_bucket(catalog: &mut FaultCatalog, domain: Domain) -> &mut Vec<CatalogAction> {
+    let found = catalog
+        .domains
+        .binary_search_by_key(&domain_order(domain), |d| domain_order(d.domain));
+    let at = match found {
+        Ok(at) => at,
+        Err(at) => {
+            catalog.domains.insert(
+                at,
+                CatalogDomain {
+                    domain,
+                    label: domain.label().to_string(),
+                    actions: Vec::new(),
+                },
+            );
+            at
+        }
+    };
+    &mut catalog.domains[at].actions
 }
 
 /// Stable ordering weight for a domain, so catalog output is deterministic.
@@ -286,30 +369,122 @@ fn domain_from_order(order: i32) -> Domain {
     }
 }
 
-/// The arguments the script `script` of `plugin` reads. A script that
-/// cannot be read lists none, and a warning names it.
-fn script_args(plugin: &DiscoveredPlugin, script: &Path) -> Vec<CatalogArg> {
-    let path = plugin.root.join(script);
-    match read_script_arguments(&path) {
-        Ok(arguments) => arguments.into_iter().map(CatalogArg::from).collect(),
-        Err(e) => {
-            tracing::warn!(
-                name: "authoring.catalog.script.read_failed",
-                {
-                    plugin = %plugin.manifest.name,
-                    file.path = %path.display(),
-                    error.message = %e,
-                },
-                "the script could not be read, so the catalog lists no argument for it"
-            );
-            Vec::new()
-        }
-    }
+/// The arguments a function declares: a run refuses any other, so the
+/// catalog lists no argument its script reads and does not declare.
+fn args_of(declared: &[tumult_plugin::manifest::ScriptArgument]) -> Vec<CatalogArg> {
+    declared.iter().map(CatalogArg::from).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A native plugin named `name` with one function, `act`, that
+    /// declares one argument, and one, `bare`, that declares none. The
+    /// `act` of `tumult-kafka` is a probe.
+    struct Native(&'static str);
+
+    const ACT_ARGUMENTS: &[tumult_plugin::native::NativeArgument] =
+        &[tumult_plugin::native::NativeArgument {
+            name: "target",
+            kind: "text",
+            required: true,
+            meaning: "what to act on",
+        }];
+
+    #[async_trait::async_trait(?Send)]
+    impl tumult_plugin::native::NativeExecutor for Native {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+        fn functions(&self) -> &'static [&'static str] {
+            &["act", "bare"]
+        }
+        fn probes(&self) -> &'static [&'static str] {
+            if self.0 == "tumult-kafka" {
+                return &["act"];
+            }
+            &[]
+        }
+        fn arguments(&self, function: &str) -> &'static [tumult_plugin::native::NativeArgument] {
+            if function == "act" {
+                return ACT_ARGUMENTS;
+            }
+            &[]
+        }
+        async fn execute(
+            &self,
+            _function: &str,
+            _args: &tumult_plugin::native::NativeArgs,
+        ) -> Result<String, tumult_plugin::native::NativeError> {
+            Ok(String::new())
+        }
+    }
+
+    fn domain(domain: Domain, actions: usize) -> CatalogDomain {
+        CatalogDomain {
+            domain,
+            label: domain.label().to_string(),
+            actions: (0..actions)
+                .map(|n| CatalogAction {
+                    plugin: "script".into(),
+                    name: format!("a{n}"),
+                    description: String::new(),
+                    kind: ActionKind::Action,
+                    args: Vec::new(),
+                    takes_no_arguments: true,
+                    on_a_service: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_native_function_with_arguments_joins_its_domain_in_order() {
+        let mut catalog = FaultCatalog {
+            domains: vec![domain(Domain::Network, 1), domain(Domain::Time, 1)],
+            plugins: Vec::new(),
+        };
+        let mut native = tumult_plugin::native::NativeExecutorRegistry::new();
+        native.register(Box::new(Native("tumult-network")));
+        native.register(Box::new(Native("tumult-db-redis")));
+        native.register(Box::new(Native("tumult-kafka")));
+
+        add_native_functions(&mut catalog, &native);
+
+        let shape: Vec<(Domain, Vec<String>)> = catalog
+            .domains
+            .iter()
+            .map(|d| {
+                let names = d
+                    .actions
+                    .iter()
+                    .map(|a| format!("{}::{}", a.plugin, a.name))
+                    .collect();
+                (d.domain, names)
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                (
+                    Domain::Network,
+                    vec!["script::a0".to_string(), "tumult-network::act".to_string()]
+                ),
+                (Domain::State, vec!["tumult-db-redis::act".to_string()]),
+                (Domain::Time, vec!["script::a0".to_string()]),
+                (Domain::Messaging, vec!["tumult-kafka::act".to_string()]),
+            ]
+        );
+        let act = &catalog.domains[1].actions[0];
+        assert_eq!(act.kind, ActionKind::Action);
+        assert_eq!(act.args.len(), 1);
+        assert_eq!(act.args[0].name, "target");
+        assert!(act.args[0].required);
+        assert_eq!(act.args[0].kind, "text");
+        assert_eq!(act.args[0].description, "what to act on");
+        assert_eq!(catalog.domains[3].actions[0].kind, ActionKind::Probe);
+    }
 
     #[test]
     fn domain_mapping_is_curated() {
@@ -321,22 +496,28 @@ mod tests {
         assert_eq!(domain_for("some-third-party"), Domain::Other);
     }
 
-    /// A network plugin in `root` with one action and one probe. The probe
-    /// names a script that is not there.
-    fn network_plugin(root: &Path) -> DiscoveredPlugin {
+    /// A network plugin with one action and one probe. The probe names a
+    /// script that is not in its tree.
+    fn network_plugin() -> DiscoveredPlugin {
         use std::path::PathBuf;
         use tumult_plugin::manifest::{ScriptAction, ScriptProbe};
+        use tumult_plugin::tree::{PluginTree, TreeFile};
         use tumult_plugin::ScriptPluginManifest;
 
-        std::fs::create_dir_all(root.join("actions")).unwrap();
-        std::fs::write(
-            root.join("actions/add-latency.sh"),
-            "#   TUMULT_DELAY_MS - Latency in milliseconds\n\
-             D=\"${TUMULT_DELAY_MS:?required}\"\n",
-        )
-        .unwrap();
+        let tree = PluginTree::from_files(
+            vec![TreeFile {
+                path: "actions/add-latency.sh".into(),
+                executable: true,
+                bytes: b"#   TUMULT_DELAY_MS - Latency in milliseconds\n\
+                         D=\"${TUMULT_DELAY_MS:?required}\"\n"
+                    .to_vec(),
+            }],
+            "",
+        );
         DiscoveredPlugin {
-            root: root.to_path_buf(),
+            origin: tumult_plugin::discovery::PluginOrigin::Bundled,
+            digest: tree.digest(),
+            tree: std::sync::Arc::new(tree),
             manifest: ScriptPluginManifest {
                 name: "tumult-network".into(),
                 version: "0.1.0".into(),
@@ -345,32 +526,69 @@ mod tests {
                     name: "add-latency".into(),
                     script: PathBuf::from("actions/add-latency.sh"),
                     description: "add latency".into(),
+                    arguments: Vec::new(),
+                    programs: Vec::new(),
+                    on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
+                    docker_socket: false,
                 }],
                 probes: vec![ScriptProbe {
                     name: "ping-latency".into(),
                     script: PathBuf::from("probes/ping-latency.sh"),
                     description: "ping".into(),
+                    arguments: Vec::new(),
+                    programs: Vec::new(),
+                    on_a_service: tumult_plugin::manifest::OnAService::default(),
+                    entry_names: None,
+                    docker_socket: false,
                 }],
             },
         }
     }
 
     #[test]
-    fn the_catalog_groups_by_domain_and_lists_what_each_script_reads() {
-        let dir = tempfile::tempdir().unwrap();
-
-        let catalog = catalog_from_plugins(&[network_plugin(dir.path())]);
+    fn an_entry_that_declares_no_argument_lists_none_and_says_it_takes_none() {
+        let catalog = catalog_from_plugins(&[network_plugin()]);
 
         assert_eq!(catalog.domains.len(), 1);
         assert_eq!(catalog.domains[0].domain, Domain::Network);
         assert_eq!(catalog.action_count(), 2);
         let latency = catalog.find("tumult-network", "add-latency").unwrap();
         assert_eq!(latency.kind, ActionKind::Action);
+        assert!(latency.args.is_empty(), "{:?}", latency.args);
+        assert!(latency.takes_no_arguments);
+        let text = serde_json::to_string(latency).unwrap();
+        assert!(text.contains("\"takes_no_arguments\":true"), "{text}");
+    }
+
+    #[test]
+    fn the_catalog_lists_the_arguments_a_manifest_declares_with_their_kind() {
+        let mut plugin = network_plugin();
+        plugin.manifest.actions[0].arguments = vec![tumult_plugin::manifest::ScriptArgument {
+            name: "latency_ms".into(),
+            kind: tumult_plugin::manifest::ArgumentType::Number,
+            required: false,
+            default: Some("100".into()),
+            pattern: None,
+            min: Some(0),
+            max: None,
+            values: Vec::new(),
+            description: "Latency in milliseconds".into(),
+            target: None,
+            reached_from: None,
+            port_of: None,
+            absent: None,
+        }];
+
+        let catalog = catalog_from_plugins(&[plugin]);
+
+        let latency = catalog.find("tumult-network", "add-latency").unwrap();
         assert_eq!(
             latency.args,
             [CatalogArg {
-                name: "delay_ms".into(),
-                required: true,
+                name: "latency_ms".into(),
+                kind: "number".into(),
+                required: false,
                 description: "Latency in milliseconds".into(),
             }]
         );
@@ -378,9 +596,7 @@ mod tests {
 
     #[test]
     fn an_entry_whose_script_cannot_be_read_lists_no_argument() {
-        let dir = tempfile::tempdir().unwrap();
-
-        let catalog = catalog_from_plugins(&[network_plugin(dir.path())]);
+        let catalog = catalog_from_plugins(&[network_plugin()]);
 
         let ping = catalog.find("tumult-network", "ping-latency").unwrap();
         assert_eq!(ping.kind, ActionKind::Probe);

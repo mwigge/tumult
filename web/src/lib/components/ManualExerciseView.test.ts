@@ -156,4 +156,41 @@ describe('the DR detail of a record', () => {
         expect(html).toContain('No steps recorded.');
         expect(html).not.toContain('missed');
     });
+
+    it('shows what was entered, so a reviewer can read what they sign', () => {
+        const html = shown({
+            ...detail,
+            experiment: {
+                ...experiment,
+                executed_at_ns: T,
+                entered_by: 'olle',
+                hypothesis: 'The standby takes the writes',
+                method: 'Stop the primary\nPromote the standby',
+                outcome_status: 'partial',
+                hypothesis_met: false,
+                findings: 'The pool was too small',
+                blast_radius: 'one database',
+                duration_s: 1800,
+                framework_refs: ['dora.art24.6'],
+                attestation: 'I ran it as written',
+            },
+        });
+        for (const entered of [
+            'olle',
+            'payments-db',
+            'production',
+            'The standby takes the writes',
+            'Stop the primary\nPromote the standby',
+            'The pool was too small',
+            'one database',
+            '1800 s',
+            'dora.art24.6',
+            'I ran it as written',
+        ])
+            expect(html).toContain(entered);
+        expect(html).toMatch(/Outcome[\s\S]*>partial</);
+        expect(html).toMatch(/Hypothesis held[\s\S]*>no</);
+        expect(html).not.toContain('No findings recorded.');
+        expect(shown(detail)).toContain('No findings recorded.');
+    });
 });

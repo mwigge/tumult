@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    checkForm,
     applyPlan,
     dayEndNs,
     detailToForm,
@@ -65,8 +66,50 @@ function filledForm() {
         attestation: 'I attest',
         target_system: 'payments-db',
         target_environment: 'production',
+        outcome_status: 'passed',
     };
 }
+
+describe('what a record needs before it is sent', () => {
+    it('names all that is missing at once, in the order of the form', () => {
+        expect(checkForm(emptyForm(), '', [])).toEqual([
+            'Write your name in "Acting as".',
+            'Give the experiment a name.',
+            'Say when it was executed.',
+            'Write the hypothesis: what did you expect?',
+            'Write the method: what did you do?',
+            'Choose the outcome.',
+            'Write the attestation text.',
+        ]);
+    });
+
+    it('takes a form that has it all', () => {
+        expect(checkForm(filledForm(), 'alice', [])).toEqual([]);
+        expect(checkForm(filledForm(), 'alice', ['production'])).toEqual([]);
+    });
+
+    it('names each missing field alone', () => {
+        const without: [string, string][] = [
+            ['experiment_name', 'name'],
+            ['executed', 'executed'],
+            ['hypothesis', 'hypothesis'],
+            ['method', 'method'],
+            ['outcome_status', 'outcome'],
+            ['attestation', 'attestation'],
+        ];
+        for (const [field, word] of without) {
+            const problems = checkForm({ ...filledForm(), [field]: ' ' }, 'alice', []);
+            expect(problems, field).toHaveLength(1);
+            expect(problems[0]).toContain(word);
+        }
+    });
+
+    it('names the environments of a person who may not see them all', () => {
+        expect(checkForm(filledForm(), 'alice', ['lab', 'dev'])).toEqual([
+            'Choose a target environment that your account may use: lab, dev.',
+        ]);
+    });
+});
 
 describe('the record the form sends', () => {
     it('sends the actions with owners and due dates and no older action list', () => {

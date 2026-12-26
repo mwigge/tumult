@@ -27,46 +27,69 @@ load:
   profile:
     type: soak
     sample_interval_s: 2
+secrets:
+  lab:
+    control_token:
+      type: env
+      key: LAB_CONTROL_TOKEN
 steady_state_hypothesis:
   title: The shop answers on build 1.0.0
   probes[1]:
     - name: shop-ready
       activity_type: probe
       provider:
-        type: process
-        path: ${python}
-        arguments[3]: ${helper}, ready, "1.0.0"
-        timeout_s: 30.0
-      tolerance:
-        type: regex
-        pattern: "\"ready\":\\s*true"
+        type: native
+        plugin: tumult-http
+        function: wait_until
+        arguments:
+          url: "${shop}/health"
+          json_pointer: "/build"
+          json_equals: "1.0.0"
+          timeout_s: 3
+          interval_s: 0.5
+          deadline_s: 20
 method[3]:
   - name: before-the-fault
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, hold, "6"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 6
   - name: lose-6-of-8-workers
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[5]: ${helper}, fault, workers, "6", "20"
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${shop}/admin/fault"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+          fault: workers
+          lose: 6
+          duration_s: 20.0
+        timeout_s: 3
   - name: hold-for-the-load
     activity_type: probe
     provider:
-      type: process
-      path: ${python}
-      arguments[3]: ${helper}, hold, "25"
-      timeout_s: 40.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 25
 rollbacks[1]:
   - name: end-the-fault
     activity_type: action
     provider:
-      type: process
-      path: ${python}
-      arguments[2]: ${helper}, reset
-      timeout_s: 15.0
+      type: native
+      plugin: tumult-http
+      function: send
+      arguments:
+        url: "${shop}/admin/reset"
+        headers:
+          authorization: "Bearer ${secrets.lab.control_token}"
+        json:
+        timeout_s: 3

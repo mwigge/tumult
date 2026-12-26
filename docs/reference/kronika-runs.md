@@ -89,15 +89,37 @@ Route `/runs/new`. How do I start a run of a registered experiment?
 
 | Step | What it shows | Data from |
 |---|---|---|
-| Pick a definition | The experiments the run queue can run. A GameDay is not here: it starts on its own page | `GET /api/registry`, `GET /api/registry/{id}`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
+| Pick a definition | The experiments the run queue can run. A GameDay is not here: it starts on its own page. A [draft](#draft) says so and links its page | `GET /api/registry`, `GET /api/registry/{id}`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Fill in parameters | The parameters of the definition | `GET /api/registry/{id}` |
-| Dry run | The resolved plan, and when no one could approve the run, why and what to do (Operator) | `POST /api/runs/dry-run` |
+| Dry run | The resolved plan, each rule that refuses it in plain words with what to do, and when no one could approve the run, why (Operator). **Start** stays off while a rule stops the run. [What a dry run tells you](../architecture/runs-and-approvals.md#what-a-dry-run-tells-you) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
+| Allow this test | What a run waits for now, and what it waits for once an admin [allows the test](../guides/execution-bindings.md) there. The button is for an admin, and others read whom to ask (Admin) | `POST /api/bindings` |
 | Start | Queues the run, or asks for an approval (Operator) | `POST /api/runs`; writes `runs`, `run_audit`, `approval_requests` |
 
 See [when no approval can release a run](../architecture/runs-and-approvals.md#when-no-approval-can-release-a-run).
 
 - **API:** `GET /api/registry`, `GET /api/registry/{id}`,
-  `POST /api/runs/dry-run`, `POST /api/runs`.
+  `POST /api/runs/dry-run`, `GET /api/starmap/dependants`,
+  `POST /api/bindings`, `POST /api/runs`.
+
+### Draft
+
+Route `/drafts/{id}`, and `?version=` for one version; without it, the one asked
+for last. Who drafted this experiment, why, and what comes next?
+
+| Part | What it shows | Data from |
+|---|---|---|
+| Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; `experiment_drafts` |
+| What comes next | What a person has to do, and a link to New run with the draft picked | The same |
+| What came of it | One sentence, each run of each version, and the open risks that rest on them | The same; `runs` |
+| Why this test | Each rule that fired, and what the run would prove | The same |
+| Planned blast radius | What the plan hits. A viewer reads the words of the draft | `POST /api/runs/dry-run` (Operator) |
+| What it sets | Each argument, its value and where it came from | `GET /api/drafts/{id}` |
+| The experiment, Versions | The text, and the hash of each version. An approval of one is none of the next | The same |
+
+Only those who see the environment of a draft open its page. The page
+decides nothing: it has no button.
+
+- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`, `GET /api/starmap/dependants`.
 
 ### Run detail
 
@@ -108,7 +130,8 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 | Part | What it shows | Data from |
 |---|---|---|
 | Header | The run and its state, with the stop button (Operator) | `GET /api/runs/{id}`, `POST /api/runs/{id}/stop`; [`runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| Blast radius | The planned blast radius: a plan, not a measure | `POST /api/runs/dry-run` |
+| Why | For a run that did not pass: the steps that failed, at most three, each with its reason, and what to do next | `GET /api/experiments/{id}`; [`activity_results`](../operate/lake-tables.md#a-run-and-its-evidence) |
+| Blast radius | The planned [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan): the targets, and what may feel it, with a link to the Star Map. A plan, not a measure (Operator) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
 | Live trace | The trace of the run as it runs | `GET /api/experiments/{id}`, `GET /api/experiments/windows` |
 | Impact | Each probe against its forecast band. The only chart of a forecast; see [Forecasting](../guides/forecasting.md) | `GET /api/runs/{id}/impact`; [`probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), the forecast sidecar |
 | Approval chain | Approve and reject (Approver), break-glass (Admin) | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`, `POST /api/runs/{id}/break-glass`; [`approval_requests`, `approval_decisions`](../operate/lake-tables.md#runs-the-daemon-starts) |
@@ -116,22 +139,24 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 
 - **API:** `GET /api/runs/{id}`, `GET /api/runs/{id}/impact`,
   `GET /api/experiments/{id}`, `GET /api/experiments/windows`,
-  `POST /api/runs/dry-run`, `POST /api/runs/{id}/stop`,
+  `POST /api/runs/dry-run`, `GET /api/starmap/dependants`,
+  `POST /api/runs/{id}/stop`,
   `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`,
   `POST /api/runs/{id}/break-glass`.
 
 ### Author
 
-Routes `/author` and `/author/new`. Which faults can I use, and how do I
-write an experiment from one?
+Routes `/author` and `/author/new`. Which faults can I use, how do I
+write an experiment from one, and how do I bring in a file of my own?
 
 ![Author: the fault catalog](../images/3.0/screenshots/author.png)
 
 | Part | What it shows | Data from |
 |---|---|---|
 | Fault catalog | The actions of the mounted plugins, each with the arguments its script reads; a star marks the ones the script stops without. Native plugins are not here | `GET /api/authoring/catalog`; the plugin manifests |
-| Wizard | Opens from an action of the catalog and writes a TOON experiment. Opened with no action, it links back | `POST /api/authoring/scaffold` |
-| Check | Checks the experiment (Operator) | `POST /api/runs/validate` |
+| Wizard | Opens from an action of the catalog and writes a TOON experiment | `POST /api/authoring/scaffold` |
+| Your own file | **Open or paste your experiment file** opens `/author/new` with no action. It takes a file or its text, and ends on **Dry run it now** | Your file |
+| Check | Checks the experiment and saves it, or lists what stops it (Operator) | `POST /api/runs/validate` |
 
 `POST /api/runs/validate` answers `{"valid": false, "error": ...}` for a
 definition that does not hold up. The error starts with the stage that
@@ -139,7 +164,7 @@ failed:
 
 | Stage | Is the fault named? |
 |---|---|
-| `parse`, `validate`, `template` | Yes, as `tumult validate` names it, such as `validate: experiment has no method steps`, or a placeholder with no value |
+| `parse`, `validate`, `template` | Yes, as `tumult validate` names it, such as `validate: the experiment has no steps`, or a placeholder with no value |
 | `config`, `secrets` | No: the error says the definition could not be resolved |
 
 The API looks for a fault on a copy where every secret and every value read
@@ -234,7 +259,9 @@ and only a user with no environment scope sees it. Its score holds the
 load impact its shared load measured.
 
 - **API:** `GET /api/gamedays/{id}`, `GET /api/gamedays/{id}/scoreboard`,
-  `POST /api/gamedays/{id}/runs`, `GET /api/runs` (with `gameday_id`),
+  `POST /api/gamedays/{id}/runs`, `POST /api/runs/dry-run`,
+  `GET /api/starmap/dependants`, `POST /api/bindings`,
+  `GET /api/runs` (with `gameday_id`),
   `GET /api/runs/{id}`.
 
 ### Approvals
@@ -245,14 +272,17 @@ Route `/approvals`. Which runs wait for an approval?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Pending requests | Each request, pinned to the hash of its content. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| Approve, Reject | One approval starts the run (Approver). The person who asked for the run cannot approve it | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
+| Pending requests | Each request, pinned to the hash of its plan and its tools, with each tool and its digest in short form. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
+| Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they can not, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
+| A request that changed | That it changed, and a link to what changed. When it changed while the page was open, **Approve** waits for **I read the change** | `GET /api/approvals` |
 | No approval can release it | Why and what to do, with no **Approve** button. **Reject** stays. The run page says the same | `GET /api/approvals` |
+| Allowed tests | The [tests an admin allowed](../guides/execution-bindings.md), each with its environment, its target, who and when. **Remove** (Admin) | `GET /api/bindings`, `POST /api/bindings/{id}/delete` |
 
-Approve and reject take one optional field, `note`:
+Approve and reject take an optional `note`. Approve also sends what the page
+showed, the pin and the binding of the request:
 
 ```json
-{"note": "Checked with the payments team."}
+{"note": "Checked with the payments team.", "pin": "5b1c...", "binding": 1}
 ```
 
 - Any other field, such as `reason`, is refused with 422 and nothing is
@@ -260,8 +290,10 @@ Approve and reject take one optional field, `note`:
 - A rejection writes one `rejected` event to the audit trail of the run. It
   names the approver and holds the note.
 
-- **API:** `GET /api/approvals`, `POST /api/runs/{id}/approve`,
-  `POST /api/runs/{id}/reject`.
+- **API:** `GET /api/approvals`, `GET /api/runs/{id}`, `POST /api/runs/dry-run`,
+  `POST /api/runs/{id}/approve`,
+  `POST /api/runs/{id}/reject`, `GET /api/bindings`,
+  `POST /api/bindings/{id}/delete`.
 
 ### Schedules
 
@@ -273,8 +305,10 @@ sidebar shows it to an operator and up.
 | Part | What it shows | Data from |
 |---|---|---|
 | Schedules | Each recurring run of a registered definition | `GET /api/schedules`; [`run_schedules`, `run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| New schedule | A definition and an interval. A GameDay is not in the list: it does not run on a schedule (Operator) | `GET /api/registry`, `POST /api/schedules` |
+| New schedule | A definition and an interval. A GameDay is not in the list: it does not run on a schedule (Operator). When its runs would wait, the page says so first | `GET /api/registry`, `GET /api/registry/{id}`, `POST /api/runs/dry-run`, `POST /api/bindings`, `POST /api/schedules` |
 | Enable, delete | (Operator) | `POST /api/schedules/{id}/enable`, `POST /api/schedules/{id}/delete` |
 
-- **API:** `GET /api/schedules`, `GET /api/registry`, `POST /api/schedules`,
+- **API:** `GET /api/schedules`, `GET /api/registry`, `GET /api/registry/{id}`,
+  `POST /api/schedules`,
+  `POST /api/runs/dry-run`, `POST /api/bindings`,
   `POST /api/schedules/{id}/enable`, `POST /api/schedules/{id}/delete`.

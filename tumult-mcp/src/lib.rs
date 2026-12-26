@@ -12,6 +12,9 @@
 
 /// Error types returned by tool implementations.
 pub mod error;
+/// The facts Tumult holds, read for an agent: from the daemon, or from the
+/// local lake through the same handlers.
+pub(crate) mod facts;
 /// MCP handler: routes tool calls to their implementations.
 pub mod handler;
 /// Programmatic entry point for running the MCP server over stdio or HTTP.

@@ -1,22 +1,42 @@
 <script lang="ts">
     import { api } from '#lib/api.js';
     import type { ValidateToonResponse } from '#lib/types.js';
+    import PlanNotes from './PlanNotes.svelte';
+    import PlanRefusals from './PlanRefusals.svelte';
     import State from './State.svelte';
 
     let {
         toon = $bindable(),
         result = $bindable(),
-    }: { toon: string; result: ValidateToonResponse | null } = $props();
+        file = false,
+    }: {
+        toon: string;
+        result: ValidateToonResponse | null;
+        /** Offer to open a file of the reader. */
+        file?: boolean;
+    } = $props();
 
     let validating = $state(false);
     let validateError = $state<string | null>(null);
 
     // Editing the TOON invalidates the last validation — the banner follows
     // the text, not the other way round.
-    function onEdit(e: Event) {
-        toon = (e.currentTarget as HTMLTextAreaElement).value;
+    function edited(text: string) {
+        toon = text;
         result = null;
         validateError = null;
+    }
+
+    async function open(input: HTMLInputElement) {
+        const chosen = input.files?.[0];
+        if (!chosen) return;
+        try {
+            edited(await chosen.text());
+        } catch (e) {
+            validateError = `The file ${chosen.name} could not be read. Choose it again, or paste its text. ${String(e)}`;
+        }
+        // The same file, changed on the disk, can be chosen again.
+        input.value = '';
     }
 
     async function validate() {
@@ -36,31 +56,52 @@
     }
 </script>
 
-<textarea class="toon" aria-label="Experiment TOON" spellcheck="false" value={toon} oninput={onEdit}
-></textarea>
+{#if file}
+    <label class="file">
+        Open a file
+        <input type="file" accept=".toon,.txt,text/plain" onchange={(e) => open(e.currentTarget)} />
+    </label>
+{/if}
+<textarea
+    class="toon"
+    aria-label="Experiment TOON"
+    spellcheck="false"
+    placeholder={file ? 'Or paste the text of your experiment here' : undefined}
+    value={toon}
+    oninput={(e) => edited(e.currentTarget.value)}></textarea>
 
 <div class="actions">
     <button class="primary" onclick={validate} disabled={validating || toon.trim() === ''}>
         {validating ? 'Validating…' : 'Validate & register'}
     </button>
     <span class="hint">
-        Validation registers the definition (content-hash deduped) and requires the operator role.
+        This checks the experiment and saves it. It starts nothing. You need the role operator.
     </span>
 </div>
 
 {#if validateError}
     <State kind="error">{validateError}</State>
+{:else if result && !result.valid && result.refusals?.length}
+    <PlanRefusals
+        title="The file is not saved yet. This stops it:"
+        refusals={result.refusals.map((refusal) => ({ ...refusal, stops: 'run' as const }))}
+    />
 {:else if result && !result.valid}
-    <State kind="error">Invalid experiment: {result.error}</State>
+    <State kind="error">The file is not saved yet: {result.error}</State>
 {:else if result && result.valid}
     <div class="ok">
         Valid — registered as <span class="mono">{result.registry_id}</span>{result.registered
             ? ''
             : ' (identical TOON was already registered)'}.
     </div>
+    <PlanNotes warnings={result.warnings} />
 {/if}
 
 <style>
+    .file {
+        display: block;
+        margin-bottom: var(--space-3);
+    }
     .toon {
         width: 100%;
         min-height: 22rem;

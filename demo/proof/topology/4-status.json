@@ -1,64 +1,64 @@
 {
   "decisions": [
     {
-      "id": "4b2d31dc-cdc6-47aa-8c71-5b7d456f04ca",
+      "id": "6ba98d65-3e8d-4b99-b31a-27372502a0e5",
       "verdict": "veto",
       "service": "svc:demo-postgres",
       "article": "compliance:Basel-III/OpResPrinciple4",
       "trigger": "staleness",
       "policy_hash": "25ce6392ed55bd95f3efb358fbdd2d3aaea3668d1731f7c46adc1ce5efae5b46",
       "last_event": null,
-      "decided_at_ns": 1796431054597766785
+      "decided_at_ns": 1798185356956932688
     },
     {
-      "id": "d9d03adb-1929-47b4-8cca-3799a190523d",
-      "verdict": "downgrade",
+      "id": "42f9669e-69fb-4d61-810e-23707d912a39",
+      "verdict": "propose",
       "service": "svc:demo-postgres",
       "article": "compliance:DORA/Art.11",
       "trigger": "broken_control",
       "policy_hash": "25ce6392ed55bd95f3efb358fbdd2d3aaea3668d1731f7c46adc1ce5efae5b46",
       "last_event": null,
-      "decided_at_ns": 1796431054597766785
+      "decided_at_ns": 1798185356956932688
     },
     {
-      "id": "54d77e69-8838-45ae-a7f9-c9ac38030bd9",
+      "id": "f9454925-ab6d-4d0c-b4e5-0299a2b7bb39",
       "verdict": "enact",
       "service": "svc:demo-postgres",
       "article": "compliance:DORA/Art.11",
       "trigger": "broken_control",
       "policy_hash": "25ce6392ed55bd95f3efb358fbdd2d3aaea3668d1731f7c46adc1ce5efae5b46",
       "last_event": "run_completed",
-      "decided_at_ns": 1796431051195016296
+      "decided_at_ns": 1798185352963574638
     },
     {
-      "id": "99d339db-35db-44ad-b96b-9ce58da136cc",
+      "id": "5bd27db6-ad63-44a3-a4c8-c2371c1d9b27",
       "verdict": "veto",
       "service": "svc:demo-postgres",
       "article": "compliance:Basel-III/OpResPrinciple4",
       "trigger": "staleness",
       "policy_hash": "25ce6392ed55bd95f3efb358fbdd2d3aaea3668d1731f7c46adc1ce5efae5b46",
       "last_event": null,
-      "decided_at_ns": 1796431051195016296
+      "decided_at_ns": 1798185352963574638
     },
     {
-      "id": "d7f01218-60b9-40ca-bdd5-caed9721d420",
+      "id": "d8e1f232-1ebc-47ae-9b89-e35eb255789e",
       "verdict": "veto",
       "service": "svc:demo-postgres",
       "article": "compliance:ISO-22301/Clause8.5",
       "trigger": "staleness",
       "policy_hash": "25ce6392ed55bd95f3efb358fbdd2d3aaea3668d1731f7c46adc1ce5efae5b46",
       "last_event": null,
-      "decided_at_ns": 1796431051195016296
+      "decided_at_ns": 1798185352963574638
     },
     {
-      "id": "dee1840e-2005-42b7-9f17-866f62ed04d6",
+      "id": "90a0323f-386f-448a-9720-3e0808854231",
       "verdict": "veto",
       "service": "svc:demo-postgres",
       "article": "compliance:DORA/Art.25",
       "trigger": "staleness",
       "policy_hash": "25ce6392ed55bd95f3efb358fbdd2d3aaea3668d1731f7c46adc1ce5efae5b46",
       "last_event": null,
-      "decided_at_ns": 1796431051195016296
+      "decided_at_ns": 1798185352963574638
     }
   ],
   "count": 6

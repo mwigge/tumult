@@ -46,7 +46,10 @@ fn compliance_missing_path_errors() {
         false,
     )
     .unwrap_err();
-    assert!(err.to_string().contains("path does not exist"), "{err}");
+    assert!(
+        err.to_string().contains("there is no file or folder '"),
+        "{err}"
+    );
 }
 
 #[test]

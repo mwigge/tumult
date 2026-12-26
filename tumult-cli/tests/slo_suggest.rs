@@ -232,7 +232,7 @@ fn without_a_daemon_the_cli_says_how_to_name_one() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("no daemon URL: pass --daemon-url or set TUMULT_DAEMON_URL"),
+        stderr(&output).contains("this command asks the Tumult daemon, the server behind"),
         "{}",
         stderr(&output)
     );

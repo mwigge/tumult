@@ -137,29 +137,43 @@ on stderr says so, with the longest it waits:
 come back, the summary says so after the hypothesis line:
 `Recovery: the steady state did not come back in the 30.0 s the run watched`.
 
+A run that did not complete ends with why, and with one thing to do next.
+It names at most three steps, with the reasons that the journal keeps:
+
+```text
+Why: 1 step did not go as the experiment expects.
+  step 'shop-health': the request could not connect
+Next: see each step of the run: tumult analyze journal.toon
+```
+
 A run never replaces a journal that is there without `--force`. It stops
 before its first step, and the error gives both ways on:
 
 ```text
-error: journal already exists: journal.toon — to replace it: tumult run mine.toon --force; to keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon
+error: 'journal.toon' holds the result of an earlier run, and Tumult does not write over it.
+To replace it: tumult run mine.toon --force
+To keep it: tumult run mine.toon --journal-path runs/<name>.journal.toon
 ```
 
 It exits `0` when the run completed and was stored, and `1` when it
-deviated, failed, halted, was interrupted or aborted, was not stored, or
-the command failed. The run is stored in `~/.tumult/lake.duckdb`
+deviated, failed, halted, was interrupted or aborted, was not stored, may
+have left a process of a step, or the command failed. The run is stored in `~/.tumult/lake.duckdb`
 (`TUMULT_LAKE_PATH` moves it). With `TUMULT_DAEMON_URL` set, the journal
 goes to the daemon instead (`POST /api/import/journal`, with
-`TUMULT_DAEMON_TOKEN` as the bearer token). When no daemon answers at that
+`TUMULT_DAEMON_TOKEN` as the bearer token). The CLI first asks the daemon
+who the token is. When it would refuse the journal, as with no token or for a
+viewer, the run does not start, and the error says how to
+[get a token](../get-started/your-own-server.md#8-send-the-runs-of-your-terminal-to-the-server).
+When no daemon answers at that
 address, the CLI writes the store itself. It does not write the store when
-the daemon refuses the journal, such as for a token without the right
-role, or when the CLI cannot trust the daemon over TLS. The file format is
-in [Experiment format](experiment-format.md).
+the daemon refuses the journal, or when the CLI cannot trust the daemon over
+TLS. The file format is in [Experiment format](experiment-format.md).
 
 A run that was meant to be stored and was not still writes its journal.
 One line on stderr says why, and where the journal is:
 
 ```text
-the run was not stored: daemon rejected journal import: HTTP 403 Forbidden: insufficient role. Its journal is at journal.toon
+the run was not stored: failed to open analytics store: /dev/null/lake.duckdb: io error: File exists (os error 17). Its journal is at journal.toon
 ```
 
 A deviation and a run that was not stored both exit `1`, and that line
@@ -167,6 +181,13 @@ tells them apart. A run that deviated and was not stored ends as a
 deviation, and the line still says that it was not stored.
 `--no-ingest` and `--baseline-mode only` store nothing on purpose, so the
 exit code is that of the run.
+
+A run that may have left a process says so on stderr, with the pid and the
+program, and exits `1` whatever its verdict is:
+
+```text
+error: Checkout under load: a fault may still be active: a step of the run started a process that still runs: 4242 (sleep). End it, and undo its fault by hand
+```
 
 ## tumult validate
 
@@ -203,19 +224,44 @@ the experiment. So do the MCP tools and the daemon, see
 `configuration` or `secrets` value that is not set is only a warning here,
 as it may be set when the run starts. A run stops on it.
 
+A fault with no guard, no rollback, no environment or no blast radius is a
+warning: you may run the file, and the daemon refuses it
+[from an agent](../architecture/runs-and-approvals.md#what-an-agent-has-to-give-a-fault).
+
+A program that a step or the load needs and that is not on this machine is
+a warning too, as another machine may run the file:
+
+```text
+Programs: WARNING, a run on this machine is refused: the function tumult-loadtest/k6-start needs the program k6, ...
+```
+
+`tumult run`, also in a dry run, and `tumult gameday run` refuse it, before
+the first step of the run or of the first experiment of the day.
+
 ## tumult discover
 
-`tumult discover [--plugin <PLUGIN>]` lists the script plugins on disk and
-the native plugins built into the binary, with their actions and probes.
+`tumult discover [--plugin <PLUGIN>]` lists the script plugins a run may
+use and the native plugins built into the binary, with their actions and
+probes.
 `--plugin` shows one plugin in detail, with the description of each script
 action and probe. A name it does not know gets the list of known names.
 
-Script plugins are read from `./plugins/` in the working directory, then
-`~/.tumult/plugins/`, then each folder of `TUMULT_PLUGIN_PATH` (split by
-`:`). The first plugin of a name wins, and the copies it hides get a
-warning. A folder named twice is read once. A script plugin with the name
-of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
-`tumult-net`, `tumult-kubernetes`, `tumult-cloud` and `tumult-windows`.
+```bash
+tumult discover --plugin tumult-http
+```
+
+The bundled script plugins are in the binary. An admin adds a plugin with
+`tumult tools allow-plugin <folder>`. Each script plugin shows where it
+comes from (bundled, or its admin folder) and the digest of its tree. No
+folder is searched: not `./plugins/`, not `~/.tumult/plugins/`, and not
+`TUMULT_PLUGIN_PATH`, which gets a warning when it is set. When an admin
+plugin has the name of a bundled plugin, the bundled plugin runs and the
+admin plugin gets a warning. An admin plugin whose tree changed is left
+out, with a warning that says how to allow the new tree. A script plugin
+with the name of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
+`tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`,
+`tumult-http` and `tumult-hold`. `tumult discover --plugin <name>` lists the
+arguments of each function of a native plugin that declares them.
 
 ## tumult analyze
 
@@ -357,11 +403,19 @@ In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
 ## tumult init
 
 `tumult init [--plugin <PLUGIN>]` writes `experiment.toon` in the working
-directory from the starter template, which uses only `uname` and `sh`: no
-fault, no Docker, no network. It does not overwrite a file. `--plugin`
+directory from the starter template: a steady state, a fault, a probe
+during the fault, the repair and a rollback. The fault takes away a file
+in the folder of the run, with [tumult-rehearsal](../plugins/tumult-rehearsal.md).
+So the file runs on Linux and macOS with no Docker, no network, no root
+and no tool policy file. The command does not overwrite a file. `--plugin`
 starts the method with the first probe of that script plugin; a native
 plugin gets the plain starter, and a plugin that is not installed is
 refused.
+
+```bash
+tumult init
+tumult run experiment.toon
+```
 
 ## tumult new
 
@@ -369,8 +423,9 @@ refused.
 action, arguments, target, probe, title) and writes a checked experiment.
 It asks for the arguments the script of the action stops without, and a
 step sets only arguments its script reads. The target names the
-experiment and its probe; it is not a step argument. With `--from` it
-fills a starter template and asks nothing.
+experiment and its probe; it is not a step argument. The probe is a
+`tumult-http` check of a health URL, `http://<target>/health` unless you
+give another. With `--from` it fills a starter template and asks nothing.
 
 | Flag | Default | What it does |
 |---|---|---|
@@ -385,7 +440,29 @@ tumult new --from pg-kill-connections --set container=db-1 --out pg-kill.toon
 ## tumult templates
 
 `tumult templates` lists the starter templates that `tumult new` fills,
-with their parameters and defaults. It has no flags.
+with their parameters and defaults. It has no flags. `starter` and
+`dr-starter`, a first disaster recovery test, need nothing but Tumult.
+
+The MCP server and the daemon serve the same templates. A template step
+that starts a [marked function](production-deployment.md) runs there only
+when the operator lists it. Each such template and its entry:
+
+| Template | Entry the operator adds |
+|---|---|
+| `clock-skew` | `tumult tools allow-function tumult-timewarp/skew-clock` |
+| `cpu-stress` | `tumult tools allow-function tumult-stress/cpu-stress` |
+| `memory-stress` | `tumult tools allow-function tumult-stress/memory-stress` |
+| `net-latency` | `tumult tools allow-function tumult-network/add-latency`, in its form [for every address](../security/tool-policy-file.md#service_functions) |
+| `net-latency` | `tumult tools allow-function tumult-network/reset-tc` |
+| `redis-flush` | `tumult tools allow-function tumult-db-redis/flush-db` |
+
+A template step that names a target, such as a host or a container, also
+needs its `targets` entry (`tumult tools allow-target`).
+
+On the CLI every template but one runs with no entry. `ssh-stress` runs
+commands on another host, so [allow each one first](../plugins/tumult-ssh.md#allow-a-command-first).
+`net-latency` changes the network of the machine with `tc`: run it on Linux
+with `sudo`.
 
 ## tumult import
 
@@ -414,7 +491,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v35, newer than this build supports (v34); restore it with the build that made it, or a later one
+the backup holds a lake at schema v38, newer than this build supports (v37); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -426,19 +503,138 @@ A backup and a Parquet export are not the same thing; read
 one. With `TUMULT_CLICKHOUSE_URL` set, `tumult run` writes to ClickHouse
 and not to the store, and warns that ClickHouse is deprecated.
 
+## tumult tools
+
+`tumult tools <SUBCOMMAND>` looks after the tool policy: what an experiment
+may run. Without a policy file, a run uses only the tools Tumult provides.
+The CLI reads `/etc/tumult/tools.toon`, else `~/.tumult/tools.toon`.
+While the system file is there, the CLI does not read the file in the home
+folder, so the `allow` commands refuse to write it and name the system file.
+When both files are there, each command that reads the policy stops with an
+error that names both, so no one thinks the rules of the home file apply.
+
+| Subcommand | Flags | What it does |
+|---|---|---|
+| `allow-step` | `--var <KEY=VALUE>`, `--reason <REASON>`, `--policy <POLICY>`, `--store-values-in-clear <KEY>` | Allow one exact process step of an experiment (its program, its arguments and its environment) or one SSH command (its host, user, port, command, key file and host key check), as the run fills them in. A value from the environment or `--var` goes into the file only when `--store-values-in-clear` names it: `config.<key>` for a configuration value of type env, or the name of a var. A secret never goes into the file |
+| `allow-host` | `--policy <POLICY>` | Allow HTTP steps to reach one host. On the daemon and MCP every HTTP step needs its host here; on the CLI a step that carries a secret or a configuration value of type env does. An exact host may be reached at any address, loopback and metadata too; a name under a wildcard may not. The host is a name, `*.` and a suffix of two labels or more, an IPv4 address or an IPv6 address in brackets, with `:port` or without (every port). A daemon or MCP server refuses an entry of this machine without a port, such as `localhost`: `allow-host` refuses to write one into the system file or the file `TUMULT_TOOL_POLICY` names, and warns of one in any other file. See [tumult-http](../plugins/tumult-http.md#where-a-request-may-go) |
+| `check-host` | `--policy <POLICY>`, `--seat <SEAT>` | Say whether the tool policy the CLI reads, or the file `--policy` names, lists one host for HTTP steps. `--seat` is `cli` (the default) or `service`: with `service` it judges with the rules of the daemon and MCP, so an operator can check the file of a service. It takes the file as a run on that seat does. `--seat service` without `--policy` reads the system file, never the file in the home, and is an error when there is no system file. It writes nothing, and ends with an error that names the `allow-host` command when the host is missing. A lab asks it when the system has a policy file it may not write |
+| `allow-plugin` | `--reason <REASON>`, `--policy <POLICY>` | Allow the script plugin in a folder: write the folder and the digest of its tree. A run takes the plugin only from that folder and only while its tree has that digest. A tree with a link, a device or a FIFO is refused, and so is a plugin that takes the name of a plugin of Tumult, native or bundled |
+| `allow-env` | `--policy <POLICY>` | Let the runs of a service (the daemon or MCP) read one variable of the host, by its exact name. The value may fill only a step argument or a step env entry. A `TUMULT_*`, `TUMULTD_*` or `KRONIKA_*` variable (but `TUMULT_ENVIRONMENT`) and a header, a key or a certificate file of the OTLP export are never read |
+| `allow-load-folder` | `--policy <POLICY>` | List a folder of k6 scripts in `load_scripts`. On a service, a run starts a load script only from a listed folder, or a bundled one. The folder and each folder above it must belong to root or to you, and no one else may write them. A k6 script is code: list a folder only when you trust every script in it. The root, a system folder such as `/etc` or `/usr`, a folder of the kernel, and a folder that holds, lies above or lies in a file or folder of Tumult (the policy file, `.tumult` of the home, the lake, a path a `TUMULT_*` setting names) are refused. The workspace of the MCP server is not such a folder here: its k6 scripts are what you list. No tool of the server writes a file in a listed folder, and on a service a script runs only while it and its folders are read-only to the service (a service that runs as root needs a read-only mount). The command shows how many files the folder holds and each one a user other than root owns: check that the folder holds only your own scripts before you list it or make it read-only. At a terminal it asks before it writes; see [Load testing](load-testing-guide.md#where-a-k6-script-may-be) |
+| `allow-function` | `--for <VALUE>`, `--policy <POLICY>` | Let a run on a service start one marked function, written as `plugin/function` under `service_functions`: a bundled one, or one of a plugin in an `allow_plugins` folder of the file. These functions drop data on purpose or act on the host of the service, such as `tumult-db-redis/flush-all`, `tumult-rehearsal/fill` or a proxy of `tumult-net`. `--for <database>` names the one database of `drop-database` or `restore`, which need it. `--for every-address` lets a step leave out a target that reaches every address. The CLI starts them with no entry. A pattern, an unknown function and a function that needs no entry are refused; see [Production deployment](production-deployment.md) |
+| `allow-secret-folder` | `--policy <POLICY>` | Let the runs of a service read the secret files in one folder. The folder may not be `/`, `/proc`, `/sys`, `/dev` or another file system of the kernel. Root or the user of the service owns it and each folder on the way to it, and no other user may write them. A file must be a regular file with one name, owned by root or the user of the service, that no other user may write, of at most 64 KiB |
+| `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
+| `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range of `/8` or longer (IPv6: `/32`) such as `10.0.0.0/8`, the start of container names and `*`, or `namespace:<name>` for Kubernetes. A fault that reaches every address without its target needs no target entry: `allow-function --for every-address` lists the function. An entry of this machine (`localhost`, a loopback or unspecified address) names one port. A range never holds a loopback, link-local, metadata or unspecified address, and `allow-target` warns of one that holds only those. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
+| `allow-cloud` | `--policy <POLICY>` | Let a step of the daemon or MCP call one function of `tumult-cloud` with the cloud account of the service: write a `cloud` entry `<provider>/<function>`. A function that destroys needs a `!` at the end, such as `aws/ec2_terminate_instance!`. A function that starts a stored template names the one it may start, such as `aws/fis_start_experiment:<template id>` or `azure/chaos_start:<subscription>/<resource group>/<experiment>`. See [cloud functions](../plugins/index.md#cloud-functions) |
+| `install` | `--yes`, `--dry-run` | Install the packages that hold the programs one tool needs and this machine lacks. The tool is a bundled plugin, `<plugin>/<function>`, `k6` or `oha`. It shows the packages and the command, asks, and starts the package manager of the system. `--yes` does not ask, `--dry-run` only shows. It needs root (Homebrew: the user who owns it), never starts `sudo`, and ends with an error when a program is still missing. See [Install the programs of a tool](../security/install-programs.md) |
+
+```bash
+tumult tools install tumult-stress/cpu-stress --dry-run
+```
+
+```bash
+tumult tools allow-step experiment.toon restart-worker --reason "the worker has no native action"
+tumult tools allow-host api.shop.test:8443
+```
+
+```bash
+tumult tools allow-plugin /srv/tumult/plugins/acme-queue --reason "the queue of the shop"
+```
+
+```bash
+tumult tools allow-load-folder /srv/tumult/load --policy /etc/tumult/tools.toon
+```
+
+```bash
+tumult tools allow-target demo-postgres --policy /etc/tumult/tools.toon
+tumult tools allow-target namespace:shop --policy /etc/tumult/tools.toon
+tumult tools allow-target localhost:5432 --policy /etc/tumult/tools.toon
+tumult tools allow-cloud aws/fis_start_experiment:EXT1a2b3c4d --policy /etc/tumult/tools.toon
+tumult tools allow-cloud aws/ec2_stop_instance --policy /etc/tumult/tools.toon
+```
+
+A run that uses an entry warns in its log, and the journal records the
+digest of the policy file and the origin and digest of each plugin it
+uses. A run copies each plugin it uses to a private folder and runs the
+steps from that copy.
+
+A policy file is taken only when it is a regular file, root or the user
+that reads it owns it and each folder on the way to it, and no one else may
+write them. `allow-step` and `allow-plugin` read the file with the same checks, write it under
+a lock beside it (`tools.toon.lock`), and keep the mode and the owner of a
+file they write again.
+
+`allow-step` keeps a value from outside the experiment in clear only when
+`--store-values-in-clear` names it. When it refuses, it says where each
+value comes from (the config key and the environment variable it reads, or
+the var), the file it would go into, and who can read that file. A system
+file is readable by every user of the machine.
+
+```bash
+tumult tools allow-step experiment.toon restart-worker --var region=north --store-values-in-clear config.zone,region
+```
+
+A run of the daemon or of MCP reads no variable and no secret file of its
+host unless the policy lists it. The CLI reads them as before.
+
+```bash
+tumult tools allow-env SHOP_ZONE --policy /etc/tumult/tools.toon
+tumult tools allow-secret-folder /etc/tumult/secrets --policy /etc/tumult/tools.toon
+tumult tools allow-step-env KUBECONFIG --policy /etc/tumult/tools.toon
+```
+
+Every step starts with a small environment, and nothing else of the
+environment of Tumult:
+
+| Name | Value |
+|---|---|
+| `PATH` | The folders of the system that no other user may write, or the folders the policy lists under `step_path`, each owned by root or the user of the service. A script step gets a private folder with an entry for each program its plugin declares, found on that path |
+| `HOME`, `TMPDIR` | Folders of the run, removed when it ends |
+| `LANG`, `LC_ALL` | `C.UTF-8` |
+| Settings of the bundled plugins | Each one the process has, such as `TUMULT_PUMBA_IMAGE` and `TUMULT_K6_BINARY` |
+| The names of `step_env` | Each one the process has |
+| `TUMULT_RUN_DIR` | A script step only: its folder in the private copy of the plugins of the run, removed when the run ends |
+| The values of the step | Its `env`, or its arguments as `TUMULT_<NAME>` |
+
+k6 and oha start the same way, without the settings of the plugins, plus the
+`K6_*` values the run sets for k6. The journal names the variables and the
+secret files a run read, and the `step_env` names it passed, never a value.
+
+A policy file that lists a name under `step_env` that no step may get is
+refused, with its line. The `env` of a step may not set these names, in any
+case. The operator passes such a variable with `allow-step-env`:
+
+| Refused in the `env` of a step | Such as |
+|---|---|
+| A name that changes how a shell, a runtime, a tool, the C library, TLS or a proxy behaves | `HOME`, `NODE_OPTIONS`, `PYTHON*`, `GIT_*`, `SSH_*`, `DOCKER_*`, `KUBECONFIG`, `PGPASSFILE`, `SSL_CERT_*`, `REQUESTS_CA_BUNDLE`, the proxy variables |
+| A name of a load driver, of the export or of an entry | `K6_*`, `OTEL_*`, `TUMULT_ENTRY_*` |
+| A variable of a service of Tumult | `TUMULT_DAEMON_TOKEN` |
+| On a daemon or MCP server, even under an `allow_steps` entry | A setting of the operator such as `TUMULT_K6_BINARY`, `TUMULT_RUN_DIR`, `TUMULT_FILES_DIR`, a `TUMULT_CONFIG_*` or `TUMULT_SECRET_*` name |
+
+The settings of a bundled plugin, such as `TUMULT_KAFKA_BOOTSTRAP`, stay open
+to an experiment. `allow-step` still writes an entry for the CLI and says so.
+
+`allow-step` finds the step by its name as the run fills it in. A step whose
+name takes a value from the environment, `--var` or a secret is refused:
+give it a name written in the experiment.
+
 ## tumult recommend
 
 `tumult recommend [OPTIONS]` reads the store and suggests what to do next.
 It gives one item for each finding, in this order:
 
 1. Untested actions: one item for each plugin with actions that no stored
-   run injected. These are the script plugins that discovery finds and the
+   run injected. These are the script plugins a run may use and the
    native plugins, the faults `tumult discover` lists. A probe is no fault.
 2. Failing experiments: one item for each experiment whose last judged run
    deviated, failed or halted. An aborted or interrupted run is not judged.
 3. Stale experiments: one item for each experiment whose last run started
    more than 30 days ago. This is the window of the risk scan and the
    compliance score.
+
+```bash
+tumult recommend --format json
+```
 
 Each item says what it is about, why, and the next step. A store with no
 runs gets one item: run a first experiment. A store path that does not
@@ -450,7 +646,8 @@ An item that suggests a new experiment carries a draft of it in TOON, which
 `tumult validate` accepts. The next step names every argument the script of
 the action reads. A script runs on the host that runs tumult: with no
 argument set, it acts there, with the defaults of the script. The draft sets
-only the arguments the script needs, each to `demo-target`. Set the real
+only the arguments the script needs, each to `demo-target`, or to
+`demo_target` where the plugin takes no `-`. Set the real
 values before you run it. A native plugin lists no arguments, so its item has
 no draft, and a note says so.
 The text output prints the first draft. With `--format json`, each item has
@@ -471,6 +668,7 @@ An agent command line can add its own ideas; see
 | `--agent-model <AGENT_MODEL>` | none | Model the agent uses. Needs `--agent` |
 | `--agent-timeout <AGENT_TIMEOUT>` | `120` | Seconds the agent may take |
 | `--generate-experiments <DIR>` | none | Write the agent's experiments that pass validation to this folder; never overwrites. Needs `--agent` |
+| `--limit <LIMIT>` | `10` | How many suggested experiments to build, 1 to 50, the most urgent first. See [Suggested experiments](../concepts/suggested-experiments.md) |
 
 ## tumult agents
 
@@ -526,7 +724,8 @@ experiments only. To run a GameDay on a timer, use cron or a systemd timer
 `tumult gameday run` writes its journal, then exits `0` when the GameDay
 score is `0.90` or more. It exits `1` when the score is below `0.90`, when
 the GameDay stopped before its last experiment, when a run or the GameDay
-was not stored, and when the GameDay could not run. The summary says which, for example
+was not stored, when a run may have left a process, and when the GameDay
+could not run. The summary says which, for example
 `Status:  3/4 PASS (score 0.86 is below 0.90)`. That bar is the one
 threshold of `gameday run`, and it is no compliance verdict.
 
@@ -612,18 +811,18 @@ The recovery share judges each run against its own `rto_target_s`, and a
 run that declares none against `scoring.mttr_target_s` (default `30`). A
 run that measured no recovery (no outage seen, method failed, watch cut
 short) is left out. With `scoring.recovery_required: true` it counts as
-late. `tumult gameday create` writes `recovery_required: true`. When no
-run is left, the recovery is `not measured` and the other three parts share
-its weight: the score is their weighted mean over `0.75`. How each run
-counts is in [Objectives](objectives.md#recovery-over-many-runs).
+late. `tumult gameday create` writes `recovery_required: false`. How each
+run counts is in [Objectives](objectives.md#recovery-over-many-runs).
 
-A GameDay campaign of the daemon runs no shared load. Its score reads a
-declared load as `not measured`, and the parts that were measured share
-its weight, as they do for a recovery. So a campaign that passes every
-step in time can reach `1.00` and gold. With no load declared, the load
-part is `1` and the four weights stay. When neither the load nor the
-recovery was measured, the score is the weighted mean of the pass rate and
-the compliance over `0.50`.
+A part that was not measured gives its weight to the parts that were:
+
+| Case | Score |
+|---|---|
+| No run is left for the recovery | The other three parts over `0.75` |
+| A campaign of the daemon declares a load (it runs no shared load) | The load is `not measured`; the other parts share its weight, so a campaign that passes every step in time can reach `1.00` and gold |
+| No load is declared | The load part is `1`; the four weights stay |
+| Neither the load nor the recovery was measured | The pass rate and the compliance over `0.50` |
+| No run passed or failed | The pass rate is `none` and the score is `0`: the GameDay proves nothing |
 
 A campaign of the daemon that stopped gets the part of its score that it
 reached. It stopped when it was aborted, or when fewer of its steps ran
@@ -632,18 +831,16 @@ reached is the steps that ran over the steps of the plan, and the score of
 the campaign is the score of its steps times that share. The medal comes
 from that score with the usual bars. So two of three steps that each pass
 in time score `0.67`, bronze. The scoreboard shows the reason beside the
-score and the medal, such as `stopped after 2 of 3 steps`. The change, the
-best campaign, **Comeback**, **Personal best** and **Over the bar** use
-the same score. **First GameDay** and **Regular** count a campaign that
-ran at least half of its steps. On the team board a passed step of such a
-campaign keeps its point for a verdict and for a recovery in time. The
-pass points of each team in the campaign are times the share, rounded
-down to a whole number. `gameday run` is stricter: a GameDay that stopped
-fails, whatever its score.
+score and the medal, such as `stopped after 2 of 3 steps`.
 
-When no run passed or failed, the pass rate is `none`. The GameDay then
-proves nothing: its score is `0`. A GameDay
-journal written before 3.0.7 keeps the score it was stored with. In that
+| Where | A campaign that stopped |
+|---|---|
+| The change, the best campaign, **Comeback**, **Personal best**, **Over the bar** | Use the same score |
+| **First GameDay**, **Regular** | Count it when it ran at least half of its steps |
+| The team board | A passed step keeps its point for a verdict and for a recovery in time; the pass points of each team are times the share, rounded down |
+| `gameday run` | Fails, whatever its score |
+
+A GameDay journal written before 3.0.7 keeps the score it was stored with. In that
 score an aborted or interrupted run counted as a run that did not pass.
 
 A GameDay journal written before 3.0.9 also holds a `compliance_status`
@@ -666,16 +863,18 @@ the service files are in [Production deployment](production-deployment.md).
 | `--token <TOKEN>` | none | Require this bearer token (the `operator` role) |
 | `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
 | `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
+| `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call can not name a file |
 
 ## tumult-mcp
 
 `tumult-mcp [OPTIONS]` is a separate binary with the same server and the
 same flags as `tumult mcp serve`. It is in the container images and in a
-build from source, not in the release archives. It offers 44 tools; the
+build from source, not in the release archives. It offers 56 tools; the
 [MCP guide](mcp-guide.md) explains each one.
 
 | Area | Tools |
 |---|---|
+| Ask for a run | `tumult_dry_run`, `tumult_submit_run`, `tumult_run_status` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
 | GameDays | `tumult_gameday_run`, `tumult_gameday_analyze`, `tumult_gameday_create`, `tumult_gameday_list` |
@@ -1000,7 +1199,7 @@ the usage.
 |---|---|
 | `experiment_name` | The name of the exercise |
 | `exercise_type` | `failover`, `restore`, `backup`, `drill`, `tabletop`, `gameday`, `pentest`, `tlpt` or `other` |
-| `executed_at_ns` | When it ran, in nanoseconds since 1970 (UTC) |
+| `executed_at` | When it ran: a time such as `2026-11-18T09:00:00Z`, or a date |
 | `hypothesis` | What the exercise was to show |
 | `method` | How it was run |
 | `outcome_status` | `passed`, `partial`, `failed` or `inconclusive` |
@@ -1014,7 +1213,7 @@ Other fields are optional, such as `target_system`, `target_environment`,
 ```toon
 experiment_name: Payments database failover
 exercise_type: failover
-executed_at_ns: 1795000000000000000
+executed_at: 2026-11-18T09:00:00Z
 hypothesis: The replica takes over within five minutes
 method: Stop the primary and promote the replica
 outcome_status: passed
@@ -1028,11 +1227,16 @@ steps[2]{title,actor,result}:
   Promote the replica,bob,done
 ```
 
+Each time in the file, such as `executed_at` or the `started_at` of a step,
+is a date (`YYYY-MM-DD`, midnight UTC) or an RFC 3339 time. The command sends
+it to the API as `executed_at_ns`, in nanoseconds since 1970. You can also
+write that name and number yourself.
+
 ### The plan body
 
 `plans create --file` needs `name`, `exercise_type`, `owner` and
-`due_at_ns`. It can also take `target_system`, `target_environment`,
-`function_id`, `scope`, `planned_at_ns`, `interval_days`, `rto_target_s` and
+`due_at`. It can also take `target_system`, `target_environment`,
+`function_id`, `scope`, `planned_at`, `interval_days`, `rto_target_s` and
 `rpo_target_s`. A sample file:
 
 ```toon
@@ -1041,7 +1245,7 @@ exercise_type: failover
 target_system: payments-db
 target_environment: production
 owner: alice
-due_at_ns: 1800000000000000000
+due_at: 2027-01-15
 rto_target_s: 300
 ```
 
@@ -1073,6 +1277,23 @@ scopes must name one of them with `--env`. While the daemon runs without
 auth, `--by` names who records the change. With auth on, the user of the
 token does. The command exits `1` when the daemon refuses a request, and
 shows what it said.
+
+## tumult rollback
+
+`tumult rollback retry <RUN_ID>` asks the daemon to run the stored rollback
+of a run in `rollback_pending` once more, after you fixed what kept it from
+running. It is a request to `POST /api/runs/{id}/retry-rollback` with
+`--daemon-url <DAEMON_URL>` (default `TUMULT_DAEMON_URL`) and
+`TUMULT_DAEMON_TOKEN`. Only an admin token may ask. In Krönika, the page of
+the run has [a button for it](../architecture/runs-and-approvals.md#settle-a-failed-rollback-in-krönika).
+
+```bash
+tumult rollback retry 7f3c2a
+```
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `retry` | `--close`, `--json` | Run the pending rollback of the run once more. Exits `0` when it ran to its end, and `1` when it is still pending (a fault may still be active; the log of the daemon says why) or the daemon refuses the request. With `--close`, a run whose rollback can still not complete ends as it is, and says who closed it |
 
 ## tumult incident
 
@@ -1163,8 +1384,15 @@ a file next to it: the lake path with `.lock` added, such as
 it runs. The system drops the lock when the process ends, also after a
 crash or a kill, so a lock file that is left behind blocks nothing.
 
-These commands write the lake. While another process holds it, each one
-stops at once, before it changes the lake. Only the `agentic` commands
+A command that opens the lake for one write, such as `import`, says so in
+that file. Another command that writes waits up to a minute for it, and up to
+40 seconds for processes that read the lake. New reads let a writer that waits go first, for 2
+seconds at most: it says that it waits in the file `lake.duckdb.turn`. A process that holds the
+lake for longer says that too, and waits 10 seconds for readers when it starts. While a holder says nothing, such as a `tumultd` of an older
+version, a command tries for 3 seconds before it stops.
+
+These commands write the lake. While a process holds it for longer, such as
+`tumultd`, each one stops within a second, before it changes the lake. Only the `agentic` commands
 have written their journal file by then:
 
 | Command | Through the daemon |
@@ -1174,7 +1402,7 @@ have written their journal file by then:
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
 | `agentic smoke`, `run` and `replay` | None: stop the daemon first |
-| The `tumult_run_experiment` tool of `tumult mcp serve`, without `no_ingest` and `TUMULT_DAEMON_URL`. It stops before the first step | Set `TUMULT_DAEMON_URL` for the server: the journal goes to `POST /api/import/journal` |
+| The `tumult_run_experiment` tool of `tumult mcp serve` over stdio, without `no_ingest` and `TUMULT_DAEMON_URL`. It stops before the first step | Set `TUMULT_DAEMON_URL` for the server: the journal goes to `POST /api/import/journal` |
 | The other tools of `tumult mcp serve` that write | None: stop the daemon first |
 | `tumultd import` and `tumultd create-admin` | An admin creates a user with `POST /api/users` |
 
@@ -1198,7 +1426,6 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | Variable | What it does |
 |---|---|
 | `TUMULT_LAKE_PATH` | Path of the store. Default `~/.tumult/lake.duckdb` |
-| `TUMULT_PLUGIN_PATH` | More script plugin folders, split by `:` |
 | `TUMULT_DAEMON_URL` | Daemon for `run`, `gameday run`, `gate`, `perf`, `manual`, `topology suggest` and `slo suggest`, such as `http://localhost:4318` |
 | `TUMULT_DAEMON_TOKEN` | `kro_` API token sent to that daemon |
 | `TUMULT_DAEMON_CA_FILE` | PEM file of the CA of a daemon on `https://` with a private CA. Trusted as well as the system store; see [Clients of a TLS daemon](production-deployment.md#clients-of-a-tls-daemon) |
@@ -1207,7 +1434,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_K6_BINARY`, `TUMULT_OHA_BINARY` | Path of the load tool. Default `k6` and `oha`; see [Load testing](load-testing-guide.md) |
 | `TUMULT_K6_OUT` | An output of k6 for [tumult-loadtest](../plugins/tumult-loadtest.md) that an experiment may not name |
 | `TUMULT_FILES_DIR` | The folder for the files that a step names. Default `~/.tumult/files`; see [Files of a step](../plugins/index.md#files-of-a-step) |
-| `TUMULT_KAFKA_DIR`, `TUMULT_FAKETIME_CMD`, `TUMULT_TARGET_CMD`, `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE`, `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | What a plugin starts; see [What only the operator names](../plugins/index.md#what-only-the-operator-names) |
+| `TUMULT_PUMBA_IMAGE`, `TUMULT_STRESS_IMAGE`, `TUMULT_K8S_NETEM_IMAGE`, `TUMULT_K8S_STRESS_IMAGE` | What a plugin starts; see [What only the operator names](../plugins/index.md#what-only-the-operator-names) |
 | `TUMULT_OHA_REQUEST_TIMEOUT_S` | Seconds one oha request may take. Default the length of its window, at most 30 |
 | `TUMULT_CONTROL_EVENT`, `TUMULT_CONTROL_ACTIVITY` | Set by the run for a control: the event, and the step of a step event; see [Guards and controls](experiment-format.md#guards-and-controls) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs go. Unset: they are not sent |
@@ -1215,13 +1442,15 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with the telemetry, such as `authorization=Bearer <token>` |
 | `OTEL_SERVICE_NAME` | Service name of the telemetry. Default `tumult` |
 | `OTEL_RESOURCE_ATTRIBUTES` | More attributes of the telemetry, such as `deployment.environment.name=staging` |
-| `TUMULT_ENVIRONMENT` | The environment of the log lines when `OTEL_RESOURCE_ATTRIBUTES` sets none; see [Logging](logging.md) |
+| `TUMULT_ENVIRONMENT` | The environment of the log lines when `OTEL_RESOURCE_ATTRIBUTES` sets none; see [Logging](logging.md). On the CLI it is also the environment that [`install_in`](../security/install-programs.md#in-a-run) of the tool policy is read for |
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
-| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Auth of the MCP server; `--token` and `--auth-config` set them |
+| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Shared tokens of the MCP server; `--token` and `--auth-config` set them. Over HTTP they only read in this release; see [Tokens for agents](mcp-guide.md#tokens-for-agents) |
+| `TUMULT_DAEMON_URL` for `mcp serve` | Over HTTP the server asks this daemon who each token for MCP names, and every request needs a token. A daemon not over HTTPS must be on loopback, unless `TUMULT_DAEMON_INSECURE=1` |
+| `TUMULT_MCP_RATE_LIMIT_RPS`, `TUMULT_MCP_RATE_LIMIT_BURST`, `TUMULT_MCP_CALLS_AT_ONCE`, `TUMULT_MCP_SESSIONS_PER_USER`, `TUMULT_MCP_SESSIONS`, `TUMULT_MCP_LOOKUPS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_PER_SOURCE`, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` | Limits of each caller of the MCP server, and of the questions to the daemon; see [Refusals and limits](mcp-guide.md#refusals-and-limits) |
 | `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |
-| `TUMULT_MCP_HTTP_ALLOW` | Options of a run that a caller over HTTP may use: `never`, `no_ingest`, separated by commas. Default none; see [Options that are off over HTTP](mcp-guide.md#options-that-are-off-over-http) |
+| `TUMULT_MCP_KRONIKA_URL` | Krönika as a browser reaches it. The answer about a run [asked for over MCP](mcp-guide.md#ask-for-a-run) then links its page. Every caller sees it: with a user, a password or a query in it the server does not start. Without it, a server over HTTP gives the path of the page, and one over stdio uses `TUMULT_DAEMON_URL` |
 | `TUMULT_MCP_ALLOWED_HOSTS` | More host names the MCP server answers to over HTTP, separated by commas; see [Host names](mcp-guide.md#host-names) |
 | `TUMULT_MCP_ALLOWED_ORIGINS` | More browser origins the MCP server takes over HTTP, separated by commas; see [Clients and origins](mcp-guide.md#clients-and-origins) |
 | `CLAUDE_CODE_BIN`, `CODEX_BIN` | Path of an agent binary for `recommend` and `agents` |

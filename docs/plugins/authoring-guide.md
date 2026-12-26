@@ -46,11 +46,19 @@ actions[1]:
   - name: kill-worker
     script: actions/kill-worker.sh
     description: Kill an nginx worker process
+    programs[2]: head,pgrep
+    arguments[1]:
+      - name: worker_pid
+        type: integer
+        min: 2
+        max: 4194304
+        description: "The pid of the worker (default: the first worker)"
 
 probes[1]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active nginx connections
+    programs[2]: awk,curl
 ```
 
 | Field | What it holds |
@@ -60,10 +68,31 @@ probes[1]:
 | `description` | One line about the plugin |
 | `actions` | The faults. Each has a `name`, a `script` and a `description`. The list may be empty: `actions[0]:` |
 | `probes` | The readings, with the same three fields. The list may be empty. |
+| `arguments` | Of an action or a probe: each argument it takes, with its type. A step that gives another is refused. None declared means it takes none |
+| `programs` | Of an action or a probe: the programs its script starts. None declared means it finds no program, only the builtins of the shell |
+| `docker_socket` | Of an action or a probe: `true` when its script gives the socket of Docker to a container. The function then runs only where Docker is reached through a socket |
 
-All fields are required. A `script` path starts at the plugin folder and
-must stay inside it. Name an action with a verb and a noun
-(`kill-worker`), and a probe with a noun (`connection-count`).
+`name`, `version`, `description`, `actions` and `probes` are required. A
+`script` path starts at the plugin folder and must stay inside it. Name an
+action with a verb and a noun (`kill-worker`), and a probe with a noun
+(`connection-count`). The fields of an argument, with a worked plugin, are
+in [How to add a tool](../security/add-a-tool.md#the-fields-of-an-argument).
+
+### Which programs a step finds
+
+A step finds only the programs its function lists.
+
+| The program | What happens |
+|---|---|
+| In a folder of the system path: `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin` | Found. On macOS the path starts with the two Homebrew folders, `/opt/homebrew/bin` and `/opt/homebrew/sbin`, which the user who installed Homebrew owns, not root |
+| In a folder the operator lists under `step_path` in the tool policy | Found. The list takes the place of the system path, so it holds the system folders too |
+| In another folder, such as `/snap/bin`, `/opt/<tool>/bin` or a Nix profile | Not found, and the step names it. Link it into a folder of the system path, or let the operator list its folder |
+| In a folder that the group or others may write, or that another user owns (not root, not the user of Tumult) | Not found: the folder is left out. On macOS the group `admin` may write it, as Homebrew sets its folders up: its members may become root anyway |
+| A wrapper that starts its own name again through `PATH`, in the same process | Stopped, with a message that names it and its path. In a new process it runs as usual |
+| An interpreter, such as `sh` or `python3` | Found when listed. It can run any code, so an admin who allows the plugin trusts it in full |
+
+A process step gets the same path. The entry of each program keeps a
+`TUMULT_ENTRY_*` variable, and no step may set one.
 
 ## 3. Write the scripts
 
@@ -72,18 +101,43 @@ What a script gets, and what it gives back:
 | | |
 |---|---|
 | In | Each argument of the step as `TUMULT_<NAME>`: `worker_pid` becomes `TUMULT_WORKER_PID`. Every value is text. |
-| In | `TUMULT_CONFIG_<NAME>` and `TUMULT_SECRET_<GROUP>_<KEY>` from the `configuration:` and `secrets:` of the experiment |
+| In | On the CLI only, `TUMULT_CONFIG_<NAME>` and `TUMULT_SECRET_<GROUP>_<KEY>` from the `configuration:` and `secrets:` of the experiment. On the daemon and MCP, pass a value as an argument |
 | In | `TRACEPARENT` of the step, so a tool the script calls can join the trace |
 | Out | stdout is the result of the step. stderr is kept as the error text. |
 | Out | Exit code `0` means success. Any other code fails the step. |
 
-Tumult runs each script with `/bin/sh`, whatever its first line names, so
-write plain POSIX shell. An argument name must be a valid variable name,
-and two names that differ only in case are refused. `tumult validate`
-checks the argument names, and that each script is in the plugin folder,
-before any run. On a timeout or a
-stop, Tumult ends the script and every process it started. It keeps at
-most 8 MiB of each output stream.
+| Rule | Detail |
+|---|---|
+| The shell | Tumult runs each script with `/bin/sh`, whatever its first line names. Write plain POSIX shell |
+| Argument names | A valid variable name. Two names that differ only in case are refused |
+| Checked before a run | `tumult validate` checks the argument names, and that each script is in the plugin folder |
+| Time | The `timeout_s` of the step, 300 seconds when it gives none, and never more than 3600 |
+| Output | At most 8 MiB of each stream is kept |
+| The end | On a timeout or a stop, Tumult kills the process group of the script: the script and every process it started there |
+| What the script leaves | A step ends when its script exited and its output is closed. A process that stays must not hold that output: start it with `>/dev/null 2>&1`, or send its output to a file in `TUMULT_RUN_DIR`. Else the step runs until its `timeout_s` and fails |
+
+A process that leaves the group, with `setsid`, lives on. There are two ways to
+end it. Do both, as `entropy-drain` and `stop-entropy-drain` of
+tumult-timewarp do:
+
+| Who ends it | What the script does |
+|---|---|
+| The stop function of the plugin | Write the pid to a file in `TUMULT_RUN_DIR`, the folder of the run of the plugin. The stop function reads it, checks that the process is its own, and ends it |
+| Tumult, at the end of the run | Name the session in `sessions/` of that folder. The name of the file is the pid of the session leader, and the file holds the start time of the leader, the 22nd field of `/proc/<pid>/stat` |
+
+```bash
+# In the script that leads the session; its program name holds no blank.
+mkdir -p "${TUMULT_RUN_DIR}/sessions"
+cut -d ' ' -f 22 "/proc/$$/stat" > "${TUMULT_RUN_DIR}/sessions/$$"
+```
+
+Keep `TUMULT_RUN_DIR` in the environment of the process: Tumult signals only a
+process that shows it. Always claim the session of a program that sets its
+title, such as `sshd`, nginx, PostgreSQL or Redis: the title writes over the
+environment, and without a claim nothing shows that it comes from the run. With
+the claim the run waits for a person, and its stop function must end it. A run with a process that Tumult can not end waits in
+`rollback_pending`: see
+[When a run says that it is done](../architecture/runs-and-approvals.md#when-a-run-says-that-it-is-done).
 
 An action, `actions/kill-worker.sh`:
 
@@ -142,10 +196,12 @@ as data, never as shell code:
 
 ## 4. Test it
 
-Put the folder in `./plugins/` next to your experiment and run `tumult`
-from there. See [where Tumult finds plugins](index.md#where-tumult-finds-script-plugins).
+Allow the folder in your tool policy, then run `tumult`. Allow it again
+after each change: a run refuses a plugin whose files changed. See
+[where Tumult finds plugins](index.md#where-tumult-finds-script-plugins).
 
 ```bash
+tumult tools allow-plugin plugins/tumult-nginx  # the admin allows the folder
 tumult discover --plugin tumult-nginx       # Tumult sees the plugin
 TUMULT_WORKER_PID=12345 sh plugins/tumult-nginx/actions/kill-worker.sh
 tumult init --plugin tumult-nginx           # experiment.toon that reads your first probe
@@ -162,15 +218,21 @@ and on the run page of Krönika:
 ## 5. Share it
 
 There is no central registry. Pack the folder as a `.tar.gz`, keep it in a
-git repository that people clone into `~/.tumult/plugins/`, or copy it
-into a container image next to `tumult`. Add a `README.md` that names the
-arguments of each script.
+git repository that people clone, or copy it into a container image next
+to `tumult`. Each admin allows the folder with
+`tumult tools allow-plugin`. Add a `README.md` that names the arguments of
+each script.
 
 Tips:
 
 - Start each script with `set -eu`.
 - Make an action safe to run twice where you can.
 - Add a rollback action for each fault that does not end by itself.
+- An undo may run more than once. A run rolls back again when a process of it
+  ended while the rollback ran, and a retry runs every rollback step again.
+  Make an undo succeed when there is nothing to undo, and make it remove every
+  copy of the fault. `unpause-container` and `start-container` do so with
+  `if_not: ok`.
 - Name the plugin `tumult-<technology>`.
 
 ## Shared checks
@@ -183,8 +245,7 @@ A script in `actions/` or `probes/` loads the file from two folders up:
 . "$(dirname "$0")/../../lib/validate.sh"
 ```
 
-So a bundled plugin works only with the `lib` folder next to its own
-folder. To copy one, for example into `~/.tumult/plugins/`, copy `lib` into
-the same folder. Tumult does not list `lib` as a plugin, because it has no
-`plugin.toon`. Your own plugin can load the file in the same way, or keep
-its checks in its own folder, so that the folder works alone.
+A bundled plugin is in the binary with the `lib` folder, and a run
+copies both. A plugin an admin allows is its own folder only: a run can
+not load a file outside it. Keep the checks of your plugin in its own
+folder.

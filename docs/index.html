@@ -3,7 +3,7 @@ title: "Tumult: resilience intelligence in Rust"
 layout: default
 nav_exclude: true
 nav_enabled: false
-description: "Tumult is a resilience intelligence platform: chaos experiments, load and performance runs, OpenTelemetry telemetry and manual records go into one DuckDB lake, and scores, verdicts, forecasts, the Star Map and evidence reports come out of it."
+description: "Tumult breaks your systems on purpose, in a safe way, and keeps what happened as evidence. Learn in the labs, follow one path from SLI to DORA, and run only what you allow."
 image: /images/tumult-banner.png
 ---
 
@@ -17,8 +17,8 @@ image: /images/tumult-banner.png
   <img src="/images/tumult-logo.svg" alt="Tumult" class="hero-logo">
   <h1>Embrace the <span>Tumult</span></h1>
   <p class="tagline">
-    Resilience intelligence, built in Rust. Test your systems, keep the
-    evidence in one place, and see what it means.
+    Tumult breaks your systems on purpose, in a safe way, and keeps what
+    happened as evidence. Find what fails before your users do.
   </p>
 
   <div class="install-box" onclick="navigator.clipboard.writeText('curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh')">
@@ -29,571 +29,238 @@ image: /images/tumult-banner.png
     <span class="copy-hint">click to copy</span>
   </div>
 
-  <div class="install-box" onclick="navigator.clipboard.writeText('docker pull ghcr.io/mwigge/tumult:latest')">
-    <div>
-      <span class="prompt">$</span>
-      docker pull ghcr.io/mwigge/tumult:latest
-    </div>
-    <span class="copy-hint">click to copy</span>
-  </div>
-
   <div class="hero-buttons">
-    <a href="/get-started/" class="btn-primary-custom">Get started</a>
+    <a href="/get-started/first-hour.html" class="btn-primary-custom">Your first hour</a>
     <a href="https://github.com/mwigge/tumult" class="btn-secondary-custom">GitHub</a>
-    <a href="/releases/" class="btn-secondary-custom">Release notes</a>
-    <a href="/blog/" class="btn-secondary-custom">Blog</a>
   </div>
-  <p style="margin-top: 1rem; font-size: 0.95rem; color: var(--text-dim);">
-    Latest release: <a href="/releases/3.1.1.html" style="color: var(--copper);">3.1.1</a>
+  <p class="release">
+    Free and open source. Latest release: <a href="/releases/3.1.2.html">3.1.2</a>
   </p>
+  <img src="/images/3.0/screenshots/starmap.png" class="hero-shot" alt="The Star Map in Krönika, the web UI of Tumult: teams, systems and services as one graph, coloured by what was tested">
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- Stats                                                -->
+<!-- The three stories                                    -->
 <!-- ════════════════════════════════════════════════════ -->
-<section class="stats">
-  <div class="stat"><div class="num">5,000+</div><div class="label">Rust tests</div></div>
-  <div class="stat"><div class="num">44</div><div class="label">MCP tools</div></div>
-  <div class="stat"><div class="num">16</div><div class="label">Plugins</div></div>
-  <div class="stat"><div class="num">99</div><div class="label">Chaos actions</div></div>
-  <div class="stat"><div class="num">4</div><div class="label">Risk tiers, T0 to T3</div></div>
-  <div class="stat"><div class="num">6</div><div class="label">Unsafe blocks, all for child processes</div></div>
-  <div class="stat"><div class="num">7</div><div class="label">Compliance frameworks</div></div>
-  <div class="stat"><div class="num">4</div><div class="label">Resilience disciplines</div></div>
-</section>
+<nav class="features glance" aria-label="On this page">
+  <a class="feature-card" href="#labs">
+    <span class="piece">Learn</span>
+    <h3>Break a small system first</h3>
+    <p>A tour and four labs in your browser. Nothing of yours is at risk.</p>
+  </a>
+  <a class="feature-card" href="#sli-to-dora">
+    <span class="piece">Prove</span>
+    <h3>From SLI to DORA</h3>
+    <p>One path from a number your users feel to the file your supervisor reads.</p>
+  </a>
+  <a class="feature-card" href="#safe">
+    <span class="piece">Trust</span>
+    <h3>Safe by design</h3>
+    <p>Only listed tools run. One person approves. Every run can be stopped.</p>
+  </a>
+</nav>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- One platform, end to end                              -->
+<!-- How it works                                         -->
 <!-- ════════════════════════════════════════════════════ -->
-<section class="flow-section">
+<section class="arch-section">
   <h2>How it works</h2>
   <p class="lead">
-    Evidence goes in. Answers come out. Each answer points to the next test.
+    You write an experiment: what to break, and what should still work. Tumult
+    runs it, keeps the result with the telemetry, and shows what to test next.
   </p>
-</section>
-
-<section class="arch-section">
-  <img src="/images/3.0/diagrams/flow-evidence-loop.svg" alt="The evidence loop: plan, run, observe, store, score, find risks, pick the next test">
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- GameDays with a score (3.1.0)                        -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>GameDays with a score</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Plan the day in five steps. Each campaign scores against 0.90 and wins a medal, and the teams get points. A campaign that stops scores the share it ran. Read
-    <a href="/guides/gamedays.html" style="color: var(--copper);">GameDays</a>.
-  </p>
-  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
-  accTitle: How the score of a GameDay campaign is made
-  accDescr: Four parts come from the steps of a campaign, weighed 30, 25, 25 and 20 percent. The sum is multiplied by the share of the plan that ran, and the result gives the medal.
-  parts["Pass rate 30%&lt;br/&gt;recovery in time 25%&lt;br/&gt;held under load 25%&lt;br/&gt;compliance covered 20%"] --&gt; share["Times the share&lt;br/&gt;of the plan that ran"]
-  share --&gt; medal["Gold from 0.90&lt;br/&gt;silver from 0.75&lt;br/&gt;bronze from 0.50"]
-</code></pre>
-</section>
-<section class="shots shots-even">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/gameday-scoreboard.png" alt="The scoreboard of a GameDay: the latest score 0.92 and gold, the steps and their teams, the achievements and the campaign history">
-    <div class="caption"><b>Scoreboard</b>The score, its medal, the achievements and every campaign.</div>
+  <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
+    <img src="/images/3.0/diagrams/flow-evidence-loop.svg" alt="The evidence loop: plan, run, observe, store, score, find risks, pick the next test">
   </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/gamedays-board.png" alt="The GameDays list with each score, one campaign stopped after 2 of 3 steps, and the team leaderboard">
-    <div class="caption"><b>Team leaderboard</b>Each GameDay with its best score, and each team with its points.</div>
-  </div>
+  <p class="more"><a href="/guides/platform-walkthrough.html">See every page in the platform walkthrough</a></p>
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- The Star Map says what each thing is (3.1.0)         -->
+<!-- Story 1: the labs                                    -->
 <!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>The Star Map says what each thing is</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Addresses, ports, versions and identifiers, as telemetry said them. Every entity of entity events, and a topology that loads while the daemon runs. Read
-    <a href="/guides/star-map-data.html" style="color: var(--copper);">Star Map data</a>.
-  </p>
-  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
-  accTitle: What the Star Map reads in 3.1.0
-  accDescr: Spans give the details of a service and of a database. Entity events give hosts, nodes, workloads, pods and containers. A topology file gives the declared services and their dependencies. All three reach the Star Map.
-  spans["Spans&lt;br/&gt;details of services and databases"] --&gt; map["Star Map"]
-  entities["Entity events&lt;br/&gt;hosts, workloads, pods, containers"] --&gt; map
-  topology["Topology file&lt;br/&gt;loads while the daemon runs"] --&gt; map
-</code></pre>
-</section>
-<section class="shots shots-even">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap-host.png" alt="A host selected on the Star Map, with its addresses and operating system in the drawer">
-    <div class="caption"><b>A host</b>Its IP and MAC addresses, operating system and cloud.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap-entities.png" alt="A stateful set, its pod, the container of the pod and the node the pod runs on">
-    <div class="caption"><b>Every entity</b>Nodes, workloads, pods and containers, each with its liveness.</div>
-  </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- One command for the demo (3.1.0)                     -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section">
-  <h2>The demo and Krönika in one command</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    A system to test, SigNoz and Krönika with demo data, as one stack on 127.0.0.1. It prints the addresses and the password of admin. Read
-    <a href="https://github.com/mwigge/tumult#what-the-install-starts" style="color: var(--copper);">what the install starts</a>.
-  </p>
-  <div class="install-box" onclick="navigator.clipboard.writeText('make demo')">
-    <div>
-      <span class="prompt">$</span>
-      make demo
-    </div>
-    <span class="copy-hint">click to copy</span>
-  </div>
-  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
-  accTitle: The demo stack of make demo
-  accDescr: make demo starts one compose project. The demo app and tumult-mcp send traces to the collector, which sends them to SigNoz and to Krönika. tumult-mcp sends the journal of each run to Krönika.
-  app["Demo app"] --&gt; collector["Collector"]
-  mcp["tumult-mcp"] --&gt; collector
-  collector --&gt; signoz["SigNoz"]
-  collector --&gt; kronika["Krönika"]
-  mcp --&gt;|"journals"| kronika
-</code></pre>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- Learn labs (3.1.1)                                   -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section">
-  <h2>Learn labs</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Learn resilience testing in your browser, with the real engine: the tour, then a chaos lab, a performance lab, a DR lab and a resilience lab. One command starts them all, on 127.0.0.1:8088, and each run lands in Krönika as evidence. Read
-    <a href="/get-started/learn-labs.html" style="color: var(--copper);">Learn labs</a>, and
-    <a href="/concepts/slo-to-dora-evidence.html" style="color: var(--copper);">from SLO to DORA evidence</a>.
-  </p>
-  <div class="install-box" onclick="navigator.clipboard.writeText('make demo')">
-    <div>
-      <span class="prompt">$</span>
-      make demo
-    </div>
-    <span class="copy-hint">click to copy</span>
-  </div>
-  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
-  accTitle: Where a lab run goes
-  accDescr: You open the labs shell on port 8088. The tour runs its experiments through tumult-mcp, and its runs count for Demo Firm in the environment demo. The chaos, performance, DR and resilience labs run tumult run with the token of lab-runner, and their runs count for Tumult Learning Lab in the environment lab. The user learner sees the lab runs only. The chaos lab alone, on port 8089, saves no run.
-  you["You, in a browser"] --&gt; shell["Labs shell&lt;br/&gt;127.0.0.1:8088"]
-  shell --&gt; tour["Tour"]
-  shell --&gt; labs["Chaos, performance,&lt;br/&gt;DR and resilience labs"]
-  tour --&gt;|"tumult_run_experiment"| mcp["tumult-mcp"]
-  mcp --&gt;|"journal"| demo["Krönika: Demo Firm&lt;br/&gt;environment demo"]
-  labs --&gt;|"tumult run,&lt;br/&gt;token of lab-runner"| lab["Krönika: Tumult Learning Lab&lt;br/&gt;environment lab"]
-  learner["User learner"] -.-&gt;|"sees only"| lab
-  alone["Chaos lab alone&lt;br/&gt;127.0.0.1:8089"] -.-&gt;|"--no-ingest"| none["No run saved"]
-</code></pre>
-</section>
-<section class="shots shots-even">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/labs-home.png" alt="The home page of the labs shell: the tour first, a card for each lab, and Krönika">
-    <div class="caption"><b>Labs shell</b>The tour first, then a card for each lab.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/kronika-budget-slo.png" alt="The page of an SLO in Krönika: its test advice care, and the tests of this SLO with the band at their start and the budget each burned">
-    <div class="caption"><b>From SLO to DORA</b>The test advice, and each run with its band at start and the budget it burned.</div>
-  </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- DORA data exchange (3.0.10)                          -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>DORA data exchange</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    The register of information out and in, the incidents you reported, OSCAL files for an auditor, and a re-test after each change. Read
-    <a href="/guides/dora-exports.html" style="color: var(--copper);">exports for auditors and authorities</a>.
-  </p>
-  <pre class="landing-diagram"><code class="language-mermaid">flowchart LR
-  accTitle: DORA data exchange in 3.0.10
-  accDescr: Three kinds of file come in, the register of information, incident reports and recorded changes, and go into the lake. The DORA score reads them. Four kinds of file go out, the B_06.01 table, the catalogue as JSON, the OSCAL catalog and profiles, and the DORA view as OSCAL results.
-  roi["Register of information&lt;br/&gt;EBA package"] --&gt; lake
-  inc["Incident reports&lt;br/&gt;FI, CSSF or Tumult JSON"] --&gt; lake
-  chg["Recorded changes&lt;br/&gt;from CI or a person"] --&gt; lake
-  lake[("Lake")] --&gt; score["DORA score"]
-  score --&gt; b0601["B_06.01 CSV"]
-  score --&gt; results["OSCAL results"]
-  registry["Requirement registry"] --&gt; catalog["Catalogue JSON,&lt;br/&gt;OSCAL catalog and profiles"]
-</code></pre>
-</section>
-<section class="shots shots-even">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/dora-exports.png" alt="Reporting readiness on the DORA view: the RoI code of each function, the Download B_06.01 button and the links to the files for auditors">
-    <div class="caption"><b>Register of information</b>B_06.01 out, your EBA package in, and every file for an auditor.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/incidents.png" alt="The Incidents page: the incident feed and one row per incident, with its stage, dates, loop, late reports and links">
-    <div class="caption"><b>Incidents</b>Import the reports you sent to your authority.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/incident-detail.png" alt="One incident: why its loop is closed, its links, each report as it was sent and its dates">
-    <div class="caption"><b>One incident</b>Its reports, a late one in words, and the tests that close it.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/dr-retest.png" alt="The due register of the DR page: ledger is due on the day of its re-test after ledger-api 2.4.0">
-    <div class="caption"><b>Re-test after a change</b>A new version asks for a test. The gate can hold the release.</div>
-  </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- SLOs (3.0.10)                                        -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>SLOs with an error budget</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Define an SLO in five steps, follow its budget each day, and see what a run cost it. Read
-    <a href="/guides/slis-and-slos.html" style="color: var(--copper);">SLIs and SLOs</a>.
+<section class="arch-section" id="labs">
+  <h2>Learn by breaking something small</h2>
+  <p class="lead">
+    Predict what a fault does. Run it with the real engine. See if you were
+    right. The labs start with the demo, on your own machine.
   </p>
 </section>
 <section class="shots shots-even">
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/slos.png" alt="The SLOs page: each SLO with its attainment, error budget left and burn rate">
-    <div class="caption"><b>SLOs</b>Attainment, error budget left and burn rate.</div>
+    <img src="/images/3.0/screenshots/labs-home.png" alt="The home page of the labs: the tour first, then a card for each lab" loading="lazy">
+    <div class="caption"><b>Start with the tour</b>It runs your first experiment with you. Then pick a lab.</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/slo-detail.png" alt="The page of one SLO: its numbers, its days, its alerts and its versions">
-    <div class="caption"><b>One SLO</b>Its days, alerts and versions.</div>
+    <img src="/images/3.0/screenshots/labs-chaos-predict.png" alt="A lesson of the chaos lab: the hypothesis, two predictions and the run button" loading="lazy">
+    <div class="caption"><b>Predict, then run</b>Tumult judges your prediction against what it measured.</div>
   </div>
+</section>
+<section class="features four">
+  <div class="feature-card">
+    <span class="piece">Chaos lab</span>
+    <h3>What if one part fails?</h3>
+    <p>A slow answer, an error, a lost cache, a slow database.</p>
+  </div>
+  <div class="feature-card">
+    <span class="piece">Performance lab</span>
+    <h3>How much can it take?</h3>
+    <p>The slow tail, the capacity, and a new build that got slower.</p>
+  </div>
+  <div class="feature-card">
+    <span class="piece">DR lab</span>
+    <h3>Can you get the data back?</h3>
+    <p>Lose a database and restore it. See how long it was down and what was lost.</p>
+  </div>
+  <div class="feature-card">
+    <span class="piece">Resilience lab</span>
+    <h3>What if it fails on payday?</h3>
+    <p>Faults under load, a slow third party, and a GameDay with a score.</p>
+  </div>
+</section>
+<section class="arch-section after-cards">
+  <p class="lead">
+    A lab run is real evidence. It shows on the same pages as the runs of your
+    own systems.
+  </p>
+  <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
+    <img src="/images/3.0/diagrams/flow-labs-platform.svg" alt="How the labs fit the platform: a lesson runs the real engine, and its run goes to Krönika, the SLO page and the DORA view">
+  </div>
+  <p class="more"><a href="/get-started/learn-labs.html">What each lab brings</a></p>
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- DORA evidence (3.0.9)                                -->
+<!-- Story 2: from SLI to DORA                            -->
 <!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>DORA evidence, type by type and year by year</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    One id per DORA row, and numbers in place of verdict words. Read the
-    <a href="/guides/dora-score.html" style="color: var(--copper);">DORA score guide</a>.
+<section class="arch-section" id="sli-to-dora">
+  <h2>From SLI to DORA</h2>
+  <p class="lead">
+    DORA is the EU law that asks financial firms to test their systems and to
+    show it. Tumult takes you there in six steps, with four words to know.
   </p>
+  <dl class="words">
+    <div><dt>SLI</dt><dd>A number your users feel, such as the share of orders that work.</dd></div>
+    <div><dt>SLO</dt><dd>The target for that number.</dd></div>
+    <div><dt>Error budget</dt><dd>What the target lets you lose.</dd></div>
+    <div><dt>Test advice</dt><dd>How hard you may test now: room, care, protect or freeze.</dd></div>
+  </dl>
+  <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
+    <img src="/images/3.0/diagrams/flow-sli-to-dora.svg" alt="From SLI to DORA in six steps: pick an SLI, set an SLO, test it, read the evidence, see the SLO page and the DORA view, export">
+  </div>
 </section>
 <section class="shots shots-even">
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/scores-dora-test-types.png" alt="The DORA view with the panel of the twelve Art. 25(1) test types: the runs and records of each type in the last 365 days, and their source">
-    <div class="caption"><b>Art. 25(1) test types</b>The twelve types of test, and the runs and records behind each.</div>
+    <img src="/images/3.0/screenshots/slos.png" alt="The SLOs page: the budget left, the burn rate and the test advice of each SLO" loading="lazy">
+    <div class="caption"><b>See what is left</b>The budget and the test advice of every SLO.</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/report-testing-year.png" alt="A testing year report (R6) of one function: five numbers, the tests by kind and each test with its id">
-    <div class="caption"><b>The testing year (R6)</b>One function, one year, for the management body.</div>
+    <img src="/images/3.0/screenshots/kronika-budget-slo.png" alt="The page of an SLO: its test advice, and each test with the budget it burned" loading="lazy">
+    <div class="caption"><b>See what a test cost</b>Each test shows the advice at its start and the budget it burned.</div>
   </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/kronika-budget-art25.png" alt="The evidence of DORA Art. 25(1): each run with its SLO, the advice at its start and the budget it burned" loading="lazy">
+    <div class="caption"><b>Say why you tested then</b>The DORA evidence names the run and its SLO.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/dora-exports.png" alt="Reporting readiness on the DORA view, with the register table and the files for auditors to download" loading="lazy">
+    <div class="caption"><b>Hand it over</b>Download the register table and the files for an auditor.</div>
+  </div>
+</section>
+<section class="arch-section after-shots">
+  <p class="lead">The evidence shows what you tested. It does not say that you comply.</p>
+  <p class="more"><a href="/sli-to-dora/">Walk the path, one step a page</a></p>
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- One check (3.0.9)                                    -->
+<!-- Story 3: how the platform stays safe                 -->
 <!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section">
-  <h2>One check before every run</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    The CLI, a GameDay, the MCP tools, autopilot and the daemon queue make the same check before the first step. Read
-    <a href="/guides/execution-flow.html#the-same-check-everywhere" style="color: var(--copper);">the same check everywhere</a>.
+<section class="arch-section" id="safe">
+  <h2>A tool that breaks things needs limits</h2>
+  <p class="lead">
+    This is the way of a run you start in Krönika, the web UI, or that your
+    AI agent asks for over HTTP. A plan that fails a check starts nothing.
   </p>
-  <img src="/images/3.0/diagrams/flow-execution.svg" alt="How a run executes: the check comes first, then the steady state, the fault, the recovery and the journal">
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- Security (3.1.1)                                     -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>Checked for security on every change</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Each pull request is scanned for secrets, code flaws, flawed dependencies and unsafe workflows. Each image is scanned before a release tags it, and an AI pentester attacks the running Krönika. Read
-    <a href="/security-assessment.html" style="color: var(--copper);">the security assessment</a> and
-    <a href="/security-assessment.html#pentest" style="color: var(--copper);">the pentest</a>.
-  </p>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- What you did not declare                             -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>The Star Map finds what you did not declare</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    A suggestion is never evidence: <code>tumult topology suggest</code> writes a file, and a person decides. Read
-    <a href="/concepts/auto-ontology.html" style="color: var(--copper);">ideas from auto-ontology</a>.
-  </p>
-</section>
-<section class="shots shots-even">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap-ext-peer.png" alt="The Star Map with the external peer payments-db open: its technology is postgresql, two critical functions reach it, and it has no evidence">
-    <div class="caption"><b>External peers</b>Databases and APIs your services call, and the critical functions that reach them.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap-register.png" alt="The Star Map with the function cif-0005 open: tier critical, no evidence, known from a declaration only">
-    <div class="caption"><b>Every function</b>A critical function with no telemetry still shows.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap-possibly-same.png" alt="The drawer of checkout: checkout-svc is possibly the same, since both report one Kubernetes deployment and their names match">
-    <div class="caption"><b>Possibly the same</b>Two names, maybe one thing. Nothing is merged.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap-deployments.png" alt="The Star Map with the deployment checkout-v1 open: entity events reported it deleted, so it is drawn grey with a dashed ring">
-    <div class="caption"><b>Deployments</b>Live, expired or gone, from entity events.</div>
+  <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
+    <img src="/images/3.0/diagrams/flow-safe-run.svg" alt="What stands between a request and a fault: a risk tier, an approval by a person, a check of the plan, the run, its rollbacks and the audit log">
   </div>
 </section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- A safe lake                                          -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>A safe lake</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Read
-    <a href="/operate/lake.html" style="color: var(--copper);">the lake and its upgrades</a>.
-  </p>
-  <img src="/images/3.0/diagrams/flow-lake-safety.svg" alt="One writer per lake: a second writer stops, a lake of a later build is refused, each upgrade copies the lake first, and read commands work beside the daemon">
-</section>
-<section class="shots">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/pass-rate.png" alt="The pass rate of each target on the Overview: a target whose runs were all aborted has none">
-    <div class="caption"><b>One pass rate</b>An aborted run proves nothing.</div>
+<section class="features">
+  <div class="feature-card">
+    <span class="piece">Tools</span>
+    <h3>Only listed tools run</h3>
+    <p>An experiment runs the tools Tumult provides. An admin lists anything else in one file. No switch turns this off.</p>
   </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/dora-history.png" alt="The DORA history: level and index per quarter, and the register version each quarter was scored with">
-    <div class="caption"><b>DORA history</b>Each quarter names its register version.</div>
+  <div class="feature-card">
+    <span class="piece">People</span>
+    <h3>One person approves</h3>
+    <p>A risky run waits until a person approves it, also when an agent asked for it. In production that is another person than the one who asked.</p>
   </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- One look                                             -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>One look, light or dark, on any screen</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    See the
-    <a href="/reference/ui-standard.html" style="color: var(--copper);">UI standard</a>.
-  </p>
-</section>
-<section class="shots">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/overview-dark.png" alt="The Overview in the dark theme">
-    <div class="caption"><b>Light or dark</b>Pick a theme in the sidebar.</div>
+  <div class="feature-card">
+    <span class="piece">Reach</span>
+    <h3>Only what you list</h3>
+    <p>On a server you list each host, container and cloud function a run may touch.</p>
   </div>
-  <div class="shot-card">
-    <img src="/images/3.0/ui-standard/phone-menu.png" alt="The Runs page on a phone, with the menu closed and open">
-    <div class="caption"><b>On a phone</b>The sidebar folds into a menu.</div>
+  <div class="feature-card">
+    <span class="piece">Stop</span>
+    <h3>Stop, and undo</h3>
+    <p>A stop runs the rollbacks. Halt all stops every active run.</p>
+  </div>
+  <div class="feature-card">
+    <span class="piece">Record</span>
+    <h3>An audit trail</h3>
+    <p>It keeps who asked, who approved and who stopped, and shows any change.</p>
+  </div>
+  <div class="feature-card">
+    <span class="piece">Release</span>
+    <h3>Scanned before you get it</h3>
+    <p>Code, dependencies, secrets, workflows and images are scanned for each release.</p>
   </div>
 </section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- Disaster recovery                                    -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>Disaster recovery, tested for real</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Read the
-    <a href="/guides/disaster-recovery.html" style="color: var(--copper);">disaster recovery guide</a>.
-  </p>
-</section>
-<section class="shots">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/run-dr.png" alt="A DR run: its RTO and RPO against their targets, its objectives and its steps">
-    <div class="caption"><b>A DR run</b>Time down (RTO) and data lost (RPO).</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/dr.png" alt="The Disaster recovery page: the due register of each target, and its RTO and RPO over time">
-    <div class="caption"><b>DR page</b>When each target is due, and its RTO and RPO.</div>
-  </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- The parts                                              -->
-<!-- ════════════════════════════════════════════════════ -->
-<div class="section-heading">
-  <h2>What you get</h2>
-  <p>Read
-  <a href="/concepts/kinds-of-testing.html" style="color: var(--copper);">Kinds of testing</a> and
-  <a href="/concepts/regulations.html" style="color: var(--copper);">Regulations</a>.</p>
-</div>
-<section class="features" style="padding-top: 1.5rem;">
-  <div class="feature-card">
-    <span class="piece">Collect</span>
-    <h3>Many kinds of evidence</h3>
-    <p>Chaos, <a href="/guides/load-testing-guide.html" style="color: var(--copper);">load</a> and <a href="/guides/disaster-recovery.html" style="color: var(--copper);">DR tests</a>, <a href="/guides/otel-autoinstrumentation.html" style="color: var(--copper);">telemetry</a>, <a href="/guides/entity-events.html" style="color: var(--copper);">entity events</a> and drills by hand.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Author &amp; run</span>
-    <h3>Pick a fault, run it</h3>
-    <p>99 actions in 16 plugins, from databases to clocks. <code>tumult discover</code> lists the actions and probes of each. A wizard writes the file. <a href="/plugins/" style="color: var(--copper);">Plugins</a>.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Govern</span>
-    <h3>Approvals, stop and audit</h3>
-    <p>Risky runs wait for a second person. Two clicks stop everything. An audit trail shows any change.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Store</span>
-    <h3>One lake</h3>
-    <p>Traces, metrics and logs from OTLP and OTel-Arrow, in one DuckDB file. <a href="/guides/observability-setup.html" style="color: var(--copper);">Setup guide</a>.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Score</span>
-    <h3>Resilience, scores and DORA</h3>
-    <p>Ranked risks without running a fault. Scores per team and company. A <a href="/guides/dora-score.html" style="color: var(--copper);">DORA score</a> shows what evidence exists, not that you comply.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Judge</span>
-    <h3>Verdicts and a CI gate</h3>
-    <p>Met, breached or not enough data, per objective. <a href="/guides/performance-regression.html" style="color: var(--copper);">Version against version</a> for performance. <code>tumult gate</code> passes, warns or fails a pipeline.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Forecast</span>
-    <h3>Forecasts and impact</h3>
-    <p>The <a href="/guides/forecasting.html" style="color: var(--copper);">expected range</a> of a metric, how far a fault pushed it, and how long it took to recover. Works offline.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">See it whole</span>
-    <h3>Star Map</h3>
-    <p>Organisation, functions, services and what they call, as <a href="/guides/star-map.html" style="color: var(--copper);">one graph</a>. Colour it by evidence, risk or telemetry quality.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Prove it</span>
-    <h3>Reports</h3>
-    <p>PDF reports for audit, and an HTML page per run. Evidence mapped to <a href="/concepts/regulations.html" style="color: var(--copper);">DORA, NIS2, ISO 27001, SOC 2 and more</a>. They do not certify compliance.</p>
-  </div>
-  <div class="feature-card">
-    <span class="piece">Close the loop</span>
-    <h3>AI agents</h3>
-    <p>44 MCP tools let an agent run experiments, query results and suggest the next test. Tumult can also inject faults into AI agents.</p>
-  </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- Why it works well                                       -->
-<!-- ════════════════════════════════════════════════════ -->
-<div class="section-heading">
-  <h2>Built to run anywhere</h2>
-</div>
-<section class="features" style="padding-top: 1.5rem;">
-  <div class="feature-card">
-    <h3>Single binary</h3>
-    <p>The daemon, with the lake and the web UI, is one file. The CLI is another. For macOS and Linux.</p>
-  </div>
-  <div class="feature-card">
-    <h3>Memory safe</h3>
-    <p>Safe Rust, strict lints and a dependency audit on every commit.</p>
-  </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- Terminal Demo (asciinema)                             -->
-<!-- ════════════════════════════════════════════════════ -->
-<link rel="stylesheet" type="text/css" href="/demo/asciinema-player.css" />
-
 <section class="demo-section">
-  <h2>See it in action</h2>
-  <div id="demo-player" style="max-width: 800px; margin: 0 auto; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.3);"></div>
-  <p style="text-align:center; margin-top: 0.8rem;"><a href="/watch/" style="color: var(--copper);">Share this demo: tumult.rs/watch</a></p>
-</section>
-
-<script src="/demo/asciinema-player.min.js"></script>
-<script>
-  var prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  AsciinemaPlayer.create('/demo/tumult-demo.cast', document.getElementById('demo-player'), {
-    theme: 'monokai',
-    cols: 110,
-    rows: 35,
-    autoPlay: !prefersReducedMotion,
-    loop: true,
-    speed: 1.2,
-    fit: 'width',
-    idleTimeLimit: 2,
-    pauseOnMarkers: false,
-    terminalFontFamily: "'SF Mono', 'Fira Code', 'Consolas', monospace",
-    terminalFontSize: '13px'
-  });
-</script>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- GameDay Results                                       -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="demo-section">
-  <h2>A GameDay in one command</h2>
   <div class="terminal">
     <div class="terminal-bar">
       <div class="terminal-dot red"></div>
       <div class="terminal-dot yellow"></div>
       <div class="terminal-dot green"></div>
     </div>
-    <pre class="terminal-body">
-<span class="prompt-sign">$</span> <span class="cmd">./scripts/gameday-demo.sh</span>
-<span class="output">
-Targets:
-  ✓ postgres
-  ✓ redis
-  ✓ kafka
-
-── Discovering chaos capabilities ──
-  Plugins: 16
-  Actions: 99
-
-── Running Q2 PostgreSQL Resilience GameDay ──
-  Experiments: connection kill, container pause, CPU stress, memory stress
-  Compliance: DORA EU 2022/2554 Articles 11, 24, 25
-</span>
-<span class="success">  GameDay: Q2 PostgreSQL Resilience Programme
-  Status: score 1.00 is at or above 0.90
-  Experiments: 4/4 passed</span></pre>
+    <pre class="terminal-body" tabindex="0">
+<span class="prompt-sign">$</span> <span class="cmd">tumult validate check-shop.toon</span>
+<span class="output">error: Tumult starts nothing, because 1 step may not run:
+  step 'shop-health' starts a program of its own.
+  Tumult runs only the tools it provides
+  and the programs an admin allowed. ...</span></pre>
   </div>
-  <p style="text-align:center; color: var(--text-dim); font-size: 0.8rem; margin-top: 0.8rem;">Compliance reports are evidence summaries, not legal or audit attestations.</p>
+  <p class="after-terminal">A step that no one listed is refused before anything runs.</p>
+  <p class="more"><a href="/security/">Read how Tumult keeps runs safe</a></p>
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- The platform, running                                  -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section" style="padding-bottom: 1rem;">
-  <h2>See it running</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    The full tour:
-    <a href="/guides/platform-walkthrough.html" style="color: var(--copper);">platform walkthrough</a>.
-  </p>
-</section>
-<section class="shots">
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/starmap.png" alt="Star Map: organisation, systems, services and workloads as one graph">
-    <div class="caption"><b>Star Map</b>Everything you run, in one graph.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/posture.png" alt="Resilience page: ranked risks and a coverage grid">
-    <div class="caption"><b>Resilience</b>Ranked risks and test gaps.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/scores-dora.png" alt="Scores page: DORA coverage and maturity">
-    <div class="caption"><b>Scores &amp; DORA</b>Coverage per article.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/performance.png" alt="Performance page: two versions compared, with a verdict">
-    <div class="caption"><b>Performance</b>Did the new version get slower?</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/experiment-evidence.png" alt="The evidence of a run: objectives, steps, load and probe samples">
-    <div class="caption"><b>Run evidence</b>Objectives, steps, load and probes.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.0/screenshots/reports.png" alt="Reports page: an evidence pack as PDF">
-    <div class="caption"><b>Reports</b>Evidence packs as PDF, with a checksum.</div>
-  </div>
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- Architecture                                         -->
+<!-- More in the box                                      -->
 <!-- ════════════════════════════════════════════════════ -->
 <section class="arch-section">
-  <h2>How it is built</h2>
-  <img src="/images/3.0/diagrams/c4-2-containers.svg" alt="C4 container diagram of Tumult: CLI, daemon, web UI, lake, MCP server, forecast sidecar and plugins">
-</section>
-
-<!-- ════════════════════════════════════════════════════ -->
-<!-- Observability                                        -->
-<!-- ════════════════════════════════════════════════════ -->
-<section class="arch-section">
-  <h2>Native observability</h2>
-  <p style="color: var(--text-dim); max-width: 720px; margin: 0 auto 1.5rem;">
-    Every probe, action and rollback is a span. Set <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> to send them to your backend, such as SigNoz or Grafana.
+  <h2>More in the box</h2>
+  <p class="lead">
+    The web UI, Krönika, shows it all. An AI agent can use Tumult too,
+    through 56 MCP tools. It acts as the user who starts it, with that
+    user's role and no more.
   </p>
-  <img src="/images/signoz-traces.png" alt="SigNoz showing Tumult experiment trace waterfall">
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/dr.png" alt="The Disaster recovery page: when each target is due, and its RTO and RPO" loading="lazy">
+    <div class="caption"><b><a href="/guides/disaster-recovery.html">Disaster recovery</a></b>How long you were down and what you lost, measured.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/gameday-scoreboard.png" alt="The scoreboard of a GameDay: the score 0.92, gold, and the achievements" loading="lazy">
+    <div class="caption"><b><a href="/guides/gamedays.html">GameDays</a></b>A day of tests for your teams, with a score and medals.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/starmap-ext-peer.png" alt="The Star Map with a database that services call and no one declared" loading="lazy">
+    <div class="caption"><b><a href="/guides/star-map.html">Star Map</a></b>What you run, what it calls, and what no one tested.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/performance.png" alt="The Performance page: two versions compared, with a verdict" loading="lazy">
+    <div class="caption"><b><a href="/guides/performance-regression.html">Performance</a></b>Did the new version get slower?</div>
+  </div>
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
@@ -601,12 +268,11 @@ Targets:
 <!-- ════════════════════════════════════════════════════ -->
 <section class="cta">
   <h2>Ready to start?</h2>
-  <p>One command installs Tumult and starts the demo. <code>make demo</code> starts it again later.</p>
+  <p>One command installs Tumult and starts the demo and the labs.</p>
   <div class="hero-buttons">
-    <a href="https://github.com/mwigge/tumult" class="btn-primary-custom">View on GitHub</a>
-    <a href="/get-started/" class="btn-secondary-custom">Get started</a>
-    <a href="/guides/platform-walkthrough.html" class="btn-secondary-custom">Platform walkthrough</a>
-    <a href="/blog/14-gameday-is-here.html" class="btn-secondary-custom">GameDay guide</a>
+    <a href="/get-started/first-hour.html" class="btn-primary-custom">Your first hour</a>
+    <a href="/watch/" class="btn-secondary-custom">Watch the terminal demo</a>
+    <a href="/security/upgrade-to-3-1-2.html" class="btn-secondary-custom">Upgrade to 3.1.2</a>
   </div>
 </section>
 
@@ -619,7 +285,7 @@ Targets:
     <a href="/releases/">Releases</a>
     <a href="/blog/">Blog</a>
     <a href="https://github.com/mwigge/tumult">GitHub</a>
-    <a href="https://github.com/mwigge/tumult/blob/main/SECURITY.md">Security</a>
+    <a href="/security/">Security</a>
     <a href="/get-started/">Get started</a>
     <a href="https://github.com/mwigge/tumult/blob/main/CONTRIBUTING.md">Contributing</a>
   </div>

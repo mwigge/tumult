@@ -50,7 +50,7 @@ The run itself, its checks and its downloads, stays in the lab either way.
 
 ## 3. Sign in as learner
 
-`make demo` printed a second sign-in, for the user `learner`. The password
+`make demo` names a second sign-in, for the user `learner`. The password
 is in `.env`, as `LAB_LEARNER_PASSWORD`:
 
 ```bash
@@ -61,8 +61,7 @@ Select **Open the run in Krönika**, and sign in with the user `learner`
 and that password. The first sign-in asks for a new password of 12
 characters or more, as it does for `admin`.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/kronika-learner-login.png,
-the sign-in page of Krönika. -->
+![The sign-in page of Krönika](../images/3.0/screenshots/kronika-learner-login.png)
 
 ## 4. Read the run
 
@@ -97,17 +96,19 @@ the firm of the demo, stays as it is.
 | User | Role | Sees |
 |---|---|---|
 | `admin` | admin | Every run, of the demo and of the labs |
-| `learner` | operator | The environment `lab` only |
+| `second-admin` | admin | Every run too. The other person of the example for production: approves a run in `prod` that `admin` asked for |
+| `learner` | operator | The environment `lab` only. Starts a run in Krönika only once an admin [allowed the test](../guides/execution-bindings.md) in `lab` |
 | `reviewer` | approver | The environment `lab` only; verifies a record that `learner` submits |
 
-The labs send their runs with the token of a fourth user, `lab-runner`,
+The labs send their runs with the token of the user `lab-runner`,
 which nobody signs in as. The DR lab holds a token of `learner` too: it
 enters the record of [a drill by hand](dr-lesson-manual-drill.md) as
 `learner`, and `reviewer` verifies it in Krönika. It enters the plan of
 the fix in [Read it like an auditor](dr-lesson-auditor.md) as `learner`
-too. The labs hold no token of `reviewer`. The service `lab-setup` makes the three lab
-users each time the stack starts, and keeps a user that is there with its
-password. `make demo-reset` deletes them with all the data.
+too. The labs hold no token of `reviewer` or `second-admin`. The tour calls tumult-mcp as
+`demo-tour`, which nobody signs in as either. The service `lab-setup` makes
+these users each time the stack starts, and keeps a user that is there with
+its password. `make demo-reset` deletes them with all the data.
 
 ## Next
 

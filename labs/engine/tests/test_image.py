@@ -60,8 +60,9 @@ def test_tumult_its_network_helper_and_plugins_are_in_the_image():
         "COPY plugins/ /opt/tumult/plugins/",
     ):
         assert line in runtime
+    # Tumult runs its plugins from the binary and reads no plugin folder.
     env = " ".join(line for line in runtime if line.startswith("ENV "))
-    assert "TUMULT_PLUGIN_PATH=/opt/tumult/plugins" in env
+    assert "TUMULT_PLUGIN_PATH" not in env
 
 
 def test_the_pinned_tools_are_installed_and_psql_16_comes_first_on_the_path():

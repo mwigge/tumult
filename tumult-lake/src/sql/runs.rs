@@ -7,6 +7,9 @@ pub(crate) const INSERT_RUN: &str =
     "INSERT INTO runs (id, registry_id, state, params_json, queued_at_ns) \
     VALUES (?,?,?,CAST(? AS JSON),?)";
 
+/// Count the run `?`: the table has no key.
+pub(crate) const COUNT_RUN: &str = "SELECT COUNT(*) FROM runs WHERE id = ?";
+
 pub(crate) const SET_GAMEDAY: &str = "UPDATE runs SET gameday_id = ? WHERE id = ?";
 
 /// A run that ended before it came to the lake: a campaign of
@@ -48,13 +51,39 @@ pub(crate) fn mark_started() -> String {
 pub(crate) const CLAIM: &str =
     "UPDATE runs SET state = 'validating' WHERE id = ? AND state = 'queued'";
 
-pub(crate) const BEGIN_EXECUTION: &str =
-    "UPDATE runs SET state = 'running', started_at_ns = ? WHERE id = ? AND state = 'validating'";
+/// Count the runs of this daemon whose evidence has the id `?`. A run that
+/// `tumult gameday run` ran came in with its campaign and is none.
+pub(crate) const COUNT_OWN_EVIDENCE: &str = "SELECT COUNT(*) FROM runs r \
+    WHERE r.experiment_id = ? AND NOT EXISTS (SELECT 1 FROM run_audit a \
+    WHERE a.run_id = r.id AND a.event = 'imported')";
 
-pub(crate) const CONSUME_PINNED_APPROVAL: &str = "UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND consumed_at_ns IS NULL AND (break_glass = TRUE OR expires_at_ns >= ?)";
+/// Let the run `?` wait for an approval again. It has run no step.
+pub(crate) const WAIT_AGAIN: &str = "UPDATE runs SET state = 'pending_approval' \
+    WHERE id = ? AND started_at_ns IS NULL \
+    AND state IN ('pending_approval', 'queued', 'validating')";
+
+pub(crate) const DROP_EXECUTION_PIN: &str = "DELETE FROM run_execution_pins WHERE run_id = ?";
+
+pub(crate) const BEGIN_EXECUTION: &str =
+    "UPDATE runs SET state = 'running', started_at_ns = ?, experiment_id = ? \
+    WHERE id = ? AND state = 'validating'";
+
+/// Use the approval of the run `?` that binds the pin `?` with the number
+/// `?`: a break-glass, or an approval that stands and is in time.
+pub(crate) const CONSUME_PINNED_APPROVAL: &str = "UPDATE approval_requests SET consumed_at_ns = ? WHERE run_id = ? AND pin_hash = ? AND binding = ? AND consumed_at_ns IS NULL \
+    AND (break_glass = TRUE OR (expires_at_ns >= ? AND EXISTS (SELECT 1 FROM approval_decisions d \
+    WHERE d.run_id = approval_requests.run_id AND d.decision = 'approved')))";
 
 pub(crate) const INSERT_RECOVERY_PLAN: &str =
     "INSERT INTO run_recovery_plans (run_id, plan_json) VALUES (?, CAST(? AS JSON))";
+
+/// Write the recovery plan `?` of the run `?` again.
+pub(crate) const UPDATE_RECOVERY_PLAN: &str =
+    "UPDATE run_recovery_plans SET plan_json = CAST(? AS JSON) WHERE run_id = ?";
+
+/// Lay `?` over the recovery plan of the run `?`.
+pub(crate) const PATCH_RECOVERY_PLAN: &str = "UPDATE run_recovery_plans \
+    SET plan_json = json_merge_patch(plan_json, CAST(? AS JSON)) WHERE run_id = ?";
 
 /// Stop the run `?` at `?`, from a state a stop request moves it from.
 pub(crate) fn request_stop() -> String {
@@ -112,15 +141,16 @@ pub(crate) fn active_campaign() -> String {
 /// The registry definition `?`.
 pub(crate) const DEFINITION: &str = "SELECT * FROM run_registry WHERE id = ?";
 
-/// The first registry definition with the content hash `?`.
-pub(crate) const DEFINITION_BY_HASH: &str =
-    "SELECT * FROM run_registry WHERE content_hash = ? ORDER BY registered_at_ns LIMIT 1";
+/// The first registry definition with the content hash `?`. A draft with the
+/// same text is another row: its text is no file.
+pub(crate) const DEFINITION_BY_HASH: &str = "SELECT * FROM run_registry \
+    WHERE content_hash = ? AND kind IS DISTINCT FROM 'draft' ORDER BY registered_at_ns LIMIT 1";
 
-/// The registry definitions, newest first, without their source.
-pub(crate) fn definitions(limit: u32) -> String {
+/// The registered experiment files, newest first, without their source.
+pub(crate) fn files(limit: u32) -> String {
     format!(
         "SELECT id, name, content_hash, registered_at_ns, registered_by \
-         FROM run_registry ORDER BY registered_at_ns DESC LIMIT {limit}"
+         FROM run_registry WHERE kind IS NULL ORDER BY registered_at_ns DESC LIMIT {limit}"
     )
 }
 
@@ -159,6 +189,7 @@ pub(crate) fn active_runs() -> String {
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         INSERT_RUN,
+        COUNT_RUN,
         SET_GAMEDAY,
         INSERT_IMPORTED_RUN,
         INSERT_DEFINITION,
@@ -167,9 +198,14 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         set_state(),
         mark_started(),
         CLAIM,
+        COUNT_OWN_EVIDENCE,
+        WAIT_AGAIN,
+        DROP_EXECUTION_PIN,
         BEGIN_EXECUTION,
         CONSUME_PINNED_APPROVAL,
         INSERT_RECOVERY_PLAN,
+        UPDATE_RECOVERY_PLAN,
+        PATCH_RECOVERY_PLAN,
         request_stop(),
         STATE,
         fail(),
@@ -180,7 +216,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         active_campaign(),
         DEFINITION,
         DEFINITION_BY_HASH,
-        definitions(50),
+        files(50),
         runs(true, 50),
         runs(false, 50),
         RUN,

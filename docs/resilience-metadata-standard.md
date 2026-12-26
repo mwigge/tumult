@@ -128,7 +128,7 @@ A span attribute wins over a resource attribute of the same name.
 | Spans | Every attribute is a span attribute. `resilience.experiment.*` is also a resource attribute of the root span, and `resilience.target.*` goes on every span of the trace |
 | Metric labels | Only bounded values: `fault.type` (7), `fault.subtype` (about 35), `target.system` (12), `target.technology`, `target.environment` (4), `outcome.status` (6). Never free text, `target.component` or `probe.{name}.*`; for a probe, use one instrument with a `probe.name` label |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/traces-root-span-attributes.png, the Traces page of Krönika with the root span resilience.experiment of a DR run open and its resilience.outcome attributes in view. -->
+![The Traces page of Krönika with the root span resilience.experiment of a DR run open and its resilience.outcome attributes in view](images/3.1.2/screenshots/traces-root-span-attributes.png)
 
 Tumult itself uses `tumult.*` for metrics, `resilience.*` for the spans of
 a run, and one prefix per component for other spans (`k8s.*`, `cypher.*`).

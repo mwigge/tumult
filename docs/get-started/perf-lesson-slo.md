@@ -111,8 +111,7 @@ breaks the SLO on purpose, so the run deviated; the checks of the lesson
 decide whether it is done. Every other lesson of the lab keeps the SLO: a
 slow checkout still works.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-check.png,
-the line of the SLO check, missed, and the journal checks. -->
+![The line of the SLO check, missed, and the journal checks](../images/3.0/screenshots/perf-slo-check.png)
 
 ## 8. Check the SLO yourself
 
@@ -132,8 +131,7 @@ baseline under **Your runs**, save its journal too, and check it the same
 way: each checkout of the probe worked, so it exits 0. The SLO is a target
 the shop meets on a normal day, and a load past its capacity breaks it.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-cli.png,
-the output of tumult slo check in a terminal. -->
+![The output of tumult slo check in a terminal](../images/3.0/screenshots/perf-slo-cli.png)
 
 ## 9. Open the run and the SLO in Krönika
 
@@ -149,8 +147,7 @@ them; Demo Firm counts none of them. The numbers of each SLO come from 14
 days of made-up traffic that the stack sends before it saves the SLO, with
 one bad day. A run of a lab does not change them.
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/perf-slo-kronika.png,
-the SLO of the shop on the SLOs page of Krönika. -->
+![The SLO of the shop on the SLOs page of Krönika](../images/3.0/screenshots/perf-slo-kronika.png)
 
 ## Next
 

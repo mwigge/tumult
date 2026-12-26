@@ -27,7 +27,7 @@ STATS=$(docker exec "${CONTAINER}" sh -c "cat /proc/net/dev" 2>&1) || {
 }
 
 # Parse the interface line: face |bytes packets errs drop fifo frame compressed multicast|...
-LINE=$(echo "${STATS}" | grep "${INTERFACE}:" | sed "s/${INTERFACE}://")
+LINE=$(echo "${STATS}" | grep "${INTERFACE}:" | sed 's/^[^:]*://')
 
 if [ -z "${LINE}" ]; then
     echo "error: interface ${INTERFACE} not found in ${CONTAINER}"
@@ -35,6 +35,9 @@ if [ -z "${LINE}" ]; then
 fi
 
 # Extract fields: rx_bytes rx_packets rx_errs rx_drop ... tx_bytes tx_packets tx_errs tx_drop
+# The line splits on blanks on purpose: one counter a word. No word of it is
+# read as a file pattern.
+set -f
 set -- ${LINE}
 RX_BYTES=$1; RX_PACKETS=$2; RX_ERRS=$3; RX_DROP=$4
 shift 8

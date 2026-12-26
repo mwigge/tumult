@@ -7,6 +7,9 @@
 #   tumult-mcp (the platform, MCP/HTTP)  ←  the Tour of the learn labs (web UI)
 #   demo-sshd (ssh fault target)
 #
+# The experiments run in tumultd of Krönika. docker-compose.labs.yml gives it
+# docker-proxy, the one service with the Docker socket.
+#
 # This file, docker-compose.kronika.yml and docker-compose.labs.yml (the
 # learn labs on 8088) are one compose project, tumult-demo, on one network.
 # The repo Makefile starts them together:
@@ -48,6 +51,12 @@ services:
     volumes:
       - ./init-postgres.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - ./demo-postgres-hba.conf:/etc/postgresql/demo-hba.conf:ro
+    # The entry point starts as root: it gives the data folder to the user
+    # postgres and then runs the server as that user. It keeps the rights
+    # for that and no other.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U demo -d orders"]
       interval: 5s
@@ -69,6 +78,8 @@ services:
     image: postgres:16-alpine
     container_name: demo-postgres-standby
     user: postgres
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # LOCAL TESTING ONLY: the demo credential of demo-postgres.
       PGPASSWORD: demo
@@ -122,6 +133,11 @@ services:
       PGUSER: demo
       PGPASSWORD: demo
       PGDATABASE: orders
+    # The app writes no file.
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       demo-postgres:
         condition: service_healthy
@@ -138,8 +154,8 @@ services:
       timeout: 5s
       retries: 6
       start_period: 20s
-    # demo-stress.toon loads the app with two CPU workers through Pumba,
-    # inside these limits. Four CPUs leave the app room to answer.
+    # demo-stress.toon loads the CPU next to the app with two workers, from
+    # the container of tumultd. Four CPUs leave the app room to answer.
     deploy:
       resources:
         limits:
@@ -148,8 +164,9 @@ services:
     restart: unless-stopped
 
   # ── demo-sshd — ssh fault target (reuse the e2e sshd image) ───────
-  # Copies its build-time private key onto a shared volume so tumult-mcp
-  # can authenticate for the demo-ssh experiment, then execs sshd.
+  # Copies its build-time private key onto a shared volume so tumultd can
+  # authenticate for the demo-ssh experiment, then execs sshd. The key goes
+  # to user 10001, the user of tumultd.
   demo-sshd:
     build:
       context: .
@@ -158,7 +175,13 @@ services:
     command:
       - sh
       - -c
-      - "cp /test_key /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
+      - "cp /test_key /demo/ssh-key/id_ed25519 && chown 10001:10001 /demo/ssh-key/id_ed25519 && chmod 600 /demo/ssh-key/id_ed25519 && exec /usr/sbin/sshd -D -e"
+    # The start gives the key to its user, on a new volume and on an old one.
+    # sshd locks each sign-in into an empty root, and changes to the user who
+    # signs in. Each of the six is needed.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:${DEMO_SSH_PORT:-2222}:22"
     volumes:
@@ -187,11 +210,15 @@ services:
     ports:
       # SigNoz UI
       - "127.0.0.1:${SIGNOZ_PORT:-3301}:8080"
+    # Its collector starts when the tables are there. See the script.
+    command: ["/bin/bash", "/opt/tumult/start.sh"]
     volumes:
       - signoz-clickhouse-data:/var/lib/clickhouse
       - signoz-data:/var/lib/signoz
+      - ./signoz/start.sh:/opt/tumult/start.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
+      # The UI, and the port that takes the traces and metrics.
+      test: ["CMD", "/bin/bash", "-c", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 && exec 3<>/dev/tcp/127.0.0.1/4317"]
       interval: 15s
       timeout: 10s
       retries: 20
@@ -223,6 +250,10 @@ services:
       # Docker host, so the demo runs the same on any host and stores no real
       # machine id.
       - ./tumult-collector/demo-machine-id:/etc/machine-id:ro
+    # The image runs as user 10001, and this configuration writes no file.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TUMULTD_OTLP_ENDPOINT: http://tumultd:4318
       # Empty when this file runs alone; the stack reads it from .env.
@@ -249,12 +280,14 @@ services:
     restart: unless-stopped
 
   # ── Tumult MCP server — the platform over MCP (HTTP transport) ────
-  # Built from the full tumult image (BASE=tumult) so it is self-contained:
-  # ships both binaries, all plugins, docker CLI, ssh + curl. Mounts the
-  # docker socket so container/pumba faults can reach sibling containers,
-  # the demo experiments, the examples and the Krönika demo (read-only: the
-  # demo check runs the failover example and the demo GameDay from them),
-  # and a writable journals volume.
+  # An agent asks here, and tumultd runs: over HTTP this server starts no
+  # step of its own, so it has no Docker socket and no key of a target. It
+  # reads the demo experiments, the examples and the Krönika demo, and sends
+  # the text of a file to tumultd when an agent asks for a run.
+  #
+  # Built from the full tumult image (BASE=tumult). It runs as user 10001 of
+  # the image, with a read-only root. It writes its home (the lake), the
+  # journals and /tmp.
   tumult-mcp:
     image: tumult-mcp:demo
     build:
@@ -266,43 +299,61 @@ services:
     # The image ENTRYPOINT is tini, then `tumult-mcp`. This command replaces its CMD, so
     # the transport is named here: without it the server speaks stdio and exits.
     # It binds loopback by default; 0.0.0.0 lets the port mapping reach it —
-    # safe here because TUMULT_MCP_TOKEN is set (the server refuses a non-loopback
-    # bind without a token). /health stays on 3101.
+    # safe here because the server asks the daemon of TUMULT_DAEMON_URL who
+    # each token names, and refuses a request with none. /health stays on 3101.
     command: ["--transport", "http", "--host", "0.0.0.0"]
     ports:
       - "127.0.0.1:${TUMULT_MCP_PORT:-3100}:3100"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - ../demo/experiments:/demo/experiments:ro
       - ../examples:/demo/examples:ro
       - ../demo/kronika:/demo/kronika:ro
-      # One volume under two names: `tumult run` in this container writes to
+      # One volume under two names: the CLI in this container writes to
       # /journals, and the tools of the server write in their workspace.
       - demo-journals:/journals
       - demo-journals:/demo/journals
-      - demo-ssh-key:/demo/ssh-key:ro
+      - demo-mcp-home:/home/tumult
+    read_only: true
+    # /demo is the top of the workspace, for what a tool writes with no path
+    # of its own, such as the journal of a run. The mounts above lie in it.
+    tmpfs:
+      - /tmp:size=256m
+      - /demo:size=64m,uid=10001,gid=10001,mode=0755
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
       # The tools read and write files in this folder only.
       TUMULT_MCP_WORKSPACE: /demo
       # The labs call the server by this name; localhost always works. Name
       # the hosts of a proxy in TUMULT_MCP_ALLOWED_HOSTS of .env.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
-      TUMULT_PLUGIN_PATH: /opt/tumult/plugins
       DEMO_EXPERIMENTS_DIR: /demo/experiments
+      # The policy of tumultd in this stack (docker/policies/demo.toon, see
+      # docker-compose.labs.yml), so tumult_validate says what tumultd says.
+      TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tumult-collector:4317
       OTEL_SERVICE_NAME: tumult-mcp
       TUMULT_OTEL_ENABLED: "true"
-      # `tumult run` in this container sends the journal of each run to
-      # tumultd of Krönika, so the runs of the demo land there. The token is
-      # TUMULT_MCP_DAEMON_TOKEN of .env, an operator token of the daemon.
-      # Without one, the bootstrap token of admin stands in. A daemon that
-      # is not there, as when this file runs alone, leaves the journal in
-      # the lake of this container.
+      # Krönika as a browser reaches it: the answer about a run links its page.
+      TUMULT_MCP_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
+      # The daemon that says who a token names, and that takes the runs. The
+      # token is for the CLI in this container only: the demo GameDay of make
+      # demo-check sends its journals with it, and the server never uses it.
+      # It is TUMULT_MCP_DAEMON_TOKEN of .env, an operator token that make
+      # demo asks the daemon for. Without one it is empty, never the token of
+      # admin: agents talk to this container. The CLI here then says that the
+      # daemon rejected its journal, HTTP 401. All else works without it.
       TUMULT_DAEMON_URL: http://tumultd:4318
-      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-${KRONIKA_BOOTSTRAP_TOKEN:-}}
+      TUMULT_DAEMON_TOKEN: ${TUMULT_MCP_DAEMON_TOKEN:-}
+      # The daemon is on the network of this stack, over plain HTTP. The MCP
+      # server asks it who each token for MCP names, and refuses a daemon
+      # that is not over HTTPS unless it is on loopback or this is set. It
+      # asks at each request, so it may start before the daemon: until the
+      # daemon answers, a client gets a 503. There is no shared token here:
+      # lab-setup makes the one of the Tour, and make mcp-token one for you.
+      TUMULT_DAEMON_INSECURE: "1"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3101/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3101/health >/dev/null 2>&1 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -310,6 +361,8 @@ services:
     depends_on:
       tumult-collector:
         condition: service_started
+      tumult-mcp-volumes:
+        condition: service_completed_successfully
     deploy:
       resources:
         limits:
@@ -317,12 +370,40 @@ services:
           memory: 1G
     restart: unless-stopped
 
+  # Gives the volumes of tumult-mcp to its user, once at each start. A
+  # stack from before 3.1.2 ran tumult-mcp as root, so its volumes hold
+  # files that root owns. It may change owners, and read the
+  # private folders that tumult-mcp made.
+  tumult-mcp-volumes:
+    image: tumult-mcp:demo
+    user: "0:0"
+    entrypoint: []
+    command: ["chown", "-R", "10001:10001", "/journals", "/home/tumult"]
+    volumes:
+      - demo-journals:/journals
+      - demo-mcp-home:/home/tumult
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          pids: 16
+          cpus: "0.25"
+          memory: 64M
+    restart: "no"
+
   # ── Traffic generator — baseline load on demo-app ────────────────
   demo-traffic:
     build:
       context: ..
       dockerfile: docker/Dockerfile.demo-traffic
     container_name: demo-traffic
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TARGET_URL: http://demo-app:8080
     depends_on:
@@ -340,6 +421,7 @@ volumes:
   signoz-data:
   demo-journals:
   demo-ssh-key:
+  demo-mcp-home:
 
 # The one network of the stack: the default network of the project. A
 # service that names no network joins it, the services of Krönika too.

@@ -7,7 +7,8 @@ nav_order: 1
 # Other ways to run
 
 [Get started](index.md) runs Tumult from a terminal. These are the other
-ways in. Each needs Docker. Run the commands from the root of a clone of the
+ways in. Each but [your own server](#your-own-server-without-docker) needs
+Docker. Run the commands from the root of a clone of the
 repository.
 
 ```mermaid
@@ -47,8 +48,9 @@ make demo        # make demo-stop stops it and keeps its data
 ```
 
 It writes the secrets to `.env` when they are missing, starts the stack and
-prints the addresses, the web UI at <http://localhost:14318/>, the password
-of `admin` and what to try first. `make ui` is another name for it.
+prints the addresses, the web UI at <http://localhost:14318/>, and what to
+try first. On a terminal it shows the password of `admin` too; in a log it
+names the line of `.env`. `make ui` is another name for it.
 
 At the first sign-in the UI asks `admin` for a new password of 12 characters
 or more. Lost it? `make demo-reset` deletes the demo data and starts again
@@ -92,7 +94,7 @@ An order service under load, SigNoz at <http://localhost:3301>, the web UI
 at <http://localhost:14318/> and the learn labs at <http://localhost:8088>,
 which start with the tour: see [Take the tour](take-the-tour.md). One fault
 per domain has already run when it opens. Its memory limits add up to
-11.4 GB; `SIGNOZ=0 make demo` leaves SigNoz out and needs 4 GB less. More in the
+11.5 GB; `SIGNOZ=0 make demo` leaves SigNoz out and needs 4 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 
 ```bash
@@ -112,6 +114,11 @@ MCP server. More in the
 ./start.sh infra observe   # targets, then SigNoz at http://localhost:3301
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:14317 tumult run examples/redis-chaos.toon
 ```
+
+## Your own server, without Docker
+
+`tumultd` is one program with the web UI in it. [Your own server](your-own-server.md)
+goes from the program to a first approved run.
 
 ## The CLI in a container
 

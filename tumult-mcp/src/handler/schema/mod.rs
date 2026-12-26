@@ -27,9 +27,12 @@ mod authoring;
 mod autopilot;
 mod chaosgraph;
 mod core_tools;
+mod drafts;
+mod facts;
 mod gameday;
 mod intelligence;
 mod manual;
+mod requests;
 mod topology;
 
 pub use agentic::*;
@@ -37,9 +40,12 @@ pub use authoring::*;
 pub use autopilot::*;
 pub use chaosgraph::*;
 pub use core_tools::*;
+pub use drafts::*;
+pub use facts::*;
 pub use gameday::*;
 pub use intelligence::*;
 pub use manual::*;
+pub use requests::*;
 pub use topology::*;
 
 /// Default page size for the paginating list tools (journals, experiments,
@@ -84,12 +90,16 @@ pub(crate) fn input_schema<T: JsonSchema>() -> JsonObject {
     std::mem::take(schema)
 }
 
-/// What the Rust types say about an argument and the list does not.
-const UNLISTED: [&str; 4] = ["additionalProperties", "default", "format", "minimum"];
+/// What the Rust types say about an argument and the list does not. An
+/// unsigned type gives `minimum: 0`; a bound a field sets itself stays.
+const UNLISTED: [&str; 3] = ["additionalProperties", "default", "format"];
 
 fn leave_out_unlisted(schema: &mut Schema) {
     for key in UNLISTED {
         schema.remove(key);
+    }
+    if schema.get("minimum").and_then(serde_json::Value::as_f64) == Some(0.0) {
+        schema.remove("minimum");
     }
 }
 
@@ -176,6 +186,19 @@ mod tests {
         // Verifies default_store_path() never silently produces an empty string.
         let path = default_store_path();
         assert!(!path.is_empty(), "default_store_path must not be empty");
+    }
+
+    #[test]
+    fn the_limit_of_recommend_is_listed_with_its_bounds() {
+        let schema = serde_json::Value::Object(input_schema::<RecommendTool>());
+
+        let limit = &schema["properties"]["limit"];
+
+        assert_eq!(limit["minimum"], 1, "{limit}");
+        assert_eq!(limit["maximum"], 50, "{limit}");
+        assert!(schema["properties"]["agent_timeout_secs"]
+            .get("minimum")
+            .is_none());
     }
 
     #[test]

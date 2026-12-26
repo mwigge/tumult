@@ -7,11 +7,46 @@ actions[2]:
   - name: k6-start
     script: drivers/k6-start.sh
     description: Start a k6 load test
+    on_a_service: listed
+    programs[11]: cat,dirname,head,k6,mkdir,rm,sed,setsid,sh,sleep,tail
+    arguments[5]:
+      - name: k6_duration
+        type: duration
+        default: "30s"
+        min: 1
+        max: 3600
+        description: "Test duration"
+      - name: k6_out
+        type: text
+        description: "Output format"
+      - name: k6_script
+        type: text
+        required: true
+        description: "Path to k6 test script (required)"
+      - name: k6_vus
+        type: integer
+        default: "10"
+        min: 0
+        max: 10000
+        description: "Number of virtual users"
+      - name: otel_endpoint
+        type: text
+        target: url
+        absent: nothing
+        pattern: "https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?(?:/[a-zA-Z0-9._~/%-]*)?"
+        description: "If set, k6 exports OTLP metrics for trace correlation"
   - name: k6-stop
     script: drivers/k6-stop.sh
     description: Stop a running k6 load test
+    on_a_service: listed
+    programs[5]: dirname,rm,sed,sleep,tr
 
 probes[1]:
   - name: k6-metrics
     script: drivers/k6-metrics.sh
     description: Capture k6 end-of-test summary metrics
+    programs[2]: "python3?",wc
+    arguments[1]:
+      - name: k6_results
+        type: path
+        description: "Path to k6 JSON output"

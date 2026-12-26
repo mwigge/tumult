@@ -395,7 +395,8 @@ async fn call_tool_rejects_wrong_bearer_token() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("dispatch-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_validate",
@@ -422,7 +423,8 @@ async fn call_tool_rejects_missing_token_when_auth_configured() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("dispatch-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     // No `_meta.authorization` supplied at all.
     let params = call_params("tumult_discover", serde_json::json!({}), None);
@@ -444,7 +446,8 @@ async fn call_tool_accepts_correct_bearer_token() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("dispatch-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_validate",
@@ -465,9 +468,10 @@ async fn call_tool_accepts_correct_bearer_token() {
 
 /// The dispatch role table must agree with every tool's declared
 /// `read_only_hint`: read-only ⇒ Viewer, otherwise Operator. This guards
-/// against a hint change silently drifting from the enforced role. The one
-/// exception is the import of a topology, which needs Admin, as POST
-/// /api/topology does.
+/// against a hint change silently drifting from the enforced role. The
+/// exceptions are those of the API: the import of a topology needs Admin,
+/// as POST /api/topology does, and an answer to a proposal needs Approver,
+/// as POST /api/runs/{id}/approve does.
 #[test]
 fn required_roles_match_annotations() {
     let tools = vec![
@@ -515,6 +519,14 @@ fn required_roles_match_annotations() {
         ManualCreateDraftTool::tool(),
         ManualPlansListTool::tool(),
         WhoamiTool::tool(),
+        RisksTool::tool(),
+        DueTool::tool(),
+        RunFindingsTool::tool(),
+        CompareRunsTool::tool(),
+        EvidenceTool::tool(),
+        DryRunTool::tool(),
+        SubmitRunTool::tool(),
+        RunStatusTool::tool(),
     ];
     for tool in &tools {
         let read_only = tool
@@ -524,6 +536,8 @@ fn required_roles_match_annotations() {
             .unwrap_or(false);
         let expected = if tool.name == "tumult_topology_import" {
             Role::Admin
+        } else if tool.name == "tumult_autopilot_respond" {
+            Role::Approver
         } else if read_only {
             Role::Viewer
         } else {
@@ -536,8 +550,8 @@ fn required_roles_match_annotations() {
             tool.name
         );
     }
-    // Fail-closed default for an unknown tool.
-    assert_eq!(required_role_for_tool("tumult_nonexistent"), Role::Operator);
+    // A tool with no row has no rule: it is refused to every caller.
+    assert_eq!(crate::handler::caller::rule_for("tumult_nonexistent"), None);
 }
 
 /// A viewer token may call a read-only tool.
@@ -551,7 +565,8 @@ async fn viewer_allowed_on_read_only_tool() {
             ("view-tok".into(), Role::Viewer),
             ("op-tok".into(), Role::Operator),
         ]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_validate",
@@ -575,7 +590,8 @@ async fn viewer_rejected_on_operator_tools() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     for tool in ["tumult_run_experiment", "tumult_gameday_run"] {
         let params = call_params(
@@ -592,9 +608,9 @@ async fn viewer_rejected_on_operator_tools() {
             .await
             .expect_err("viewer must be rejected on an operator-only tool");
         let msg = err.to_string();
-        assert!(msg.contains("Unauthorized"), "got: {msg}");
-        assert!(msg.contains("requires the 'operator' role"), "got: {msg}");
-        assert!(msg.contains("token has 'viewer'"), "got: {msg}");
+        assert!(msg.contains("your role is "), "got: {msg}");
+        assert!(msg.contains("needs the role operator"), "got: {msg}");
+        assert!(msg.contains("your role is viewer"), "got: {msg}");
         // A role rejection must not run the destructive tool.
         assert!(
             !tmp.path().join("journal.toon").exists(),
@@ -632,9 +648,9 @@ async fn viewer_rejected_on_topology_import() {
         .await
         .expect_err("viewer must be rejected on topology import");
     let msg = err.to_string();
-    assert!(msg.contains("Unauthorized"), "got: {msg}");
-    assert!(msg.contains("requires the 'admin' role"), "got: {msg}");
-    assert!(msg.contains("token has 'viewer'"), "got: {msg}");
+    assert!(msg.contains("your role is "), "got: {msg}");
+    assert!(msg.contains("needs the role admin"), "got: {msg}");
+    assert!(msg.contains("your role is viewer"), "got: {msg}");
 
     // The same call succeeds for an admin token.
     let params = call_params("tumult_topology_import", args, Some("Bearer admin-tok"));
@@ -685,9 +701,9 @@ async fn viewer_rejected_on_autopilot_run() {
         .await
         .expect_err("viewer must be rejected on autopilot run");
     let msg = err.to_string();
-    assert!(msg.contains("Unauthorized"), "got: {msg}");
-    assert!(msg.contains("requires the 'operator' role"), "got: {msg}");
-    assert!(msg.contains("token has 'viewer'"), "got: {msg}");
+    assert!(msg.contains("your role is "), "got: {msg}");
+    assert!(msg.contains("needs the role operator"), "got: {msg}");
+    assert!(msg.contains("your role is viewer"), "got: {msg}");
 
     // The same call succeeds for an operator token (empty pass — no
     // candidates on a fresh store).
@@ -723,7 +739,8 @@ async fn operator_allowed_on_read_only_and_operator_tools() {
             ("view-tok".into(), Role::Viewer),
             ("op-tok".into(), Role::Operator),
         ]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     // Read-only tool.
     let params = call_params(
@@ -761,7 +778,8 @@ async fn unknown_token_rejected() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
     let params = call_params(
         "tumult_discover",
         serde_json::json!({}),
@@ -788,7 +806,8 @@ async fn legacy_single_token_is_operator() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::single_operator("legacy-secret".into()),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     let params = call_params(
         "tumult_run_experiment",
@@ -964,7 +983,8 @@ async fn list_tools_requires_auth_when_configured() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
 
     // No token → refused before any tool is named.
     let err = handler
@@ -980,7 +1000,7 @@ async fn list_tools_requires_auth_when_configured() {
         .handle_list_tools_request(Some(params), stub_runtime())
         .await
         .expect("a valid viewer token must list tools");
-    assert_eq!(result.tools.len(), 44);
+    assert_eq!(result.tools.len(), 56);
 }
 
 /// With no auth configured (loopback-only mode) `tools/list` stays open —
@@ -993,7 +1013,7 @@ async fn list_tools_open_when_auth_not_configured() {
         .handle_list_tools_request(None, stub_runtime())
         .await
         .expect("tools/list must stay open in open mode");
-    assert_eq!(result.tools.len(), 44);
+    assert_eq!(result.tools.len(), 56);
 }
 
 // ── HTTP Authorization header channel ──────────────────────────
@@ -1006,7 +1026,8 @@ async fn http_authorization_header_authenticates_call() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
     let params = call_params("tumult_whoami", serde_json::json!({}), None);
     let result = handler
         .handle_call_tool_request(params, stub_runtime_with_bearer("view-tok"))
@@ -1053,7 +1074,8 @@ async fn http_authorization_header_wrong_token_rejected() {
     let handler = TumultHandler::with_auth(
         tmp.path().to_path_buf(),
         McpAuth::from_tokens(vec![("view-tok".into(), Role::Viewer)]),
-    );
+    )
+    .with_tool_policy(crate::handler::test_support::operator_policy_of(tmp.path()));
     let params = call_params("tumult_whoami", serde_json::json!({}), None);
     let err = handler
         .handle_call_tool_request(params, stub_runtime_with_bearer("not-a-token"))

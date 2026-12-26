@@ -1,7 +1,8 @@
 //! Static validation of experiment definitions before execution.
 
 use crate::types::{
-    Activity, Experiment, LoadConfig, LoadProfile, LoadTool, Provider, TestKind, Tolerance,
+    Activity, ActivityType, Experiment, Guard, LoadConfig, LoadProfile, LoadTool, Provider,
+    TestKind, Tolerance, MAX_LOAD_RPS,
 };
 
 use super::EngineError;
@@ -75,6 +76,7 @@ use super::EngineError;
 ///         label_selector: None,
 ///     }],
 ///     rollbacks: vec![],
+///     rollbacks_only_after_method: false,
 ///     estimate: None,
 ///     baseline: None,
 ///     load: None,
@@ -104,6 +106,7 @@ use super::EngineError;
 ///     recovery: None,
 ///     method: vec![],
 ///     rollbacks: vec![],
+///     rollbacks_only_after_method: false,
 ///     estimate: None,
 ///     baseline: None,
 ///     load: None,
@@ -132,7 +135,9 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
 
     validate_objectives(experiment)?;
     validate_recovery(experiment)?;
-    validate_load(experiment)?;
+    if let Some(load) = &experiment.load {
+        validate_load(load)?;
+    }
     validate_target_version(experiment)?;
 
     // Validate hypothesis has probes if defined
@@ -151,6 +156,12 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
         if guard.min_breaches == 0 {
             return Err(EngineError::GuardInvalidMinBreaches {
                 guard: guard.name.clone(),
+            });
+        }
+        if let Some(reason) = no_planned_outage(experiment, guard) {
+            return Err(EngineError::GuardInvalidBackWithin {
+                guard: guard.name.clone(),
+                reason,
             });
         }
         match &guard.probe.tolerance {
@@ -220,7 +231,7 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
         }
 
         validate_script_provider(&activity.name, &activity.provider)?;
-        validate_step_seconds(&format!("activity '{}'", activity.name), activity)?;
+        validate_step_seconds(&format!("step '{}'", activity.name), activity)?;
     }
 
     Ok(())
@@ -234,13 +245,23 @@ fn validate_step_seconds(owner: &str, activity: &Activity) -> Result<(), EngineE
     validate_seconds(owner, "pause_after_s", activity.pause_after_s)
 }
 
-/// The timeout of a process or a script provider. A native provider has none.
+/// The timeout of a process or a script provider. A native provider has
+/// none. A script step runs at most [`crate::types::MAX_SCRIPT_TIMEOUT_S`].
 fn validate_timeout(owner: &str, provider: &Provider) -> Result<(), EngineError> {
     let (Provider::Process { timeout_s, .. } | Provider::Script { timeout_s, .. }) = provider
     else {
         return Ok(());
     };
-    validate_seconds(owner, "timeout_s", *timeout_s)
+    validate_seconds(owner, "timeout_s", *timeout_s)?;
+    let too_long = timeout_s.filter(|seconds| *seconds > crate::types::MAX_SCRIPT_TIMEOUT_S);
+    match (provider, too_long) {
+        (Provider::Script { .. }, Some(value)) => Err(EngineError::ScriptTimeoutTooLong {
+            owner: owner.to_string(),
+            max: crate::types::MAX_SCRIPT_TIMEOUT_S,
+            value,
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// A number of seconds the runner waits on must be one a `Duration` can
@@ -506,13 +527,14 @@ pub fn validate_regulatory(experiment: &Experiment) -> Result<(), EngineError> {
     Ok(())
 }
 
-fn validate_load(experiment: &Experiment) -> Result<(), EngineError> {
-    let Some(load) = experiment.load.as_ref() else {
-        return Ok(());
-    };
+/// The checks of a load: of the one of an experiment, and of the one that the
+/// experiments of a `GameDay` share.
+pub(super) fn validate_load(load: &LoadConfig) -> Result<(), EngineError> {
     // A tool without an adapter can never run: the runner's choice of
-    // adapter decides it, and its reason is the one given here.
-    if let Err(reason) = crate::runner::load_executor_for(&load.tool) {
+    // adapter decides it, and its reason is the one given here. The verdict
+    // on a load tool does not depend on a policy file.
+    let policy = crate::tool_policy::ToolPolicy::without_file();
+    if let Err(reason) = crate::runner::load_executor_for(&load.tool, &policy) {
         return Err(EngineError::LoadProfileInvalid { reason });
     }
     validate_thresholds(load)?;
@@ -521,6 +543,12 @@ fn validate_load(experiment: &Experiment) -> Result<(), EngineError> {
     };
     if load.vus == Some(0) {
         return Err(invalid("vus must be at least 1"));
+    }
+    if load
+        .max_rps
+        .is_some_and(|rate| !(1..=MAX_LOAD_RPS).contains(&rate))
+    {
+        return Err(invalid(&format!("max_rps must be 1 to {MAX_LOAD_RPS}")));
     }
     let Some(profile) = load.profile.as_ref() else {
         return validate_seconds("load", "duration_s", load.duration_s);
@@ -630,6 +658,23 @@ fn validate_thresholds(load: &LoadConfig) -> Result<(), EngineError> {
     Err(EngineError::LoadProfileInvalid {
         reason: format!("oha checks no threshold named '{unknown}'"),
     })
+}
+
+/// The most seconds that a planned outage takes: one hour.
+const MAX_BACK_WITHIN_S: f64 = 3_600.0;
+
+/// Why the `back_within_s` of `guard` can not hold in `experiment`. None when
+/// it can, or when the guard has none.
+fn no_planned_outage(experiment: &Experiment, guard: &Guard) -> Option<&'static str> {
+    let back_within_s = guard.back_within_s?;
+    if !(back_within_s > 0.0 && back_within_s <= MAX_BACK_WITHIN_S) {
+        return Some("it must be more than 0 and at most 3600");
+    }
+    let starts_the_outage = experiment
+        .method
+        .first()
+        .is_some_and(|step| step.activity_type == ActivityType::Action);
+    (!starts_the_outage).then_some("the first step of the method is no action")
 }
 
 #[cfg(test)]

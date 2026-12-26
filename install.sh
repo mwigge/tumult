@@ -64,16 +64,16 @@ SKIP_FLAG=""
 
 info "Checking prerequisites..."
 
-command -v git >/dev/null 2>&1 || fail "git is required. Install it first."
-command -v cargo >/dev/null 2>&1 || fail "Rust toolchain required. Install from https://rustup.rs"
-command -v make >/dev/null 2>&1 || fail "make is required. Install your system's build tools."
+command -v git >/dev/null 2>&1 || fail "Git is not installed, and this script needs it to get Tumult. Install it with the package tool of your system, then run this again."
+command -v cargo >/dev/null 2>&1 || fail "Rust is not installed, and this script builds Tumult with it. Install it from https://rustup.rs, open a new terminal, then run this again."
+command -v make >/dev/null 2>&1 || fail "The program make is not installed. It comes with the build tools of your system (Debian and Ubuntu: build-essential, Fedora: make, Arch: base-devel, macOS: xcode-select --install). Then run this again."
 
 if [ -n "$SKIP_FLAG" ]; then
     ok "Prerequisites: git, cargo and make are present ($SKIP_FLAG=1 starts no container, so Docker is not needed)"
 else
-    command -v docker >/dev/null 2>&1 || fail "Docker is required. Install Docker Desktop or Colima."
+    command -v docker >/dev/null 2>&1 || fail "Docker is not installed, and the demo runs in it. Install Docker from https://docs.docker.com/get-docker/, then run this again. Without Docker you can install the command tumult alone: set TUMULT_SKIP_DEMO=1 before you run this."
     # Check Docker is running
-    docker info >/dev/null 2>&1 || fail "Docker daemon is not running. Start Docker Desktop or 'colima start'."
+    docker info >/dev/null 2>&1 || fail "Docker is installed, but it does not answer. Start it: open Docker Desktop, or run 'colima start', or on Linux 'sudo systemctl start docker'. If it runs, you may not have the right to use it: 'docker info' says why."
     ok "Prerequisites: git, cargo, docker and make are present"
 fi
 
@@ -103,7 +103,7 @@ fi
 # ── Build ──────────────────────────────────────────────────────
 
 info "Building tumult (release mode)..."
-cargo build --release --locked -p tumult-cli -p tumult-net || fail "Build failed; existing binaries were not installed"
+cargo build --release --locked -p tumult-cli -p tumult-net || fail "Tumult could not be built, and nothing was installed. The first line above with 'error' says why. Is your Rust older than 1.92.0? Then run 'rustup update' and try again."
 
 TUMULT_BIN="$TUMULT_DIR/target/release/$BINARY_NAME"
 if [ ! -f "$TUMULT_BIN" ]; then
@@ -158,7 +158,7 @@ if [ -n "$SKIP_FLAG" ]; then
     info "Skipping the Docker targets ($SKIP_FLAG=1)"
 else
     info "Starting chaos targets and waiting for readiness..."
-    make up-targets || fail "Docker targets failed to start; verification was not run"
+    make up-targets || fail "The databases to test on did not start. The lines above say which one. Often another program has its port, or Docker has no memory left. 'make status' in $TUMULT_DIR shows them. Then run this again."
 
     ok "Docker targets started"
 
@@ -166,14 +166,14 @@ else
 
     info "Extracting SSH test key..."
     sleep 5
-    make ssh-key 2>/dev/null || warn "SSH key extraction failed — sshd container may still be starting"
+    make ssh-key 2>/dev/null || warn "The key of the SSH example is not there yet, as its container is still starting. Get it later with: make ssh-key"
 fi
 
 # ── Verify ─────────────────────────────────────────────────────
 #
 # Verify against a self-contained experiment that ships with every checkout:
-# `tumult init` scaffolds a template built only on `uname`/`sh`/`echo` (no
-# Docker, no network), so this succeeds on a clean clone with only Rust present.
+# `tumult init` writes the starter, which works on a file in the folder of its
+# run (no Docker, no network, no root), so this succeeds on a clean clone with only Rust present.
 # (The old code ran `experiment.toon`, which is produced by `tumult init` and is
 # NOT committed — so a fresh clone failed here.)
 
@@ -187,7 +187,7 @@ if ( cd "$VERIFY_DIR" \
 fi
 tail -4 "$VERIFY_DIR/verify.log" 2>/dev/null || true
 rm -rf "$VERIFY_DIR"
-[ "$VERIFY_OK" -eq 1 ] || fail "Verification experiment failed"
+[ "$VERIFY_OK" -eq 1 ] || fail "Tumult is installed, but its first test run did not pass. The lines above say why. Try it yourself in an empty folder: $TUMULT_BIN init, then $TUMULT_BIN run experiment.toon"
 
 # ── Demo stack ─────────────────────────────────────────────────
 #
@@ -230,19 +230,23 @@ elif [ "$FOUND_BIN" != "$INSTALL_DIR/$BINARY_NAME" ]; then
     echo ""
 fi
 
-info "Quick start:"
-echo "  cd $TUMULT_DIR    # the examples and plugins are in the clone"
-echo "  tumult discover                              # list plugins and actions"
-echo "  tumult run examples/redis-chaos.toon         # pause Redis, read the key back"
-echo "  tumult run gamedays/pg-connection-kill.toon  # kill PostgreSQL connections"
-echo "  tumult analyze --query 'SELECT * FROM experiments'  # SQL analytics"
-echo "  tumult init                                  # create your own experiment"
+info "Your first run:"
+echo "  cd $TUMULT_DIR    # the examples are here"
+echo "  tumult init                                  # write a first experiment, experiment.toon"
+echo "  tumult run experiment.toon                   # run it: it breaks only a file of its own"
+echo "  tumult analyze                               # see what happened, step by step"
+echo ""
+info "Then:"
+echo "  tumult discover                              # see what else you can break"
+if [ -z "$SKIP_FLAG" ]; then
+    echo "  tumult run examples/redis-chaos.toon --force # pause Redis, read the key back"
+fi
 echo ""
 if [ "$DEMO_UP" -eq 1 ]; then
-    sh "$TUMULT_DIR/scripts/demo-up.sh" --hints | sed '1{/^$/d;}'
+    sh "$TUMULT_DIR/scripts/demo-up.sh" --hints
 else
     info "The demo stack, with the web UI Krönika and demo data:"
-    echo "  make demo                                    # build and start it; it prints the addresses and the password"
+    echo "  make demo                                    # build and start it; it prints the addresses and where the password is"
 fi
 echo ""
 if [ -n "$SKIP_FLAG" ]; then

@@ -2,6 +2,8 @@
 //! approval chain (`GET /api/runs/{id}`), and the audit hash-chain check
 //! (`GET /api/runs/{id}/audit/verify`).
 
+use std::borrow::Cow;
+
 use crate::error::ApiError;
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
@@ -99,13 +101,32 @@ fn with_approved_count(request: Option<Value>, decisions: &[Value]) -> Option<Va
     Some(request)
 }
 
-/// `GET /api/runs/{id}` — one run plus its audit trail (oldest first) and
+/// What is known of the approver of a run, or why it has none. A run of an
+/// allowed test that `did_not_start` needs no approval, and says no more.
+fn note_of(people: &tumult_core::types::RunPeople, did_not_start: bool) -> Option<String> {
+    match &people.allowed {
+        Some(allowed) if did_not_start => Some(format!("needs no approval: {allowed}")),
+        _ => people.approval_in_words().map(Cow::into_owned),
+    }
+}
+
+/// `GET /api/runs/{id}` — one run with who asked for it (`requested_by`),
+/// who approved it (`approved_by`), whether that is the same person
+/// (`approved_by_requester`: no other person looked at it), the admin who started it without an
+/// approval (`break_glass_by`), who allowed its test when it needed no
+/// approval (`allowed`), the `draft` it is a run of or `null`, plus
+/// its audit trail (oldest first) and
 /// its approval chain: `approval.request` (the pinned request with its
 /// `approved_count` and `approver_role`, `null` for T0 runs that never gate),
-/// `approval.decisions` (oldest first), and `approval.cannot_approve`: why
+/// `approval.decisions` (oldest first), `approval.note`: what is known of
+/// the approver when no other person is known to have approved it, or why
+/// the run needed no approval, and `approval.cannot_approve`: why
 /// no approval can release the waiting run, or `null` (the rule of
 /// `crate::release`).
-/// Runs in an environment outside the principal's scopes 404 (same rule as
+/// `operator_steps` has a line for each step of the run that is under an
+/// entry of the operator, written before its first step, and is `null` for a
+/// run that keeps no record of them: it started no step, or is of an earlier
+/// version. Runs in an environment outside the principal's scopes 404 (same rule as
 /// the list, including runs that have not produced telemetry yet).
 pub async fn detail(
     State(state): State<ApiState>,
@@ -117,8 +138,8 @@ pub async fn detail(
     }
     let scopes = principal.env_scopes.clone();
     let lookup = id.clone();
-    let broken_policy = state.autopilot_policy_broken();
-    let db_path = state.db_path.clone();
+    let daemon = state.daemon();
+    let username = crate::release::Approver::from(&principal).username;
     let body = with_reader(&state.db_path, move |reader| {
         let run = if scopes.is_empty() {
             reader.run_get(&lookup).map_err(|e| e.to_string())?
@@ -131,29 +152,41 @@ pub async fn detail(
         let request = reader
             .approval_request(&lookup)
             .map_err(|e| e.to_string())?;
+        let operator_steps = tumult_ingest::runs::operator_steps_in(&audit);
         let decisions = reader
             .approval_decisions(&lookup)
             .map_err(|e| e.to_string())?;
         let mut request = with_approved_count(request, &decisions);
-        let Some(run) = run else {
+        let Some(mut run) = run else {
             return Ok(None);
         };
+        let people = reader.run_people(&lookup).map_err(|e| e.to_string())?;
+        run["requested_by"] = json!(people.requested_by);
+        run["approved_by"] = json!(people.approved_by);
+        run["approved_by_requester"] = json!(people.approved_by_requester());
+        run["break_glass_by"] = json!(people.break_glass_by);
+        run["allowed"] = json!(people.allowed);
+        let registry_id = run["registry_id"].as_str().unwrap_or_default().to_string();
+        let requester = people.requested_by.as_deref();
+        run["draft"] = crate::backlog::draft_of_a_run(reader, &principal, &registry_id, requester)?;
         let cannot_approve =
-            crate::release::for_run(reader, &db_path, &run, request.as_mut(), broken_policy)?;
+            crate::release::for_run(reader, &daemon, (&run, &audit), request.as_mut(), &username)?;
         Ok(Some(json!({
             "run": run,
+            "operator_steps": operator_steps,
             "audit": audit,
             "approval": {
                 "request": request,
                 "decisions": decisions,
                 "cannot_approve": cannot_approve,
+                "note": note_of(&people, run["started_at_ns"].is_null()),
             },
         })))
     })
     .await?;
     match body {
         Some(body) => Ok(Json(body)),
-        None => Err(not_found(format!("unknown run id {id:?}"))),
+        None => Err(not_found(crate::error::unknown_run(&id))),
     }
 }
 
@@ -198,7 +231,7 @@ pub async fn audit_verify(
             "run_id": id,
             "chain_valid": chain_valid,
         }))),
-        None => Err(not_found(format!("unknown run id {id:?}"))),
+        None => Err(not_found(crate::error::unknown_run(&id))),
     }
 }
 

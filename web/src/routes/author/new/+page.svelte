@@ -1,8 +1,8 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { api } from '#lib/api.js';
+    import { aimOf, authorHref, launchHref } from '#lib/author.js';
     import ActionParamForm, {
         emptyForm,
         type AuthorForm,
@@ -21,8 +21,11 @@
 
     const plugin = $derived(page.url.searchParams.get('plugin') ?? '');
     const actionName = $derived(page.url.searchParams.get('action') ?? '');
-    // The page is opened from an action of the catalog; with none, it points there.
+    // The page is opened from an action of the catalog; with none, the reader
+    // brings a file of their own.
     const chosen = $derived(plugin !== '' && actionName !== '');
+
+    const aim = $derived(aimOf(page.url.searchParams));
 
     let action = $state<CatalogAction | null>(null);
     let loadError = $state<string | null>(null);
@@ -35,6 +38,7 @@
     let registered = $state<ValidateToonResponse | null>(null);
 
     onMount(() => {
+        form.target = aim.target;
         if (!chosen) return;
         api.catalog()
             .then((c) => {
@@ -71,11 +75,7 @@
                 target: form.target.trim(),
             };
             if (form.title.trim() !== '') req.title = form.title.trim();
-            if (form.probeKind === 'http' && form.probeUrl.trim() !== '') {
-                req.probe_url = form.probeUrl.trim();
-            } else if (form.probeKind === 'exec' && form.probeCommand.trim() !== '') {
-                req.probe_command = form.probeCommand.trim();
-            }
+            if (form.probeUrl.trim() !== '') req.probe_url = form.probeUrl.trim();
             if (form.probeExpect.trim() !== '') req.probe_expect = form.probeExpect.trim();
             scaffoldResult = await api.scaffold(req);
             toon = scaffoldResult.toon;
@@ -88,12 +88,34 @@
     }
 </script>
 
-<PageHeader title="Author an experiment" back={{ href: '/author', label: 'catalog' }} />
+{#snippet next(title: string, target: string)}
+    {#if registered?.valid}
+        <Panel {title}>
+            <p class="desc">
+                <b>{registered.name}</b> is saved. A dry run shows what each step would do, and starts
+                nothing.
+            </p>
+            <a class="btn primary" href={launchHref(registered.registry_id, { ...aim, target })}>
+                Dry run it now →
+            </a>
+        </Panel>
+    {/if}
+{/snippet}
+
+<PageHeader
+    title={chosen ? 'Author an experiment' : 'Your own experiment file'}
+    back={{ href: authorHref('/author', aim), label: 'catalog' }}
+/>
 
 {#if !chosen}
-    <State kind="empty">
-        No action chosen. Pick one in <a href="/author">the catalog</a>.
-    </State>
+    <Panel title="1 · Your file" style="margin-bottom: var(--space-4)">
+        <p class="desc">
+            Open the file that you run with <span class="mono">tumult run</span>. You have none yet?
+            <a href={authorHref('/author', aim)}>Pick a fault</a>, and Tumult writes the file.
+        </p>
+        <ToonEditor bind:toon bind:result={registered} file />
+    </Panel>
+    {@render next('2 · Dry run', aim.target)}
 {:else if loadError}
     <State kind="error">Failed to load the action: {loadError}</State>
 {:else if !action}
@@ -134,26 +156,13 @@
         {/if}
     </Panel>
 
-    {#if registered && registered.valid}
-        <Panel title="4 · Launch">
-            <p class="desc">
-                <span class="mono">{registered.registry_id}</span> is registered — dry-run the resolved
-                plan and start the run from the launcher.
-            </p>
-            <button
-                class="primary"
-                onclick={() =>
-                    goto(
-                        `/runs/new?registry_id=${encodeURIComponent(registered?.valid ? registered.registry_id : '')}`,
-                    )}
-            >
-                Dry run & launch →
-            </button>
-        </Panel>
-    {/if}
+    {@render next('4 · Dry run', aim.target && form.target.trim())}
 {/if}
 
 <style>
+    a.btn {
+        display: inline-block;
+    }
     .action-line {
         display: flex;
         align-items: center;

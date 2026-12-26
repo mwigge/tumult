@@ -192,5 +192,6 @@ pub fn build_load_override(
         duration_s: duration_s.or(Some(30.0)),
         thresholds: std::collections::HashMap::new(),
         profile: None,
+        max_rps: None,
     }))
 }

@@ -30,6 +30,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::error::{bad_request, forbidden, unavailable, ApiError};
 use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{Query, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
@@ -285,10 +286,22 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
 // ---------------------------------------------------------------------------
 // POST /api/topology
 
-const NOT_UTF8: &str = "the topology file is not UTF-8";
 const SCOPED: &str = "a declared topology belongs to every environment: \
      it needs a principal with no environment scopes";
 const NOT_WIRED: &str = "topology import is not wired (no ingest handle)";
+
+/// The answer to a body that was not read whole. One that is too large
+/// gets the words of the parser, as the command says them.
+fn not_read(rejection: BytesRejection) -> ApiError {
+    let answer = rejection.into_response();
+    if answer.status() != StatusCode::PAYLOAD_TOO_LARGE {
+        return answer.into();
+    }
+    let error = tumult_graph::TopologyError::TooLarge.to_string();
+    (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"error": error})))
+        .into_response()
+        .into()
+}
 
 /// Check the topology TOML in the body and put it in place of the
 /// declared topology: see the module docs. Answers the counts of services
@@ -296,13 +309,13 @@ const NOT_WIRED: &str = "topology import is not wired (no ingest handle)";
 pub(crate) async fn import(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
-    body: Bytes,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     if !principal.env_scopes.is_empty() {
         return Err(forbidden(SCOPED));
     }
-    let text = std::str::from_utf8(&body).map_err(|_| bad_request(NOT_UTF8))?;
-    let doc = tumult_graph::parse_topology(text).map_err(|e| bad_request(e.to_string()))?;
+    let body = body.map_err(not_read)?;
+    let doc = tumult_graph::topology_from_bytes(&body).map_err(|e| bad_request(e.to_string()))?;
     let delta = tumult_graph::topology_delta(&doc);
     let mut service_ids: Vec<String> = delta.nodes.iter().map(|n| n.id.clone()).collect();
     service_ids.sort();

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Add the data the docs screenshots show to the seeded docs daemon.
+"""Add the data the docs pictures show to the seeded docs daemon.
 
-shoot.sh runs this after the demo seed. It reads the stack of this run from
-<work>/stack.json and writes the ids the page list needs to <work>/ids.json.
+stack.py calls group_<name> before it takes the pictures of that group of
+shots.json. Each reads the stack of this run from <work>/stack.json, and
+stack.py keeps the ids it returns in <work>/ids.json, for the routes.
 
-The steps, in order:
+The steps of group_docs, in order:
   1. performance  four builds of a loopback checkout service, three soak
                   runs of each with the tumult CLI on this host, and a stored
                   verdict after each new build
   2. queue        two message-queue experiments, so the Star Map focus on
                   the queue has neighbours
   3. risk         one accepted risk on the Resilience page
-  4. governed     a definition bound to env dev, a run that waits for
-                  approval, and a run that a second person approved and
-                  that runs until the pictures stop it
+  4. governed     a definition bound to env dev, two runs that admin asked
+                  for and that wait, one in env demo and one in env prod,
+                  and a run that bob approved and that runs until the
+                  pictures stop it
   5. schedules, webhooks and a third user
   6. the HTML report of the last soak run, for the report picture
   7. dr           three DR runs of config-service with the tumult CLI
@@ -28,16 +30,20 @@ The steps, in order:
                   reports, with the HTML of the last three for the report
                   pictures
 
+group_late adds what would change the pictures before it: a run that names
+an SLO, runs that the daemon refuses, a run whose rollback fails, a plugin of
+an admin, a change that asks for a re-test, calls to external peers and a
+register of information.
+
 The CLI runs with a HOME and a lake of its own inside the work dir, so it
 never reads or writes the lake of the person who runs it.
-
-Usage: data.py <work dir>
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -85,7 +91,6 @@ SCENARIOS = {
 # The DR runs of config-service, in this order: the last one is the newest
 # DR test of the register, and a run that sees no outage is none.
 DR_RUNS = ("dr-config-replica-kill", "dr-config-zone-loss", "dr-config-restore")
-DR_LAB = EXPERIMENTS / "dr-lab" / "lab.sh"
 
 
 def log(message: str) -> None:
@@ -147,8 +152,9 @@ class Stack:
         stack = json.loads((work / "stack.json").read_text(encoding="utf-8"))
         self.url = stack["url"]
         self.grpc = stack["grpc"]
-        self.container = stack["container"]
-        self.target_port = stack["target_port"]
+        # Only the docs daemon has these: see stack.py.
+        self.policy = Path(stack.get("policy", ""))
+        self.target_port = stack.get("target_port")
         self.token = stack["token"]
         self.ingest_token = stack["ingest_token"]
         self.tumult = stack["tumult"]
@@ -174,11 +180,15 @@ class Stack:
             OTEL_EXPORTER_OTLP_HEADERS=f"authorization=Bearer {self.ingest_token}",
             OTEL_SERVICE_NAME="tumult",
         )
+        # A step looks in the system folders only, so the load names its oha.
+        oha = shutil.which("oha")
+        if oha:
+            env["TUMULT_OHA_BINARY"] = oha
         return env
 
     def run(self, toon: Path, journal: Path, *args: str) -> int:
         """One `tumult run`. A deviated run is data too, so a non-zero exit
-        is logged and returned, not raised."""
+        is logged and returned. A run that left no journal ends the pass."""
         out = journal.with_suffix(".out")
         command = [self.tumult, "run", str(toon), "--journal-path", str(journal)]
         command += ["--force", *args]
@@ -191,6 +201,9 @@ class Stack:
                 check=False,
             ).returncode
         log(f"run {toon.stem} -> exit {code}")
+        if not journal.is_file():
+            said = out.read_text(encoding="utf-8", errors="replace")
+            raise SystemExit(f"{toon.name} did not run:\n{said[-1500:]}")
         return code
 
 
@@ -293,30 +306,14 @@ def accept_risk(stack: Stack) -> None:
 
 
 def bind(stack: Stack, registry_id: str, holds: list[str]) -> None:
-    """Bind the definition to env dev for each value of hold_s, the way an
-    administrator reviews an execution (see seed-gameday.sh of the demo)."""
-    path = "/data/lake.execution-bindings.json"
-    current = subprocess.run(
-        ["docker", "exec", stack.container, "cat", path],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    bindings = json.loads(current)
+    """Allow the definition in env demo for each value of hold_s, as an admin
+    does with one click (see seed-gameday.sh of the demo)."""
     for hold in holds:
-        dry = stack.admin.post(
-            "/api/runs/dry-run",
-            {"registry_id": registry_id, "env": "dev", "vars": {"hold_s": hold}},
+        stack.admin.post(
+            "/api/bindings",
+            {"registry_id": registry_id, "env": "demo", "vars": {"hold_s": hold}},
         )
-        bindings.append({"sha256": dry["binding_hash"], "env": "dev", "target": None})
-    subprocess.run(
-        ["docker", "exec", "-i", stack.container, "sh", "-c"]
-        + [f"cat > {path}.tmp && mv {path}.tmp {path}"],
-        input=json.dumps(bindings),
-        text=True,
-        check=True,
-    )
-    log(f"bound {registry_id} to env dev for hold_s {', '.join(holds)}")
+    log(f"allowed {registry_id} in env demo for hold_s {', '.join(holds)}")
 
 
 def user_id(stack: Stack, name: str) -> str:
@@ -324,20 +321,33 @@ def user_id(stack: Stack, name: str) -> str:
     return next(user["id"] for user in users if user["username"] == name)
 
 
-def approver(stack: Stack) -> Api:
-    """The API as bob, the approver the demo seed creates."""
+def as_user(stack: Stack, name: str) -> Api:
+    """The API as another user, with a token of that user."""
     minted = stack.admin.post(
-        "/api/tokens", {"name": "bob-approvals", "user_id": user_id(stack, "bob")}
+        "/api/tokens", {"name": f"{name} approvals", "user_id": user_id(stack, name)}
     )
     return Api(stack.url, minted["token"])
 
 
-def request_run(stack: Stack, registry_id: str, hold: str) -> str:
-    run = stack.admin.post(
-        "/api/runs",
-        {"registry_id": registry_id, "env": "dev", "vars": {"hold_s": hold}},
+def approver(stack: Stack) -> Api:
+    """The API as bob, the approver the demo seed creates."""
+    return as_user(stack, "bob")
+
+
+def request_run(asker: Api, registry_id: str, env: str, values: dict) -> str:
+    """Ask for a run of the plan that the dry run says, as the page does."""
+    plan = {"registry_id": registry_id, "env": env, "vars": values}
+    return asker.post("/api/runs", plan)["run_id"]
+
+
+def approve(who: Api, run_id: str, note: str) -> None:
+    """Approve a run as one who did not ask for it, for exactly the plan and
+    the tools of its request."""
+    request = who.get(f"/api/runs/{run_id}")["approval"]["request"]
+    who.post(
+        f"/api/runs/{run_id}/approve",
+        {"note": note, "pin": request["pin_hash"], "binding": request["binding"]},
     )
-    return run["run_id"]
 
 
 def wait_state(stack: Stack, run_id: str, wanted: str) -> None:
@@ -360,18 +370,25 @@ def governed(stack: Stack) -> dict:
         raise SystemExit(f"the governed definition is not valid: {registered}")
     registry_id = registered["registry_id"]
     bind(stack, registry_id, ["30", "120", STOP_HOLD_S])
-    pending = request_run(stack, registry_id, "120")
-    log(f"run {pending} waits for approval")
-    return {"registry.governed": registry_id, "run.pending": pending}
+    # These values of hold_s are bound to no environment, so each run is tier
+    # T3 and waits for an administrator. admin asked for both: outside
+    # production admin may approve it alone, in production only another
+    # administrator can.
+    own = request_run(stack.admin, registry_id, "demo", {"hold_s": "180"})
+    prod = request_run(stack.admin, registry_id, "prod", {"hold_s": "240"})
+    second_admin(stack)
+    log(f"runs {own} (demo) and {prod} (prod) wait for approval")
+    return {
+        "registry.governed": registry_id,
+        "run.pending": own,
+        "run.pending.prod": prod,
+    }
 
 
 def running(stack: Stack, registry_id: str) -> str:
-    """A run that bob approved and that holds its fault until it is stopped."""
-    run_id = request_run(stack, registry_id, STOP_HOLD_S)
-    approver(stack).post(
-        f"/api/runs/{run_id}/approve",
-        {"note": "reviewed the pause window with the team"},
-    )
+    """A run that holds its fault until it is stopped. Its test is allowed in
+    demo and its fault ends by itself, so it starts without an approval."""
+    run_id = request_run(stack.admin, registry_id, "demo", {"hold_s": STOP_HOLD_S})
     wait_state(stack, run_id, "running")
     log(f"run {run_id} is running")
     return run_id
@@ -388,7 +405,7 @@ def schedules(stack: Stack, registry_id: str) -> None:
             "name": name,
             "registry_id": registry,
             "interval_s": interval,
-            "env": "dev",
+            "env": "demo",
         }
         if hold:
             body["vars"] = {"hold_s": hold}
@@ -449,8 +466,8 @@ def reports(stack: Stack, drill: str) -> None:
     )
 
 
-def html_report(stack: Stack, journal: Path) -> None:
-    out = stack.work / "report.html"
+def html_report(stack: Stack, journal: Path, name: str = "report.html") -> None:
+    out = stack.work / name
     subprocess.run(
         [stack.tumult, "report", str(journal), "--output", str(out)],
         env=stack.cli_env(),
@@ -460,27 +477,13 @@ def html_report(stack: Stack, journal: Path) -> None:
     log(f"wrote the HTML report of {journal.name}")
 
 
-def fresh_lab(work: Path) -> Path:
-    """The lab of a DR run: a config store of files that answers, with one
-    marker kept, confirmed and backed up, and the script that works it."""
-    lab = work / "dr-lab"
-    shutil.rmtree(lab, ignore_errors=True)
-    lab.mkdir()
-    shutil.copy(DR_LAB, lab / "lab.sh")
-    marker = f"{time.time():.6f}\n"
-    for name in ("store", "ledger", "backup"):
-        (lab / name).write_text(marker, encoding="utf-8")
-    (lab / "up").touch()
-    return lab
-
-
 def dr_runs(stack: Stack) -> None:
-    """Three DR runs of config-service with the tumult CLI, each on a fresh
-    lab. The DR view must then hold the verdicts the pictures show."""
+    """Three DR runs of config-service with the tumult CLI. Each run makes
+    its store with tumult-rehearsal in the folder of the run. The DR view
+    must then hold the verdicts the pictures show."""
     for name in DR_RUNS:
-        lab = fresh_lab(stack.work)
         journal = stack.work / f"{name}.journal.toon"
-        stack.run(EXPERIMENTS / f"{name}.toon", journal, "--var", f"lab={lab}")
+        stack.run(EXPERIMENTS / f"{name}.toon", journal)
     wanted = {"met", "not_recovered", "not_measured"}
     found: set[str] = set()
     for _ in range(30):
@@ -652,12 +655,20 @@ def dr(stack: Stack) -> str:
     return drilled
 
 
-def newest_experiment(stack: Stack, prefix: str) -> str:
+def newest_run(stack: Stack, prefix: str) -> dict:
     rows = stack.admin.get("/api/experiments?range=24h&limit=500")["experiments"]
     found = [row for row in rows if (row.get("name") or "").startswith(prefix)]
     if not found:
         raise SystemExit(f"no experiment named {prefix}")
-    return max(found, key=lambda row: row["started_ns"])["id"]
+    return max(found, key=lambda row: row["started_ns"])
+
+
+def newest_experiment(stack: Stack, prefix: str) -> str:
+    return newest_run(stack, prefix)["id"]
+
+
+def newest_trace(stack: Stack, prefix: str) -> str:
+    return newest_run(stack, prefix)["trace_id"]
 
 
 def ids(stack: Stack) -> dict:
@@ -667,29 +678,420 @@ def ids(stack: Stack) -> dict:
         "experiment.soak": newest_experiment(stack, "checkout soak"),
         "experiment.dr": newest_experiment(stack, "config-service restore from"),
         "gameday": gamedays[0]["id"],
+        "trace.dr": newest_trace(stack, "config-service restore from"),
+        "trace.soak": newest_trace(stack, "checkout soak"),
     }
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        sys.stderr.write(__doc__)
-        return 2
-    stack = Stack(Path(sys.argv[1]))
+def second_admin(stack: Stack) -> Api:
+    """The API as second-admin, who asked for none of the runs."""
+    users = [user["username"] for user in stack.admin.get("/api/users")["users"]]
+    if "second-admin" not in users:
+        password = os.urandom(18).hex()
+        stack.admin.post(
+            "/api/users",
+            {"username": "second-admin", "password": password, "role": "admin"},
+        )
+    return as_user(stack, "second-admin")
+
+
+def finish_gameday(stack: Stack) -> None:
+    """Approve the steps of the seeded campaign that still wait, until the
+    campaign ended. admin launched it, so another administrator does."""
+    second = second_admin(stack)
+    for _ in range(120):
+        runs = stack.admin.get("/api/runs?limit=200")["runs"]
+        steps = [run for run in runs if run.get("gameday_id")]
+        for run in steps:
+            if run["state"] == "pending_approval":
+                approve(second, run["id"], "reviewed the step with the platform team")
+                log(f"second-admin approved the GameDay step {run['definition_name']}")
+        campaigns = [run for run in runs if "Programme" in run["definition_name"]]
+        if campaigns and all(run["ended_at_ns"] for run in campaigns):
+            return
+        time.sleep(2)
+    raise SystemExit("the campaign of the seed did not end")
+
+
+def keep_ids(stack: Stack, found: dict) -> None:
+    """Add ids to ids.json."""
+    path = stack.work / "ids.json"
+    known = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    path.write_text(json.dumps({**known, **found}, indent=1), encoding="utf-8")
+    log(f"ids: {json.dumps(found)}")
+
+
+# Restore drill of docs/guides/analytics-guide.md: Lake tour with an outage
+# of 2 seconds.
+DRILL = """title: Restore drill
+kind: dr
+target:
+  system: orders-db
+  environment: lab
+rto_target_s: 5
+
+controls[1]:
+  - name: keep-the-data
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: write-file
+      arguments:
+        area: orders
+        at: before_experiment
+        name: data
+        text: orders
+
+steady_state_hypothesis:
+  title: The data is there
+  probes[1]:
+    - name: data-present
+      activity_type: probe
+      provider:
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: orders
+          name: data
+      tolerance:
+        type: regex
+        pattern: "^present$"
+
+method[2]:
+  - name: lose-the-data
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: orders
+        from: data
+        to: away
+    pause_after_s: 2.0
+  - name: restore-the-data
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: orders
+        from: away
+        to: data
+"""
+LAKE_PAGE = ROOT / "docs/operate/lake-tables.md"
+FAILOVER = ROOT / "dr-lab/tests/journals/failover.journal.toon"
+
+
+def group_files(stack: Stack) -> None:
+    """The experiments of the lake pages, in the folder of the commands, and
+    the HTML report of the failover lesson of the DR lab."""
+    folder = stack.work / "clone"
+    folder.mkdir(exist_ok=True)
+    tour = fence(LAKE_PAGE.read_text(encoding="utf-8"), "## Follow one run", "toon")
+    (folder / "lake-tour.toon").write_text(tour, encoding="utf-8")
+    (folder / "restore-drill.toon").write_text(DRILL, encoding="utf-8")
+    html_report(stack, FAILOVER, "report-failover.html")
+
+
+def group_docs(stack: Stack) -> dict:
+    finish_gameday(stack)
     journal = performance(stack)
     queue(stack)
     accept_risk(stack)
+    third_user(stack)
     found = governed(stack)
     schedules(stack, found["registry.governed"])
     webhooks(stack)
-    third_user(stack)
     html_report(stack, journal)
     reports(stack, dr(stack))
     found.update(ids(stack))
     found["run.stop"] = running(stack, found["registry.governed"])
-    (stack.work / "ids.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
-    log(f"ids: {json.dumps(found)}")
-    return 0
+    return found
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+# --- The group late ---------------------------------------------------------
+
+PLUGIN_PAGE = ROOT / "docs/security/add-a-tool.md"
+OTLP = ROOT / "scripts/proof/dora-score/otlp.py"
+# The peers that api-worker calls: two of a provider, one of our own and one
+# that the register of information does not cover. See PROVIDERS of stack.py.
+PEERS = ("card-gateway", "api.stripe.com", "payments-db", "ledger-api")
+# A run whose fault fails, and whose rollback fails too: it moves a file that
+# is not there.
+STUCK = """title: message-queue broker loss, the rollback finds nothing to restore
+kind: chaos
+target:
+  system: message-queue
+  technology: queue
+  environment: demo
+blast_radius: "The broker of the queue, until its rollback puts it back"
+
+method[2]:
+  - name: start-the-broker
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: write-file
+      arguments:
+        area: queue
+        name: broker
+        text: up
+  - name: restart-the-broker
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: queue
+        name: broker
+        fail_after: "true"
+
+rollbacks[1]:
+  - name: restore-the-broker
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: queue
+        from: broker-backup
+        to: broker
+"""
+
+
+# Two plans that the operator allowed when they were asked for, and allows no
+# more when the daemon starts them. The host does not exist.
+CHECK_SHOP = """title: The shop answers while its cache is cold
+kind: chaos
+target:
+  system: shop
+  environment: staging
+
+method[1]:
+  - name: shop-health
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://shop.internal:8080/health"
+"""
+FILL_DISK = """title: The disk of the shop fills up
+kind: chaos
+target:
+  system: shop
+  environment: staging
+
+method[1]:
+  - name: fill-the-disk
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: fill
+      arguments:
+        area: disk
+        name: ballast
+        mebibytes: 1
+
+rollbacks[1]:
+  - name: free-the-disk
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: remove
+      arguments:
+        area: disk
+        name: ballast
+"""
+# The entry of docker/policies/kronika.toon that lets a service run it.
+FILL = "tumult-rehearsal/fill"
+
+
+def tools(stack: Stack, *args: str) -> None:
+    """One `tumult tools` command of the operator on the policy file."""
+    done = subprocess.run(
+        [stack.tumult, "tools", *args, "--policy", str(stack.policy)],
+        env=stack.cli_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise SystemExit(f"tumult tools {' '.join(args)}: {done.stderr}")
+
+
+def register(stack: Stack, toon: str) -> str:
+    made = stack.admin.post("/api/runs/validate", {"toon": toon, "vars": {}})
+    if not made.get("valid"):
+        raise SystemExit(f"a definition of the pictures is not valid: {made}")
+    return made["registry_id"]
+
+
+def fence(text: str, start: str, language: str) -> str:
+    """The first code block of `language` after `start` on a page."""
+    after = text[text.index(start) :]
+    return after.split(f"```{language}\n", 1)[1].split("```", 1)[0]
+
+
+def admin_plugin(stack: Stack) -> None:
+    """The plugin acme-spool of the docs page, as that page has it, allowed
+    by the operator."""
+    page = PLUGIN_PAGE.read_text(encoding="utf-8")
+    folder = stack.work / "plugins/acme-spool"
+    for name, start, language in (
+        ("plugin.toon", "`plugin.toon`:", "toon"),
+        ("actions/write-marker.sh", "`actions/write-marker.sh`:", "sh"),
+        ("probes/spool-count.sh", "`probes/spool-count.sh`:", "sh"),
+    ):
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(fence(page, start, language), encoding="utf-8")
+        path.chmod(0o644 if language == "toon" else 0o755)
+    for path in (folder.parent, folder, folder / "actions", folder / "probes"):
+        path.chmod(0o755)
+    tools(stack, "allow-plugin", str(folder), "--reason", "acme mailer spool checks")
+    log("allowed the plugin acme-spool")
+
+
+def slo_run(stack: Stack) -> None:
+    """The run of the lesson From SLO to DORA, which names an SLO that the
+    daemon keeps, so the daemon runs it."""
+    toon = (DEMO_EXPERIMENTS / "api-worker-jobs-slo.toon").read_text(encoding="utf-8")
+    run = request_run(stack.admin, register(stack, toon), "demo", {})
+    approve(second_admin(stack), run, "a small fault, with budget left")
+    wait_state(stack, run, "passed")
+    log("a run named the SLO api-worker-jobs-availability")
+
+
+def peer_calls(stack: Stack) -> None:
+    for peer in PEERS:
+        spans = subprocess.run(
+            [sys.executable, str(OTLP), "--service", "api-worker", "--kind", "client"]
+            + ["--name", "call", "--attr", f"peer.service={peer}"]
+            + ["--resource", "deployment.environment.name=demo"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        request = urllib.request.Request(
+            stack.url + "/v1/traces",
+            data=spans,
+            method="POST",
+            headers={
+                "content-type": "application/x-protobuf",
+                "Authorization": f"Bearer {stack.ingest_token}",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=30):
+            pass
+    log(f"api-worker called {', '.join(PEERS)}")
+
+
+def new_version(stack: Stack) -> None:
+    """A new version of the shop, which serves a critical function of a firm
+    under the full framework, so it asks for a re-test."""
+    subprocess.run(
+        [stack.tumult, "change", "record", "--service", "shop", "--env", "lab"]
+        + ["--service-version", "1.5.0", "--previous-version", "1.0.0"]
+        + ["--source", "deploy"],
+        env=stack.cli_env(),
+        check=True,
+        capture_output=True,
+    )
+    log("recorded the shop 1.5.0")
+
+
+def container_run(stack: Stack) -> str:
+    """The run of the Tour that pauses demo-postgres. It waits for an
+    approval that no one gives. Its page reads the plan again, so the policy
+    keeps its targets; stack.py gives no step of this daemon a Docker."""
+    tools(stack, "allow-target", "demo-postgres")
+    tools(stack, "allow-host", "demo-app:8080")
+    toon = (ROOT / "demo/experiments/demo-container.toon").read_text(encoding="utf-8")
+    return request_run(stack.admin, register(stack, toon), "demo", {})
+
+
+def failed_rollback(stack: Stack) -> str:
+    run_id = request_run(as_user(stack, "erin"), register(stack, STUCK), "demo", {})
+    approve(stack.admin, run_id, "the queue is a stand-in")
+    wait_state(stack, run_id, "rollback_pending")
+    return run_id
+
+
+def set_policy(stack: Stack, text: str) -> None:
+    """Another tool policy, as one change that the daemon sees whole."""
+    fresh = stack.policy.with_suffix(".new")
+    fresh.write_text(text, encoding="utf-8")
+    fresh.chmod(0o644)
+    fresh.replace(stack.policy)
+
+
+def refused_runs(stack: Stack, registry_id: str) -> tuple[str, str]:
+    """A run that the daemon refuses for its host, and one for its function,
+    before the first step. Both are approved while the tool policy allows
+    them, and wait behind two runs that hold the two workers of the daemon.
+    By the time a worker takes them, the operator took the entries away."""
+    before = stack.policy.read_text(encoding="utf-8")
+    second = second_admin(stack)
+    for _ in range(2):
+        # Allowed in demo, so it starts without an approval.
+        request_run(stack.admin, registry_id, "demo", {"hold_s": "30"})
+    tools(stack, "allow-host", "shop.internal:8080")
+    runs = []
+    for toon in (CHECK_SHOP, FILL_DISK):
+        run = request_run(stack.admin, register(stack, toon), "staging", {})
+        approve(second, run, "reviewed the plan with its team")
+        runs.append(run)
+    listed = re.search(r"^service_functions\[(\d+)\]: (.*)$", before, re.M)
+    left = [name for name in re.split(r",\s*", listed[2]) if name != FILL]
+    line = f"service_functions[{len(left)}]: {', '.join(left)}"
+    set_policy(stack, before.replace(listed[0], line))
+    for run in runs:
+        wait_state(stack, run, "failed")
+    set_policy(stack, before)
+    log("two runs were refused before their first step")
+    return runs[0], runs[1]
+
+
+def starter(stack: Stack) -> dict:
+    """The file that `tumult init` writes, registered, and a run of it in dev
+    that admin asked for and approved."""
+    folder = stack.work / "starter"
+    folder.mkdir(exist_ok=True)
+    subprocess.run([stack.tumult, "init"], cwd=folder, env=stack.cli_env(), check=True)
+    toon = (folder / "experiment.toon").read_text(encoding="utf-8")
+    registered = stack.admin.post("/api/runs/validate", {"toon": toon})
+    if not registered.get("valid"):
+        raise SystemExit(f"the first experiment is not valid: {registered}")
+    run_id = request_run(stack.admin, registered["registry_id"], "dev", {})
+    approve(stack.admin, run_id, "it moves a file of its own")
+    wait_state(stack, run_id, "passed")
+    return {
+        "starter.toon": toon,
+        "registry.starter": registered["registry_id"],
+        "run.starter": run_id,
+    }
+
+
+def group_late(stack: Stack) -> dict:
+    slo_run(stack)
+    peer_calls(stack)
+    new_version(stack)
+    known = json.loads((stack.work / "ids.json").read_text(encoding="utf-8"))
+    host, function = refused_runs(stack, known["registry.governed"])
+    admin_plugin(stack)
+    return {
+        "run.refused.host": host,
+        "run.refused.function": function,
+        "run.container": container_run(stack),
+        "run.rollback": failed_rollback(stack),
+        **starter(stack),
+    }

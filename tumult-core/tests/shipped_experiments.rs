@@ -90,7 +90,8 @@ fn read(path: &Path) -> String {
 }
 
 /// The `--var` values a file is run with, for the files that take any.
-/// The scripts of the docs screenshots give these two their values.
+/// The scripts of the docs screenshots and the phase 4 proof give these
+/// their values.
 const VARS: &[(&str, &[(&str, &str)])] = &[
     (
         "scripts/docs-shots/experiments/checkout-soak.toon",
@@ -99,6 +100,10 @@ const VARS: &[(&str, &[(&str, &str)])] = &[
     (
         "scripts/docs-shots/experiments/mq-consumer-pause.toon",
         &[("hold_s", "30")],
+    ),
+    (
+        "scripts/proof/rip-phase4/checkout-soak.toon",
+        &[("hold_s", "25")],
     ),
 ];
 
@@ -527,7 +532,7 @@ fn every_shipped_experiment_is_read_back_from_the_encoder() {
         .iter()
         .filter_map(|p| {
             let experiment = load(p).ok()?;
-            let encoded = toon_format::encode_default(&experiment).expect("encode");
+            let encoded = tumult_core::toon::write(&experiment).expect("encode");
             let error = parse_experiment(&encoded).err()?;
             Some(format!("{}: {error}", shown(p)))
         })
@@ -754,7 +759,6 @@ const HOST_CHANGING: &[&str] = &[
     "examples/cpu-stress.toon",
     "examples/dns-redirect-chaos.toon",
     "examples/network-latency.toon",
-    "examples/process-kill.toon",
 ];
 
 const HOST_CHANGING_TAG: &str = "host-changing";
@@ -763,7 +767,14 @@ const HOST_CHANGING_TAG: &str = "host-changing";
 const HOST_CHANGING_NOTE: &str = "Changes this host: ";
 
 /// Words in a file that give a host change away.
-const HOST_CHANGE_MARKS: &[&str] = &["sudo ", "/etc/hosts", "pkill ", "tc qdisc", "redirect-dns"];
+const HOST_CHANGE_MARKS: &[&str] = &[
+    "sudo ",
+    "/etc/hosts",
+    "pkill ",
+    "tc qdisc",
+    "redirect-dns",
+    "tumult-network\n      function: add-",
+];
 
 fn is_host_changing(path: &Path) -> bool {
     HOST_CHANGING.contains(&shown(path).as_str())
@@ -800,13 +811,28 @@ fn every_host_changing_example_says_so_at_the_top() {
     assert!(silent.is_empty(), "{}", silent.join("\n"));
 }
 
+/// The text of the experiment at `path` without the commands of its SSH
+/// steps: such a command changes the host the step names, not the one that
+/// runs the experiment.
+fn without_ssh_commands(path: &Path) -> String {
+    let experiment = load(path).expect("a shipped experiment loads");
+    let steps = tumult_core::tool_policy::Place::providers_of(&experiment);
+    let commands = steps.iter().filter_map(|(_, provider)| match provider {
+        Provider::Native {
+            plugin, arguments, ..
+        } if plugin == "tumult-ssh" => arguments.get("command")?.as_str(),
+        _ => None,
+    });
+    commands.fold(read(path), |text, command| text.replace(command, ""))
+}
+
 #[test]
 fn no_other_shipped_experiment_changes_the_host() {
     let unlisted: Vec<String> = experiment_files()
         .iter()
         .filter(|p| !is_host_changing(p))
         .filter_map(|p| {
-            let text = read(p);
+            let text = without_ssh_commands(p);
             let mark = HOST_CHANGE_MARKS
                 .iter()
                 .chain(&[HOST_CHANGING_TAG])
@@ -853,8 +879,8 @@ fn the_dns_example_looks_at_the_name_it_redirected() {
 
     let seen_after = experiment.method[redirect + 1..].iter().any(|step| {
         step.tolerance.is_some()
-            && matches!(&step.provider, Provider::Process { arguments, .. }
-                if arguments.iter().any(|a| a.contains("test-redirect.tumult.local")))
+            && matches!(&step.provider, Provider::Script { arguments, .. }
+                if arguments.values().any(|a| a.as_str() == Some("test-redirect.tumult.local")))
     });
 
     assert!(seen_after, "no probe resolves the redirected name");
@@ -862,87 +888,36 @@ fn the_dns_example_looks_at_the_name_it_redirected() {
 
 // ── Pumba in the lab ───────────────────────────────────────────
 
-/// The experiments that the examples proof runs against the lab.
-const LAB_DIRS: &[&str] = &["examples", "gamedays"];
-
 /// The Pumba image of the lab, pinned by tag and digest. A tag alone can
 /// move under a run, and the workflow pulls this one before the runs.
 const PUMBA_IMAGE: &str = "ghcr.io/alexei-led/pumba:1.6.0@sha256:11ed15538c7ec688628e2f53917d949e8c16418c146742731c3030ef276b6057";
 
-/// The stress-ng image a stress step of the lab gives Pumba. The default
-/// image of Pumba picks its code by the model of the CPU, and it stopped
-/// with SIGILL on a runner where AVX-512 could not run. The SSH server
-/// image of the lab is Alpine, whose stress-ng has no such code. The lab
-/// builds it, so Pumba must not pull it.
-const LAB_STRESS_IMAGE: &str = "--stress-image tumult-sshd:lab --pull-image=false";
+/// The stress-ng image the examples proof uses on a machine where the
+/// default one can not run. That one picks its code by the model of the CPU,
+/// and it stopped with SIGILL on a runner where AVX-512 could not run. The
+/// SSH server image of the lab is Alpine, whose stress-ng has no such code.
+const LAB_STRESS_IMAGE: &str = "tumult-sshd:lab";
 
-/// Each shell command of a lab experiment that runs Pumba, with its file.
-fn pumba_commands() -> Vec<(String, String)> {
-    LAB_DIRS
-        .iter()
-        .flat_map(|dir| toon_files(dir))
-        .filter(|p| !is_gameday(p) && !is_journal(p))
-        .flat_map(|p| {
-            let experiment = load(&p).unwrap_or_else(|e| panic!("{}: {e}", shown(&p)));
-            let probes = experiment.steady_state_hypothesis.map(|h| h.probes);
-            let steps = experiment
-                .method
-                .into_iter()
-                .chain(experiment.rollbacks)
-                .chain(probes.into_iter().flatten());
-            let file = shown(&p);
-            steps
-                .filter_map(|step| match step.provider {
-                    Provider::Process { arguments, .. } => Some(arguments),
-                    _ => None,
-                })
-                .flatten()
-                .filter(|argument| argument.contains("alexei-led/pumba"))
-                .map(move |command| (file.clone(), command))
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
-/// The words of a command after the Pumba image: the Pumba command and
-/// its flags.
-fn pumba_words(command: &str) -> Vec<&str> {
-    command
-        .split_whitespace()
-        .skip_while(|word| !word.contains("alexei-led/pumba"))
-        .skip(1)
-        .collect()
+fn text_of(file: &str) -> String {
+    std::fs::read_to_string(workspace_root().join(file)).unwrap_or_else(|e| panic!("{file}: {e}"))
 }
 
 #[test]
-fn every_pumba_step_of_the_lab_runs_the_pinned_image() {
-    let commands = pumba_commands();
-    assert!(!commands.is_empty(), "no lab experiment runs Pumba");
+fn the_examples_proof_pulls_the_pinned_pumba_image_that_the_plugin_runs() {
+    let action = text_of("plugins/tumult-pumba/actions/stress-container.sh");
+    let workflow = text_of(".github/workflows/examples-proof.yml");
 
-    let unpinned: Vec<String> = commands
-        .iter()
-        .filter(|(_, command)| !command.contains(&format!(" {PUMBA_IMAGE} ")))
-        .map(|(file, command)| format!("{file}: {command}"))
-        .collect();
-
-    assert!(unpinned.is_empty(), "{}", unpinned.join("\n"));
+    assert!(action.contains(&format!("${{TUMULT_PUMBA_IMAGE:-{PUMBA_IMAGE}}}")));
+    assert!(workflow.contains(&format!("docker pull {PUMBA_IMAGE}\n")));
 }
 
 #[test]
-fn every_pumba_stress_step_of_the_lab_uses_the_stress_ng_of_the_lab() {
-    let stress: Vec<(String, String)> = pumba_commands()
-        .into_iter()
-        .filter(|(_, command)| pumba_words(command).first() == Some(&"stress"))
-        .collect();
-    assert!(!stress.is_empty(), "no lab experiment runs a Pumba stress");
+fn the_other_stress_image_of_the_examples_proof_is_the_one_the_lab_builds() {
+    let proof = text_of("scripts/run-examples-proof.sh");
+    let lab = text_of("docker/docker-compose.yml");
 
-    let default_image: Vec<String> = stress
-        .iter()
-        .filter(|(_, command)| !pumba_words(command).join(" ").contains(LAB_STRESS_IMAGE))
-        .map(|(file, command)| format!("{file}: {command}"))
-        .collect();
-
-    assert!(default_image.is_empty(), "{}", default_image.join("\n"));
+    assert!(proof.contains(&format!("\nLAB_STRESS_IMAGE={LAB_STRESS_IMAGE}\n")));
+    assert!(lab.contains(&format!("    image: {LAB_STRESS_IMAGE}\n")));
 }
 
 // ── Probes that read, DR examples that break something ─────────
@@ -984,6 +959,7 @@ const STOP_WORDS: &[&str] = &[
 const ACTIONS_THAT_BREAK_NOTHING: &[(&str, &str)] = &[
     ("tumult-db-postgres", "backup"),
     ("tumult-db-postgres", "write-markers"),
+    ("tumult-rehearsal", "write-markers"),
 ];
 
 /// Files of `kind: dr` with no fault, each with the reason. A file here
@@ -1069,7 +1045,7 @@ fn breaks_something(step: &Activity) -> bool {
         return false;
     }
     match &step.provider {
-        Provider::Native { .. } => true,
+        Provider::Native { plugin, .. } => plugin != "tumult-hold",
         Provider::Script {
             plugin, function, ..
         } => !ACTIONS_THAT_BREAK_NOTHING.contains(&(plugin.as_str(), function.as_str())),

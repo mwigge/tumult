@@ -4,13 +4,13 @@ use anyhow::{bail, Context, Result};
 
 use tumult_core::controls::{ControlHandler, ControlRegistry, LifecycleEvent, ProviderControl};
 use tumult_core::engine::{
-    apply_template_vars, build_config_env, build_secret_env, flatten_secrets, resolve_config,
-    resolve_secrets, validate_experiment,
+    build_config_env, build_secret_env, fill_in, flatten_secrets, resolve_config, resolve_secrets,
 };
 use tumult_core::execution::RollbackStrategy;
 use tumult_core::journal::{encode_journal, ExistingJournal, JournalError, JournalOutput};
 use tumult_core::runner::{run_experiment, RunConfig};
 use tumult_core::slo::{check_named, note_advice_at_start, SloDefinition};
+use tumult_core::tool_policy::PackageRecord;
 use tumult_core::types::{Experiment, ExperimentStatus, Journal, RecoveryConfig};
 
 use tumult_exec::ProviderExecutor;
@@ -25,6 +25,20 @@ use super::{check_experiment, print_dry_run, read_experiment};
 #[derive(Debug, thiserror::Error)]
 #[error("experiment finished with status: {0:?}")]
 pub struct NotCompleted(pub ExperimentStatus);
+
+/// The error of a run, or of a game day, that may have left a process of a
+/// step, so its fault may still be active.
+#[derive(Debug, thiserror::Error)]
+#[error("a fault may still be active: {0}")]
+pub struct LeftBehind(pub String);
+
+/// Say on stderr what the run of `journal` left; the error to return.
+pub(super) fn left_behind(journal: &Journal) -> Option<LeftBehind> {
+    let left = tumult_core::runner::left_of(&journal.rollback_results)?;
+    let left = LeftBehind(left.to_string());
+    crate::errln!("error: {}: {left}", journal.experiment_title);
+    Some(left)
+}
 
 /// The error of a run, or of a game day, that was meant to be stored and
 /// was not. Its journal was written all the same.
@@ -61,7 +75,7 @@ pub(super) fn not_stored(
 fn run_ways_out(experiment_path: &Path) -> String {
     let run = format!("tumult run {}", experiment_path.display());
     format!(
-        "to replace it: {run} --force; to keep it: {run} --journal-path runs/<name>.journal.toon"
+        "To replace it: {run} --force\nTo keep it: {run} --journal-path runs/<name>.journal.toon"
     )
 }
 
@@ -71,7 +85,10 @@ pub(super) fn existing_journal_error(error: JournalError, ways_out: &str) -> any
     let JournalError::Exists(path) = &error else {
         return error.into();
     };
-    anyhow::anyhow!("journal already exists: {} — {ways_out}", path.display())
+    anyhow::anyhow!(
+        "'{}' holds the result of an earlier run, and Tumult does not write over it.\n{ways_out}",
+        path.display()
+    )
 }
 
 // ── Run command ───────────────────────────────────────────────
@@ -153,7 +170,8 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
             .window_s = window_s;
     }
     // Every check of `tumult validate`, with its words, before any step.
-    check_experiment(&experiment, &vars)?;
+    let policy = super::tool_policy()?;
+    check_experiment(&experiment, &vars, &policy)?;
 
     // Resolve configuration and secrets: the resolved values feed both
     // template substitution (${config.*} / ${secrets.*}) and the subprocess
@@ -163,31 +181,38 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     let secrets = resolve_secrets(&experiment.secrets)?;
     let secrets_flat = flatten_secrets(&secrets);
 
+    let written = experiment.clone();
+
     // Apply template substitution when any placeholder source exists: --var
     // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
     // $${...} escapes to a literal ${...} for shell-style text.
-    let experiment = if vars.is_empty() && config.is_empty() && secrets_flat.is_empty() {
-        experiment
-    } else {
-        apply_template_vars(&experiment, &vars, &config, &secrets_flat)
-            .with_context(|| "failed to apply template variables to experiment")?
-    };
+    // The user of the CLI owns its values: an error keeps its full text.
+    let experiment = fill_in(experiment, &vars, &config, &secrets_flat)
+        .map_err(|error| anyhow::anyhow!(error.with_values()))
+        .with_context(|| "failed to apply template variables to experiment")?;
     // The values filled in must hold as well.
     validate_filled_in(&experiment)?;
+    // The tool policy judges the plan as it runs: every step, the rollbacks
+    // among them, before the first one. A missing program refuses it too.
+    let admin = super::clear_to_start(&experiment, &policy)?;
     // Each SLO an objective names must be in a file of --slo.
     let slos = read_slo_files(slo_files)?;
     check_slos_named(&experiment, &slos)?;
     notice_unnamed_slos(&slos, std::slice::from_ref(&experiment));
 
     if dry_run {
-        print_dry_run(&experiment);
+        print_dry_run(&experiment, &admin);
+        for line in tumult_exec::check::packages_to_install(&experiment, &policy) {
+            crate::outln!("Programs: {line}");
+        }
         return Ok(());
     }
 
     // One writer per lake: a run whose journal would go into a lake that
     // has a writer stops here, before it reserves a journal or touches the
-    // target.
-    refuse_a_held_lake(auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only)?;
+    // target. So does one whose journal the daemon would not take.
+    let stores = auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only;
+    refuse_what_can_not_be_stored(stores).await?;
 
     // A journal holds the evidence of exactly one run: the rule of the core
     // refuses one that is already there unless --force was given. Reserved
@@ -209,7 +234,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     let mut injected_env = config_env;
     injected_env.extend(secret_env);
 
-    let executor = ProviderExecutor::with_injected_env(injected_env);
+    let executor = ProviderExecutor::new(policy.clone(), injected_env);
     let executor_arc: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
         std::sync::Arc::new(executor);
 
@@ -254,6 +279,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         crate::errln!("{notice}");
     }
     let run_config = RunConfig {
+        experiment_id: None,
         version_resolver,
         baseline_mode,
         rollback_strategy,
@@ -262,6 +288,8 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
+        tool_policy: policy,
+        asked_environment: None,
     };
 
     // The band of each SLO the run names, read before its first step from
@@ -272,7 +300,21 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 
     crate::outln!("Running experiment: {}", experiment.title);
 
-    let mut journal = run_experiment(&experiment, &executor_arc, &controls_arc, &run_config)?;
+    // The user of the CLI owns the values: a refusal names the steps as
+    // the filled plan does.
+    let mut journal = run_experiment(&experiment, &executor_arc, &controls_arc, &run_config)
+        .map_err(|error| {
+            // A run that ends here has no journal to name them.
+            if let Some(named) = PackageRecord::all_in_words(&executor_arc.installed()) {
+                crate::errln!("Installed for this run: {named}");
+            }
+            match &error {
+                tumult_core::runner::RunnerError::ToolPolicy(refusal) => {
+                    anyhow::anyhow!(refusal.named_in(&experiment))
+                }
+                _ => error.into(),
+            }
+        })?;
     note_advice_at_start(&mut journal.slo_impacts, &advice);
 
     let encoded = encode_journal(&journal)?;
@@ -290,8 +332,13 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     }
     crate::outln!("Duration: {}ms", journal.duration_ms);
     crate::outln!("Method steps: {} executed", journal.method_results.len());
-    if !journal.rollback_results.is_empty() {
-        crate::outln!("Rollbacks: {} executed", journal.rollback_results.len());
+    let rollbacks = journal
+        .rollback_results
+        .iter()
+        .filter(|result| result.name != tumult_core::runner::LEFT_BEHIND)
+        .count();
+    if rollbacks > 0 {
+        crate::outln!("Rollbacks: {rollbacks} executed");
     }
     crate::out!("{}", super::summary::of_run(&journal));
     crate::outln!("Journal written to: {}", journal_path.display());
@@ -300,33 +347,46 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         super::report::journal_sha256(encoded.as_bytes())
     );
 
+    let left = left_behind(&journal);
+
     // Auto-ingest into persistent analytics store. A run that was meant to
     // be stored and was not fails once its status is checked.
-    let not_stored = if auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only {
+    let not_stored = if stores {
         store_the_run(&journal, &experiment, journal_path).await
     } else {
         None
     };
 
-    // Exit with non-zero if experiment did not complete successfully
-    if journal.status != ExperimentStatus::Completed {
-        return Err(NotCompleted(journal.status).into());
-    }
-    if let Some(not_stored) = not_stored {
-        return Err(not_stored.into());
-    }
+    crate::out!("{}", super::why::of_run(&written, &journal, journal_path));
+    outcome(journal.status, left, not_stored)
+}
 
-    Ok(())
+/// The result of the command for a run that ended with `status`, so its
+/// exit code: a run that did not complete fails, and so does one that left
+/// something behind or was not stored.
+fn outcome(
+    status: ExperimentStatus,
+    left: Option<LeftBehind>,
+    not_stored: Option<NotStored>,
+) -> Result<()> {
+    if status != ExperimentStatus::Completed {
+        return Err(NotCompleted(status).into());
+    }
+    if let Some(left) = left {
+        return Err(left.into());
+    }
+    not_stored.map_or(Ok(()), |not_stored| Err(not_stored.into()))
 }
 
 /// Checks the experiment again with its placeholders filled in. The first
 /// check logged its warnings, such as `recovery.window.shorter_than_rto`;
-/// this one keeps them to itself, so each warning is said once.
+/// this one keeps them to itself, so each warning is said once. The user
+/// of the CLI owns the values, so the error keeps its full text.
 pub(super) fn validate_filled_in(experiment: &Experiment) -> Result<()> {
     tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-        validate_experiment(experiment)
-    })?;
-    Ok(())
+        tumult_core::engine::validate_filled(experiment)
+    })
+    .map_err(|error| anyhow::anyhow!(error.with_values()))
 }
 
 /// Reads the SLO files `paths` of `--slo`.
@@ -447,16 +507,34 @@ pub(super) const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
 /// Env var with the daemon API token (`kro_...`): when set, the journal
 /// POST sends `Authorization: Bearer <token>`. Unset means no header
 /// (loopback dev daemon).
-const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
+pub(super) const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
 
 /// What a run beside a lake with a writer can do instead.
-const LAKE_IN_USE_WAYS_OUT: &str = "the run did not start: set TUMULT_DAEMON_URL to send its \
-     journal to the daemon (POST /api/import/journal), or pass --no-ingest";
+const LAKE_IN_USE_WAYS_OUT: &str = "the run did not start, because a running tumultd holds the \
+     store. Give the run to it with two settings: TUMULT_DAEMON_URL, its address, such as \
+     http://127.0.0.1:4318, and TUMULT_DAEMON_TOKEN, the token of a user with the role operator, \
+     which an admin makes on the page Users of Krönika. Or run it and store nothing with \
+     --no-ingest";
+
+/// Fail when a run that `stores` its journal could not be stored: another
+/// process writes the lake, or the daemon that `TUMULT_DAEMON_URL` names
+/// would not take the journal from whoever `TUMULT_DAEMON_TOKEN` names.
+/// Every command that stores runs the way `tumult run` does asks this
+/// before its first step.
+pub(super) async fn refuse_what_can_not_be_stored(stores: bool) -> Result<()> {
+    refuse_a_held_lake(stores)?;
+    if !stores || tumult_clickhouse::ClickHouseConfig::is_configured() {
+        return Ok(());
+    }
+    let Ok(base) = std::env::var(DAEMON_URL_ENV) else {
+        return Ok(());
+    };
+    super::daemon_client::refuse_who_may_not_import(&base).await
+}
 
 /// Fail when a run that `stores` its journal would store it into a lake
-/// that another process writes. Every command that stores runs the way
-/// `tumult run` does checks this before its first step.
-pub(super) fn refuse_a_held_lake(stores: bool) -> Result<()> {
+/// that another process writes.
+fn refuse_a_held_lake(stores: bool) -> Result<()> {
     if !stores || !ingests_into_the_lake() {
         return Ok(());
     }
@@ -553,7 +631,7 @@ async fn auto_ingest_journal(
 fn ingest_into_the_lake(journal: &Journal, experiment: &Experiment) -> Result<bool> {
     let db_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to resolve analytics store path")?;
-    let store = tumult_lake::AnalyticsStore::open(&db_path)
+    let store = tumult_lake::AnalyticsStore::open_for_one_write(&db_path)
         .with_context(|| format!("failed to open analytics store: {}", db_path.display()))?;
     let ingested = store.ingest_journal_with_experiment(journal, Some(experiment))?;
 
@@ -703,6 +781,8 @@ mod tests {
             analysis: None,
             regulatory: None,
             slo_impacts: vec![],
+            tool_policy: None,
+            people: None,
         }
     }
 

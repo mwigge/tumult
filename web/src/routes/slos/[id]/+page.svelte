@@ -152,8 +152,8 @@
     {/if}
     {#if slo.status === 'draft' && saver}
         <p class="note">
-            A draft counts its days but not for DORA. You saved it, so another approver activates
-            it.
+            A draft counts its days but not for DORA. You saved it, so another person has to
+            activate it: a user with the approver or the admin role.
         </p>
     {:else if slo.status === 'draft'}
         <p class="note">

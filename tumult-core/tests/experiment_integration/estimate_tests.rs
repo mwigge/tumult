@@ -31,7 +31,8 @@ fn estimate_accuracy_correct_when_prediction_matches() {
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(MockPlugin::new());
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     // Estimated: unaffected. The probe never failed, so the run saw no
     // outage: it was unaffected → accuracy 1.0
@@ -59,7 +60,8 @@ fn estimate_accuracy_empty_when_the_run_failed() {
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(MockPlugin::new().default_fail());
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     // Estimated: Recovered, Actual: Failed. The fault was not applied as
     // written, so the run has no outcome to judge → no accuracy, not 0.0
@@ -134,7 +136,7 @@ fn estimate_accuracy_when_deviated_matches_estimate() {
         &exp,
         &executor,
         &controls,
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &fast_sampling(),
     )
     .unwrap();
@@ -153,7 +155,8 @@ fn no_analysis_without_estimate() {
     let plugin: Arc<dyn ActivityExecutor> = Arc::new(MockPlugin::new());
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &plugin, &controls, &RunConfig::default()).unwrap();
+    let journal =
+        run_experiment(&exp, &plugin, &controls, &RunConfig::without_policy_file()).unwrap();
 
     assert!(journal.analysis.is_none());
 }

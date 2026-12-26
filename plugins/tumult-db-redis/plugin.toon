@@ -3,24 +3,406 @@ version: 0.1.0
 description: Redis chaos actions and probes
 author: tumult
 
-actions[4]:
+actions[7]:
   - name: flush-all
     script: actions/flush-all.sh
     description: Flush all data from Redis (FLUSHALL)
+    on_a_service: listed
+    programs[2]: dirname,redis-cli
+    arguments[3]:
+      - name: redis_auth
+        type: text
+        description: "AUTH password (optional)"
+      - name: redis_host
+        type: text
+        target: host
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+        description: "Redis host"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+        description: "Redis port"
   - name: block-clients
     script: actions/block-clients.sh
     description: Block client connections using CLIENT PAUSE
+    fits[1]: redis
+    programs[2]: dirname,redis-cli
+    arguments[4]:
+      - name: duration
+        type: integer
+        default: "5000"
+        min: 0
+        max: 3600000
+        description: "Pause duration in milliseconds"
+      - name: redis_auth
+        type: text
+        description: "AUTH password (optional)"
+      - name: redis_host
+        type: text
+        target: host
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+        description: "Redis host"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+        description: "Redis port"
   - name: simulate-hang
     script: actions/simulate-hang.sh
     description: Make Redis hang with DEBUG SLEEP
+    fits[1]: redis
+    programs[6]: cat,dirname,mktemp,redis-cli,rm,sleep
+    arguments[4]:
+      - name: duration
+        type: integer
+        default: "5"
+        min: 0
+        max: 3600
+        description: "Sleep duration in seconds"
+      - name: redis_auth
+        type: text
+        description: "AUTH password (optional)"
+      - name: redis_host
+        type: text
+        target: host
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+        description: "Redis host"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+        description: "Redis port"
   - name: simulate-failover
     script: actions/simulate-failover.sh
     description: Deprecated name of simulate-hang (it makes Redis hang, it fails nothing over)
+    programs[7]: cat,dirname,mktemp,redis-cli,rm,sh,sleep
+    arguments[4]:
+      - name: duration
+        type: integer
+        default: "5"
+        min: 0
+        max: 3600
+        description: "Sleep duration in seconds"
+      - name: redis_auth
+        type: text
+        description: "AUTH password (optional)"
+      - name: redis_host
+        type: text
+        target: host
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+        description: "Redis host"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+        description: "Redis port"
+  - name: set-key
+    script: actions/set-key.sh
+    description: "Set a key that a test owns (its name starts with tumult:)"
+    programs[2]: dirname,"redis-cli|docker|podman"
+    arguments[8]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run redis-cli inside this container, in place of redis_host"
+      - name: key
+        type: text
+        required: true
+        pattern: "tumult:[a-zA-Z0-9_.:-]+"
+        description: "The key; it starts with tumult: (required)"
+      - name: redis_auth
+        type: text
+      - name: redis_db
+        type: integer
+        min: 0
+        max: 255
+        description: "Database number (default: 0)"
+      - name: redis_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: value
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9 _.:,=/+-]{1,512}"
+        description: "The value (required)"
+  - name: delete-key
+    script: actions/delete-key.sh
+    description: "Delete a key that a test owns (its name starts with tumult:)"
+    programs[2]: dirname,"redis-cli|docker|podman"
+    arguments[7]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run redis-cli inside this container, in place of redis_host"
+      - name: key
+        type: text
+        required: true
+        pattern: "tumult:[a-zA-Z0-9_.:-]+"
+        description: "The key; it starts with tumult: (required)"
+      - name: redis_auth
+        type: text
+      - name: redis_db
+        type: integer
+        min: 0
+        max: 255
+        description: "Database number (default: 0)"
+      - name: redis_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: flush-db
+    script: actions/flush-db.sh
+    description: "Delete every key of one numbered test database (FLUSHDB), never database 0"
+    on_a_service: listed
+    programs[2]: dirname,"redis-cli|docker|podman"
+    arguments[7]:
+      - name: confirm
+        type: boolean
+        required: true
+        description: "Must be true: the action deletes every key of its database (required)"
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run redis-cli inside this container, in place of redis_host"
+      - name: redis_auth
+        type: text
+      - name: redis_db
+        type: integer
+        required: true
+        min: 1
+        max: 255
+        description: "The test database, 1 or more (required)"
+      - name: redis_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
 
-probes[2]:
+probes[5]:
   - name: redis-ping
     script: probes/redis-ping.sh
     description: Check if Redis is responsive (PING)
+    fits[1]: redis
+    programs[2]: dirname,"redis-cli|docker|podman"
+    arguments[6]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run redis-cli inside this container, in place of redis_host"
+      - name: redis_auth
+        type: text
+      - name: redis_db
+        type: integer
+        min: 0
+        max: 255
+        description: "Database number (default: 0)"
+      - name: redis_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: redis-info
     script: probes/redis-info.sh
     description: Get Redis connection and memory stats
+    programs[6]: awk,cut,dirname,grep,redis-cli,tr
+    arguments[3]:
+      - name: redis_auth
+        type: text
+      - name: redis_host
+        type: text
+        target: host
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+  - name: get-key
+    script: probes/get-key.sh
+    description: "The value of a key, or an empty line"
+    programs[2]: dirname,"redis-cli|docker|podman"
+    arguments[7]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run redis-cli inside this container, in place of redis_host"
+      - name: key
+        type: text
+        required: true
+        pattern: "tumult:[a-zA-Z0-9_.:-]+"
+        description: "The key; it starts with tumult: (required)"
+      - name: redis_auth
+        type: text
+      - name: redis_db
+        type: integer
+        min: 0
+        max: 255
+        description: "Database number (default: 0)"
+      - name: redis_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: key-exists
+    script: probes/key-exists.sh
+    description: "Whether a key exists: 1 or 0"
+    programs[2]: dirname,"redis-cli|docker|podman"
+    arguments[7]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run redis-cli inside this container, in place of redis_host"
+      - name: key
+        type: text
+        required: true
+        pattern: "tumult:[a-zA-Z0-9_.:-]+"
+        description: "The key; it starts with tumult: (required)"
+      - name: redis_auth
+        type: text
+      - name: redis_db
+        type: integer
+        min: 0
+        max: 255
+        description: "Database number (default: 0)"
+      - name: redis_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: dbsize
+    script: probes/dbsize.sh
+    description: "The number of keys of a database (DBSIZE)"
+    programs[2]: dirname,"redis-cli|docker|podman"
+    arguments[6]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run redis-cli inside this container, in place of redis_host"
+      - name: redis_auth
+        type: text
+      - name: redis_db
+        type: integer
+        min: 0
+        max: 255
+        description: "Database number (default: 0)"
+      - name: redis_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: redis_port
+        port_of: redis_host
+        type: integer
+        default: "6379"
+        min: 1
+        max: 65535
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"

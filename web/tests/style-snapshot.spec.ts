@@ -26,9 +26,10 @@ const SIZES = [
     { width: 1440, height: 900 },
     { width: 390, height: 844 },
 ];
-// A state of a page is read on the wide screen only, to keep the spec short.
+// A state of a page is read on the wide screen only, to keep the spec short,
+// unless it says that it is read on a phone too.
 const STATE_SIZES = SIZES.slice(0, 1);
-const sizesOf = (target: SnapshotPage) => (target.shows ? STATE_SIZES : SIZES);
+const sizesOf = (target: SnapshotPage) => (target.shows && !target.phoneToo ? STATE_SIZES : SIZES);
 
 test.use({ locale: 'en-US', timezoneId: 'UTC' });
 

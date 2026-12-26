@@ -75,6 +75,7 @@ pub(crate) fn write_valid_experiment(dir: &Path) -> std::path::PathBuf {
             label_selector: None,
         }],
         rollbacks: vec![],
+        rollbacks_only_after_method: false,
         estimate: None,
         baseline: None,
         load: None,
@@ -89,7 +90,7 @@ pub(crate) fn write_valid_experiment(dir: &Path) -> std::path::PathBuf {
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     path
 }
@@ -131,6 +132,7 @@ pub(crate) fn write_empty_method_experiment(dir: &Path) -> std::path::PathBuf {
         steady_state_hypothesis: None,
         method: vec![],
         rollbacks: vec![],
+        rollbacks_only_after_method: false,
         estimate: None,
         baseline: None,
         load: None,
@@ -145,7 +147,7 @@ pub(crate) fn write_empty_method_experiment(dir: &Path) -> std::path::PathBuf {
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     path
 }
@@ -250,6 +252,7 @@ pub(crate) fn write_config_secrets_experiment(dir: &Path) -> std::path::PathBuf 
             },
         ],
         rollbacks: vec![],
+        rollbacks_only_after_method: false,
         estimate: None,
         baseline: None,
         load: None,
@@ -264,7 +267,7 @@ pub(crate) fn write_config_secrets_experiment(dir: &Path) -> std::path::PathBuf 
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     path
 }
@@ -314,6 +317,7 @@ pub(crate) fn write_control_experiment(dir: &Path) -> (std::path::PathBuf, std::
             label_selector: None,
         }],
         rollbacks: vec![],
+        rollbacks_only_after_method: false,
         estimate: None,
         baseline: None,
         load: None,
@@ -328,7 +332,7 @@ pub(crate) fn write_control_experiment(dir: &Path) -> (std::path::PathBuf, std::
         rpo_target_s: None,
         recovery: None,
     };
-    let toon = toon_format::encode_default(&exp).unwrap();
+    let toon = tumult_core::toon::write(&exp).unwrap();
     std::fs::write(&path, toon).unwrap();
     (path, events_file)
 }
@@ -387,6 +391,8 @@ pub(crate) fn journal_with_failure() -> tumult_core::types::Journal {
         halt: None,
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
+        people: None,
     }
 }
 
@@ -416,4 +422,22 @@ pub(crate) fn sample_k6_summary() -> serde_json::Value {
             "checks_failed": { "count": 5 }
         }
     })
+}
+
+// ── The tool policy of the admin ────────────────────────────
+
+/// The admin of the test allows the `process` steps of the experiment or
+/// game day at `path`: `HOME` is `dir`, and `dir/.tumult/tools.toon` holds
+/// an exact entry for each step. `env` keeps `HOME` for the test.
+pub(crate) fn admin_allows(env: &mut tumult_test_utils::EnvGuard, dir: &Path, path: &Path) {
+    env.set("HOME", dir);
+    let path = path.to_str().expect("a path in UTF-8");
+    tumult_test_utils::allow_steps_named_by(dir, dir, &[path]);
+}
+
+/// [`admin_allows`] under a lock of its own, kept by the guard it returns.
+pub(crate) fn as_admin_of(dir: &Path, path: &Path) -> tumult_test_utils::EnvGuard {
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    admin_allows(&mut env, dir, path);
+    env
 }

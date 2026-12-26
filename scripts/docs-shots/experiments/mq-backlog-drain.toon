@@ -15,10 +15,11 @@ steady_state_hypothesis:
     - name: backlog-empty
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "echo drained"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: drained
       tolerance:
         type: regex
         pattern: "^drained$"
@@ -27,9 +28,10 @@ method[1]:
   - name: burst-messages
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 1; echo burst-sent"
-      timeout_s: 5.0
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 1
 
 rollbacks[0]:

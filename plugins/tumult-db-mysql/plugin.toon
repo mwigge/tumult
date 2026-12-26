@@ -7,11 +7,115 @@ actions[2]:
   - name: kill-connections
     script: actions/kill-connections.sh
     description: Kill active MySQL connections to a database
+    fits[1]: mysql
+    programs[2]: dirname,"mysql|docker|podman"
+    arguments[8]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the mysql client inside this container, in place of mysql_host"
+      - name: mysql_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: mysql_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: mysql_password
+        type: text
+      - name: mysql_port
+        port_of: mysql_host
+        type: integer
+        default: "3306"
+        min: 1
+        max: 65535
+      - name: mysql_user
+        type: text
+        default: "root"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+      - name: only_idle
+        type: boolean
+        default: "false"
+        description: "Kill the idle connections only"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
+    programs[2]: dirname,mysql
+    arguments[7]:
+      - name: duration
+        type: integer
+        default: "10"
+        min: 0
+        max: 3600
+      - name: mysql_database
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: mysql_host
+        type: text
+        target: host
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: mysql_password
+        type: text
+      - name: mysql_port
+        port_of: mysql_host
+        type: integer
+        default: "3306"
+        min: 1
+        max: 65535
+      - name: mysql_table
+        type: text
+        required: true
+        pattern: "[a-zA-Z_][a-zA-Z0-9_.]*"
+      - name: mysql_user
+        type: text
+        default: "root"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
 
 probes[1]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active MySQL connections
+    fits[1]: mysql
+    programs[2]: dirname,"mysql|docker|podman"
+    arguments[6]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the mysql client inside this container, in place of mysql_host"
+      - name: mysql_host
+        type: text
+        target: host
+        reached_from: container
+        default: "localhost"
+        pattern: "(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|[0-9a-fA-F]*:[0-9a-fA-F:.]*"
+      - name: mysql_password
+        type: text
+      - name: mysql_port
+        port_of: mysql_host
+        type: integer
+        default: "3306"
+        min: 1
+        max: 65535
+      - name: mysql_user
+        type: text
+        default: "root"
+        pattern: "[a-zA-Z0-9_][a-zA-Z0-9_.@-]*"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"

@@ -61,6 +61,7 @@
 pub mod attribution;
 pub mod compliance;
 pub mod coverage;
+pub mod hidden;
 pub mod lineage;
 mod map;
 mod model;
@@ -81,5 +82,6 @@ pub use model::{
     Edge, EdgeRecord, EdgeRel, EgoGraph, EgoTuple, GraphDelta, Node, NodeKind, NodeSummary,
 };
 pub use topology::{
-    parse_topology, topology_delta, TopologyDoc, TopologyError, TopologyService, TOPOLOGY_RUN_ID,
+    parse_topology, topology_delta, topology_from_bytes, TopologyDoc, TopologyError,
+    TopologyService, TOPOLOGY_RUN_ID,
 };

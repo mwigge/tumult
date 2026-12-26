@@ -629,6 +629,9 @@ pub struct StarMap {
     /// With a `focus`: whether that node exists and the caller may see
     /// it. `false` comes with an empty map.
     pub focus_found: Option<bool>,
+    /// Only in the view of a blast radius: how the nodes depend on the focus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blast: Option<super::Blast>,
     pub depth: Option<u8>,
     pub disclaimer: &'static str,
     /// A source table was longer than its row limit: evidence edges,

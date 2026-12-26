@@ -99,7 +99,13 @@ fn report_of_a_run(title: &str, after: &str) -> (Journal, ReportDoc) {
 /// report of that run from a store that holds only its spans.
 fn report_of(title: &str, fault: &str) -> (Journal, ReportDoc) {
     let lab = Lab::new();
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
+    let experiment = lab.experiment(title, fault);
+    // The tool policy of the admin allows the process steps of the lab.
+    let policy = tumult_test_utils::tool_policy_for(&lab.0.path().join("policy"), &experiment);
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new(
+        policy,
+        std::collections::HashMap::new(),
+    ));
     let sampling = SamplingConfig {
         interval: Duration::from_millis(10),
         max_during_samples: 50,
@@ -108,10 +114,10 @@ fn report_of(title: &str, fault: &str) -> (Journal, ReportDoc) {
     };
     let (journal, spans) = capture_spans(|| {
         run_experiment_with_sampling(
-            &lab.experiment(title, fault),
+            &experiment,
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
             &sampling,
         )
         .expect("run")

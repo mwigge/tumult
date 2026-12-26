@@ -3,6 +3,8 @@ use crate::handler::{McpAuth, Role, TumultHandler, MAX_CONCURRENT_TOOL_CALLS};
 
 mod agent_child;
 mod arguments;
+mod callers;
+mod direct_runs;
 mod dispatch_roundtrip;
 mod gameday_autopilot;
 mod manual;
@@ -11,6 +13,8 @@ mod named_files;
 mod overwrites;
 mod resource_links;
 mod store_reads;
+mod tool_policy;
+mod written_paths;
 
 use crate::handler::test_support::{
     meta_with_authorization, stub_runtime, stub_runtime_with_bearer,
@@ -59,9 +63,11 @@ fn result_links(result: &CallToolResult) -> Vec<&Resource> {
         .collect()
 }
 
-/// Handler with no auth token, rooted at the given directory.
+/// Handler with no auth token, rooted at the given directory. Its operator
+/// allows the steps of the experiments in the directory now.
 fn open_handler(root: &std::path::Path) -> TumultHandler {
     TumultHandler::with_auth(root.to_path_buf(), McpAuth::none())
+        .with_tool_policy(crate::handler::test_support::operator_policy_of(root))
 }
 
 /// Point the home directory and the store at `dir` for as long as the
@@ -76,7 +82,7 @@ fn private_home(dir: &std::path::Path) -> tumult_test_utils::EnvGuard {
 /// Assert `structured` conforms to the schema advertised for `tool_name`:
 /// every required property is present and no undeclared keys appear.
 fn assert_conforms(tool_name: &str, structured: &serde_json::Value) {
-    let schema = output_schema_for(tool_name)
+    let schema = listed_output_schema(tool_name)
         .unwrap_or_else(|| panic!("'{tool_name}' must advertise an output schema"));
     let properties = schema["properties"].as_object().unwrap();
     let structured = structured.as_object().unwrap();

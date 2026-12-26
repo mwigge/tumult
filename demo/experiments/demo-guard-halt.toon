@@ -6,6 +6,7 @@ target:
   system: demo-app
   technology: http
   environment: demo
+blast_radius: "One container, demo-postgres, until the guard halts the run. demo-app is unhealthy for that time"
 
 regulatory:
   frameworks[1]: DORA
@@ -20,12 +21,13 @@ steady_state_hypothesis:
     - name: app-health-before
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "curl -sf -m 3 http://demo-app:8080/health"
-      tolerance:
-        type: regex
-        pattern: "ok"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/health"
+          body_contains: ok
+          timeout_s: 3
 
 guards[1]:
   - name: app-health-guard
@@ -33,28 +35,36 @@ guards[1]:
       name: app-health-watch
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "curl -sf -m 3 http://demo-app:8080/health"
-        timeout_s: 5.0
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/health"
+          body_contains: ok
+          timeout_s: 3
       tolerance:
         type: regex
-        pattern: "ok"
+        pattern: "\"status\":2[0-9][0-9]"
     min_breaches: 1
 
 method[1]:
   - name: pause-database
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker pause demo-postgres"
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: demo-postgres
     pause_after_s: 8.0
 
 rollbacks[1]:
   - name: restore-database
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker unpause demo-postgres || true"
+      type: script
+      plugin: tumult-containers
+      function: unpause-container
+      arguments:
+        container_id: demo-postgres
+        if_not: not-paused

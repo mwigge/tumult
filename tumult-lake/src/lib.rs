@@ -66,6 +66,8 @@ mod changes;
 #[cfg(feature = "duckdb")]
 mod dr;
 #[cfg(feature = "duckdb")]
+mod drafts;
+#[cfg(feature = "duckdb")]
 pub mod duckdb_store;
 #[cfg(feature = "duckdb")]
 mod entities;
@@ -132,17 +134,26 @@ mod version_order;
 #[cfg(feature = "duckdb")]
 mod webhooks;
 #[cfg(feature = "duckdb")]
+mod write_open;
+#[cfg(feature = "duckdb")]
 mod writer;
 
 #[cfg(feature = "duckdb")]
-pub use approvals::{approval_pin, ApprovalDecision, ApprovalRequest, CanonicalPin};
+pub use approvals::{
+    approval_pin, ApprovalDecision, ApprovalRequest, BoundTo, CanonicalPin, NewBinding, Release,
+};
 #[cfg(feature = "duckdb")]
-pub use auth::{SessionRow, TokenRow, UserRow};
+pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_API, TOKEN_FOR_MCP};
 pub use backend::{AnalyticsBackend, StoreStats};
 #[cfg(feature = "duckdb")]
 pub use changes::{ChangeFilter, ChangeSource, ServiceChange};
 #[cfg(feature = "duckdb")]
 pub use dr::{DrScope, DrTestFilter, DrTestPosition, DEFAULT_DR_EXERCISE_TYPES};
+#[cfg(feature = "duckdb")]
+pub use drafts::{
+    asked_last, draft_definition_id, DraftOf, KeptDraft, NewDraft, StoredDraft, DRAFT_WINDOW_NS,
+    MAX_DRAFTS, MAX_DRAFT_BYTES,
+};
 #[cfg(feature = "duckdb")]
 pub use entities::{
     entity_key, EntityApplied, EntityEventKind, EntityEventRow, EntityEvictions, EntityLimits,
@@ -173,7 +184,7 @@ pub use incidents::{
     LatestIncident, LinkChange, StoredImport,
 };
 #[cfg(feature = "duckdb")]
-pub use lake_lock::{lock_path, LakeInUse, LakeLock, LockError};
+pub use lake_lock::{lock_path, write_deadline, Hold, LakeInUse, LakeLock, LockError};
 #[cfg(feature = "duckdb")]
 pub use manual::{
     attachments_dir, stored_file, ActionItem, AttachmentKind, AuditProblem, AuditVerdict,

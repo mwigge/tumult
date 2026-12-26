@@ -44,14 +44,18 @@ the same error. The check looks at:
   there.
 - For a script step: that its script is in its plugin folder, and that each
   argument name can be a variable name.
+- That the [tool policy](../security/what-an-experiment-may-run.md) lets
+  every step run.
+- That the programs of the script steps and of the load are on the machine.
+  For `tumult validate` a missing one is a warning.
 - That the run has every [SLO](slo-in-a-run.md#which-runs-take-an-slo) an
   objective names. Each way to run gets its SLOs in one place:
 
 | Way to run | Its SLOs |
 |---|---|
 | `tumult run`, `tumult gameday run` | The files of `--slo` |
-| MCP `tumult_run_experiment`, `tumult_gameday_run` | The files of `slo_paths` |
-| A daemon run or a daemon GameDay | The SLOs the lake keeps, a draft or active. Validate, the dry run and `POST /api/runs` check them too, and say when an SLO is retired |
+| MCP `tumult_run_experiment`, `tumult_gameday_run`, over stdio | The files of `slo_paths` |
+| A daemon run, also one of MCP `tumult_submit_run`, or a daemon GameDay | The SLOs the lake keeps, a draft or active. Validate, the dry run and `POST /api/runs` check them too, and say when an SLO is retired |
 | MCP autopilot playbooks | None |
 
 | Way to run | When it checks | Where the error goes |
@@ -59,8 +63,9 @@ the same error. The check looks at:
 | `tumult validate`, `tumult run`, `tumult run --dry-run` | Before the first step | The terminal, exit code `1` |
 | `tumult gameday run` | Every experiment, before the first one starts | The terminal, with the file of the experiment |
 | MCP `tumult_validate`, `tumult_run_experiment`, `tumult_gameday_run` and autopilot playbooks | Before the first step | The error of the tool |
-| A daemon run from Krönika or the API, and a scheduled run | When the run starts, before any step | The run: state `failed`, the error, and `execution_failed` in its audit trail |
-| A daemon GameDay | Every experiment, before the first one starts | The GameDay run, in the same way |
+| A daemon run from Krönika or the API | At validate, the dry run, the request and the approval, and again when the run starts | The answer, with each refusal and its rule. After the start, the run: state `failed`, the error, and `execution_failed` in its audit trail |
+| A scheduled run | At its approval when it needs one, and when it starts, before any step | The run, in the same way |
+| A daemon GameDay | Every experiment, at validate and at the start of the campaign, before the first one starts | The answer, or the GameDay run |
 
 So a GameDay with one bad experiment runs nothing, and its error names that
 experiment. An experiment that fails while a GameDay of the CLI or MCP runs,
@@ -200,8 +205,9 @@ Every table is in [What the lake holds](../operate/lake-tables.md).
 - Only one process can write a lake. It holds a lock on the file next to
   the lake, `lake.duckdb.lock`, and a running daemon holds it all the time.
   A run that would import into a lake that another process writes stops
-  before its first step, and the error says to set `TUMULT_DAEMON_URL` or to
-  pass `--no-ingest`. See [one writer per lake](cli-reference.md#one-writer-per-lake).
+  before its first step, and the error says to set `TUMULT_DAEMON_URL` and
+  `TUMULT_DAEMON_TOKEN` or to pass `--no-ingest`. So does a run whose daemon
+  would refuse its journal. See [one writer per lake](cli-reference.md#one-writer-per-lake).
 - Spans, metrics and logs go out only when `OTEL_EXPORTER_OTLP_ENDPOINT` is
   set. See [observability setup](observability-setup.md).
 

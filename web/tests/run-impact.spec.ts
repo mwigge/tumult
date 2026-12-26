@@ -95,7 +95,10 @@ const impact = {
     impact_peak: 4.2 as number | null,
     degenerate_band: false,
     provenance,
-    probes: [probe, { probe: 'error-rate', error: 'no during-phase samples' }] as unknown[],
+    probes: [
+        probe,
+        { probe: 'error-rate', error: 'it has no sample from the time of the fault' },
+    ] as unknown[],
 };
 
 type Answer = { status: number; body: unknown; delayMs?: number };
@@ -197,7 +200,7 @@ test('run page shows the counterfactual impact with band, fault window and prove
     await expect(page.getByTestId('impact-degenerate')).toHaveCount(0);
     await expect(page.getByTestId('impact-error')).toHaveCount(0);
     // A probe that could not be compared says why instead of drawing a chart.
-    await expect(panel).toContainText('no during-phase samples');
+    await expect(panel).toContainText('it has no sample from the time of the fault');
     // The chart is a canvas: its name is what assistive technology gets.
     await expect(
         panel.getByRole('img', { name: /p95-latency.*observed.*counterfactual/ }),
@@ -407,7 +410,7 @@ test('a run with no evaluable probe has a recovery that is not measurable', asyn
         evaluated_probes: 0,
         impact_peak: null,
         provenance: null,
-        probes: [{ probe: 'error-rate', error: 'no during-phase samples' }],
+        probes: [{ probe: 'error-rate', error: 'it has no sample from the time of the fault' }],
     };
     await mockApi(page, { status: 200, body });
     await page.goto('/runs/run-1');
@@ -416,11 +419,13 @@ test('a run with no evaluable probe has a recovery that is not measurable', asyn
     await expect(summary).not.toContainText('not recovered');
     await expect(summary).not.toContainText('undetermined');
     await expect(page.getByTestId('impact-not-measurable')).toContainText(
-        'none of the 1 probe could be evaluated',
+        'the probe could not be compared, so there is no recovery to report',
     );
     await expect(page.getByTestId('impact-unrecovered')).toHaveCount(0);
     await expect(page.getByTestId('impact-undetermined')).toHaveCount(0);
-    await expect(page.getByTestId('impact')).toContainText('no during-phase samples');
+    await expect(page.getByTestId('impact')).toContainText(
+        'it has no sample from the time of the fault',
+    );
 });
 
 // The headline is what the daemon says it is, not what the counts suggest.

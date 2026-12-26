@@ -14,6 +14,7 @@ use serde_json::Value;
 use tumult_compliance::dora::coverage::Matrix;
 use tumult_compliance::dora::loader::{self, Loaded, Request};
 use tumult_compliance::dora::model::{days_from_civil, Evidence, SloCost};
+use tumult_compliance::dora::oscal_results::assessment_results;
 use tumult_compliance::dora::params::HouseParams;
 use tumult_compliance::dora::report;
 use tumult_core::slo::{test_advice, SloDefinition, SloImpact, TestPolicy};
@@ -385,4 +386,181 @@ fn the_slo_a_run_named_does_not_change_the_status_of_a_testing_row() {
         };
         assert_eq!(rows(&cited), rows(&plain), "Art. {article}");
     }
+}
+
+/// A run that one person asked for and approved is told as such, and never
+/// as one that another person looked at.
+#[test]
+fn a_run_approved_by_the_person_who_asked_for_it_says_so_in_every_row() {
+    let by = |requested_by: &str, approved_by: Option<&str>| {
+        Some(tumult_core::types::RunPeople {
+            requested_by: Some(requested_by.into()),
+            approved_by: approved_by.map(str::to_string),
+            ..tumult_core::types::RunPeople::default()
+        })
+    };
+    let mut runs = runs();
+    runs[0].0.people = by("olga", Some("olga"));
+    runs[1].0.people = by("olga", Some("root"));
+    runs[2].0.people = by("olga", None);
+    let lake = Lake::with(runs);
+
+    let view = lake.article("24");
+
+    let told = |run: &str| evidence_row(&view, "dora.art24.6", run)["approval"].clone();
+    assert_eq!(told("r-care"), "approved by the person who asked for it");
+    for run in ["r-plain", "r-draft", "r-two"] {
+        assert_eq!(told(run), Value::Null, "{run}");
+    }
+}
+
+/// The words for a run that an admin started by break-glass.
+const BROKEN_GLASS: &str = "an admin let it start without an approval (break-glass)";
+
+/// A run that an admin started by break-glass had no approval. A row that
+/// said nothing would claim that another person approved it.
+#[test]
+fn a_run_started_by_break_glass_says_so_in_the_view_and_in_the_oscal_results() {
+    let mut runs = runs();
+    for (journal, _) in &mut runs {
+        journal.people = Some(tumult_core::types::RunPeople {
+            requested_by: Some("olga".into()),
+            break_glass_by: Some("root".into()),
+            ..tumult_core::types::RunPeople::default()
+        });
+    }
+    let lake = Lake::with(runs);
+
+    let view = lake.article("24");
+    let loaded = lake.loaded_at(as_of());
+    let matrix = Matrix::build(&loaded.inputs, &lake.params);
+    let results = assessment_results(&loaded, &matrix, None, None).expect("the results");
+
+    let row = evidence_row(&view, "dora.art24.6", "r-plain");
+    assert_eq!(row["approval"], BROKEN_GLASS);
+    let results = serde_json::to_string(&results).expect("JSON");
+    let said = format!("Its approval: {BROKEN_GLASS}.");
+    assert!(results.contains(&said), "{results}");
+}
+
+/// A run of an allowed test needed no approval. Its row and the OSCAL results
+/// say who allowed the test, where and when.
+#[test]
+fn a_run_of_an_allowed_test_says_why_nobody_approved_it() {
+    let lake = Lake::new();
+    let writer = lake.store.writer().unwrap();
+    let why = "root allowed this test in dev, on 2026-12-25";
+    for (n, evidence) in ["r-care", "r-plain", "r-draft", "r-two"].iter().enumerate() {
+        let run = tumult_lake::NewRun {
+            id: format!("run-{n}"),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: Some("olga".into()),
+        };
+        writer
+            .insert_allowed_run(&run, None, None, Some(why))
+            .unwrap();
+        writer
+            .execute(
+                "UPDATE runs SET experiment_id = ? WHERE id = ?",
+                [(*evidence).to_string(), run.id],
+            )
+            .unwrap();
+    }
+    drop(writer);
+
+    let view = lake.article("24");
+    let loaded = lake.loaded_at(as_of());
+    let matrix = Matrix::build(&loaded.inputs, &lake.params);
+    let results = assessment_results(&loaded, &matrix, None, None).expect("the results");
+
+    let said = format!("started without an approval: {why}");
+    let row = evidence_row(&view, "dora.art24.6", "r-plain");
+    assert_eq!(row["approval"], said);
+    let results = serde_json::to_string(&results).expect("JSON");
+    assert!(
+        results.contains(&format!("Its approval: {said}.")),
+        "{results}"
+    );
+}
+
+/// Runs of a version that kept no names with the evidence: the requests and
+/// the decisions of the daemon still tell who it was, or that it is not
+/// known. A run that needed no approval says nothing.
+#[test]
+fn an_older_run_says_what_its_approval_request_says_of_the_approver() {
+    use tumult_lake::approvals::{ApprovalDecision, ApprovalRequest};
+    let lake = Lake::new();
+    let writer = lake.store.writer().unwrap();
+    for (run, asked_by, approver) in [
+        ("r-care", "synthetic", "anonymous"),
+        ("r-plain", "synthetic", "root"),
+        ("r-draft", "olga", "root"),
+    ] {
+        writer
+            .insert_run(&tumult_lake::NewRun {
+                id: format!("run-{run}"),
+                registry_id: "reg-1".into(),
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .unwrap();
+        writer
+            .execute(
+                "UPDATE runs SET experiment_id = ? WHERE id = ?",
+                [run.to_string(), format!("run-{run}")],
+            )
+            .unwrap();
+        writer
+            .insert_approval_request(&ApprovalRequest {
+                run_id: format!("run-{run}"),
+                tier: "T1".into(),
+                pin_hash: "pin".into(),
+                env: "dev".into(),
+                target: None,
+                quorum_required: 1,
+                requested_by: asked_by.into(),
+                requested_at_ns: 1,
+                expires_at_ns: 9,
+                tools: None,
+            })
+            .unwrap();
+        writer
+            .insert_approval_decision(&ApprovalDecision {
+                run_id: format!("run-{run}"),
+                approver: approver.into(),
+                decision: "approved".into(),
+                note: None,
+                decided_at_ns: 2,
+                outside_production: true,
+            })
+            .unwrap();
+    }
+    drop(writer);
+
+    let view = lake.article("24");
+
+    let told = |run: &str| evidence_row(&view, "dora.art24.6", run)["approval"].clone();
+    assert_eq!(told("r-care"), "approved by the person who asked for it");
+    assert_eq!(
+        told("r-plain"),
+        "not known whether another person approved it"
+    );
+    assert_eq!(told("r-draft"), Value::Null);
+    assert_eq!(told("r-two"), Value::Null);
+
+    // An admin broke the glass: no approval started it.
+    lake.store
+        .writer()
+        .unwrap()
+        .execute(
+            "UPDATE approval_requests SET break_glass = TRUE WHERE run_id = ?",
+            ["run-r-plain"],
+        )
+        .unwrap();
+    let view = lake.article("24");
+    let glass = &evidence_row(&view, "dora.art24.6", "r-plain")["approval"];
+    assert_eq!(glass, BROKEN_GLASS);
 }

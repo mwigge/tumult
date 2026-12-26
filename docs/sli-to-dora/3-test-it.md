@@ -42,8 +42,7 @@ its last whole day. It gives one band, with a reason in plain words.
 1. Open **SLOs** in Krönika. The column **Test advice** shows the band of
    each SLO. Point at a band to read its reason.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/slos-advice.png, the
-   list of SLOs with the column Test advice. -->
+   ![The list of SLOs with the column Test advice](../images/3.0/screenshots/slos-advice.png)
 
 2. Read the advice of the two SLOs of api-worker. **Jobs are accepted**
    reads care: about a quarter of its budget is left. **Jobs are accepted
@@ -69,15 +68,14 @@ its last whole day. It gives one band, with a reason in plain words.
    <http://localhost:8088/tour/> and select **From SLO to DORA**. Under
    **Read the test advice**, the tour shows the same two bands.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-advice.png, the
-   two SLOs with care and protect, each with its reason. -->
+   ![The two SLOs with care and protect, each with its reason](../images/3.0/screenshots/tour-slo-advice.png)
 
 6. Tick **I understand this breaks a part of the demo app of this stack**
-   and select **Run the lesson**. The experiment freezes a simulated
-   api-worker for 3 seconds. The run takes about 10 seconds.
+   and select **Run the lesson**. The tour asks for the run. Approve it in
+   Krönika as `admin`. The experiment freezes a simulated api-worker for 3
+   seconds. The run takes about 10 seconds.
 
-   <!-- Screenshot to come: docs/images/3.0/screenshots/tour-slo-run.png, the
-   two calls of the lesson, each with Pass. -->
+   ![The three calls of the lesson, each with Pass](../images/3.0/screenshots/tour-slo-run.png)
 
 The step by step lesson is
 [From SLO to DORA in the tour](../get-started/tour-slo-to-dora.md).
@@ -85,8 +83,8 @@ The step by step lesson is
 ## What you see
 
 Below the calls, one line for each SLO says the band at the start of the
-run and what the run cost, such as `Band at start: care. 2 of 5 events
-bad, budget burned 0.02 %.`
+run and what the run cost, such as `Band at start: care. Bad events: 2.
+Budget burned: 0.02 %.`
 
 The freeze breaks the promise of the SLO on purpose. So the verdict of the
 objective is breached, and the run is completed.
@@ -98,7 +96,8 @@ objective is breached, and the run is completed.
 | Krönika, the API or a schedule | The SLOs the lake keeps, a draft or active |
 | `tumult run` | `--slo <file>`, once for each SLO |
 | `tumult gameday run` | `--slo <file>`, for every experiment of the GameDay |
-| An agent over MCP, `tumult_run_experiment` | `slo_paths`, a list of SLO files in the workspace |
+| An agent over HTTP, `tumult_submit_run` | The SLOs the lake keeps, as for Krönika |
+| An agent on your machine, `tumult_run_experiment` | `slo_paths`, a list of SLO files in the workspace |
 
 A run that names an SLO it does not have stops before its first step. To
 use an SLO saved in Krönika in `tumult run`, copy its file from the page
@@ -123,8 +122,7 @@ The SLO of the shop reads care, so the lab does not start the heavy test.
 
 ![The page of the SLO lab-checkout-availability with its test advice](../images/3.0/screenshots/kronika-budget-slo.png)
 
-<!-- Screenshot to come: docs/images/3.0/screenshots/resilience-budget-refused.png,
-the lesson that says why the lab does not start the heavy test. -->
+![The lesson that says why the lab does not start the heavy test](../images/3.0/screenshots/resilience-budget-refused.png)
 
 ![The run with the test advice at its start](../images/3.0/screenshots/resilience-budget-run.png)
 

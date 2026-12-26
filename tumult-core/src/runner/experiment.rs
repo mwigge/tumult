@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::controls::{ControlRegistry, LifecycleEvent};
 use crate::engine::{conclude, Conclusion, RunFacts};
 use crate::execution::{actions_succeeded as method_actions_succeeded, probes_held};
+use crate::tool_policy::ToolPolicyRecord;
 use crate::types::{
     ActivityStatus, ActivityType, BlastRadiusRecord, Experiment, ExperimentStatus,
     HypothesisResult, Journal, ObjectiveOutcome, PostResult, SamplePhase, TargetVersion,
@@ -17,13 +18,14 @@ use opentelemetry::trace::{TraceContextExt, Tracer};
 use opentelemetry::KeyValue;
 
 use super::activity::{evaluate_hypothesis, execute_activities, run_rollbacks};
-use super::guard::{finish_guard_monitor, spawn_guard_monitor};
+use super::guard::{finish_guard_monitor, spawn_guard_monitor, Watched};
 use super::load::{self, LoadEnd};
 use super::nfr;
 use super::phases::{
     build_post_result, collect_post_samples, compute_analysis, samples_for_journal,
 };
 use super::sampler::{finish_during_sampler, spawn_during_sampler};
+use super::settle::{settle_run, Due};
 use super::telemetry::{epoch_nanos_now, make_interrupted_journal};
 use super::{ActivityExecutor, RunConfig, RunnerError, SamplingConfig, TRACER_NAME};
 
@@ -45,6 +47,39 @@ pub fn run_orphan_rollback(
         &crate::execution::RollbackStrategy::Always,
         true,
     )
+}
+
+/// Whether `experiment` rolls back only once its method started, and no
+/// step of its method started: the target is as the run found it. It goes
+/// by the steps, not by what stopped the run: a step that started and was
+/// ended at once may have left its fault, so it is undone. A skipped step
+/// was stopped before its provider got it.
+#[must_use]
+pub fn injected_nothing(
+    experiment: &Experiment,
+    method_results: &[crate::types::ActivityResult],
+) -> bool {
+    experiment.rollbacks_only_after_method
+        && method_results
+            .iter()
+            .all(|result| result.status == ActivityStatus::Skipped)
+}
+
+/// Fail the first step of the method, whose outage `guard` waited for and no
+/// look saw.
+fn outage_not_seen(method_results: &mut [crate::types::ActivityResult], guard: &str) {
+    let Some(fault) = method_results
+        .first_mut()
+        .filter(|step| step.status == ActivityStatus::Succeeded)
+    else {
+        return;
+    };
+    fault.status = ActivityStatus::Failed;
+    fault.error = Some(format!(
+        "the outage was not seen: the step says that it ran, and each look of the guard '{guard}' \
+         found the target healthy. So this run shows nothing. The step did nothing, or the target \
+         was back before the next look. Check what the step does there, then run it again"
+    ));
 }
 
 /// Run an experiment through the five-phase lifecycle with the
@@ -97,13 +132,48 @@ pub fn run_experiment_with_sampling(
     sampling: &SamplingConfig,
 ) -> Result<Journal, RunnerError> {
     crate::slo::check_named(&experiment.nfr, &config.slos)?;
+    // The tool policy judges the whole plan before anything runs: a run
+    // with a refused step, a refused rollback among them, does not start.
+    let tool_policy = executor
+        .clear_plan(experiment)
+        .map_err(RunnerError::ToolPolicy)?;
+    // Every entry point read each value of the host the plan names before
+    // the run: the journal names them.
+    let tool_policy =
+        ToolPolicyRecord::with_host_read(tool_policy, &crate::engine::host_read_of(experiment));
+    let had = executor.installed().len();
+    match executor.prepare(experiment, config.cancellation_token.as_ref()) {
+        Ok(()) => {}
+        // A stop while the run was made ready: the run below ends as an
+        // interrupted one before its first step.
+        Err(_) if super::activity::is_cancelled(config.cancellation_token.as_ref()) => {}
+        Err(refusal) => return Err(RunnerError::ToolPolicy(refusal)),
+    }
+    let tool_policy =
+        ToolPolicyRecord::with_packages(tool_policy, executor.installed().split_off(had));
+    let journal = run_cleared(experiment, executor, controls, config, sampling)?;
+    Ok(Journal {
+        tool_policy,
+        ..journal
+    })
+}
+
+/// [`run_experiment_with_sampling`] once the tool policy cleared the plan.
+#[allow(clippy::too_many_lines)]
+fn run_cleared(
+    experiment: &Experiment,
+    executor: &Arc<dyn ActivityExecutor>,
+    controls: &Arc<ControlRegistry>,
+    config: &RunConfig,
+    sampling: &SamplingConfig,
+) -> Result<Journal, RunnerError> {
     if config.baseline_mode == super::BaselineMode::Only {
         return run_probe_only(experiment, executor, config);
     }
     let load_executor = experiment
         .load
         .as_ref()
-        .map(|declared| load::executor_for(declared, config))
+        .map(|declared| load::executor_for(declared, config, Some(executor.as_ref())))
         .transpose()?;
     if experiment.method.is_empty() {
         return Err(RunnerError::EmptyMethod);
@@ -113,15 +183,20 @@ pub fn run_experiment_with_sampling(
     if let Some(ref token) = config.cancellation_token {
         if token.is_cancelled() {
             let now = epoch_nanos_now();
-            return Ok(make_interrupted_journal(experiment, now));
+            return Ok(make_interrupted_journal(
+                experiment,
+                config.id_of_the_run(),
+                now,
+            ));
         }
     }
 
     let run = RunStart {
         experiment,
+        executor,
         controls,
         config,
-        experiment_id: uuid::Uuid::new_v4().to_string(),
+        experiment_id: config.id_of_the_run(),
         started: Instant::now(),
         started_at_ns: epoch_nanos_now(),
     };
@@ -134,7 +209,10 @@ pub fn run_experiment_with_sampling(
             KeyValue::new("resilience.experiment.id", run.experiment_id.clone()),
             KeyValue::new("resilience.test.kind", experiment.kind.to_string()),
         ];
-        root_attrs.extend(super::telemetry::experiment_target_attributes(experiment));
+        root_attrs.extend(super::telemetry::experiment_target_attributes(
+            experiment,
+            config.environment_of(experiment),
+        ));
         let builder = tracer
             .span_builder("resilience.experiment")
             .with_attributes(root_attrs);
@@ -183,14 +261,9 @@ pub fn run_experiment_with_sampling(
     if hypothesis_before_met == Some(false) {
         let ended = run.ended(ExperimentStatus::Aborted);
 
-        // Run rollbacks if strategy says so and there are rollbacks to run
-        let rollback_results = run_rollbacks(
-            experiment,
-            executor,
-            controls,
-            &config.rollback_strategy,
-            true,
-        );
+        // Run rollbacks if strategy says so and there are rollbacks to run,
+        // unless the experiment runs them only once its method started.
+        let rollback_results = run.settle(!experiment.rollbacks_only_after_method, true);
 
         return Ok(run.finish(Journal {
             steady_state_before: hypothesis_before,
@@ -204,6 +277,7 @@ pub fn run_experiment_with_sampling(
         if token.is_cancelled() {
             return Ok(run.finish(Journal {
                 steady_state_before: hypothesis_before,
+                rollback_results: run.settle(false, false),
                 ..run.ended(ExperimentStatus::Interrupted)
             }));
         }
@@ -217,8 +291,19 @@ pub fn run_experiment_with_sampling(
     {
         Ok(running) => running,
         Err(error) => {
-            run.finish(run.ended(ExperimentStatus::Failed));
-            return Err(error);
+            // A probe of the hypothesis may have left something: it is ended
+            // and said here too.
+            let ended = run.finish(Journal {
+                rollback_results: run.settle(false, false),
+                ..run.ended(ExperimentStatus::Failed)
+            });
+            return Err(match super::settle::left_of(&ended.rollback_results) {
+                Some(left) => RunnerError::Left {
+                    left: left.to_string(),
+                    error: Box::new(error),
+                },
+                None => error,
+            });
         }
     };
 
@@ -244,6 +329,7 @@ pub fn run_experiment_with_sampling(
     // interval and cancels `method_token` the moment a guard breaches its
     // safe-condition tolerance `min_breaches` times in a row.
     let method_started = Instant::now();
+    let method_started_ns = epoch_nanos_now();
     let guard_monitor = spawn_guard_monitor(
         experiment,
         executor,
@@ -254,7 +340,7 @@ pub fn run_experiment_with_sampling(
 
     let effective_max_faults = experiment.max_concurrent_faults;
 
-    let (method_results, peak_concurrent_faults) = execute_activities(
+    let (mut method_results, peak_concurrent_faults) = execute_activities(
         &experiment.method,
         executor.as_ref(),
         controls.as_ref(),
@@ -263,17 +349,31 @@ pub fn run_experiment_with_sampling(
     );
     controls.emit(&LifecycleEvent::AfterMethod);
 
-    // An action that failed means the fault was not applied as written. A
-    // probe that did not hold is a finding about the target under the fault.
-    let actions_succeeded = method_actions_succeeded(&method_results);
-    let method_probes_held = probes_held(&method_results);
-
     let (during_result, mut probe_samples) = during_sampler
         .map(|sampler| finish_during_sampler(sampler, sampling.interval.as_secs_f64()))
         .unwrap_or_default();
 
     // Stop the guard monitor and learn whether a guard pulled the plug.
-    let halt = guard_monitor.and_then(finish_guard_monitor);
+    let Watched { halt, not_seen } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
+
+    // A planned outage that no look saw is no evidence of anything: the step
+    // that was to make it did not do what it says. The samples of the steady
+    // state are looks too, those in the time of the outage.
+    if let Some(not_seen) = not_seen {
+        let until = i64::try_from(not_seen.until.as_nanos()).unwrap_or(i64::MAX);
+        let until = method_started_ns.saturating_add(until);
+        if !probe_samples
+            .iter()
+            .any(|look| !look.ok && look.ts_ns < until)
+        {
+            outage_not_seen(&mut method_results, &not_seen.guard);
+        }
+    }
+
+    // An action that failed means the fault was not applied as written. A
+    // probe that did not hold is a finding about the target under the fault.
+    let actions_succeeded = method_actions_succeeded(&method_results);
+    let method_probes_held = probes_held(&method_results);
 
     let blast_radius = build_blast_radius(
         experiment.blast_radius.clone(),
@@ -289,13 +389,7 @@ pub fn run_experiment_with_sampling(
         drop(load_span_guard);
 
         let rollback_started = Instant::now();
-        let rollback_results = run_rollbacks(
-            experiment,
-            executor,
-            controls,
-            &config.rollback_strategy,
-            true,
-        );
+        let rollback_results = run.settle(!injected_nothing(experiment, &method_results), true);
         halt.rollback_ms = elapsed_ms(&rollback_started);
 
         let status = ExperimentStatus::Halted;
@@ -336,13 +430,7 @@ pub fn run_experiment_with_sampling(
         let load_result = load::stop_load(load_handle, load_executor.as_ref(), LoadEnd::Abort);
         drop(load_span_guard);
 
-        let rollback_results = run_rollbacks(
-            experiment,
-            executor,
-            controls,
-            &config.rollback_strategy,
-            true,
-        );
+        let rollback_results = run.settle(!injected_nothing(experiment, &method_results), true);
 
         let status = ExperimentStatus::Interrupted;
         let analysis = compute_analysis(experiment, &status, None, None);
@@ -456,15 +544,12 @@ pub fn run_experiment_with_sampling(
     });
 
     // -- Rollbacks
-    let rollback_results = run_rollbacks(
-        experiment,
-        executor,
-        controls,
-        &config.rollback_strategy,
-        needs_rollback,
-    );
+    let mut rollback_results = run.settle(true, needs_rollback);
 
-    let status = if super::activity::is_cancelled(config.cancellation_token.as_ref()) {
+    // The look at what the run left takes a while. A stop that was accepted
+    // in that time gets the rollback it asks for.
+    let status = if run.is_stopped() {
+        run.roll_back_if_it_did_not(&mut rollback_results, &method_results);
         ExperimentStatus::Interrupted
     } else {
         status
@@ -497,7 +582,8 @@ pub fn run_experiment_with_sampling(
 /// A run that has a root span: what every way it ends needs.
 struct RunStart<'a> {
     experiment: &'a Experiment,
-    controls: &'a ControlRegistry,
+    executor: &'a Arc<dyn ActivityExecutor>,
+    controls: &'a Arc<ControlRegistry>,
     config: &'a RunConfig,
     experiment_id: String,
     started: Instant,
@@ -526,13 +612,59 @@ impl RunStart<'_> {
         self.seal(journal)
     }
 
+    /// Roll the run back, when that is `due` and its strategy says so for
+    /// an end that calls for it (`needed`), and settle it: the results of
+    /// its rollbacks, and an entry for what is left.
+    fn settle(&self, due: bool, needed: bool) -> Vec<crate::types::ActivityResult> {
+        let due = if due {
+            Due::ByStrategy { needed }
+        } else {
+            Due::Never
+        };
+        settle_run(
+            self.experiment,
+            self.executor,
+            self.controls,
+            &self.config.rollback_strategy,
+            due,
+        )
+    }
+
     fn tell_controls_it_ended(&self) {
         self.controls.emit(&LifecycleEvent::AfterExperiment);
     }
 
+    /// Whether a stop was asked for by now.
+    fn is_stopped(&self) -> bool {
+        super::activity::is_cancelled(self.config.cancellation_token.as_ref())
+    }
+
+    /// Undo the fault for a stop that came after `results` were settled,
+    /// unless a rollback ran, there is none, or the run injected nothing.
+    fn roll_back_if_it_did_not(
+        &self,
+        results: &mut Vec<crate::types::ActivityResult>,
+        method_results: &[crate::types::ActivityResult],
+    ) {
+        if super::settle::rolled_back(results)
+            || self.experiment.rollbacks.is_empty()
+            || injected_nothing(self.experiment, method_results)
+        {
+            return;
+        }
+        *results = self.settle(true, true);
+    }
+
     /// Count the failed rollbacks of `journal`, and close the run with it
-    /// ([`seal`]).
-    fn seal(&self, journal: Journal) -> Journal {
+    /// ([`seal`]). A control may have run a step after the run was settled:
+    /// what it left counts too.
+    fn seal(&self, mut journal: Journal) -> Journal {
+        if !self.experiment.controls.is_empty()
+            && super::settle::left_of(&journal.rollback_results).is_none()
+        {
+            journal.rollback_results.extend(self.settle(false, false));
+        }
+        self.stopped_after_the_verdict(&mut journal);
         let failed = journal
             .rollback_results
             .iter()
@@ -543,6 +675,33 @@ impl RunStart<'_> {
             ..journal
         };
         seal(journal, self.experiment, self.config, &self.started)
+    }
+}
+
+impl RunStart<'_> {
+    /// A stop that came after the verdict, while the controls heard the end or
+    /// in the last look: it gets its rollback, and the run is interrupted.
+    fn stopped_after_the_verdict(&self, journal: &mut Journal) {
+        let judged = matches!(
+            journal.status,
+            ExperimentStatus::Completed | ExperimentStatus::Deviated | ExperimentStatus::Failed
+        );
+        if !judged || !self.is_stopped() || journal.method_results.is_empty() {
+            return;
+        }
+        let Journal {
+            rollback_results,
+            method_results,
+            ..
+        } = journal;
+        self.roll_back_if_it_did_not(rollback_results, method_results);
+        journal.status = ExperimentStatus::Interrupted;
+        journal.analysis = compute_analysis(
+            self.experiment,
+            &journal.status,
+            journal.post_result.as_ref(),
+            journal.objectives.as_ref(),
+        );
     }
 }
 
@@ -628,10 +787,7 @@ fn seal(
     }
     record_outcome_on_root_span(&journal);
     log_completed(&journal);
-    let environment = experiment
-        .target
-        .as_ref()
-        .and_then(|target| target.environment.as_deref());
+    let environment = config.environment_of(experiment);
     record_experiment_outcome(
         started,
         journal.status == ExperimentStatus::Completed,
@@ -797,7 +953,11 @@ fn run_probe_only(
     let started = Instant::now();
     let now = epoch_nanos_now();
     if super::activity::is_cancelled(config.cancellation_token.as_ref()) {
-        return Ok(make_interrupted_journal(experiment, now));
+        return Ok(make_interrupted_journal(
+            experiment,
+            config.id_of_the_run(),
+            now,
+        ));
     }
     // Definition controls may execute actions; only a fresh empty registry is
     // appropriate for a promised fault-free observation.
@@ -809,8 +969,7 @@ fn run_probe_only(
     } else {
         ExperimentStatus::Aborted
     };
-    let mut journal =
-        Journal::for_experiment(experiment, uuid::Uuid::new_v4().to_string(), status, now);
+    let mut journal = Journal::for_experiment(experiment, config.id_of_the_run(), status, now);
     journal
         .experiment_title
         .push_str(" [baseline-only observation]");

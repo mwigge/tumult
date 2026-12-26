@@ -42,6 +42,7 @@ async fn main() -> ExitCode {
         }
     };
 
+    lead_a_session();
     let proxy = Proxy::new(spec.listen, spec.upstream, spec.profile);
     let listener = match proxy.bind().await {
         Ok(listener) => listener,
@@ -65,6 +66,20 @@ async fn main() -> ExitCode {
         return failed(spec.listen, &e);
     }
     ExitCode::SUCCESS
+}
+
+/// Lead a session of its own, which the run claims: the end of the run ends
+/// the proxy. A stop of the terminal that started the run does not.
+fn lead_a_session() {
+    #[cfg(unix)]
+    if let Err(error) = rustix::process::setsid() {
+        // It leads one already, or its group: it is found by its folder.
+        tracing::warn!(
+            name: "net.proxyd.session.not_led",
+            { error.type = "io", error.message = %err(&std::io::Error::from(error)) },
+            "the chaos proxy leads no session of its own"
+        );
+    }
 }
 
 /// Logs why the proxy on `listen` failed, as the event the spawning action

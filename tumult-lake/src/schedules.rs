@@ -29,7 +29,8 @@ pub struct ScheduleRow {
     /// `runs.params_json`); `None` for none.
     pub vars_json: Option<String>,
     /// Execution environment, tier-classified at fire time like
-    /// `POST /api/runs` (`"dev"` default).
+    /// `POST /api/runs`. Empty when the one who made the schedule named
+    /// none: see [`Self::environment`].
     pub env: String,
     pub target: Option<String>,
     pub enabled: bool,
@@ -38,6 +39,17 @@ pub struct ScheduleRow {
     pub last_run_id: Option<String>,
     pub created_by: Option<String>,
     pub created_at_ns: i64,
+}
+
+impl ScheduleRow {
+    /// The environment its runs go to: `dev` when none was named.
+    #[must_use]
+    pub fn environment(&self) -> &str {
+        if self.env.is_empty() {
+            return "dev";
+        }
+        &self.env
+    }
 }
 
 impl Writer {
@@ -93,7 +105,7 @@ impl Writer {
     pub fn schedule_fired(
         &self,
         id: &str,
-        run_id: Option<&str>,
+        run_id: &str,
         fired_at_ns: i64,
         next_run_at_ns: i64,
     ) -> Result<(), StoreError> {
@@ -101,6 +113,17 @@ impl Writer {
             sql::schedules::FIRED,
             params![fired_at_ns, run_id, next_run_at_ns, id],
         )?;
+        Ok(())
+    }
+
+    /// Move a schedule that was due and made no run to its next fire. Its
+    /// last run stays the one it was.
+    ///
+    /// # Errors
+    /// Returns an error if the update fails.
+    pub fn schedule_moved_on(&self, id: &str, next_run_at_ns: i64) -> Result<(), StoreError> {
+        self.conn
+            .execute(sql::schedules::MOVED_ON, params![next_run_at_ns, id])?;
         Ok(())
     }
 }

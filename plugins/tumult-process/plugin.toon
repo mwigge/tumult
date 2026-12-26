@@ -7,17 +7,118 @@ actions[3]:
   - name: kill-process
     script: actions/kill-process.sh
     description: Kill a process by PID, name, or pattern
+    on_a_service: listed
+    programs[6]: awk,dirname,pgrep,ps,tr,wc
+    arguments[5]:
+      - name: count
+        type: integer
+        default: "1"
+        min: 1
+        max: 16
+        description: "How many processes a name or a pattern may signal, 1 to 16 (default: 1)"
+      - name: name
+        type: text
+        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Whole process name to kill, matched with pgrep -x (optional)"
+      - name: pattern
+        type: text
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to kill with pgrep -f (optional)"
+      - name: pid
+        type: integer
+        min: 2
+        max: 4194304
+        description: "Process ID to kill (optional, preferred)"
+      - name: signal
+        type: text
+        default: "KILL"
+        pattern: "[a-zA-Z0-9]+"
+        description: "Signal to send"
   - name: suspend-process
     script: actions/suspend-process.sh
     description: Suspend a process (SIGSTOP)
+    on_a_service: listed
+    programs[6]: awk,dirname,pgrep,ps,tr,wc
+    arguments[4]:
+      - name: count
+        type: integer
+        default: "1"
+        min: 1
+        max: 16
+        description: "How many processes a name or a pattern may signal, 1 to 16 (default: 1)"
+      - name: name
+        type: text
+        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Whole process name to suspend, matched with pgrep -x (optional)"
+      - name: pattern
+        type: text
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to suspend with pgrep -f (optional)"
+      - name: pid
+        type: integer
+        min: 2
+        max: 4194304
+        description: "Process ID to suspend (optional, preferred)"
   - name: resume-process
     script: actions/resume-process.sh
     description: Resume a suspended process (SIGCONT)
+    on_a_service: listed
+    programs[6]: awk,dirname,pgrep,ps,tr,wc
+    arguments[4]:
+      - name: count
+        type: integer
+        default: "1"
+        min: 1
+        max: 16
+        description: "How many processes a name or a pattern may signal, 1 to 16 (default: 1)"
+      - name: name
+        type: text
+        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Whole process name to resume, matched with pgrep -x (optional)"
+      - name: pattern
+        type: text
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to resume with pgrep -f (optional)"
+      - name: pid
+        type: integer
+        min: 2
+        max: 4194304
+        description: "Process ID to resume (optional, preferred)"
 
 probes[2]:
   - name: process-exists
     script: probes/process-exists.sh
     description: Check if a process is running
+    programs[2]: dirname,pgrep
+    arguments[3]:
+      - name: name
+        type: text
+        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Whole process name to check, matched with pgrep -x (optional)"
+      - name: pattern
+        type: text
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to check via pgrep -f (optional)"
+      - name: pid
+        type: integer
+        min: 0
+        max: 4194304
+        description: "Process ID to check (optional, preferred)"
   - name: process-resources
     script: probes/process-resources.sh
     description: Get process CPU and memory usage
+    programs[5]: awk,dirname,pgrep,ps,uname
+    arguments[3]:
+      - name: name
+        type: text
+        pattern: "(?:[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]*)?[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Whole process name to check, matched with pgrep -x (optional)"
+      - name: pattern
+        type: text
+        pattern: "[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{3,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]{2,}|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-][a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]+|[a-zA-Z0-9 _./:=@][a-zA-Z0-9 _./:=@-]{2,}[a-zA-Z0-9]{3}[a-zA-Z0-9 _./:=@-]*"
+        description: "Process pattern to check via pgrep -f (optional)"
+      - name: pid
+        type: integer
+        min: 0
+        max: 4194304
+        description: "Process ID to check (optional, preferred)"

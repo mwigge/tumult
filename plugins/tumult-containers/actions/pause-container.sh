@@ -15,9 +15,9 @@ validate_enum "TUMULT_RUNTIME" "${RUNTIME}" "docker podman"
 
 # Container names/IDs: letters, digits, '_', '.', '-' (docker naming rules).
 case "${CONTAINER}" in
-    ''|*[!a-zA-Z0-9_.-]*)
+    ''|-*|*[!a-zA-Z0-9_.-]*)
         echo "error: TUMULT_CONTAINER_ID contains invalid characters: '${CONTAINER}'" >&2
-        echo "  allowed: letters, digits, '_', '.', '-'" >&2
+        echo "  allowed: letters, digits, '_', '.', '-' ('-' not first)" >&2
         exit 1
         ;;
 esac

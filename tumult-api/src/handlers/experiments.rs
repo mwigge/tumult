@@ -13,6 +13,7 @@ use tumult_lake::query::{fragment, ilike, Built};
 use tumult_lake::{scope, Reader, SqlParam};
 
 use crate::auth::Principal;
+use crate::handlers::risks::envs_for;
 use crate::sql_util::{
     bound_rows, built_rows, env_trace_exists, internal, invalid_range, run_outcome_filter, windows,
     with_reader,
@@ -34,6 +35,8 @@ pub(crate) struct ExperimentParams {
     origin: Option<String>,
     /// The runs whose objectives named this SLO.
     slo: Option<String>,
+    /// One environment, of those the user sees.
+    env: Option<String>,
 }
 
 /// Longest `q` or `name` accepted, in characters.
@@ -89,13 +92,16 @@ pub(crate) async fn experiments(
         ),
         None => None,
     };
-    let stmt = experiments_sql(&params, &principal.env_scopes, window)?;
+    // The environment is a scope of the statement, so it holds before the
+    // limit: the newest runs of it are found behind any number of others.
+    let envs = envs_for(&principal, params.env.clone())?;
+    let stmt = experiments_sql(&params, &envs, window)?;
     let rows = with_reader(&state.db_path, move |reader| built_rows(reader, &stmt)).await?;
     Ok(Json(json!({"count": rows.len(), "experiments": rows})))
 }
 
 /// The most rows the list holds, the newest.
-const LIST_LIMIT: u64 = 500;
+pub(crate) const LIST_LIMIT: u64 = 500;
 
 /// The statement of the list for the request `params` of a user who sees
 /// the environments `scopes`. `window` is the `[from, to)` of its `range`.
@@ -422,8 +428,10 @@ pub(crate) async fn experiment_detail(
 
         let metrics = metric_points(reader, &info)?;
         let evidence = super::evidence::of_run(reader, &id)?;
+        let draft = crate::backlog::draft_of_evidence(reader, &principal, &id)?;
 
         Ok(Some(json!({
+            "draft": draft,
             "experiment": info,
             "spans": spans,
             "logs": logs,

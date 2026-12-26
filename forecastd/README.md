@@ -108,7 +108,7 @@ huggingface-cli download mistralai/Timestral-5M --local-dir ./weights/Timestral-
 For an air-gapped host, copy that directory across and mount it read-only:
 
 ```sh
-docker run -p 8700:8700 --read-only --tmpfs /tmp --cap-drop ALL \
+docker run -p 127.0.0.1:8700:8700 --read-only --tmpfs /tmp --cap-drop ALL \
   -v "$PWD/weights/Timestral-5M:/weights:ro" \
   -e FORECASTD_WEIGHTS_PATH=/weights -e HF_HUB_OFFLINE=1 \
   tumult-forecastd:0.1.0

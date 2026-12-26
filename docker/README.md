@@ -27,7 +27,7 @@ can run depends on the tools, the rights and the system of the host.
 ```mermaid
 flowchart TD
     accTitle: The bundles of the Docker lab
-    accDescr: The infra bundle holds the targets, the observe bundle holds the OTel Collector and SigNoz, and the tumult bundle holds the MCP server. Tumult runs break the targets and send their spans to the collector, which forwards them to SigNoz. All bundles share the tumult-e2e network.
+    accDescr: The infra bundle holds the targets, the observe bundle holds the OTel Collector and SigNoz, and the tumult bundle holds the MCP server. Runs of the CLI break the targets and send their spans to the collector, which forwards them to SigNoz. The MCP server breaks nothing: it asks a daemon for a run. All bundles share the tumult-e2e network.
     subgraph infra[infra: test targets]
         targets[PostgreSQL, Redis, MySQL, Kafka, SSH server]
     end
@@ -39,7 +39,7 @@ flowchart TD
     end
     run[tumult run] -->|faults| targets
     run -->|spans| col
-    mcp -->|faults| targets
+    mcp -->|asks for a run| daemon[your tumultd]
 ```
 
 | Bundle | Compose file | Command | What starts |
@@ -80,7 +80,6 @@ export TUMULT_PG_HOST=localhost TUMULT_PG_PORT=15432
 export TUMULT_PG_USER=tumult TUMULT_PG_PASSWORD=tumult_test TUMULT_PG_DATABASE=tumult_test
 export TUMULT_REDIS_HOST=localhost TUMULT_REDIS_PORT=16379
 export TUMULT_KAFKA_BOOTSTRAP=localhost:19092
-export TUMULT_MCP_TOKEN=replace-with-a-secret   # the compose default is a dev token
 ```
 
 `make ssh-key` copies the test key of the SSH server (user `tumult`, key
@@ -92,8 +91,25 @@ login only) to `/tmp/tumult-test-key`.
 ./start.sh tumult                              # then http://localhost:3100/mcp
 ```
 
-To call it from another machine, name the host or the address in the URL in
-`TUMULT_MCP_ALLOWED_HOSTS`, as the
+This bundle starts no daemon, so its server only reads. It takes the shared
+token `TUMULT_MCP_TOKEN`, `tumult-dev` when you set none. An agent asks for a
+run through it when you name a `tumultd` it reaches. That daemon runs it, on
+its own host, so this container has no Docker socket. Turn the shared token off:
+
+```bash
+export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318
+TUMULT_MCP_TOKEN= ./start.sh tumult
+```
+
+Each user then gives their agent a
+[token for MCP](../docs/guides/mcp-guide.md#tokens-for-agents) of that
+daemon. Agentic QE takes it from `AQE_MCP_TOKEN`. A daemon with no TLS on a
+network you trust needs `TUMULT_MCP_DAEMON_INSECURE=1`. The demo stack has a
+daemon: use [`make mcp-token`](../demo/README.md#your-own-ai-agent) there.
+
+To call it from another machine, first
+[open its port](#who-can-reach-the-ports). Then name the host or the address
+in the URL in `TUMULT_MCP_ALLOWED_HOSTS`, as the
 [MCP guide](../docs/guides/mcp-guide.md#host-names) says.
 
 The tools read and write files in `/workspace`: the examples, the GameDays
@@ -131,6 +147,33 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | tumult | MCP server | 3100 |
 | Krönika demo (project `tumult-demo`) | tumultd: OTLP, web UI and API | 14317, 14318 |
 
+### Who can reach the ports
+
+The ports of every stack here are on 127.0.0.1, so only this machine reaches
+them. For the bundles, the Grafana stack and the optional collector, one
+variable gives another address:
+
+```bash
+export TUMULT_BIND_ADDRESS=192.0.2.7           # an address of this machine
+./start.sh observe
+```
+
+It holds for every port of the stacks you start from that shell. The Krönika
+demo and the learn labs do not read it.
+
+Before you set it:
+
+| Stack | What to do first |
+|---|---|
+| The MCP server | Set a strong `TUMULT_MCP_TOKEN`, such as the output of `openssl rand -hex 32`. Or name a daemon and turn the shared token off |
+| The test targets | They have fixed passwords. Open them only on a network you trust |
+| SigNoz, the collectors, Grafana | The collectors take data from anyone who reaches them. Open them only on a network you trust |
+
+Containers of the lab reach each other by name, on the `tumult-e2e` network.
+A container outside it can not reach a port on 127.0.0.1 through the address
+of the host: let it join `tumult-e2e`. Kafka gives its clients the address
+`localhost:19092`, so from another machine it does not work.
+
 ## Files
 
 | File | What it is |
@@ -157,6 +200,7 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | Problem | Fix |
 |---|---|
 | A port is taken | Change the port in the compose file |
+| Another machine can not reach a port | See [who can reach the ports](#who-can-reach-the-ports) |
 | The build is slow | Pull the published images: `docker compose pull` |
 | Kafka is slow to start | KRaft needs about 30 seconds: `docker compose logs kafka` |
 | SigNoz shows nothing | Wait 30 seconds for the first data |

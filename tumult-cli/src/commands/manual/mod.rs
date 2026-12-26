@@ -71,7 +71,8 @@ fn id_of(answer: &Value) -> Result<&str> {
 }
 
 /// The body in `file`: JSON when its name ends in `.json`, TOON otherwise.
-/// It must be an object of fields; the daemon checks the fields.
+/// It must be an object of fields; the daemon checks the fields. A time may
+/// be written as a date ([`with_times`]).
 fn body_of(file: &Path) -> Result<Map<String, Value>> {
     let text = std::fs::read_to_string(file)
         .with_context(|| format!("failed to read {}", file.display()))?;
@@ -82,13 +83,49 @@ fn body_of(file: &Path) -> Result<Map<String, Value>> {
         serde_json::from_str(&text)
             .with_context(|| format!("{} is not valid JSON", file.display()))?
     } else {
-        toon_format::decode_default(&text)
+        tumult_core::toon::read_plan(&text)
             .with_context(|| format!("{} is not valid TOON", file.display()))?
     };
     match value {
-        Value::Object(fields) => Ok(fields),
+        Value::Object(fields) => {
+            with_times(fields).with_context(|| format!("in {}", file.display()))
+        }
         _ => bail!("{} must hold one object of fields", file.display()),
     }
+}
+
+/// `fields`, and the objects in them, with each time that is written for a
+/// person as the nanoseconds the daemon takes: `executed_at` and
+/// `executed_at_ns` may both hold a date or an RFC 3339 time.
+fn with_times(fields: Map<String, Value>) -> Result<Map<String, Value>> {
+    let mut out = Map::new();
+    for (name, value) in fields {
+        let (name, value) = match value {
+            Value::String(text) if name.ends_with("_at") || name.ends_with("_at_ns") => {
+                let at = tumult_mcp::tools::window_start(&text).map_err(|why| {
+                    anyhow::anyhow!("{name}: {why}, such as 2026-11-18T09:00:00Z")
+                })?;
+                let name = name.strip_suffix("_ns").unwrap_or(&name);
+                (format!("{name}_ns"), at.into())
+            }
+            Value::Object(inner) => (name, Value::Object(with_times(inner)?)),
+            Value::Array(items) => {
+                let items: Result<Vec<Value>> = items
+                    .into_iter()
+                    .map(|item| match item {
+                        Value::Object(inner) => with_times(inner).map(Value::Object),
+                        other => Ok(other),
+                    })
+                    .collect();
+                (name, Value::Array(items?))
+            }
+            other => (name, other),
+        };
+        if out.insert(name.clone(), value).is_some() {
+            bail!("the file gives {name} twice, as a date and as a number: keep one");
+        }
+    }
+    Ok(out)
 }
 
 /// `answer`, with a hint to `--by` when the daemon refused it for want of
@@ -414,6 +451,34 @@ mod tests {
                 file.display()
             );
         }
+        // A time as a person writes it, at any depth.
+        let dated = dir.path().join("dated.toon");
+        let write = |text: &str| std::fs::write(&dated, text).unwrap();
+        write(
+            "executed_at: 2026-11-06T21:20:00Z\ndue_at_ns: 2026-11-07\nsteps[1]:\n  - title: Stop\n    \
+             started_at: 2026-11-06T22:20:00+01:00\ntester:\n  name: at\n",
+        );
+        assert_eq!(
+            Value::Object(body_of(&dated).unwrap()),
+            json!({
+                "executed_at_ns": 1_794_000_000_000_000_000_i64,
+                "due_at_ns": 1_794_009_600_000_000_000_i64,
+                "steps": [{"title": "Stop", "started_at_ns": 1_794_000_000_000_000_000_i64}],
+                "tester": {"name": "at"},
+            })
+        );
+        write("executed_at: yesterday\n");
+        let refused = format!("{:#}", body_of(&dated).unwrap_err());
+        assert!(
+            refused.ends_with(
+                "executed_at: 'yesterday' is not a date (YYYY-MM-DD) or an RFC 3339 time, such as \
+                 2026-11-18T09:00:00Z"
+            ),
+            "{refused}"
+        );
+        write("executed_at: 2026-11-07\nexecuted_at_ns: 1\n");
+        let refused = format!("{:#}", body_of(&dated).unwrap_err());
+        assert!(refused.contains("gives executed_at_ns twice"), "{refused}");
         let list = dir.path().join("list.json");
         std::fs::write(&list, "[1, 2]").unwrap();
         let refused = body_of(&list).unwrap_err().to_string();

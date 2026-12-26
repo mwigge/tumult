@@ -1,2 +1,2 @@
 autopilot pass: 1 decision(s), 0 enacted (policy b74e10781935188881845cec5722f1aecd4e80bbe446c4149df824fb60e15030)
-[downgrade] svc:demo-postgres tumult-db-postgres::kill-connections for compliance:DORA/Art.11 (score 2.50) — guard telemetry pre-flight failed — the guard cannot observe the blast; cooldown active: 0.0h since the last autopilot run on svc:demo-postgres, policy requires 12h
+[downgrade] svc:demo-postgres tumult-db-postgres::kill-connections for compliance:DORA/Art.11 (score 2.50) — guard telemetry pre-flight failed — the guard cannot observe the blast

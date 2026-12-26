@@ -45,8 +45,7 @@ releases and fix reliability first.
 2. Under **3 · Target and window**, set **Target, in %** and **Window, in
    days**. The line **Error budget** below shows the budget as a time.
 
-   <!-- Screenshot to come: docs/images/3.1.2/screenshots/slos-new-target.png,
-   the panel Target and window with the error budget as a time. -->
+   ![The panel Target and window with the error budget as a time](../images/3.1.2/screenshots/slos-new-target.png)
 
 3. Under **4 · Alerts and DORA**, pick the criticality. Name the function
    the service supports, such as `cif-0001`, Order processing of Demo
@@ -63,8 +62,7 @@ releases and fix reliability first.
    `make demo` printed. Open the draft **The status of a job answers** and
    select **Activate**.
 
-   <!-- Screenshot to come: docs/images/3.1.2/screenshots/slo-activate.png,
-   an approver on the page of a draft SLO, with the button Activate. -->
+   ![An approver on the page of a draft SLO, with the button Activate](../images/3.1.2/screenshots/slo-activate.png)
 
 ## What you see
 

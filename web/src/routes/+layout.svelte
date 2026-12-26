@@ -110,7 +110,7 @@
     ): boolean {
         const [path, query] = href.split('?');
         if (path === '/') return url.pathname === '/';
-        if (!url.pathname.startsWith(path)) return false;
+        if (!`${url.pathname}/`.startsWith(`${path}/`)) return false;
         const wanted = new URLSearchParams(query ?? '').get('view');
         const viewed = url.searchParams.get('view');
         if (wanted) return viewed === wanted;

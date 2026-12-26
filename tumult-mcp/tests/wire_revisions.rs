@@ -8,9 +8,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use support::{
-    is_error, stateless, text, token, write_process_experiment, HttpServer, Reply, Setup, STATELESS,
-};
+use support::{is_error, stateless, text, token, HttpServer, Reply, Setup, STATELESS};
 
 /// No limit on the number of requests, for a test that sends many.
 const NO_RATE_LIMIT: (&str, &str) = ("TUMULT_MCP_RATE_LIMIT_RPS", "0");
@@ -18,7 +16,7 @@ const NO_RATE_LIMIT: (&str, &str) = ("TUMULT_MCP_RATE_LIMIT_RPS", "0");
 /// How long a test waits for an answer before it says there is none.
 const ANSWER: Duration = Duration::from_secs(10);
 
-/// Longer than the run of two seconds takes.
+/// Longer than the answer of two seconds takes.
 const SLOW: Duration = Duration::from_secs(5);
 
 /// What a client of any revision does: list the tools, call one that reads,
@@ -26,7 +24,7 @@ const SLOW: Duration = Duration::from_secs(5);
 fn use_the_server(mut ask: impl FnMut(&str, Value) -> Value) {
     let listed = ask("tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().map(Vec::len);
-    assert_eq!(tools, Some(44), "{listed}");
+    assert_eq!(tools, Some(56), "{listed}");
 
     let who = ask(
         "tools/call",
@@ -126,7 +124,7 @@ fn discover_names_the_server_and_the_revisions_it_takes() {
         }
         assert_eq!(
             found["capabilities"],
-            json!({ "resources": {}, "tools": {} })
+            json!({ "prompts": {}, "resources": {}, "tools": {} })
         );
         let server = &found["_meta"]["io.modelcontextprotocol/serverInfo"];
         assert_eq!(server["name"], "tumult-mcp", "{answer}");
@@ -223,34 +221,63 @@ fn callers_that_share_a_session_and_a_request_id_each_get_their_own_answer() {
     );
 }
 
+/// A daemon that names the user of each token by its role, and takes two
+/// seconds to say where a run stands. It leaves the file `asked` once it is
+/// asked for one.
+fn slow_daemon(asked: std::path::PathBuf) -> (tokio::runtime::Runtime, String) {
+    use axum::{http::HeaderMap, routing::get, Json, Router};
+    async fn who(headers: HeaderMap) -> Json<Value> {
+        let token = headers["authorization"].to_str().unwrap();
+        let role = token.trim_start_matches("Bearer kro_").to_string();
+        Json(json!({ "user_id": role, "username": role, "role": role, "environments": [] }))
+    }
+    let run = move || {
+        std::fs::write(&asked, "").expect("leave a mark");
+        async {
+            // sleep: the answer that takes long is what the test is about
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            Json(json!({ "run": { "id": "r-1", "state": "running" } }))
+        }
+    };
+    let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let url = runtime.block_on(async {
+        let app = Router::new()
+            .route("/api/mcp/principal", get(who))
+            .route("/api/runs/{id}", get(run));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        url
+    });
+    (runtime, url)
+}
+
 #[test]
 fn a_caller_gets_no_answer_of_another_by_resuming_its_stream() {
     let setup = Setup::new();
     let started = setup.workspace.join("started");
-    let script = format!("touch {} && sleep 2", started.display());
-    write_process_experiment(&setup.workspace, "slow.toon", "sh", &["-c", &script]);
-    let config = setup.auth_config();
-    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
-    let session = http.session(Some(&token("viewer")));
-    let (operator, viewer) = (token("operator"), token("viewer"));
+    let (_runtime, url) = slow_daemon(started.clone());
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_DAEMON_URL", &url)]);
+    let (operator, viewer) = ("kro_operator", "kro_viewer");
+    let session = http.session(Some(viewer));
 
     let (ran, read) = std::thread::scope(|scope| {
         let run = scope.spawn(|| {
-            let run = json!({ "experiment_path": "slow.toon" });
-            session.call_as(Some(&operator), "tumult_run_experiment", &run)
+            let run = json!({ "run_id": "r-1" });
+            session.call_as(Some(operator), "tumult_run_status", &run)
         });
         while !started.exists() {
-            assert!(!run.is_finished(), "the run ended before it started");
-            // sleep: interval of the poll, bounded by the end of the run
+            assert!(!run.is_finished(), "the call ended before it was asked");
+            // sleep: interval of the poll, bounded by the end of the call
             std::thread::sleep(Duration::from_millis(10));
         }
         let streams = [0, 1, 2, 3].map(|stream| {
-            let (session, viewer) = (&session, &viewer);
+            let session = &session;
             let last_event = format!("0/{stream}");
             scope.spawn(move || session.resume_as(Some(viewer), &last_event, SLOW))
         });
         let read = streams.map(|stream| stream.join().expect("a stream"));
-        (run.join().expect("the run answers"), read.concat())
+        (run.join().expect("the call answers"), read.concat())
     });
     assert!(!is_error(&ran), "{ran}");
     assert!(!read.contains("jsonrpc"), "{read}");

@@ -116,7 +116,7 @@ fn a_run_told_to_stop_does_not_wait_for_the_telemetry_to_settle() {
     let config = RunConfig {
         cancellation_token: Some(token),
         version_resolver: Some(resolver.clone()),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let journal = run(&exp, &config);
@@ -185,7 +185,7 @@ pub(super) fn checkout(version: Option<&str>) -> ExperimentTarget {
 pub(super) fn config_with(resolver: &Arc<ScriptedResolver>) -> RunConfig {
     RunConfig {
         version_resolver: Some(resolver.clone()),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     }
 }
 
@@ -283,7 +283,7 @@ fn observed_by(inside: Vec<VersionShare>, around: Vec<VersionShare>) -> (Journal
     });
     let config = RunConfig {
         version_resolver: Some(resolver.clone()),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let journal = run(&exp, &config);
     let asked = resolver.asked.lock().unwrap().clone();
@@ -378,7 +378,10 @@ fn a_run_records_no_version_when_nothing_knows_it() {
     assert_eq!(journal.target_version, None);
 
     // No resolver at all.
-    assert_eq!(run(&exp, &RunConfig::default()).target_version, None);
+    assert_eq!(
+        run(&exp, &RunConfig::without_policy_file()).target_version,
+        None
+    );
 }
 
 #[test]

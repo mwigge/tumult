@@ -18,8 +18,11 @@
 receivers:
   otlp:
     protocols:
+      # The default is localhost, which no other container reaches.
       grpc:
+        endpoint: 0.0.0.0:4317
       http:
+        endpoint: 0.0.0.0:4318
 
 processors:
   resource:
@@ -65,7 +68,7 @@ processors:
 
 exporters:
   otelarrow/tumultd:
-    endpoint: ${env:TUMULTD_OTLP_ENDPOINT:-tumultd.host:14317}
+    endpoint: ${env:TUMULTD_OTLP_ENDPOINT:-tumultd:4317}
     tls:
       insecure: true
     headers:
@@ -83,7 +86,7 @@ exporters:
   # OTLP fallback: same endpoint and token, unary gRPC. Swap it into the
   # pipelines below on a Collector without the otelarrow exporter.
   # otlp/tumultd:
-  #   endpoint: ${env:TUMULTD_OTLP_ENDPOINT:-tumultd.host:14317}
+  #   endpoint: ${env:TUMULTD_OTLP_ENDPOINT:-tumultd:4317}
   #   tls:
   #     insecure: true
   #   headers:

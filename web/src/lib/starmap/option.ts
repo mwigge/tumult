@@ -88,6 +88,8 @@ export interface StarView {
     /** Whether the map shows the neighbourhood of one node. */
     focused: boolean;
     light: boolean;
+    /** In the view of a blast radius: its target, and what each node is to it. */
+    blast?: { target: string; notes: ReadonlyMap<string, string>; above: boolean };
 }
 
 export interface Canvas {
@@ -534,6 +536,18 @@ function dimLink(link: StarLink): StarLink {
     };
 }
 
+/** How far the map moves down when its captions are above the nodes. */
+const ABOVE_ROOM = 26;
+
+/** The target of a blast radius: larger than any node, and of another shape. */
+const TARGET = { symbol: 'diamond', symbolSize: 62 };
+
+/** A node of a blast radius: always with its caption, and the target set apart. */
+function blastItem(item: StarItem, target: string): StarItem {
+    const shape = item.id === target ? TARGET : {};
+    return { ...item, ...shape, label: { show: true } };
+}
+
 function visibleNodes(view: StarView): StarNode[] {
     return view.nodes.filter((n) => !view.hidden.has(n.kind));
 }
@@ -577,7 +591,8 @@ function drawnMap(view: StarView, data: StarItem[], nameOf: (n: StarNode) => str
         const lines = nameOf(item.raw).split('\n');
         const h = NAME_RISE + KIND_RISE * (lines.length - 1);
         const w = Math.max(...lines.map((l) => l.length)) * NAME_CHAR + NAME_GAP;
-        names.set(item.id, { x, y: y + half + NAME_GAP + h, w, h });
+        const off = half + NAME_GAP + h;
+        names.set(item.id, { x, y: view.blast?.above ? y - off : y + off, w, h });
     }
     const size = new Map(data.map((item) => [item.id, item.symbolSize]));
     return { at, size, names, discs, scale };
@@ -679,13 +694,18 @@ export function starSeries(raw: StarView) {
     const near = onMap && !view.focused ? neighbourhood(view.context.selected, links) : null;
     const data = shown.map((n) => {
         const item = toItem(n, view.positions.get(n.id) ?? [0, 0], view.context);
+        if (view.blast) return blastItem(item, view.blast.target);
         return near && !near.has(n.id) ? dimItem(item) : item;
     });
     const same = twins(shown, links);
     const scale = fitScale(view.positions, view.canvas) * Math.max(view.context.zoom, MIN_ZOOM);
     const limit = nameLimit(scale);
+    // Captions above the nodes need their room at the top.
+    const lift = view.blast?.above ? ABOVE_ROOM : 0;
     const nameOf = (n: StarNode): string => {
         const name = caption(n, view.context.lens, limit);
+        const note = view.blast?.notes.get(n.id);
+        if (note) return `${name}\n{kind|${note}}`;
         return same.has(n.id) ? `${name}\n{kind|${KIND_NAME[n.kind]}}` : name;
     };
     return {
@@ -695,8 +715,8 @@ export function starSeries(raw: StarView) {
         // The map keeps its shape inside the padded canvas, as `fitScale` says.
         left: VIEW_PAD[0],
         right: VIEW_PAD[0],
-        top: VIEW_PAD[1],
-        bottom: VIEW_PAD[1],
+        top: VIEW_PAD[1] + lift,
+        bottom: VIEW_PAD[1] - lift,
         preserveAspect: 'contain' as const,
         roam: true,
         scaleLimit: { min: 0.2, max: 8 },
@@ -716,7 +736,7 @@ export function starSeries(raw: StarView) {
         },
         label: {
             show: true,
-            position: 'bottom' as const,
+            position: view.blast?.above ? ('top' as const) : ('bottom' as const),
             distance: 4,
             color: t.text,
             fontSize: t.font.size.sm,

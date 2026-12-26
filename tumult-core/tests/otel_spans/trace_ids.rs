@@ -19,7 +19,13 @@ fn runner_populates_trace_id_on_activity_results() {
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     // Method results should exist
     assert!(!journal.method_results.is_empty());
@@ -50,7 +56,13 @@ fn runner_creates_experiment_span_with_attributes() {
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
 
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     // With a tracer active, trace_id should be non-empty
     let method_trace = &journal.method_results[0].trace_id;
@@ -117,7 +129,13 @@ fn runner_without_tracer_returns_empty_trace_ids() {
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     // Without a tracer, trace_id is empty (no valid span context)
     // This is acceptable — the runner doesn't require OTel to function
@@ -165,7 +183,13 @@ fn runner_all_activities_share_same_trace_id() {
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     // All activities should share the same trace_id (they're in the same trace)
     let trace_ids: Vec<&str> = journal
@@ -245,7 +269,13 @@ fn background_activities_share_the_run_trace_id() {
 
     let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor);
     let controls = Arc::new(ControlRegistry::new());
-    let journal = run_experiment(&exp, &executor, &controls, &RunConfig::default()).unwrap();
+    let journal = run_experiment(
+        &exp,
+        &executor,
+        &controls,
+        &RunConfig::without_policy_file(),
+    )
+    .unwrap();
 
     let fg = journal
         .method_results

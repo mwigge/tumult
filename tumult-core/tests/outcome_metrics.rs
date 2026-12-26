@@ -216,7 +216,11 @@ fn a_completed_run_is_counted_and_timed_as_a_success() {
         cancel: None,
     };
 
-    let (status, added) = run(&one_action("completed"), target, &RunConfig::default());
+    let (status, added) = run(
+        &one_action("completed"),
+        target,
+        &RunConfig::without_policy_file(),
+    );
 
     assert_eq!(status, ExperimentStatus::Completed);
     assert_eq!(added, ONE_SUCCESS);
@@ -237,7 +241,7 @@ fn an_aborted_run_is_counted_and_timed_as_a_failure() {
         cancel: None,
     };
 
-    let (status, added) = run(&experiment, target, &RunConfig::default());
+    let (status, added) = run(&experiment, target, &RunConfig::without_policy_file());
 
     assert_eq!(status, ExperimentStatus::Aborted);
     assert_eq!(added, ONE_FAILURE);
@@ -248,7 +252,7 @@ fn an_interrupted_run_is_counted_and_timed_as_a_failure() {
     let token = CancellationToken::new();
     let config = RunConfig {
         cancellation_token: Some(token.clone()),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let target = Scripted {
         probe: "ok",
@@ -275,6 +279,7 @@ fn a_halted_run_is_counted_in_the_experiment_outcome_metrics() {
             name: "safety".into(),
             probe: ok_probe("guard-probe"),
             min_breaches: 1,
+            back_within_s: None,
         }],
         ..Experiment::default()
     };
@@ -286,7 +291,7 @@ fn a_halted_run_is_counted_in_the_experiment_outcome_metrics() {
         cancel: None,
     };
 
-    let (status, added) = run(&experiment, target, &RunConfig::default());
+    let (status, added) = run(&experiment, target, &RunConfig::without_policy_file());
 
     assert_eq!(status, ExperimentStatus::Halted);
     assert_eq!(added, ONE_FAILURE);
@@ -305,6 +310,7 @@ fn a_run_whose_load_did_not_start_is_counted_and_timed_as_a_failure() {
             duration_s: Some(1.0),
             thresholds: std::collections::HashMap::new(),
             profile: None,
+            max_rps: None,
         }),
         ..one_action("load did not start")
     };
@@ -312,7 +318,7 @@ fn a_run_whose_load_did_not_start_is_counted_and_timed_as_a_failure() {
         load_executor: Some(Arc::new(
             tumult_core::runner::oha::OhaLoadExecutor::default(),
         )),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
     let (provider, exporter, _one_run) = meter();
     let before = outcomes(provider, exporter);

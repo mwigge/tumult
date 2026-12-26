@@ -48,9 +48,28 @@ fn spawn_bootstrap(store: Arc<db::PgStore>) {
     });
 }
 
+/// Ends on SIGINT, or on SIGTERM, which `docker stop` and a shutdown of the
+/// host send. An app that ignores SIGTERM is killed after the grace period,
+/// and Docker records an unclean end.
 async fn shutdown_signal() {
-    if let Err(e) = tokio::signal::ctrl_c().await {
-        tracing::error!(error = %e, "failed to listen for shutdown signal");
+    let mut term = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        Ok(term) => term,
+        Err(e) => {
+            tracing::error!(error = %e, "failed to listen for SIGTERM");
+            if let Err(e) = tokio::signal::ctrl_c().await {
+                tracing::error!(error = %e, "failed to listen for shutdown signal");
+            }
+            tracing::info!("shutdown signal received");
+            return;
+        }
+    };
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => {
+            if let Err(e) = result {
+                tracing::error!(error = %e, "failed to listen for shutdown signal");
+            }
+        }
+        _ = term.recv() => {}
     }
     tracing::info!("shutdown signal received");
 }

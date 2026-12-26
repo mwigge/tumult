@@ -3,7 +3,7 @@
 tool!(
     FaultCatalogTool,
     name = "tumult_fault_catalog",
-    description = "Return the live fault catalog derived from the installed plugins: fault domains (Network, Database, Resource, State, Process, Container, Time, …), each with their actions/probes and the arguments each script reads. Structured content is {action_count, domains:[{domain, label, actions:[{plugin, name, description, kind, args:[{name, required, description}]}]}]}.",
+    description = "Every fault and probe a run may use, by domain, with its arguments: actions:[{plugin, name, kind, args:[{name, kind, required, description}]}]. takes_no_arguments marks one that declares none; on_a_service says when an admin must allow it first. Large: tumult://fault-catalog is the short list.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
@@ -17,7 +17,7 @@ pub struct FaultCatalogTool {}
 tool!(
     ScaffoldExperimentTool,
     name = "tumult_scaffold_experiment",
-    description = "Scaffold a validated experiment from a chosen fault action. Give `plugin`+`action` (or a fully-qualified `action` as plugin::action), an `args` object, a `target`, an optional steady-state probe (probe_command or probe_url, plus probe_expect), and an optional title. Read-only w.r.t. the store — pure generation. Structured content is {action, toon, valid, validation_error?}: the generated TOON and whether it passes `tumult validate`.",
+    description = "Build an experiment for one fault and check it. Give action as plugin::action, args, a target, and probe_url with probe_expect for the steady state. It returns the file text and saves nothing.",
     destructive_hint = false,
     read_only_hint = true,
     idempotent_hint = true,
@@ -30,22 +30,20 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScaffoldExperimentTool {
-    /// Owning plugin, e.g. `tumult-network`. Optional when `action` is
-    /// fully-qualified as `plugin::action`.
+    /// The plugin, when `action` does not name it.
     pub plugin: Option<String>,
-    /// Action name (e.g. `add-latency`) or `plugin::action`.
+    /// `plugin::action`, or the name of the action.
     pub action: String,
-    /// Argument values as a JSON object (name → value).
+    /// Its arguments, by name.
     #[serde(default)]
     pub args: serde_json::Map<String, serde_json::Value>,
-    /// Logical target of the fault (host / container / service).
+    /// The host, container or service.
     pub target: String,
-    /// Shell command for the steady-state probe (health check).
+    /// Refused: give `probe_url`.
     pub probe_command: Option<String>,
-    /// HTTP URL for the steady-state probe (checked with `curl`).
+    /// The URL that shows the steady state.
     pub probe_url: Option<String>,
-    /// Regex the probe output/response must match.
+    /// A regex the answer must match.
     pub probe_expect: Option<String>,
-    /// Experiment title (defaults to `<action> — <target>`).
     pub title: Option<String>,
 }

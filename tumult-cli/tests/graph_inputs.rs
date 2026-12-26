@@ -18,9 +18,15 @@ use tumult_core::types::{
 use tumult_lake::AnalyticsStore;
 use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest};
 
-/// `tumult` with `args` in `dir`: a home of its own, no `./plugins`, and
-/// the script plugins of `plugin_path` only, when one is given.
+/// `tumult` with `args` in `dir`: a home of its own, the bundled script
+/// plugins, and the plugin folders in `plugin_path`, when one is given,
+/// which the tool policy of the home allows as they are now.
 fn tumult(dir: &Path, plugin_path: Option<&Path>, args: &[&str]) -> Output {
+    if let Some(path) = plugin_path {
+        let folders = tumult_test_utils::plugin_folders_in(path);
+        let folders: Vec<&Path> = folders.iter().map(PathBuf::as_path).collect();
+        tumult_test_utils::allow_plugin_folders(dir, &folders);
+    }
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumult"));
     command
         .args(args)
@@ -33,9 +39,6 @@ fn tumult(dir: &Path, plugin_path: Option<&Path>, args: &[&str]) -> Output {
         .env_remove("RUST_LOG")
         .env_remove("TUMULT_LOG_FORMAT")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT");
-    if let Some(path) = plugin_path {
-        command.env("TUMULT_PLUGIN_PATH", path);
-    }
     command.output().expect("run tumult")
 }
 
@@ -79,6 +82,11 @@ fn plugin(catalog: &Path, name: &str, actions: &[&str]) {
                 name: (*action).to_string(),
                 script: format!("actions/{action}.sh").into(),
                 description: format!("{action} of the test"),
+                arguments: Vec::new(),
+                programs: Vec::new(),
+                on_a_service: tumult_plugin::manifest::OnAService::default(),
+                entry_names: None,
+                docker_socket: false,
             })
             .collect(),
         probes: vec![],
@@ -87,7 +95,7 @@ fn plugin(catalog: &Path, name: &str, actions: &[&str]) {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("plugin.toon"),
-        toon_format::encode_default(&manifest).unwrap(),
+        tumult_core::toon::write(&manifest).unwrap(),
     )
     .unwrap();
 }
@@ -106,8 +114,7 @@ fn text(path: &Path) -> &str {
 // ── The fault catalog ─────────────────────────────────────────
 
 #[test]
-fn coverage_gaps_without_script_plugins_list_the_native_faults_and_say_where_plugins_are_looked_for(
-) {
+fn coverage_gaps_without_an_admin_plugin_list_the_native_and_bundled_faults_and_give_no_hint() {
     let dir = tempfile::tempdir().unwrap();
     let lake = empty_lake(dir.path());
 
@@ -127,16 +134,12 @@ fn coverage_gaps_without_script_plugins_list_the_native_faults_and_say_where_plu
         "a native fault is in the catalog: {gaps}"
     );
     assert!(gaps.contains("gap:tumult-kubernetes::delete_pod"), "{gaps}");
-    let home_plugins = dir.path().join(".tumult").join("plugins");
+    assert!(
+        gaps.contains("gap:tumult-process::kill-process"),
+        "a bundled fault is in the catalog: {gaps}"
+    );
     for out in [&gaps, &recommend] {
-        let hint = out
-            .lines()
-            .find(|line| line.starts_with("hint: "))
-            .unwrap_or_else(|| panic!("a hint line: {out}"));
-        assert!(hint.contains("no script plugin"), "{hint}");
-        assert!(hint.contains("./plugins"), "{hint}");
-        assert!(hint.contains(text(&home_plugins)), "{hint}");
-        assert!(hint.contains("TUMULT_PLUGIN_PATH"), "{hint}");
+        assert!(!out.contains("hint: "), "{out}");
     }
 }
 
@@ -364,9 +367,10 @@ fn a_recommendation_picks_a_fault_that_fits_its_service_and_says_why() {
         ],
     );
 
-    // A run used tumult-containers on ledger: its next fault that no run used.
+    // A run used tumult-containers on ledger: a fault of it that no run
+    // used. The bundled plugin of that name runs, not the one of the test.
     let (fault, fit) = fault_and_fit(&report, "svc:ledger");
-    assert_eq!(fault, "tumult-containers::pause-container");
+    assert_eq!(fault, "tumult-containers::stop-container");
     assert_eq!(
         fit,
         "fits: a stored run used tumult-containers on svc:ledger"
@@ -378,11 +382,12 @@ fn a_recommendation_picks_a_fault_that_fits_its_service_and_says_why() {
         fit,
         "fits: the name of svc:orders-postgres says postgres, and so does tumult-db-postgres"
     );
+    // The first database plugin by name: the bundled tumult-db-mysql.
     let (fault, fit) = fault_and_fit(&report, "svc:vault");
-    assert_eq!(fault, "tumult-db-postgres::kill-connections");
+    assert_eq!(fault, "tumult-db-mysql::kill-connections");
     assert_eq!(
         fit,
-        "fits: svc:vault is in the data tier, and tumult-db-postgres is a database plugin"
+        "fits: svc:vault is in the data tier, and tumult-db-mysql is a database plugin"
     );
     // checkout calls ledger: a network fault on that call.
     let (fault, fit) = fault_and_fit(&report, "svc:checkout");

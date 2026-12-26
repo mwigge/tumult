@@ -45,21 +45,23 @@ steady_state_hypothesis:
     - name: health-check
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[6]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://localhost:8080/health"
-        timeout_s: 5.0
-      tolerance:
-        type: regex
-        pattern: "200"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://localhost:8080/health"
+          expect_status: 200
+          timeout_s: 5
 
 method[1]:
   - name: kill-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker stop my-dependency-container"
+      type: script
+      plugin: tumult-containers
+      function: stop-container
+      arguments:
+        container_id: my-dependency-container
       timeout_s: 10.0
     pause_after_s: 5.0
 
@@ -67,16 +69,18 @@ rollbacks[1]:
   - name: restart-dependency
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "docker start my-dependency-container"
+      type: script
+      plugin: tumult-containers
+      function: start-container
+      arguments:
+        container_id: my-dependency-container
       timeout_s: 10.0
 ```
 
 | Part | Here |
 |---|---|
 | `steady_state_hypothesis` | The health URL answers 200, before and after. |
-| `tolerance` | What a probe must return to pass: here the text `200`. |
+| `tumult-http` | Tumult's own HTTP tool: `expect_status` is the status that passes. |
 | `method` | Stop the dependency, then wait 5 seconds. |
 | `rollbacks` | Start the dependency again. |
 
@@ -96,8 +100,18 @@ every run, also a run that passes.
 
 `tumult discover` lists every action and probe you can use.
 
+## Bring your file into Krönika
+
+1. Open **Author**, then **Open or paste your experiment file**.
+2. Choose your file and click **Validate & register**. The page saves it, or
+   lists what stops it. Nothing starts.
+3. Click **Dry run it now**, name the environment and read the plan.
+4. Click **Start run**. The page says who has to approve it.
+
 ## Next
 
+- [Your own server](your-own-server.md): run the same file in the web UI,
+  where a person approves it and the evidence stays.
 - [How a run works](../guides/execution-flow.md): what happens, step by
   step, and when the rollbacks run.
 - [Experiment format](../guides/experiment-format.md): every field.

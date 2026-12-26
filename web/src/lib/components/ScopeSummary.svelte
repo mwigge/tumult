@@ -1,14 +1,10 @@
-<script module lang="ts">
-    import type { DryRunScope } from '#lib/types.js';
-
-    /** Fault actions naming at least one target — the "affects N targets" count. */
-    export function targetedActions(scope: DryRunScope): number {
-        return scope.actions.filter((a) => Object.keys(a.targets).length > 0).length;
-    }
-</script>
-
 <script lang="ts">
-    let { scope }: { scope: DryRunScope } = $props();
+    import type { DryRunScope } from '#lib/types.js';
+    import { affectsText, targetNames } from '#lib/blast-radius.js';
+    import TargetDependants from '#lib/components/TargetDependants.svelte';
+
+    /** `env` is the environment of the run, for what depends on its target. */
+    let { scope, env }: { scope: DryRunScope; env?: string } = $props();
 
     /** One "key: value" target pair for display; non-strings render as JSON. */
     function targetPairs(targets: Record<string, unknown>): string {
@@ -16,8 +12,6 @@
             .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
             .join(', ');
     }
-
-    const affected = $derived(targetedActions(scope));
 </script>
 
 <div class="scope">
@@ -25,7 +19,11 @@
         <div class="note">{scope.blast_radius}</div>
     {/if}
     {#if scope.actions.length === 0}
-        <div class="hint">No fault actions — this definition only measures.</div>
+        <div class="hint">
+            {scope.only_measures
+                ? 'No fault actions — this definition only measures.'
+                : 'No fault actions in the method, but this definition can act: it has a rollback, a control or a load.'}
+        </div>
     {:else}
         <ul>
             {#each scope.actions as a, i (i)}
@@ -38,12 +36,18 @@
                 </li>
             {/each}
         </ul>
+        {#if scope.target}
+            <div class="hint">
+                Declared target: <span class="mono">{scope.target.system}</span>
+                {scope.target.environment ? `in ${scope.target.environment}` : ''}
+            </div>
+        {/if}
         <div class="hint">
-            Affects {affected} target{affected === 1 ? '' : 's'} across {scope.actions.length}
-            fault action{scope.actions.length === 1 ? '' : 's'}{scope.max_concurrent_faults !== null
-                ? ` · at most ${scope.max_concurrent_faults} concurrent`
-                : ''}.
+            {affectsText(scope)}{scope.max_concurrent_faults !== null
+                ? ` At most ${scope.max_concurrent_faults} at once.`
+                : ''}
         </div>
+        <TargetDependants targets={targetNames(scope)} {env} />
     {/if}
     {#if scope.guards.length > 0}
         <h3>Guards — halt when breached</h3>
@@ -52,7 +56,11 @@
                 <li>
                     <span class="mono">{g.name}</span>
                     <span class="meta">
-                        probe {g.probe} · {g.min_breaches} breach{g.min_breaches === 1 ? '' : 'es'}
+                        probe {g.probe} · {g.min_breaches} breach{g.min_breaches === 1
+                            ? ''
+                            : 'es'}{g.back_within_s
+                            ? `, or not back within ${g.back_within_s} s`
+                            : ''}
                     </span>
                 </li>
             {/each}

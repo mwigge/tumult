@@ -33,8 +33,7 @@ Lesson 2 of [the chaos lab](chaos-lab.md). Fast failures are still failures. Com
 4. Tick **I understand this changes only the bundled sandbox**.
 5. Select **Run experiment**. A run takes less than a minute.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/chaos-http-errors-run.png,
-the run of the lesson HTTP failures with its three phases. -->
+![The run of the lesson HTTP failures with its three phases](../images/3.1.2/screenshots/chaos-http-errors-run.png)
 
 ## What you see
 
@@ -42,8 +41,7 @@ The teaching API answers HTTP 503 while the fault is on. The answers are fast.
 
 The requests of the fault window fail, fast. The p95 can stay low: the API answers at once, with an error.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/chaos-http-errors-verdict.png,
-the verdict of the lesson HTTP failures, your prediction and the journal checks. -->
+![The verdict of the lesson HTTP failures, your prediction and the journal checks](../images/3.1.2/screenshots/chaos-http-errors-verdict.png)
 
 The rest is as in lesson 1. **Your prediction** says **Right** or **Not
 this time**. **Journal checks** lists each check with pass or fail.

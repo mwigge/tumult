@@ -6,9 +6,7 @@ attribution, recommendation, autopilot gate) against the live demo stack
 and renders an asciinema v2 cast with typed-command pacing. Every output
 byte shown comes from the actual commands — nothing is scripted output.
 
-Run via scripts/demo-topology.sh's namespace wrapper (container hostnames
-must resolve) with the demo stack up:
-    TUMULT_DEMO_NS=... see record-demo-cast.sh
+Run scripts/record-demo-cast.sh with the demo stack up.
 """
 
 import json
@@ -101,11 +99,11 @@ run(
     grep=r"Running|Status|Method|Ingested",
 )
 comment(
-    "pause the database behind a safety guard watching demo-app — the guard halts the run"
+    "lock the orders table behind a safety guard watching demo-app — the guard halts the run"
 )
 run(
-    "tumult run demo/experiments/demo-guard-halt.toon --force",
-    [T, "run", "demo/experiments/demo-guard-halt.toon", "--force"],
+    "tumult run demo/experiments/demo-topo-lock.toon --force",
+    [T, "run", "demo/experiments/demo-topo-lock.toon", "--force"],
     grep=r"Running|Status|Rollbacks|Ingested|halt",
 )
 
@@ -144,7 +142,8 @@ crit = subprocess.run(
     capture_output=True,
     text=True,
 ).stdout
-crit_path = "/tmp/tumult-cast-criticality.json"
+# Below the checkout, which the container of the CLI has too.
+crit_path = os.path.abspath("demo/proof/topology/cast-criticality.json")
 try:
     data = json.loads(crit)["data"]
     with open(crit_path, "w") as f:
@@ -257,7 +256,7 @@ run(
 )
 run(
     "tumult autopilot export ./archive",
-    [T, "autopilot", "export", "/tmp/tumult-cast-archive", "--store", STORE],
+    [T, "autopilot", "export", "demo/proof/topology/cast-archive", "--store", STORE],
 )
 
 emit("\r\n", 1.0)

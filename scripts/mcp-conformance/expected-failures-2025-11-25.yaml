@@ -3,11 +3,10 @@
 
 server:
   # tumult-mcp offers tools and resources, and says so in its capabilities.
-  # It has no prompts, no completion, no log level for a client to set, and
+  # Its prompts are not those the suite names. It has no completion, no log level for a client to set, and
   # no subscription to a resource. The standard makes each of them optional.
   - completion-complete:completion-complete
   - logging-set-level:logging-set-level
-  - prompts-list:prompts-list
   - prompts-get-simple:prompts-get-simple
   - prompts-get-with-args:prompts-get-with-args
   - prompts-get-embedded-resource:prompts-get-embedded-resource

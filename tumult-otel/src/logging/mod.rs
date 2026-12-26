@@ -49,7 +49,7 @@ use format::DirectEvent;
 pub use bridge::AttachError;
 pub use error::{err, err_sources, error_type, ErrorChain, SourceChain};
 pub use fields::{bounded, TypedFields, MAX_FIELD_BYTES};
-pub use filter::{default_directives, is_exporter_internal};
+pub use filter::{default_directives, is_exporter_internal, SERVICE_ONLY};
 pub use format::{EventFormatter, LogFormat, LogResource};
 pub use sanitize::{
     redact_credentials, redact_url, sanitize_url, server_address, ServerAddress, REDACTED_URL,
@@ -68,6 +68,18 @@ const RUST_LOG_ENV: &str = "RUST_LOG";
 const NO_COLOR_ENV: &str = "NO_COLOR";
 const RESOURCE_ATTRIBUTES_ENV: &str = "OTEL_RESOURCE_ATTRIBUTES";
 const BACKTRACE_ENV: &str = "RUST_BACKTRACE";
+
+/// The variables that shape the log of a Tumult program: its format, its
+/// filter, its colour, its resource and its backtraces. A program Tumult
+/// starts only to write such a log gets these and no other variable.
+pub const LOG_VARIABLES: [&str; 6] = [
+    FORMAT_ENV,
+    RUST_LOG_ENV,
+    NO_COLOR_ENV,
+    RESOURCE_ATTRIBUTES_ENV,
+    ENVIRONMENT_ENV,
+    BACKTRACE_ENV,
+];
 
 const FATAL_EVENT: &str = "process.fatal";
 const FATAL_MESSAGE: &str = "exiting because of an unrecoverable error";
@@ -813,6 +825,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
 
         tracing::subscriber::with_default(subscriber, || {
@@ -837,6 +850,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
 
         tracing::subscriber::with_default(subscriber, || {
@@ -895,6 +909,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
         let tracer_provider = opentelemetry_sdk::trace::SdkTracerProvider::builder().build();
         let tracer = tracer_provider.tracer("pipeline-tests");
@@ -945,6 +960,7 @@ mod tests {
         let logger_provider = SdkLoggerProvider::builder()
             .with_simple_exporter(exporter.clone())
             .build();
+        super::testing::never_drop(&logger_provider);
         slot.attach(&logger_provider).unwrap();
 
         tracing::subscriber::with_default(subscriber, || {

@@ -33,7 +33,11 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = "tumult-demo"
-KRONIKA = "http://127.0.0.1:14318"
+# The host ports of the stack follow .env: scripts/proof/ports.py reads them.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ports  # noqa: E402
+
+KRONIKA = ports.url("KRONIKA_HOST_HTTP_PORT", "")
 # What each address that make demo prints must answer. The MCP server asks
 # for its token, so any answer of HTTP shows it is up.
 ADDRESSES = {
@@ -52,7 +56,6 @@ SECRETS = (
     "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
     "KRONIKA_BOOTSTRAP_TOKEN",
     "KRONIKA_INGEST_TOKEN",
-    "TUMULT_MCP_TOKEN",
     "TUMULT_MCP_DAEMON_TOKEN",
 )
 
@@ -145,7 +148,8 @@ def check_env_file(clone):
 
 def check_addresses(clone):
     """Each address the hints of make demo print answers, and the hints say
-    where the password of admin is."""
+    where the password of admin is. The log is no terminal, so it does not
+    hold the password itself."""
     hints = clone.log.split("The Tumult demo is up", 1)[-1]
     printed = re.findall(r"http://localhost:(\d+)(/\S*)", hints)
     ports = {int(port) for port, _ in printed}
@@ -164,8 +168,8 @@ def check_addresses(clone):
         clone.line(ok, f"http://localhost:{port}{path} answers (HTTP {status})")
     password = clone.value("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD") or ""
     clone.line(
-        f"Password:  {password}\n" in hints,
-        "the hints print the password of admin of .env",
+        bool(password) and password not in clone.log,
+        "the log of make demo does not hold the password of admin",
     )
     clone.line(
         f"The password is in {clone.path}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD."
@@ -199,10 +203,9 @@ def check_mcp_token(clone):
         timeout=30,
         check=False,
     ).stdout
-    own = clone.value("TUMULT_MCP_TOKEN") or ""
     clone.line(
-        own not in {"", "tumult-demo"} and f"TUMULT_MCP_TOKEN={own}\n" in shown,
-        "tumult-mcp takes the token make demo wrote to .env, not a public default",
+        "TUMULT_DAEMON_URL=" in shown and "TUMULT_MCP_TOKEN=" not in shown,
+        "tumult-mcp asks Krönika who a token names, and has no shared token",
     )
     clone.line(
         f"TUMULT_DAEMON_TOKEN={token}\n" in shown,
@@ -227,8 +230,9 @@ def last_use(clone):
 
 
 def run_in_mcp(clone, name):
-    """Run the demo experiment in tumult-mcp as demo-check does: its exit
-    status, its output and the id of its run."""
+    """Run the demo experiment, which needs no Docker, with the CLI in
+    tumult-mcp, as demo-check runs the demo GameDay there: its exit status,
+    its output and the id of its run."""
     journal = f"/journals/proof-{name}.journal.toon"
     ran = clone.run(
         "exec",

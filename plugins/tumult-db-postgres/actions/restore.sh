@@ -16,6 +16,7 @@ set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/../../lib/validate.sh"
+. "${SCRIPT_DIR}/../../lib/json.sh"
 . "${SCRIPT_DIR}/../lib/postgres.sh"
 
 HOST="${TUMULT_PG_HOST:-localhost}"
@@ -48,5 +49,5 @@ psql -h "${HOST}" -p "${PORT}" -U "${USER}" -w -d postgres \
 pg_restore -h "${HOST}" -p "${PORT}" -U "${USER}" -w -d "${DATABASE}" \
     --single-transaction "${BACKUP_PATH}"
 
-printf '{"database":"%s","path":"%s","finished_at":%s}\n' \
-    "${DATABASE}" "${BACKUP_PATH}" "$(epoch_now)"
+printf '{"database":%s,"path":%s,"finished_at":%s}\n' \
+    "$(json_text "${DATABASE}")" "$(json_text "${BACKUP_PATH}")" "$(epoch_now)"

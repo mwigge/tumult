@@ -129,7 +129,7 @@ pub struct NewRun {
     pub actor: Option<String>,
 }
 
-fn now_ns() -> i64 {
+pub(crate) fn now_ns() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as i64)
@@ -223,7 +223,42 @@ impl Writer {
         run: &NewRun,
         context: Option<&str>,
     ) -> Result<(), StoreError> {
+        self.insert_run_by_agent(run, context, None)
+    }
+
+    /// Enqueue a run, its context and, for a run asked for through an
+    /// agent, the `through_agent` audit event, all in one transaction.
+    /// `agent` is the detail of that event. When any row fails, no row is
+    /// kept.
+    ///
+    /// # Errors
+    /// Returns [`crate::Refusal::AlreadyAsked`] for a run the lake has, and
+    /// an error if any row or audit event cannot be persisted.
+    pub fn insert_run_by_agent(
+        &self,
+        run: &NewRun,
+        context: Option<&str>,
+        agent: Option<&str>,
+    ) -> Result<(), StoreError> {
+        self.insert_allowed_run(run, context, agent, None)
+    }
+
+    /// As [`Self::insert_run_by_agent`], for a run that starts with no
+    /// approval because its test is allowed. `allowed` says who allowed it,
+    /// where and when: the detail of the `allowed_test` audit event, in the
+    /// same transaction.
+    ///
+    /// # Errors
+    /// See [`Self::insert_run_by_agent`].
+    pub fn insert_allowed_run(
+        &self,
+        run: &NewRun,
+        context: Option<&str>,
+        agent: Option<&str>,
+        allowed: Option<&str>,
+    ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
+            self.require_new_run(&run.id)?;
             self.conn.execute(
                 sql::runs::INSERT_RUN,
                 params![
@@ -235,11 +270,51 @@ impl Writer {
                 ],
             )?;
             self.insert_run_audit(&run.id, "enqueued", None, run.actor.as_deref())?;
-            if let Some(context) = context {
-                self.insert_run_context(&run.id, context, run.actor.as_deref())?;
+            self.insert_run_extras(&run.id, context, agent, run.actor.as_deref())?;
+            if let Some(allowed) = allowed {
+                self.insert_run_audit(
+                    &run.id,
+                    crate::approvals::ALLOWED_TEST,
+                    Some(allowed),
+                    run.actor.as_deref(),
+                )?;
             }
             Ok(())
         })
+    }
+
+    /// Refuse a second run with the id `run_id`. Caller owns the enclosing
+    /// transaction.
+    pub(crate) fn require_new_run(&self, run_id: &str) -> Result<(), StoreError> {
+        let known: i64 = self
+            .conn
+            .query_row(sql::runs::COUNT_RUN, params![run_id], |row| row.get(0))?;
+        if known == 0 {
+            return Ok(());
+        }
+        Err(StoreError::Refused {
+            reason: crate::Refusal::AlreadyAsked {
+                run_id: run_id.to_string(),
+            },
+        })
+    }
+
+    /// The context and the agent of a new run. Caller owns the enclosing
+    /// transaction.
+    pub(crate) fn insert_run_extras(
+        &self,
+        run_id: &str,
+        context: Option<&str>,
+        agent: Option<&str>,
+        actor: Option<&str>,
+    ) -> Result<(), StoreError> {
+        if let Some(context) = context {
+            self.insert_run_context(run_id, context, actor)?;
+        }
+        if let Some(agent) = agent {
+            self.insert_run_audit(run_id, "through_agent", Some(agent), actor)?;
+        }
+        Ok(())
     }
 
     /// Persist the private credential verifier separately from the public,
@@ -337,25 +412,30 @@ impl Writer {
 
     /// Atomically persist cleanup bindings, consume approval and mark execution
     /// started. No provider may run unless this transaction commits.
+    /// `experiment_id` is the id the evidence of the run gets: from here on
+    /// no import may bring a journal with it.
     ///
     /// # Errors
-    /// Returns an error for cancellation, expired/consumed approval or store failure.
+    /// Returns an error for cancellation, an approval that expired, was used,
+    /// was voided or binds something else than `approval`, or store failure.
     pub fn begin_run_execution(
         &self,
         run_id: &str,
         plan_json: &str,
-        approval_pin: Option<&str>,
+        approval: Option<&crate::BoundTo>,
+        experiment_id: Option<&str>,
     ) -> Result<(), StoreError> {
         crate::with_tx(&self.conn, || {
             let now = now_ns();
-            let changed = self
-                .conn
-                .execute(sql::runs::BEGIN_EXECUTION, params![now, run_id])?;
+            let changed = self.conn.execute(
+                sql::runs::BEGIN_EXECUTION,
+                params![now, experiment_id, run_id],
+            )?;
             require_transition(changed, run_id)?;
-            if let Some(pin) = approval_pin {
+            if let Some(crate::BoundTo { pin, binding }) = approval {
                 let changed = self.conn.execute(
                     sql::runs::CONSUME_PINNED_APPROVAL,
-                    params![now, run_id, pin, now],
+                    params![now, run_id, pin, binding, now],
                 )?;
                 require_transition(changed, run_id)?;
                 self.insert_run_audit(run_id, "consumed", Some(pin), None)?;
@@ -364,6 +444,36 @@ impl Writer {
                 .execute(sql::runs::INSERT_RECOVERY_PLAN, params![run_id, plan_json])?;
             self.insert_run_audit(run_id, "started", None, None)
         })
+    }
+
+    /// Store `plan_json` as the recovery plan of the run `run_id`, in place
+    /// of the one it has. A run of an early version has none.
+    ///
+    /// # Errors
+    /// Returns an error if the write fails.
+    pub fn store_recovery_plan(&self, run_id: &str, plan_json: &str) -> Result<(), StoreError> {
+        crate::with_tx(&self.conn, || {
+            let changed = self
+                .conn
+                .execute(sql::runs::UPDATE_RECOVERY_PLAN, params![plan_json, run_id])?;
+            if changed == 0 {
+                self.conn
+                    .execute(sql::runs::INSERT_RECOVERY_PLAN, params![run_id, plan_json])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Mark in the recovery plan of the run `run_id` that `claims` claims of the
+    /// run count for its next look: one that is gone does not tell then.
+    ///
+    /// # Errors
+    /// Returns an error if the write fails.
+    pub fn mark_claims_open(&self, run_id: &str, claims: usize) -> Result<(), StoreError> {
+        let patch = format!(r#"{{"traces":{{"open_claims":{claims}}}}}"#);
+        self.conn
+            .execute(sql::runs::PATCH_RECOVERY_PLAN, params![patch, run_id])?;
+        Ok(())
     }
 
     /// Durably stop a run, checking its current state on the single writer.
@@ -535,14 +645,26 @@ impl Reader {
         Ok(rows.first().map(row_to_definition))
     }
 
-    /// List registered definitions, newest first (metadata only — the UI's
-    /// registry picker; the `.toon` source comes from
-    /// [`Self::registry_definition`]).
+    /// What the run queue can run, newest first (metadata only; the `.toon`
+    /// source comes from [`Self::registry_definition`]): at most `limit`
+    /// files, and beside them at most `limit` drafts of the environments
+    /// `envs`, of every one when there are none in the list. A draft has its
+    /// `draft`, with the `id` and the `environment`; a file has `null`.
     ///
     /// # Errors
-    /// Returns an error if the query fails.
-    pub fn registry_list(&self, limit: u32) -> Result<Vec<serde_json::Value>, StoreError> {
-        self.query_json_rows(&sql::runs::definitions(limit))
+    /// Returns an error if a query fails.
+    pub fn runnable_definitions(
+        &self,
+        limit: u32,
+        envs: &[String],
+    ) -> Result<Vec<serde_json::Value>, StoreError> {
+        let mut rows = self.query_json_rows(&sql::runs::files(limit))?;
+        for row in &mut rows {
+            row["draft"] = serde_json::Value::Null;
+        }
+        rows.extend(self.listed_drafts(limit, envs)?);
+        rows.sort_by_key(|row| std::cmp::Reverse(row["registered_at_ns"].as_i64()));
+        Ok(rows)
     }
 
     /// List runs, newest first; `state` filters to one state.
@@ -606,7 +728,7 @@ pub(crate) fn row_to_definition(v: &serde_json::Value) -> RegisteredDefinition {
     }
 }
 
-fn require_transition(changed: usize, run_id: &str) -> Result<(), StoreError> {
+pub(crate) fn require_transition(changed: usize, run_id: &str) -> Result<(), StoreError> {
     if changed != 1 {
         return Err(StoreError::TransitionRefused {
             run_id: run_id.to_string(),

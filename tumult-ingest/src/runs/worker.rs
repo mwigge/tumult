@@ -1,18 +1,20 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 use tumult_core::runner::RunConfig;
 use tumult_core::slo::{named_slos, note_advice_at_start, SloDefinition, TestAdvice};
-use tumult_core::types::{Experiment, ExperimentStatus, Journal};
-use tumult_lake::{
-    approval_pin, rollback_status, run_state, AdviceAtStart, CanonicalPin, Store, StoreError,
-};
+use tumult_core::types::{Experiment, ExperimentStatus, Journal, RunPeople};
+use tumult_lake::{rollback_status, run_state, AdviceAtStart, NewBinding, Store, StoreError};
 
+use super::binding::{rebinding, Binding, SeenBy};
+use super::places::keep_claims;
 use super::queue::build_controls;
 use super::recovery_plan::{preparation_error, RecoveryPlan};
 use super::slos::slos_for_run;
 use super::{exec_write, now_ns, read_run_state, store_write, ExecutorFactory, Shared, WorkItem};
+use crate::execution_policy::RunToJudge;
 use crate::{IngestError, IngestWriter};
 
 /// Terminal-flip every gated run whose approval TTL has lapsed.
@@ -52,7 +54,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     let WorkItem {
         run_id,
         request,
-        approval_pin: expected_pin_opt,
+        mut approval,
         _permit: permit,
     } = item;
     // Dequeued: the waiting-queue slot frees now, not when the run ends.
@@ -83,7 +85,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    if let Err(reason) = verify_approval(shared, &run_id, &request, expected_pin_opt.as_deref()) {
+    if let Err(reason) = verify_approval(shared, &run_id, approval.is_some()) {
         crate::daemon_metrics::run_failed();
         let id = run_id.clone();
         if let Err(error) = exec_write(ingest, move |writer| {
@@ -103,39 +105,102 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
 
-    if let Err(error) = check_stored(shared, &request.definition_toon, &request.vars) {
-        record_failure(ingest, &run_id, &error).await;
+    // A stored plan that fails its check may have changed after its
+    // approval: that is told below, and the run waits for a new one.
+    let refused = check_stored(shared, &request.definition_toon, &request.vars).err();
+    if let Some(error) = refused.as_ref().filter(|_| approval.is_none()) {
+        record_failure(ingest, &run_id, error).await;
         return;
     }
 
-    let plan = match RecoveryPlan::capture(&request.definition_toon, &request.vars) {
-        Ok(plan) => plan,
+    // What the run may read of the host: the policy as it is now.
+    let policy = match super::queue::taken(&shared.sources) {
+        Ok(policy) => policy,
         Err(error) => {
             record_failure(ingest, &run_id, &error).await;
             return;
         }
     };
-    let (experiment, injected_env) = match plan.prepare() {
+    let prepared = RecoveryPlan::capture(&request.definition_toon, &request.vars, &policy)
+        .and_then(|plan| plan.prepare(&policy).map(|prepared| (plan, prepared)));
+    let (plan, (experiment, injected_env)) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
-            record_failure(ingest, &run_id, &error).await;
+            record_failure(ingest, &run_id, &refused.unwrap_or(error)).await;
             return;
         }
     };
 
-    if let Err(error) =
-        validate_dispatch_context(shared, &run_id, &request, &experiment, &injected_env)
-    {
-        record_failure(ingest, &run_id, &error).await;
+    // The checks of the filled plan, before the durable start: a refused
+    // run ends failed, with nothing to roll back. The error of the run,
+    // which the API gives back, is made from fixed words and the names of
+    // the experiment as written; the full text goes to the log.
+    let written = plan.written();
+    let executor = super::executor_in(factory, Some(&request.env));
+    // The approval is checked against the tools this executor will run.
+    match changed_since_the_request(
+        shared,
+        &run_id,
+        &request,
+        (&experiment, &injected_env, written),
+        &executor,
+    ) {
+        Ok(Bound::Same) => {}
+        Ok(Bound::Changed(rebind)) => {
+            keep_claims(ingest, &run_id, &executor).await;
+            void_the_approval(ingest, &run_id, *rebind).await;
+            return;
+        }
+        Ok(Bound::FilesUnderGlass(rebind)) => {
+            approval = Some(rebind.bound());
+            let written = store_write(ingest, move |writer| writer.bind_files_again(&rebind));
+            if let Err(error) = written.await {
+                fail(ingest, &run_id, &executor, &error.to_string()).await;
+                return;
+            }
+        }
+        Err(error) => {
+            fail(ingest, &run_id, &executor, &refused.unwrap_or(error)).await;
+            return;
+        }
+    }
+    if let Some(error) = refused {
+        fail(ingest, &run_id, &executor, &error).await;
         return;
     }
-
-    // Before the durable start: a run that names an SLO the lake does not
-    // keep in use fails here, with nothing to roll back.
-    let slos = match slos_named(&shared.db_path, &experiment) {
-        Ok(slos) => slos,
-        Err(error) => {
-            record_failure(ingest, &run_id, &error).await;
+    let checked = (|| {
+        validate_dispatch_context(
+            shared,
+            &run_id,
+            &request,
+            (&experiment, &injected_env),
+            executor.as_ref(),
+        )
+        .map_err(Refused::fixed)?;
+        // A run that names an SLO the lake does not keep in use fails here.
+        let slos = slos_named(&shared.db_path, &experiment).map_err(|refused| Refused {
+            caller: refused.for_caller(written),
+            full: refused.to_string(),
+        })?;
+        // The tool policy judges the whole plan, its values filled in. The
+        // runner judges it again and records the policy in the journal.
+        executor
+            .clear_plan(&experiment)
+            .map_err(|refusal| Refused {
+                caller: refusal.named_in(written),
+                full: refusal.named_in(&experiment),
+            })?;
+        let people = people_of(shared, &run_id).map_err(|error| Refused {
+            caller: "who asked for the run and who approved it can not be read".into(),
+            full: error.to_string(),
+        })?;
+        Ok::<_, Refused>((slos, people))
+    })();
+    let (slos, people) = match checked {
+        Ok(checked) => checked,
+        Err(refused) => {
+            tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %refused.full, "the filled plan is refused");
+            fail(ingest, &run_id, &executor, &refused.caller).await;
             return;
         }
     };
@@ -143,10 +208,26 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
     // evidence says why the test ran then. A run is never held for it here.
     let advice = advice_at_start(&shared.db_path, &experiment, &run_id);
 
+    // A run that nobody could find after a crash does not start.
+    let traces = match executor.traces() {
+        Ok(traces) => traces,
+        Err(error) => {
+            fail(ingest, &run_id, &executor, &error).await;
+            return;
+        }
+    };
+    let plan = plan.with_traces(traces);
+    let written = plan.written();
     let plan_json = match serde_json::to_string(&plan) {
         Ok(json) => json,
         Err(error) => {
-            record_failure(ingest, &run_id, &format!("recovery plan: {error}")).await;
+            fail(
+                ingest,
+                &run_id,
+                &executor,
+                &format!("recovery plan: {error}"),
+            )
+            .await;
             return;
         }
     };
@@ -154,22 +235,28 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         return;
     }
     let id = run_id.clone();
-    let pin = expected_pin_opt.clone();
+    // The id of the evidence is stored before the first step, so no import
+    // can bring a journal with it.
+    let experiment_id = uuid::Uuid::new_v4().to_string();
+    let evidence = experiment_id.clone();
     if let Err(error) = exec_write(ingest, move |writer| {
         writer
-            .begin_run_execution(&id, &plan_json, pin.as_deref())
+            .begin_run_execution(&id, &plan_json, approval.as_ref(), Some(&evidence))
             .map_err(|e| e.to_string())
     })
     .await
     {
         tracing::error!(run_id = %run_id, %error, "durable start refused; no provider dispatched");
-        record_failure(ingest, &run_id, &error).await;
+        fail(ingest, &run_id, &executor, &error).await;
         return;
     }
     crate::daemon_metrics::run_started();
 
-    let executor = factory(injected_env);
-    let controls = build_controls(&experiment, &executor);
+    let controls = if experiment.rollbacks_only_after_method {
+        marking_the_method(&experiment, &executor, ingest, &run_id, &token)
+    } else {
+        build_controls(&experiment, &executor)
+    };
     let config = RunConfig {
         cancellation_token: Some(token.clone()),
         // A target that declares no version is given the one its own
@@ -178,8 +265,18 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
             &shared.db_path,
         ))),
         slos,
-        ..RunConfig::default()
+        experiment_id: Some(experiment_id),
+        asked_environment: Some(request.env.clone()),
+        // The load block is judged by the policy the executor judges each
+        // step with.
+        ..RunConfig::new(executor.tool_policy())
     };
+    let under_entries: Vec<String> = executor
+        .admin_steps_of(&experiment)
+        .iter()
+        .map(|step| step.public_line_in(written))
+        .collect();
+    super::operator_steps::note(ingest, &run_id, &under_entries).await;
     let run_experiment = {
         let experiment = experiment.clone();
         let executor = executor.clone();
@@ -187,17 +284,32 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
         move || tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config)
     };
     let result = tokio::task::spawn_blocking(run_experiment).await;
+    // Whatever the end of the run is, what was put on the host is told.
+    let installed = executor.installed();
+    super::packages::note(ingest, &run_id, &installed).await;
     let journal = match result {
         Ok(Ok(mut journal)) => {
             note_advice_at_start(&mut journal.slo_impacts, &advice);
+            journal.people = Some(people);
             journal
         }
         Ok(Err(e)) => {
-            record_failure(ingest, &run_id, &format!("runner: {e}")).await;
+            // The runner judges the plan again before its first step.
+            tracing::info!(target: tumult_core::tool_policy::SERVICE_ONLY, %run_id, reason = %e.with_values(&experiment), "the run did not start");
+            let said = format!("runner: {}", e.for_caller(Some(written)));
+            // Its plan was refused, or a package could not be installed: no
+            // step ran, so there is nothing to roll back.
+            if matches!(e, tumult_core::runner::RunnerError::ToolPolicy(_)) {
+                let said = super::packages::and_installed(said, &installed);
+                super::packages::fail_before_a_step(ingest, &run_id, said).await;
+                return;
+            }
+            fail(ingest, &run_id, &executor, &said).await;
             return;
         }
         Err(e) => {
-            record_failure(ingest, &run_id, &format!("runner task: {e}")).await;
+            look_after_a_panic(&executor).await;
+            fail(ingest, &run_id, &executor, &format!("runner task: {e}")).await;
             return;
         }
     };
@@ -217,7 +329,10 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
 /// The SLOs a daemon run of `experiment` is given, from the lake at
 /// `db_path` ([`slos_for_run`]). The lake is opened only when an objective
 /// names an SLO.
-fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefinition>, String> {
+fn slos_named(
+    db_path: &Path,
+    experiment: &Experiment,
+) -> Result<Vec<SloDefinition>, super::SlosRefused> {
     if experiment
         .nfr
         .iter()
@@ -225,10 +340,25 @@ fn slos_named(db_path: &Path, experiment: &Experiment) -> Result<Vec<SloDefiniti
     {
         return Ok(Vec::new());
     }
-    let reader = Store::at(db_path)
-        .read_only()
-        .map_err(|e| format!("read the SLOs: {e}"))?;
-    slos_for_run(&reader, experiment).map_err(|e| e.to_string())
+    let reader = Store::at(db_path).read_only()?;
+    slos_for_run(&reader, experiment)
+}
+
+/// A refusal of a filled plan: the words for the caller, made from fixed
+/// words and the experiment as written, and the full text for the log.
+struct Refused {
+    caller: String,
+    full: String,
+}
+
+impl Refused {
+    /// A refusal in fixed words, the same for the caller and the log.
+    fn fixed(text: String) -> Self {
+        Self {
+            caller: text.clone(),
+            full: text,
+        }
+    }
 }
 
 /// The test advice of each SLO the objectives of `experiment` name, read
@@ -256,6 +386,7 @@ fn advice_at_start(
     for (slo, why) in &found.missing {
         tracing::info!(
             name: "run.slo_advice.not_read",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
             { resilience.run.id = %run_id, slo.id = %slo, reason = %why },
             "the run keeps no band at its start for an SLO it names"
         );
@@ -281,28 +412,106 @@ pub(super) fn check_stored(
 pub(super) fn check_stored_slos(shared: &Shared, definition_toon: &str) -> Result<(), String> {
     let definition = tumult_core::engine::parse_experiment(definition_toon)
         .map_err(|_| preparation_error("parse"))?;
-    slos_named(&shared.db_path, &definition).map(|_| ())
+    slos_named(&shared.db_path, &definition)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
-/// Validate the approved immutable request before claiming its execution slot.
-fn verify_approval(
+/// What the approval of a run binds, against what is about to run.
+enum Bound {
+    /// The same, or the run needed no approval.
+    Same,
+    /// Something changed: the run waits for a new approval of this binding.
+    Changed(Box<NewBinding>),
+    /// An admin broke the glass, and only files that `process` arguments
+    /// name changed: the run binds them as they are now and goes on.
+    FilesUnderGlass(Box<NewBinding>),
+}
+
+/// Whether the plan or a tool of a run that waited for an approval changed
+/// since it was asked for, against what `executor` is about to run.
+fn changed_since_the_request(
     shared: &Shared,
     run_id: &str,
     request: &super::RunRequest,
-    expected_pin: Option<&str>,
-) -> Result<(), String> {
-    let Some(expected_pin) = expected_pin else {
-        return Ok(());
+    (experiment, injected, written): (
+        &Experiment,
+        &std::collections::HashMap<String, String>,
+        &Experiment,
+    ),
+    executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
+) -> Result<Bound, String> {
+    let reader = Store::at(&shared.db_path)
+        .read_only()
+        .map_err(|e| e.to_string())?;
+    let stored = reader.approval_request(run_id).map_err(|e| e.to_string())?;
+    let Some(stored) = stored else {
+        return Ok(Bound::Same);
     };
-    let params: BTreeMap<String, String> = request.vars.clone().into_iter().collect();
-    let actual = approval_pin(&CanonicalPin {
-        definition_toon: &request.definition_toon,
-        params: &params,
-        env: &request.env,
-        target: request.target.as_deref(),
-    });
-    if actual != expected_pin {
-        return Err(format!("approval pin mismatch (approved {expected_pin}, resolves to {actual}) — definition, params, env or target edited after approval"));
+    let stored_hash = reader
+        .run_execution_hash(run_id)
+        .map_err(|e| e.to_string())?;
+    let now = Binding::of(request, experiment, injected, executor.as_ref())
+        .map_err(|refusal| refusal.to_string())?;
+    let changed = now.changes(request, &stored, stored_hash.as_deref(), written);
+    if changed.words.is_empty() {
+        return Ok(Bound::Same);
+    }
+    let plan = (experiment, injected);
+    let mut rebind = rebinding(
+        shared,
+        request,
+        plan,
+        &stored,
+        now,
+        &changed,
+        SeenBy::Worker,
+    )?;
+    // A step that is refused now has no digests, which is no change of its
+    // files: the trail gives the reason of the policy.
+    let refusals: Vec<String> = executor
+        .refusals_of(experiment)
+        .iter()
+        .map(|refusal| refusal.named_in(written))
+        .collect();
+    if !refusals.is_empty() {
+        rebind.detail = rebind.voided_for(&refusals.join("\n"));
+    }
+    let glass = stored["break_glass"].as_bool().unwrap_or(false);
+    Ok(if glass && changed.files_only {
+        Bound::FilesUnderGlass(Box::new(rebind))
+    } else {
+        Bound::Changed(Box::new(rebind))
+    })
+}
+
+/// Let the run `run_id` wait for a new approval, bound to `rebind`. A stop
+/// that came first keeps the run as it is.
+async fn void_the_approval(ingest: &IngestWriter, run_id: &str, rebind: NewBinding) {
+    tracing::warn!(
+        name: "run.approval.voided",
+        { resilience.run.id = %run_id, reason = %rebind.detail },
+        "a plan or a tool changed after the approval; the run waits for a new one"
+    );
+    let stored = store_write(ingest, move |writer| writer.bind_again(&rebind)).await;
+    if let Err(error) = stored {
+        // It changes nothing of a run that a stop ended.
+        let error = format!("the void approval could not be stored: {error}");
+        record_failure(ingest, run_id, &error).await;
+    }
+}
+
+/// Who asked for the run `run_id` and who let it start, for its journal.
+fn people_of(shared: &Shared, run_id: &str) -> Result<RunPeople, StoreError> {
+    Store::at(&shared.db_path).read_only()?.run_people(run_id)
+}
+
+/// Check that the approval of a run can still be used before its execution
+/// slot is claimed: it is there, unused and in time. What it binds is
+/// checked with the executor of the run ([`changed_since_the_request`]).
+fn verify_approval(shared: &Shared, run_id: &str, gated: bool) -> Result<(), String> {
+    if !gated {
+        return Ok(());
     }
     let req = Store::at(&shared.db_path)
         .read_only()
@@ -337,6 +546,7 @@ pub(super) async fn complete_or_cleanup(
     token: &CancellationToken,
     mut journal: Journal,
 ) {
+    keep_claims(ingest, run_id, &executor).await;
     let first = record_completion(ingest, run_id, experiment, &journal, token, false).await;
     let Err(error) = first else {
         return;
@@ -346,9 +556,15 @@ pub(super) async fn complete_or_cleanup(
         tracing::error!(%run_id, %error, "completion persistence failed; leaving run recoverable");
         return;
     }
-    if journal.rollback_results.is_empty() {
+    // A run that rolls back only once its method started, and whose method
+    // never started, injected nothing: a stop leaves its target as it was.
+    let nothing_injected =
+        tumult_core::runner::injected_nothing(experiment, &journal.method_results);
+    if !tumult_core::runner::rolled_back(&journal.rollback_results) && !nothing_injected {
         let rolled_back =
-            roll_back_after_late_stop(experiment, executor, controls, &mut journal).await;
+            roll_back_after_late_stop(experiment, Arc::clone(&executor), controls, &mut journal)
+                .await;
+        keep_claims(ingest, run_id, &executor).await;
         if let Err(error) = rolled_back {
             record_failure(ingest, run_id, &format!("late-stop cleanup: {error}")).await;
             return;
@@ -356,6 +572,82 @@ pub(super) async fn complete_or_cleanup(
     }
     if let Err(error) = record_completion(ingest, run_id, experiment, &journal, token, true).await {
         tracing::error!(%run_id, %error, "stopped-run completion failed; leaving run recoverable");
+    }
+}
+
+/// End what a run claimed whose runner panicked, and note whether something is
+/// left: nobody settled it.
+async fn look_after_a_panic(executor: &Arc<dyn tumult_core::runner::ActivityExecutor>) {
+    let executor = Arc::clone(executor);
+    let looked = tokio::task::spawn_blocking(move || executor.end_own()).await;
+    if let Err(error) = looked {
+        tracing::error!(%error, "the look at what a run left failed");
+    }
+}
+
+/// The audit event that says the method of a run started: written before
+/// the first method step of a run that rolls back only once its method
+/// started, so a recovery after a crash knows whether to roll back.
+pub(super) const METHOD_STARTED: &str = "method_started";
+
+/// The controls of `experiment`, and one more that writes
+/// [`METHOD_STARTED`] for `run_id` before the first method step. The step
+/// waits for the write. A write that fails stops the run: no method step
+/// runs that a recovery could not see. The runner then rolls back by the
+/// steps that started, not by the mark: none started, so nothing is
+/// undone, and one that did would be undone with no mark too.
+pub(super) fn marking_the_method(
+    experiment: &Experiment,
+    executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
+    ingest: &IngestWriter,
+    run_id: &str,
+    token: &CancellationToken,
+) -> std::sync::Arc<tumult_core::controls::ControlRegistry> {
+    let mut controls = super::queue::control_registry(experiment, executor);
+    controls.register(Box::new(MethodStartMark {
+        ingest: ingest.clone(),
+        run_id: run_id.to_string(),
+        token: token.clone(),
+        runtime: tokio::runtime::Handle::current(),
+    }));
+    std::sync::Arc::new(controls)
+}
+
+/// Writes [`METHOD_STARTED`] when the method of the run begins.
+struct MethodStartMark {
+    ingest: IngestWriter,
+    run_id: String,
+    token: CancellationToken,
+    runtime: tokio::runtime::Handle,
+}
+
+impl tumult_core::controls::ControlHandler for MethodStartMark {
+    fn name(&self) -> &str {
+        "method-start-mark"
+    }
+
+    fn on_event(&self, event: &tumult_core::controls::LifecycleEvent) {
+        if !matches!(event, tumult_core::controls::LifecycleEvent::BeforeMethod) {
+            return;
+        }
+        let id = self.run_id.clone();
+        // The runner calls this on its own blocking thread, outside the
+        // runtime, so it may wait for the write here.
+        let written = self
+            .runtime
+            .block_on(super::exec_write(&self.ingest, move |writer| {
+                writer
+                    .insert_run_audit(&id, METHOD_STARTED, None, None)
+                    .map_err(|e| e.to_string())
+            }));
+        if let Err(error) = written {
+            tracing::error!(
+                name: "runs.method_mark.failed",
+                { resilience.run.id = %self.run_id, error.message = %error },
+                "the start of the method could not be recorded; the run is stopped"
+            );
+            self.token.cancel();
+        }
     }
 }
 
@@ -370,7 +662,7 @@ async fn roll_back_after_late_stop(
 ) -> Result<(), tokio::task::JoinError> {
     let experiment = experiment.clone();
     let results = tokio::task::spawn_blocking(move || {
-        tumult_core::runner::run_orphan_rollback(&experiment, &executor, &controls)
+        tumult_core::runner::roll_back_and_settle(&experiment, &executor, &controls)
     })
     .await?;
     let failures = results
@@ -408,6 +700,10 @@ async fn record_completion(
         rollback_status::FAILED
     }
     .to_string();
+    // The verdict of the experiment stays in its journal, also when the run
+    // waits for a person.
+    let left = tumult_core::runner::left_of(&journal.rollback_results)
+        .map(|left| format!("a fault may still be active: {left}"));
     let experiment_id = journal.experiment_id.clone();
     let experiment = experiment.clone();
     let id = run_id.to_string();
@@ -420,11 +716,30 @@ async fn record_completion(
         }
         // Evidence must commit before a terminal state excludes this run from
         // recovery. If the second write fails the conservative retry is safe.
-        writer
-            .ingest_journal(&journal, Some(&experiment))
+        let held = writer
+            .store_own_journal(&journal, Some(&experiment))
             .map_err(|e| e.to_string())?;
+        if held {
+            tracing::warn!(
+                name: "run.journal.took_its_place",
+                { resilience.run.id = %id, resilience.experiment.id = %experiment_id },
+                "the lake held a journal under the id of this run; the one of the daemon took \
+                 its place"
+            );
+        }
+        if let Some(left) = &left {
+            writer
+                .insert_run_audit(&id, "rollback_failed", Some(left), None)
+                .map_err(|e| e.to_string())?;
+        }
         writer
-            .finish_run(&id, &state, Some(&experiment_id), Some(&rb), None)
+            .finish_run(
+                &id,
+                &state,
+                Some(&experiment_id),
+                Some(&rb),
+                left.as_deref(),
+            )
             .map_err(|e| e.to_string())
     })
     .await;
@@ -455,6 +770,18 @@ pub(super) async fn claim(ingest: &IngestWriter, run_id: &str) -> bool {
     false
 }
 
+/// Fail the run `run_id` with `error` once it has an `executor`. The claims
+/// that this one keeps count for the next look, so they are marked first.
+async fn fail(
+    ingest: &IngestWriter,
+    run_id: &str,
+    executor: &std::sync::Arc<dyn tumult_core::runner::ActivityExecutor>,
+    error: &str,
+) {
+    keep_claims(ingest, run_id, executor).await;
+    record_failure(ingest, run_id, error).await;
+}
+
 async fn record_failure(ingest: &IngestWriter, run_id: &str, error: &str) {
     crate::daemon_metrics::run_failed();
     let id = run_id.to_string();
@@ -483,14 +810,38 @@ impl Drop for TokenRegistration<'_> {
     }
 }
 
+/// Refuse a run that nobody approved when what let it start does not hold any
+/// more: its trail `audit` says who allowed the test, where and when.
+fn still_allowed(
+    audit: &[serde_json::Value],
+    judged: &crate::execution_policy::Judged,
+    env: &str,
+) -> Result<(), String> {
+    let kept = audit
+        .iter()
+        .find(|row| row["event"] == tumult_lake::approvals::ALLOWED_TEST)
+        .and_then(|row| row["detail"].as_str());
+    if kept.is_some() && judged.starts_alone(false).as_deref() == kept {
+        return Ok(());
+    }
+    let why = if judged.stops.is_empty() {
+        format!("its test is not allowed in {env:?} any more as it was when the run was asked for")
+    } else {
+        judged.stops.join("; ")
+    };
+    Err(format!(
+        "This run did not start: nobody approved it, and {why}. Ask for the run again."
+    ))
+}
+
 /// Re-evaluate authenticated permissions and the operator-owned environment
 /// binding at dispatch, including changes since approval or scheduling.
-fn validate_dispatch_context(
+pub(super) fn validate_dispatch_context(
     shared: &Shared,
     run_id: &str,
     request: &super::RunRequest,
-    experiment: &Experiment,
-    injected: &std::collections::HashMap<String, String>,
+    (experiment, injected): (&Experiment, &std::collections::HashMap<String, String>),
+    executor: &dyn tumult_core::runner::ActivityExecutor,
 ) -> Result<(), String> {
     let reader = Store::at(&shared.db_path)
         .read_only()
@@ -511,22 +862,26 @@ fn validate_dispatch_context(
     } else if actor.is_some() || approval.is_some() {
         return Err("run has no pinned execution fingerprint; submit it again".into());
     }
-    if actor.is_none() && approval.is_none() {
+    // While sign-in is off nobody is named: a run of an allowed test is still
+    // checked. Any other one is a trusted enqueue in this process.
+    let as_allowed = |row: &serde_json::Value| row["event"] == tumult_lake::approvals::ALLOWED_TEST;
+    if actor.is_none() && approval.is_none() && !audit.iter().any(as_allowed) {
         return Ok(());
-    } // trusted in-process enqueue
-    let tier = crate::execution_policy::classify_execution(
-        &shared.db_path,
-        experiment,
+    }
+    let run = RunToJudge {
+        plan: experiment,
         injected,
-        &request.env,
-        request.target.as_deref(),
-        requires_binding,
-    )?;
-    let approved_tier = approval
-        .as_ref()
-        .and_then(|row| row["tier"].as_str())
-        .unwrap_or("T0");
-    if tier.as_str() > approved_tier {
+        env: &request.env,
+        target: request.target.as_deref(),
+    };
+    // The tools that this executor names are the ones that the run gets.
+    let known = || shared.known_to(executor, experiment);
+    let judged = shared.judge_knowing(run, requires_binding, known)?;
+    let Some(approval) = approval else {
+        return still_allowed(&audit, &judged, &request.env);
+    };
+    let approved_tier = approval["tier"].as_str().unwrap_or("T0");
+    if judged.tier.as_str() > approved_tier {
         return Err(
             "resolved execution requires a higher approval tier; submit for approval again".into(),
         );

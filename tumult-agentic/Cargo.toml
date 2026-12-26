@@ -7,7 +7,14 @@ license.workspace = true
 description = "Agentic AI fault injection and resilience scoring for Tumult"
 
 [dependencies]
+# The one reader and writer of TOON.
+tumult-core = { path = "../tumult-core" }
 tumult-otel = { path = "../tumult-otel" }
+# The native plugin: a step of an experiment runs the bundled smoke and
+# trajectory packs.
+tumult-plugin = { path = "../tumult-plugin" }
+tumult-spawn = { path = "../tumult-spawn" }
+async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -16,7 +23,6 @@ reqwest = { workspace = true }
 axum = { workspace = true }
 tracing = { workspace = true }
 opentelemetry = { workspace = true }
-toon-format = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }

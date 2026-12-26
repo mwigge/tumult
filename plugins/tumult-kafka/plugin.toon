@@ -3,27 +3,251 @@ version: 0.1.0
 description: Kafka broker chaos actions and consumer/producer probes
 author: tumult
 
-actions[4]:
+actions[5]:
   - name: kill-broker
     script: actions/kill-broker.sh
-    description: Kill a Kafka broker process
+    description: Kill the Kafka broker process of the machine the step runs on
+    on_a_service: listed
+    programs[3]: dirname,head,pgrep
+    arguments[1]:
+      - name: signal
+        type: text
+        default: "KILL"
+        pattern: "[a-zA-Z0-9]+"
+        description: "Signal to send"
   - name: partition-broker
     script: actions/partition-broker.sh
-    description: Network partition a Kafka broker via iptables
+    description: "On the machine of the broker, drop the Kafka traffic both ways between the broker and each peer, via iptables"
+    fits[1]: kafka-broker
+    on_a_service: listed
+    programs[5]: awk,dirname,ip,iptables,tr
+    arguments[3]:
+      - name: broker_ip
+        type: text
+        target: address
+        required: true
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}"
+        description: "IP of the broker to partition (required)"
+      - name: cluster_ips
+        type: text
+        target: address_list
+        required: true
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(?:,(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*"
+        description: "Comma-separated IPs of other brokers (required)"
+      - name: kafka_port
+        port_of: broker_ip
+        type: integer
+        default: "9092"
+        min: 0
+        max: 65535
+        description: "Kafka port"
   - name: partition-broker-rollback
     script: actions/partition-broker-rollback.sh
     description: Remove the iptables DROP rules added by partition-broker (idempotent)
+    on_a_service: listed
+    programs[3]: dirname,iptables,tr
+    arguments[3]:
+      - name: broker_ip
+        type: text
+        target: address
+        required: true
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}"
+        description: "IP of the broker that was partitioned (required)"
+      - name: cluster_ips
+        type: text
+        target: address_list
+        required: true
+        pattern: "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}(?:,(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})*"
+        description: "Comma-separated IPs of other brokers (required)"
+      - name: kafka_port
+        port_of: broker_ip
+        type: integer
+        default: "9092"
+        min: 0
+        max: 65535
+        description: "Kafka port"
   - name: add-broker-latency
     script: actions/add-broker-latency.sh
     description: Add network latency to a Kafka broker
+    on_a_service: listed
+    programs[3]: dirname,tc,uname
+    arguments[4]:
+      - name: delay_ms
+        type: number
+        default: "100"
+        min: 0
+        max: 60000
+        description: "Latency in milliseconds"
+      - name: interface
+        type: text
+        default: "eth0"
+        pattern: "[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]*"
+        description: "Network interface"
+      - name: jitter_ms
+        type: number
+        default: "10"
+        min: 0
+        max: 60000
+        description: "Jitter in milliseconds"
+      - name: kafka_port
+        type: integer
+        default: "9092"
+        min: 0
+        max: 65535
+        description: "Kafka port to target"
+  - name: create-topic
+    script: actions/create-topic.sh
+    description: "Create a topic that a test owns (its name starts with tumult and one of . _ -)"
+    programs[3]: dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman"
+    arguments[6]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
+      - name: kafka_bootstrap
+        type: text
+        target: host_port
+        reached_from: container
+        default: "localhost:9092"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
+        description: "Bootstrap servers"
+      - name: partitions
+        type: integer
+        default: "1"
+        min: 1
+        max: 1000
+        description: "Partitions"
+      - name: replication_factor
+        type: integer
+        default: "1"
+        min: 1
+        max: 10
+        description: "Replication factor"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: topic
+        type: text
+        required: true
+        pattern: "tumult[._-][a-zA-Z0-9._-]{1,241}"
+        description: "The topic, such as tumult-orders (required)"
 
-probes[3]:
+probes[5]:
   - name: consumer-lag
     script: probes/consumer-lag.sh
     description: Check consumer group lag
+    programs[3]: awk,dirname,"kafka-consumer-groups|kafka-consumer-groups.sh"
+    arguments[2]:
+      - name: consumer_group
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9._][a-zA-Z0-9._-]*"
+        description: "Consumer group to check (required)"
+      - name: kafka_bootstrap
+        type: text
+        target: host_port
+        default: "localhost:9092"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
+        description: "Bootstrap servers"
   - name: under-replicated
     script: probes/under-replicated.sh
     description: Count under-replicated partitions
+    fits[1]: kafka-broker
+    programs[3]: awk,dirname,"kafka-topics|kafka-topics.sh"
+    arguments[1]:
+      - name: kafka_bootstrap
+        type: text
+        target: host_port
+        default: "localhost:9092"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
+        description: "Bootstrap servers"
   - name: broker-count
     script: probes/broker-count.sh
     description: Count active brokers in the cluster
+    fits[1]: kafka-broker
+    programs[3]: awk,dirname,"kafka-broker-api-versions|kafka-broker-api-versions.sh|docker|podman"
+    arguments[3]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
+      - name: kafka_bootstrap
+        type: text
+        target: host_port
+        reached_from: container
+        default: "localhost:9092"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
+        description: "Bootstrap servers"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+  - name: topic-exists
+    script: probes/topic-exists.sh
+    description: "Whether a topic exists: true or false"
+    programs[3]: dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman"
+    arguments[4]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
+      - name: kafka_bootstrap
+        type: text
+        target: host_port
+        reached_from: container
+        default: "localhost:9092"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
+        description: "Bootstrap servers"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: topic
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9._][a-zA-Z0-9._-]{0,248}"
+        description: "The topic (required)"
+  - name: wait-topic
+    script: probes/wait-topic.sh
+    description: Wait until a topic exists, asking once a second
+    programs[5]: date,dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman",sleep
+    arguments[5]:
+      - name: container_id
+        type: text
+        target: container
+        absent: nothing
+        pattern: "[a-zA-Z0-9_.][a-zA-Z0-9_.-]*"
+        description: "Run the tool inside this container of the Apache Kafka image"
+      - name: deadline_s
+        type: integer
+        default: "30"
+        min: 1
+        max: 600
+        description: "How long to wait, in seconds"
+      - name: kafka_bootstrap
+        type: text
+        target: host_port
+        reached_from: container
+        default: "localhost:9092"
+        pattern: "(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4})(?:,(?:(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?[.])*[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:[.](?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?::[1-9][0-9]{0,4})?|\\[[0-9a-fA-F]*:[0-9a-fA-F:.]*\\]:[1-9][0-9]{0,4}))*"
+        description: "Bootstrap servers"
+      - name: runtime
+        type: choice
+        default: "docker"
+        values[2]: "docker","podman"
+        description: "Container runtime: docker or podman"
+      - name: topic
+        type: text
+        required: true
+        pattern: "[a-zA-Z0-9._][a-zA-Z0-9._-]{0,248}"
+        description: "The topic (required)"

@@ -11,6 +11,7 @@ use tumult_core::execution::RollbackStrategy;
 async fn report_generates_html_file() {
     let d = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(d.path());
+    let _admin = as_admin_of(d.path(), &exp_path);
     let journal_path = d.path().join("journal.toon");
 
     cmd_run(
@@ -47,6 +48,7 @@ async fn report_default_output_uses_journal_stem() {
     let _guard = CWD_LOCK.lock().unwrap();
     let d = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(d.path());
+    let _admin = as_admin_of(d.path(), &exp_path);
     let journal_path = d.path().join("my-experiment.toon");
 
     cmd_run(
@@ -75,6 +77,7 @@ async fn report_default_output_uses_journal_stem() {
 async fn report_html_contains_trace_ids() {
     let d = TempDir::new().unwrap();
     let exp_path = write_valid_experiment(d.path());
+    let _admin = as_admin_of(d.path(), &exp_path);
     let journal_path = d.path().join("journal.toon");
 
     cmd_run(

@@ -99,7 +99,8 @@ export const emptyForm = () => ({
     executed: '',
     hypothesis: '',
     method: '',
-    outcome_status: 'passed',
+    /** Empty until the person chooses: a default would be a result nobody saw. */
+    outcome_status: '',
     hypothesis_met: 'unknown',
     findings: '',
     target_system: '',
@@ -182,19 +183,25 @@ const blank = (row: object) => Object.values(row).every((v) => String(v ?? '').t
 
 const DATA_VERIFIED: Record<string, boolean | null> = { yes: true, no: false, unknown: null };
 
-/** What the page checks before it sends a record: the fields it cannot send
-    without, and the environment scopes the API would refuse. */
-export function checkForm(form: ManualForm, actor: string, environments: string[]): string | null {
-    if (!toNs(form.executed)) return 'executed date/time is required';
-    if (!form.experiment_name.trim()) return 'experiment name is required';
-    if (!form.hypothesis.trim()) return 'hypothesis is required';
+/** All that a record still needs before it is sent, in the order of the page:
+    the fields the API asks for, and the environment scopes it would refuse. */
+export function checkForm(form: ManualForm, actor: string, environments: string[]): string[] {
+    const missing: [string, string][] = [
+        [actor, 'Write your name in "Acting as".'],
+        [form.experiment_name, 'Give the experiment a name.'],
+        [toNs(form.executed) ? form.executed : '', 'Say when it was executed.'],
+        [form.hypothesis, 'Write the hypothesis: what did you expect?'],
+        [form.method, 'Write the method: what did you do?'],
+        [form.outcome_status, 'Choose the outcome.'],
+        [form.attestation, 'Write the attestation text.'],
+    ];
+    const problems = missing.filter(([value]) => !value.trim()).map(([, problem]) => problem);
     if (environments.length && !environments.includes(form.target_environment.trim())) {
-        return `Choose a target environment allowed by your account: ${environments.join(', ')}`;
+        problems.push(
+            `Choose a target environment that your account may use: ${environments.join(', ')}.`,
+        );
     }
-    if (!form.method.trim()) return 'method is required';
-    if (!form.attestation.trim()) return 'attestation is required';
-    if (!actor.trim()) return 'set the "acting as" name first';
-    return null;
+    return problems;
 }
 
 function stepOf(row: StepRow): ManualStep {

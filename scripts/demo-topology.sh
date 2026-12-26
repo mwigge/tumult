@@ -6,7 +6,7 @@
 #
 # 1  green lineage: latency drill on demo-app evidences DORA Art. 25
 # 2  break + attribution: guard-halt on demo-postgres breaks DORA Art. 11,
-#    cause attributed to the pause-database fault
+#    cause attributed to the lock on its table orders
 # 3  recommendation loop: recommender flags the NIS2 BC/DR gap, the
 #    recommended run closes it, the map flips — captured before/after
 # 4  autopilot: gated autonomous injection with lineage
@@ -14,26 +14,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The demo experiments address services by container name (demo-app,
-# demo-postgres). When running the CLI on the host, re-exec inside a user
-# namespace with a private /etc/hosts + nsswitch.conf mapping those names to
-# the compose stack's published localhost ports — no sudo, no system change.
-if [ -z "${TUMULT_DEMO_NS:-}" ]; then
-  ALIAS_DIR=demo/topology
-  printf '127.0.0.1 localhost\n::1 localhost\n127.0.0.1 demo-app\n127.0.0.1 demo-postgres\n' > "$ALIAS_DIR/hosts"
-  sed 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf > "$ALIAS_DIR/nsswitch.conf"
-  export TUMULT_DEMO_NS=1
-  exec unshare -r -m sh -c "mount --bind '$PWD/$ALIAS_DIR/hosts' /etc/hosts && mount --bind '$PWD/$ALIAS_DIR/nsswitch.conf' /etc/nsswitch.conf && exec bash '$0' $*"
-fi
-
 STORE="${TUMULT_TOPOLOGY_DEMO_STORE:-$PWD/demo/proof/topology/store.duckdb}"
 # `tumult run` writes each run to the store the maps below read.
 export TUMULT_LAKE_PATH="$STORE"
 PROOF=demo/proof/topology
-BIN="${TUMULT_BIN:-./target/debug/tumult}"
-export TUMULT_NET_PROXYD="${TUMULT_NET_PROXYD:-$PWD/target/debug/tumult-net-proxyd}"
+# The CLI of the stack: the experiments name the services of the demo, which
+# only a container of the stack finds.
+BIN="${TUMULT_BIN:-$PWD/scripts/tumult-in-demo.sh}"
 JOURNALS="$PROOF/journals"
+# The store as proof 2 leaves it: one control of demo-postgres is broken and
+# no run tested the way back. Proofs 4 and 5 each start from it, as the run
+# of proof 3 tests what their policies let the autopilot do.
+BROKEN="${STORE%.duckdb}-broken.duckdb"
 mkdir -p "$PROOF" "$JOURNALS"
+
+from_the_break() {
+  if [ -f "$BROKEN" ]; then cp "$BROKEN" "$STORE"; fi
+}
 
 step() { printf '\n=== %s ===\n' "$*"; }
 
@@ -75,14 +72,15 @@ demo2() {
   step "demo 2: break + attribution (guard halt on demo-postgres)"
   import_topology
   # The guard halts the run, so it ends non-zero. Its status line is the proof.
-  run_output=$(run_experiment demo-guard-halt 2>&1) || true
+  run_output=$(run_experiment demo-topo-lock 2>&1) || true
   echo "$run_output"
   check 2 "the guard halted the run" grep -q "^Status: Halted" <<< "$run_output"
   "$BIN" topology map --store "$STORE" --framework DORA > "$PROOF/2-map-after-break.txt"
   "$BIN" topology map --store "$STORE" --framework DORA --format mermaid > "$PROOF/2-map-after-break.mmd"
   "$BIN" topology lineage --store "$STORE" --framework DORA --format json > "$PROOF/2-lineage.json"
   check 2 "break visible on map" grep -q "^\[BROKEN\] svc:demo-postgres" "$PROOF/2-map-after-break.txt"
-  check 2 "cause attributed to pause-database" grep -q "pause-database" "$PROOF/2-lineage.json"
+  check 2 "cause attributed to lock-table" grep -q "tumult-db-postgres::lock-table" "$PROOF/2-lineage.json"
+  cp "$STORE" "$BROKEN"
 }
 
 demo3() {
@@ -114,6 +112,7 @@ PY
 
 demo4() {
   step "demo 4: autopilot — gated autonomous injection with lineage"
+  from_the_break
   POLICY=demo/topology/autopilot.toml
   # Pass 1: the broken DORA/Art.11 on demo-postgres is the top candidate and
   # its class is operator-pretrusted -> the gate enacts and the recovery
@@ -126,12 +125,12 @@ demo4() {
   check 4 "enacted run completed" grep -qiE "run_completed|-> completed" "$PROOF/4-autopilot-pass1.txt"
   check 4 "gate vetoed new faults into the broken service" grep -q "ambient.no_open_deviation" "$PROOF/4-autopilot-pass1.txt"
 
-  # Pass 2, same policy, minutes later: the same top candidate now hits the
-  # per-service cooldown -> downgraded to the human queue with the exact
-  # rule recorded. A human denies it with a reason; the denial is feedback.
+  # Pass 2, same policy, minutes later: the run tested that fault, so the
+  # recommender asks for the next one. It has no reviewed playbook, so it
+  # waits for a person, who denies it with a reason; the denial is feedback.
   "$BIN" autopilot once --policy "$POLICY" --execute --limit 2 --store "$STORE" \
     | tee "$PROOF/4-autopilot-pass2.txt"
-  check 4 "cooldown downgraded the repeat to the human queue" grep -qE "\[(downgrade|propose)\].*cooldown" "$PROOF/4-autopilot-pass2.txt"
+  check 4 "the next fault, which has no playbook, waits for a person" grep -q "\[propose\].*no playbook" "$PROOF/4-autopilot-pass2.txt"
 
   "$BIN" autopilot status --store "$STORE" --format json > "$PROOF/4-status.json"
   DENY_ID=$(python3 - "$PROOF/4-status.json" << 'PY'
@@ -157,6 +156,7 @@ PY
 
 demo5() {
   step "demo 5: pre-flight, enrollment, change events, OTel criticality"
+  from_the_break
   # 5a. Dynamic guard-telemetry pre-flight: the blind-guard playbook's probe
   # hits a dead endpoint; the pre-flight actually RUNS the probe and the
   # gate refuses autonomy for a blast it cannot see.
@@ -192,6 +192,6 @@ demo5() {
 
 case "${1:-all}" in
   1) demo1;; 2) demo2;; 3) demo3;; 4) demo4;; 5) demo5;;
-  all) rm -f "$STORE"; demo1; demo2; demo3; demo4; demo5;;
+  all) rm -f "$STORE" "$BROKEN"; demo1; demo2; demo3; demo4; demo5;;
   *) echo "usage: $0 [1|2|3|4|5|all]"; exit 2;;
 esac

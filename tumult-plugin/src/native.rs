@@ -24,7 +24,7 @@ pub type NativeArgs = HashMap<String, serde_json::Value>;
 #[derive(Error, Debug)]
 pub enum NativeError {
     /// The requested plugin is not registered.
-    #[error("unknown native plugin: {plugin} (available: {available})")]
+    #[error("there is no native plugin '{plugin}'. The native plugins: {available}")]
     UnknownPlugin {
         /// The plugin name that was requested.
         plugin: String,
@@ -33,7 +33,7 @@ pub enum NativeError {
     },
 
     /// The plugin is registered but does not provide the requested function.
-    #[error("unknown {plugin} function: {function} (available: {available})")]
+    #[error("{plugin} has no function '{function}'. Its functions: {available}")]
     UnknownFunction {
         /// The plugin that was addressed.
         plugin: String,
@@ -44,7 +44,7 @@ pub enum NativeError {
     },
 
     /// A required argument was absent or `null`.
-    #[error("missing argument: {argument}")]
+    #[error("argument `{argument}`: it is missing. Add it under arguments")]
     MissingArgument {
         /// The argument key that was missing.
         argument: String,
@@ -52,7 +52,7 @@ pub enum NativeError {
 
     /// An argument was present but held an unusable value, such as a value
     /// of the wrong JSON type.
-    #[error("invalid argument `{argument}`: {reason}")]
+    #[error("argument `{argument}`: {reason}")]
     InvalidArgument {
         /// The argument key that was invalid.
         argument: String,
@@ -240,6 +240,45 @@ pub fn arg_num<T: WholeNumber>(args: &NativeArgs, key: &str) -> Result<Option<T>
         })
 }
 
+/// The whole number `value` holds: a JSON number that is whole and not
+/// below zero, or a text of ASCII digits only, as a `${var}` fills it in.
+#[must_use]
+pub fn digits_of(value: &serde_json::Value) -> Option<u64> {
+    let Some(text) = value.as_str() else {
+        return value.as_u64();
+    };
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// As [`arg_num`], and a text of digits as well, so a value a `${var}`
+/// fills in reads as the number it names, with the same bounds.
+///
+/// # Errors
+///
+/// As [`arg_num`].
+pub fn arg_num_or_digits<T: WholeNumber>(
+    args: &NativeArgs,
+    key: &str,
+) -> Result<Option<T>, NativeError> {
+    let Some(value) = given_value(args, key) else {
+        return Ok(None);
+    };
+    if !value.is_string() {
+        return arg_num(args, key);
+    }
+    digits_of(value)
+        .and_then(|number| i64::try_from(number).ok())
+        .and_then(|number| T::try_from(number).ok())
+        .map(Some)
+        .ok_or_else(|| {
+            let wanted = format!("a whole number from {} to {}", T::LOWEST, T::HIGHEST);
+            wrong_type(key, &wanted, value)
+        })
+}
+
 /// Extract an optional number argument, whole or with a fraction: `None`
 /// when the key is absent or `null`.
 ///
@@ -255,6 +294,19 @@ pub fn arg_float(args: &NativeArgs, key: &str) -> Result<Option<f64>, NativeErro
         .as_f64()
         .map(Some)
         .ok_or_else(|| wrong_type(key, "a number", value))
+}
+
+/// One argument that a function of a native plugin declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NativeArgument {
+    /// The name, as a step writes it under `arguments`.
+    pub name: &'static str,
+    /// The kind of value, such as `text`, `number` or `true or false`.
+    pub kind: &'static str,
+    /// Whether a step must give it.
+    pub required: bool,
+    /// What it means, in one line.
+    pub meaning: &'static str,
 }
 
 /// A native Rust plugin that can execute functions on behalf of the
@@ -279,9 +331,59 @@ pub trait NativeExecutor: Send + Sync {
         &[]
     }
 
+    /// The functions of [`Self::functions`] that a service (`tumultd` or
+    /// the MCP server) starts only when the operator lists them under
+    /// `service_functions` of the tool policy: those that act on the
+    /// machine of the service or destroy data. None by default.
+    fn listed_on_a_service(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The argument of `function`, one of [`Self::listed_on_a_service`],
+    /// whose value a `service_functions` entry names, as
+    /// `plugin/function:<value>`. None by default.
+    fn entry_names(&self, _function: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Whether `function` is one of [`Self::probes`].
     fn is_probe(&self, function: &str) -> bool {
         self.probes().contains(&function)
+    }
+
+    /// The arguments `function` takes, for `tumult discover` and the fault
+    /// catalog. None declared by default.
+    fn arguments(&self, function: &str) -> &'static [NativeArgument] {
+        let _ = function;
+        &[]
+    }
+
+    /// The arguments of `function` that name a target, and the kind of
+    /// each. The tool policy of a service judges them. None by default.
+    fn targets(&self, _function: &str) -> &'static [(&'static str, crate::manifest::TargetKind)] {
+        &[]
+    }
+
+    /// The host arguments of `function` among [`Self::targets`] that take
+    /// their port in another argument, each with the name of that
+    /// argument. The tool policy judges the host at that port. None by
+    /// default.
+    fn target_ports(&self, _function: &str) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+
+    /// The arguments of `function` among [`Self::targets`] whose absence
+    /// makes the function reach every address. None by default.
+    fn absent_means_all(&self, _function: &str) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The first argument of a step of `function` with `args` whose value
+    /// is not of the form the function takes for it, such as a cloud id
+    /// that becomes a part of the path of a call. The judge refuses such a
+    /// step before the run, on every seat. None by default.
+    fn malformed_argument(&self, _function: &str, _args: &NativeArgs) -> Option<&'static str> {
+        None
     }
 
     /// Execute `function` with `args`, returning its textual output.
@@ -294,6 +396,21 @@ pub trait NativeExecutor: Send + Sync {
     /// underlying operation fails.
     async fn execute(&self, function: &str, args: &NativeArgs) -> Result<String, NativeError>;
 }
+
+/// The names of the native plugins of Tumult, each that of a
+/// [`NativeExecutor`] the executor registers. No plugin of an admin folder
+/// may take one. A test of the executor keeps the list and the registry the
+/// same.
+pub const NATIVE_PLUGIN_NAMES: [&str; 8] = [
+    "tumult-agentic",
+    "tumult-cloud",
+    "tumult-hold",
+    "tumult-http",
+    "tumult-kubernetes",
+    "tumult-net",
+    "tumult-ssh",
+    "tumult-windows",
+];
 
 /// Dispatch table for [`NativeExecutor`] trait objects.
 ///
@@ -457,6 +574,12 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_that_marks_nothing_lists_no_function_for_an_entry() {
+        assert!(EchoExecutor.listed_on_a_service().is_empty());
+        assert_eq!(EchoExecutor.entry_names("echo"), None);
+    }
+
+    #[test]
     fn a_plugin_without_probes_has_only_actions() {
         let registry = registry();
 
@@ -514,7 +637,7 @@ mod tests {
             "expected UnknownPlugin, got: {err:?}"
         );
         let message = err.to_string();
-        assert!(message.contains("unknown native plugin: tumult-nope"));
+        assert!(message.contains("there is no native plugin 'tumult-nope'"));
         assert!(message.contains("tumult-echo"));
     }
 
@@ -529,7 +652,7 @@ mod tests {
             "expected UnknownFunction, got: {err:?}"
         );
         let message = err.to_string();
-        assert!(message.contains("unknown tumult-echo function: shout"));
+        assert!(message.contains("tumult-echo has no function 'shout'"));
         assert!(message.contains("echo, fail"));
     }
 
@@ -564,7 +687,10 @@ mod tests {
     fn arg_str_missing_key_is_typed_error() {
         let err = arg_str(&NativeArgs::new(), "host").unwrap_err();
         assert!(matches!(err, NativeError::MissingArgument { .. }));
-        assert_eq!(err.to_string(), "missing argument: host");
+        assert_eq!(
+            err.to_string(),
+            "argument `host`: it is missing. Add it under arguments"
+        );
     }
 
     #[test]
@@ -600,19 +726,19 @@ mod tests {
         ]);
         assert_eq!(
             refusal(arg_str(&args, "host")),
-            "invalid argument `host`: expected text, got 42"
+            "argument `host`: expected text, got 42"
         );
         assert_eq!(
             refusal(arg_str(&args, "user")),
-            "invalid argument `user`: expected text, got true"
+            "argument `user`: expected text, got true"
         );
         assert_eq!(
             refusal(arg_opt_str(&args, "image")),
-            "invalid argument `image`: expected text, got a list"
+            "argument `image`: expected text, got a list"
         );
         assert_eq!(
             refusal(arg_opt_str(&args, "iface")),
-            "invalid argument `iface`: expected text, got an object"
+            "argument `iface`: expected text, got an object"
         );
     }
 
@@ -645,7 +771,7 @@ mod tests {
         let args = NativeArgs::from([("port".into(), serde_json::json!("2222"))]);
         assert_eq!(
             refusal(arg_num::<u16>(&args, "port")),
-            "invalid argument `port`: expected a whole number from 0 to 65535, got the text \"2222\""
+            "argument `port`: expected a whole number from 0 to 65535, got the text \"2222\""
         );
     }
 
@@ -659,20 +785,51 @@ mod tests {
         ]);
         assert_eq!(
             refusal(arg_num::<u16>(&args, "port")),
-            "invalid argument `port`: expected a whole number from 0 to 65535, got 70000"
+            "argument `port`: expected a whole number from 0 to 65535, got 70000"
         );
         assert_eq!(
             refusal(arg_num::<u32>(&args, "workers")),
-            "invalid argument `workers`: expected a whole number from 0 to 4294967295, got -1"
+            "argument `workers`: expected a whole number from 0 to 4294967295, got -1"
         );
         assert_eq!(
             refusal(arg_num::<i32>(&args, "replicas")),
-            "invalid argument `replicas`: expected a whole number from -2147483648 to 2147483647, got 3000000000"
+            "argument `replicas`: expected a whole number from -2147483648 to 2147483647, got 3000000000"
         );
         assert_eq!(
             refusal(arg_num::<u64>(&args, "bytes")),
-            "invalid argument `bytes`: expected a whole number from 0 to 9223372036854775807, got -1"
+            "argument `bytes`: expected a whole number from 0 to 9223372036854775807, got -1"
         );
+    }
+
+    #[test]
+    fn a_whole_number_argument_from_a_var_reads_its_digits_with_the_same_bounds() {
+        let args = NativeArgs::from([
+            ("port".into(), serde_json::json!("2222")),
+            ("number".into(), serde_json::json!(22)),
+            ("far".into(), serde_json::json!("70000")),
+            ("signed".into(), serde_json::json!("-1")),
+            ("spaced".into(), serde_json::json!(" 22")),
+            ("empty".into(), serde_json::json!("")),
+            ("fraction".into(), serde_json::json!("2.5")),
+            ("huge".into(), serde_json::json!("99999999999999999999999")),
+        ]);
+        assert_eq!(arg_num_or_digits::<u16>(&args, "port").unwrap(), Some(2222));
+        assert_eq!(arg_num_or_digits::<u16>(&args, "number").unwrap(), Some(22));
+        assert_eq!(arg_num_or_digits::<u16>(&args, "absent").unwrap(), None);
+        assert_eq!(
+            refusal(arg_num_or_digits::<u16>(&args, "far")),
+            "argument `far`: expected a whole number from 0 to 65535, got the text \"70000\""
+        );
+        for refused in ["signed", "spaced", "empty", "fraction", "huge"] {
+            assert!(
+                refusal(arg_num_or_digits::<u16>(&args, refused))
+                    .contains("expected a whole number from 0 to 65535"),
+                "{refused}"
+            );
+        }
+        assert_eq!(digits_of(&serde_json::json!("0042")), Some(42));
+        assert_eq!(digits_of(&serde_json::json!(7)), Some(7));
+        assert_eq!(digits_of(&serde_json::json!("+7")), None);
     }
 
     #[test]
@@ -680,7 +837,7 @@ mod tests {
         let args = NativeArgs::from([("delay_ms".into(), serde_json::json!(2.5))]);
         assert_eq!(
             refusal(arg_num::<u32>(&args, "delay_ms")),
-            "invalid argument `delay_ms`: expected a whole number from 0 to 4294967295, got 2.5"
+            "argument `delay_ms`: expected a whole number from 0 to 4294967295, got 2.5"
         );
     }
 
@@ -719,7 +876,7 @@ mod tests {
         let args = NativeArgs::from([("probability".into(), serde_json::json!("0.5"))]);
         assert_eq!(
             refusal(arg_float(&args, "probability")),
-            "invalid argument `probability`: expected a number, got the text \"0.5\""
+            "argument `probability`: expected a number, got the text \"0.5\""
         );
     }
 

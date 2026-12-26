@@ -95,6 +95,8 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
         }),
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
+        people: None,
     };
     store
         .ingest_journal_with_experiment(&journal, Some(&exp))
@@ -105,7 +107,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
 /// Point script-plugin discovery at a temp catalog with one action so
 /// recommendations have a non-empty catalog regardless of the host machine.
 /// Discovery stays pinned there for as long as the returned guard lives.
-fn with_plugin_catalog(dir: &std::path::Path) -> tumult_test_utils::EnvGuard {
+fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::PluginsGuard {
     let plugin_dir = dir.join("catalog").join("test-topology-plugin");
     std::fs::create_dir_all(&plugin_dir).unwrap();
     let manifest = tumult_plugin::manifest::ScriptPluginManifest {
@@ -116,10 +118,15 @@ fn with_plugin_catalog(dir: &std::path::Path) -> tumult_test_utils::EnvGuard {
             name: "test-inject".into(),
             script: "actions/test-inject.sh".into(),
             description: "test action".into(),
+            arguments: Vec::new(),
+            programs: Vec::new(),
+            on_a_service: tumult_plugin::manifest::OnAService::default(),
+            entry_names: None,
+            docker_socket: false,
         }],
         probes: vec![],
     };
-    let toon = toon_format::encode_default(&manifest).unwrap();
+    let toon = tumult_core::toon::write(&manifest).unwrap();
     std::fs::write(plugin_dir.join("plugin.toon"), toon).unwrap();
     crate::tools::test_support::plugin_path_guard(&dir.join("catalog"))
 }
@@ -386,22 +393,27 @@ fn recommend_picks_the_plugin_a_stored_run_used_on_the_service_and_says_so() {
 }
 
 #[test]
-fn recommend_without_script_plugins_says_where_plugins_are_looked_for() {
+fn recommend_with_a_plugin_left_out_says_how_to_allow_it() {
     let dir = tempfile::TempDir::new().unwrap();
-    let _env = crate::tools::test_support::catalog_guard(dir.path(), &[]);
+    let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
+    crate::tools::test_support::change_after_it_was_allowed(dir.path(), "p");
     let db = seed_broken_thing_store(dir.path());
 
     let report = recommend_injection(&db, Some("dora"), Some(3)).unwrap();
 
     let hint = report.structured["hint"].as_str().expect("a hint");
     assert!(
-        hint.starts_with("hint: no script plugin found in "),
+        hint.starts_with("hint: a script plugin was left out; "),
         "{hint}"
     );
+    // A caller of MCP gets the name of the plugin, not the folder of the
+    // host.
     assert!(
-        hint.contains(&dir.path().join("catalog").display().to_string()),
+        hint.contains("the plugin 'p' of an admin folder changed: ")
+            && hint.contains("tumult tools allow-plugin <folder>"),
         "{hint}"
     );
+    assert!(!hint.contains(&dir.path().display().to_string()), "{hint}");
     assert!(
         report.text.ends_with(&format!("{hint}\n")),
         "{}",
@@ -468,4 +480,33 @@ fn missing_store_is_a_clean_error_on_every_tool() {
     ] {
         assert!(err.to_string().contains("store not found"), "{err}");
     }
+}
+
+/// The words of the parser, which `POST /api/topology` answers with too.
+#[test]
+fn an_import_refuses_a_file_too_large_or_not_text_in_the_words_of_the_parser() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = empty_store(dir.path());
+    let refusal = |bytes: &[u8]| {
+        let path = dir.path().join("topology.toml");
+        std::fs::write(&path, bytes).unwrap();
+        topology_import(&db.to_string_lossy(), None, Some(&path.to_string_lossy()))
+            .unwrap_err()
+            .to_string()
+    };
+
+    let mut large = TOPOLOGY_TOML.as_bytes().to_vec();
+    large.push(b'#');
+    large.resize(2_097_153, b'x');
+    let too_large = "the topology file is larger than 2 MiB (2097152 bytes)";
+    assert!(refusal(&large).ends_with(too_large), "{}", refusal(&large));
+    let inline = String::from_utf8(large).unwrap();
+    let inline = topology_import(&db.to_string_lossy(), Some(&inline), None).unwrap_err();
+    assert!(inline.to_string().ends_with(too_large), "{inline}");
+
+    let not_text = refusal(&[0xff, 0xfe]);
+    assert!(
+        not_text.ends_with("the topology file is not UTF-8"),
+        "{not_text}"
+    );
 }

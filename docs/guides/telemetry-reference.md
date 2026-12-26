@@ -83,7 +83,7 @@ tumult analyze --query "SELECT experiment_id, experiment_name, outcome_status, r
 ```
 
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/trace-run-root-span.png, the Traces page with the trace of one run open: the root span resilience.experiment and its children, with the attributes of the root span. -->
+![The Traces page with the trace of one run open: the root span resilience.experiment and its children, with the attributes of the root span](../images/3.1.2/screenshots/trace-run-root-span.png)
 
 ## Spans
 

@@ -6,6 +6,7 @@ back after it, with the stubs and the fake Tumult of conftest."""
 
 import asyncio
 import json
+import re
 
 import pytest
 from conftest import PASSWORD, TOKEN, act
@@ -69,18 +70,20 @@ def test_the_gameday_runs_tumult_gameday_run_on_the_files_of_the_day(lab, shop):
     names = ("gameday.toon", "gameday-fallback.toon", "gameday-payday.toon")
     texts = {name: (folder / name).read_text() for name in names}
     for name, text in texts.items():
-        assert "${" not in text, name
+        # Only the control token is left: Tumult fills it from the environment.
+        assert set(re.findall(r"\$\{[^}]*\}", text)) <= {
+            "${secrets.lab.control_token}"
+        }, name
         assert PASSWORD not in text and TOKEN not in text, name
         assert (folder / name).stat().st_mode & 0o777 == 0o600, name
     assert read_toon(texts["gameday.toon"])["load"]["script"] == shop.url + "/checkout"
     fallback = read_toon(texts["gameday-fallback.toon"])
     payday = read_toon(texts["gameday-payday.toon"])
-    assert fallback["method"][0]["provider"]["arguments"][1:] == [
-        "shop-build",
-        shop.url,
-        "1.5.0",
-        "payment",
-    ]
+    build = fallback["method"][0]["provider"]["arguments"]
+    assert (build["url"], build["json"]) == (
+        shop.url + "/admin/build",
+        {"build": "1.5.0", "downstream": "payment"},
+    )
     # The ledger of the markers is one file of the lab, so the files of the
     # GameDay read the same for each run with the same forecast.
     lost = payday["steady_state_hypothesis"]["probes"][1]["provider"]["arguments"]

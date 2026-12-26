@@ -37,6 +37,8 @@ fn journal(id: &str, started_at_ns: i64) -> Journal {
         halt: None,
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
+        people: None,
     }
 }
 
@@ -131,10 +133,7 @@ fn store_backup_requires_existing_store() {
     use_temp_store(&mut env, dir.path()); // not created on disk
 
     let err = cmd_store_backup(&dir.path().join("backup")).unwrap_err();
-    assert!(
-        err.to_string().contains("no persistent store found"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("there are no runs yet. "), "{err}");
 }
 
 #[test]
@@ -160,10 +159,7 @@ fn store_purge_requires_existing_store() {
     use_temp_store(&mut env, dir.path());
 
     let err = cmd_store_purge(30).unwrap_err();
-    assert!(
-        err.to_string().contains("no persistent store found"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("there are no runs yet. "), "{err}");
 }
 
 #[test]
@@ -466,7 +462,7 @@ fn store_export_without_a_store_says_so() {
     let dir = TempDir::new().unwrap();
     use_temp_store(&mut env, dir.path());
     let err = cmd_store_export(&dir.path().join("backup")).unwrap_err();
-    assert!(err.to_string().contains("no persistent store"), "{err}");
+    assert!(err.to_string().contains("there are no runs yet. "), "{err}");
 }
 
 #[test]

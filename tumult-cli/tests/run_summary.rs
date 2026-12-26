@@ -24,8 +24,18 @@ struct Printed {
     status: ExperimentStatus,
     /// The lines every run prints after its status and before its summary.
     duration: String,
-    /// The two lines every run ends with.
+    /// The two lines about the journal, after the summary.
     journal: String,
+    /// The last lines of a run that did not complete: why, and what to do.
+    why: String,
+}
+
+/// The lines of `stdout` from the reason on. Each test of a run that did not
+/// complete says what they hold.
+fn why_of(stdout: &str) -> String {
+    stdout
+        .find("\nWhy: ")
+        .map_or_else(String::new, |at| stdout[at..].to_string())
 }
 
 /// Run `definition` with the stand-in in the place of `oha`.
@@ -49,6 +59,7 @@ fn run_with_load(lab: &Lab, definition: &str, oha: &Path) -> Printed {
         .concat();
     Printed {
         code: output.status.code(),
+        why: why_of(&String::from_utf8_lossy(&output.stdout)),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         status: journal.status,
         duration: format!("Duration: {}ms\n", journal.duration_ms),
@@ -75,6 +86,7 @@ fn expected(printed: &Printed, status: &str, steps: &str, summary: &str) -> Stri
         steps,
         summary,
         &printed.journal,
+        &printed.why,
     ]
     .concat()
 }
@@ -181,7 +193,10 @@ fn a_run_whose_fault_had_no_visible_effect_says_that_no_outage_was_observed() {
             "Hypothesis: met before, met after\n\
              Objectives: 0 met, 0 breached, 1 inconclusive\n\
              \x20 inconclusive: rto: recovery.mttr_s must be at most 30, \
-             no outage observed\n",
+             no outage observed\n\
+             \x20 No check failed, so there was no outage to time. Keep the system down for \
+             longer than one read: recovery.interval_s, or 1 s. An example of a file: tumult \
+             new --from dr-starter\n",
         )
     );
 }
@@ -372,4 +387,96 @@ fn a_load_cut_before_it_wrote_a_result_says_that_it_measured_no_requests() {
              cut before its planned end\n",
         )
     );
+}
+
+/// The last lines of a run that ended with `status`, as `why` and a command.
+fn last_lines(definition: &str, state: &str, status: &ExperimentStatus) -> String {
+    let lab = Lab::with_state(state);
+    let printed = run(&lab, definition);
+    assert_eq!(&printed.status, status, "{}", printed.stdout);
+    assert!(printed.stdout.ends_with(&printed.why), "{}", printed.stdout);
+    printed.why
+}
+
+#[test]
+fn a_run_with_a_failed_step_names_the_step_and_its_reason_last() {
+    let broken = step("inject", "action", "echo no such host >&2; exit 3");
+
+    let why = last_lines(
+        &without_objectives(&broken),
+        "ok",
+        &ExperimentStatus::Failed,
+    );
+
+    assert!(
+        why.starts_with("\nWhy: 1 step did not go as the experiment expects.\n  step 'inject': "),
+        "{why}"
+    );
+    assert!(why.contains("no such host"), "{why}");
+    assert!(
+        why.ends_with("\nNext: see each step of the run: tumult analyze journal.toon\n"),
+        "{why}"
+    );
+}
+
+/// An experiment with a steady state, one step, and nothing else that
+/// runs.
+const ONE_CHECK_ONE_STEP: &str = r#"title: One step
+steady_state_hypothesis:
+  title: The state is ok
+  probes[1]:
+    - name: state
+      activity_type: probe
+      provider:
+        type: process
+        path: sh
+        arguments[2]: "-c", "cat state"
+      tolerance:
+        type: regex
+        pattern: "^ok$"
+method[1]:
+  - name: act
+    activity_type: action
+    provider:
+      type: process
+      path: sh
+      arguments[2]: "-c", "true"
+"#;
+
+#[test]
+fn a_run_on_a_target_that_is_down_says_that_tumult_broke_nothing() {
+    let why = last_lines(ONE_CHECK_ONE_STEP, "down", &ExperimentStatus::Aborted);
+
+    assert_eq!(
+        why,
+        "\nWhy: your system was not healthy before the test, so Tumult did not start the method. \
+         Tumult broke nothing.\n  check 'state': the output is outside the tolerance: it gave \
+         'down'. It should be a text that matches ^ok$\nNext: start your system, or correct the check, then run it again. Each step: \
+         tumult analyze journal.toon\n"
+    );
+}
+
+#[test]
+fn a_run_with_a_rollback_or_a_control_does_not_claim_that_nothing_happened() {
+    let control = "controls[1]:\n  - name: note\n    provider:\n      type: process\n      path: \
+                   sh\n      arguments[2]: \"-c\", \"true\"\n";
+    for definition in [
+        without_objectives(&inject()),
+        format!("{ONE_CHECK_ONE_STEP}{control}"),
+    ] {
+        let why = last_lines(&definition, "down", &ExperimentStatus::Aborted);
+        assert!(why.contains("was not healthy before the test"), "{why}");
+        assert!(!why.contains("broke nothing"), "{why}");
+    }
+}
+
+#[test]
+fn a_run_that_completes_ends_with_its_journal_and_no_reason() {
+    let method = [inject(), heal()].concat();
+    let why = last_lines(
+        &without_objectives(&method),
+        "ok",
+        &ExperimentStatus::Completed,
+    );
+    assert_eq!(why, "");
 }

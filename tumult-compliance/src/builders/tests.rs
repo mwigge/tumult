@@ -65,6 +65,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 requested_by: "carol".into(),
                 requested_at_ns: BASE_NS,
                 expires_at_ns: BASE_NS + HOUR_NS,
+                tools: None,
             },
             Some("tier T3 quorum 2"),
         )
@@ -77,6 +78,7 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 decision: decision::APPROVED.into(),
                 note: None,
                 decided_at_ns: BASE_NS + 60_000_000_000,
+                outside_production: false,
             })
             .unwrap();
     }
@@ -97,12 +99,43 @@ fn gated_fixture() -> (tempfile::TempDir, tumult_lake::Store) {
                 requested_by: "frank".into(),
                 requested_at_ns: BASE_NS + DAY_NS,
                 expires_at_ns: BASE_NS + DAY_NS + HOUR_NS,
+                tools: None,
             },
             Some("tier T1 quorum 1"),
         )
         .unwrap();
     writer
         .mark_break_glass("run-b", "admin", "prod down")
+        .unwrap();
+
+    // A run in the demo that the person who asked for it approved.
+    writer
+        .insert_gated_run(
+            &gated_run("run-c", "gina", BASE_NS),
+            &ApprovalRequest {
+                run_id: "run-c".into(),
+                tier: "T2".into(),
+                pin_hash: "f00d".into(),
+                env: "demo".into(),
+                target: None,
+                quorum_required: 1,
+                requested_by: "gina".into(),
+                requested_at_ns: BASE_NS,
+                expires_at_ns: BASE_NS + HOUR_NS,
+                tools: None,
+            },
+            None,
+        )
+        .unwrap();
+    writer
+        .insert_approval_decision(&ApprovalDecision {
+            run_id: "run-c".into(),
+            approver: "gina".into(),
+            decision: decision::APPROVED.into(),
+            note: None,
+            decided_at_ns: BASE_NS,
+            outside_production: true,
+        })
         .unwrap();
     (d, store)
 }
@@ -149,7 +182,7 @@ fn evidence_pack_lists_approval_chain() {
 
     let (headers, rows) = approval_table(&doc);
     assert!(headers.iter().any(|h| h == "Tier"));
-    assert_eq!(rows.len(), 2, "rows: {rows:?}");
+    assert_eq!(rows.len(), 3, "rows: {rows:?}");
     let rows: Vec<String> = rows.iter().map(|r| row_text(r)).collect();
     // A run of an older version is reported as it was approved.
     let t3 = rows.iter().find(|r| r.contains("T3")).expect("T3 row");
@@ -159,6 +192,15 @@ fn evidence_pack_lists_approval_chain() {
     let t1 = rows.iter().find(|r| r.contains("T1")).expect("T1 row");
     assert!(t1.contains("frank"), "{t1}");
     assert!(t1.contains("yes — admin"), "{t1}"); // break-glass
+
+    // No other person looked at the run of gina, and only that row says so.
+    const ALONE: &str = "approved by the person who asked for it";
+    let own = rows.iter().find(|r| r.contains("gina")).expect("own row");
+    assert!(
+        own.contains(&format!("approved×1, rejected×0; {ALONE}")),
+        "{own}"
+    );
+    assert!(!t3.contains(ALONE) && !t1.contains(ALONE), "{t3} {t1}");
 
     let pdf = crate::typst_pdf::render_pdf(&doc).expect("pdf render");
     assert!(pdf.starts_with(b"%PDF"), "missing magic bytes");
@@ -205,7 +247,7 @@ fn the_evidence_pack_says_one_person_approves_and_explains_the_older_requests_fo
 
     let both = approval_text(&pack(None));
     assert!(
-        both.contains("needs one approval from another person than the one who asked"),
+        both.contains("in production another person than the one who asked gives it"),
         "{both}"
     );
     assert!(both.contains("an admin for tier T3"), "{both}");
@@ -3573,4 +3615,239 @@ fn a_report_cut_short_in_its_spans_says_so_before_the_lines_it_does_not_show() {
         ]
     );
     assert_eq!(findings.len(), 102);
+}
+
+/// A run of an allowed test asked for no approval, so the table of approvals
+/// lacks it. The pack lists it with who allowed the test, in its scope and
+/// its period, and only once it started.
+#[test]
+fn the_evidence_pack_lists_the_runs_that_started_without_an_approval() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    for (id, env, started_at_ns) in [
+        ("run-dev", "dev", Some(BASE_NS)),
+        ("run-lab", "lab", Some(BASE_NS)),
+        ("run-old", "dev", Some(BASE_NS - DAY_NS)),
+        ("run-new", "dev", None),
+    ] {
+        let run = tumult_lake::NewRun {
+            id: id.into(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: Some("olga".into()),
+        };
+        let context = serde_json::json!({"env": env}).to_string();
+        let why = format!("root allowed this test in {env}");
+        writer
+            .insert_allowed_run(&run, Some(&context), None, Some(&why))
+            .unwrap();
+        if let Some(at) = started_at_ns {
+            writer
+                .execute(
+                    "UPDATE runs SET started_at_ns = ? WHERE id = ?",
+                    [at.to_string(), id.to_string()],
+                )
+                .unwrap();
+        }
+    }
+    let listed = |period_ns: Option<i64>, envs: &[&str]| {
+        let envs: Vec<String> = envs.iter().map(|env| (*env).to_string()).collect();
+        let doc = build_evidence_pack(
+            &store.read_only().unwrap(),
+            "soc2",
+            period_ns,
+            BASE_NS + DAY_NS,
+            &envs,
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap();
+        let table = doc.blocks.iter().find_map(|block| match block {
+            Block::Table { headers, rows, .. } if headers.iter().any(|h| h == "Why") => Some(rows),
+            _ => None,
+        });
+        let mut rows: Vec<String> = table
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let text = row_text(row);
+                let part = |n| text.split('|').nth(n).unwrap().to_string();
+                format!("{} {}", part(0), part(4))
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+    let dev = "run-dev root allowed this test in dev";
+    let lab = "run-lab root allowed this test in lab";
+    let old = "run-old root allowed this test in dev";
+    assert_eq!(listed(None, &[]), [dev, lab, old]);
+    assert_eq!(listed(Some(DAY_NS), &[]), [dev, lab]);
+    assert_eq!(listed(Some(DAY_NS), &["dev"]), [dev]);
+    assert_eq!(listed(None, &["prod"]), Vec::<String>::new());
+}
+
+/// A schedule can start one run a minute. The runs of another environment do
+/// not push the ones of this scope out of the list, and a list that is cut
+/// says so.
+#[test]
+fn a_long_list_of_runs_without_an_approval_is_of_its_scope_and_says_when_it_is_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    let add = |id: String, env: &str, started_at_ns: i64| {
+        let run = tumult_lake::NewRun {
+            id: id.clone(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: None,
+        };
+        let context = serde_json::json!({"env": env}).to_string();
+        writer
+            .insert_allowed_run(&run, Some(&context), None, Some("root allowed it"))
+            .unwrap();
+        writer
+            .execute(
+                "UPDATE runs SET started_at_ns = ? WHERE id = ?",
+                [started_at_ns.to_string(), id],
+            )
+            .unwrap();
+    };
+    add("the-old-one".into(), "dev", BASE_NS);
+    for n in 0..500 {
+        add(format!("lab-{n}"), "lab", BASE_NS + 1 + n);
+    }
+    let listed = |env: &str| {
+        let doc = build_evidence_pack(
+            &store.read_only().unwrap(),
+            "soc2",
+            Some(DAY_NS),
+            BASE_NS + DAY_NS,
+            &[env.to_string()],
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap();
+        let rows = doc.blocks.iter().find_map(|block| match block {
+            Block::Table { headers, rows, .. } if headers.iter().any(|h| h == "Why") => {
+                Some(rows.len())
+            }
+            _ => None,
+        });
+        let cut = doc.blocks.iter().any(
+            |block| matches!(block, Block::Paragraph(text) if text.contains("There are more")),
+        );
+        (rows, cut)
+    };
+    assert_eq!(listed("dev"), (Some(1), false));
+    assert_eq!(listed("lab"), (Some(500), false));
+    add("one-more".into(), "lab", BASE_NS);
+    assert_eq!(listed("lab"), (Some(500), true));
+}
+
+/// Approvals and rejections are counted, and the words beside them claim a
+/// single person only when no one else decided, and another person never
+/// without a name that proves it.
+#[test]
+fn the_evidence_pack_counts_the_decisions_and_says_who_approved_in_words() {
+    use tumult_lake::approvals::{decision, ApprovalDecision, ApprovalRequest};
+    const ALONE: &str = "approved by the person who asked for it";
+    const NOT_KNOWN: &str = "not known whether another person approved it";
+    let decided = |asked_by: &str, decisions: &[(&str, &str)], glass: bool| {
+        let dir = tempfile::tempdir().unwrap();
+        let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+        let writer = store.writer().unwrap();
+        writer
+            .insert_approval_request(&ApprovalRequest {
+                run_id: "run-1".into(),
+                tier: "T2".into(),
+                pin_hash: "pin".into(),
+                env: "demo".into(),
+                target: None,
+                quorum_required: 1,
+                requested_by: asked_by.into(),
+                requested_at_ns: BASE_NS,
+                expires_at_ns: BASE_NS + HOUR_NS,
+                tools: None,
+            })
+            .unwrap();
+        for (at, (approver, choice)) in (BASE_NS..).zip(decisions) {
+            writer
+                .insert_approval_decision(&ApprovalDecision {
+                    run_id: "run-1".into(),
+                    approver: (*approver).into(),
+                    decision: (*choice).into(),
+                    note: None,
+                    decided_at_ns: at,
+                    outside_production: true,
+                })
+                .unwrap();
+        }
+        if glass {
+            writer
+                .mark_break_glass("run-1", "root", "orders are down")
+                .unwrap();
+        }
+        let doc = build_evidence_pack(
+            &store.read_only().unwrap(),
+            "soc2",
+            None,
+            BASE_NS + DAY_NS,
+            &[],
+            &House::of(&crate::dora::HouseParams::default()),
+        )
+        .unwrap();
+        let (headers, rows) = approval_table(&doc);
+        let column = headers.iter().position(|h| h == "Decisions").unwrap();
+        match &rows[0][column] {
+            Cell::Text(text) | Cell::Status(text) => text.clone(),
+        }
+    };
+    let (yes, no) = (decision::APPROVED, decision::REJECTED);
+    for (asked_by, decisions, expected) in [
+        (
+            "gina",
+            &[("gina", yes)][..],
+            format!("approved×1, rejected×0; {ALONE}"),
+        ),
+        ("gina", &[("hugo", yes)], "approved×1, rejected×0".into()),
+        (
+            "gina",
+            &[("gina", yes), ("hugo", no)],
+            "approved×1, rejected×1".into(),
+        ),
+        (
+            "gina",
+            &[("hugo", yes), ("gina", yes)],
+            "approved×2, rejected×0".into(),
+        ),
+        (
+            "synthetic",
+            &[("anonymous", yes)],
+            format!("approved×1, rejected×0; {ALONE}"),
+        ),
+        (
+            "synthetic",
+            &[("hugo", yes)],
+            format!("approved×1, rejected×0; {NOT_KNOWN}"),
+        ),
+        ("gina", &[], "approved×0, rejected×0".into()),
+    ] {
+        assert_eq!(
+            decided(asked_by, decisions, false),
+            expected,
+            "{asked_by} {decisions:?}"
+        );
+    }
+    let glass = "an admin let it start without an approval (break-glass)";
+    for (decisions, counted) in [
+        (&[][..], "approved×0, rejected×0"),
+        (&[("gina", yes)], "approved×1, rejected×0"),
+    ] {
+        assert_eq!(
+            decided("gina", decisions, true),
+            format!("{counted}; {glass}")
+        );
+    }
 }

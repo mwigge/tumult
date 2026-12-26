@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -59,22 +58,24 @@ const STORED_STEPS: &str = "SELECT name, status, error FROM activity_results";
 /// What the error of a step says when the cluster refused the connection.
 const NOT_REACHED: &str = "client error (Connect)";
 
+/// The tool policy of the operator: a service reaches the namespace of the
+/// step only when the policy lists it.
+const POLICY: &str = "targets[1]: \"namespace:shop\"\n";
+
+mod ports;
+
 /// How long the daemon has to serve, and a run to end.
 const WITHIN: Duration = Duration::from_secs(60);
-
-/// A loopback port nobody listens on right now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .expect("a free loopback port")
-        .port()
-}
 
 /// Bind the execution of `toon` to the environment `dev`, in the file the
 /// daemon reads next to the lake at `lake`.
 fn bind_to_dev(toon: &str, lake: &Path) {
-    let (experiment, injected) =
-        tumult_ingest::prepare_run(toon, &HashMap::new()).expect("a valid definition");
+    let (experiment, injected) = tumult_ingest::prepare_run(
+        toon,
+        &HashMap::new(),
+        &tumult_ingest::runs::no_server_sources(),
+    )
+    .expect("a valid definition");
     let hash = tumult_ingest::execution_policy::execution_hash(&experiment, &injected)
         .expect("an execution hash");
     let bindings = json!([{"sha256": hash, "env": "dev", "target": null}]);
@@ -96,8 +97,10 @@ impl Daemon {
     async fn start(dir: &Path, http: &reqwest::Client) -> Self {
         std::fs::create_dir_all(dir.join("metrics")).expect("a metrics folder");
         std::fs::write(dir.join("kubeconfig.yaml"), KUBECONFIG).expect("kubeconfig");
+        let policy = dir.join("admin").join("tools.toon");
+        std::fs::create_dir_all(dir.join("admin")).expect("a folder of the admin");
+        std::fs::write(&policy, POLICY).expect("tool policy");
         let log = File::create(dir.join("tumultd.log")).expect("a log file");
-        let http_port = free_port();
         let process = Command::new(env!("CARGO_BIN_EXE_tumultd"))
             .arg("serve")
             .current_dir(dir)
@@ -105,12 +108,10 @@ impl Daemon {
             .env("TUMULT_LAKE_PATH", dir.join("lake.duckdb"))
             .env("KRONIKA_METRICS_DIR", dir.join("metrics"))
             .env("KRONIKA_LAKE_INTERVAL", "off")
-            .env(
-                "KRONIKA_OTLP_GRPC_ADDR",
-                format!("127.0.0.1:{}", free_port()),
-            )
-            .env("KRONIKA_OTLP_HTTP_ADDR", format!("127.0.0.1:{http_port}"))
+            .env("KRONIKA_OTLP_GRPC_ADDR", ports::ANY)
+            .env("KRONIKA_OTLP_HTTP_ADDR", ports::ANY)
             .env("KUBECONFIG", dir.join("kubeconfig.yaml"))
+            .env("TUMULT_TOOL_POLICY", &policy)
             .env_remove("KUBERNETES_SERVICE_HOST")
             .env_remove("KUBERNETES_SERVICE_PORT")
             .env_remove("KRONIKA_DB")
@@ -129,8 +130,10 @@ impl Daemon {
             .expect("start tumultd");
         let mut daemon = Self {
             process,
-            base: format!("http://127.0.0.1:{http_port}"),
+            base: String::new(),
         };
+        let port = ports::http_port(&dir.join("tumultd.log"), &mut daemon.process);
+        daemon.base = format!("http://127.0.0.1:{port}");
         let deadline = Instant::now() + WITHIN;
         loop {
             let answer = http.get(format!("{}/api/me", daemon.base)).send().await;

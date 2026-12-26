@@ -1,0 +1,79 @@
+title: Demo — a lock on the orders table stops demo-app, and the guard halts the run
+description: Another session locks the table orders of demo-postgres. demo-app can not read its orders, the guard sees it and halts the run. The map then shows a broken control of demo-postgres.
+
+tags[4]: demo, postgres, guardrail, compliance
+kind: chaos
+target:
+  system: demo-postgres
+  technology: postgresql
+  environment: demo
+blast_radius: "The table orders of demo-postgres, for at most 10 seconds. demo-app answers no question about orders for that time"
+
+regulatory:
+  frameworks[1]: DORA
+  requirements[1]:
+    - id: Art. 11
+      description: Response and recovery capability
+      evidence: The guard halts the run when demo-app can no longer read its orders
+
+steady_state_hypothesis:
+  title: demo-app reads its orders
+  probes[1]:
+    - name: orders-answer
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/orders"
+          timeout_s: 3
+      tolerance:
+        type: regex
+        pattern: "\"status\":2[0-9][0-9]"
+
+guards[1]:
+  - name: orders-guard
+    probe:
+      name: orders-watch
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/orders"
+          timeout_s: 1
+      tolerance:
+        type: regex
+        pattern: "\"status\":2[0-9][0-9]"
+    min_breaches: 2
+
+method[1]:
+  - name: lock-orders
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: lock-table
+      arguments:
+        pg_host: demo-postgres
+        pg_user: demo
+        pg_password: demo
+        pg_database: orders
+        pg_table: orders
+        duration: 10
+      timeout_s: 20.0
+
+rollbacks[1]:
+  - name: ensure-pg-accessible
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: restart-if-down
+      arguments:
+        container_id: demo-postgres
+        pg_user: demo
+        pg_database: orders
+      timeout_s: 20.0

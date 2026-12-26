@@ -128,7 +128,7 @@ fn cancellation_blocks_background_gate_waiters() {
         &Arc::new(ControlRegistry::new()),
         &RunConfig {
             cancellation_token: Some(token),
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
     )
     .unwrap();
@@ -173,7 +173,7 @@ fn cancellation_during_post_phase_interrupts_and_rolls_back() {
         &Arc::new(ControlRegistry::new()),
         &RunConfig {
             cancellation_token: Some(token),
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
         &fast_sampling(),
     )
@@ -193,6 +193,7 @@ fn baseline_only_runs_probes_without_controls_faults_load_or_rollbacks() {
         duration_s: None,
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     let mock = MockExecutor::always_succeed();
     let calls = mock.call_count.clone();
@@ -207,7 +208,7 @@ fn baseline_only_runs_probes_without_controls_faults_load_or_rollbacks() {
         &RunConfig {
             baseline_mode: BaselineMode::Only,
             rollback_strategy: RollbackStrategy::Always,
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
     )
     .unwrap();
@@ -232,7 +233,7 @@ fn baseline_only_requires_probes() {
         &Arc::new(ControlRegistry::new()),
         &RunConfig {
             baseline_mode: BaselineMode::Only,
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         }
     )
     .is_err());
@@ -248,6 +249,7 @@ fn a_declared_load_whose_tool_has_no_adapter_fails_before_faults() {
         duration_s: None,
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     });
     let mock = MockExecutor::always_succeed();
     let calls = mock.call_count.clone();
@@ -256,7 +258,7 @@ fn a_declared_load_whose_tool_has_no_adapter_fails_before_faults() {
         &exp,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
     );
     assert!(
         matches!(&run, Err(RunnerError::LoadStart(reason)) if reason.contains("jmeter")),
@@ -290,7 +292,7 @@ fn cancellation_from_before_activity_control_prevents_dispatch() {
         &Arc::new(controls),
         &RunConfig {
             cancellation_token: Some(token),
-            ..RunConfig::default()
+            ..RunConfig::without_policy_file()
         },
     )
     .unwrap();
@@ -328,4 +330,26 @@ fn panicking_rollback_does_not_skip_remaining_cleanup() {
         calls.lock().unwrap().as_slice(),
         ["panic-cleanup", "remaining-cleanup"]
     );
+}
+
+/// The daemon stores the id of the evidence before the run starts, and an
+/// import looks at it.
+#[test]
+fn the_journal_has_the_id_the_run_was_given_and_a_new_one_without() {
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let id_with = |experiment_id: Option<&str>| {
+        let config = RunConfig {
+            experiment_id: experiment_id.map(str::to_string),
+            ..RunConfig::without_policy_file()
+        };
+        let controls = Arc::new(ControlRegistry::new());
+        run_experiment(&minimal_experiment(), &executor, &controls, &config)
+            .unwrap()
+            .experiment_id
+    };
+
+    assert_eq!(id_with(Some("exp-1")), "exp-1");
+    let new = id_with(None);
+    assert!(uuid::Uuid::parse_str(&new).is_ok(), "{new}");
+    assert_ne!(new, id_with(None));
 }

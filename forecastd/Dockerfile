@@ -8,7 +8,7 @@
 # egress; not for air-gapped hosts).
 #
 #   docker build -f forecastd/Dockerfile -t tumult-forecastd forecastd/
-#   docker run -p 8700:8700 -v ./weights/Timestral-5M:/weights:ro \
+#   docker run -p 127.0.0.1:8700:8700 -v ./weights/Timestral-5M:/weights:ro \
 #     -e FORECASTD_WEIGHTS_PATH=/weights tumult-forecastd
 #
 # The image loads only the weights it was tested with: the default 5M model
@@ -24,11 +24,11 @@
 # linear stand-in that needs no weights and names itself `stub` in every
 # response.
 
-# python:3.12-slim-bookworm (Python 3.12.16), pinned by digest. CI runs the
+# Python 3.12 on Debian 13, pinned by digest. CI runs the
 # stub suites on the runner's Python 3.12 with the packages of
 # requirements.lock, not on this image; the suites that need the model run
 # against the built image by hand (see README.md, "Tests").
-ARG PYTHON_IMAGE=python@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+ARG PYTHON_IMAGE=python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 FROM ${PYTHON_IMAGE} AS build
 
@@ -74,7 +74,8 @@ RUN pip install --require-hashes --no-deps -r /tmp/requirements.lock
 RUN pip install --no-deps --no-build-isolation \
       "timestral @ git+https://github.com/mistralai/timestral.git@${TIMESTRAL_COMMIT}" \
     && pip check \
-    && python -c "import timestral, torch; print('timestral', timestral.__version__, 'torch', torch.__version__)"
+    && python -c "import timestral, torch; print('timestral', timestral.__version__, 'torch', torch.__version__)" \
+    && python -m pip uninstall -y pip
 
 FROM ${PYTHON_IMAGE}
 
@@ -89,7 +90,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     FORECASTD_THREADS=4 \
     HF_HOME=/cache/hf
 
-RUN useradd --create-home --user-group --uid 10002 forecastd \
+RUN python -m pip uninstall -y pip \
+    && useradd --create-home --user-group --uid 10002 forecastd \
     && mkdir -p /cache/hf /weights \
     && chown -R forecastd:forecastd /cache /weights
 

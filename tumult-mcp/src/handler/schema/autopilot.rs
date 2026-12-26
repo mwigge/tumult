@@ -6,7 +6,7 @@ use super::default_store_path;
 tool!(
     AutopilotRunTool,
     name = "tumult_autopilot_run",
-    description = "Autopilot: run ONE pass of the decision loop over the given policy TOML — assemble injection candidates from the compliance lineage, gate each against the policy, and persist every decision (enact / downgrade / propose / veto). AUDIT-BEFORE-ACT contract: each decision record is written to the analytics store BEFORE any action runs, so a crash mid-loop leaves the truthful partial record. By default (execute=false) the pass only decides and records — NOTHING is injected. Setting execute=true ACTUALLY INJECTS FAULTS: each enact verdict runs its policy-bound playbook experiment against the real target. Even with execute=false, guard probes run once against the target during pre-flight; no faults are injected. Every pass creates new decision records, so repeated calls are not idempotent. Structured content is {decisions, enacted, policy_hash, executed}.",
+    description = "One pass of autopilot: judge candidates against the policy file and store each decision. With execute=true it INJECTS FAULTS: ask a person first. Without it, it only runs the guard probes against the target. To read past decisions, use tumult_autopilot_status.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -20,14 +20,11 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutopilotRunTool {
-    /// Path to the autopilot policy TOML (`[autopilot]` table). The policy
-    /// is the operator's contract with the gate; its sha256 is persisted
-    /// with every decision.
+    /// The autopilot policy file (TOML).
     pub policy_path: String,
-    /// When true, enact verdicts run their playbook experiments — real
-    /// fault injection. Default false: decide and record only.
+    /// true injects faults (default false).
     pub execute: Option<bool>,
-    /// Maximum candidates gated in this pass (default 3, clamped 1-10).
+    /// How many candidates, 1 to 10 (default 3).
     pub limit: Option<u32>,
     #[serde(default = "default_store_path")]
     pub store_path: String,
@@ -36,7 +33,7 @@ pub struct AutopilotRunTool {
 tool!(
     AutopilotStatusTool,
     name = "tumult_autopilot_status",
-    description = "Autopilot: list recorded decisions with their latest lifecycle event (run_started / run_completed / run_failed / human_approved / human_denied), newest first, optionally filtered by verdict. Reads the analytics store read-only. Structured content is {decisions, count}.",
+    description = "List the stored autopilot decisions with their last event, newest first. It starts nothing.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false
@@ -46,10 +43,9 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutopilotStatusTool {
-    /// Optional verdict filter: one of `enact`, `downgrade`, `propose`,
-    /// `veto`.
+    /// `enact`, `downgrade`, `propose` or `veto`.
     pub verdict: Option<String>,
-    /// Maximum number of decisions returned (default 20).
+    /// Default 20.
     pub limit: Option<u32>,
     #[serde(default = "default_store_path")]
     pub store_path: String,
@@ -58,7 +54,7 @@ pub struct AutopilotStatusTool {
 tool!(
     AutopilotRespondTool,
     name = "tumult_autopilot_respond",
-    description = "Autopilot: record the human response to a proposed/downgraded decision. approve=true runs the decision's playbook experiment (real fault injection, journaled and ingested like any run) — but only after the FULL gate is re-evaluated against CURRENT state: supply the same policy TOML via policy_path, and if the policy hash changed or the gate now answers anything but enact (a veto, a downgrade or a proposal: enrollment, concurrency, cooldown, guard telemetry pre-flight, …), execution is refused and the refusal is recorded in the audit trail. No stale approval ever executes. An approval clears a hold that has passed (business hours, cooldown, a concurrent run, guard telemetry); it does not override tier, confidence, autonomy or a validator blocker. approve=false records the deny in the audit trail; it does not change the autonomy a fault class earns, which counts enacted runs only. Either response is appended as an event BEFORE any experiment runs. A deny is final; after a refused approval a new approve is accepted and judged again on the state at that time. Structured content is {decision_id, action}.",
+    description = "Record a person's answer to an autopilot decision. Only a person decides: never call it on your own. approve=true checks the whole policy again and then RUNS THE FAULT; it needs policy_path. A deny is final.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = false,
@@ -73,17 +69,13 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutopilotRespondTool {
-    /// The decision id to respond to (from `tumult_autopilot_status`).
+    /// The id from `tumult_autopilot_status`.
     pub decision_id: String,
-    /// true = approve (runs the playbook experiment), false = deny
-    /// (records the veto feedback).
+    /// true runs the fault, false denies it.
     pub approve: bool,
-    /// Optional human reason, persisted with the response event.
+    /// The reason the person gave.
     pub reason: Option<String>,
-    /// Path to the autopilot policy TOML the decision was gated with.
-    /// Required when approve=true: the gate is re-evaluated against current
-    /// state before the playbook runs, and the policy hash must match the
-    /// hash recorded with the decision.
+    /// The policy file of the decision. An approval needs it.
     pub policy_path: Option<String>,
     #[serde(default = "default_store_path")]
     pub store_path: String,
@@ -92,7 +84,7 @@ pub struct AutopilotRespondTool {
 tool!(
     AutopilotExportTool,
     name = "tumult_autopilot_export",
-    description = "Autopilot: export the decision and event tables as a Parquet archive — writes autopilot_decisions.parquet and autopilot_events.parquet into the given directory (overwriting previous exports there). Structured content is {dir}.",
+    description = "Write the autopilot decisions and events as Parquet files into a folder, over an earlier export. To read them here, use tumult_autopilot_status.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = true,
@@ -103,7 +95,7 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutopilotExportTool {
-    /// Output directory for the Parquet files (created if absent).
+    /// The folder, made when it is not there.
     pub dir: String,
     #[serde(default = "default_store_path")]
     pub store_path: String,
@@ -112,7 +104,7 @@ pub struct AutopilotExportTool {
 tool!(
     AutopilotNotifyTool,
     name = "tumult_autopilot_notify",
-    description = "Autopilot: record an external change event (deploy, config change) against a service. The next autopilot pass treats the service's evidence as invalidated and proposes revalidation via its playbook — change-triggered evidence invalidation, not just time-triggered. Insert-only; nothing runs from this call.",
+    description = "Record that a service changed, such as a deploy. The next autopilot pass then treats its evidence as stale. It starts nothing.",
     destructive_hint = false,
     read_only_hint = false,
     idempotent_hint = false,
@@ -125,11 +117,11 @@ tool!(
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutopilotNotifyTool {
-    /// Service name (bare or `svc:` id) whose evidence the change invalidates.
+    /// The service that changed.
     pub service: String,
-    /// What reported the change (e.g. `deploy-webhook`, `config-watcher`).
+    /// What reported it, such as `deploy-webhook`.
     pub source: String,
-    /// Optional human-readable detail about what changed.
+    /// What changed.
     pub detail: Option<String>,
     #[serde(default = "default_store_path")]
     pub store_path: String,

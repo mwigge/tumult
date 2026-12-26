@@ -95,7 +95,7 @@ pub(super) fn recommend(handler: &TumultHandler, params: &CallToolRequestParams)
     let generate_dir = args
         .generate_experiments_dir
         .as_deref()
-        .map(|p| handler.resolve_output_path(p))
+        .map(|p| handler.resolve_output_folder(p))
         .transpose()?;
     let store_path = handler.confined_store_path(&args.store_path)?;
     Ok(tokio::task::block_in_place(|| {
@@ -109,6 +109,7 @@ pub(super) fn recommend(handler: &TumultHandler, params: &CallToolRequestParams)
             agent_model: args.agent_model.as_deref(),
             agent_timeout_secs: args.agent_timeout_secs,
             generate_dir: generate_dir.as_deref().map(std::path::Path::new),
+            limit: args.limit,
         })
     })
     .map(ToolOutput::from))

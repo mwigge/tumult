@@ -52,7 +52,11 @@ pub fn cmd_store_export(output_dir: &Path) -> Result<()> {
     let db_path =
         AnalyticsStore::default_path().context("failed to determine analytics store path")?;
     if !db_path.exists() {
-        bail!("no persistent store found at: {}", db_path.display());
+        bail!(
+            "there are no runs yet. Run a first one: tumult init, then tumult run \
+             experiment.toon\nTumult looked in {}",
+            db_path.display()
+        );
     }
     if output_dir.join(EXPERIMENTS).exists() {
         bail!(
@@ -73,7 +77,7 @@ pub fn cmd_store_export(output_dir: &Path) -> Result<()> {
     let stats = store.stats()?;
     println!("Exported to: {}", output_dir.display());
     println!(
-        "{} experiments, {} activities, with load results, probe samples, run roots and \
+        "{} experiments, {} steps, with load results, probe samples, run roots and \
          version history",
         stats.experiment_count, stats.activity_count
     );
@@ -113,7 +117,7 @@ pub fn cmd_import(parquet_dir: &Path) -> Result<()> {
 
     let db_path =
         AnalyticsStore::default_path().context("failed to determine analytics store path")?;
-    let store = AnalyticsStore::open(&db_path)?;
+    let store = AnalyticsStore::open_for_one_write(&db_path)?;
     store.import_tables(&exp_path, &act_path)?;
     if let Some((loads, samples)) = &load_evidence {
         store.import_load_tables(loads, samples)?;
@@ -125,7 +129,7 @@ pub fn cmd_import(parquet_dir: &Path) -> Result<()> {
     let stats = store.stats()?;
     crate::outln!("Imported from: {}", parquet_dir.display());
     crate::outln!(
-        "Store now contains: {} experiments, {} activities",
+        "Store now contains: {} experiments, {} steps",
         stats.experiment_count,
         stats.activity_count
     );
@@ -163,7 +167,7 @@ pub fn cmd_store_stats() -> Result<()> {
     crate::outln!("Store: {}", db_path.display());
     crate::outln!("Schema version: {version}");
     crate::outln!("Experiments: {}", stats.experiment_count);
-    crate::outln!("Activities: {}", stats.activity_count);
+    crate::outln!("Steps: {}", stats.activity_count);
 
     if let Ok(size) = std::fs::metadata(&db_path) {
         // u64 → f64: file size in MB for display; precision loss is acceptable.
@@ -183,7 +187,11 @@ pub fn cmd_store_stats() -> Result<()> {
 pub fn cmd_store_backup(output_dir: &Path) -> Result<()> {
     let db_path = tumult_lake::AnalyticsStore::default_path()?;
     if !db_path.exists() {
-        bail!("no persistent store found at: {}", db_path.display());
+        bail!(
+            "there are no runs yet. Run a first one: tumult init, then tumult run \
+             experiment.toon\nTumult looked in {}",
+            db_path.display()
+        );
     }
     if std::fs::symlink_metadata(output_dir).is_ok() {
         bail!(
@@ -231,10 +239,14 @@ pub fn cmd_store_purge(older_than_days: u32) -> Result<()> {
     let db_path =
         AnalyticsStore::default_path().context("failed to determine analytics store path")?;
     if !db_path.exists() {
-        bail!("no persistent store found at: {}", db_path.display());
+        bail!(
+            "there are no runs yet. Run a first one: tumult init, then tumult run \
+             experiment.toon\nTumult looked in {}",
+            db_path.display()
+        );
     }
 
-    let store = AnalyticsStore::open(&db_path)?;
+    let store = AnalyticsStore::open_for_one_write(&db_path)?;
     let purged = store.purge_older_than_days(older_than_days)?;
 
     let stats = store.stats()?;
@@ -244,7 +256,7 @@ pub fn cmd_store_purge(older_than_days: u32) -> Result<()> {
         crate::outln!("Purged {purged} experiment(s) older than {older_than_days} days");
     }
     crate::outln!(
-        "Remaining: {} experiments, {} activities",
+        "Remaining: {} experiments, {} steps",
         stats.experiment_count,
         stats.activity_count
     );
@@ -462,7 +474,7 @@ pub async fn cmd_store_migrate() -> Result<()> {
 
     let ch_stats = ch_store.stats()?;
     crate::outln!(
-        "ClickHouse now has: {} experiments, {} activities",
+        "ClickHouse now has: {} experiments, {} steps",
         ch_stats.experiment_count,
         ch_stats.activity_count
     );

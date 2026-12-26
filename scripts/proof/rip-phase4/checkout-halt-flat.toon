@@ -20,21 +20,29 @@ guards[1]:
       name: flag-is-down
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "test -e \"$PROOF_BREACH_FLAG\" && echo breached || echo safe"
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: proof
+          name: breach-flag-1
         timeout_s: 5.0
       tolerance:
         type: regex
-        pattern: "safe"
+        pattern: "^missing$"
 
 method[1]:
   - name: raise-the-flag-then-hold-for-ten-minutes
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 3 && touch \"$PROOF_BREACH_FLAG\""
+      type: script
+      plugin: tumult-rehearsal
+      function: make-files
+      arguments:
+        area: proof
+        prefix: breach-flag-
+        count: 1
+        delay_ms: 3000
       timeout_s: 10.0
     pause_after_s: 600.0
 
@@ -42,7 +50,11 @@ rollbacks[1]:
   - name: mark-the-rollback
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "date +%s%N > \"$PROOF_ROLLBACK_MARK\""
+      type: script
+      plugin: tumult-rehearsal
+      function: write-file
+      arguments:
+        area: proof
+        name: rolled-back
+        text: rolled-back
       timeout_s: 5.0

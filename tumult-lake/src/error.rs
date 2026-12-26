@@ -77,18 +77,47 @@ pub enum StoreError {
 #[cfg(feature = "duckdb")]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Refusal {
-    /// The approver asked for the run: segregation of duties.
-    #[error("approver {approver} is the requester; self-approval is forbidden")]
+    /// The approver asked for the run, and it is in production or may be.
+    #[error(
+        "You asked for this run, and it is for production, so another person has to approve it."
+    )]
     SelfApproval { approver: String },
     /// The approver saved the draft of the SLO: segregation of duties.
-    #[error("{approver} saved this draft of the SLO {slo_id}; another approver activates it")]
+    #[error(
+        "{approver} saved this draft of the SLO {slo_id}, so another person has to activate it. Ask \
+         a user with the approver or the admin role."
+    )]
     SloSavedBy { approver: String, slo_id: String },
     /// The approver already decided on the run.
     #[error("approver {approver} already decided on run {run_id}")]
     AlreadyDecided { approver: String, run_id: String },
+    /// The run was asked for already, under the same key.
+    #[error("run {run_id} was asked for already")]
+    AlreadyAsked { run_id: String },
     /// The run does not wait for an approval.
     #[error("run not awaiting approval")]
     NotAwaitingApproval,
+    /// The request binds something else than what the one who releases the
+    /// run read.
+    #[error("the request changed since it was read")]
+    BoundAgain,
+    /// An approval of the run stands, so it needs no break-glass.
+    #[error(
+        "run {run_id} has an approval that stands, so it can start already and needs no \
+         break-glass: an admin who may approve it approves it once more to start it"
+    )]
+    ApprovalStands { run_id: String },
+    /// The journal names a run of the daemon, which stores its own.
+    #[error(
+        "the journal of {experiment_id} is one of a run of the daemon, which stores it itself"
+    )]
+    RunOfTheDaemon { experiment_id: String },
+    /// The text of a draft is over the limit.
+    #[error("the draft is over {most} bytes")]
+    DraftTooLong { most: usize },
+    /// The user made as many drafts today as one may.
+    #[error("you made {most} drafts in the last 24 hours, and that is the most: ask again later")]
+    TooManyDrafts { most: i64 },
     /// A retired SLO is saved again as a draft before it is activated.
     #[error("the SLO {slo_id} is retired: save it again as a draft before it is activated")]
     SloRetired { slo_id: String },

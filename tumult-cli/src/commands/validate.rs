@@ -3,10 +3,14 @@
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 
-use tumult_core::engine::{check_definition, parse_experiment, resolve_config, resolve_secrets};
+use tumult_core::engine::{
+    fill_in, flatten_secrets, parse_experiment, resolve_config, resolve_secrets,
+};
+use tumult_core::tool_policy::{Reader, ToolPolicy};
 use tumult_core::types::Experiment;
 use tumult_plugin::native::NativeExecutorRegistry;
 use tumult_plugin::registry::PluginRegistry;
@@ -26,11 +30,30 @@ pub fn cmd_validate<S: BuildHasher>(
     vars: &HashMap<String, String, S>,
 ) -> Result<()> {
     let experiment = read_experiment(experiment_path)?;
-    check_experiment(&experiment, vars)?;
+    let policy = tool_policy()?;
+    check_experiment(&experiment, vars, &policy)?;
 
     // Validate configuration references
     let config_result = resolve_config(&experiment.configuration);
     let secrets_result = resolve_secrets(&experiment.secrets);
+    // The tool policy judges the plan as the run fills it in: with the
+    // `--var` values, and the configuration and secrets that resolve.
+    let config = config_result.as_ref().cloned().unwrap_or_default();
+    let secrets = secrets_result
+        .as_ref()
+        .map(flatten_secrets)
+        .unwrap_or_default();
+    // A value that is not there yet leaves the verdict to the run, which
+    // judges the plan once it is filled in.
+    let admin = match fill_in(experiment.clone(), vars, &config, &secrets) {
+        Ok(filled) => {
+            super::run::validate_filled_in(&filled)?;
+            Ok(clear_plan(&filled, &policy)?)
+        }
+        Err(error) => Err(format!(
+            "Tool policy: WARNING — judged when the run fills in the values: {error}"
+        )),
+    };
 
     crate::outln!("Experiment: {}", experiment.title);
     if let Some(ref desc) = experiment.description {
@@ -69,6 +92,9 @@ pub fn cmd_validate<S: BuildHasher>(
     }
 
     // Report config/secret resolution
+    if config_result.is_err() || secrets_result.is_err() {
+        crate::outln!("Filled values: WARNING, not checked here: the run checks them");
+    }
     match config_result {
         Ok(_) => crate::outln!("Configuration: all values resolved"),
         Err(e) => crate::outln!("Configuration: WARNING — {e}"),
@@ -76,6 +102,25 @@ pub fn cmd_validate<S: BuildHasher>(
     match secrets_result {
         Ok(_) => crate::outln!("Secrets: all values resolved"),
         Err(e) => crate::outln!("Secrets: WARNING — {e}"),
+    }
+    match &admin {
+        Ok(admin) => tumult_exec::plan_text::tool_verdict_lines(admin)
+            .iter()
+            .for_each(|line| crate::outln!("{line}")),
+        Err(warning) => crate::outln!("{warning}"),
+    }
+
+    for line in tumult_intelligence::agent_policy::warning_lines(&experiment, Some(&policy)) {
+        crate::outln!("{line}");
+    }
+
+    // This machine may not be the one that runs the file.
+    if let Some(missing) = tumult_exec::check::missing_programs(&experiment, &policy) {
+        crate::outln!("Programs: WARNING, a run on this machine is refused: {missing}");
+    }
+
+    for line in tumult_exec::check::packages_to_install(&experiment, &policy) {
+        crate::outln!("Programs: {line}");
     }
 
     crate::outln!("\nValidation passed.");
@@ -108,6 +153,29 @@ fn gameday_journal_hint(path: &Path, content: &str) -> Option<String> {
     ))
 }
 
+/// `error` with the file `path` in each command that asks for it, and who the
+/// admin is. A refusal of the tool policy does not know the file. Any other
+/// error, and one of a path that a shell reads as more than a name, stays.
+#[must_use]
+pub fn name_the_file(error: anyhow::Error, path: &Path) -> anyhow::Error {
+    const FILE: &str = "<experiment file>";
+    let said = error.to_string();
+    if !said.contains(FILE) {
+        return error;
+    }
+    let shown = path.display().to_string();
+    let plain = !shown.starts_with('-')
+        && shown
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'));
+    let said = if plain {
+        said.replace(FILE, &shown)
+    } else {
+        said
+    };
+    anyhow::anyhow!("{said}\nOn a machine of your own, you are the admin.")
+}
+
 /// Read the experiment file at `experiment_path`: at most 10 MB, then
 /// parsed. A file that looks like a `GameDay` gets a hint to the command
 /// that reads it. `tumult validate` and `tumult run` read a file with it.
@@ -117,6 +185,7 @@ fn gameday_journal_hint(path: &Path, content: &str) -> Option<String> {
 /// Returns an error if the file is too large, cannot be read, or does not
 /// parse as an experiment.
 pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
+    use tumult_core::toon::old_form;
     // S-C3: File size limit before deserialization (10MB max).
     let file_size = std::fs::metadata(experiment_path).map_or(0, |m| m.len());
     if file_size > 10 * 1024 * 1024 {
@@ -127,28 +196,38 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
         );
     }
 
-    let content = std::fs::read_to_string(experiment_path).with_context(|| {
-        format!(
-            "failed to read experiment file: {}",
-            experiment_path.display()
-        )
+    let content = std::fs::read_to_string(experiment_path).map_err(|error| {
+        anyhow::anyhow!(super::files::cannot_read(
+            experiment_path,
+            &error,
+            super::files::NO_EXPERIMENT
+        ))
     })?;
 
     match parse_experiment(&content) {
-        Ok(experiment) => Ok(experiment),
+        Ok(experiment) => {
+            warn_of_an_old_form(experiment_path, old_form::<Experiment>(&content));
+            Ok(experiment)
+        }
         Err(e) => {
             let hint = gameday_journal_hint(experiment_path, &content)
                 .or_else(|| gameday_file_hint(experiment_path, &content));
             if let Some(hint) = hint {
                 bail!(
-                    "failed to parse experiment: {}: {e}\n\nhint: {hint}",
+                    "Tumult cannot read '{}': {e}\n\nhint: {hint}",
                     experiment_path.display()
                 );
             }
-            Err(e).with_context(|| {
-                format!("failed to parse experiment: {}", experiment_path.display())
-            })
+            Err(e).with_context(|| format!("Tumult cannot read '{}'", experiment_path.display()))
         }
+    }
+}
+
+/// Warn when the file at `path` is in a form that only the versions up to
+/// 3.1.1 read: `old_form` says what to write now.
+pub(crate) fn warn_of_an_old_form(path: &Path, old_form: Option<String>) {
+    if let Some(said) = old_form {
+        crate::errln!("warning: {} is in {said}", path.display());
     }
 }
 
@@ -165,16 +244,61 @@ pub(crate) fn read_experiment(experiment_path: &Path) -> Result<Experiment> {
 pub(crate) fn check_experiment<S: BuildHasher>(
     experiment: &Experiment,
     vars: &HashMap<String, String, S>,
+    policy: &ToolPolicy,
 ) -> Result<()> {
-    check_definition(experiment, vars)?;
-    // Discovery problems are printed so a skipped path or malformed
-    // manifest does not silently shrink the available plugin set.
-    let discovery = tumult_plugin::discovery::discover_all_report();
-    for warning in &discovery.warnings {
-        crate::errln!("warning: {warning}");
-    }
-    tumult_exec::check::refuse_steps_that_cannot_run(experiment, &discovery.plugins)?;
-    Ok(())
+    // A plugin folder that was left out is printed, so it does not
+    // silently shrink the plugins there are.
+    let warn = |warning: &str| crate::errln!("warning: {warning}");
+    Ok(tumult_exec::check::check_under(
+        experiment, vars, policy, warn,
+    )?)
+}
+
+/// Let the listings of this command (the catalog, the recommendations and
+/// the coverage gaps) show the script plugins a run may use: the bundled
+/// ones and those of the admin folders of the tool policy. The texts name
+/// the folder of an admin plugin on the host when `host_paths`.
+pub fn list_the_plugins_a_run_may_use(host_paths: bool) {
+    tumult_plugin::discovery::set_host_paths_shown(host_paths);
+    tumult_exec::list_plugins_under(Reader::Cli);
+}
+
+/// The tool policy of the CLI: `/etc/tumult/tools.toon`, else
+/// `~/.tumult/tools.toon`, else none, which allows the tools Tumult
+/// provides only.
+///
+/// # Errors
+///
+/// Returns an error when a policy file exists but can not be read, others
+/// may write it, or it does not parse: no run starts then.
+pub(crate) fn tool_policy() -> Result<Arc<ToolPolicy>> {
+    // The operator names the environment, in the environment of the CLI: a
+    // file never does.
+    let environment = tumult_core::environment::of_this_process();
+    let policy = tumult_exec::load_policy(&Reader::Cli)?;
+    Ok(Arc::new(policy.in_environment(environment.as_deref())))
+}
+
+/// The verdict of `policy` on `experiment`, its values filled in, before
+/// the first step: a line for each step that runs under an entry of the
+/// admin. The run warns of each in its log when it starts.
+///
+/// # Errors
+///
+/// Returns the refusal, with one line for each refused step and how an
+/// admin allows a step.
+pub(crate) fn clear_plan(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
+    Ok(tumult_exec::check::clear_plan(experiment, policy)?)
+}
+
+/// [`clear_plan`] of a run that starts here, or of its dry run: a program
+/// that is not on this machine refuses the plan too.
+///
+/// # Errors
+///
+/// As [`clear_plan`], and for a missing program.
+pub(crate) fn clear_to_start(experiment: &Experiment, policy: &ToolPolicy) -> Result<Vec<String>> {
+    Ok(tumult_exec::check::clear_to_start(experiment, policy)?)
 }
 
 /// `tumult validate` speaks the experiment schema; a `GameDay` file
@@ -210,23 +334,34 @@ fn gameday_file_hint(path: &Path, content: &str) -> Option<String> {
 pub fn cmd_discover(plugin_filter: Option<&str>) -> Result<()> {
     let mut registry = PluginRegistry::new();
 
-    // Discover script plugins from filesystem. Discovery is fault-tolerant;
-    // problems (unreadable paths, malformed manifests, shadowed plugins) are
-    // surfaced on stderr instead of silently shrinking the listing.
-    let discovery = tumult_plugin::discovery::discover_all_report();
+    // The script plugins that may run: the bundled ones and those of the
+    // admin folders of the tool policy. A folder that was left out is said
+    // on stderr instead of silently shrinking the listing.
+    let policy = tool_policy()?;
+    let mut discovery = tumult_exec::policy::plugins_of(&policy);
     let native = tumult_exec::native_registry();
     let clashes = native_name_warnings(&discovery.plugins, native);
     for warning in discovery.warnings.iter().chain(&clashes) {
         crate::errln!("warning: {warning}");
     }
-    for discovered in discovery.plugins {
+    let origins: Vec<(String, String)> = discovery
+        .plugins
+        .iter()
+        .map(|found| {
+            (
+                found.manifest.name.clone(),
+                format!("{}, tree {}", found.origin, found.digest),
+            )
+        })
+        .collect();
+    for discovered in std::mem::take(&mut discovery.plugins) {
         registry.register_script(discovered.manifest);
     }
 
     // Native plugins come from the same composition-root registry the
     // experiment runner dispatches through, so discovery and execution
     // can never disagree.
-    let output = render_discover(plugin_filter, &registry, native)?;
+    let output = render_discover(plugin_filter, &registry, native, &origins)?;
     crate::out!("{output}");
     Ok(())
 }
@@ -242,10 +377,9 @@ pub(crate) fn native_name_warnings(
         .filter(|plugin| native.get(&plugin.manifest.name).is_some())
         .map(|plugin| {
             format!(
-                "script plugin '{}' at {} has the name of a native plugin; \
+                "script plugin '{}' of the {} has the name of a native plugin; \
                  plugin names must be unique, so rename it",
-                plugin.manifest.name,
-                plugin.root.display()
+                plugin.manifest.name, plugin.origin
             )
         })
         .collect()
@@ -263,20 +397,28 @@ pub(crate) fn render_discover(
     plugin_filter: Option<&str>,
     registry: &PluginRegistry,
     native: &NativeExecutorRegistry,
+    origins: &[(String, String)],
 ) -> Result<String> {
     use std::fmt::Write as _;
 
-    // (name, kind) pairs, merged and sorted by name.
+    // (name, kind) pairs, merged and sorted by name. A script plugin says
+    // where it comes from and the digest of its tree, when that is known.
     let script_names = registry.list_plugins();
-    let mut plugins: Vec<(String, &str)> = script_names
+    let script_kind = |name: &str| {
+        origins.iter().find(|(of, _)| of == name).map_or_else(
+            || "script".to_string(),
+            |(_, origin)| format!("script; {origin}"),
+        )
+    };
+    let mut plugins: Vec<(String, String)> = script_names
         .iter()
-        .map(|name| (name.clone(), "script"))
+        .map(|name| (name.clone(), script_kind(name)))
         .collect();
     plugins.extend(
         native
             .plugin_names()
             .into_iter()
-            .map(|name| (name.to_string(), "native")),
+            .map(|name| (name.to_string(), "native".to_string())),
     );
     plugins.sort();
 
@@ -342,28 +484,56 @@ fn plugin_details(
             .functions()
             .iter()
             .partition(|function| executor.is_probe(function));
-        let lines = |names: Vec<&str>| names.into_iter().map(str::to_string).collect();
+        let lines = |names: Vec<&str>| {
+            names
+                .into_iter()
+                .map(|name| native_line(name, executor.arguments(name)))
+                .collect()
+        };
         return (lines(actions), lines(probes));
     }
-    let line = |name: String, description: String| {
-        if description.is_empty() {
-            return name;
+    // Each function with what it does and the arguments its manifest
+    // declares.
+    let line = |name: String, description: String, arguments: Vec<String>| {
+        let mut line = name;
+        if !description.is_empty() {
+            line = format!("{line}: {description}");
         }
-        format!("{name}: {description}")
+        if !arguments.is_empty() {
+            line = format!("{line} (takes: {})", arguments.join(", "));
+        }
+        line
     };
     let actions = registry
         .list_all_actions()
         .into_iter()
         .filter(|(plugin, _)| plugin == filter)
-        .map(|(_, desc)| line(desc.name, desc.description))
+        .map(|(_, desc)| line(desc.name, desc.description, desc.arguments))
         .collect();
     let probes = registry
         .list_all_probes()
         .into_iter()
         .filter(|(plugin, _)| plugin == filter)
-        .map(|(_, desc)| line(desc.name, desc.description))
+        .map(|(_, desc)| line(desc.name, desc.description, desc.arguments))
         .collect();
     (actions, probes)
+}
+
+/// The line of the native function `name`: its name, then one line for
+/// each argument it declares.
+fn native_line(name: &str, arguments: &[tumult_plugin::native::NativeArgument]) -> String {
+    use std::fmt::Write as _;
+
+    let mut line = name.to_string();
+    for argument in arguments {
+        let required = if argument.required { ", required" } else { "" };
+        let _ = write!(
+            line,
+            "\n      {} ({}{required}): {}",
+            argument.name, argument.kind, argument.meaning
+        );
+    }
+    line
 }
 
 /// A `header` block of `  - line` lines, after a blank line. Nothing when
@@ -446,7 +616,7 @@ mod tests {
 
         let err = cmd_validate(&path, &HashMap::new()).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("failed to parse experiment"), "{msg}");
+        assert!(msg.contains("Tumult cannot read '"), "{msg}");
         assert!(!msg.contains("gameday"), "{msg}");
     }
 
@@ -484,5 +654,33 @@ mod tests {
             gameday_journal_hint(Path::new("q2.toon"), "  gameday_id: abc\n"),
             None
         );
+    }
+    #[test]
+    fn a_command_names_the_file_only_when_its_path_is_plain() {
+        let named = |path: &str| {
+            let error = anyhow::anyhow!("Ask with: allow-step <experiment file> look");
+            name_the_file(error, Path::new(path)).to_string()
+        };
+        assert_eq!(
+            named("tests/shop-1.toon"),
+            "Ask with: allow-step tests/shop-1.toon look\nOn a machine of your own, you are the \
+             admin."
+        );
+        for odd in ["a b.toon", "x;y.toon", "$(id).toon", "-x.toon"] {
+            assert!(
+                named(odd).contains("allow-step <experiment file> look"),
+                "{odd}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_error_that_asks_for_no_file_keeps_its_type_and_its_words() {
+        let error = anyhow::Error::new(super::super::NotCompleted(
+            tumult_core::types::ExperimentStatus::Failed,
+        ));
+        let kept = name_the_file(error, Path::new("x.toon"));
+        assert!(kept.is::<super::super::NotCompleted>());
+        assert!(!kept.to_string().contains("admin"));
     }
 }

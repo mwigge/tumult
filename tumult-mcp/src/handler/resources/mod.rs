@@ -10,6 +10,9 @@
 //! - `tumult://gameday/{filename}` — `.gameday.toon` campaign files, read
 //!   as raw TOON text.
 //!
+//! Beside the files there are the facts of [`crate::facts::places`], each
+//! with an address of its own.
+//!
 //! `resources/list` enumerates the workspace root (flat, matching the URI
 //! scheme's filename-only addressing) and paginates with an opaque base64
 //! cursor over the sorted entry offset.
@@ -42,14 +45,21 @@ pub(crate) const RESOURCE_LINKS_MAX: usize = 50;
 // ── Handler logic (called from the ServerHandler impl) ────────
 
 impl TumultHandler {
-    /// One page of workspace resources, starting at the offset encoded in
-    /// `cursor` (or the beginning when absent).
+    /// One page of resources, starting at the offset encoded in `cursor` (or
+    /// the beginning when absent): the files of the workspace, when `files`
+    /// says the caller may read them, then the facts there is one of.
     pub(crate) fn list_resources_page(
         &self,
         cursor: Option<&str>,
+        files: bool,
     ) -> Result<ListResourcesResult, ErrorData> {
         let offset = cursor.map(decode_cursor).transpose()?.unwrap_or(0);
-        let all = self.enumerate_workspace_resources()?;
+        let mut all = if files {
+            self.enumerate_workspace_resources()?
+        } else {
+            Vec::new()
+        };
+        all.extend(crate::facts::places::fixed_resources());
         let total = all.len();
         let end = total.min(offset.saturating_add(RESOURCES_PAGE_SIZE));
         let resources: Vec<Resource> = if offset >= total {
@@ -93,8 +103,9 @@ impl TumultHandler {
     /// file text. Everything else is a protocol error.
     pub(crate) fn read_resource_uri(&self, uri: &str) -> Result<ReadResourceResult, ErrorData> {
         let (kind, name) = parse_resource_uri(uri)?;
-        let resolved = tools::safe_resolve_path(&self.workspace_root, name)
-            .map_err(|e| ErrorData::invalid_params(format!("resource not found: {e}"), None))?;
+        let resolved = tools::safe_resolve_path(&self.workspace_root, name).map_err(|e| {
+            ErrorData::invalid_params(format!("resource not found: {}", self.said_of(&e)), None)
+        })?;
         let text = match kind {
             ResourceKind::Journal => journal_json_text(&resolved)?,
             ResourceKind::Experiment | ResourceKind::Gameday => std::fs::read_to_string(&resolved)
@@ -102,6 +113,7 @@ impl TumultHandler {
                     ErrorData::invalid_params(format!("resource not readable: {e}"), None)
                 })?,
         };
+        let text = self.said_to_the_caller(text);
         Ok(ReadResourceResult::new(vec![ResourceContents::text(
             text, uri,
         )

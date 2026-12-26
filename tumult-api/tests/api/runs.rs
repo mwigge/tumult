@@ -54,12 +54,23 @@ pub(crate) async fn await_terminal_run(base: &str, run_id: &str) -> Value {
     panic!("run {run_id} never reached a terminal state");
 }
 
+/// Make every request that waits one of olga. While sign-in is off there is
+/// one identity, which asked for the run: in production it may not approve.
+pub(crate) async fn asked_by_another_person(srv: &TestServer) {
+    exec_write(srv, |writer| {
+        writer
+            .execute("UPDATE approval_requests SET requested_by = 'olga'", [])
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+}
+
 /// Create a run from a registered definition and clear its T1 approval,
-/// returning the run id once queued. Open auth: the synthetic admin's
-/// "anonymous" approver differs from the "synthetic" requester, so the
-/// segregation-of-duties check passes (RUN_TOON — one fault kind with a
+/// returning the run id once queued (RUN_TOON — one fault kind with a
 /// rollback on the default "dev" env — classifies T1 and gates).
-pub(crate) async fn enqueue_approved(base: &str, registry_id: &str) -> String {
+pub(crate) async fn enqueue_approved(srv: &TestServer, registry_id: &str) -> String {
+    let base = srv.base.as_str();
     let client = reqwest::Client::new();
     let resp = client
         .post(format!("{base}/api/runs"))
@@ -72,9 +83,10 @@ pub(crate) async fn enqueue_approved(base: &str, registry_id: &str) -> String {
     assert_eq!(body["state"], "pending_approval", "{body}");
     assert_eq!(body["tier"], "T1", "{body}");
     let run_id = body["run_id"].as_str().unwrap().to_string();
+    asked_by_another_person(srv).await;
     let resp = client
         .post(format!("{base}/api/runs/{run_id}/approve"))
-        .json(&json!({}))
+        .json(&crate::one_approver::shown_without_sign_in(base, &run_id).await)
         .send()
         .await
         .unwrap();
@@ -162,7 +174,10 @@ async fn validate_names_a_structural_fault() {
 
     let body = validate_toon(&srv.base, "title: broken\n", json!({})).await;
     assert_eq!(body["valid"], false, "{body}");
-    assert_eq!(body["error"], "validate: experiment has no method steps");
+    assert_eq!(
+        body["error"],
+        "validate: the experiment has no steps. Add at least one step under method"
+    );
 
     // A placeholder with no value, with and without other variables.
     for vars in [json!({"other": "x"}), json!({})] {
@@ -180,11 +195,19 @@ async fn validate_names_a_structural_fault() {
     assert!(!error.contains(HIDDEN), "{body}");
 }
 
-/// A fault that only shows once a secret is read stays hidden: the value
-/// of the secret never reaches the answer.
+/// A fault of the written form that holds a secret placeholder stays
+/// hidden, and the value never reaches the answer. A listed variable that
+/// is not set names neither the variable nor the cause.
 #[tokio::test]
 async fn validate_hides_a_fault_that_comes_from_a_secret() {
-    let srv = spawn_server().await;
+    let mut env = tumult_test_utils::EnvGuard::lock();
+    env.remove("API_3C_NOT_SET");
+    let dir = tempfile::tempdir().unwrap();
+    let policy = tumult_test_utils::tool_policy_listing(dir.path(), &["API_3C_NOT_SET"], &[], &[]);
+    let srv = spawn_server_reading(std::sync::Arc::new(move || {
+        Ok(std::sync::Arc::clone(&policy))
+    }))
+    .await;
     let secret = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(secret.path(), "leak-123(").unwrap();
     let toon = format!(
@@ -198,9 +221,11 @@ async fn validate_hides_a_fault_that_comes_from_a_secret() {
     assert_eq!(body["error"], format!("validate: {HIDDEN}"), "{body}");
     assert!(!body.to_string().contains("leak-123"), "{body}");
 
-    // A secret that cannot be read names neither the file nor the cause.
-    let missing = toon.replace(&secret.path().display().to_string(), "/no/such/secret");
-    let body = validate_toon(&srv.base, &missing, json!({})).await;
+    let missing = "title: secret pattern\nsecrets:\n  demo:\n    token:\n      type: env\n      \
+                   key: API_3C_NOT_SET\nmethod[1]:\n  - name: check\n    activity_type: probe\n    \
+                   provider:\n      type: process\n      path: echo\n      arguments[1]: \
+                   \"${secrets.demo.token}\"\n";
+    let body = validate_toon(&srv.base, missing, json!({})).await;
     assert_eq!(body["error"], format!("secrets: {HIDDEN}"), "{body}");
 }
 
@@ -265,6 +290,7 @@ async fn dry_run_returns_resolved_plan() {
     assert_eq!(method.len(), 3);
     assert_eq!(method[0]["name"], "action-1");
     assert_eq!(body["plan"]["rollbacks"].as_array().unwrap().len(), 1);
+    assert_eq!(body["plan"]["rollbacks_only_after_method"], false);
 
     // Unknown registry id: 404.
     let resp = client
@@ -293,7 +319,7 @@ async fn run_lifecycle_end_to_end() {
 
     // RUN_TOON (one fault kind with rollback, default "dev" env) classifies
     // T1: the create gates, one approval dispatches.
-    let run_id = enqueue_approved(&srv.base, &registry_id).await;
+    let run_id = enqueue_approved(&srv, &registry_id).await;
 
     // The run executes to passed; the audit trail records the transitions.
     let detail = await_terminal_run(&srv.base, &run_id).await;
@@ -345,7 +371,7 @@ async fn run_audit_verify_reports_chain_validity() {
     let registry_id = register_run_def(&srv.base).await;
 
     // A run executed to a terminal state has an intact hash chain.
-    let run_id = enqueue_approved(&srv.base, &registry_id).await;
+    let run_id = enqueue_approved(&srv, &registry_id).await;
     let detail = await_terminal_run(&srv.base, &run_id).await;
     assert_eq!(detail["run"]["state"], "passed", "{detail}");
 
@@ -394,7 +420,7 @@ async fn the_vars_of_a_run_are_an_object_on_every_read() {
     assert_eq!(queue["queue"][0]["params_json"], vars, "{queue}");
 }
 
-/// A bound probe-only definition classifies T0 and enqueues directly.
+/// A bound definition that only measures classifies T0 and enqueues directly.
 /// The held executor pins its first probe while the backpressure test fills
 /// every waiting slot, independent of HTTP scheduling or machine speed.
 pub(crate) const PROBE_ONLY_TOON: &str = r#"
@@ -491,7 +517,7 @@ async fn stop_unknown_terminal_and_running_runs() {
     let registry_id = register_run_def(&srv.base).await;
     let client = reqwest::Client::new();
     // Every enqueue gates (T1) and clears through the approval flow.
-    let enqueue = || enqueue_approved(&srv.base, &registry_id);
+    let enqueue = || enqueue_approved(&srv, &registry_id);
 
     // Unknown run: 404.
     let resp = client
@@ -518,7 +544,7 @@ async fn stop_unknown_terminal_and_running_runs() {
     // unwinds, terminal state is aborted with the audit trail to prove it.
     // Wait for provider entry, then keep it blocked until stop is persisted.
     let stop_registry = register_toon(&srv.base, STOP_TOON).await;
-    let stop_id = enqueue_approved(&srv.base, &stop_registry).await;
+    let stop_id = enqueue_approved(&srv, &stop_registry).await;
     hold.wait_until_entered().await;
     let (_, detail) = get(&srv.base, &format!("/api/runs/{stop_id}")).await;
     assert_eq!(detail["run"]["state"], "running");
@@ -608,6 +634,7 @@ async fn dry_run_scope_summarizes_targets_and_guards() {
     let scope = &body["plan"]["scope"];
     assert_eq!(scope["blast_radius"], "demo stack only", "{body}");
     assert_eq!(scope["max_concurrent_faults"], 2, "{body}");
+    assert_eq!(scope["only_measures"], false, "{body}");
 
     let actions = scope["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 1, "probe steps are excluded: {body}");
@@ -677,7 +704,7 @@ async fn stop_all_halts_every_active_run() {
     let gated = body["run_id"].as_str().unwrap().to_string();
 
     let stop_reg = register_toon(&srv.base, STOP_TOON).await;
-    let run_a = enqueue_approved(&srv.base, &stop_reg).await;
+    let run_a = enqueue_approved(&srv, &stop_reg).await;
     hold.wait_until_entered().await;
 
     let resp = client

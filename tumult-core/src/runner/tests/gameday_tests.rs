@@ -276,7 +276,7 @@ fn a_game_day_that_stops_early_fails_and_names_the_experiment_and_why() {
     assert_eq!(stop.position, 3);
     assert_eq!(stop.experiment, std::path::Path::new("slo-run.toon"));
     assert!(
-        stop.reason.contains("names the SLO payments-availability"),
+        stop.reason == "objective 1 names an SLO the run has no SLO of",
         "{}",
         stop.reason
     );
@@ -292,6 +292,53 @@ fn a_game_day_that_stops_early_fails_and_names_the_experiment_and_why() {
             stop.reason
         )
     );
+}
+
+/// A filled value in the title of the experiment that stops the day, or in
+/// the error, stays in the log of the service. The day stores the words a
+/// caller may read, and no exported event holds the value.
+#[test]
+fn a_game_day_that_stops_keeps_a_filled_value_in_the_log_of_the_service() {
+    const SERVER: &str = "Q7J9VZK3W8";
+    let (mut gameday, mut experiments) = gameday_whose_third_experiment_cannot_run();
+    for declared in &mut gameday.experiments {
+        declared.compliance_maps.clear();
+    }
+    experiments[2].title = format!("title-{SERVER}");
+    experiments[2].nfr[0].slo = Some(format!("slo-{SERVER}"));
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(MockExecutor::always_succeed());
+    let capture = tumult_otel::logging::testing::ExportCapture::start(
+        &tumult_otel::logging::LogOptions::new("tumult"),
+    );
+
+    let journal = run_gameday(
+        &gameday,
+        &experiments,
+        &executor,
+        &Arc::new(ControlRegistry::new()),
+        &default_config(),
+    )
+    .expect("the game day keeps the runs that ended");
+
+    let stop = journal.stopped.as_ref().expect("the day says it stopped");
+    assert_eq!(
+        stop.reason,
+        "objective 1 names an SLO the run has no SLO of"
+    );
+    let local = capture.local();
+    let holding: Vec<_> = local
+        .events
+        .iter()
+        .filter(|event| event.to_string().contains(SERVER))
+        .collect();
+    assert!(!holding.is_empty(), "the service log keeps the full text");
+    for event in holding {
+        assert_eq!(event["target"], crate::tool_policy::SERVICE_ONLY, "{event}");
+    }
+    for exported in capture.exported() {
+        assert_ne!(exported.target, crate::tool_policy::SERVICE_ONLY);
+        assert!(!exported.body.unwrap_or_default().contains(SERVER));
+    }
 }
 
 #[test]
@@ -443,7 +490,7 @@ fn a_run_whose_method_failed_measures_no_recovery_and_fails_one_that_is_required
 // -- The shared load of a game day
 
 /// A game day of one experiment under `load`.
-fn gameday_under(load: Option<LoadConfig>) -> crate::types::GameDay {
+pub(super) fn gameday_under(load: Option<LoadConfig>) -> crate::types::GameDay {
     use crate::types::{GameDay, GameDayExperiment, ScoringConfig};
 
     GameDay {
@@ -462,7 +509,7 @@ fn gameday_under(load: Option<LoadConfig>) -> crate::types::GameDay {
 }
 
 /// A short load of `tool`.
-fn short_load(tool: LoadTool) -> LoadConfig {
+pub(super) fn short_load(tool: LoadTool) -> LoadConfig {
     LoadConfig {
         tool,
         script: std::path::PathBuf::from("http://127.0.0.1:9/health"),
@@ -470,6 +517,7 @@ fn short_load(tool: LoadTool) -> LoadConfig {
         duration_s: Some(0.2),
         thresholds: HashMap::new(),
         profile: None,
+        max_rps: None,
     }
 }
 
@@ -496,7 +544,7 @@ fn run_one(
 fn a_game_day_whose_load_does_not_start_ends_with_the_error_before_any_step() {
     let config = RunConfig {
         load_executor: Some(Arc::new(super::load_tests::NoStart)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let (result, steps) = run_one(&gameday_under(Some(short_load(LoadTool::Oha))), &config);
@@ -512,7 +560,7 @@ fn a_game_day_whose_load_does_not_start_ends_with_the_error_before_any_step() {
 fn a_game_day_whose_load_tool_has_no_adapter_ends_with_the_error_before_any_step() {
     let gameday = gameday_under(Some(short_load(LoadTool::Jmeter)));
 
-    let (result, steps) = run_one(&gameday, &RunConfig::default());
+    let (result, steps) = run_one(&gameday, &RunConfig::without_policy_file());
 
     assert!(
         matches!(&result, Err(RunnerError::LoadStart(reason)) if reason.contains("jmeter")),
@@ -523,7 +571,7 @@ fn a_game_day_whose_load_tool_has_no_adapter_ends_with_the_error_before_any_step
 
 #[test]
 fn a_game_day_that_declares_no_load_scores_full_load_impact() {
-    let (result, _) = run_one(&gameday_under(None), &RunConfig::default());
+    let (result, _) = run_one(&gameday_under(None), &RunConfig::without_policy_file());
 
     let journal = result.expect("the game day runs");
     assert!(journal.load_result.is_none());
@@ -540,7 +588,7 @@ fn a_game_day_whose_load_left_no_result_scores_no_load_impact() {
     let (load, _) = super::load_tests::ScriptedLoad::answering(Err("no summary".into()));
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let (result, _) = run_one(&gameday_under(Some(short_load(LoadTool::Oha))), &config);
@@ -564,7 +612,7 @@ fn a_game_day_scores_its_load_by_the_share_of_requests_without_error() {
     let (load, _) = super::load_tests::ScriptedLoad::answering(Ok(measured));
     let config = RunConfig {
         load_executor: Some(Arc::new(load)),
-        ..RunConfig::default()
+        ..RunConfig::without_policy_file()
     };
 
     let (result, _) = run_one(&gameday_under(Some(short_load(LoadTool::Oha))), &config);

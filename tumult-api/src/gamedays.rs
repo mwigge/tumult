@@ -47,22 +47,49 @@ fn checked_gameday(toon: &str) -> Result<tumult_core::types::GameDay, ApiError> 
     if toon.chars().count() > 256_000 {
         return Err(bad_request("gameday too large (max 256k chars)"));
     }
-    let gameday: tumult_core::types::GameDay = toon_format::decode_default(toon)
+    let gameday: tumult_core::types::GameDay = tumult_core::toon::read_plan(toon)
         .map_err(|e| bad_request(format!("gameday does not parse: {e}")))?;
-    if gameday.experiments.is_empty() {
-        return Err(bad_request("gameday has no experiments"));
-    }
-    tumult_core::engine::validate_gameday_requirements(&gameday)
-        .map_err(|e| bad_request(e.to_string()))?;
-    if let Some(plan) = &gameday.plan {
-        plan.check().map_err(bad_request)?;
-    }
+    tumult_core::engine::check_gameday(&gameday).map_err(bad_request)?;
     Ok(gameday)
+}
+
+/// Refuse the experiment `toon` of a GameDay when it is longer than one that
+/// `POST /api/runs/validate` takes.
+fn refuse_a_long_experiment(path: &str, toon: &str) -> Result<(), ApiError> {
+    if toon.chars().count() > 256_000 {
+        return Err(bad_request(format!(
+            "experiment {path:?} is too large. An experiment may have 256,000 characters. \
+             Split it into more than one experiment"
+        )));
+    }
+    Ok(())
+}
+
+/// What to write now in the files of `gameday` that are in a form that only
+/// the versions up to 3.1.1 read.
+fn old_forms(
+    gameday: &tumult_core::types::GameDay,
+    toon: &str,
+    experiments: &HashMap<String, String>,
+) -> Vec<Value> {
+    let warning = |said: String| json!({"rule": "definition.old_form", "reason": said});
+    let of_the_day = tumult_core::toon::old_form::<tumult_core::types::GameDay>(toon)
+        .map(|said| warning(format!("the GameDay is in {said}")));
+    let of_a_step = gameday.experiments.iter().filter_map(|step| {
+        let path = step.path.to_string_lossy();
+        let found = crate::runs::old_form(experiments.get(path.as_ref())?)?;
+        Some(warning(format!(
+            "the experiment {path:?} is in {}",
+            found.reason
+        )))
+    });
+    of_the_day.into_iter().chain(of_a_step).collect()
 }
 
 /// `POST /api/gamedays/validate` — parse the campaign, validate and register
 /// every referenced experiment (deduped), and register the campaign itself.
-/// Returns the gameday registry id and the ordered experiment steps.
+/// Returns the gameday registry id and the ordered experiment steps, and in
+/// `warnings` each file in a form that a later release will not read.
 pub async fn validate(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -79,10 +106,18 @@ pub async fn validate(
                 "experiment {path:?} referenced by the gameday was not supplied"
             )));
         };
-        let (experiment, _) = crate::runs::prepare_for_api(toon, &HashMap::new())
+        refuse_a_long_experiment(&path, toon)?;
+        let (experiment, _) = crate::runs::prepared(&state, toon, &HashMap::new())
+            .await?
             .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
-        if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment).await? {
+        if let Some(refusal) = crate::runs::slo_refusal(&state, &experiment, toon).await? {
             return Err(bad_request(format!("experiment {path:?}: {refusal}")));
+        }
+        let refusals =
+            crate::runs::refusals_of(&state, toon, &HashMap::new(), &experiment, None).await?;
+        if !refusals.is_empty() {
+            let reasons = tumult_ingest::runs::Refusal::all_in_words(&refusals);
+            return Err(bad_request(format!("experiment {path:?}: {reasons}")));
         }
     }
 
@@ -91,8 +126,9 @@ pub async fn validate(
     for step in &gameday.experiments {
         let path = step.path.to_string_lossy().into_owned();
         let toon = req.experiments[&path].clone();
-        let experiment =
-            crate::runs::preview_experiment(&toon, &HashMap::new()).map_err(bad_request)?;
+        let experiment = crate::runs::previewed(&toon, &HashMap::new())
+            .await?
+            .map_err(bad_request)?;
         let registration = crate::registry::register_definition(
             &state,
             &toon,
@@ -128,6 +164,7 @@ pub async fn validate(
         "valid": true,
         "gameday_registry_id": gameday_id.id,
         "experiments": steps,
+        "warnings": old_forms(&gameday, &req.toon, &req.experiments),
     })))
 }
 
@@ -186,6 +223,7 @@ pub async fn import(
                 "experiment {path:?} referenced by the gameday was not supplied"
             )));
         };
+        refuse_a_long_experiment(&path, toon)?;
         let experiment = tumult_core::engine::parse_experiment(toon)
             .map_err(|e| bad_request(format!("experiment {path:?}: {e}")))?;
         steps.push(tumult_lake::ImportStep {
@@ -223,7 +261,7 @@ pub async fn import(
             "gameday_registry_id": stored.gameday_id,
             "campaign_id": stored.campaign_id,
         }))),
-        Some(Err(e)) => Err(internal(e.to_string())),
+        Some(Err(e)) => Err(crate::error::store_error(e)),
         None => Err(internal("gameday import did not run".into())),
     }
 }
@@ -258,16 +296,18 @@ async fn gameday_or_404(state: &ApiState, id: &str) -> Result<Value, ApiError> {
 
 /// `GET /api/gamedays/{id}` — the parsed campaign plan: title, description,
 /// tags, regulatory mapping, scoring thresholds, and the ordered experiment
-/// steps with their registry ids and names.
+/// steps with their registry ids and names, and `suggested_environment`, what a
+/// page fills in: the one that every file names, else the one of the daemon.
 pub async fn detail(
     State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let row = gameday_or_404(&state, &id).await?;
     let envelope: Value = serde_json::from_str(row["definition_toon"].as_str().unwrap_or("{}"))
         .map_err(|e| internal(e.to_string()))?;
     let gameday: tumult_core::types::GameDay =
-        toon_format::decode_default(envelope["toon"].as_str().unwrap_or_default())
+        tumult_core::toon::read_plan(envelope["toon"].as_str().unwrap_or_default())
             .map_err(|e| internal(format!("stored gameday failed to re-parse: {e}")))?;
     // Resolve step names from the registry (the campaign TOON only has paths).
     let steps = envelope["experiments"].clone();
@@ -279,16 +319,22 @@ pub async fn detail(
                 .collect()
         })
         .unwrap_or_default();
-    let names = with_reader(&state.db_path, move |reader| {
-        let mut out = HashMap::new();
+    let (names, environments) = with_reader(&state.db_path, move |reader| {
+        let mut names = HashMap::new();
+        let mut environments = std::collections::BTreeSet::new();
         for id in step_ids {
             if let Ok(Some(def)) = reader.registry_definition(&id) {
-                out.insert(id, def.name);
+                environments.insert(crate::runs::environment_of(&def.definition_toon));
+                names.insert(id, def.name);
             }
         }
-        Ok(out)
+        Ok((names, environments))
     })
     .await?;
+    // The files name an environment for the day only when all name the same.
+    let named = environments.first().cloned().flatten();
+    let named = named.filter(|_| environments.len() == 1);
+    let suggested = crate::runs::suggested_environment(&principal, named, &state);
     let experiments: Vec<Value> = gameday
         .experiments
         .iter()
@@ -312,6 +358,7 @@ pub async fn detail(
         "scoring": gameday.scoring,
         "plan": gameday.plan,
         "experiments": experiments,
+        "suggested_environment": suggested,
         "registered_at_ns": row["registered_at_ns"],
         "registered_by": row["registered_by"],
     })))
@@ -320,12 +367,23 @@ pub async fn detail(
 /// JSON body for `POST /api/gamedays/{id}/runs`.
 #[derive(Debug, Deserialize)]
 pub struct CreateCampaignRequest {
-    #[serde(default = "default_env")]
-    env: String,
+    #[serde(default)]
+    env: crate::asked_env::AskedEnv,
 }
 
-fn default_env() -> String {
-    "dev".into()
+impl CreateCampaignRequest {
+    /// What the campaign keeps of the request.
+    /// `by_an_agent`: an agent started it, so its faults wait for a person.
+    fn params(&self, by_an_agent: bool) -> String {
+        let mut params = json!({"env": self.env.name});
+        if !self.env.stated {
+            params["env_stated"] = json!(false);
+        }
+        if by_an_agent {
+            params["by_an_agent"] = json!(true);
+        }
+        params.to_string()
+    }
 }
 
 /// `POST /api/gamedays/{id}/runs {env?}` — start a campaign: a parent run
@@ -345,28 +403,41 @@ pub async fn start_campaign(
     if !principal.env_allowed(&req.env) {
         return Err(forbidden(format!(
             "environment {:?} is outside the principal's scopes",
-            req.env
+            req.env.name
         )));
     }
     let row = gameday_or_404(&state, &id).await?;
     let envelope: Value = serde_json::from_str(row["definition_toon"].as_str().unwrap_or("{}"))
         .map_err(|e| internal(e.to_string()))?;
     for step in envelope["experiments"].as_array().into_iter().flatten() {
+        let step = step["registry_id"].as_str().unwrap_or_default();
         let definition =
-            crate::runs::registry_or_404(&state, step["registry_id"].as_str().unwrap_or_default())
-                .await?;
+            crate::runs::registry_or_404(&state, &principal, step, Some(&*req.env), None).await?;
         let (experiment, injected) =
-            crate::runs::prepare_for_api(&definition.definition_toon, &HashMap::new())
+            crate::runs::prepared(&state, &definition.definition_toon, &HashMap::new())
+                .await?
                 .map_err(bad_request)?;
-        tumult_ingest::execution_policy::classify_execution(
-            &state.db_path,
+        // Every experiment is judged before the first one runs.
+        let refusals = crate::runs::refusals_of(
+            &state,
+            &definition.definition_toon,
+            &HashMap::new(),
             &experiment,
-            &injected,
-            &req.env,
-            None,
-            !principal.env_scopes.is_empty(),
+            Some(&*req.env),
         )
-        .map_err(forbidden)?;
+        .await?;
+        if !refusals.is_empty() {
+            return Err(crate::runs::can_not_start(&refusals));
+        }
+        let run = crate::runs::Run {
+            plan: experiment,
+            injected,
+            env: req.env.name.clone(),
+            target: None,
+        };
+        let scoped = !principal.env_scopes.is_empty();
+        let (judged, _) = crate::runs::judge(&state, run, scoped, false).await?;
+        judged.map_err(forbidden)?;
     }
     let steps = envelope["experiments"].as_array().map_or(0, Vec::len);
 
@@ -377,7 +448,7 @@ pub async fn start_campaign(
     let new_run = tumult_lake::NewRun {
         id: run_id.clone(),
         registry_id: id,
-        params_json: Some(json!({"env": req.env}).to_string()),
+        params_json: Some(req.params(principal.is_an_agent())),
         queued_at_ns: now_ns(),
         actor: principal.actor(),
     };
@@ -412,7 +483,7 @@ pub async fn start_campaign(
 fn plan_of(row: &Value) -> Result<tumult_core::types::GameDay, String> {
     let envelope: Value = serde_json::from_str(row["definition_toon"].as_str().unwrap_or("{}"))
         .map_err(|e| e.to_string())?;
-    toon_format::decode_default(envelope["toon"].as_str().unwrap_or_default())
+    tumult_core::toon::read_plan(envelope["toon"].as_str().unwrap_or_default())
         .map_err(|e| format!("stored gameday failed to re-parse: {e}"))
 }
 

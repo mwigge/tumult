@@ -36,7 +36,9 @@ a whole number above 0 falls back to its default.
 | `TUMULTD_GAMEDAY_TICK_S` | `15` | Seconds between GameDay supervisor ticks. |
 | `TUMULTD_RUN_RETENTION_DAYS` | `0` | Must stay `0`: automatic deletion is off. Any other value stops the start. |
 | `TUMULTD_RUN_RETENTION_TICK_S` | `3600` | Seconds between retention sweeps. |
-| `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file; see [Execution bindings](../guides/execution-bindings.md). |
+| `TUMULT_ENVIRONMENT` | unset | Where this daemon runs, such as `demo`, `dev` or `production`. In production another person than the one who asked approves a run; so it is when this is unset, unless a line in the bindings file names the environment of the plan. A production name also stops the [install of packages](../security/install-programs.md) by a run. It goes on each [log line](../guides/logging.md) of the daemon. It does not say where a run belongs: a run is filed under the environment of its plan, else under the one it was asked for in. The daemon logs the name at the start, in `daemon.starting`, and warns with `environment.not_clear` when it does not say whether it is production. See [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). |
+| `TUMULT_PRODUCTION_ENVIRONMENTS` | unset | Names of environments that count as production although nothing in them says so, with commas between them: `customer-a,customer-b`. In any case, and exact otherwise. It counts for the risk tier, for who may approve and for package installs. A list that can not be read stops the start. |
+| `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file. When it is set, the daemon never writes the file, and nobody can allow a test in Krönika; see [Execution bindings](../guides/execution-bindings.md). |
 | `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
 | `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |
 
@@ -59,8 +61,8 @@ users.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. |
-| `KRONIKA_OTLP_GRPC_ADDR` | `0.0.0.0:4317` | The OTLP/gRPC and OTel-Arrow listener. |
+| `KRONIKA_OTLP_HTTP_ADDR` | `127.0.0.1:4318`, or `0.0.0.0:4318` with `KRONIKA_INGEST_TOKEN` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. For port 0, here or for gRPC, the system picks a free port, and the log line `daemon.listening` names it. |
+| `KRONIKA_OTLP_GRPC_ADDR` | `127.0.0.1:4317`, or `0.0.0.0:4317` with `KRONIKA_INGEST_TOKEN` | The OTLP/gRPC and OTel-Arrow listener. |
 | `KRONIKA_INGEST_TOKEN` | unset | The bearer token that OTLP senders must send. Without it, a listener on an address that is not loopback stops the start. |
 | `KRONIKA_TLS_CERT`, `KRONIKA_TLS_KEY` | unset | PEM files. Set both, and both listeners serve TLS. |
 | `TUMULT_LAKE_PATH` | `~/.tumult/lake.duckdb` | The lake. `KRONIKA_DB` is its old name: it is read only when `TUMULT_LAKE_PATH` is unset, and it logs a warning. |
@@ -127,10 +129,14 @@ A new webhook gets only the events that come after it is made.
   state it ended in, such as `passed`, `deviated`, `failed`, `aborted`,
   `rejected` or `expired`.
 - These are all the event names: `enqueued`, `requested`,
-  `requested_context`, `approved`, `gate_veto`, `overridden`,
-  `dispatch_queued`, `dispatch_refused`, `validating`, `consumed`,
+  `requested_context`, `request_changed`, `approved`, `approval_voided`,
+  `gate_veto`, `agent_refused`, `overridden`, `dispatch_queued`, `dispatch_refused`,
+  `validating`, `consumed`,
   `started`, `campaign_started`, `stop_requested`, `stopping`,
   `execution_failed`, `orphan_detected`, `rollback_started`,
+  `rollback_tools_changed`, `files_bound_again`, `packages_installed`,
+  `under_operator_entries`, `method_started`, `through_agent`, `allowed_test`,
+  `rollback_retry_requested`, `rollback_closed`,
   `rollback_completed`, `rollback_failed`, `rollback_pending`, `passed`,
   `deviated`, `failed`, `aborted`, `rejected` and `expired`.
 - `events` of the webhook keeps only the names it lists. An empty list

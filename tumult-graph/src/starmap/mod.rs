@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod build;
 mod cluster;
 mod concentration;
+mod dependants;
 mod graph;
 #[cfg(test)]
 mod host_tests;
@@ -25,6 +26,9 @@ mod spine;
 #[cfg(test)]
 mod tests;
 
+pub use dependants::{
+    dependants, Blast, Dependant, NamedTarget, Sight, TargetNode, LISTED_DEPENDANTS,
+};
 pub use input::{
     ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow, Details,
     ExperimentRow, FunctionRow, GapRow, HostRow, ObjectRow, OrgUnitRow, PeerRow, PostureRow,
@@ -57,7 +61,7 @@ fn focus_id(asked: &str) -> String {
 /// blocks, enforces the caller's environments, rolls counts up to
 /// entities and org units, counts the critical or important functions
 /// that reach each external peer, lists the nodes that may be one thing
-/// under two names, applies `focus`/`depth` and `kinds`, clusters to
+/// under two names, applies `focus`/`depth` (or `blast`) and `kinds`, clusters to
 /// the budget and sorts by id. The same inputs in any row order give
 /// byte-identical output.
 #[must_use]
@@ -73,7 +77,9 @@ pub fn assemble(inputs: &StarInputs, query: &StarQuery) -> StarMap {
         risks_unplaced,
         ..
     } = builder;
-    prune::apply_scope(&mut graph, scope);
+    if !query.keep_without_env {
+        prune::apply_scope(&mut graph, scope);
+    }
     rollup::apply(&mut graph, &facts.ent_systems);
     // After the scope, so a hidden service or call reaches nothing; before
     // focus and kinds, so the count does not change with them.
@@ -87,9 +93,15 @@ pub fn assemble(inputs: &StarInputs, query: &StarQuery) -> StarMap {
     let focus = query.focus.as_deref().map(focus_id);
     let depth = focus
         .as_ref()
+        .filter(|_| !query.blast)
         .map(|_| query.depth.unwrap_or(DEFAULT_DEPTH).clamp(1, MAX_DEPTH));
+    let mut blast = None;
     let focus_found = match (&focus, depth) {
         (Some(focus), Some(depth)) => Some(prune::apply_focus(&mut graph, focus, depth)),
+        (Some(focus), None) => {
+            blast = dependants::apply_blast(&mut graph, &facts, scope, focus);
+            Some(blast.is_some())
+        }
         _ => None,
     };
     if let Some(kinds) = &query.kinds {
@@ -112,6 +124,7 @@ pub fn assemble(inputs: &StarInputs, query: &StarQuery) -> StarMap {
         env: query.env.clone(),
         focus,
         focus_found,
+        blast,
         depth,
         disclaimer: tumult_core::compliance::EVIDENCE_DISCLAIMER,
         truncated: inputs.truncated,

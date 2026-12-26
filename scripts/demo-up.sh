@@ -14,6 +14,8 @@
 # install.sh runs it in two parts, so the addresses are in its last lines:
 #   sh scripts/demo-up.sh --start-only   write .env and start the stack
 #   sh scripts/demo-up.sh --hints        print the addresses and what to try
+# The hints show the passwords on a terminal only. In a log or a pipe they
+# name the file and the key of each.
 # make demo-check runs `sh scripts/demo-up.sh --check`: delete all the data,
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
@@ -28,9 +30,9 @@
 # docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
 # compose project tumult-demo. .env
 # holds its secrets. The three KRONIKA_* values, the passwords of the
-# lab users learner and reviewer (LAB_LEARNER_PASSWORD and
-# LAB_REVIEWER_PASSWORD, which lab-setup gives them), and TUMULT_MCP_TOKEN,
-# the token a client of tumult-mcp and the labs send it, are generated here
+# users learner, reviewer and second-admin (LAB_LEARNER_PASSWORD,
+# LAB_REVIEWER_PASSWORD and DEMO_SECOND_ADMIN_PASSWORD, which lab-setup
+# gives them) are generated here
 # when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
@@ -54,7 +56,7 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=11648
+LIMITS_MIB=11776
 SIGNOZ_MIB=4096
 FORECAST_MIB=2048
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
@@ -90,7 +92,7 @@ read_settings() {
     COMPOSE_PROFILES="${COMPOSE_PROFILES-$(value COMPOSE_PROFILES)}"
     case "$SIGNOZ" in
         0|1) ;;
-        *) echo "SIGNOZ must be 0 or 1, not '$SIGNOZ'." >&2; exit 2 ;;
+        *) echo "SIGNOZ is '$SIGNOZ', and it can be 1 (start SigNoz) or 0 (leave it out). Correct it on the command line or in $ENV_FILE." >&2; exit 2 ;;
     esac
     case "$COMPOSE_PROFILES" in
         *[!A-Za-z0-9_,-]*)
@@ -103,11 +105,11 @@ read_settings() {
 
 if [ "$MODE" != "--hints" ]; then
 
-command -v docker >/dev/null 2>&1 || { echo "Docker is required. Install Docker Desktop or Colima." >&2; exit 1; }
-docker info >/dev/null 2>&1 || { echo "The Docker daemon is not running. Start Docker Desktop or 'colima start'." >&2; exit 1; }
+command -v docker >/dev/null 2>&1 || { echo "Docker is not installed, and the demo runs in it. Install it from https://docs.docker.com/get-docker/, then run make demo again." >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker is installed, but it does not answer. Start it: open Docker Desktop, or run 'colima start', or on Linux 'sudo systemctl start docker'. If it runs, you may not have the right to use it: 'docker info' says why. Then run make demo again." >&2; exit 1; }
 # The labs image builds with a second build context, which needs Buildx.
 docker buildx version >/dev/null 2>&1 || {
-    echo "The demo stack builds its images with Docker Buildx, and this Docker has no buildx. Install the Buildx plugin (Docker Desktop has it), check it with: docker buildx version. Then run make demo again." >&2
+    echo "Your Docker has no Buildx, and the demo needs it to build its images. Install the Buildx plugin (Docker Desktop has it), and check it with: docker buildx version. Then run make demo again." >&2
     exit 1
 }
 
@@ -320,7 +322,7 @@ warn_memory() {
     esac
     have=$((have / 1048576))
     [ "$have" -lt "$need" ] || return 0
-    echo "Warning: Docker has $(gb "$have") GB of memory, and the memory limits of this stack add up to $(gb "$need") GB. It may run short." >&2
+    echo "Warning: the demo may use up to $(gb "$need") GB of memory, and Docker has $(gb "$have") GB. When it runs out, a part of the demo stops or a page stays empty." >&2
     if [ "$SIGNOZ" = 1 ]; then
         echo "  Give Docker more memory, or start without SigNoz ($(gb $((need - SIGNOZ_MIB))) GB): SIGNOZ=0 make demo" >&2
         return 0
@@ -333,7 +335,7 @@ wait_for_daemon() {
     until ask "$(value KRONIKA_BOOTSTRAP_TOKEN)" GET /healthz >/dev/null 2>&1; do
         tries=$((tries + 1))
         if [ "$tries" -ge "$DAEMON_TRIES" ]; then
-            echo "tumultd did not answer in $((DAEMON_TRIES * 2)) seconds. See: $COMPOSE logs tumultd" >&2
+            echo "Krönika did not start in $((DAEMON_TRIES * 2)) seconds. Its log says why. Read it with: $COMPOSE logs tumultd" >&2
             exit 1
         fi
         sleep 2
@@ -461,6 +463,14 @@ build_images() {
     $COMPOSE build
 }
 
+# The group of the Docker socket, as a container that mounts it sees it:
+# the group docker of a Linux host, root on Docker Desktop. docker-proxy
+# runs as a user that is not root and joins this group to reach the socket.
+socket_group() {
+    docker run --rm --entrypoint stat -v /var/run/docker.sock:/var/run/docker.sock \
+        tumult-mcp:demo -c %g /var/run/docker.sock
+}
+
 if [ ! -f "$ENV_FILE" ]; then
     cp .env.example "$ENV_FILE"
 fi
@@ -470,7 +480,7 @@ set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
 set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
-set_if_empty TUMULT_MCP_TOKEN "$(secret)"
+set_if_empty DEMO_SECOND_ADMIN_PASSWORD "$(secret)"
 read_settings
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
@@ -502,6 +512,7 @@ if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
 fi
 
 build_images
+set_value DOCKER_SOCKET_GID "$(socket_group)"
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
     $COMPOSE up -d --scale signoz=0
@@ -517,7 +528,7 @@ echo "Running one fault per domain once, so the dashboards and Krönika have dat
 COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate
 if [ "$SIGNOZ" = 1 ]; then
     echo "Importing the SigNoz dashboards..."
-    bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
+    SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}" SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}" bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
         || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
 fi
 
@@ -531,8 +542,19 @@ PORT="$(host_port KRONIKA_HOST_HTTP_PORT 14318)"
 LABS_AT="http://localhost:$(host_port LABS_PORT 8088)/"
 SIGNOZ_AT="http://localhost:$(host_port SIGNOZ_PORT 3301)/"
 [ "$SIGNOZ" = 1 ] || SIGNOZ_AT="off (SIGNOZ=0 in .env; SIGNOZ=1 make demo starts it)"
+# The passwords for a person at a terminal. A log or a pipe may be kept or
+# shared, so there the hints only name the file and the key.
+ADMIN_PASSWORD="not shown: this output is not a terminal"
+LEARNER_PASSWORD="$ADMIN_PASSWORD"
+SECOND_PASSWORD="$ADMIN_PASSWORD"
+if [ -t 1 ]; then
+    ADMIN_PASSWORD="$(value KRONIKA_BOOTSTRAP_ADMIN_PASSWORD)"
+    LEARNER_PASSWORD="$(value LAB_LEARNER_PASSWORD)"
+    SECOND_PASSWORD="$(value DEMO_SECOND_ADMIN_PASSWORD)"
+fi
+# After the lines of a start, a blank line comes first.
+[ "$MODE" = "--hints" ] || echo ""
 cat <<HINTS
-
 The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one stack.
 
   Krönika, the web UI of Tumult ... http://localhost:$PORT/
@@ -540,41 +562,51 @@ The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one sta
   SigNoz, traces and metrics ...... $SIGNOZ_AT
   Demo app, an order service ...... http://localhost:$(host_port DEMO_APP_PORT 8080)/orders
   Tumult MCP (HTTP) ............... http://localhost:$(host_port TUMULT_MCP_PORT 3100)/mcp
+                                    a token for your own AI agent: make mcp-token
 
 Sign in to Krönika:
   User:      admin
-  Password:  $(value KRONIKA_BOOTSTRAP_ADMIN_PASSWORD)
+  Password:  $ADMIN_PASSWORD
   The password is in $(pwd)/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.
 
 This password is for the first sign-in only. The UI then asks for a new one
 of 12 characters or more: keep it, it is not stored anywhere else.
-Lost it, or "invalid credentials"? 'make demo-reset' deletes all the data of
-the demo and starts again with the password above.
+Lost it, or the sign-in says that it is not right? 'make demo-reset' deletes all the data of
+the demo and starts again with the password of .env.
 
 The demo runs eight experiments and one GameDay now, and defines three SLOs. The pages fill within
 about a minute: docker logs -f tumult-kronika-seed
 
 Try in Krönika:
   Overview, Star Map, Scores, DORA   what the evidence of the demo says
-  Runs > New run                     pick 'worker-process kill', env dev: dry run, then start
-  Approvals                          sign in as bob (demo-bob-permanent-pw) to approve that run
-  GameDays                           launch 'Q4 Platform Resilience Programme' again
+  Runs > New run                     pick 'worker-process kill', env demo: dry run, then start
+  Approvals                          approve that run yourself: the demo is not production
+  GameDays                           launch 'Q4 Platform Resilience Programme' again, env demo
   SLOs                               three SLOs of api-worker: one met, one with its budget nearly
-                                     spent, one draft that bob can activate
+                                     spent, one draft. Another person activates it: sign in
+                                     as bob, password demo-bob-permanent-pw
   Author                             pick a fault; a wizard writes the experiment file
 
-The runs of the UI happen inside its own container. They do not touch the
-Docker targets that 'tumult run examples/...' uses.
+The runs of the UI happen in the container of Krönika. They reach the demo app
+and its databases, and no other container of this machine.
 
-In the learn labs: take the tour first. Its first lesson runs an experiment
-through tumult-mcp and links to the run in Krönika. Then open the chaos lab,
+In the learn labs: take the tour first. Its first lesson asks for a run, as an
+AI agent does. You approve it in Krönika, as admin. Then open the chaos lab,
 run its first lesson, and read the journal checks of the run. That run is
 saved in Krönika, in the environment lab: the lesson page links to it.
 
 Sign in as learner to see the runs of the learn labs only:
   User:      learner
-  Password:  $(value LAB_LEARNER_PASSWORD)
+  Password:  $LEARNER_PASSWORD
   The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
+  The first sign-in asks for a new one, as for admin.
+
+In production another person approves a run. To try it, take the first lesson
+of the tour. Then ask as admin for a run of its experiment in the environment
+prod. Sign in as second-admin to approve it:
+  User:      second-admin
+  Password:  $SECOND_PASSWORD
+  The password is in $(pwd)/.env, as DEMO_SECOND_ADMIN_PASSWORD.
   The first sign-in asks for a new one, as for admin.
 
 Walk through every page: https://tumult.rs/guides/platform-walkthrough.html
@@ -584,6 +616,6 @@ Reset:   make demo-reset   (deletes all the data, starts again)
 Delete:  make demo-down    (stops the stack and deletes all its data)
 
 Start here: open $LABS_AT and select Take the tour.
-  It runs your first experiment and links to it in Krönika.
+  It asks for your first run. You approve it in Krönika.
   Your first hour, step by step: https://tumult.rs/get-started/first-hour.html
 HINTS

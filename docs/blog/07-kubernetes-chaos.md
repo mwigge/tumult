@@ -158,13 +158,13 @@ steady_state_hypothesis:
     - name: payments-health
       activity_type: probe
       provider:
-        type: process
-        path: curl
-        arguments[8]: "-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "5", "http://payments-service.production.svc.cluster.local/health"
-        timeout_s: 10.0
-      tolerance:
-        type: regex
-        pattern: "200"
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://payments-service.production.svc.cluster.local/health"
+          expect_status: 200
+          timeout_s: 5
 
 method[2]:
   - name: scale-payments-to-zero
@@ -212,7 +212,7 @@ regulatory:
       evidence: Recovery from complete service outage within declared RTO
 ```
 
-*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins; use `type: process` or a plugin action.)*
+*(Update 2026-07: the experimental `http` provider was removed in favor of script/native plugins. Update 3.1.2: use the native `tumult-http` tool or a plugin action.)*
 
 ---
 
@@ -358,20 +358,21 @@ rollbacks[1]:
 
 ## Label Selector Targeting
 
-Rather than targeting specific pod names (which change on every deployment), `tumult-kubernetes` supports label selector targeting for most actions:
+Rather than targeting specific pod names (which change on every deployment), the in-pod faults of `tumult-kubernetes` (`pod_network_latency`, `pod_stress`) and the pod probes take a label selector:
 
 ```toon
 # Target any pod matching the label selector
-- name: delete-api-pod-by-label
+- name: slow-api-pod-by-label
   activity_type: action
   provider:
     type: native
     plugin: tumult-kubernetes
-    function: delete_pod
+    function: pod_network_latency
     arguments:
       namespace: production
       label_selector: app=api-server,version=v2
-      # Deletes the first matching pod; use with care for multi-pod selections
+      delay_ms: 200
+      # Slows the first matching pod; the output says how many matched
 ```
 
 This makes experiments stable across deployments. The experiment targets `app=api-server`; whatever pod has that label today.

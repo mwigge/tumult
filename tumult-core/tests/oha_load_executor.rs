@@ -27,6 +27,7 @@ fn config(profile: Option<LoadProfile>, duration_s: f64) -> LoadConfig {
         duration_s: Some(duration_s),
         thresholds: HashMap::new(),
         profile,
+        max_rps: None,
     }
 }
 
@@ -80,8 +81,9 @@ fn wait_for_calls(dir: &tempfile::TempDir, n: usize) {
 
 /// A fake oha with the command line of oha 1.x (`--output-format json`;
 /// the old `-j` is rejected, as the real binary does) that insists on the
-/// flags the adapter must pass: `-w` so in-flight requests are measured
-/// and `-t` so a hung request becomes a timeout. It prints a JSON summary
+/// flags the adapter must pass: `-w` so in-flight requests are measured,
+/// `-t` so a hung request becomes a timeout, and `--redirect 0` so no
+/// answer sends the load to another host. It prints a JSON summary
 /// whose 200 count is the concurrency it was asked for, so windows are
 /// distinguishable, plus one 503.
 const FAKE_OHA_JSON: &str = r#"#!/bin/sh
@@ -90,11 +92,13 @@ format=text
 wait=no
 timeout=
 length=
+redirect=
 while [ $# -gt 0 ]; do
   if [ "$1" = "-c" ]; then shift; conc="$1"; fi
   if [ "$1" = "-z" ]; then shift; length="$1"; fi
   if [ "$1" = "-t" ]; then shift; timeout="$1"; fi
   if [ "$1" = "-w" ]; then wait=yes; fi
+  if [ "$1" = "--redirect" ]; then shift; redirect="$1"; fi
   if [ "$1" = "--output-format" ]; then shift; format="$1"; fi
   if [ "$1" = "-j" ]; then echo "error: unexpected argument '-j' found" >&2; exit 2; fi
   if [ "$1" = "--version" ]; then exit 0; fi
@@ -102,6 +106,7 @@ while [ $# -gt 0 ]; do
 done
 if [ "$format" != "json" ]; then echo "text output" ; exit 0; fi
 if [ "$wait" != "yes" ] || [ -z "$timeout" ]; then echo "missing -w or -t" >&2; exit 2; fi
+if [ "$redirect" != "0" ]; then echo "missing --redirect 0" >&2; exit 2; fi
 echo x >> "$(dirname "$0")/calls"
 echo "$length" >> "$(dirname "$0")/lengths"
 echo "$timeout" >> "$(dirname "$0")/timeouts"
@@ -175,30 +180,49 @@ fn flat_config_is_one_window_and_one_sample() {
 }
 
 /// A load tool that starts while a probe makes its pipes would keep a copy
-/// of them on macOS, and the probe would wait for the load to end. So a
-/// window starts only when no other spawn runs.
+/// of them on macOS, and the probe would wait for the load to end. A tool
+/// that starts while a step writes a program would keep that file busy. So
+/// neither the version check nor a window starts during another spawn.
 #[test]
-fn a_window_starts_only_when_no_other_spawn_runs() {
+fn the_version_check_and_a_window_start_only_when_no_other_spawn_runs() {
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
-    install_fake_oha(&mut env, &dir, FAKE_OHA_JSON);
+    let fake = FAKE_OHA_JSON.replace(
+        r#"= "--version" ]; then exit 0"#,
+        r#"= "--version" ]; then echo x >> "$(dirname "$0")/asked"; exit 0"#,
+    );
+    install_fake_oha(&mut env, &dir, &fake);
     let executor = OhaLoadExecutor::default();
+    // sleep: there is no event for a start that must stay away; wait past
+    // the time it would need.
+    let settle = || std::thread::sleep(Duration::from_millis(500));
 
-    let handle = tumult_core::spawn::alone(|| {
-        let handle = executor.start(&config(None, 1.0)).expect("fake oha starts");
-        // sleep: there is no event for a file that must stay absent; wait
-        // past the time the window would need to start.
-        std::thread::sleep(Duration::from_millis(500));
-        assert!(
-            recorded(&dir, "calls").is_empty(),
-            "a window started during another spawn"
-        );
+    let handle = std::thread::scope(|scope| {
+        let (starting, asked) = tumult_core::spawn::alone(|| {
+            let starting = scope.spawn(|| executor.start(&soak(30.0)).expect("fake oha starts"));
+            settle();
+            (starting, recorded(&dir, "asked"))
+        });
+        let handle = starting.join().expect("the start returns");
+        assert!(asked.is_empty(), "the version check ran during a spawn");
         handle
     });
+    assert_eq!(recorded(&dir, "asked").len(), 1);
 
     wait_for_calls(&dir, 1);
-    let result = executor.stop(handle).expect("fake oha stops");
-    assert_eq!(result.execution.completed_windows, Some(1));
+    let (before, after) = tumult_core::spawn::alone(|| {
+        // A window that started just before gets time to record itself.
+        settle();
+        let before = recorded(&dir, "calls").len();
+        // sleep: past the start of the next window, one second later
+        std::thread::sleep(Duration::from_millis(1500));
+        (before, recorded(&dir, "calls").len())
+    });
+    assert_eq!(before, after, "a window started during another spawn");
+
+    // It waited, and starts now.
+    wait_for_calls(&dir, after + 1);
+    executor.stop(handle).expect("fake oha stops");
 }
 
 #[test]
@@ -551,6 +575,7 @@ fn abort_of_a_flat_load_keeps_the_partial_evidence_and_marks_it() {
     let mut env = EnvGuard::lock();
     let dir = tempfile::tempdir().expect("tempdir");
     install_fake_oha(&mut env, &dir, FAKE_OHA_PARTIAL_ON_SIGINT);
+    tumult_test_utils::take_interrupts();
 
     let executor = OhaLoadExecutor::default();
     let handle = executor.start(&config(None, 600.0)).expect("starts");
@@ -743,9 +768,10 @@ fn start_errors_when_the_oha_binary_cannot_be_spawned() {
 
 #[test]
 fn adapter_selector_covers_k6_and_oha_but_not_jmeter() {
-    assert!(load_executor_for(&LoadTool::K6).is_ok());
-    assert!(load_executor_for(&LoadTool::Oha).is_ok());
-    let Err(err) = load_executor_for(&LoadTool::Jmeter) else {
+    let policy = tumult_core::tool_policy::ToolPolicy::without_file();
+    assert!(load_executor_for(&LoadTool::K6, &policy).is_ok());
+    assert!(load_executor_for(&LoadTool::Oha, &policy).is_ok());
+    let Err(err) = load_executor_for(&LoadTool::Jmeter, &policy) else {
         panic!("jmeter must have no adapter");
     };
     assert!(err.contains("jmeter"), "{err}");
@@ -791,7 +817,11 @@ fn an_oha_run_with_an_unknown_threshold_name_deviates() {
             &experiment,
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            // On the CLI: the URL is on this host, which a service may not reach.
+            &RunConfig::new(Arc::new(
+                tumult_core::tool_policy::ToolPolicy::without_file()
+                    .on_seat(tumult_core::tool_policy::Seat::Cli),
+            )),
         )
         .expect("the run ends")
     };

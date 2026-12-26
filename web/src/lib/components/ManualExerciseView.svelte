@@ -1,5 +1,6 @@
 <script lang="ts">
-    // The DR detail of a stored record: the recovery against its targets,
+    // What was entered in a stored record, for the one who signs it off: the
+    // test and its result in the words of the person, then the recovery against its targets,
     // the plan scenarios it tested, the participants and the tester, the
     // TLPT block, the steps in order, the actions with owners, severities
     // and retests, and the links to what was tested.
@@ -26,6 +27,10 @@
         { name: 'RPO', target: rec.rpo_target_s ?? null, actual: rec.rpo_measured_s ?? null },
     ]);
 
+    const held = $derived(
+        rec.hypothesis_met == null ? 'not recorded' : rec.hypothesis_met ? 'yes' : 'no',
+    );
+
     const secs = (s: number | null) => (s === null ? '—' : `${s} s`);
     const took = (start?: number | null, end?: number | null) =>
         start && end ? fmtDuration(end - start) : '';
@@ -42,6 +47,41 @@
     );
 </script>
 
+<div class="entered" data-testid="manual-entered">
+    <p class="line">
+        Executed <b>{fmtTs(rec.executed_at_ns)}</b>
+        {#if rec.target_system}on <b>{rec.target_system}</b>{/if}
+        {#if rec.target_environment}in <b>{rec.target_environment}</b>{/if}
+        · entered by <b>{rec.entered_by}</b>
+    </p>
+    <h3>Hypothesis</h3>
+    <p class="text">{rec.hypothesis}</p>
+    <h3>Method</h3>
+    <p class="text">{rec.method}</p>
+    <h3>Outcome</h3>
+    <p class="line"><Badge kind="status" value={rec.outcome_status} /></p>
+    <p class="line">Hypothesis held: <b>{held}</b></p>
+    <h3>Findings</h3>
+    {#if rec.findings}
+        <p class="text">{rec.findings}</p>
+    {:else}
+        <div class="dim">No findings recorded.</div>
+    {/if}
+    {#if rec.blast_radius}<p class="line">Blast radius: <b>{rec.blast_radius}</b></p>{/if}
+    {#if rec.duration_s != null}<p class="line">Duration: <b>{rec.duration_s} s</b></p>{/if}
+    {#if rec.framework_refs?.length}
+        <p class="line">
+            Framework refs: <span class="mono">{rec.framework_refs.join(', ')}</span>
+        </p>
+    {/if}
+    {#if rec.renewal_due_ns}
+        <p class="line">Renewal due: <b>{localDay(rec.renewal_due_ns)}</b></p>
+    {/if}
+    {#if rec.attestation}
+        <h3>Attestation</h3>
+        <p class="text">{rec.attestation}</p>
+    {/if}
+</div>
 <div class="exercise">
     <div>
         <h3>Recovery</h3>
@@ -188,6 +228,12 @@
     .compact td,
     .compact th {
         padding: var(--space-1) var(--space-2);
+    }
+    .text {
+        margin: var(--space-2) 0;
+        font-size: var(--font-size-md);
+        white-space: pre-line;
+        overflow-wrap: anywhere;
     }
     .line {
         margin: var(--space-2) 0;

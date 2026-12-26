@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 # A line of apt about one source, as BuildKit prints the output of a RUN:
-# `#9 2.345 Get:1 https://deb.debian.org/debian bookworm InRelease [151 kB]`.
+# `#9 2.345 Get:1 https://deb.debian.org/debian trixie InRelease [151 kB]`.
 FETCH = re.compile(r"\b(?:Get|Hit|Ign|Err):\d+ (\S+://\S+)")
 REGISTRY = "ghcr.io/mwigge"
 # Each image of a release and the name the compose files give it.

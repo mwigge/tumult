@@ -175,7 +175,7 @@ fn stored_run(environment: Option<&str>) -> (tempfile::TempDir, Reader) {
         &experiment(environment),
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        &RunConfig::without_policy_file(),
         &sampling,
     )
     .expect("run");

@@ -115,6 +115,8 @@ class Stand:
         self.shell = self.serve(self.shell_answer)
         self.kronika = self.serve(self.kronika_answer)
         self.lab_runs = 0
+        # The requests of the tour that wait for an approval.
+        self.waiting = set()
         # The lesson and the body of each start of a perf lesson, and its run.
         self.posted = []
         self.perf_runs = {}
@@ -178,7 +180,12 @@ class Stand:
             return 200, {"message": f"Reset of {lab} done."}, None
         found = re.fullmatch(r"/tour/api/lessons/([\w-]+)/runs", path)
         if found:
-            return 200, self.tour_run(found[1], body), None
+            return 200, self.tour_asks(found[1], body), None
+        found = re.fullmatch(
+            r"/tour/api/lessons/([\w-]+)/runs/ask-[\w-]+\?experiment=([\w-]+)", path
+        )
+        if found:
+            return 200, self.tour_run(found[1], found[2]), None
         if path == "/chaos/api/runs":
             assert body["armed"] is True
             self.lab_runs += 1
@@ -240,11 +247,30 @@ class Stand:
         runs[lesson] = run
         return 202, {**run, "status": "running", "finished_at": None}, None
 
-    def tour_run(self, lesson, body):
-        expect = "halted" if body["experiment"] == "guard-halt" else "completed"
+    def tour_asks(self, lesson, body):
+        """The tour asks for the run of a lesson, or the daemon refuses it."""
+        assert body["armed"] is True
+        if "tour-refused" in self.faults:
+            said = "The daemon refuses this run: the target x is not listed"
+            return {"steps": [{"ok": False, "said": said}], "request": None}
+        self.waiting.add(f"ask-{lesson}")
+        return {
+            "steps": [{"tool": "tumult_submit_run", "ok": True, "said": "Asked."}],
+            "request": {"run_id": f"ask-{lesson}", "waits": True},
+        }
+
+    def tour_run(self, lesson, experiment):
+        """What the tour says of the run: it goes on only once it is approved."""
+        if f"ask-{lesson}" in self.waiting or "tour-never-ends" in self.faults:
+            return {"done": False, "said": "The run waits for a person."}
+        expect = "halted" if experiment == "guard-halt" else "completed"
         status = "failed" if "tour-fails" in self.faults else expect
         return {
-            "steps": [{"tool": "tumult_run_experiment", "ok": True, "said": status}],
+            "done": True,
+            "state": (
+                "rollback_pending" if "tour-rollback" in self.faults else "passed"
+            ),
+            "said": f"{status} in 3.2 seconds",
             "run": {
                 "id": f"tour-{lesson}",
                 "status": status,
@@ -255,6 +281,29 @@ class Stand:
                 "url": f"{self.kronika_url}/experiments/tour-{lesson}",
             },
         }
+
+    def request_answer(self, run_id, body, token):
+        """A request of the tour in Krönika: its page, or its approval."""
+        assert token == ADMIN
+        if body is None:
+            waits = run_id in self.waiting
+            return {
+                "run": {
+                    "id": run_id,
+                    "state": "pending_approval" if waits else "queued",
+                    "requested_by": "demo-tour",
+                    "approved_by": (
+                        None if waits or "no-approver" in self.faults else "admin"
+                    ),
+                },
+                "approval": {
+                    "request": {"pin_hash": "pin-1", "binding": 1, "tier": "T3"},
+                    "cannot_approve": None,
+                },
+            }
+        assert (body["pin"], body["binding"]) == ("pin-1", 1)
+        self.waiting.discard(run_id)
+        return {"state": "queued"}
 
     def chaos_run(self, lesson):
         saved = {"saved": True, "url": f"{self.kronika_url}/experiments/chaos-{lesson}"}
@@ -272,6 +321,13 @@ class Stand:
     def kronika_answer(self, request, body):
         path = request.path
         token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        found = re.fullmatch(r"/api/runs/(ask-[\w-]+)(?:/approve)?", path)
+        if found:
+            if body is not None and "approval-refused" in self.faults:
+                return 422, {"error": "this run is held"}, None
+            return 200, self.request_answer(found[1], body, token), None
+        if path == "/api/me":
+            return 200, {"username": "admin"}, None
         if path == "/api/auth/login":
             ok = body == {"username": "learner", "password": PASSWORD}
             return (200 if ok else 401), {}, None
@@ -346,6 +402,7 @@ def run_check(faults=(), states=None, up_exit=0, journey=None, env=None):
                 "labs/labs.json",
                 "labs/kit/labkit/__init__.py",
                 "labs/kit/labkit/table.py",
+                "scripts/stack_run.py",
             ):
                 (repo / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(ROOT / name, repo / name)
@@ -424,6 +481,7 @@ class LabCheckTests(unittest.TestCase):
             "tumultd is healthy",
             "seed is exited 0",
             "the services of the chaos lab are up: chaos-setup exited 0, chaos-target healthy",
+            "tour: the lesson first-run with postgres: demo-tour asked for the run and admin, another user, approved it (tier T3)",
             "tour: the lesson first-run with postgres went as planned (completed) and is saved in Krönika",
             "tour: the lesson guardrail with guard-halt went as planned (halted) and is saved in Krönika",
             "tour: Krönika holds the run of first-run in the environment demo",
@@ -724,11 +782,42 @@ class LabCheckTests(unittest.TestCase):
             lines(result, "FAIL"),
         )
 
+    def test_a_tour_lesson_that_is_refused_held_or_left_waiting_says_why(self):
+        name = "tour: the lesson first-run with postgres"
+        for fault, said in (
+            (
+                "tour-refused",
+                f"{name} did not ask for its run (The daemon refuses this run: the "
+                "target x is not listed)",
+            ),
+            (
+                "approval-refused",
+                f"{name}: admin could not approve the run ask-first-run: HTTP 422: "
+                "this run is held",
+            ),
+            (
+                "tour-never-ends",
+                f"{name} did not go as planned (The run waits for a person.)",
+            ),
+            (
+                "tour-rollback",
+                f"{name} did not go as planned (completed in 3.2 seconds)",
+            ),
+            (
+                "no-approver",
+                f"{name}: the run ask-first-run was approved by None, not by admin",
+            ),
+        ):
+            with self.subTest(fault=fault):
+                result, _, _ = run_check(faults={fault})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(said, lines(result, "FAIL"))
+
     def test_a_tour_lesson_that_does_not_go_as_planned_fails(self):
         result, _, _ = run_check(faults={"tour-fails"})
         self.assertEqual(result.returncode, 1)
         self.assertIn(
-            "tour: the lesson first-run with postgres did not go as planned (failed)",
+            "tour: the lesson first-run with postgres did not go as planned (failed in 3.2 seconds)",
             lines(result, "FAIL"),
         )
 
@@ -786,6 +875,19 @@ class LabCheckTests(unittest.TestCase):
                 check=True,
             ).stdout
         self.assertEqual(shown.strip(), "python3 scripts/lab-check.py")
+
+    def test_an_argument_starts_nothing(self):
+        # The check deletes the data of the stack: --help must not start it.
+        with tempfile.TemporaryDirectory() as empty:
+            done = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "scripts/lab-check.py"), "--help"],
+                capture_output=True,
+                text=True,
+                env={"PATH": empty},
+            )
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout, "")
+        self.assertIn("nothing was started", done.stderr)
 
 
 if __name__ == "__main__":

@@ -7,14 +7,33 @@
 
 use std::path::Path;
 
+use super::driver_environment::{self, DriverEnvironment};
 use super::{load_profile, LoadExecutor, LoadHandle};
 use crate::types::{LoadConfig, LoadResult, LoadTool};
 
 /// K6 load test executor.
 ///
 /// The k6 binary is resolved from the `TUMULT_K6_BINARY` env var, falling
-/// back to `k6` on `PATH`.
-pub struct K6LoadExecutor;
+/// back to `k6` on the `PATH` of a step. k6 starts in the environment of a
+/// driver: see [`driver_environment`].
+#[derive(Debug, Clone, Default)]
+pub struct K6LoadExecutor {
+    environment: DriverEnvironment,
+}
+
+impl K6LoadExecutor {
+    /// An executor whose k6 starts in `environment`.
+    #[must_use]
+    pub fn new(environment: DriverEnvironment) -> Self {
+        Self { environment }
+    }
+}
+
+/// The path of the script `config` runs. Every k6 run takes the path of
+/// its script here, and only here.
+fn script_path(config: &LoadConfig) -> &std::path::Path {
+    &config.script
+}
 
 /// Handle holding the k6 child process.
 ///
@@ -27,6 +46,10 @@ struct K6Handle {
     tool: LoadTool,
     vus: u32,
     summary_file: tempfile::NamedTempFile,
+    /// The folder of `HOME` and `TMPDIR` of k6, held while it runs.
+    _folder: Option<crate::spawn::environment::RunFolder>,
+    /// The claim of a run that a service traces, held while k6 runs.
+    claim: Option<super::claim::Claim>,
 }
 
 /// The statistics k6 writes for a trend metric. It leaves the 99th
@@ -66,9 +89,9 @@ fn wait_with_timeout(
             Ok(Some(status)) => break Ok(status),
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
-                    // Hung child — kill and reap so it doesn't outlive the run.
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // Hung child: kill and reap so it doesn't outlive the
+                    // run, with the processes of its group.
+                    super::oha::kill_tree(&mut child);
                     break Err(format!(
                         "process did not exit within {}s; killed",
                         timeout.as_secs()
@@ -93,6 +116,62 @@ fn wait_with_timeout(
     })
 }
 
+/// The settings of the output `opentelemetry` of k6 for the OTLP endpoint
+/// of the process. k6 sends its metrics over gRPC, as Tumult sends its own,
+/// to the host and port of an `http` or `https` URL: the port of the scheme
+/// when the URL names none. Over `http` it sends with no TLS. A user, a
+/// password, a path, a query or a fragment is left out, so a step can not
+/// read them from the environment of k6. An endpoint that is not such a
+/// URL gives none. Either is said once, in the log of the service only.
+fn otel_for_k6(endpoint: &str) -> Option<Vec<(&'static str, String)>> {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let say = |what: &'static str| {
+        SAID.call_once(|| {
+            tracing::warn!(
+                name: "load.k6.otlp_endpoint",
+                target: crate::tool_policy::SERVICE_ONLY,
+                "the OTLP endpoint of the process {what}"
+            );
+        });
+    };
+    let Ok(url) = url::Url::parse(endpoint) else {
+        say("is not a URL; k6 gets none");
+        return None;
+    };
+    let insecure = match url.scheme() {
+        "http" => true,
+        "https" => false,
+        _ => {
+            say("is not an http or https URL; k6 gets none");
+            return None;
+        }
+    };
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        say("names no host; k6 gets none");
+        return None;
+    };
+    if holds_a_secret(&url) {
+        say("holds more than a scheme, host, port and path; k6 gets only the host and port");
+    }
+    let mut settings = vec![
+        ("K6_OTEL_EXPORTER_PROTOCOL", "grpc".to_string()),
+        ("K6_OTEL_GRPC_EXPORTER_ENDPOINT", format!("{host}:{port}")),
+    ];
+    if insecure {
+        settings.push(("K6_OTEL_GRPC_EXPORTER_INSECURE", "true".to_string()));
+    }
+    Some(settings)
+}
+
+/// Whether `url` holds a user, a password, a query or a fragment, which
+/// may be a secret.
+fn holds_a_secret(url: &url::Url) -> bool {
+    !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+}
+
 impl LoadExecutor for K6LoadExecutor {
     fn start(&self, config: &LoadConfig) -> Result<LoadHandle, String> {
         let vus = config.vus.unwrap_or(load_profile::DEFAULT_VUS);
@@ -102,19 +181,30 @@ impl LoadExecutor for K6LoadExecutor {
         let summary_file = tempfile::Builder::new()
             .prefix("tumult-k6-summary-")
             .suffix(".json")
-            .tempfile()
+            .tempfile_in(crate::spawn::folder::temp_folder())
             .map_err(|e| format!("failed to create k6 summary file: {e}"))?;
 
+        let otel = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .ok()
+            .and_then(|endpoint| otel_for_k6(&endpoint));
+
+        let folder = self.environment.make()?;
         let mut cmd = std::process::Command::new(&k6_binary);
+        driver_environment::apply(&mut cmd, &folder);
         cmd.arg("run");
         for arg in k6_shape_args(config) {
             cmd.arg(arg);
+        }
+        // k6 sends its metrics only with this output; the settings below
+        // tell it where.
+        if otel.is_some() {
+            cmd.arg("--out").arg("opentelemetry");
         }
         cmd.arg("--summary-trend-stats")
             .arg(K6_TREND_STATS)
             .arg("--summary-export")
             .arg(summary_file.path())
-            .arg(config.script.as_os_str())
+            .arg(script_path(config).as_os_str())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
 
@@ -124,13 +214,14 @@ impl LoadExecutor for K6LoadExecutor {
         cmd.env("K6_AUTO_EXTENSION_RESOLUTION", "false")
             .env("K6_BINARY_PROVISIONING", "false");
 
-        // Propagate OTel endpoint to k6 if available
-        if let Ok(endpoint) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT") {
-            cmd.env("K6_OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint);
+        for (name, value) in otel.unwrap_or_default() {
+            cmd.env(name, value);
         }
 
-        let child =
+        self.environment.lead_a_session(&mut cmd);
+        let mut child =
             crate::spawn::alone(|| cmd.spawn()).map_err(|e| format!("failed to start k6: {e}"))?;
+        let claim = self.environment.claim(&mut child)?;
 
         let started_at_ns = super::epoch_nanos_now();
 
@@ -141,6 +232,8 @@ impl LoadExecutor for K6LoadExecutor {
                 tool: config.tool.clone(),
                 vus,
                 summary_file,
+                _folder: Some(folder),
+                claim,
             }),
         })
     }
@@ -151,7 +244,11 @@ impl LoadExecutor for K6LoadExecutor {
             .downcast::<K6Handle>()
             .map_err(|_| "invalid load handle")?;
 
-        let output = wait_with_timeout(k6.child, K6_STOP_TIMEOUT)?;
+        let output = wait_with_timeout(k6.child, K6_STOP_TIMEOUT);
+        if let Some(claim) = k6.claim {
+            claim.release();
+        }
+        let output = output?;
 
         let ended_at_ns = super::epoch_nanos_now();
         let duration_ns = ended_at_ns - k6.started_at_ns;
@@ -264,9 +361,10 @@ impl LoadExecutor for K6LoadExecutor {
 impl K6LoadExecutor {
     /// Kill a running k6 and say so in the result.
     fn cut_short(mut k6: K6Handle) -> LoadResult {
-        // Both fail only when the process is already gone.
-        let _ = k6.child.kill();
-        let _ = k6.child.wait();
+        super::oha::kill_tree(&mut k6.child);
+        if let Some(claim) = k6.claim {
+            claim.release();
+        }
         tracing::warn!(tool = "k6", reason = "cut_before_summary", "load.aborted");
         let ended_at_ns = super::epoch_nanos_now();
         #[allow(clippy::cast_precision_loss)]
@@ -304,21 +402,19 @@ impl K6LoadExecutor {
 #[must_use]
 pub fn k6_shape_args(config: &LoadConfig) -> Vec<String> {
     let plan = load_profile::plan(config);
+    let mut args = vec!["--vus".to_string(), plan.start_vus.to_string()];
     if config.profile.is_none() {
         let duration = config
             .duration_s
             .map_or_else(|| "30s".to_string(), |s| format!("{s}s"));
-        return vec![
-            "--vus".into(),
-            plan.start_vus.to_string(),
-            "--duration".into(),
-            duration,
-        ];
+        args.extend(["--duration".into(), duration]);
+    } else {
+        for stage in load_profile::k6_stages(&plan) {
+            args.extend(["--stage".into(), stage]);
+        }
     }
-    let mut args = vec!["--vus".to_string(), plan.start_vus.to_string()];
-    for stage in load_profile::k6_stages(&plan) {
-        args.push("--stage".into());
-        args.push(stage);
+    if let Some(rate) = config.max_rps {
+        args.extend(["--rps".into(), rate.to_string()]);
     }
     args
 }
@@ -479,6 +575,65 @@ pub fn parse_k6_rate(output: &str, counter_name: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    /// The settings of the endpoint, or `None`, as `name=value` lines.
+    fn settings(endpoint: &str) -> Option<Vec<String>> {
+        super::otel_for_k6(endpoint).map(|settings| {
+            settings
+                .into_iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn k6_gets_the_host_and_port_of_the_endpoint_and_no_user_or_password() {
+        let grpc = "K6_OTEL_EXPORTER_PROTOCOL=grpc";
+        let insecure = "K6_OTEL_GRPC_EXPORTER_INSECURE=true";
+        assert_eq!(
+            settings("https://user:pw@otel.example:4318/v1"),
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=otel.example:4318".into()
+            ])
+        );
+        assert_eq!(
+            settings("http://collector:4317"),
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=collector:4317".into(),
+                insecure.into()
+            ])
+        );
+        assert_eq!(
+            settings("http://:pw@collector/"),
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=collector:80".into(),
+                insecure.into()
+            ])
+        );
+        assert_eq!(
+            settings("https://[::1]/v1?api-key=k6-3c#part"),
+            Some(vec![
+                grpc.into(),
+                "K6_OTEL_GRPC_EXPORTER_ENDPOINT=[::1]:443".into()
+            ])
+        );
+        assert_eq!(settings("user:pw@collector:4317"), None);
+        assert_eq!(settings("grpc://collector:4317"), None);
+        assert_eq!(settings("collector:4317"), None);
+    }
+
+    #[test]
+    fn a_user_a_password_a_query_or_a_fragment_may_be_a_secret() {
+        let secret = |endpoint: &str| super::holds_a_secret(&url::Url::parse(endpoint).unwrap());
+        assert!(!secret("http://collector:4317/v1"));
+        assert!(secret("http://user@collector:4317"));
+        assert!(secret("http://:pw@collector:4317"));
+        assert!(secret("http://collector:4317/v1?key=k"));
+        assert!(secret("http://collector:4317/v1#part"));
+    }
+
     use super::*;
     use crate::types::LoadProfile;
 
@@ -490,6 +645,7 @@ mod tests {
             duration_s: Some(60.0),
             thresholds: std::collections::HashMap::new(),
             profile,
+            max_rps: None,
         }
     }
 
@@ -570,6 +726,8 @@ mod tests {
             tool: LoadTool::K6,
             vus: 2,
             summary_file: tempfile::NamedTempFile::new().expect("temp file"),
+            _folder: None,
+            claim: None,
         };
 
         let events = logged(|| {

@@ -55,9 +55,17 @@ validate_enum() {
     VAR_NAME="$1"
     VALUE="$2"
     ALLOWED="$3"
-    for ITEM in ${ALLOWED}; do
-        [ "${VALUE}" = "${ITEM}" ] && return 0
-    done
+    # ALLOWED is the fixed list of words of the script that calls this. A
+    # value is one of them when it holds no blank and is one whole word of
+    # the list: the list is not split, so no word of it names files.
+    case "${VALUE}" in
+        ''|*[[:space:]]*) ;;
+        *)
+            case " ${ALLOWED} " in
+                *" ${VALUE} "*) return 0 ;;
+            esac
+            ;;
+    esac
     echo "error: ${VAR_NAME} must be one of: ${ALLOWED}, got: '${VALUE}'" >&2
     exit 1
 }
@@ -121,18 +129,24 @@ validate_container() {
     esac
 }
 
-# Validate that a value names containers for Pumba: a name, an ID or a
-# pattern such as re2:^web, and no '-' first, so that Pumba never reads it as
-# an option
+# Validate that a value names containers for Pumba: a name or an ID as
+# validate_container takes it, or a pattern such as re2:^web-[0-9]+$ made of
+# letters, digits and the signs of a pattern. No quote, backslash, space or
+# line end, and no '-' first, so that Pumba never reads it as an option
 # Usage: validate_container_pattern "TUMULT_CONTAINER" "$CONTAINER"
 validate_container_pattern() {
     VAR_NAME="$1"
     VALUE="$2"
     case "${VALUE}" in
-        ''|-*)
-            echo "error: ${VAR_NAME} must be a container name, an ID or a pattern ('-' not first), got: '${VALUE}'" >&2
-            exit 1
+        re2:?*)
+            case "${VALUE#re2:}" in
+                *[!a-zA-Z0-9_.^\$*+?\(\)\|{},:\[\]-]*)
+                    echo "error: ${VAR_NAME} must be a container name, an ID or a pattern re2:..., got: '${VALUE}'" >&2
+                    exit 1
+                    ;;
+            esac
             ;;
+        *) validate_container "${VAR_NAME}" "${VALUE}" ;;
     esac
 }
 
@@ -163,4 +177,73 @@ validate_interface() {
             exit 1
             ;;
     esac
+}
+
+# Validate that a value names processes for pgrep or pkill: letters, digits,
+# spaces and '_', '.', '/', ':', '=', '@', '-', no '-' first, and three
+# letters or digits in a row. So it reads as no option, and holds no pattern
+# that can match every process, such as '.', '.*', '^' or 'a|'
+# Usage: validate_process_name "TUMULT_NAME" "$NAME"
+validate_process_name() {
+    VAR_NAME="$1"
+    VALUE="$2"
+    case "${VALUE}" in
+        ''|-*|*[!a-zA-Z0-9\ _./:=@-]*)
+            echo "error: ${VAR_NAME} must name processes with letters, digits, spaces and '_', '.', '/', ':', '=', '@', '-' ('-' not first), got: '${VALUE}'" >&2
+            exit 1
+            ;;
+    esac
+    case "${VALUE}" in
+        *[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]*) ;;
+        *)
+            echo "error: ${VAR_NAME} must hold three letters or digits in a row, so that it can not match every process, got: '${VALUE}'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Validate that a process pattern holds at least 6 characters other than
+# '.': pgrep -f matches it against the whole command line of each process,
+# and a '.' there stands for any character.
+# Usage: validate_pattern_length "TUMULT_PATTERN" "$PATTERN"
+validate_pattern_length() {
+    LITERAL="$2"
+    while :; do
+        case "${LITERAL}" in
+            *.*) LITERAL="${LITERAL%%.*}${LITERAL#*.}" ;;
+            *) break ;;
+        esac
+    done
+    if [ "${#LITERAL}" -lt 6 ]; then
+        echo "error: $1 must hold at least 6 characters other than '.', got: '$2'" >&2
+        exit 1
+    fi
+}
+
+# Validate that a count of processes is a whole number from 1 to 16.
+# Usage: validate_process_count "TUMULT_COUNT" "$COUNT"
+validate_process_count() {
+    validate_integer "$1" "$2"
+    case "$2" in
+        0*|?[0-9][0-9]*|[2-9][0-9]|1[7-9])
+            echo "error: $1 must be from 1 to 16, got: '$2'" >&2
+            exit 1
+            ;;
+    esac
+}
+
+# Print a process name as a pattern that pgrep -x matches only to that
+# whole name: each '.' stands for itself.
+# Usage: literal_process_name "$NAME"
+literal_process_name() {
+    REST="$1"
+    OUT=""
+    while [ -n "${REST}" ]; do
+        case "${REST}" in
+            .*) OUT="${OUT}\\."; REST="${REST#.}" ;;
+            *.*) OUT="${OUT}${REST%%.*}"; REST=".${REST#*.}" ;;
+            *) OUT="${OUT}${REST}"; REST="" ;;
+        esac
+    done
+    printf '%s' "${OUT}"
 }

@@ -1031,24 +1031,26 @@ async fn the_client_spans_of_the_runner_name_no_peer() {
 }
 
 #[tokio::test]
-async fn the_client_spans_of_the_runner_in_the_demo_name_no_peer() {
+async fn the_client_spans_of_each_runner_name_no_peer() {
     let srv = spawn_server().await;
     seed_services(&srv).await;
-    // In the demo the runner reports as `tumult-mcp`: it runs the
-    // experiments in the container of the MCP server.
+    // The daemon runs what a person or an agent asked for, and reports as
+    // `tumultd`. The CLI in the container of the MCP server of the demo
+    // reports as `tumult-mcp`.
     let target = [
         ("db.system.name", "postgresql"),
         ("server.address", "demo-postgres"),
     ];
-    let runner = Svc {
-        service: "tumult-mcp",
+    let runner = |service| Svc {
+        service,
         system: "demo-postgres",
         ..Svc::default()
     };
     insert_spans(
         &srv,
         vec![
-            client_span(&runner, "probe", &target),
+            client_span(&runner("tumult-mcp"), "probe", &target),
+            client_span(&runner("tumultd"), "probe-2", &target),
             client_span(&checkout(), "co-1", &[("db.namespace", "orders")]),
         ],
     )
@@ -1233,12 +1235,12 @@ async fn an_external_peer_that_nothing_tests_is_an_untested_dependency_of_its_ow
 }
 
 #[tokio::test]
-async fn the_risk_scan_takes_no_untested_peer_from_the_runner_in_the_demo() {
+async fn the_risk_scan_takes_no_untested_peer_from_a_run_of_the_daemon() {
     let srv = spawn_server().await;
-    // In the demo the runner reports as `tumult-mcp`. Its probe of the
-    // database it tests is not a call of the system.
+    // A run of the daemon reports as `tumultd`. Its probe of the database
+    // it tests is not a call of the system.
     let runner = Svc {
-        service: "tumult-mcp",
+        service: "tumultd",
         system: "demo-postgres",
         ..Svc::default()
     };

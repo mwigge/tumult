@@ -10,6 +10,8 @@ use serde_json::Value;
 /// agent CLIs of the machine are out of reach through their variables; a
 /// test that lists them also replaces `PATH`.
 fn command(dir: &Path, args: &[&str]) -> Command {
+    // The admin of the test allows the process steps the command runs.
+    tumult_test_utils::allow_steps_named_by(dir, dir, args);
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumult"));
     command
         .args(args)

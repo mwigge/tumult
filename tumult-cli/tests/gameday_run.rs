@@ -8,15 +8,18 @@
 
 mod lab;
 
+#[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use lab::{count, fatal_error, indented, step, step_within, wait_for, with_block, Lab};
 use serde_json::Value;
-use tumult_core::types::{ExperimentStatus, GameDay, GameDayJournal, Journal};
+use tumult_core::types::{ExperimentStatus, GameDayJournal};
+#[cfg(target_os = "linux")]
+use tumult_core::types::{GameDay, Journal};
 
 /// The target `$1` says `ok` until a fault writes `down` to its state file.
 /// Once it is down it heals itself on read number `$2`. Each read adds a
@@ -438,7 +441,8 @@ fn a_second_game_day_run_keeps_the_journal_of_the_first_and_runs_nothing() {
     assert_eq!(output.status.code(), Some(1), "{printed}");
     assert_eq!(
         fatal_error(&output.stderr),
-        "journal already exists: lab.gameday.journal.toon — pass --force to overwrite"
+        "'lab.gameday.journal.toon' holds the result of an earlier run, and Tumult does not write \
+         over it.\nTo replace it, add --force to the same command"
     );
     assert_eq!(
         std::fs::read(lab.path("lab.gameday.journal.toon")).expect("journal"),
@@ -533,14 +537,24 @@ fn a_game_day_waits_for_its_load_and_no_longer() {
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{printed}");
     let journal = journal(&lab);
-    // The game day lasts as long as its load, not as the run and the load
-    // one after the other: five seconds.
+    // The game day lasts as long as its load: it waited for all of it.
     assert!(
-        (3.0..5.0).contains(&journal.duration_s),
+        journal.duration_s >= 3.0,
         "the game day took {}s for a load of 3s",
         journal.duration_s
     );
     let load = journal.load_result.expect("the load left its result");
+    // The run and the load went on beside each other, not one after the
+    // other. The times of the journal say so however slow the machine is.
+    let run = &journal.experiment_journals[0];
+    assert!(
+        load.started_at_ns < run.ended_at_ns && run.started_at_ns < load.ended_at_ns,
+        "the load ran from {} to {}, the run from {} to {}",
+        load.started_at_ns,
+        load.ended_at_ns,
+        run.started_at_ns,
+        run.ended_at_ns
+    );
     assert_eq!(load.execution.planned_windows, Some(3));
     assert_eq!(load.execution.completed_windows, Some(3));
     assert!(!load.execution.aborted, "{:?}", load.execution);
@@ -733,61 +747,40 @@ fn a_game_day_that_gets_sigint_while_it_waits_for_its_load_cuts_the_load() {
 
 /// The `GameDay` that `make demo-check` runs in the demo, the directory of
 /// its experiments, and the expectations that name its score.
+#[cfg(target_os = "linux")]
 const DEMO_GAMEDAY: &str = "demo/kronika/gamedays/platform-resilience.gameday.toon";
+#[cfg(target_os = "linux")]
 const DEMO_STEPS: &str = "demo/kronika/experiments";
+#[cfg(target_os = "linux")]
 const DEMO_EXPECTATIONS: &str = "demo/kronika/gamedays/expectations.json";
-/// The scratch area of the Krönika experiments.
-const KRONIKA_SCRATCH: &str = "/tmp/kd-demo";
-/// The files of the scratch area that hold the process id of a worker the
-/// demo `GameDay` starts.
-const WORKER_PIDS: [&str; 2] = ["api/worker.pid", "proc/worker.pid"];
-
 fn workspace_file(path: &str) -> String {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
     std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
 
-/// Ends the workers of the demo `GameDay` when it drops, so a test that fails
-/// leaves no process behind. A frozen worker is woken first.
-struct StopWorkers(PathBuf);
-
-impl Drop for StopWorkers {
-    fn drop(&mut self) {
-        for file in WORKER_PIDS {
-            let Ok(pid) = std::fs::read_to_string(self.0.join(file)) else {
-                continue;
-            };
-            for signal in ["-CONT", "-TERM"] {
-                let _ = Command::new("kill").args([signal, pid.trim()]).status();
-            }
-        }
-    }
-}
-
 /// Copy the demo `GameDay` and its experiments into the lab as
-/// `lab.gameday.toon`, with the scratch area moved into the lab. The
-/// scratch area of the lab.
-fn copy_demo_gameday(lab: &Lab) -> PathBuf {
-    let scratch = lab.path("kd-demo");
-    let moved = scratch.display().to_string();
+/// `lab.gameday.toon`, as they ship. Their steps work only in the folder
+/// of each run, which Tumult removes with the run, so the copy needs no
+/// change.
+#[cfg(target_os = "linux")]
+fn copy_demo_gameday(lab: &Lab) {
     let text = workspace_file(DEMO_GAMEDAY);
     let gameday: GameDay = toon_format::decode_default(&text).expect("the GameDay is read");
     for step in &gameday.experiments {
         let name = step.path.display().to_string();
         let experiment = workspace_file(&format!("{DEMO_STEPS}/{name}"));
         assert!(
-            experiment.contains(KRONIKA_SCRATCH),
-            "{name} has no scratch area"
+            !experiment.contains("/tmp/"),
+            "{name} names a folder of the host"
         );
-        std::fs::write(lab.path(&name), experiment.replace(KRONIKA_SCRATCH, &moved))
-            .expect("experiment");
+        std::fs::write(lab.path(&name), experiment).expect("experiment");
     }
     std::fs::write(lab.path("lab.gameday.toon"), text).expect("game day");
-    scratch
 }
 
 /// What the demo check compares of a run of the `GameDay`: the facts of each
 /// run as its entry names them.
+#[cfg(target_os = "linux")]
 fn run_facts(run: &Journal) -> Value {
     let met = |phase: &Option<tumult_core::types::HypothesisResult>| phase.as_ref().map(|h| h.met);
     let objectives: BTreeMap<String, Value> = run
@@ -805,10 +798,13 @@ fn run_facts(run: &Journal) -> Value {
     })
 }
 
+/// Two of its experiments start the stand-in worker of tumult-rehearsal,
+/// which needs `setsid`: a program macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_demo_gameday_scores_what_its_expectations_say() {
     let lab = Lab::with_state("ok");
-    let _workers = StopWorkers(copy_demo_gameday(&lab));
+    copy_demo_gameday(&lab);
     let expectations: Value =
         serde_json::from_str(&workspace_file(DEMO_EXPECTATIONS)).expect("the expectations");
 
@@ -1044,8 +1040,10 @@ fn a_game_day_without_a_lake_keeps_no_band_and_says_why() {
 #[test]
 fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
     let lab = Lab::with_state("ok");
-    // The second experiment declares a load whose tool is not there: its
-    // run ends before its first step, and the game day stops.
+    // The second experiment declares a load whose program is there and can
+    // not start: its run ends before its first step, and the game day stops.
+    let broken = lab.path("broken-oha");
+    tumult_test_utils::write_executable(&broken, "#!/no/such/interpreter\n");
     write_gameday(
         &lab,
         &[
@@ -1070,7 +1068,7 @@ fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
 
     let output = lab
         .command(&["gameday", "run", "lab.gameday.toon", "--no-ingest"])
-        .env("TUMULT_OHA_BINARY", lab.path("no-oha"))
+        .env("TUMULT_OHA_BINARY", &broken)
         .output()
         .expect("run tumult");
 
@@ -1078,10 +1076,11 @@ fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
     assert_eq!(output.status.code(), Some(1), "{printed}");
     let stop = journal(&lab).stopped.expect("the journal says it stopped");
     assert_eq!(stop.position, 2);
-    assert!(
-        stop.reason.contains("failed to start oha"),
-        "{}",
-        stop.reason
+    // The journal keeps the words a caller may read; the full text is in
+    // the log.
+    assert_eq!(
+        stop.reason,
+        "load startup failed; the log of the service says why"
     );
     let status = format!(
         "Status:  failed, stopped at experiment 2 (no-load.toon): {}\n",
@@ -1103,5 +1102,37 @@ fn a_game_day_that_stops_early_fails_and_names_each_experiment_it_skipped() {
     assert!(
         !lab.path("after-ran").exists(),
         "an experiment ran after the stop"
+    );
+}
+
+/// A run of the day that left a process fails the day, whatever its score.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_game_day_whose_run_left_a_process_names_it_and_exits_with_an_error() {
+    let lab = Lab::with_state("ok");
+    let leaves = "setsid sleep 60 > /dev/null 2>&1 & echo $! > sleep.pid; sleep 0.2";
+    let first = experiment("one", &step("leaves", "action", leaves), 1);
+    let second = experiment("two", &step("calm", "action", "exit 0"), 1);
+    write_gameday(&lab, &[("one", first), ("two", second)], "");
+
+    let output = lab
+        .command(&["gameday", "run", "lab.gameday.toon", "--no-ingest"])
+        .output()
+        .expect("run tumult");
+
+    let pid = std::fs::read_to_string(lab.path("sleep.pid")).expect("sleep.pid");
+    let pid = pid.trim();
+    let ended = Command::new("kill").arg(pid).status().expect("end it");
+    assert!(ended.success(), "the process was gone");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("one: a fault may still be active")
+            && stderr.contains(&format!("{pid} (sleep)")),
+        "{stderr}"
+    );
+    assert!(
+        journal(&lab).passed(),
+        "the score of the day is not touched"
     );
 }

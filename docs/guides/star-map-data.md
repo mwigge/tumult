@@ -109,7 +109,7 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 | `budget` | 1500 | The most nodes before the rest fold into clusters. At most 5000 |
 | `include` | none | `runs`: each run in the range as a node |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-starmap-edges.png, the curl call above on the demo with focus svc:checkout and the edges jq prints. -->
+![The curl call above on the demo with focus svc:checkout and the edges jq prints](../images/3.1.2/screenshots/terminal-starmap-edges.png)
 
 ## How fresh it is
 

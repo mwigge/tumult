@@ -64,7 +64,7 @@ pub fn cmd_gameday_create(
     let filename = format!("{name}.gameday.toon");
     // A game day file of the name is kept, as the MCP tool keeps it.
     if std::path::Path::new(&filename).exists() {
-        bail!("{filename} already exists — remove it first or use a different name");
+        bail!("'{filename}' is here already, and Tumult does not write over it. Move it away, or give the GameDay another name");
     }
     std::fs::write(&filename, &content).with_context(|| format!("failed to write {filename}"))?;
 
@@ -90,7 +90,7 @@ fn load_option_error(error: tumult_core::types::LoadSpecError) -> anyhow::Error 
 }
 
 /// What `tumult gameday run` can do about a journal that is already there.
-const GAMEDAY_WAYS_OUT: &str = "pass --force to overwrite";
+const GAMEDAY_WAYS_OUT: &str = "To replace it, add --force to the same command";
 
 /// Runs a `GameDay` — executes all experiments under shared load. The
 /// journal of an earlier run is replaced only when `force` is set. With
@@ -125,18 +125,23 @@ pub async fn cmd_gameday_run(
     use tumult_core::runner::{run_gameday_with_wiring, ExperimentWiring, RunConfig};
     use tumult_core::types::GameDay;
 
-    let content = std::fs::read_to_string(gameday_path)
-        .with_context(|| format!("failed to read: {}", gameday_path.display()))?;
+    let content = std::fs::read_to_string(gameday_path).map_err(|error| {
+        anyhow::anyhow!(super::files::cannot_read(
+            gameday_path,
+            &error,
+            super::files::NO_GAMEDAY
+        ))
+    })?;
 
     let gameday: GameDay =
-        toon_format::decode_default(&content).with_context(|| "failed to parse gameday file")?;
-    tumult_core::engine::validate_gameday_requirements(&gameday)
+        tumult_core::toon::read_plan(&content).with_context(|| "failed to parse gameday file")?;
+    super::warn_of_an_old_form(
+        gameday_path,
+        tumult_core::toon::old_form::<GameDay>(&content),
+    );
+    tumult_core::engine::check_gameday(&gameday)
+        .map_err(anyhow::Error::msg)
         .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
-    if let Some(plan) = &gameday.plan {
-        plan.check()
-            .map_err(anyhow::Error::msg)
-            .with_context(|| format!("invalid gameday: {}", gameday_path.display()))?;
-    }
 
     crate::outln!("GameDay: {}", gameday.title);
     crate::outln!("Experiments: {}", gameday.experiments.len());
@@ -150,6 +155,10 @@ pub async fn cmd_gameday_run(
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
     let no_vars: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let policy = super::tool_policy()?;
+    if let Some(missing) = tumult_exec::check::missing_program_of_the_day(&gameday, &policy) {
+        bail!("refused gameday: {}: {missing}", gameday_path.display());
+    }
     let slos = super::run::read_slo_files(slo_files)?;
     let mut experiments = Vec::with_capacity(gameday.experiments.len());
     let mut wirings = Vec::with_capacity(gameday.experiments.len());
@@ -161,17 +170,26 @@ pub async fn cmd_gameday_run(
         } else {
             gameday_dir.join(&gd_exp.path)
         };
-        let exp_content = std::fs::read_to_string(&exp_path)
-            .with_context(|| format!("failed to read experiment: {}", exp_path.display()))?;
+        let exp_content = std::fs::read_to_string(&exp_path).map_err(|error| {
+            anyhow::anyhow!(super::files::cannot_read(
+                &exp_path,
+                &error,
+                "The GameDay file names it: correct the path there, or make the file"
+            ))
+        })?;
         let experiment = parse_experiment(&exp_content)
             .with_context(|| format!("failed to parse: {}", exp_path.display()))?;
+        super::warn_of_an_old_form(
+            &exp_path,
+            tumult_core::toon::old_form::<tumult_core::types::Experiment>(&exp_content),
+        );
         steps.push(tumult_lake::ImportStep {
             path: gd_exp.path.to_string_lossy().into_owned(),
             title: experiment.title.clone(),
             toon: exp_content,
         });
         // Every check of `tumult run`, before any experiment of the day runs.
-        super::check_experiment(&experiment, &no_vars)
+        super::check_experiment(&experiment, &no_vars, &policy)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
 
         let config = resolve_config(&experiment.configuration)
@@ -182,12 +200,18 @@ pub async fn cmd_gameday_run(
         let experiment = if config.is_empty() && secrets_flat.is_empty() {
             experiment
         } else {
-            apply_template_vars(&experiment, &no_vars, &config, &secrets_flat).with_context(
-                || format!("failed to apply template variables: {}", exp_path.display()),
-            )?
+            apply_template_vars(&experiment, &no_vars, &config, &secrets_flat)
+                .map_err(|error| anyhow::anyhow!(error.with_values()))
+                .with_context(|| {
+                    format!("failed to apply template variables: {}", exp_path.display())
+                })?
         };
         super::run::validate_filled_in(&experiment)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
+        // The tool policy judges each plan as it runs, and each program is
+        // looked for, before the first experiment of the day.
+        super::clear_to_start(&experiment, &policy)
+            .with_context(|| format!("refused experiment: {}", exp_path.display()))?;
         // Each SLO an objective names must be in a file of --slo.
         super::run::check_slos_named(&experiment, &slos)
             .with_context(|| format!("invalid experiment: {}", exp_path.display()))?;
@@ -203,7 +227,7 @@ pub async fn cmd_gameday_run(
         injected_env.extend(secret_env);
 
         let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
-            std::sync::Arc::new(ProviderExecutor::with_injected_env(injected_env));
+            std::sync::Arc::new(ProviderExecutor::new(policy.clone(), injected_env));
         let mut controls = ControlRegistry::new();
         for control in &experiment.controls {
             controls.register(Box::new(ProviderControl::new(
@@ -234,6 +258,7 @@ pub async fn cmd_gameday_run(
     });
 
     let config = RunConfig {
+        experiment_id: None,
         version_resolver: None,
         baseline_mode: tumult_core::runner::BaselineMode::default(),
         rollback_strategy: tumult_core::execution::RollbackStrategy::OnDeviation,
@@ -242,11 +267,13 @@ pub async fn cmd_gameday_run(
         // The runner runs a declared load with the adapter of its tool.
         load_executor: None,
         slos,
+        tool_policy: policy,
+        asked_environment: None,
     };
 
     // One writer per lake, as for `tumult run`: a day whose runs would go
     // into a lake that has a writer stops here, before its first fault.
-    super::run::refuse_a_held_lake(auto_ingest)?;
+    super::run::refuse_what_can_not_be_stored(auto_ingest).await?;
 
     // The journal is reserved before the first experiment runs, at the
     // path `gameday analyze` reads: the rule of the core refuses one that
@@ -294,6 +321,10 @@ pub async fn cmd_gameday_run(
             ej.duration_ms
         );
     }
+    let mut left = None;
+    for run in &journal.experiment_journals {
+        left = left.or(super::run::left_behind(run));
+    }
     let ran = journal.experiment_journals.len();
     for (i, skipped) in gameday.experiments.iter().enumerate().skip(ran) {
         crate::outln!("  #{} [SKIP] {}", i + 1, skipped.path.display());
@@ -322,8 +353,8 @@ pub async fn cmd_gameday_run(
     }
 
     // Publish the gameday journal at the reserved path.
-    let toon = toon_format::encode_default(&journal)
-        .with_context(|| "failed to encode gameday journal")?;
+    let toon =
+        tumult_core::toon::write(&journal).with_context(|| "failed to encode gameday journal")?;
     journal_output
         .write(&toon)
         .map_err(|error| super::run::existing_journal_error(error, GAMEDAY_WAYS_OUT))?;
@@ -353,6 +384,9 @@ pub async fn cmd_gameday_run(
     // its score
     if !journal.passed() {
         return Err(NotPassed(journal.status_text()).into());
+    }
+    if let Some(left) = left {
+        return Err(left.into());
     }
     if let Some(not_stored) = not_stored {
         return Err(not_stored.into());
@@ -474,8 +508,7 @@ async fn import_the_day(day: &tumult_lake::GameDayImport<'_>) -> Result<(bool, O
 fn import_into_the_lake(day: &tumult_lake::GameDayImport<'_>) -> Result<bool> {
     let db_path = tumult_lake::AnalyticsStore::default_path()
         .context("failed to resolve analytics store path")?;
-    let writer = tumult_lake::Store::open(&db_path)
-        .and_then(|store| store.writer())
+    let (_, writer) = tumult_lake::Store::open_to_write(&db_path, tumult_lake::Hold::OneWrite)
         .with_context(|| format!("failed to open analytics store: {}", db_path.display()))?;
     Ok(writer.import_gameday(day)?.imported)
 }
@@ -504,11 +537,16 @@ pub fn cmd_gameday_analyze(gameday_path: &std::path::Path) -> Result<()> {
     use tumult_core::types::GameDayJournal;
 
     let journal_path = journal_of(gameday_path);
-    let content = std::fs::read_to_string(&journal_path)
-        .with_context(|| format!("failed to read: {}", journal_path.display()))?;
+    let content = std::fs::read_to_string(&journal_path).map_err(|error| {
+        anyhow::anyhow!(super::files::cannot_read(
+            &journal_path,
+            &error,
+            super::files::NO_JOURNAL
+        ))
+    })?;
 
     let journal: GameDayJournal =
-        toon_format::decode_default(&content).with_context(|| "failed to parse gameday journal")?;
+        tumult_core::toon::read(&content).with_context(|| "failed to parse gameday journal")?;
 
     crate::outln!("GameDay: {}", journal.title);
     // A journal written before 3.0.9 also holds a verdict word. The score
@@ -643,6 +681,8 @@ method[1]:
             "title: wiring gameday\ndescription: test gameday\n\ntags[1]: test\n\nexperiments[1]:\n  - path: exp.toon\n    compliance_maps[0]:\n\nscoring:\n  pass_threshold: 0.75\n  mttr_target_s: 30.0\n  recovery_required: true\n",
         )
         .unwrap();
+
+        crate::commands::tests::helpers::admin_allows(&mut env, dir.path(), &gameday_path);
 
         cmd_gameday_run(&gameday_path, false, false, &[])
             .await

@@ -48,6 +48,7 @@ pub(super) fn advice_at_start(
     for (slo, why) in &found.missing {
         tracing::info!(
             name: "mcp.run.slo_advice.not_read",
+            target: tumult_otel::logging::SERVICE_ONLY,
             { slo.id = %slo, reason = %why },
             "the run keeps no band at its start for an SLO it names"
         );

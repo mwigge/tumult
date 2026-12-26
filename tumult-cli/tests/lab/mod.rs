@@ -41,22 +41,60 @@ summary
 /// A directory with the state file of the target.
 pub struct Lab {
     dir: tempfile::TempDir,
+    /// Whether the admin of the lab allows the `process` steps of each
+    /// experiment a command names, in `~/.tumult/tools.toon`.
+    admin_allows: bool,
 }
 
 impl Lab {
-    /// A target whose state file says `state`.
+    /// A target whose state file says `state`. Before each command, the
+    /// admin of the lab allows the `process` steps of the experiments the
+    /// command names, each with an exact entry.
     pub fn with_state(state: &str) -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join("state"), format!("{state}\n")).expect("state file");
-        Self { dir }
+        Self {
+            dir,
+            admin_allows: true,
+        }
+    }
+
+    /// Like [`Lab::with_state`], with no tool policy file but the one a
+    /// test writes: only the tools Tumult provides run.
+    pub fn without_admin(state: &str) -> Self {
+        Self {
+            admin_allows: false,
+            ..Self::with_state(state)
+        }
+    }
+
+    /// As the admin of the lab, allow the `process` steps of the
+    /// experiments `args` name, unless the lab has no admin.
+    pub fn allow_the_steps_of(&self, args: &[&str]) {
+        if self.admin_allows {
+            tumult_test_utils::allow_steps_named_by(self.dir.path(), self.dir.path(), args);
+        }
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
 
+    /// As the admin of the lab, allow each plugin folder in the folder
+    /// `name` of the lab, with the digest its tree has now. A lab without
+    /// that folder allows none.
+    pub fn allow_the_plugins_in(&self, name: &str) {
+        if !self.path(name).is_dir() {
+            return;
+        }
+        let folders = tumult_test_utils::plugin_folders_in(&self.path(name));
+        let folders: Vec<&Path> = folders.iter().map(PathBuf::as_path).collect();
+        tumult_test_utils::allow_plugin_folders(self.dir.path(), &folders);
+    }
+
     /// `tumult` with `args`, a clean environment and a private store.
     pub fn command(&self, args: &[&str]) -> Command {
+        self.allow_the_steps_of(args);
         let mut command = Command::new(env!("CARGO_BIN_EXE_tumult"));
         command
             .args(args)
@@ -76,7 +114,33 @@ impl Lab {
     pub fn oha_stand_in(&self) -> PathBuf {
         let oha = self.path("oha-stand-in.sh");
         tumult_test_utils::write_executable(&oha, OHA_STAND_IN);
+        tumult_test_utils::take_interrupts();
         oha
+    }
+
+    /// As the admin of the lab, list a folder with a stand-in for each
+    /// program a bundled tool or a load needs, so a dry run finds them
+    /// whatever this machine has. No stand-in does anything.
+    pub fn list_stand_in_programs(&self) {
+        let folder = self.path("programs");
+        std::fs::create_dir_all(&folder).expect("the folder of the stand-ins");
+        let bundled = tumult_plugin::discovery::bundled();
+        let declared = bundled.plugins.iter().flat_map(|plugin| {
+            let actions = plugin.manifest.actions.iter().flat_map(|a| &a.programs);
+            actions.chain(plugin.manifest.probes.iter().flat_map(|p| &p.programs))
+        });
+        let names = declared.flat_map(|entry| entry.trim_end_matches('?').split('|'));
+        for name in names.chain(["k6", "oha"]) {
+            tumult_test_utils::write_executable(folder.join(name), "exit 1\n");
+        }
+        let path = self.path(".tumult/tools.toon");
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("the policy folder");
+        let mut file = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| tumult_core::tool_policy::PolicyFile::from_bytes(&bytes).ok())
+            .unwrap_or_default();
+        file.step_path = vec![folder.display().to_string()];
+        std::fs::write(&path, file.to_toon().expect("TOON")).expect("the policy file");
     }
 
     pub fn tumult(&self, args: &[&str]) -> Output {

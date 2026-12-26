@@ -23,13 +23,31 @@ One row per experiment file the daemon may run, or per GameDay campaign. A file 
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
-| `id` | `VARCHAR` | no | The id of the entry: reg- and the first 12 characters of the content hash. | `reg-seed` |
+| `id` | `VARCHAR` | no | The id of the entry: reg- and the first 12 characters of the content hash. A draft has an id of its own, made from that hash. | `reg-seed` |
 | `name` | `VARCHAR` | no | The name the file was registered under. | `seed drill` |
 | `definition_toon` | `VARCHAR` | no | The text of the experiment file. For a GameDay, a JSON envelope with the campaign and the ids of its experiments. | `title: seed drill` |
 | `content_hash` | `VARCHAR` | no | The SHA-256 of the text, as hex. The daemon finds a file it already holds by this hash. | `hash-seed` |
 | `registered_at_ns` | `BIGINT` | no | When the file was registered, in ns since 1970 UTC. | `1767225600000000000` |
 | `registered_by` | `VARCHAR` | yes | The user who registered it. NULL when no user was signed in. | `alice` |
-| `kind` | `VARCHAR` | yes | gameday for a GameDay campaign. NULL for an experiment. | `NULL` |
+| `kind` | `VARCHAR` | yes | gameday for a GameDay campaign, draft for the text of a draft. NULL for an experiment. | `NULL` |
+
+## `experiment_drafts`
+
+One row per time a version of a draft was asked for. Rows are only added: another text is another version, and an older text that is asked for again adds a row of its version. The newest row of a draft names the version it is now.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `id` | `VARCHAR` | no | The id of the draft: the same for the same user and candidate. | `draft-4f0c1d2e3a4b5c6d` |
+| `version` | `BIGINT` | no | The version, from 1. | `1` |
+| `kind` | `VARCHAR` | no | What it is a draft of. | `experiment` |
+| `registry_id` | `VARCHAR` | no | The entry of run_registry with its text and its hash. | `reg-2fb1f1b0a0c3` |
+| `environment` | `VARCHAR` | no | The one environment it may run in. Only those who see it see the draft. | `staging` |
+| `candidate` | `VARCHAR` | no | The suggestion of the generator it came from. | `cand-9a8b7c6d5e4f3a2b` |
+| `drafted_by` | `VARCHAR` | no | The user it was drafted for. | `olga` |
+| `drafted_by_id` | `VARCHAR` | no | The id of that user, users.id. | `u-olga` |
+| `client` | `VARCHAR` | yes | The name the client of the agent gave itself; nothing checks it. NULL when no agent asked. | `claude-code` |
+| `reasons_json` | `VARCHAR` | no | Why it was suggested, what it would prove and where each value came from, as JSON. | `{"why":[{"rule":"never-tested"}]}` |
+| `drafted_at_ns` | `BIGINT` | no | When this version was asked for, in ns since 1970 UTC. | `1798034400000000000` |
 
 ## `runs`
 
@@ -71,7 +89,7 @@ One row per run that waits for, or got, an approval. A run of tier T0 never asks
 |---|---|---|---|---|
 | `run_id` | `VARCHAR` | no | The run that needs the approval, runs.id. | `run-seed-1` |
 | `tier` | `VARCHAR` | no | The risk tier of the run: T1, T2 or T3. | `T2` |
-| `pin_hash` | `VARCHAR` | no | The SHA-256 of what is approved: the experiment text, its variables, the environment and the target. A change after the approval makes the run refused. | `abc123` |
+| `pin_hash` | `VARCHAR` | no | The SHA-256 of what is approved: the experiment text, its variables, the environment, the target and the tools. A change after the approval voids it, and the run waits for a new one. | `abc123` |
 | `env` | `VARCHAR` | no | The environment the run is for. | `staging` |
 | `target` | `VARCHAR` | yes | The target the run is for, when it names one. | `NULL` |
 | `quorum_required` | `INTEGER` | no | How many approvals release the run. New requests store 1. Requests of T3 from before 3.1.2 may store 2. | `1` |
@@ -82,6 +100,8 @@ One row per run that waits for, or got, an approval. A run of tier T0 never asks
 | `break_glass` | `BOOLEAN` | no | True when an admin started the run without the approval. Default `false`. | `false` |
 | `break_glass_by` | `VARCHAR` | yes | The admin who did so. | `NULL` |
 | `break_glass_justification` | `VARCHAR` | yes | The reason the admin gave. | `NULL` |
+| `tools` | `JSON` | yes | The tools of the plan, as a JSON object: the digest of each script plugin, k6 folder, program and file, or of the daemon for a native plugin. NULL on requests stored before schema v36, until their approval. | `{"tumult-process":"9c1f..."}` |
+| `binding` | `BIGINT` | yes | The number of what the request binds: 1 at first, one more each time a change bound it again. A release names the number its reader saw. Default `1`. | `1` |
 
 ## `approval_decisions`
 
@@ -90,8 +110,8 @@ One row per decision of an approver on a request.
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `run_id` | `VARCHAR` | no | The run the decision is on, runs.id. | `run-seed-1` |
-| `approver` | `VARCHAR` | no | The user who decided. Never the one who asked for the run. | `bob` |
-| `decision` | `VARCHAR` | no | approved or rejected. | `approved` |
+| `approver` | `VARCHAR` | no | The user who decided. In production never the one who asked for the run. | `bob` |
+| `decision` | `VARCHAR` | no | approved, rejected, or voided: an approval that no longer counts, since the plan or a tool changed after it. | `approved` |
 | `note` | `VARCHAR` | yes | What the approver wrote with the decision. | `NULL` |
 | `decided_at_ns` | `BIGINT` | no | When the decision was made, in ns since 1970 UTC. | `1767225650000000000` |
 
@@ -106,7 +126,7 @@ One row per schedule that starts a run of an experiment again and again.
 | `registry_id` | `VARCHAR` | no | The experiment it starts, run_registry.id. | `reg-1` |
 | `interval_s` | `BIGINT` | no | Seconds between two runs. Runs missed while the daemon was down start once, not once each. | `3600` |
 | `vars_json` | `VARCHAR` | yes | The template variables of each run, as a JSON object. | `NULL` |
-| `env` | `VARCHAR` | no | The environment each run is for. It sets the tier when the run starts. | `dev` |
+| `env` | `VARCHAR` | no | The environment each run is for. It sets the tier when the run starts. Empty when the one who made the schedule named none: its runs go to dev. | `dev` |
 | `target` | `VARCHAR` | yes | The target each run is for, when it names one. | `NULL` |
 | `enabled` | `BOOLEAN` | no | False when the schedule is paused. | `true` |
 | `next_run_at_ns` | `BIGINT` | no | When it starts the next run, in ns since 1970 UTC. | `1767229200000000000` |
@@ -122,7 +142,7 @@ One row per run: what a cleanup after a crash may run. It keeps references to se
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `run_id` | `VARCHAR` | no | The run, runs.id. | `run-seed-1` |
-| `plan_json` | `JSON` | no | The parsed experiment, its variables and a hash of its resolved configuration. A cleanup refuses when the configuration changed since. | `{"definition": {...}, "vars": {}, "config_hash": "..."}` |
+| `plan_json` | `JSON` | no | The parsed experiment, its variables, a hash of its resolved configuration and, `traces`: the folders of its steps, the boot of the host and the space of its pids. A cleanup refuses when the configuration changed since. With `traces` it ends the processes the run left. | `{"definition": {...}, "vars": {}, "config_hash": "..."}` |
 
 ## `run_execution_pins`
 

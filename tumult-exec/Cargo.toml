@@ -8,22 +8,50 @@ description = "Provider-dispatch activity executor shared by the tumult CLI and 
 
 [dependencies]
 tumult-core = { path = "../tumult-core" }
+chrono = { workspace = true }
 tumult-plugin = { path = "../tumult-plugin" }
 tumult-kubernetes = { path = "../tumult-kubernetes" }
 tumult-ssh = { path = "../tumult-ssh" }
 tumult-net = { path = "../tumult-net" }
 tumult-cloud = { path = "../tumult-cloud" }
 tumult-windows = { path = "../tumult-windows" }
+tumult-http = { path = "../tumult-http" }
+tumult-agentic = { path = "../tumult-agentic" }
+async-trait = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 libc = { workspace = true }
+# The digests an approval binds.
+sha2 = { workspace = true }
+tracing = { workspace = true }
+# The private copy of the plugins of a run lives in a temp folder.
+tempfile = { workspace = true }
+
+# A claim that is too long is cut, and the owner of a folder is checked; see
+# src/kept.rs.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
+# The tests find their stand-in programs, never a real program of the machine.
+tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
+toon-format = { workspace = true }
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tempfile = { workspace = true }
+# The log of the service, read back by the tests of what it keeps.
+tumult-otel = { path = "../tumult-otel" }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }
+# The templates, filled with their defaults, for the judge of their steps.
+tumult-authoring = { path = "../tumult-authoring" }
+url = "2"
+# The patterns of the bundled manifests, read as the declarations read them.
+regex-lite = { workspace = true }
+# An in-process SSH server on a loopback port, for the remote steps.
+russh = { workspace = true }
 
 [lints]
 workspace = true

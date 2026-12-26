@@ -66,6 +66,7 @@ async fn e2e_run_analyze_export() {
             label_selector: None,
         }],
         rollbacks: vec![],
+        rollbacks_only_after_method: false,
         estimate: Some(Estimate {
             expected_outcome: ExpectedOutcome::Recovered,
             expected_recovery_s: Some(5.0),
@@ -91,9 +92,12 @@ async fn e2e_run_analyze_export() {
 
     // Run experiment
     let executor: std::sync::Arc<dyn tumult_core::runner::ActivityExecutor> =
-        std::sync::Arc::new(tumult_cli::commands::ProviderExecutor::new());
+        std::sync::Arc::new(tumult_cli::commands::ProviderExecutor::new(
+            tumult_test_utils::tool_policy_for(&dir.path().join("policy"), &experiment),
+            std::collections::HashMap::new(),
+        ));
     let controls = std::sync::Arc::new(tumult_core::controls::ControlRegistry::new());
-    let config = tumult_core::runner::RunConfig::default();
+    let config = tumult_core::runner::RunConfig::without_policy_file();
     let journal =
         tumult_core::runner::run_experiment(&experiment, &executor, &controls, &config).unwrap();
 
@@ -186,6 +190,8 @@ fn cmd_export_writes_arrow_ipc_readable_file() {
         halt: None,
         blast_radius: None,
         slo_impacts: vec![],
+        tool_policy: None,
+        people: None,
     };
     let journal_path = dir.path().join("arrow-fixture.toon");
     tumult_core::journal::write_journal(&journal, &journal_path).unwrap();

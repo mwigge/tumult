@@ -312,8 +312,8 @@ fn evidence_ids(rows: &[Value]) -> Vec<&str> {
 }
 
 #[test]
-fn the_schema_is_at_version_34() {
-    assert_eq!(CURRENT_SCHEMA_VERSION, 34);
+fn the_schema_is_at_version_36() {
+    assert_eq!(CURRENT_SCHEMA_VERSION, 37);
 }
 
 #[test]
@@ -624,15 +624,18 @@ fn seed_register(writer: &Writer) -> Seeded {
                 ExperimentStatus::Completed,
                 Seen::Met,
             ),
-            run(
-                "nowhere",
-                TestKind::Dr,
-                None,
-                1,
-                ExperimentStatus::Completed,
-                Seen::Met,
-            ),
         ],
+    );
+    ingest(
+        writer,
+        &[run(
+            "nowhere",
+            TestKind::Dr,
+            None,
+            1,
+            ExperimentStatus::Completed,
+            Seen::Met,
+        )],
     );
     let catalog = record(
         writer,

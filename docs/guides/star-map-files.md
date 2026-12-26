@@ -82,7 +82,7 @@ A refused file changes nothing: the log says `org file refused`, and the
 last valid file stays in force. With none, as at start, the units of the
 refused file are used if they are valid alone, else the tree is empty.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-org-check.png, tumult org check demo/kronika/org.yaml and its one line of output. -->
+![tumult org check demo/kronika/org.yaml and its one line of output](../images/3.1.2/screenshots/terminal-org-check.png)
 
 ### Functions
 
@@ -91,6 +91,8 @@ The `functions` are the register of the
 is an entity on the map, also with no telemetry, and a gap when nothing
 tests it. It needs its legal entity in `legal_entities`, and an `org_unit`
 that is a path of the `nodes`.
+
+![The Star Map with the function cif-0005 open: tier critical, no evidence, known from a declaration only](../images/3.0/screenshots/starmap-register.png)
 
 This file passes `tumult org check` and `POST /api/org`:
 
@@ -177,7 +179,7 @@ owner = "runtime-team"
 
 While tumultd runs, an admin with no environment scopes sends it. It
 replaces the whole declared topology and answers with the counts of
-`services` and `dependencies`; an error is `400` and changes nothing.
+`services` and `dependencies`; an error is `400`, or `413` for a file over 2 MiB, and changes nothing.
 
 ```bash
 curl -X POST --data-binary @topology.toml \

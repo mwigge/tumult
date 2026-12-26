@@ -31,13 +31,22 @@ fn now_ns() -> i64 {
 }
 
 fn open_store(store_path: &str) -> Result<tumult_lake::AnalyticsStore, ToolError> {
+    opened(store_path, tumult_lake::AnalyticsStore::open)
+}
+
+/// The store at `store_path`, opened with `open`; it is not made when it is
+/// not there.
+fn opened(
+    store_path: &str,
+    open: fn(&Path) -> Result<tumult_lake::AnalyticsStore, tumult_lake::AnalyticsError>,
+) -> Result<tumult_lake::AnalyticsStore, ToolError> {
     let path = Path::new(store_path);
     if !path.exists() {
         return Err(ToolError::NotFound(format!(
             "analytics store not found at {store_path}"
         )));
     }
-    tumult_lake::AnalyticsStore::open(path).map_err(|e| ToolError::Store(e.to_string()))
+    open(path).map_err(|e| ToolError::Store(e.to_string()))
 }
 
 /// Open the store read-only for the status/log view: Viewer-gated readback
@@ -112,6 +121,7 @@ fn run_playbook(
     playbook: &str,
     journal_dir: &Path,
     workspace: Option<&Path>,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<String, ToolError> {
     let file = playbook_file(workspace, playbook)
         .map_err(|e| ToolError::InvalidInput(format!("playbook {playbook}: {e}")))?;
@@ -139,6 +149,7 @@ fn run_playbook(
         // A playbook is given no SLO: one whose objective names an SLO is
         // refused before its first step.
         slo_paths: &[],
+        tool_policy,
     });
 
     match result {
@@ -197,6 +208,10 @@ fn run_playbook(
 /// With a `workspace`, the one of the MCP server, a playbook of the policy
 /// must be in it, links included: one that is not is neither read, probed
 /// nor run. The CLI gives none, and reads the file its user names.
+///
+/// `tool_policy` judges the guard probe and each playbook run: the server
+/// gives the policy of its operator, the CLI the policy of its user. The
+/// engine reads none of its own.
 pub fn autopilot_once(
     store_path: &str,
     policy_path: &str,
@@ -204,6 +219,7 @@ pub fn autopilot_once(
     limit: Option<u32>,
     concurrent_experiments: u32,
     workspace: Option<&Path>,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<StructuredReport, ToolError> {
     let policy = load_policy(policy_path)?;
     if !policy.policy.enabled {
@@ -224,6 +240,7 @@ pub fn autopilot_once(
         limit,
         concurrent_experiments,
         workspace,
+        tool_policy,
     )?;
     let mut lines = Vec::new();
     let mut decisions = Vec::new();
@@ -269,6 +286,7 @@ pub fn autopilot_once(
                 &playbook,
                 &journal_dir,
                 workspace,
+                tool_policy,
             )?;
             lines.push(format!("        ran {playbook} -> {status}"));
             enacted += 1;
@@ -324,7 +342,11 @@ fn veto_detail(rule: &str, candidate: &Candidate) -> String {
 /// cooldown, guard telemetry pre-flight and every other rule re-checked).
 /// A veto or downgrade at re-gate refuses execution, records the refusal in
 /// the audit trail, and reports why. `workspace` says where the playbook may
-/// be, as for [`autopilot_once`].
+/// be, and `tool_policy` judges the run, as for [`autopilot_once`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each argument is one fact of the pass, as the callers hold it"
+)]
 pub fn autopilot_respond(
     store_path: &str,
     decision_id: &str,
@@ -333,6 +355,7 @@ pub fn autopilot_respond(
     policy_path: Option<&str>,
     concurrent_experiments: u32,
     workspace: Option<&Path>,
+    tool_policy: &tumult_exec::TakenPolicy,
 ) -> Result<StructuredReport, ToolError> {
     let store = open_store(store_path)?;
     let decision_id = resolve_decision_id(&store, decision_id)?;
@@ -410,6 +433,7 @@ pub fn autopilot_respond(
             within_business_hours_local(),
             concurrent_experiments,
             workspace,
+            tool_policy,
         )?;
         if !matches!(decision.verdict, Verdict::Enact) {
             let detail = regate_refusal_detail(&decision);
@@ -448,6 +472,7 @@ pub fn autopilot_respond(
             &playbook,
             &journal_dir,
             workspace,
+            tool_policy,
         )?;
         let _ = write!(text, "\nran {playbook} -> {run}");
     }
@@ -542,7 +567,7 @@ pub fn autopilot_notify_change(
     source: &str,
     detail: Option<&str>,
 ) -> Result<StructuredReport, ToolError> {
-    let store = open_store(store_path)?;
+    let store = opened(store_path, tumult_lake::AnalyticsStore::open_for_one_write)?;
     store
         .record_change_event(service, now_ns(), source, detail)
         .map_err(|e| ToolError::Store(e.to_string()))?;

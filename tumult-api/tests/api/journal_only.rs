@@ -339,6 +339,57 @@ async fn a_scoped_reader_sees_only_the_journals_of_its_environments() {
     assert_eq!(body["targets"], json!(["payments-api"]));
 }
 
+/// A run of the daemon whose plan names no environment, and whose trace
+/// never arrived: a reader of the environment it was asked for in sees it
+/// where they see it in the list of runs, and no other reader does.
+#[tokio::test]
+async fn a_run_of_the_daemon_shows_to_the_readers_of_the_environment_it_was_asked_for_in() {
+    let srv = server_with_only_journals(vec![completed_run("killed", None)]).await;
+    exec_write(&srv, |w| {
+        let run = tumult_lake::NewRun {
+            id: "run-killed".into(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: now_ns(),
+            actor: None,
+        };
+        w.insert_run(&run)
+            .and_then(|_| {
+                w.insert_run_audit(
+                    "run-killed",
+                    "requested_context",
+                    Some(r#"{"env":"staging"}"#),
+                    None,
+                )
+            })
+            .and_then(|_| {
+                w.execute(
+                    "UPDATE runs SET experiment_id = 'killed' WHERE id = 'run-killed'",
+                    (),
+                )
+            })
+            .map(drop)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    let here = add_scoped_token(&srv, "stina", "viewer", &["staging"]).await;
+    let elsewhere = add_scoped_token(&srv, "petra", "viewer", &["prod"]).await;
+
+    for (token, sees) in [(&here, true), (&elsewhere, false)] {
+        let (_, runs) = get_auth(&srv.base, "/api/runs", token).await;
+        assert_eq!(runs.to_string().contains("run-killed"), sees, "{runs}");
+        let (_, body) = get_auth(&srv.base, "/api/experiments", token).await;
+        assert_eq!(listed(&body) == ["killed"], sees, "{body}");
+        let (status, body) = get_auth(&srv.base, "/api/experiments/killed", token).await;
+        assert_eq!(status, if sees { 200 } else { 404 }, "{body}");
+        let (_, overview) = get_auth(&srv.base, "/api/overview?range=24h", token).await;
+        let count = if sees { 1.0 } else { 0.0 };
+        assert_eq!(overview_counts(&overview).1, count, "{overview}");
+        let (_, names) = get_auth(&srv.base, "/api/dimensions", token).await;
+        assert_eq!(names.to_string().contains(TITLE), sees, "{names}");
+    }
+}
+
 #[tokio::test]
 async fn the_overview_of_a_scoped_reader_counts_only_its_environments() {
     let runs = vec![

@@ -82,6 +82,7 @@ fn load(profile: LoadProfile, vus: u32, duration_s: f64) -> LoadConfig {
         duration_s: Some(duration_s),
         thresholds: HashMap::new(),
         profile: Some(profile),
+        max_rps: None,
     }
 }
 
@@ -104,7 +105,11 @@ fn run(load: LoadConfig, objectives: Vec<NfrObjective>) -> Journal {
         &experiment,
         &executor,
         &Arc::new(ControlRegistry::new()),
-        &RunConfig::default(),
+        // On the CLI: the URL is on this host, which a service may not reach.
+        &RunConfig::new(Arc::new(
+            tumult_core::tool_policy::ToolPolicy::without_file()
+                .on_seat(tumult_core::tool_policy::Seat::Cli),
+        )),
     )
     .expect("the run ends")
 }

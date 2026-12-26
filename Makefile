@@ -10,6 +10,7 @@
 #   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
 #   make demo-down       Stop the demo stack and delete all its data
 #   make demo-check      Delete all the data of the demo stack, start it again and check it
+#   make mcp-token       Make a token for your own AI agent, for tumult-mcp of the demo
 #   make lab-reset LAB=chaos   Start one learn lab of the demo stack again from new; Krönika keeps its runs
 #   make lab-check       Delete all the data of the demo stack, start it again and check every learn lab
 #   make ui, ui-down, ui-reset   The same as demo, demo-stop and demo-reset
@@ -23,8 +24,13 @@
 #   make precommit       Run the checks of CI, then the mutation tests
 #   make build           Build release binary
 
+# The targets are the compose project tumult-targets (its name is in the
+# file), and the observability bundle joins it. Before 3.1.2 the targets
+# were the project `docker`, the name of the folder: OLD_TARGETS stops
+# those containers, and only those, so the new ones can take their names.
 COMPOSE_TARGETS = docker compose -f docker/docker-compose.yml
-COMPOSE_OBSERVE = docker compose -f docker/docker-compose.observability.yml
+COMPOSE_OBSERVE = docker compose -p tumult-targets -f docker/docker-compose.observability.yml
+OLD_TARGETS = docker compose -p docker -f docker/docker-compose.yml
 COMPOSE_FULL    = $(COMPOSE_TARGETS) -f docker/docker-compose.observability.yml
 COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
 # The demo, Krönika (the web UI) and the learn labs are one compose project
@@ -33,12 +39,14 @@ COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker
 
 .PHONY: up up-targets up-observe up-classic down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
-        demo demo-stop demo-reset demo-down demo-check lab-reset lab-check \
+        demo demo-stop demo-reset demo-down demo-check mcp-token lab-reset \
+        lab-check \
         ui-check ui ui-down ui-reset
 
 # ── Docker Infrastructure ──────────────────────────────────────
 
 up:
+	@$(OLD_TARGETS) down 2>/dev/null || true
 	$(COMPOSE_FULL) up -d
 	@echo "Waiting for services to be healthy..."
 	@sleep 10
@@ -51,6 +59,7 @@ up:
 	@echo "OTLP endpoint:  http://localhost:14317"
 
 up-targets:
+	@$(OLD_TARGETS) down 2>/dev/null || true
 	$(COMPOSE_TARGETS) up -d --wait --wait-timeout 120
 	$(COMPOSE_TARGETS) ps
 
@@ -71,11 +80,13 @@ up-classic:
 	@echo "Grafana:    http://localhost:13000  (admin/tumult)"
 	@echo "Prometheus: http://localhost:19090"
 
+# The SigNoz of the demo, on the port of SIGNOZ_PORT of .env (3301 by
+# default, the port of the observability bundle too).
 dashboards:
 	@echo "Importing SigNoz dashboards..."
-	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301
+	@bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$$(python3 scripts/proof/ports.py SIGNOZ_PORT)"
 	@echo ""
-	@echo "Open SigNoz: http://localhost:3301 → Dashboards"
+	@echo "Open SigNoz: http://localhost:$$(python3 scripts/proof/ports.py SIGNOZ_PORT) → Dashboards"
 
 # ── One-command demo ────────────────────────────────
 # See demo/CONTRACT.md and demo/README.md. One compose project, tumult-demo,
@@ -83,7 +94,8 @@ dashboards:
 
 # The one command. The script writes .env, builds and starts the whole
 # stack, makes the token of tumult-mcp, runs the fault sweep once, imports
-# the SigNoz dashboards and prints the addresses and the password of admin.
+# the SigNoz dashboards and prints the addresses. The password of admin shows
+# on a terminal only; it is in .env.
 # SigNoz is on by default; SIGNOZ=0 leaves it out on a small machine, and
 # .env keeps that choice. A clean clone at the tag of a release pulls the
 # images of tumult, tumultd and tumult-mcp of that release instead of
@@ -97,15 +109,19 @@ demo:
 demo-check:
 	@bash scripts/demo-check.sh --mode full
 
-# Stop every service of the stack and keep the data in its volumes. Stopping
-# needs no MCP token, so a .env of before the token still stops the stack.
+# Stop every service of the stack and keep the data in its volumes.
 demo-stop:
-	TUMULT_MCP_TOKEN=stop $(COMPOSE_DEMO) --profile forecast down
+	$(COMPOSE_DEMO) --profile forecast down
 
 # Delete all the data of the stack and start it again. The way back in when
 # the password of admin is lost: admin signs in with the password of .env.
 demo-reset:
 	@sh scripts/demo-up.sh --reset
+
+# Give your own AI agent a token for tumult-mcp of the running stack. It
+# prints the token once, with the settings of an MCP client.
+mcp-token:
+	@python3 scripts/mcp-token.py
 
 # Start one learn lab again from new: remove the services and the volumes
 # that the lab table (labs/labs.json) gives the lab, and start the services
@@ -137,7 +153,7 @@ demo-proof:
 # The profile forecast too, so forecastd goes as well, with all the data of
 # the stack: the demo, SigNoz and Krönika.
 demo-down:
-	TUMULT_MCP_TOKEN=stop $(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
+	$(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
 
 down:
 	$(COMPOSE_FULL) --profile classic down 2>/dev/null || true
@@ -225,7 +241,7 @@ precommit:
 	$(MAKE) lint
 	cargo check -p tumult-lake --no-default-features
 	cargo machete --with-metadata
-	cargo nextest run --all-features
+	cargo nextest run --all-features --no-fail-fast
 	cd web && TUMULT_BIN=$(TARGET_DIR)/debug/tumult npm run test:report
 	cd web && TUMULT_BIN=$(TARGET_DIR)/debug/tumult \
 	  TUMULTD_BIN=$(TARGET_DIR)/debug/tumultd npm run test:live
@@ -243,6 +259,7 @@ precommit:
 	python3 scripts/check-citations.py
 	python3 scripts/check-prose.py
 	python3 scripts/check-sql-quoting.py
+	python3 scripts/check-toon-reader.py
 	.quality-venv/bin/sqlfluff lint docker/init-postgres.sql
 	.quality-venv/bin/sqlfluff lint --config .sqlfluff-corpus */tests/golden/sql-corpus.sql
 	$(MAKE) mutants

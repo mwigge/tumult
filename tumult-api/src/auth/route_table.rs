@@ -41,6 +41,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/slos/{id}/activate", Role::Approver),
     ("POST", "/api/slos/{id}/retire", Role::Approver),
     ("GET", "/api/starmap", Role::Viewer),
+    ("GET", "/api/starmap/dependants", Role::Viewer),
     ("GET", "/api/scores", Role::Viewer),
     ("GET", "/api/scores/tree", Role::Viewer),
     ("GET", "/api/gate/{target}", Role::Viewer),
@@ -89,6 +90,12 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
         Role::Viewer,
     ),
     ("GET", "/api/authoring/catalog", Role::Viewer),
+    // What the generator suggests, and the drafts made of it: a read for
+    // all, a draft for those who may ask for its run.
+    ("GET", "/api/backlog", Role::Viewer),
+    ("GET", "/api/candidates", Role::Viewer),
+    ("GET", "/api/drafts/{id}", Role::Viewer),
+    ("POST", "/api/drafts", Role::Operator),
     ("GET", "/api/registry", Role::Viewer),
     ("GET", "/api/registry/{id}", Role::Viewer),
     ("GET", "/api/runs", Role::Viewer),
@@ -107,6 +114,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/reports/v2/{id}/html", Role::Viewer),
     ("GET", "/api/reports/{name}", Role::Viewer),
     ("GET", "/api/me", Role::Viewer),
+    ("GET", "/api/mcp/principal", Role::Viewer),
     ("GET", "/api/users", Role::Admin),
     // The daemon's live metric report is served outside `/api` but rides the
     // same auth middleware — as do the ops endpoints (deep health, readiness,
@@ -174,9 +182,15 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     // Approvals: the queue is a read; decisions need the Approver role;
     // break-glass is Admin-only (ADR-013).
     ("GET", "/api/approvals", Role::Viewer),
+    // The handler also refuses an agent and an admin with environment scopes.
+    ("GET", "/api/bindings", Role::Viewer),
+    ("POST", "/api/bindings", Role::Admin),
+    ("POST", "/api/bindings/{id}/delete", Role::Admin),
     ("POST", "/api/runs/{id}/approve", Role::Approver),
     ("POST", "/api/runs/{id}/reject", Role::Approver),
     ("POST", "/api/runs/{id}/break-glass", Role::Admin),
+    // A pending rollback runs again at the request of an admin only.
+    ("POST", "/api/runs/{id}/retry-rollback", Role::Admin),
     // Admin: removing stored entities with their history.
     ("DELETE", "/api/entities", Role::Admin),
     // Admin: replacing the org file.
@@ -190,8 +204,13 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/users/{id}/disable", Role::Admin),
     ("POST", "/api/users/{id}/scopes", Role::Admin),
     ("GET", "/api/tokens", Role::Admin),
-    ("POST", "/api/tokens", Role::Admin),
-    ("POST", "/api/tokens/{id}/revoke", Role::Admin),
+    // Any signed-in user makes a token for MCP of their own; the handler
+    // keeps every other token to an admin.
+    ("POST", "/api/tokens", Role::Viewer),
+    // Any signed-in user lists their own tokens, and revokes their own
+    // tokens for MCP; the handler keeps every other token to an admin.
+    ("GET", "/api/tokens/mine", Role::Viewer),
+    ("POST", "/api/tokens/{id}/revoke", Role::Viewer),
     ("GET", "/api/webhooks", Role::Admin),
     ("POST", "/api/webhooks", Role::Admin),
     ("POST", "/api/webhooks/{id}/enable", Role::Admin),
@@ -221,15 +240,24 @@ fn literal_segments(template: &str) -> usize {
         .count()
 }
 
-/// The minimum role for `(method, path)`: the most specific matching table
-/// entry (most literal segments, so `/api/runs/dry-run` beats
-/// `/api/runs/{id}`), or [`Role::Admin`] when nothing matches — fail closed.
-pub(crate) fn required_role(method: &str, path: &str) -> Role {
+/// The table entry that takes `(method, path)`: the most specific match
+/// (most literal segments, so `/api/runs/dry-run` beats `/api/runs/{id}`).
+fn entry_of(method: &str, path: &str) -> Option<&'static (&'static str, &'static str, Role)> {
     ROUTE_TABLE
         .iter()
         .filter(|(m, t, _)| *m == method && template_matches(t, path))
         .max_by_key(|(_, t, _)| literal_segments(t))
-        .map_or(Role::Admin, |(_, _, r)| *r)
+}
+
+/// The path template of the route that takes `(method, path)`.
+pub(crate) fn template_of(method: &str, path: &str) -> Option<&'static str> {
+    entry_of(method, path).map(|(_, template, _)| *template)
+}
+
+/// The minimum role for `(method, path)`: the one of its table entry, or
+/// [`Role::Admin`] when nothing matches: fail closed.
+pub(crate) fn required_role(method: &str, path: &str) -> Role {
+    entry_of(method, path).map_or(Role::Admin, |(_, _, role)| *role)
 }
 // ---------------------------------------------------------------------------
 
@@ -365,7 +393,9 @@ mod tests {
         );
         assert_eq!(required_role("POST", "/api/users"), Role::Admin);
         assert_eq!(required_role("GET", "/api/tokens"), Role::Admin);
-        assert_eq!(required_role("POST", "/api/tokens/x/revoke"), Role::Admin);
+        assert_eq!(required_role("POST", "/api/tokens"), Role::Viewer);
+        assert_eq!(required_role("POST", "/api/tokens/x/revoke"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/tokens/mine"), Role::Viewer);
         // Removing stored evidence is not an operator's to do.
         assert_eq!(required_role("DELETE", "/api/entities"), Role::Admin);
         // The register of information is read as the DORA score is.

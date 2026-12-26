@@ -439,8 +439,10 @@ impl<'a> LoadSpec<'a> {
             return Ok(None);
         };
         // The runner decides which tools can run, as it does for the
-        // validation of an experiment.
-        crate::runner::load_executor_for(&tool).map_err(LoadSpecError::NoAdapter)?;
+        // validation of an experiment. The verdict on a load tool does not
+        // depend on a policy file.
+        let policy = crate::tool_policy::ToolPolicy::without_file();
+        crate::runner::load_executor_for(&tool, &policy).map_err(LoadSpecError::NoAdapter)?;
         let Some(script) = script else {
             return Err(LoadSpecError::ScriptMissing(tool));
         };
@@ -505,7 +507,7 @@ pub fn gameday_toon_template(spec: &GameDayTemplateSpec<'_>) -> String {
     writeln!(content, "\nscoring:").ok();
     writeln!(content, "  pass_threshold: 0.75").ok();
     writeln!(content, "  mttr_target_s: 30.0").ok();
-    writeln!(content, "  recovery_required: true").ok();
+    writeln!(content, "  recovery_required: false").ok();
 
     content
 }
@@ -612,6 +614,7 @@ mod tests {
                 duration_s: Some(60.0),
                 thresholds: HashMap::new(),
                 profile: None,
+                max_rps: None,
             }),
             experiments: vec![
                 GameDayExperiment {
@@ -662,7 +665,7 @@ mod tests {
     #[test]
     fn a_score_with_no_recovery_writes_none_and_an_older_one_still_reads() {
         let not_measured = ResilienceScore::compute(Some(1.0), None, Some(1.0), 1.0);
-        let written = toon_format::encode_default(&not_measured).expect("encode");
+        let written = crate::toon::write(&not_measured).expect("encode");
         assert!(!written.contains("recovery_compliance"), "{written}");
         assert_eq!(toon_round_trip(&not_measured), not_measured);
 
@@ -710,10 +713,10 @@ mod tests {
 
         assert_eq!(measured.load_text(), "0.75");
         assert_eq!(not_measured.load_text(), "not measured");
-        let written = toon_format::encode_default(&not_measured).expect("encode");
+        let written = crate::toon::write(&not_measured).expect("encode");
         assert!(!written.contains("load_impact_tolerance"), "{written}");
         assert_eq!(toon_round_trip(&not_measured), not_measured);
-        let written = toon_format::encode_default(&measured).expect("encode");
+        let written = crate::toon::write(&measured).expect("encode");
         assert!(written.contains("load_impact_tolerance: 0.75"), "{written}");
     }
 
@@ -779,7 +782,7 @@ mod tests {
 
     #[test]
     fn a_new_game_day_journal_writes_no_verdict_word() {
-        let written = toon_format::encode_default(&small_journal(None)).expect("encode");
+        let written = crate::toon::write(&small_journal(None)).expect("encode");
 
         assert!(!written.contains("compliance_status"), "{written}");
         for word in ["COMPLIANT", "PARTIAL"] {
@@ -789,7 +792,7 @@ mod tests {
 
     #[test]
     fn a_game_day_journal_stored_with_a_verdict_word_still_reads() {
-        let old = toon_format::encode_default(&small_journal(Some("PARTIAL"))).expect("encode");
+        let old = crate::toon::write(&small_journal(Some("PARTIAL"))).expect("encode");
         assert!(old.contains("compliance_status: PARTIAL"), "{old}");
 
         let read: GameDayJournal = toon_format::decode_default(&old).expect("decode");
@@ -841,7 +844,7 @@ mod tests {
     #[test]
     fn a_score_with_no_pass_rate_writes_none_and_reads_back() {
         let score = ResilienceScore::compute(None, None, Some(1.0), 1.0);
-        let written = toon_format::encode_default(&score).expect("encode");
+        let written = crate::toon::write(&score).expect("encode");
 
         assert!(!written.contains("pass_rate"), "{written}");
         assert_eq!(toon_round_trip(&score), score);
@@ -889,7 +892,7 @@ mod tests {
         assert_eq!(gameday.experiments.len(), 2);
         assert_eq!(gameday.experiments[0].path, PathBuf::from("a.toon"));
         assert!(gameday.load.is_some());
-        assert!(gameday.scoring.recovery_required);
+        assert!(!gameday.scoring.recovery_required);
     }
 
     #[test]
@@ -945,7 +948,10 @@ mod tests {
 
     #[test]
     fn a_load_tool_the_runner_cannot_run_makes_no_load() {
-        let Err(reason) = crate::runner::load_executor_for(&LoadTool::Jmeter) else {
+        let Err(reason) = crate::runner::load_executor_for(
+            &LoadTool::Jmeter,
+            &crate::tool_policy::ToolPolicy::without_file(),
+        ) else {
             panic!("jmeter has no adapter");
         };
 

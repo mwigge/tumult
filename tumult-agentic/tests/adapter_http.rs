@@ -263,10 +263,8 @@ async fn invoke_errors_on_an_undecodable_response_body() {
 
 #[tokio::test]
 async fn invoke_errors_when_the_endpoint_is_unreachable() {
-    // Bind and immediately drop a listener to get an address nothing serves.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    drop(listener);
+    let closed = tumult_test_utils::RefusingPort::new();
+    let addr = closed.addr();
     let adapter = HttpAgentAdapter::new(format!("http://{addr}/agent"))
         .with_timeout(Duration::from_millis(500));
 

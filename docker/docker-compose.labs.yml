@@ -26,8 +26,9 @@
 #                 share
 #   dr-setup      writes the passwords of the DR pair
 #   lab-setup     makes the lab users of Krönika (lab-runner, learner,
-#                 reviewer) and writes the tokens of lab-runner and of
-#                 learner for labs
+#                 reviewer), a second admin (second-admin), and writes the tokens of lab-runner and of
+#                 learner for labs, and the token for MCP of demo-tour, the
+#                 user the Tour and make demo-check call tumult-mcp as
 #
 # Each lab run goes to Krönika: `tumult run` sends its journal to tumultd
 # with the token of lab-runner, and its traces to the collector. The run
@@ -35,12 +36,16 @@
 # (demo/kronika/org.yaml) puts it under the legal entity Tumult Learning
 # Lab. labs never holds the bootstrap token of admin; only lab-setup does.
 #
-# The Tour calls the tools of tumult-mcp with the operator token of
-# tumult-mcp (TUMULT_MCP_TOKEN of .env). tumult-mcp sends the journal of
-# each tour run to Krönika, in the environment demo.
+# The Tour calls the tools of tumult-mcp with the token for MCP of
+# demo-tour, from the volume lab-daemon. tumult-mcp asks tumultd who the
+# token names, and asks it for each run of the Tour, in the environment
+# demo. tumultd judges the run, a person approves it, and tumultd runs it.
 #
-# Each service has a name no other file of the stack has, since compose
-# merges services of the same name. No service mounts the Docker socket.
+# Each service of the labs has a name no other file of the stack has, since
+# compose merges services of the same name. tumultd is here on purpose: it
+# adds to the service of docker-compose.kronika.yml what the demo
+# experiments need: their files, their tool policy, and docker-proxy, the
+# one service that mounts the Docker socket. No service of the labs does.
 # Each keeps the hardening of the standalone chaos lab: user 10001, a
 # read-only root, no capabilities, no new privileges, and limits. The
 # standalone chaos lab (chaos-lab/docker-compose.yml, port 8089) is
@@ -49,8 +54,103 @@
 name: tumult-demo
 
 services:
+  # ── What tumultd needs to run the demo experiments ───────────────────
+  # Compose adds these lines to tumultd of docker-compose.kronika.yml, which
+  # keeps its user, its read-only root and its dropped rights. They are in
+  # this file, as Krönika alone runs no demo experiment: there tumultd
+  # reaches no Docker. Here it reaches Docker through docker-proxy below,
+  # which passes only the calls of the demo steps. Agents do not talk to
+  # tumultd: they talk to tumult-mcp, which asks it.
+  tumultd:
+    # The network of the stack, and the one it shares with docker-proxy.
+    networks: [default, docker-calls]
+    depends_on:
+      docker-proxy:
+        condition: service_started
+    volumes:
+      - ../demo/experiments:/demo/experiments:ro
+      - ../examples:/demo/examples:ro
+      - demo-ssh-key:/demo/ssh-key:ro
+    environment:
+      # Docker as the steps reach it. The policy below passes it on to each
+      # step under step_env, and an experiment can not set it.
+      DOCKER_HOST: tcp://docker-proxy:2375
+      # The tool policy of the demo (docker/policies/demo.toon, in the image
+      # by docker/Dockerfile.tumultd). It holds all that kronika.toon lists,
+      # for the seed and its GameDay. On a service a tumult-http step goes
+      # only to a host the policy lists. The hosts, and the experiments
+      # that call them:
+      # demo-app:8080: demo-agentic, demo-agentic-trajectory, demo-container,
+      #   demo-guard-halt, demo-net, demo-postgres, demo-process, demo-stress,
+      #   demo-timewarp-clock, demo-topo-lock, demo-topo-recommended, and the examples
+      #   postgres-failover and postgres-restore-rpo that demo-check runs
+      # demo-app:9999: demo-topo-blind, whose guard calls a port nothing serves
+      # 127.0.0.1:18080: demo-net, through the proxy it starts
+      # The targets list names the containers and the database hosts that a
+      # step of a script plugin names: demo-app, demo-postgres and
+      # demo-postgres-standby. load_scripts names /demo/examples/k6, the
+      # k6 scripts of the examples, mounted read-only above.
+      # service_functions lists the marked functions the demo steps start,
+      # which a service starts only for an entry of its operator: the
+      # rehearsal functions of demo/kronika, the proxy steps of demo-net,
+      # rng-pressure and token-ttl of the timewarp demos, the CPU load of
+      # demo-stress, and the backup,
+      # the drop and the restore of the example postgres-restore-rpo. The
+      # drop and the restore name the one database they allow: orders.
+      TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
+      # The files that a step names, such as the backup of the example
+      # postgres-restore-rpo. The home of the user is read-only here.
+      TUMULT_FILES_DIR: /data/files
+    # demo-timewarp-entropy loads four workers for 20 seconds, next to the
+    # daemon. The memory of docker-compose.kronika.yml is enough: a step
+    # starts a small program, and the load is on the targets.
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+
+  # ── The one service with the Docker socket ───────────────────────────
+  # docker/docker-proxy/proxy.py passes the calls of the demo steps: read,
+  # pause, unpause, kill, stop, start and restart of demo-app, demo-postgres
+  # and demo-postgres-standby, and psql and pg_isready in the two databases.
+  # It refuses every other call, such as one that makes a container. The
+  # socket is root on the host, so no other service gets it.
+  # DOCKER_SOCKET_GID is the group of the socket, which make demo writes to
+  # .env. The health check asks Docker through the socket, so it also finds
+  # a wrong group. For the calls and the SLO of this part:
+  #   docker exec demo-docker-proxy python -B /proxy.py --status
+  docker-proxy:
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+    container_name: demo-docker-proxy
+    user: "10001:10001"
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    init: true
+    command: ["python", "-B", "/proxy.py"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker-proxy/proxy.py:/proxy.py:ro
+    networks: [docker-calls]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-B", "/proxy.py", "--health"]
+      interval: 10s
+      timeout: 10s
+      start_period: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          pids: 64
+          cpus: "0.5"
+          memory: 64M
+    restart: unless-stopped
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+
   chaos-setup:
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
     user: "0:0"
     command: ["python", "/setup.py"]
     volumes:
@@ -72,9 +172,13 @@ services:
   # ── The users of the labs in Krönika, and the token of the labs ──────
   # Runs once tumultd is healthy, and again at each start: a user that is
   # there keeps its password, and a token tumultd knows is kept. The
-  # passwords of learner and reviewer come from .env, where make demo
-  # writes them. lab-runner is an operator of every environment, since
+  # passwords of learner, reviewer and second-admin come from .env, where
+  # make demo writes them. second-admin is the other person of the example for
+  # production, where admin may not approve a run that admin asked for. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
+  # demo-tour is an operator of every environment, the least role that may
+  # start a run over MCP. Its token lives 89 days. A start with fewer than
+  # 30 days left revokes it and makes a new one.
   # The lab targets send no telemetry, so for each lab SLO tumultd does not
   # hold yet it sends 14 days of made-up traffic to the OTLP route, with
   # the ingest token. Then it saves the one SLO file of each lab target as
@@ -82,7 +186,7 @@ services:
   # with a token that lives five minutes and is never written. An SLO
   # tumultd holds already is kept, and an active one stays active.
   lab-setup:
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
     user: "0:0"
     command: ["python", "/lab_setup.py"]
     environment:
@@ -91,6 +195,7 @@ services:
       LAB_TOKEN_DIR: /lab-daemon
       LAB_LEARNER_PASSWORD: ${LAB_LEARNER_PASSWORD:-}
       LAB_REVIEWER_PASSWORD: ${LAB_REVIEWER_PASSWORD:-}
+      DEMO_SECOND_ADMIN_PASSWORD: ${DEMO_SECOND_ADMIN_PASSWORD:-}
       LAB_SLO_DIR: /lab-slos
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}
     volumes:
@@ -161,9 +266,9 @@ services:
       LAB_LEARNER_TOKEN_FILE: /lab-daemon/learner.token
       LAB_KRONIKA_URL: http://localhost:${KRONIKA_HOST_HTTP_PORT:-14318}
       LAB_OTLP_ENDPOINT: http://tumult-collector:4317
-      # The Tour calls tumult-mcp, with the token tumult-mcp takes.
+      # The Tour calls tumult-mcp as the user demo-tour.
       LAB_MCP_URL: http://tumult-mcp:3100
-      LAB_MCP_TOKEN: ${TUMULT_MCP_TOKEN:?required - run make demo, which writes .env}
+      LAB_MCP_TOKEN_FILE: /lab-daemon/demo-tour.token
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - lab-control:/control:ro
@@ -279,7 +384,7 @@ services:
   # the role orders_app of the orders app, each in a file of dr-secrets that
   # only user 10001 reads. A second start keeps them.
   dr-setup:
-    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
     user: "0:0"
     command: ["python", "/setup.py"]
     volumes:
@@ -411,6 +516,11 @@ services:
     restart: unless-stopped
     logging:
       options: {max-size: "5m", max-file: "2"}
+
+# The network of tumultd and docker-proxy alone, with no way out.
+networks:
+  docker-calls:
+    internal: true
 
 volumes:
   lab-control:

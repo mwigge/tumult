@@ -6,6 +6,8 @@
 //! span of each step says whether the step held.
 #![cfg(unix)]
 
+mod policy;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +22,6 @@ use tumult_core::runner::{
 use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, Hypothesis, Journal, Provider, Tolerance,
 };
-use tumult_exec::ProviderExecutor;
 use tumult_test_utils::{capture_spans, span_attribute};
 
 const STATUS: &str = "resilience.outcome.status";
@@ -91,7 +92,7 @@ impl Lab {
 
 /// Run `experiment` with the real executor; the journal and the spans.
 fn run(experiment: &Experiment) -> (Journal, Vec<SpanData>) {
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(policy::experiment_executor(experiment));
     let sampling = SamplingConfig {
         interval: Duration::from_millis(10),
         max_during_samples: 50,
@@ -103,7 +104,7 @@ fn run(experiment: &Experiment) -> (Journal, Vec<SpanData>) {
             experiment,
             &executor,
             &Arc::new(ControlRegistry::new()),
-            &RunConfig::default(),
+            &RunConfig::without_policy_file(),
             &sampling,
         )
         .expect("run")

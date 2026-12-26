@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use tumult_plugin::executor::{execute_script_until, ExecutorError, ScriptResult};
+use tumult_plugin::executor::{execute_script_on, ExecutorError, ScriptResult};
 
 /// Run the script at `script` of the plugin in `root` to its end.
 fn run_script(
@@ -21,10 +21,14 @@ fn run_script(
     script: &Path,
     root: &Path,
 ) -> Result<ScriptResult, ExecutorError> {
-    runtime.block_on(execute_script_until(
+    let programs = root.join(".programs");
+    tumult_plugin::programs::link_programs(&["touch".to_string()], &programs).expect("programs");
+    runtime.block_on(execute_script_on(
         script,
         root,
         &HashMap::<String, String>::new(),
+        &tumult_spawn::environment::StepEnvironment::new(root, root, &[]),
+        &programs,
         Some(Duration::from_secs(5)),
         std::future::pending(),
     ))

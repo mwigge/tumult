@@ -24,6 +24,10 @@ flowchart TD
 To learn in a browser first, or to see the whole platform with demo data,
 see [other ways to run](other-ways-to-run.md).
 
+The addresses on these pages use the default ports of the stack. A setting
+in `.env`, such as `LABS_PORT`, moves a port: `.env.example` lists them
+all, and `make demo` prints the addresses it uses.
+
 ## 1. Install
 
 You need Git, Make, Docker with Compose v2 and the Buildx plugin (Docker
@@ -57,8 +61,24 @@ export PATH="$PWD/target/release:$PATH"
 ```
 
 No Rust? Each [release](https://github.com/mwigge/tumult/releases) has
-`tumult` for Linux and macOS. Put `tumult` and `tumult-net-proxyd` from the
-archive on your `PATH`, and clone the repository for the examples.
+`tumult` ready to run. Take the archive whose name ends like this:
+
+| Your machine | Archive |
+|---|---|
+| Linux on Intel or AMD | `x86_64-unknown-linux-musl` |
+| Linux on ARM | `aarch64-unknown-linux-musl` |
+| Mac with an M chip | `aarch64-apple-darwin` |
+| Mac with an Intel chip | `x86_64-apple-darwin` |
+
+The `musl` archives start on every Linux, old or new. The
+`x86_64-unknown-linux-gnu` archive needs glibc 2.39 or newer: it starts on
+Arch Linux and Fedora 43, and not on Debian 12, Ubuntu 22.04 or Rocky
+Linux 9.
+
+Put `tumult` and `tumult-net-proxyd` from the archive on your `PATH`, and
+clone the repository for the examples. A release can come without the Mac
+archives; its notes say so. Version 3.1.3 is the last one for macOS: after
+it, Tumult is for Linux.
 
 ## 2. Start targets
 
@@ -101,7 +121,10 @@ gives the same hash. Now try more:
 |---|---|
 | Kill PostgreSQL connections | `tumult run gamedays/pg-connection-kill.toon --journal-path postgres.journal.toon` |
 | Add 200 ms network delay | `tumult run examples/pumba-latency.toon --journal-path pumba.journal.toon` |
-| Stress a host over SSH | `make ssh-key`, then `tumult run examples/ssh-remote.toon --journal-path ssh.journal.toon` |
+| Delay the loopback interface of a Linux host | `sudo "$(command -v tumult)" run examples/network-latency.toon --journal-path network.journal.toon` |
+
+`examples/ssh-remote.toon` runs commands on another host. You
+[allow each command first](../plugins/tumult-ssh.md#allow-a-command-first).
 
 A PostgreSQL failover to a standby and a restore that measures its RPO
 need the demo stack: `make demo-check` runs
@@ -135,22 +158,23 @@ make demo
 
 It prints the addresses, the web UI at <http://localhost:14318/>, the
 password of `admin` and what to try first: start a run from
-**Runs > New run**, approve it as `bob`, launch the GameDay again. One
-approval starts a run. The
+**Runs > New run**, approve it on its page, launch the GameDay again. One
+approval starts a run, and in the demo you may give it yourself. The
 [README](https://github.com/mwigge/tumult#what-the-install-starts) lists
 every service of the stack and its memory.
 
-The printed password is for the first sign-in. The UI then asks for a new
+The password of `.env` is for the first sign-in. The UI then asks for a new
 password of 12 characters or more. Tumult does not store it anywhere else,
-so keep it. If you lose it, or the sign-in says **invalid credentials**:
+so keep it. If you lose it, or the sign-in says that it is not right:
 
 ```bash
-make demo-reset  # deletes all the demo data, starts again with the printed password
+make demo-reset  # deletes all the demo data, starts again with the password of .env
 ```
 
 `make demo-stop` stops the stack and keeps its data.
 
-More in
+Do you want the web UI without the demo and without Docker? See
+[Your own server](your-own-server.md). More in
 [the whole platform](other-ways-to-run.md#the-whole-platform-in-the-web-ui).
 
 ![The Star Map on the demo data](../images/3.0/screenshots/starmap.png)
@@ -170,8 +194,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
 - [Take the tour](take-the-tour.md): your first experiment through the MCP
   server, step by step, saved in Krönika.
-- [Your first hour with Tumult](first-hour.md): the labs of the demo stack
-  on <http://localhost:8088/>, and your first chaos lesson.
+- [Your own server](your-own-server.md): the web UI without Docker, with
+  your own tests and no demo data.
 - [See your lab runs in Krönika](see-lab-runs-in-kronika.md): where a lab
   run lands, and who sees it.
 - [Reset a lab](reset-a-lab.md): set a learn lab back to its start.

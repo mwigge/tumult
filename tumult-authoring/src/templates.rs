@@ -27,6 +27,166 @@ pub struct TemplateParam {
     pub default: &'static str,
     /// One-line human description.
     pub description: &'static str,
+    /// What a value of it takes, checked before the fill.
+    pub kind: ParamKind,
+}
+
+/// What a value of a template parameter takes. A value outside it is
+/// refused before it fills the template, so no value of a template reaches
+/// a command line unless its kind bounds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamKind {
+    /// A host name or an address in the plain form the tool policy reads.
+    Host,
+    /// A TCP port: 1 to 65535, with no leading zero.
+    Port,
+    /// A whole number from `min` to `max`.
+    Whole { min: i64, max: i64 },
+    /// A duration from `min_ms` to `max_ms` milliseconds: 1 to 6 digits
+    /// with no leading zero and a unit of `s`, `m` or `h`.
+    Duration {
+        /// The shortest duration, in milliseconds.
+        min_ms: u64,
+        /// The longest duration, in milliseconds.
+        max_ms: u64,
+    },
+    /// A size: 1 to 6 digits and an optional `K`, `M` or `G`.
+    Size,
+    /// A name: 1 to 63 letters, digits, `_`, `.` and `-`, starting with a
+    /// letter or a digit.
+    Name,
+    /// A Kubernetes namespace: 1 to 63 lower case letters, digits and `-`.
+    Namespace,
+    /// A Kubernetes label selector: 1 to 200 letters, digits, `_`, `.`,
+    /// `/`, `=`, `,`, `!` and `-`.
+    Selector,
+    /// An absolute path of letters, digits, `_`, `.`, `/` and `-`, with no
+    /// `..` part.
+    Path,
+    /// An `http` or `https` URL of at most 200 characters, with no space,
+    /// quote, backtick or backslash.
+    Url,
+    /// A regular expression of 1 to 200 printable characters, with no
+    /// quote or backtick. It reaches no command line.
+    Pattern,
+}
+
+impl ParamKind {
+    /// Whether `value` is a value of this kind.
+    #[must_use]
+    pub fn takes(self, value: &str) -> bool {
+        let digits = |text: &str, most: usize| {
+            (1..=most).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
+        };
+        let chars = |text: &str, most: usize, ok: &dyn Fn(u8) -> bool| {
+            (1..=most).contains(&text.len()) && text.bytes().all(ok)
+        };
+        match self {
+            Self::Host => tumult_core::tool_policy::canonical_host(value).is_some(),
+            Self::Port => {
+                !value.starts_with('0') && digits(value, 5) && value.parse::<u16>().is_ok()
+            }
+            Self::Whole { min, max } => {
+                let unsigned = value.strip_prefix('-').unwrap_or(value);
+                digits(unsigned, 18)
+                    && (unsigned == "0" || !unsigned.starts_with('0'))
+                    && value.parse::<i64>().is_ok_and(|n| (min..=max).contains(&n))
+            }
+            Self::Duration { min_ms, max_ms } => {
+                duration_ms(value).is_some_and(|ms| (min_ms..=max_ms).contains(&ms))
+            }
+            Self::Size => {
+                let number = value.strip_suffix(['K', 'M', 'G']).unwrap_or(value);
+                digits(number, 6)
+            }
+            Self::Name => {
+                value
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphanumeric())
+                    && chars(value, 63, &|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')
+                    })
+            }
+            Self::Namespace => {
+                !value.starts_with('-')
+                    && !value.ends_with('-')
+                    && chars(value, 63, &|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
+                    })
+            }
+            Self::Selector => chars(value, 200, &|b| {
+                b.is_ascii_alphanumeric()
+                    || matches!(b, b'_' | b'.' | b'/' | b'=' | b',' | b'!' | b'-')
+            }),
+            Self::Path => {
+                value.starts_with('/')
+                    && !value.split('/').any(|part| part == "..")
+                    && chars(value, 200, &|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b'-')
+                    })
+            }
+            Self::Url => {
+                let rest = value
+                    .strip_prefix("https://")
+                    .or_else(|| value.strip_prefix("http://"));
+                rest.is_some_and(|rest| {
+                    !rest.starts_with('/')
+                        && chars(rest, 192, &|b| {
+                            b.is_ascii_graphic() && !matches!(b, b'"' | b'`' | b'\\' | b'\'')
+                        })
+                })
+            }
+            Self::Pattern => chars(value, 200, &|b| {
+                (b.is_ascii_graphic() || b == b' ') && !matches!(b, b'"' | b'`')
+            }),
+        }
+    }
+
+    /// What a value of this kind is, in words.
+    #[must_use]
+    pub fn describe(self) -> String {
+        match self {
+            Self::Host => "a host name or an address in its plain form".into(),
+            Self::Port => "a port from 1 to 65535".into(),
+            Self::Whole { min, max } => format!("a whole number from {min} to {max}"),
+            Self::Duration { min_ms, max_ms } => format!(
+                "a duration from {} to {}, such as 30s or 5m",
+                shown_ms(min_ms),
+                shown_ms(max_ms)
+            ),
+            Self::Size => "a size such as 256M".into(),
+            Self::Name => "a name of letters, digits, '_', '.' and '-'".into(),
+            Self::Namespace => "a Kubernetes namespace".into(),
+            Self::Selector => "a Kubernetes label selector".into(),
+            Self::Path => "an absolute path of letters, digits, '_', '.', '/' and '-'".into(),
+            Self::Url => "an http or https URL".into(),
+            Self::Pattern => "a regular expression of printable characters".into(),
+        }
+    }
+}
+
+/// The milliseconds of the duration `value`: 1 to 6 digits with no leading
+/// zero and a unit of `s`, `m` or `h`.
+fn duration_ms(value: &str) -> Option<u64> {
+    let units: [(&str, u64); 3] = [("s", 1_000), ("m", 60_000), ("h", 3_600_000)];
+    units.iter().find_map(|(unit, factor)| {
+        let number = value.strip_suffix(unit)?;
+        let plain = (1..=6).contains(&number.len())
+            && number.bytes().all(|b| b.is_ascii_digit())
+            && !(number.len() > 1 && number.starts_with('0'));
+        plain.then(|| number.parse::<u64>().ok().map(|n| n * factor))?
+    })
+}
+
+/// `ms` milliseconds in the largest unit that holds it whole.
+fn shown_ms(ms: u64) -> String {
+    match ms {
+        _ if ms.is_multiple_of(3_600_000) => format!("{}h", ms / 3_600_000),
+        _ if ms.is_multiple_of(60_000) => format!("{}m", ms / 60_000),
+        _ if ms.is_multiple_of(1_000) => format!("{}s", ms / 1_000),
+        _ => format!("{ms}ms"),
+    }
 }
 
 /// A curated starter template.
@@ -45,109 +205,199 @@ pub struct Template {
 }
 
 macro_rules! param {
-    ($name:literal, $default:literal, $desc:literal) => {
+    ($name:literal, $default:literal, $desc:literal, $kind:expr) => {
         TemplateParam {
             name: $name,
             default: $default,
             description: $desc,
+            kind: $kind,
         }
     };
 }
+
+/// Seconds of a stress or a wait in a template.
+const SECONDS: ParamKind = ParamKind::Whole { min: 1, max: 3600 };
+
+/// Workers of a stress in a template.
+const WORKERS: ParamKind = ParamKind::Whole { min: 1, max: 64 };
 
 const NET_LATENCY_PARAMS: &[TemplateParam] = &[
     param!(
         "target",
         "127.0.0.1",
-        "Host to ping for the steady-state probe"
+        "Host to ping for the steady-state probe",
+        ParamKind::Host
     ),
-    param!("iface", "lo", "Network interface to apply netem to"),
-    param!("delay", "100ms", "Added latency, e.g. 100ms"),
+    param!(
+        "iface",
+        "lo",
+        "Network interface to apply netem to",
+        ParamKind::Name
+    ),
+    param!(
+        "delay_ms",
+        "100",
+        "Added latency in milliseconds",
+        ParamKind::Whole {
+            min: 1,
+            max: 60_000
+        }
+    ),
 ];
 
 const PG_KILL_PARAMS: &[TemplateParam] = &[
     param!(
         "container",
         "docker-postgres-1",
-        "PostgreSQL container name"
+        "PostgreSQL container name",
+        ParamKind::Name
     ),
-    param!("pg_user", "tumult", "PostgreSQL user"),
-    param!("pg_database", "tumult_test", "PostgreSQL database"),
+    param!("pg_user", "tumult", "PostgreSQL user", ParamKind::Name),
+    param!(
+        "pg_database",
+        "tumult_test",
+        "PostgreSQL database",
+        ParamKind::Name
+    ),
 ];
 
 const CPU_STRESS_PARAMS: &[TemplateParam] = &[
-    param!("target", "localhost", "Logical target label"),
-    param!("cpus", "2", "Number of CPU workers"),
-    param!("duration", "5s", "Stress duration, e.g. 5s"),
+    param!(
+        "target",
+        "localhost",
+        "Logical target label",
+        ParamKind::Name
+    ),
+    param!("cpus", "2", "Number of CPU workers", WORKERS),
+    param!("seconds", "5", "Stress duration in seconds", SECONDS),
 ];
 
 const MEMORY_STRESS_PARAMS: &[TemplateParam] = &[
-    param!("target", "localhost", "Logical target label"),
-    param!("workers", "1", "Number of VM stress workers"),
-    param!("bytes", "256M", "Memory per worker, e.g. 256M"),
-    param!("duration", "5s", "Stress duration, e.g. 5s"),
+    param!(
+        "target",
+        "localhost",
+        "Logical target label",
+        ParamKind::Name
+    ),
+    param!("workers", "1", "Number of VM stress workers", WORKERS),
+    param!(
+        "bytes",
+        "256M",
+        "Memory per worker, e.g. 256M",
+        ParamKind::Size
+    ),
+    param!("seconds", "5", "Stress duration in seconds", SECONDS),
 ];
 
 const REDIS_FLUSH_PARAMS: &[TemplateParam] = &[
-    param!("container", "docker-redis-1", "Redis container name"),
+    param!(
+        "container",
+        "docker-redis-1",
+        "Redis container name",
+        ParamKind::Name
+    ),
     param!(
         "scratch_db",
         "15",
-        "Redis logical DB index to seed and flush"
+        "Redis logical DB index to seed and flush",
+        ParamKind::Whole { min: 1, max: 15 }
     ),
 ];
 
 const CONTAINER_PAUSE_PARAMS: &[TemplateParam] = &[param!(
     "container",
     "docker-redis-1",
-    "Container to pause and unpause"
+    "Container to pause and unpause",
+    ParamKind::Name
 )];
 
+/// The SSH steps of `ssh-stress` take any host key and keep none, as the
+/// SSH examples do and as the old `ssh -o StrictHostKeyChecking=no -o
+/// UserKnownHostsFile=/dev/null` did: no `known_hosts` file is read or
+/// written. They wait 10 s for the connection and 10 s (30 s for the
+/// stress) for the command, as the old steps did.
 const SSH_STRESS_PARAMS: &[TemplateParam] = &[
-    param!("ssh_host", "localhost", "SSH host"),
-    param!("ssh_port", "12222", "SSH port"),
-    param!("ssh_user", "tumult", "SSH user"),
-    param!("ssh_key", "/tmp/tumult-test-key", "SSH private key path"),
-    param!("cpus", "1", "Number of remote CPU workers"),
-    param!("duration", "3s", "Remote stress duration, e.g. 3s"),
+    param!("ssh_host", "localhost", "SSH host", ParamKind::Host),
+    param!("ssh_port", "12222", "SSH port", ParamKind::Port),
+    param!("ssh_user", "tumult", "SSH user", ParamKind::Name),
+    param!(
+        "ssh_key",
+        "/tmp/tumult-test-key",
+        "SSH private key path",
+        ParamKind::Path
+    ),
+    param!("cpus", "1", "Number of remote CPU workers", WORKERS),
+    param!(
+        "duration",
+        "3s",
+        "Remote stress duration, e.g. 3s",
+        ParamKind::Duration {
+            min_ms: 1_000,
+            max_ms: 3_600_000,
+        }
+    ),
 ];
 
 const K8S_POD_PARAMS: &[TemplateParam] = &[
-    param!("namespace", "default", "Kubernetes namespace"),
-    param!("deployment", "nginx-test", "Deployment name to scale"),
+    param!(
+        "namespace",
+        "default",
+        "Kubernetes namespace",
+        ParamKind::Namespace
+    ),
+    param!(
+        "deployment",
+        "nginx-test",
+        "Deployment name to scale",
+        ParamKind::Name
+    ),
     param!(
         "label_selector",
         "app=nginx-test",
-        "Pod label selector for readiness"
+        "Pod label selector for readiness",
+        ParamKind::Selector
     ),
-    param!("replicas", "2", "Steady-state replica count to restore"),
+    param!(
+        "replicas",
+        "2",
+        "Steady-state replica count to restore",
+        ParamKind::Whole { min: 1, max: 100 }
+    ),
     param!(
         "scaled_replicas",
         "1",
-        "Reduced replica count during the fault"
+        "Reduced replica count during the fault",
+        ParamKind::Whole { min: 0, max: 100 }
     ),
 ];
 
 const CLOCK_SKEW_PARAMS: &[TemplateParam] = &[
-    param!("target", "demo-app", "Logical target label"),
+    param!(
+        "target",
+        "demo-app",
+        "Logical target label",
+        ParamKind::Name
+    ),
     param!(
         "health_url",
         "http://demo-app:8080/health",
-        "Health endpoint URL"
+        "Health endpoint URL",
+        ParamKind::Url
     ),
     param!(
         "health_pattern",
         "ok",
-        "Regex the health response must match"
+        "Regex the health response must match",
+        ParamKind::Pattern
     ),
     param!(
         "skew_seconds",
         "3600",
-        "Seconds to skew the perceived clock forward"
-    ),
-    param!(
-        "plugins_dir",
-        "/opt/tumult/plugins",
-        "Directory the timewarp plugin is installed under"
+        "Seconds to skew the perceived clock forward",
+        ParamKind::Whole {
+            min: -86_400,
+            max: 86_400
+        }
     ),
 ];
 
@@ -155,18 +405,33 @@ const AGENTIC_SMOKE_PARAMS: &[TemplateParam] = &[
     param!(
         "scenario",
         "malformed-json-recovery",
-        "Agentic scenario pack name"
+        "Agentic scenario pack name",
+        ParamKind::Name
     ),
-    param!("adapter", "fake-http", "Deterministic local adapter"),
+    param!(
+        "adapter",
+        "fake-http",
+        "Deterministic local adapter",
+        ParamKind::Name
+    ),
     param!(
         "contract",
         "recovers-from-malformed-output",
-        "Contract asserted after the fault"
+        "Contract asserted after the fault",
+        ParamKind::Name
     ),
 ];
 
-/// The name of the starter template: a first experiment that reads the
-/// local system and injects no fault. `tumult init` writes it.
+const DR_STARTER_PARAMS: &[TemplateParam] = &[param!(
+    "down_s",
+    "4",
+    "Seconds the service stays down. The target is 30",
+    ParamKind::Whole { min: 2, max: 55 }
+)];
+
+/// The name of the starter template: a first experiment that takes a file of
+/// its own run away and puts it back, so it runs on any machine. `tumult
+/// init` writes it.
 pub const STARTER: &str = "starter";
 
 /// All curated templates, in a stable order.
@@ -175,14 +440,21 @@ pub fn all_templates() -> Vec<Template> {
     vec![
         Template {
             name: STARTER,
-            description: "A first experiment: read the local system, inject no fault",
+            description: "A first experiment: take a file away, see it gone, put it back. Needs nothing but Tumult",
             domain: Domain::Other,
             params: &[],
             body: include_str!("templates/starter.toon"),
         },
         Template {
+            name: "dr-starter",
+            description: "A first disaster recovery test: measure how long a service is away, against a target. Needs nothing but Tumult",
+            domain: Domain::Other,
+            params: DR_STARTER_PARAMS,
+            body: include_str!("templates/dr-starter.toon"),
+        },
+        Template {
             name: "net-latency",
-            description: "Add network latency (tc netem) and verify connectivity survives",
+            description: "Add network latency (tc netem, Linux with root) and verify connectivity survives",
             domain: Domain::Network,
             params: NET_LATENCY_PARAMS,
             body: include_str!("templates/net-latency.toon"),
@@ -314,6 +586,19 @@ impl Template {
         for (k, v) in overrides {
             vars.insert(k.clone(), v.clone());
         }
+        for param in self.params {
+            if !vars
+                .get(param.name)
+                .is_some_and(|value| param.kind.takes(value))
+            {
+                return Err(AuthoringError::BadOverride(format!(
+                    "the value of '{}' of template '{}' is not {}",
+                    param.name,
+                    self.name,
+                    param.kind.describe()
+                )));
+            }
+        }
 
         let experiment =
             parse_experiment(self.body).map_err(|e| AuthoringError::Instantiate(e.to_string()))?;
@@ -430,18 +715,20 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn there_are_eleven_templates_with_unique_names() {
+    fn there_are_twelve_templates_with_unique_names() {
         let templates = all_templates();
-        assert_eq!(templates.len(), 11);
+        assert_eq!(templates.len(), 12);
         let mut names: Vec<&str> = templates.iter().map(|t| t.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 11, "template names must be unique");
+        assert_eq!(names.len(), 12, "template names must be unique");
     }
 
     /// A catalog with the plugin `lab-target`, one action and one probe.
     fn lab_catalog() -> FaultCatalog {
         let entry = |name: &str, kind: ActionKind| CatalogAction {
+            takes_no_arguments: false,
+            on_a_service: None,
             plugin: "lab-target".into(),
             name: name.into(),
             description: String::new(),
@@ -449,6 +736,7 @@ mod tests {
             args: vec![],
         };
         FaultCatalog {
+            plugins: Vec::new(),
             domains: vec![crate::catalog::CatalogDomain {
                 domain: Domain::Other,
                 label: "Other".into(),
@@ -466,17 +754,35 @@ mod tests {
     }
 
     #[test]
-    fn the_starter_reads_the_local_system_and_injects_no_fault() {
+    fn the_starter_shows_each_part_of_an_experiment_with_the_rehearsal_plugin_only() {
         let experiment = starter().unwrap();
 
-        assert!(experiment.steady_state_hypothesis.is_some());
-        assert_eq!(experiment.method.len(), 2);
-        assert!(experiment
-            .method
+        let steady = experiment.steady_state_hypothesis.as_ref().unwrap();
+        assert_eq!(steady.probes.len(), 1);
+        let kinds: Vec<_> = experiment.method.iter().map(|s| &s.activity_type).collect();
+        assert_eq!(
+            kinds,
+            [
+                &ActivityType::Action,
+                &ActivityType::Probe,
+                &ActivityType::Action
+            ],
+            "a fault, a probe during it and the repair"
+        );
+        assert_eq!(experiment.rollbacks.len(), 1);
+        let providers = steady
+            .probes
             .iter()
-            .all(|step| step.activity_type == ActivityType::Probe
-                && matches!(step.provider, Provider::Process { .. })));
-        assert!(experiment.rollbacks.is_empty());
+            .chain(&experiment.method)
+            .chain(&experiment.rollbacks)
+            .map(|step| &step.provider)
+            .chain(experiment.controls.iter().map(|control| &control.provider));
+        for provider in providers {
+            assert!(
+                matches!(provider, Provider::Script { plugin, .. } if plugin == "tumult-rehearsal"),
+                "{provider:?}"
+            );
+        }
     }
 
     #[test]
@@ -491,14 +797,14 @@ mod tests {
                 if plugin == "lab-target" && function == "read"),
             "{first:?}"
         );
-        assert_eq!(experiment.method.len(), 3);
+        assert_eq!(experiment.method.len(), 1 + starter().unwrap().method.len());
     }
 
     #[test]
     fn the_starter_for_a_native_plugin_is_the_plain_starter() {
         // Native plugins are compiled in, not in the script catalog: `tumult
         // init --plugin tumult-kubernetes` worked before and still works.
-        let empty = FaultCatalog { domains: vec![] };
+        let empty = FaultCatalog::default();
 
         let experiment = starter_for(&empty, "tumult-kubernetes").unwrap();
 
@@ -514,7 +820,7 @@ mod tests {
             "no script plugin 'lab-cache' with a probe is installed \
              (plugins with a probe: lab-target)"
         );
-        let empty = FaultCatalog { domains: vec![] };
+        let empty = FaultCatalog::default();
         assert!(starter_for(&empty, "lab-target")
             .unwrap_err()
             .to_string()
@@ -539,6 +845,263 @@ mod tests {
                 template.name
             );
         }
+    }
+
+    /// The steps of a template body that run a program, each with its
+    /// program and its arguments.
+    fn programs_of(body: &str) -> Vec<(String, Vec<String>)> {
+        let experiment = parse_experiment(body).unwrap();
+        let probes = experiment
+            .steady_state_hypothesis
+            .into_iter()
+            .flat_map(|h| h.probes);
+        experiment
+            .method
+            .into_iter()
+            .chain(experiment.rollbacks)
+            .chain(probes)
+            .filter_map(|step| match step.provider {
+                Provider::Process {
+                    path, arguments, ..
+                } => Some((path, arguments)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A value of a template reaches a shell line only as one of the
+    /// arguments after it, `$1` and on: never in the program or the line.
+    #[test]
+    fn no_template_pastes_a_value_into_a_shell_line() {
+        let pasted: Vec<String> = all_templates()
+            .iter()
+            .flat_map(|template| {
+                programs_of(template.body)
+                    .into_iter()
+                    .filter(|(path, arguments)| {
+                        let line = match arguments.first().map(String::as_str) {
+                            Some("-c") => arguments.get(1),
+                            _ => None,
+                        };
+                        path.contains("${")
+                            || line.is_some_and(|line| line.contains("${"))
+                            || (line.is_none() && arguments.iter().any(|a| a.contains("${")))
+                    })
+                    .map(move |(path, arguments)| {
+                        format!("{}: {path} {}", template.name, arguments.join(" "))
+                    })
+            })
+            .collect();
+
+        assert!(pasted.is_empty(), "{}", pasted.join("\n"));
+    }
+
+    #[test]
+    fn every_parameter_has_a_kind_its_default_fits() {
+        for template in all_templates() {
+            for param in template.params {
+                assert!(
+                    param.kind.takes(param.default),
+                    "{} {} {}",
+                    template.name,
+                    param.name,
+                    param.default
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_outside_the_kind_of_its_parameter_is_refused_before_the_fill() {
+        let ssh = find_template("ssh-stress").unwrap();
+        for (name, value) in [
+            ("cpus", "1; reboot"),
+            ("cpus", "0"),
+            ("cpus", "65"),
+            ("duration", "3s && id"),
+            ("duration", "3"),
+            ("ssh_port", "022"),
+            ("ssh_host", "a b"),
+            ("ssh_host", "0x7f.1"),
+            ("ssh_user", "-oProxyCommand=x"),
+            ("ssh_key", "../key"),
+        ] {
+            let error = ssh
+                .instantiate(&HashMap::from([(name.to_string(), value.to_string())]))
+                .unwrap_err();
+            let AuthoringError::BadOverride(error) = error else {
+                panic!("{name}={value}: {error}");
+            };
+            let kind = ssh.param(name).unwrap().kind.describe();
+            assert_eq!(
+                error,
+                format!("the value of '{name}' of template 'ssh-stress' is not {kind}"),
+                "{name}={value}"
+            );
+        }
+        assert_eq!(
+            WORKERS.describe(),
+            "a whole number from 1 to 64",
+            "the words of a kind"
+        );
+        let filled = ssh
+            .instantiate(&HashMap::from([
+                ("cpus".to_string(), "4".to_string()),
+                ("duration".to_string(), "10s".to_string()),
+            ]))
+            .unwrap();
+        let Provider::Native { arguments, .. } = &filled.method[0].provider else {
+            panic!("a native step");
+        };
+        assert_eq!(
+            arguments["command"],
+            "stress-ng --cpu 4 --timeout 10s --metrics-brief 2>&1 | tail -1"
+        );
+        for (kind, good, bad) in [
+            (ParamKind::Size, "256M", "256MB"),
+            (ParamKind::Namespace, "shop-1", "Shop"),
+            (ParamKind::Selector, "app=web,tier!=db", "app=web; x"),
+            (ParamKind::Url, "http://demo-app:8080/health", "http://a b"),
+            (ParamKind::Pattern, "ok|all good", "a\"b"),
+            (ParamKind::Path, "/keys/lab", "/keys/../lab"),
+            (ParamKind::Path, "/keys/lab", "keys/lab"),
+            (ParamKind::Whole { min: -5, max: 5 }, "-5", "-05"),
+            (ParamKind::Name, "docker-redis-1", "-x"),
+            (ParamKind::Host, "Demo-Redis", "1.2.3"),
+        ] {
+            assert!(kind.takes(good), "{kind:?} {good}");
+            assert!(!kind.takes(bad), "{kind:?} {bad}");
+        }
+    }
+
+    /// Each value a template pastes into a command of a native step, such
+    /// as the remote command of `tumult-ssh`, comes from a parameter whose
+    /// kind bounds it to digits, a name or a duration.
+    #[test]
+    fn a_value_pasted_into_a_command_of_a_native_step_is_bounded_by_its_kind() {
+        let mut free = Vec::new();
+        for template in all_templates() {
+            let experiment = parse_experiment(template.body).unwrap();
+            for step in experiment.method.iter().chain(&experiment.rollbacks) {
+                let Provider::Native { arguments, .. } = &step.provider else {
+                    continue;
+                };
+                for (name, value) in arguments {
+                    let a_command = name == "command" || name.ends_with("_cmd");
+                    let Some(text) = value.as_str().filter(|_| a_command) else {
+                        continue;
+                    };
+                    for pasted in text.split("${").skip(1) {
+                        let param = pasted.split('}').next().unwrap_or_default();
+                        let bounded = template.param(param).is_some_and(|p| {
+                            matches!(
+                                p.kind,
+                                ParamKind::Whole { .. }
+                                    | ParamKind::Duration { .. }
+                                    | ParamKind::Size
+                                    | ParamKind::Port
+                                    | ParamKind::Name
+                            )
+                        });
+                        if !bounded {
+                            free.push(format!("{} {} {param}", template.name, step.name));
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(free.is_empty(), "{free:#?}");
+    }
+
+    #[test]
+    fn the_latency_template_delays_and_resets_the_interface_with_the_network_plugin() {
+        let template = find_template("net-latency").unwrap();
+        let experiment = template
+            .instantiate(&HashMap::from([
+                ("iface".to_string(), "eth1".to_string()),
+                ("delay_ms".to_string(), "250".to_string()),
+            ]))
+            .unwrap();
+        let step = |name: &str| {
+            experiment
+                .method
+                .iter()
+                .chain(&experiment.rollbacks)
+                .find(|step| step.name == name)
+                .map(|step| match &step.provider {
+                    Provider::Script {
+                        plugin,
+                        function,
+                        arguments,
+                        ..
+                    } => {
+                        assert_eq!(plugin, "tumult-network");
+                        (function.clone(), arguments.clone())
+                    }
+                    other => panic!("{name}: {other:?}"),
+                })
+                .unwrap()
+        };
+
+        let (function, arguments) = step("add-latency");
+        assert_eq!(function, "add-latency");
+        assert_eq!(arguments["interface"], "eth1");
+        assert_eq!(arguments["delay_ms"].to_string().trim_matches('"'), "250");
+        for reset in ["reset-tc", "ensure-tc-reset"] {
+            let (function, arguments) = step(reset);
+            assert_eq!(function, "reset-tc");
+            assert_eq!(arguments["interface"], "eth1");
+        }
+    }
+
+    #[test]
+    fn the_ssh_template_takes_any_host_key_keeps_none_and_waits_as_before() {
+        let template = find_template("ssh-stress").unwrap();
+        let experiment = template
+            .instantiate(&HashMap::from([
+                ("ssh_port".to_string(), "2222".to_string()),
+                ("duration".to_string(), "7s".to_string()),
+            ]))
+            .unwrap();
+        let probes = experiment
+            .steady_state_hypothesis
+            .iter()
+            .flat_map(|hypothesis| hypothesis.probes.iter());
+        let steps: Vec<_> = experiment.method.iter().chain(probes).collect();
+
+        assert_eq!(steps.len(), 3);
+        for step in steps {
+            let Provider::Native {
+                plugin,
+                function,
+                arguments,
+            } = &step.provider
+            else {
+                panic!("{}: {:?}", step.name, step.provider);
+            };
+            let waits = if step.name == "ssh-cpu-stress" {
+                30
+            } else {
+                10
+            };
+            assert_eq!(
+                (plugin.as_str(), function.as_str()),
+                ("tumult-ssh", "execute")
+            );
+            assert_eq!(arguments["host_key_policy"], "accept-any", "{}", step.name);
+            assert_eq!(arguments["port"], "2222", "{}", step.name);
+            assert_eq!(arguments["connect_timeout_s"], 10, "{}", step.name);
+            assert_eq!(arguments["command_timeout_s"], waits, "{}", step.name);
+        }
+        let stress = &experiment.method[0].provider;
+        let Provider::Native { arguments, .. } = stress else {
+            panic!("{stress:?}");
+        };
+        assert_eq!(
+            arguments["command"],
+            "stress-ng --cpu 1 --timeout 7s --metrics-brief 2>&1 | tail -1"
+        );
     }
 
     #[test]
@@ -589,9 +1152,9 @@ mod tests {
 
     #[test]
     fn parse_overrides_splits_key_value() {
-        let parsed = parse_overrides(&["target=demo".into(), "delay=200ms".into()]).unwrap();
+        let parsed = parse_overrides(&["target=demo".into(), "delay_ms=200".into()]).unwrap();
         assert_eq!(parsed["target"], "demo");
-        assert_eq!(parsed["delay"], "200ms");
+        assert_eq!(parsed["delay_ms"], "200");
         assert!(parse_overrides(&["novalue".into()]).is_err());
     }
 
@@ -605,6 +1168,55 @@ mod tests {
             matches!(err, AuthoringError::BadOverride(ref entry) if entry == "broken"),
             "the malformed entry must be named: {err}"
         );
+    }
+
+    #[test]
+    fn a_duration_of_a_template_is_bounded_by_the_template() {
+        let takes = |template: &str, param: &str, value: &str| {
+            find_template(template)
+                .and_then(|t| t.param(param).map(|p| p.kind))
+                .expect("the parameter")
+                .takes(value)
+        };
+        for value in ["1s", "60m", "1h", "3600s"] {
+            assert!(takes("ssh-stress", "duration", value), "{value}");
+        }
+        // stress-ng reads no `ms`, and a timeout of 0 runs for ever.
+        for value in [
+            "0s", "0ms", "999ms", "1000ms", "61m", "2h", "3601s", "0001s", "1234567s",
+        ] {
+            assert!(!takes("ssh-stress", "duration", value), "{value}");
+        }
+        for value in ["1", "100", "60000"] {
+            assert!(takes("net-latency", "delay_ms", value), "{value}");
+        }
+        for value in ["0", "60001", "100ms", "1s"] {
+            assert!(!takes("net-latency", "delay_ms", value), "{value}");
+        }
+        let describe = |template: &str, param: &str| {
+            find_template(template)
+                .and_then(|t| t.param(param).map(|p| p.kind))
+                .expect("the parameter")
+                .describe()
+        };
+        assert_eq!(
+            describe("ssh-stress", "duration"),
+            "a duration from 1s to 1h, such as 30s or 5m"
+        );
+        let from_none = ParamKind::Duration {
+            min_ms: 0,
+            max_ms: 90_000,
+        };
+        let minutes = ParamKind::Duration {
+            min_ms: 60_000,
+            max_ms: 120_000,
+        };
+        assert_eq!(
+            minutes.describe(),
+            "a duration from 1m to 2m, such as 30s or 5m"
+        );
+        assert!(from_none.takes("0s"));
+        assert!(!from_none.takes("00s"));
     }
 
     #[test]
@@ -628,5 +1240,17 @@ mod tests {
         assert!(message.contains("'contianer'"), "{message}");
         assert!(message.contains("container-pause"), "{message}");
         assert!(message.contains("container"), "{message}");
+    }
+
+    #[test]
+    fn a_limit_is_shown_in_the_largest_unit_that_holds_it_whole() {
+        for (ms, shown) in [
+            (7_200_000, "2h"),
+            (5_400_000, "90m"),
+            (90_000, "90s"),
+            (1_500, "1500ms"),
+        ] {
+            assert_eq!(super::shown_ms(ms), shown);
+        }
     }
 }

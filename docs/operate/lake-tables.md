@@ -48,9 +48,11 @@ steady_state_hypothesis:
     - name: answers
       activity_type: probe
       provider:
-        type: process
-        path: sh
-        arguments[2]: "-c", "echo ok"
+        type: native
+        plugin: tumult-hold
+        function: noop
+        arguments:
+          text: ok
       tolerance:
         type: regex
         pattern: "ok"
@@ -59,9 +61,11 @@ method[1]:
   - name: restart
     activity_type: action
     provider:
-      type: process
-      path: sh
-      arguments[2]: "-c", "sleep 1"
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 1
 ```
 
 The run prints:
@@ -117,7 +121,7 @@ The run sent no trace, so `run_roots` lists it with `journal_only` `true`.
 Each open also writes 35 `compliance_article` nodes, such as
 `compliance:DORA/Art.24`.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-lake-tour.png, tumult analyze --query on the table experiments, then on activity_results, of the run Lake tour. -->
+![tumult analyze --query on the table experiments, then on activity_results, of the run Lake tour](../images/3.1.2/screenshots/terminal-lake-tour.png)
 
 ## The tables, by area
 

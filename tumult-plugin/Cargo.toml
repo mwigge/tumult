@@ -7,21 +7,37 @@ license.workspace = true
 description = "Plugin system for the Tumult resilience intelligence platform"
 
 [dependencies]
+# The one reader and writer of TOON.
+tumult-core = { path = "../tumult-core" }
 tumult-otel = { path = "../tumult-otel" }
 tumult-spawn = { path = "../tumult-spawn" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-toon-format = { workspace = true }
 tokio = { workspace = true, features = ["process"] }
 async-trait = { workspace = true }
 thiserror = { workspace = true }
 opentelemetry = { workspace = true }
 tracing = { workspace = true }
 libc = { workspace = true }
+sha2 = { workspace = true }
+# The patterns that a manifest gives its arguments.
+regex-lite = { workspace = true }
+# The output of a package manager goes to a file with no name.
+tempfile = { workspace = true }
+
+[features]
+# Only for the tests of the workspace: TUMULT_TEST_SYSTEM_PATH replaces the
+# system path that the programs of a script are looked up on, and
+# TUMULT_TEST_SYSTEM_ROOT the system a package is installed on.
+test-programs = []
+
+[build-dependencies]
+# The build takes the digest of each bundled plugin tree.
+sha2 = { workspace = true }
 
 [dev-dependencies]
+toon-format = { workspace = true }
 opentelemetry_sdk = { workspace = true }
-tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["otel"] }
 

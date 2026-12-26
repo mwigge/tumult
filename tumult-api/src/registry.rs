@@ -29,7 +29,9 @@ pub(crate) struct Registration {
 }
 
 /// Register one definition by content hash (dedup: an identical TOON lands
-/// on the existing row, reported with `registered: false`). `gameday`
+/// on the existing row, reported with `registered: false`). A draft with the
+/// same text is no such row: the file gets one of its own, as when there were
+/// no draft, and the draft stays as it is. `gameday`
 /// selects the registry `kind` (`'gameday'` vs the NULL experiment
 /// default). The dedup lookup runs before the wired-ness check so a dedup
 /// hit answers even when the API has no ingest handle; `not_wired` is the

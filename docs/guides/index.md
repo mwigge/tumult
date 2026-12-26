@@ -2,6 +2,8 @@
 title: Guides
 nav_order: 3
 has_children: true
+# The page links its child pages, so no list of them at the end.
+has_toc: false
 ---
 
 # Guides
@@ -11,14 +13,15 @@ The guides follow that loop, grouped by task.
 
 ![The evidence loop](../images/3.0/diagrams/flow-evidence-loop.svg)
 
-To test disaster recovery and robustness, read
-[Disaster recovery](disaster-recovery.md).
-
-To plan a GameDay with your teams and read its score, read
-[GameDays](gamedays.md).
-
-To see every way a run starts, from the person or program that starts it
-to the lake rows it writes, read [How a run starts](how-a-run-starts.md).
+| You want to | Start with |
+|---|---|
+| Write an experiment, add load, or run it on a timer | [Run experiments](run-experiments.md) |
+| See every way a run starts, and the lake rows it writes | [How a run starts](how-a-run-starts.md) |
+| Test that a system comes back in time, with its data | [Disaster recovery](disaster-recovery.md) |
+| Plan a GameDay with your teams and read its score | [GameDays](gamedays.md) |
+| Bring in traces, metrics and logs of your services | [Send telemetry](send-telemetry.md) |
+| Read scores, verdicts, forecasts and the Star Map | [Read the evidence](read-the-evidence.md) |
+| Let an agent use Tumult, or test an agent | [Work with AI agents](ai-agents.md) |
 
 New here? Start with [Get started](../get-started/index.md). How a run works
 is under [Concepts](../concepts/index.md), every command under

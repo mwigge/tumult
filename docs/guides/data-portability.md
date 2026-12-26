@@ -16,7 +16,7 @@ reading the evidence in other tools, and for moving runs.
 | You want to | Use | What you get | Credentials? | Brings back a working install? |
 |---|---|---|---|---|
 | Recover after a loss | `tumult store backup`, then `tumult store restore` | A backup folder | Yes | Yes |
-| Go back to the build before an upgrade | The copy before an upgrade | `lake.duckdb.v33-to-v34.bak` | Yes | Yes, with the older build |
+| Go back to the build before an upgrade | The copy before an upgrade | `lake.duckdb.v34-to-v37.bak` | Yes | Yes, with the older build |
 | Read the evidence in other tools, or keep it long term | The portable archive | Parquet per table and `_meta.json` | No | No |
 | Move runs and their evidence to another store | `tumult store export`, then `tumult import` | 6 Parquet files | No | No |
 
@@ -45,7 +45,7 @@ reading the evidence in other tools, and for moving runs.
 4. Point `TUMULT_LAKE_PATH` at the restored file, review its schedules and
    webhooks, then start the daemon.
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/terminal-store-backup-restore.png, tumult store backup and tumult store restore in a terminal, with the folder the backup wrote. -->
+![tumult store backup and tumult store restore in a terminal, with the folder the backup wrote](../images/3.1.2/screenshots/terminal-store-backup-restore.png)
 
 ### The backup folder
 
@@ -90,9 +90,9 @@ next to it, then upgrades the lake. The log has the event
 
 | Lake | Copy |
 |---|---|
-| `/srv/tumult/lake.duckdb` at schema 33, opened by a build of schema 34 | `/srv/tumult/lake.duckdb.v33-to-v34.bak` |
+| `/srv/tumult/lake.duckdb` at schema 34, opened by a build of schema 37 | `/srv/tumult/lake.duckdb.v34-to-v37.bak` |
 | A new lake, or one that is up to date | No copy |
-| The next upgrade of the same lake | A copy named for that upgrade, and the copy `v33-to-v34` is removed |
+| The next upgrade of the same lake | A copy named for that upgrade, and the copy `v34-to-v37` is removed |
 
 To go back, stop Tumult and copy the `.bak` file to a new name in the same
 folder. Point `TUMULT_LAKE_PATH` at it and start the older build. Tumult
@@ -103,7 +103,7 @@ The copy needs as much free disk as the lake. When the copy fails, the open
 stops and changes nothing:
 
 ```text
-could not copy the lake to /srv/tumult/lake.duckdb.v33-to-v34.bak before the upgrade from schema v33 to v34, so no schema step ran and the lake stays as it was: No space left on device (os error 28)
+could not copy the lake to /srv/tumult/lake.duckdb.v34-to-v37.bak before the upgrade from schema v34 to v37, so no schema step ran and the lake stays as it was: No space left on device (os error 28)
 ```
 
 Free space or fix the folder of the lake, then start Tumult again. The copy
@@ -171,7 +171,7 @@ What the archive holds (61 tables) and leaves out (10):
 | Approvals, schedules, the graph, autopilot and agentic runs | The schema tables and the sightings backfill cursor |
 | The function register, daily DORA history, SLOs, incidents, imported registers | |
 
-<!-- Screenshot to come: docs/images/3.1.2/screenshots/lake-archive-folder.png, the folder of a portable archive after POST /api/lake/export on the demo: _meta.json, snapshots and attachments. -->
+![The folder of a portable archive after POST /api/lake/export on the demo: _meta.json, snapshots and attachments](../images/3.1.2/screenshots/lake-archive-folder.png)
 
 The archive is not redacted. Telemetry and definitions can hold
 application data, so share it only with people who may see it.

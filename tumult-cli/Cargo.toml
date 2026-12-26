@@ -33,7 +33,6 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
 chrono = { workspace = true }
-toon-format = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
 # The reason rustls gives when the daemon certificate is refused. The
@@ -47,13 +46,23 @@ tokio-util = { workspace = true }
 indexmap = { workspace = true }
 # The hash of a journal, printed by `tumult run` and shown in the report.
 sha2 = { workspace = true }
+base64 = "0.22"
 thiserror = { workspace = true }
 # The parsers of the org file, for `tumult org check`.
 tumult-compliance = { workspace = true }
 
+# The owner of the tool policy file that `tumult tools allow-step` writes.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
+toon-format = { workspace = true }
+# The tests find their stand-in programs, never a real program of the machine.
+tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
+# Tests read no system tool policy file of the machine.
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 indexmap = { workspace = true }
-tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["tls"] }
+tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["builders", "tls"] }
 # The k6 executor's tempfile use moved to tumult-core; the CLI now only
 # needs tempfile in tests.
 tempfile = { workspace = true }

@@ -16,7 +16,7 @@
 # The companion Dockerfile.tumult-mcp image selects the MCP binary and binds
 # its authenticated Streamable HTTP endpoint for container use.
 
-FROM rust:1.92.0-bookworm AS builder
+FROM rust:1.92.0-trixie AS builder
 
 WORKDIR /build
 # Copy the whole build context (heavy dirs are excluded via .dockerignore) so
@@ -29,48 +29,88 @@ COPY . .
 # spawn; it must ship alongside the main binary (located next to current_exe).
 # `-p tumult-net` builds that crate's proxyd binary (it is not a bin of
 # tumult-cli/tumult-mcp, so a scoped `--bin` there fails to resolve).
-RUN cargo build --release -p tumult-cli -p tumult-mcp -p tumult-net && \
+RUN cargo build --release --locked -p tumult-cli -p tumult-mcp -p tumult-net && \
     strip target/release/tumult target/release/tumult-mcp target/release/tumult-net-proxyd
 
+# ── stress-ng ───────────────────────────────────────────────
+# The stress-ng of Debian needs Mesa, LLVM and libexpat for a GPU test that no
+# tool runs: 200 MB, with flaws Debian 13 has no fix for. This stage builds the
+# same Debian source without them. The result is a Debian package too, so the
+# scan of the image still sees its version.
+FROM debian:trixie-slim AS stress-ng
+WORKDIR /src
+COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' \
+        'Acquire::https::CAInfo "/etc/ssl/certs/ca-certificates.crt";' > /etc/apt/apt.conf.d/80-network && \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
+    sed -i 's|^Types: deb$|Types: deb deb-src|' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update -qq && \
+    apt-get install -y --no-install-recommends build-essential debhelper && \
+    apt-get source stress-ng && cd stress-ng-*/ && \
+    DEB_BUILD_OPTIONS="nocheck noddebs parallel=$(nproc)" dpkg-buildpackage -d -b -us -uc && \
+    mkdir /deb && mv ../stress-ng_*.deb /deb/
+
 # ── Runtime ─────────────────────────────────────────────────
-# Uses the builder image as base to avoid a second apt-get step.
-# CI builds can use a multi-stage with debian:bookworm-slim for
-# smaller images; this approach prioritizes build reliability.
-
-FROM rust:1.92.0-bookworm AS runtime
-
-# Install Docker CLI + tools needed by script plugins (docker exec, curl, ssh).
+# Debian slim, with the programs that the bundled tools start and no
+# compiler: docker/image-programs.toml names the package of each program,
+# and scripts/test-container-images.py checks this stage against it.
+#
 # psql, pg_dump and pg_restore are for the PostgreSQL plugin: the demo fails
 # a database over and restores it from a backup with them. pg_dump refuses a
 # server of a newer major, and a newer pg_dump writes settings an older
 # server refuses on restore, so the client is the major of the demo server
-# (PostgreSQL 16). Debian bookworm has 15 only: the client comes from the
+# (PostgreSQL 16). Debian 13 has 17 only: the client comes from the
 # PostgreSQL apt repository, which postgresql-common adds with the key it
-# ships.
+# ships. curl is for the health checks and the proofs of the
+# demo, openssh-client for a step that names ssh.
 # apt reads Debian over HTTPS, so a network that slows or blocks plain HTTP
-# on port 80 does not stop the build. The base has the CA certificates, and
-# the PostgreSQL source that the script adds is HTTPS too. A download that
-# fails, or stalls for 30 seconds, is tried again, up to 5 times.
+# on port 80 does not stop the build. This base has no CA certificates, so
+# the bundle of the Rust image (the same Debian) comes first; the package
+# ca-certificates then writes it again. CAInfo names the bundle: apt of
+# Debian 13 does not find it alone. A download that fails, or stalls
+# for 30 seconds, is tried again, up to 5 times.
+# The mysql client of Debian 13 refuses a server whose certificate it can not
+# check, and a new MySQL makes its own. The connection stays encrypted; an
+# operator who wants the check mounts a file of their own over tumult.cnf.
 # apt-get upgrade takes the Debian security updates of the build day: the
 # release scans the image and stops on a flaw that has a fix.
-RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
-        'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/80-network && \
+FROM debian:trixie-slim AS runtime
+
+COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN --mount=type=bind,from=stress-ng,source=/deb,target=/deb \
+    printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
+        'Acquire::https::Timeout "30";' \
+        'Acquire::https::CAInfo "/etc/ssl/certs/ca-certificates.crt";' > /etc/apt/apt.conf.d/80-network && \
     sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources && \
     apt-get update -qq && apt-get upgrade -y && \
-    apt-get install -y --no-install-recommends postgresql-common && \
+    apt-get install -y --no-install-recommends ca-certificates postgresql-common && \
     /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && \
     apt-get install -y --no-install-recommends \
-    docker.io openssh-client curl wget psmisc procps tini postgresql-client-16 && \
-    rm -rf /var/lib/apt/lists/* /usr/local/cargo /usr/local/rustup
+    docker-cli openssh-client curl psmisc procps tini postgresql-client-16 \
+    bind9-dnsutils bind9-host default-mysql-client iproute2 iptables \
+    iputils-ping openssl redis-tools /deb/stress-ng_*.deb && \
+    rm -rf /var/lib/apt/lists/* && \
+    printf '%s\n' '[client]' 'ssl-verify-server-cert=0' > /etc/mysql/conf.d/tumult.cnf && \
+    useradd --create-home --user-group --uid 10001 tumult && \
+    install -d -o 10001 -g 10001 /workspace && \
+    install -d -m 0755 /etc/tumult /etc/tumult/policies
 
 COPY --from=builder /build/target/release/tumult /usr/local/bin/
 COPY --from=builder /build/target/release/tumult-mcp /usr/local/bin/
 COPY --from=builder /build/target/release/tumult-net-proxyd /usr/local/bin/
+# Tumult runs its script plugins from the binary. The folder stays for the
+# steps that name a plugin script by its path.
 COPY plugins/ /opt/tumult/plugins/
 COPY examples/ /opt/tumult/examples/
 COPY gamedays/ /opt/tumult/gamedays/
 
-ENV TUMULT_PLUGIN_PATH=/opt/tumult/plugins
+# The image runs as the user tumult, not root: its home holds the lake
+# (~/.tumult). The files of the image belong to root, so a step can not
+# change them, and no step can install a program. A compose file or a pod
+# gives a read-only root and names what is writable: the home, the
+# workspace and /tmp, where each run keeps its private folder.
+USER 10001:10001
 
 HEALTHCHECK --interval=10s --timeout=5s --retries=3 \
     CMD tumult --version || exit 1

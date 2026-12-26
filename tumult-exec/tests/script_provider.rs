@@ -1,16 +1,16 @@
 //! Behavior tests for the `script` provider dispatch: discovery failures,
 //! action/probe resolution, argument-to-env mapping, and script exit-status
-//! handling. A temporary plugin tree is published through
-//! `TUMULT_PLUGIN_PATH` under the shared environment guard, which restores
-//! the variable when the test ends.
+//! handling. A temporary plugin folder runs as an admin allows it: an
+//! `allow_plugins` entry of the tool policy with the digest of its tree.
 #![cfg(unix)]
+
+mod policy;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use tumult_core::runner::ActivityExecutor;
 use tumult_core::types::{Activity, ActivityType, Provider};
-use tumult_exec::ProviderExecutor;
 
 struct TempPluginTree(PathBuf);
 
@@ -69,6 +69,12 @@ fn script_provider_scenarios() {
          \x20 - name: greet\n\
          \x20   script: actions/greet.sh\n\
          \x20   description: Echo the greeting argument\n\
+         \x20   programs[1]: sleep\n\
+         \x20   arguments[2]:\n\
+         \x20     - name: greeting\n\
+         \x20       type: text\n\
+         \x20     - name: count\n\
+         \x20       type: integer\n\
          \x20 - name: fail-with-stderr\n\
          \x20   script: actions/fail-with-stderr.sh\n\
          \x20   description: Exit non-zero with stderr\n\
@@ -102,10 +108,14 @@ fn script_provider_scenarios() {
     );
     tree.write("cov-quiet-plugin/actions/fail-quietly.sh", "exit 3\n");
 
-    // Publish the tree through the custom search path.
-    let mut env = tumult_test_utils::EnvGuard::lock();
-    env.set("TUMULT_PLUGIN_PATH", &tree.0);
-    let executor = ProviderExecutor::new();
+    // The admin allows both plugin folders.
+    let executor = policy::executor_with_plugins(
+        &[
+            &tree.0.join("cov-test-plugin"),
+            &tree.0.join("cov-quiet-plugin"),
+        ],
+        &[],
+    );
 
     // Unknown plugin names what is available instead of failing silently.
     let outcome = executor.execute(&script_activity(
@@ -116,7 +126,7 @@ fn script_provider_scenarios() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap();
     assert!(
-        error.contains("unknown script plugin: no-such-plugin-xyz"),
+        error.contains("Tumult has no script plugin 'no-such-plugin-xyz'"),
         "unexpected error: {error}"
     );
     assert!(
@@ -133,7 +143,7 @@ fn script_provider_scenarios() {
     assert!(!outcome.success);
     let error = outcome.error.unwrap();
     assert!(
-        error.contains("unknown cov-test-plugin action: no-such-action"),
+        error.contains("cov-test-plugin has no function 'no-such-action'"),
         "unexpected error: {error}"
     );
     assert!(
@@ -208,7 +218,7 @@ fn script_provider_scenarios() {
 
 #[test]
 fn a_stop_ends_a_script_and_the_child_it_started() {
-    let mut env = tumult_test_utils::EnvGuard::lock();
+    let _env = tumult_test_utils::EnvGuard::lock();
     let plugins = tempfile::TempDir::new().unwrap();
     let plugin = plugins.path().join("stop-test-plugin");
     std::fs::create_dir_all(plugin.join("actions")).unwrap();
@@ -221,6 +231,10 @@ fn a_stop_ends_a_script_and_the_child_it_started() {
          \x20 - name: hang\n\
          \x20   script: actions/hang.sh\n\
          \x20   description: Start a child, then run for a long time\n\
+         \x20   programs[2]: sleep,touch\n\
+         \x20   arguments[1]:\n\
+         \x20     - name: marker\n\
+         \x20       type: text\n\
          probes[0]:\n",
     )
     .unwrap();
@@ -229,8 +243,7 @@ fn a_stop_ends_a_script_and_the_child_it_started() {
         "( sleep 0.6; touch \"$TUMULT_MARKER\" ) &\nsleep 30\n",
     )
     .unwrap();
-    env.set("TUMULT_PLUGIN_PATH", plugins.path());
-    let executor = ProviderExecutor::new();
+    let executor = policy::executor_with_plugins(&[&plugin], &[]);
 
     let marker = plugins.path().join("child-survived");
     let arguments = HashMap::from([(
@@ -281,13 +294,16 @@ fn a_timeout_that_is_not_a_number_of_seconds_fails_the_step_without_a_panic() {
          \x20 - name: mark\n\
          \x20   script: actions/mark.sh\n\
          \x20   description: Write the marker file\n\
+         \x20   programs[1]: touch\n\
+         \x20   arguments[1]:\n\
+         \x20     - name: marker\n\
+         \x20       type: text\n\
          probes[0]:\n",
     )
     .unwrap();
     std::fs::write(plugin.join("actions/mark.sh"), "touch \"$TUMULT_MARKER\"\n").unwrap();
-    env.set("TUMULT_PLUGIN_PATH", plugins.path());
     env.set("HOME", plugins.path());
-    let executor = ProviderExecutor::new();
+    let executor = policy::executor_with_plugins(&[&plugin], &[]);
 
     let marker = plugins.path().join("script-ran");
     let arguments = HashMap::from([(
@@ -311,4 +327,109 @@ fn a_timeout_that_is_not_a_number_of_seconds_fails_the_step_without_a_panic() {
         );
     }
     assert!(!marker.exists(), "a step with a bad timeout ran its script");
+}
+
+/// A script plugin of the admin, in a folder of its own: it runs from an
+/// `allow_plugins` folder of the tool policy with the digest of its tree,
+/// and is not found without one.
+#[test]
+fn a_plugin_of_the_admin_runs_only_from_its_allow_plugins_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("admin-plugins").join("admin-plugin");
+    for (name, content) in [
+        (
+            "plugin.toon",
+            "name: admin-plugin\nversion: 0.1.0\ndescription: A plugin of the admin\n\
+             actions[1]:\n  - name: say\n    script: actions/say.sh\n    \
+             description: Print a word\nprobes[0]:\n",
+        ),
+        ("actions/say.sh", "echo admin-said\n"),
+    ] {
+        let file = folder.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    }
+    let file = tumult_core::tool_policy::PolicyFile {
+        allow_plugins: vec![policy::plugin_entry(&folder)],
+        ..Default::default()
+    };
+    let path = dir.path().join("tools.toon");
+    std::fs::write(&path, file.to_toon().unwrap()).unwrap();
+    let reader = tumult_core::tool_policy::Reader::Service {
+        operator: Some(path),
+    };
+    let admin = tumult_exec::ProviderExecutor::new(
+        std::sync::Arc::new(tumult_core::tool_policy::ToolPolicy::load(&reader).unwrap()),
+        HashMap::new(),
+    );
+    let step = script_activity("admin-plugin", "say", HashMap::new());
+
+    let allowed = admin.execute(&step);
+    let not_listed = policy::executor(&[]).execute(&step);
+
+    assert!(allowed.success, "{allowed:?}");
+    assert_eq!(allowed.output.as_deref(), Some("admin-said"));
+    assert!(!not_listed.success);
+    let error = not_listed.error.unwrap_or_default();
+    assert!(
+        error.contains("Tumult has no script plugin 'admin-plugin'"),
+        "{error}"
+    );
+}
+
+/// A script control is judged as declared and then gets the event from
+/// Tumult, over a declared value; a script step that passes the event
+/// itself is refused and starts nothing.
+#[test]
+fn a_script_control_gets_the_event_and_a_step_may_not_pass_it() {
+    let _env = tumult_test_utils::EnvGuard::lock();
+    let plugins = tempfile::TempDir::new().unwrap();
+    let plugin = plugins.path().join("event-test-plugin");
+    std::fs::create_dir_all(plugin.join("actions")).unwrap();
+    std::fs::write(
+        plugin.join("plugin.toon"),
+        "name: event-test-plugin\n\
+         version: 0.1.0\n\
+         description: Plugin whose action says its event\n\
+         actions[1]:\n\
+         \x20 - name: event\n\
+         \x20   script: actions/event.sh\n\
+         \x20   description: Say the event and the activity\n\
+         probes[0]:\n",
+    )
+    .unwrap();
+    std::fs::write(
+        plugin.join("actions/event.sh"),
+        "echo \"$TUMULT_CONTROL_EVENT:$TUMULT_CONTROL_ACTIVITY\"\n",
+    )
+    .unwrap();
+    let executor = policy::executor_with_plugins(&[&plugin], &[]);
+    let identity = tumult_core::controls::ControlIdentity::of(
+        &tumult_core::controls::LifecycleEvent::BeforeActivity {
+            name: "kill-pod".into(),
+        },
+    );
+
+    let control = script_activity("event-test-plugin", "event", HashMap::new());
+    let outcome = executor.execute_control(&control, &identity);
+    assert!(outcome.success, "{:?}", outcome.error);
+    assert_eq!(outcome.output.as_deref(), Some("before_activity:kill-pod"));
+
+    let declared = HashMap::from([(
+        "control_event".to_string(),
+        serde_json::Value::String("after_experiment".into()),
+    )]);
+    let step = script_activity("event-test-plugin", "event", declared);
+    for outcome in [
+        executor.execute(&step),
+        executor.execute_control(&step, &identity),
+    ] {
+        assert!(!outcome.success);
+        assert!(outcome.output.is_none(), "{outcome:?}");
+        let error = outcome.error.unwrap();
+        assert!(
+            error.contains("TUMULT_CONTROL_EVENT") || error.contains("control"),
+            "{error}"
+        );
+    }
 }

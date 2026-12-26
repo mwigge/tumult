@@ -1,15 +1,20 @@
 <script lang="ts">
+    import { draftHref } from '#lib/drafts.js';
     import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
-    import { dryRunBlocked } from '#lib/approval.js';
+    import { dryRunBlocked, whoApproves } from '#lib/approval.js';
+    import AllowTest from '#lib/components/AllowTest.svelte';
     import Badge from '#lib/components/Badge.svelte';
-    import ScopeSummary, { targetedActions } from '#lib/components/ScopeSummary.svelte';
+    import PlanNotes from '#lib/components/PlanNotes.svelte';
+    import PlanRefusals from '#lib/components/PlanRefusals.svelte';
+    import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import type {
         DryRunResponse,
         DryRunStep,
         MeResponse,
+        PlannedRun,
         RegistryDefinition,
         RegistryEntry,
     } from '#lib/types.js';
@@ -29,10 +34,14 @@
     let vars: Record<string, string> = $state({});
     let environment = $state('');
     let target = $state('');
+    // The environment that the daemon suggested for the test, and not a person.
+    let filledIn = '';
     let dry = $state<DryRunResponse | null>(null);
     // Identity of the definition+vars the last dry-run validated; the start
     // button is armed only while the current inputs still match it.
     let dryKey = $state<string | null>(null);
+    // The run that the dry run is of.
+    let dryRun = $state<PlannedRun | null>(null);
     let dryRunning = $state(false);
     let dryError = $state<string | null>(null);
     let starting = $state(false);
@@ -81,20 +90,20 @@
             : null,
     );
     const dryValidForCurrent = $derived(
-        dry !== null &&
-            dry.valid &&
-            !dry.execution_context?.error &&
-            dryKey !== null &&
-            dryKey === currentKey,
+        dry !== null && dry.valid && dry.allowed && dryKey !== null && dryKey === currentKey,
     );
 
-    // Targeted fault actions in the current dry-run plan — the honest count
-    // behind the launch button's "affects N targets".
-    const affected = $derived(dry !== null && dry.valid ? targetedActions(dry.plan.scope) : 0);
+    // The different targets of the current dry-run plan, for the launch button.
+    const affected = $derived(
+        dry !== null && dry.valid ? dry.plan.scope.affects.targets.length : 0,
+    );
 
     // Why no one could approve the run the dry run would ask for, as the API
     // says it; null when an approval could release it.
     const blocked = $derived(dryRunBlocked(dry));
+    // While sign-in is off there is one identity, an admin.
+    const role = $derived(me && !me.auth_required ? 'admin' : me?.role);
+    const approves = $derived(whoApproves(dry, role));
 
     onMount(() => {
         api.me()
@@ -108,6 +117,9 @@
                 // are ignored (the user picks from the table as usual).
                 const preselect = page.url.searchParams.get('registry_id');
                 if (preselect && r.definitions.some((d) => d.id === preselect)) {
+                    // A draft names where it runs and what it hits.
+                    environment = page.url.searchParams.get('env') ?? '';
+                    target = page.url.searchParams.get('target') ?? '';
                     void select(preselect);
                 }
             })
@@ -127,6 +139,11 @@
             if (selectedId !== id) return; // selection moved on while loading
             def = r.definition;
             vars = {};
+            // What a person typed stays, and what the last test gave goes.
+            if (!environment.trim() || environment === filledIn) {
+                filledIn = r.suggested_environment ?? '';
+                environment = filledIn;
+            }
         } catch (e) {
             if (selectedId === id) defError = String(e);
         }
@@ -140,15 +157,16 @@
         dryError = null;
         startError = null;
         try {
-            const payload = Object.fromEntries(placeholders.map((p) => [p, vars[p] ?? '']));
-            const result = await api.dryRun(
-                requestId,
-                payload,
-                environment.trim(),
-                target.trim() || undefined,
-            );
+            const asked: PlannedRun = {
+                registry_id: requestId,
+                vars: Object.fromEntries(placeholders.map((p) => [p, vars[p] ?? ''])),
+                env: environment.trim(),
+                target: target.trim() || undefined,
+            };
+            const result = await api.dryRun(requestId, asked.vars, asked.env, asked.target);
             if (currentKey !== requestKey) return;
             dry = result;
+            dryRun = asked;
             dryKey = requestKey;
         } catch (e) {
             dry = null;
@@ -190,7 +208,11 @@
 
 <PageHeader title="New run" back={{ href: '/runs', label: 'runs' }}>
     {#if readOnlyNote}
-        <span class="sub">your role ({me?.role ?? 'viewer'}) is read-only here</span>
+        <span class="sub">
+            {me?.role
+                ? `Your role is ${me.role}: you can look, and not start a run. Ask an admin for the role operator.`
+                : 'Sign in to start a run.'}
+        </span>
     {/if}
 </PageHeader>
 
@@ -201,9 +223,8 @@
         <State kind="loading" height={120} />
     {:else if entries.length === 0}
         <State kind="empty">
-            No validated definitions yet — validate an experiment TOON first (POST
-            /api/runs/validate). Use <a href="/author/new">New experiment</a> to author and register a
-            definition, or POST its TOON to the validation API.
+            There is no experiment to run yet. Write your first one in
+            <a href="/author">Author</a>: pick a fault, and Tumult writes the file.
         </State>
     {:else}
         <table class="data">
@@ -230,6 +251,9 @@
                             >
                                 {e.name}
                             </button>
+                            {#if e.draft}
+                                <a href={draftHref(e.draft)}>draft for {e.draft.environment}</a>
+                            {/if}
                         </td>
                         <td class="mono" style="color: var(--text-dim)">{e.id}</td>
                         <td class="mono" style="color: var(--text-dim)">
@@ -248,11 +272,7 @@
     <Panel title="2 · Execution context and parameters" style="margin-bottom: var(--space-4)">
         <div class="params">
             <label>
-                Environment<input
-                    type="text"
-                    bind:value={environment}
-                    placeholder="staging or production"
-                />
+                Environment<input type="text" bind:value={environment} placeholder="such as dev" />
             </label>
             <label>
                 Target<input
@@ -262,11 +282,6 @@
                 />
             </label>
         </div>
-        <p class="hint">
-            An administrator can bind the reviewed execution fingerprint to its environment and
-            target. A run without a binding waits at tier T3 for one administrator, and that
-            approval binds the plan to this environment and target for that run.
-        </p>
         {#if defError}
             <State kind="error">Failed to load the definition: {defError}</State>
         {:else if !def}
@@ -288,7 +303,7 @@
                 {/each}
             </div>
             {#if !allFilled}
-                <div class="hint">All parameters are required before the plan can be dry-run.</div>
+                <div class="hint">Fill in every value, then you can make a dry run.</div>
             {/if}
         {/if}
     </Panel>
@@ -304,26 +319,33 @@
         {#if dryError}
             <State kind="error">Dry run failed: {dryError}</State>
         {:else if dry && !dry.valid}
-            <State kind="error">
-                Definition does not resolve with these parameters: {dry.error}
-            </State>
+            {#if !dry.refusals?.length}
+                <State kind="error">This experiment cannot run as it is: {dry.error}</State>
+            {/if}
+            <PlanRefusals refusals={dry.refusals ?? []} />
         {:else if dry && dry.valid}
             {@const plan = dry.plan}
             {#if dry.execution_context}
                 <p>
                     Environment: <b>{dry.execution_context.env}</b> · Target: {dry.execution_context
-                        .target ?? 'unspecified'} · Approval tier: {dry.execution_context.tier ??
-                        'binding required'}
+                        .target ??
+                        (plan.scope?.target
+                            ? `${plan.scope.target.system}, as the file says`
+                            : 'none')} · Approval tier: {dry.execution_context.tier ??
+                        'none, it may not run here yet'}
                 </p>
-                {#if dry.execution_context.error}<State kind="error">
-                        {dry.execution_context.error}
-                    </State>{/if}
                 {#if blocked}<State kind="error" data-testid="dry-run-blocked">
                         {blocked.hint}
-                    </State>{/if}
+                    </State>{:else if approves}<p data-testid="who-approves">{approves}</p>{/if}
+            {/if}
+            <PlanRefusals refusals={dry.refusals} />
+            <PlanNotes operatorSteps={dry.operator_steps} warnings={dry.warnings} />
+            {#if dryRun}
+                <AllowTest {dry} run={dryRun} onallowed={runDry} />
             {/if}
             {#if dry.binding_hash}<details>
-                    <summary>Execution fingerprint for administrator review</summary><code>
+                    <summary>For an operator who keeps the bindings file: the fingerprint</summary>
+                    <code>
                         {dry.binding_hash}
                     </code>
                 </details>{/if}
@@ -348,7 +370,7 @@
                     </div>
                 {/if}
                 <h3>Blast radius</h3>
-                <ScopeSummary scope={plan.scope} />
+                <ScopeSummary scope={plan.scope} env={dry.execution_context?.env} />
                 {#if plan.hypothesis}
                     <h3>Hypothesis — {plan.hypothesis.title}</h3>
                     {#if plan.hypothesis.probes.length === 0}
@@ -402,6 +424,8 @@
     <Panel title="4 · Execute">
         {#if !canRun}
             <div class="hint">Starting runs requires the operator role or above.</div>
+        {:else if dry && dry.valid && !dry.allowed}
+            <div class="hint">The daemon would not start this run. The preview says why.</div>
         {:else if dry && dry.valid && !dryValidForCurrent}
             <div class="hint">
                 Parameters changed since the dry run — dry run again before starting.
