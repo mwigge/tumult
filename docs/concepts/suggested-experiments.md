@@ -334,7 +334,7 @@ needs the operator role, and an operator sees the suggestions for every
 environment in the lake. `tumult_suggest_experiments` keeps them to the
 environments of its user: a definition, a run or an SLO of another one
 changes nothing in the answer. The declared topology names no environment,
-so its dependencies count for everyone, as on the Star Map.
+so its dependencies count only for a user who sees every environment.
 
 A run or an SLO that names another environment than the target is no reason
 for a fault there.
