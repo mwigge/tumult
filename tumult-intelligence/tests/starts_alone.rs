@@ -181,6 +181,13 @@ fn what_a_plan_lacks_to_start_alone_is_told_with_what_to_change() {
             guard(program("probe", "true")),
             Some("the guard 1"),
         ),
+        // No manifest has it, so nobody can tell.
+        (
+            one(KILL),
+            one(UNDO),
+            guard(step("probe", "acme::look")),
+            Some("the guard 1"),
+        ),
         (one(KILL), one(UNDO), looks(step("probe", LOOK)), None),
         (
             one(KILL),
