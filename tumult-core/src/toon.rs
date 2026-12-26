@@ -535,6 +535,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_long_line_of_names_is_read_to_its_end_and_does_not_go_on() {
+        let many: Vec<String> = (0..200).map(|n| format!("name{n}")).collect();
+        for names in [
+            many.join(","),
+            format!("\"{}\"", many.join("\",\"")),
+            "a,".into(),
+        ] {
+            assert!(
+                !bounds::names_go_on(&format!("rows[1]{{{names}")),
+                "{names}"
+            );
+        }
+        assert!(bounds::names_go_on("rows[1]{a,\"b\nc\"}:"));
+    }
+
+    #[test]
     fn lists_of_another_length_and_keys_on_one_side_differ() {
         let place = |old: Value, new: Value| difference("", &old, &new).map(|found| found.at);
 

@@ -102,7 +102,7 @@ exclude_re = [
     # A test makes files as the user that runs it, and a file owned by
     # another user than root needs root to make. The rule itself is
     # `owner_may_hold`, which its own tests pin.
-    "tumult-core/src/tool_policy/sources\\.rs.*replace owned_by_root_or_reader -> bool with true",
+    "tumult-core/src/tool_policy/sources\\.rs.*replace owned_by -> bool with true",
     # A read-only mount needs a mount privilege that no test has, so "no
     # mount is read-only" passes the tests. A folder the service may write
     # on a mount that is not read-only is pinned by the tests of read_only.
@@ -142,6 +142,10 @@ exclude_re = [
     # The twin of reader_uid for other systems than Unix is not compiled on
     # Linux. The line pins it, so the Unix one is still mutated.
     "tumult-cli/src/commands/tools\\.rs:1491:5: replace reader_uid -> u32",
+    # The open flags of a secret file, and of a folder and a claim that a
+    # program left behind, are different bits too.
+    "tumult-core/src/tool_policy/sources\\.rs.*replace \\| with \\^ in open_no_follow",
+    "tumult-exec/src/reach\\.rs:\\d+:\\d+: replace \\| with \\^$",
     # Two different open flags again.
     "tumult-lake/src/lake_lock\\.rs.*replace \\| with \\^ in open_regular",
     # `<=` differs at one instant only, and the pause is how often a reader

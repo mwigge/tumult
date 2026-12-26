@@ -190,6 +190,29 @@ fn a_native_plugin_that_is_not_built_in_is_refused() {
 }
 
 #[test]
+fn a_plugin_named_with_the_wrong_type_is_refused_with_the_type_to_write() {
+    let (plugin, function) = a_native_plugin();
+    let as_script = Provider::Script {
+        plugin: plugin.clone(),
+        function,
+        arguments: HashMap::new(),
+        timeout_s: None,
+    };
+    for (provider, plugin, is) in [
+        (as_script, plugin.as_str(), "native"),
+        (native("lab-target", "read"), "lab-target", "script"),
+    ] {
+        assert_eq!(
+            refusal(&lab(), &with_step(provider)),
+            cannot_run(&format!(
+                "names the plugin {plugin} with the wrong type. It is a {is} plugin: write type: \
+                 {is}"
+            ))
+        );
+    }
+}
+
+#[test]
 fn a_bundled_tool_over_ssh_is_checked_against_its_declarations_before_the_run() {
     let tool = |arguments: serde_json::Value| Provider::Native {
         plugin: "tumult-ssh".into(),

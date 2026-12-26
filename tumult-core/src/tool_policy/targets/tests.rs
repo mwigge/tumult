@@ -180,11 +180,17 @@ fn on_a_service_a_host_must_be_held_by_an_entry_without_a_port() {
     let service = policy(LISTED, Seat::Service);
     let host = || vec![argument("redis_host", TargetKind::Host, None)];
 
-    for value in ["demo-redis", "DEMO-REDIS", "10.20.3.4"] {
+    for value in ["demo-redis", "DEMO-REDIS", "10.20.3.4", "fd00:ab::7"] {
         let step = script(serde_json::json!({ "redis_host": value }));
         assert!(cleared(&judged(&service, host(), &step)), "{value}");
     }
-    for value in ["demo-kafka", "demo-kafka-0", "other", "10.21.0.1"] {
+    for value in [
+        "demo-kafka",
+        "demo-kafka-0",
+        "other",
+        "10.21.0.1",
+        "fd00:ac::7",
+    ] {
         let step = script(serde_json::json!({ "redis_host": value }));
         assert_eq!(
             judged(&service, host(), &step),
