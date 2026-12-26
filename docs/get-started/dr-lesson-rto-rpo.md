@@ -56,7 +56,7 @@ orders app:
 | The first read that failed | The RTO clock starts |
 | The first read that passed again | The RTO clock stops |
 
-The RTO is the time between the two lines: about 7 to 9 seconds. The
+The RTO is the time between the two lines: about 6 to 7 seconds. The
 6 seconds of **Notice the loss** are inside it, and so is the restore.
 The clock starts when the orders app takes no orders, not when someone
 starts to fix it.

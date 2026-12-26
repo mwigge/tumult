@@ -60,7 +60,7 @@ its lab. On your own server a person approves a test before it runs.
 
 An AI agent asks for a run with the tools the tour uses. You approve it.
 
-![The home page of the labs shell with the tour, the labs and Krönika](../images/3.0/screenshots/labs-home-tour.png)
+![The tour with its first lesson open](../images/3.0/screenshots/light-1440-02-tour.png)
 
 ### The chaos lab
 

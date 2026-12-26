@@ -100,9 +100,9 @@ on a laptop:
 | Number | 48 users |
 |---|---|
 | Checkouts of the load that failed | 96 % |
-| Checkouts of the probe that failed | 23 of 29 |
-| tumult slo check | Missed: 20.69 % good, below 99.5 % |
-| Burn rate | About 160: at that pace the budget of 30 days is gone in about 4.5 hours |
+| Checkouts of the probe that failed | About 8 or 9 of 10 |
+| tumult slo check | Missed: far below 99.5 % good, such as 12 % or 20 % |
+| Burn rate | About 160 to 175: at that pace the budget of 30 days is gone in less than 5 hours |
 
 **The SLO lab-checkout-availability** says the result in words, and the
 command that gave it. Its line **Test advice of this run alone** reads
@@ -147,7 +147,7 @@ them; Demo Firm counts none of them. The numbers of each SLO come from 14
 days of made-up traffic that the stack sends before it saves the SLO, with
 one bad day. A run of a lab does not change them.
 
-![The SLO of the shop on the SLOs page of Krönika](../images/3.0/screenshots/perf-slo-kronika.png)
+![The SLOs page of Krönika as learner, with the SLO of the shop next to those of the DR lab and the chaos lab](../images/3.0/screenshots/perf-slo-kronika.png)
 
 ## Next
 

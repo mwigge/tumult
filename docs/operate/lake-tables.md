@@ -89,7 +89,8 @@ Read it back with `tumult analyze --query` (run id
 | 5. Its DR verdict | `SELECT test_id, verdict, no_outage FROM dr_tests` | `automated:b09beb93-...`, `not_measured`, `true` |
 | 6. Its graph | `SELECT src, rel, dst FROM graph_edges` | `exp:Lake tour` `yielded` `run:b09beb93-...`, and `exp:Lake tour` `injects` `fault:tumult-hold::hold` |
 
-The steps of step 2:
+The steps of step 2. The command prints tabs between the columns, and
+`column -t -s $'\t'` lines them up. A step of less than 1 ms shows `0`:
 
 ```text
 name     phase              status     duration_ms

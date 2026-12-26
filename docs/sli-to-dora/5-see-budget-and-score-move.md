@@ -55,7 +55,7 @@ flowchart LR
    Order processing (`cif-0001`), your run has one more line:
 
    ```text
-   SLO Jobs are accepted · band at start care · budget burned 0.02 %
+   SLO Jobs are accepted · band at start care · budget burned 0.01 %
    ```
 
    ![The evidence of Art. 25(1) with the run of the lesson](../images/3.0/screenshots/tour-slo-dora.png)

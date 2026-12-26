@@ -29,8 +29,8 @@ You need the demo stack of
 
 ## 1. Open the tour
 
-Open <http://localhost:8088/>. The page has three parts: **The tour**, **The
-labs** and **Krönika**. Under **The tour**, select **Take the tour**. The
+Open <http://localhost:8088/>. The page has four parts: **The tour**, **The
+labs**, **Krönika** and **Test your own service**. Under **The tour**, select **Take the tour**. The
 tour opens at <http://localhost:8088/tour/>.
 
 ![The home page of the labs shell with the tour, the labs and Krönika](../images/3.0/screenshots/labs-home-tour.png)
@@ -111,15 +111,21 @@ of the page of the run, **Back to the lab** opens the tour again.
 
 ![Saved in Krönika with its link](../images/3.0/screenshots/tour-saved.png)
 
+When the rollback of a run failed, the fault may still be active, and the
+page says so. Select **Open the failed rollback in Krönika**, sign in as
+`admin`, and select **Retry the rollback**. See
+[a failed rollback](../architecture/runs-and-approvals.md#settle-a-failed-rollback-in-krönika).
+Krönika still holds the run, so the page says **Saved in Krönika** too.
+
+![The tour after a run whose rollback failed: the button to its page in Krönika, and Saved in Krönika below](../images/3.1.2/screenshots/tour-rollback-failed.png)
+
 When it says **Not saved in Krönika**, the line below says why:
 
 | The page says | What to do |
 |---|---|
 | Krönika has the request and no evidence of its run | The line above says how the run ended, such as after a restart of the daemon. Run the lesson again |
-| The rollback of the run failed, so the fault may still be active | Select **Open the failed rollback in Krönika**, sign in as `admin`, and select **Retry the rollback**. See [a failed rollback](../architecture/runs-and-approvals.md#settle-a-failed-rollback-in-krönika) |
+| The same, and the line above names a failed rollback | The daemon restarted during the run, and the rollback after the restart failed. Settle the rollback as above |
 | Krönika did not answer at http://tumultd:4318 | Run `make demo`: it starts what is not running |
-
-![The tour after a run whose rollback failed, with the link to its page in Krönika](../images/3.1.2/screenshots/tour-rollback-failed.png)
 
 The user `learner` sees the environment `lab` only, so sign in as `admin`
 to see the runs of the tour.

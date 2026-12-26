@@ -1,7 +1,8 @@
 // The pictures of the DORA data exchange of 3.0.10 in the README, the
-// landing page and the guides: the Incidents page and one incident, the
-// reporting readiness panel of the DORA view with its downloads, and the
-// due register of the DR page with a re-test after a change. On the mocked
+// landing page and the guides: the reporting readiness panel of the DORA
+// view with its downloads, and the due register of the DR page with a
+// re-test after a change. scripts/docs-shots takes the Incidents pages from
+// a real Krönika, so the list and the page of an incident agree. On the mocked
 // pages of the style snapshot, light theme, 1440 px wide. Run with
 // `npm run shots:dora-exchange` in web/.
 import { expect, test } from '@playwright/test';
@@ -37,11 +38,6 @@ async function open(page: Page, target: SnapshotPage, api: SnapshotPage['api'] =
     return missing;
 }
 
-/** A picture of the main part of the page, as long as its content. */
-async function shoot(page: Page, file: string) {
-    await page.locator('main').screenshot({ path: join(OUT, file), animations: 'disabled' });
-}
-
 /** A picture of `part`, with a margin. */
 async function crop(page: Page, file: string, part: Locator) {
     await part.scrollIntoViewIfNeeded();
@@ -58,21 +54,6 @@ async function crop(page: Page, file: string, part: Locator) {
         animations: 'disabled',
     });
 }
-
-test('the Incidents page lists the incidents of a legal entity', async ({ page }) => {
-    // The list is short: a low window keeps the picture to its content.
-    await page.setViewportSize({ width: 1440, height: 360 });
-    const missing = await open(page, named('incidents'));
-    await expect(page.locator('tbody tr').first()).toBeVisible();
-    await shoot(page, 'incidents.png');
-    expect(missing).toEqual([]);
-});
-
-test('the page of one incident shows its loop, links, reports and dates', async ({ page }) => {
-    const missing = await open(page, named('incident'));
-    await shoot(page, 'incident-detail.png');
-    expect(missing).toEqual([]);
-});
 
 test('reporting readiness holds the RoI codes and every DORA export', async ({ page }) => {
     const missing = await open(page, named('dora'));

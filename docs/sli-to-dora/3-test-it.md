@@ -96,7 +96,7 @@ The step by step lesson is
 
 Below the calls, one line for each SLO says the band at the start of the
 run and what the run cost, such as `Band at start: care. Bad events: 2.
-Budget burned: 0.02 %.`
+Budget burned: 0.01 %.`
 
 The freeze breaks the promise of the SLO on purpose. So the verdict of the
 objective is breached, and the run is completed.
@@ -134,7 +134,7 @@ The SLO of the shop reads care, so the lab does not start the heavy test.
 
 ![The page of the SLO lab-checkout-availability with its test advice](../images/3.0/screenshots/kronika-budget-slo.png)
 
-![The lesson that says why the lab does not start the heavy test](../images/3.0/screenshots/resilience-budget-refused.png)
+![The lab says why it does not start the heavy test: the band is care, and the test runs only in room](../images/3.0/screenshots/resilience-budget-refused.png)
 
 ![The run with the test advice at its start](../images/3.0/screenshots/resilience-budget-run.png)
 

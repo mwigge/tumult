@@ -13,7 +13,7 @@
   {
    "name": "late",
    "stack": "docs",
-   "data": "group_late of data.py: a run that names an SLO, a register of information, calls to external peers, a change that asks for a re-test, a plugin of an admin, runs the daemon refuses, a run whose rollback fails, and the first experiment of `tumult init` with its run."
+   "data": "group_late of data.py: a run that names an SLO, a register of information, calls to external peers, a change that asks for a re-test, a plugin of an admin, runs the daemon refuses, a run whose rollback fails, a robustness run, and the first experiment of `tumult init` with its run."
   },
   {
    "name": "stopped",
@@ -38,7 +38,7 @@
   {
    "name": "journey",
    "stack": "demo",
-   "data": "The first hour, walked by labs/journey/walk.py as a user of its own: the first lesson of the Tour with its approval, and the first lesson of the chaos lab."
+   "data": "The first hour, walked by labs/journey/walk.py as admin, who signs in for the first time: the first lesson of the Tour with its approval, and the first lesson of the chaos lab. No picture before it signs in as admin."
   },
   {
    "name": "tour",
@@ -56,14 +56,14 @@
    "data": "The DR lab, walked by scripts/proof/dr-lab/browser.py: the five lessons, the drill by hand that the user reviewer verifies, and the plan. It needs a stack where learner and reviewer did not sign in yet."
   },
   {
+   "name": "perf",
+   "stack": "demo",
+   "data": "The performance lab, lesson by lesson, each with its right prediction. It comes before the resilience lab, whose runs of the shop count for Art. 9 too."
+  },
+  {
    "name": "resilience",
    "stack": "demo",
    "data": "The resilience lab, walked by scripts/proof/resilience-lab/browser.py."
-  },
-  {
-   "name": "perf",
-   "stack": "demo",
-   "data": "The performance lab, lesson by lesson, each with its right prediction."
   },
   {
    "name": "evidence",
@@ -160,8 +160,8 @@
     "tumult run lake-tour.toon --journal-path lake-tour.journal.toon --force"
    ],
    "run": [
-    "tumult analyze --query \"SELECT title, status, test_kind, duration_ms FROM experiments\"",
-    "tumult analyze --query \"SELECT name, phase, status, duration_ms FROM activity_results\""
+    "tumult analyze --query \"SELECT title, status, test_kind, duration_ms FROM experiments\" \\\n    | column -t -s $'\\t'",
+    "tumult analyze --query \"SELECT name, phase, status, duration_ms FROM activity_results ORDER BY started_at_ns\" \\\n    | column -t -s $'\\t'"
    ],
    "shows": [
     "Lake tour",
@@ -555,7 +555,8 @@
    "route": "/approvals",
    "shows": [
     "th:text-is(\"Approver\")",
-    "button:text-is(\"Approve\")"
+    "button:text-is(\"Approve\")",
+    "a:has-text(\"held until a person stops it\")"
    ],
    "depends": [
     "self-approval",
@@ -577,6 +578,17 @@
    "height": 1100,
    "shows": [
     "h2:has-text(\"Due register\")"
+   ]
+  },
+  {
+   "name": "incidents",
+   "group": "docs",
+   "route": "/incidents?lei=529900T8BM49AURSDO55",
+   "height": 700,
+   "shows": [
+    "[data-testid=incident-feed]",
+    "th:has-text(\"Late reports\")",
+    "a:text-is(\"DEMO-INC-1\")"
    ]
   },
   {
@@ -729,6 +741,11 @@
    "route": "/traces",
    "shows": [
     "a.row-link"
+   ],
+   "steps": [
+    {
+     "click": "button:text-is(\"1h\")"
+    }
    ]
   },
   {
@@ -789,7 +806,14 @@
    "group": "docs",
    "route": "/webhooks",
    "shows": [
-    "td:has-text(\"chat-ops\")"
+    "td:has-text(\"chat-ops\")",
+    "[data-testid=webhook-event-names]:has-text(\"approval_voided\")",
+    ".hint:has-text(\"Tumult tries again, then sets the event aside\")"
+   ],
+   "old": "26 of the 38 event names, and an old hint",
+   "height": 700,
+   "made": [
+    "Tumult tries again, then sets the event aside"
    ]
   },
   {
@@ -1172,6 +1196,12 @@
      ]
     },
     {
+     "select": [
+      "label:has-text(\"Telemetry of the last\") select",
+      "14d"
+     ]
+    },
+    {
      "click": "button:has-text(\"Propose SLIs\")"
     },
     {
@@ -1179,7 +1209,8 @@
     }
    ],
    "shows": [
-    "th:has-text(\"Proposed target\")"
+    "th:has-text(\"Proposed target\")",
+    "tr:has-text(\"availability\"):has-text(\"/jobs\")"
    ]
   },
   {
@@ -1190,11 +1221,77 @@
    "steps": [
     {
      "click": "tr:has-text(\"availability\"):has-text(\"/jobs\") button[aria-label^=\"Use \"]"
+    },
+    {
+     "fill": [
+      "label:has-text(\"Target, in %\") input",
+      "99.5"
+     ]
+    },
+    {
+     "blur": true
     }
    ],
    "crop": ".panel:has(h2:has-text(\"3 · Target and window\"))",
    "shows": [
-    "[data-testid=slo-budget]"
+    "[data-testid=slo-budget]:has-text(\"3 h 22 min of 28 days\")"
+   ],
+   "made": [
+    "3 h 22 min of 28 days"
+   ]
+  },
+  {
+   "name": "slos-new",
+   "group": "docs",
+   "after": "slos-new-target",
+   "height": 2100,
+   "steps": [
+    {
+     "fill": [
+      "input[placeholder=\"cif-0042\"]",
+      "cif-0001"
+     ]
+    },
+    {
+     "check": "label:has-text(\"Page:\") input"
+    },
+    {
+     "check": "label:has-text(\"Ticket:\") input"
+    },
+    {
+     "fill": [
+      "input[placeholder=\"orders-availability\"]",
+      "my-jobs-availability"
+     ]
+    },
+    {
+     "fill": [
+      "input[placeholder=\"Orders answer\"]",
+      "My jobs are accepted"
+     ]
+    },
+    {
+     "click": "button:has-text(\"Check the SLO\")"
+    },
+    {
+     "waitFor": "[data-testid=slo-file]"
+    },
+    {
+     "blur": true
+    },
+    {
+     "scrollTo": "h1",
+     "offset": 40
+    }
+   ],
+   "shows": [
+    "tr.picked:has-text(\"/jobs\"):has-text(\"availability\")",
+    "label:has-text(\"Page:\") input:checked",
+    "label:has-text(\"Ticket:\") input:checked",
+    "[data-testid=slo-file]:has-text(\"id: my-jobs-availability\")"
+   ],
+   "made": [
+    "id: my-jobs-availability"
    ]
   },
   {
@@ -1241,6 +1338,19 @@
    ]
   },
   {
+   "name": "slo-detail",
+   "group": "late",
+   "route": "/slos/api-worker-jobs-availability",
+   "height": 2700,
+   "shows": [
+    "h1:has-text(\"Jobs are accepted\")",
+    "[data-testid=slo-test-advice]",
+    "[data-testid=slo-tests] a.row-link",
+    "h2:has-text(\"Days of the window\")",
+    ".panel:has(h2:has-text(\"Versions\"))"
+   ]
+  },
+  {
    "name": "dora-slo-cost",
    "group": "late",
    "route": "/scores?view=dora&lei=529900T8BM49AURSDO55",
@@ -1278,12 +1388,14 @@
    "file_in_docs": "docs/images/3.1.2/screenshots/roi-import.png",
    "by": "terminal",
    "prepare": [
-    "rm -rf roi-package; cp -r tumult-compliance/tests/fixtures/roi/package roi-package"
+    "rm -rf roi-package; cp -r tumult-compliance/tests/fixtures/roi/package roi-package",
+    "python3 -m zipfile -c roi-package.zip roi-package"
    ],
    "run": [
-    "tumult roi import roi-package"
+    "tumult roi import roi-package.zip"
    ],
    "shows": [
+    "roi-package.zip imported",
     "register in force",
     "b_05.01"
    ]
@@ -1503,6 +1615,20 @@
    ]
   },
   {
+   "name": "run-robustness",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/run-robustness.png",
+   "route": "/experiments/{experiment.spike}",
+   "height": 1000,
+   "shows": [
+    "h1:has-text(\"checkout under a spike\")",
+    "[data-testid=evidence-steps]",
+    "text=robustness",
+    "text=back-after-spike",
+    ".page-head:has-text(\"completed\")"
+   ]
+  },
+  {
    "name": "terminal-store-backup-restore",
    "group": "stopped",
    "file_in_docs": "docs/images/3.1.2/screenshots/terminal-store-backup-restore.png",
@@ -1573,28 +1699,10 @@
    "script": "web/docs-shots/gamedays.spec.ts"
   },
   {
-   "name": "incidents",
-   "group": "mock",
-   "by": "mock",
-   "script": "web/docs-shots/dora-exchange.spec.ts"
-  },
-  {
    "name": "pass-rate",
    "group": "mock",
    "by": "mock",
    "script": "web/docs-shots/safe-lake.spec.ts"
-  },
-  {
-   "name": "slo-detail",
-   "group": "mock",
-   "by": "mock",
-   "script": "web/docs-shots/slos.spec.ts"
-  },
-  {
-   "name": "slos-new",
-   "group": "mock",
-   "by": "mock",
-   "script": "web/docs-shots/slos.spec.ts"
   },
   {
    "name": "starmap-data-declared",
@@ -1676,9 +1784,14 @@
     "make demo-reset"
    ],
    "kept": "demo-reset.log",
-   "tail": 9,
    "shows": [
-    "Start here"
+    "Krönika, the web UI of Tumult",
+    "User:      admin"
+   ],
+   "old": "it ends after the addresses and the user admin",
+   "between": [
+    "The Tumult demo is up",
+    "Password:"
    ]
   },
   {
@@ -1816,21 +1929,6 @@
    ]
   },
   {
-   "name": "starmap-spine-checkout",
-   "group": "start",
-   "file_in_docs": "docs/images/3.1.2/screenshots/starmap-spine-checkout.png",
-   "route": "/starmap?focus=svc%3Acheckout&depth=1",
-   "height": 1026,
-   "steps": [
-    {
-     "blur": true
-    }
-   ],
-   "shows": [
-    "text=svc:checkout"
-   ]
-  },
-  {
    "name": "terminal-starmap-edges",
    "group": "start",
    "file_in_docs": "docs/images/3.1.2/screenshots/terminal-starmap-edges.png",
@@ -1875,7 +1973,11 @@
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
-   "part": "kronika-sign-in"
+   "part": "kronika-sign-in",
+   "old": "signed in as lab-journey, the text says admin",
+   "shows": [
+    "h1:has-text(\"Tumult\")"
+   ]
   },
   {
    "name": "light-1440-05-kronika-new-password",
@@ -1892,6 +1994,11 @@
    "part": "kronika-run",
    "depends": [
     "self-approval"
+   ],
+   "old": "signed in as lab-journey, the text says admin",
+   "shows": [
+    ".user-chip .username:text-is(\"admin\")",
+    "h2:has-text(\"Approval chain\")"
    ]
   },
   {
@@ -1909,7 +2016,13 @@
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
-   "part": "chaos"
+   "part": "chaos",
+   "old": "it says Tumult 3.1.0",
+   "shows": [
+    "#engine-status:has-text(\"ready\")",
+    "#target-status:has-text(\"responding\")",
+    ".lesson-card"
+   ]
   },
   {
    "name": "light-1440-09-chaos-predict",
@@ -1923,7 +2036,15 @@
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
-   "part": "chaos-run"
+   "part": "chaos-run",
+   "old": "the run still prepares",
+   "shows": [
+    "#run-description:has-text(\"in progress · running\")",
+    "#run-stop"
+   ],
+   "made": [
+    "in progress · running"
+   ]
   },
   {
    "name": "light-1440-11-chaos-verdict",
@@ -1937,7 +2058,15 @@
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
-   "part": "chaos-kronika"
+   "part": "chaos-kronika",
+   "old": "signed in as lab-journey, the text says admin",
+   "shows": [
+    ".user-chip .username:text-is(\"admin\")",
+    "h1:has-text(\"lab chaos latency on the teaching API\")"
+   ],
+   "made": [
+    "lab chaos latency on the teaching API"
+   ]
   },
   {
    "name": "light-1440-13-reset",
@@ -1952,6 +2081,21 @@
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "next"
+  },
+  {
+   "name": "starmap-spine-checkout",
+   "group": "journey",
+   "file_in_docs": "docs/images/3.1.2/screenshots/starmap-spine-checkout.png",
+   "route": "/starmap?focus=svc%3Acheckout&depth=1",
+   "height": 1026,
+   "steps": [
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "text=svc:checkout"
+   ]
   },
   {
    "name": "tour-asked",
@@ -2133,8 +2277,9 @@
    "after": "tour-slo-run",
    "crop": "#run-slos",
    "shows": [
-    "#run-slos:has-text(\"Budget burned\")"
-   ]
+    "#run-slos:text-matches(\"Budget burned: \\\\d+\\\\.\\\\d\\\\d %\")"
+   ],
+   "old": "the share has four decimals"
   },
   {
    "name": "tour-slo-page",
@@ -2188,8 +2333,9 @@
     }
    ],
    "shows": [
-    "[data-testid=slo-cost]"
-   ]
+    "[data-testid=slo-cost]:text-matches(\"budget burned \\\\d+\\\\.\\\\d\\\\d %\")"
+   ],
+   "old": "the share has no decimals"
   },
   {
    "name": "labs-chaos-run",
@@ -2430,13 +2576,17 @@
    "group": "chaos",
    "base": "labs",
    "route": "/",
-   "height": 900,
+   "height": 1450,
    "shows": [
-    "a:has-text(\"Take the tour\")"
+    "a:has-text(\"Take the tour\")",
+    "h2:has-text(\"Krönika\")",
+    "a:has-text(\"Open Krönika\")"
    ],
    "made": [
-    "Take the tour"
-   ]
+    "Take the tour",
+    "Open Krönika"
+   ],
+   "old": "the part Krönika is below the picture"
   },
   {
    "name": "lab-reset-terminal",
@@ -2453,13 +2603,26 @@
    "name": "dr-lab",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "no box Your lab in the picture",
+   "shows": [
+    "#primary-status:has-text(\"The primary takes writes\")",
+    "#orders-status:has-text(\"The orders app writes to\")",
+    ".lesson-card"
+   ]
   },
   {
    "name": "dr-drill",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "two of the four steps are below the picture",
+   "shows": [
+    "#drill-step-restore",
+    "#drill-record",
+    "#drill-step-review",
+    "#drill-step-answer"
+   ]
   },
   {
    "name": "dr-missed-auditor",
@@ -2495,31 +2658,61 @@
    "name": "dr-auditor-dora",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "of another run than the other pictures of the lesson",
+   "shows": [
+    "[data-testid=evidence-drawer]:has-text(\"lab dr missed-target\")"
+   ],
+   "made": [
+    "lab dr missed-target"
+   ]
   },
   {
    "name": "dr-auditor-dr-page",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "of another run than the other pictures of the lesson",
+   "shows": [
+    "a:has-text(\"lab dr missed-target of the orders database\")",
+    "text=from its plan"
+   ],
+   "made": [
+    "lab dr missed-target of the orders database"
+   ]
   },
   {
    "name": "dr-auditor-missed",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "of another run than the other pictures of the lesson",
+   "shows": [
+    "#plan-missed:has-text(\"RPO: the run lost\")"
+   ],
+   "made": [
+    "RPO: the run lost"
+   ]
   },
   {
    "name": "dr-auditor-planned",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "of another run than the other pictures of the lesson",
+   "shows": [
+    "#plan-status:has-text(\"Planned in Krönika\")"
+   ]
   },
   {
    "name": "dr-auditor-plans",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "of another run than the other pictures of the lesson",
+   "shows": [
+    "td:has-text(\"lab dr fix: restore the orders database\")"
+   ]
   },
   {
    "name": "dr-auditor-sign-in",
@@ -2594,13 +2787,21 @@
    "name": "dr-failover-checks",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the row of the server lacks .body.server",
+   "shows": [
+    "#run-checks code:text-is(\"step.orders-app-writes-to-the-standby.body.server\")"
+   ]
   },
   {
    "name": "dr-failover-numbers",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "of another run than the checks",
+   "shows": [
+    "#recovery .metric >> nth=1"
+   ]
   },
   {
    "name": "dr-failover-predict",
@@ -2720,13 +2921,21 @@
    "name": "dr-switchover-checks",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the row of the server lacks .body.server",
+   "shows": [
+    "#run-checks code:text-is(\"step.orders-app-writes-to-the-standby.body.server\")"
+   ]
   },
   {
    "name": "dr-switchover-numbers",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "of another run than the checks",
+   "shows": [
+    "#recovery .metric >> nth=1"
+   ]
   },
   {
    "name": "dr-switchover-predict",
@@ -2744,7 +2953,17 @@
    "name": "resilience-payday",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "it is the list of the lessons, not the lesson",
+   "shows": [
+    "#lesson-steps li",
+    "#lesson-rto:has-text(\"RTO target\")",
+    "#lesson-rpo",
+    "#lesson-slo:has-text(\"SLO\")"
+   ],
+   "made": [
+    "RTO target"
+   ]
   },
   {
    "name": "resilience-payday-after",
@@ -2756,19 +2975,39 @@
    "name": "resilience-fallback-after",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "no box Your lab in the picture",
+   "shows": [
+    "#engine-status:has-text(\"ready\")",
+    "#shop-status:has-text(\"alone\")",
+    "#payment-status:has-text(\"with no fault\")"
+   ]
   },
   {
    "name": "resilience-gameday-after",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "no box Your lab in the picture",
+   "shows": [
+    "#engine-status:has-text(\"ready\")",
+    "#shop-status:has-text(\"alone\")",
+    "#primary-status:has-text(\"The primary takes writes\")",
+    "#standby-status:has-text(\"The standby streams a copy\")",
+    "#payment-status:has-text(\"with no fault\")"
+   ]
   },
   {
    "name": "kronika-evidence-gameday",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "it is the list of the GameDays, not the scoreboard",
+   "shows": [
+    "[data-testid=gameday-score]:has-text(\"gold\")",
+    "h1:has-text(\"lab resilience the GameDay\")",
+    "[data-testid=gameday-score]:has-text(\"Held under load\")"
+   ]
   },
   {
    "name": "resilience-budget-refused",
@@ -2777,6 +3016,10 @@
    "script": "scripts/proof/resilience-lab/browser.py",
    "depends": [
     "words"
+   ],
+   "old": "the reason is not in the picture",
+   "shows": [
+    "#notice:has-text(\"does not allow this test now\")"
    ]
   },
   {
@@ -2855,7 +3098,12 @@
    "name": "resilience-gameday-run",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "it says Tumult 3.1.0",
+   "shows": [
+    "#engine-status:has-text(\"ready\")",
+    "#shop-status:has-text(\"calls the orders app\")"
+   ]
   },
   {
    "name": "resilience-gameday-runs",
@@ -3000,15 +3248,16 @@
     }
    ],
    "shows": [
-    "[data-testid=slo-cost]"
-   ]
+    "[data-testid=slo-cost]:text-matches(\"budget burned \\\\d+\\\\.\\\\d\\\\d %\")"
+   ],
+   "old": "the share has no decimals"
   },
   {
    "name": "perf-lab",
    "group": "perf",
    "base": "labs",
    "route": "/perf/",
-   "height": 1000,
+   "height": 1400,
    "steps": [
     {
      "scrollTo": "#page-title",
@@ -3016,11 +3265,14 @@
     }
    ],
    "shows": [
-    "#shop-status:has-text(\"Shop on build\")"
+    "#shop-status:has-text(\"Shop on build\")",
+    ".lesson-card >> nth=7",
+    ".lesson-card:has-text(\"Read your runs as DORA evidence\")"
    ],
    "made": [
     "Shop on build"
-   ]
+   ],
+   "old": "two of the eight lessons are below the picture"
   },
   {
    "name": "perf-predict",
@@ -3454,11 +3706,14 @@
   {
    "name": "perf-slo-kronika",
    "group": "perf",
-   "route": "/slos/lab-checkout-availability",
-   "height": 1000,
+   "route": "/slos",
+   "height": 620,
    "shows": [
-    "[data-testid=slo-tests] a.row-link"
-   ]
+    ".user-chip .username:text-is(\"learner\")",
+    "tr[data-slo=lab-checkout-availability] a.row-link"
+   ],
+   "old": "it is the page of one SLO, the text describes the list",
+   "user": "learner"
   },
   {
    "name": "run-slo-rts",
@@ -3504,7 +3759,12 @@
    ],
    "crop": "#read-detail",
    "shows": [
-    "#read-lesson fieldset.question"
+    "#read-lesson fieldset.question",
+    "a:text-is(\"Open the DORA view of Tumult Learning Lab in Krönika\")"
+   ],
+   "old": "the link has another name now",
+   "made": [
+    "Open the DORA view of Tumult Learning Lab in Krönika"
    ]
   },
   {
@@ -3534,7 +3794,8 @@
    "crop": "#read-detail",
    "shows": [
     "#read-lesson .question-result.fail"
-   ]
+   ],
+   "old": "the link has another name now"
   },
   {
    "name": "perf-art9-done",
@@ -3551,7 +3812,8 @@
    "crop": "#read-detail",
    "shows": [
     "#read-next"
-   ]
+   ],
+   "old": "the link has another name now"
   },
   {
    "name": "kronika-art9-view",
@@ -3589,7 +3851,24 @@
    ],
    "crop": "[data-testid=evidence-drawer]",
    "shows": [
-    "[data-testid=evidence-drawer]"
+    "[data-testid=evidence-drawer]",
+    "[data-testid=evidence-drawer] tr:has-text(\"lab perf baseline\")",
+    "[data-testid=evidence-drawer] tr:has-text(\"lab perf tail\")",
+    "[data-testid=evidence-drawer] tr:has-text(\"lab perf soak\")",
+    "[data-testid=evidence-drawer] tr:has-text(\"lab perf saturation\")",
+    "[data-testid=evidence-drawer] tr:has-text(\"lab perf fault\")",
+    "[data-testid=evidence-drawer] tr:has-text(\"lab perf regression\")",
+    "[data-testid=evidence-drawer] tr:has-text(\"lab perf slo\")"
+   ],
+   "old": "it lists runs of the resilience lab too",
+   "made": [
+    "lab perf baseline",
+    "lab perf tail",
+    "lab perf soak",
+    "lab perf saturation",
+    "lab perf fault",
+    "lab perf regression",
+    "lab perf slo"
    ]
   },
   {
@@ -3599,14 +3878,21 @@
    "height": 1000,
    "steps": [
     {
-     "click": "a.row-link"
+     "click": "a.row-link:has-text(\"lab chaos latency on the teaching API\")"
     }
    ],
    "may": [
     "empty"
    ],
    "shows": [
+    "h1:has-text(\"lab chaos latency on the teaching API\")",
+    ".user-chip .username:text-is(\"learner\")",
     "[data-testid=evidence-steps]"
+   ],
+   "old": "it is the run of Database timeout, seen by admin",
+   "user": "learner",
+   "made": [
+    "lab chaos latency on the teaching API"
    ]
   },
   {

@@ -140,7 +140,7 @@ complete UTC day. Read
 
 Route `/slos/{id}`. How does one SLO stand, and which runs tested it?
 
-![The page of one SLO](../images/3.0/screenshots/slo-detail.png)
+![The page of one SLO: its numbers, Test advice, Tests of this SLO, days, alerts, file and versions](../images/3.0/screenshots/slo-detail.png)
 
 | Part | What it shows | Data from |
 |---|---|---|
@@ -175,7 +175,7 @@ Route `/slos/{id}`. How does one SLO stand, and which runs tested it?
 
 Route `/slos/new`. How do I write a new SLO?
 
-![The new SLO page](../images/3.0/screenshots/slos-new.png)
+![The new SLO page with its five steps filled in and the file checked](../images/3.0/screenshots/slos-new.png)
 
 | Step | What you fill in | Data from |
 |---|---|---|

@@ -51,8 +51,8 @@ the terminal open: you need the password in step 5.
 
 ## 2. Open the labs shell
 
-Open <http://localhost:8088/>. The page has three parts: **The tour**, **The
-labs** and **Krönika**. Nothing runs yet.
+Open <http://localhost:8088/>. The page has four parts: **The tour**, **The
+labs**, **Krönika** and **Test your own service**. Nothing runs yet.
 
 ![The labs shell with the tour first](../images/3.0/screenshots/light-1440-01-shell.png)
 
@@ -132,13 +132,14 @@ progress when you reload the page or restart the stack.
 
 ## 9. Run the lesson
 
-Select **Run experiment**. The run panel follows the baseline, the fault
-and the recovery. A run takes less than a minute.
+Select **Run experiment**. The run panel says **running**. The numbers of
+the baseline, the fault and the recovery show when the run ends. A run
+takes less than a minute.
 
 One experiment runs at a time, in any lab. While this one runs, the labs
 shell says **The chaos lab is running an experiment**, and the tour waits.
 
-![The run while the fault is on](../images/3.0/screenshots/light-1440-10-chaos-run.png)
+![The run panel while the run goes on](../images/3.0/screenshots/light-1440-10-chaos-run.png)
 
 ## 10. Read the verdict
 

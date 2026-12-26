@@ -45,7 +45,7 @@ When the run ends, the page says **Tumult status: deviated**.
 
 | Number | About |
 |---|---|
-| RTO | About 7 to 9 seconds, target 20 seconds: met |
+| RTO | About 6 to 7 seconds, target 20 seconds: met |
 | RPO | About 15 seconds, target 10 seconds: breached |
 
 **The promises, judged** marks the RTO met and the RPO breached. **The

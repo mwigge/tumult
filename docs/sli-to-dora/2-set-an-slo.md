@@ -67,7 +67,7 @@ releases and fix reliability first.
 5. Select **Save as draft**. In the demo, use a new id, such as
    `my-jobs-availability`: the demo has **Jobs are accepted** already.
 
-   ![The new SLO page, with a proposal picked and the file checked](../images/3.0/screenshots/slos-new.png)
+   ![The new SLO page for `/jobs` of api-worker, with both alerts ticked and the file checked](../images/3.0/screenshots/slos-new.png)
 
 6. Ask a second person to activate it. The person who saved a draft may
    not activate it. In the demo, sign in as `bob`, with the password that
@@ -86,7 +86,7 @@ Open **SLOs** and select **Jobs are accepted**. Its page shows:
 - its alerts, and what each says now;
 - the file, and every version with who saved it and when.
 
-![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
+![The page of Jobs are accepted: its numbers, its test advice, its tests, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
 
 The daemon counts the events of the SLO one UTC day at a time, once an
 hour. Come back each day to follow it. The budget goes down on a bad day,

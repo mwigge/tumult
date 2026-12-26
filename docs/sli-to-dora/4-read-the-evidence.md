@@ -62,7 +62,7 @@ The run lasts seconds and the SLO weeks. So a run never shows that an SLO
 is met. It shows what a fault costs.
 
 - In the demo the band at start reads `care`: the advice of the SLO when the test started.
-- The budget burned is small, such as `0.02 %`. Two decimals keep a small
+- The budget burned is small, such as `0.01 %`. Two decimals keep a small
   cost from reading as `0 %`.
 - The band shows a dash when the run could not read the budget at its start.
   When no SLO of the run has a band, the column is not there. The run ran

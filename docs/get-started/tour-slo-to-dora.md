@@ -91,7 +91,7 @@ seconds.
 
 Below the calls, one line per SLO says the band at the start of the run
 and what the run cost, such as `Band at start: care. Bad events: 2. Budget
-burned: 0.02 %.` The objective of the run is the promise of the SLO,
+burned: 0.01 %.` The objective of the run is the promise of the SLO,
 99.5 % of the jobs accepted. The freeze breaks it on purpose, so its
 verdict is breached, and it only informs: the run is completed.
 
