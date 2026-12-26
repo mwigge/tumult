@@ -267,7 +267,7 @@ fn a_run_that_writes_to_clickhouse_warns_once_that_clickhouse_is_deprecated() {
     assert_eq!(warnings.len(), 1, "{stderr}");
     assert_eq!(warnings[0]["level"], "WARN");
     let message = warnings[0]["message"].as_str().unwrap_or_default();
-    assert!(message.contains("3.1"), "{message}");
+    assert!(message.contains("a later release removes it"), "{message}");
 }
 
 #[test]
