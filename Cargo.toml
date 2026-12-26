@@ -256,6 +256,12 @@ jsonschema = { version = "=0.65.0", default-features = false }
 [profile.dev.package."*"]
 opt-level = 2
 
+# Debug data turns on the checks of DuckDB on itself, which make a query up to
+# thirty times slower. The tests run the DuckDB of a release.
+[profile.dev.package.libduckdb-sys]
+debug = false
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 # Thin LTO rather than fat: near-identical runtime performance for this IO-bound
