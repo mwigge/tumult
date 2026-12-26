@@ -195,7 +195,7 @@ once.
 ```console
 $ tumult store export --output runs-2026-12
 Exported to: runs-2026-12
-<count> experiments, <count> activities, with load results, probe samples, run roots and version history
+<count> experiments, <count> steps, with load results, probe samples, run roots and version history
 ```
 
 It moves no spans, credentials or schedules, so it is not a backup.
