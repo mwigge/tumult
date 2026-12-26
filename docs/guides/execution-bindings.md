@@ -163,10 +163,16 @@ A line needs three fields:
    admin may write it; the daemon must read it.
 
 **A line that you write is your word on the place.** With it, the environment
-counts as no production, unless its name says so: the runs of the plan start at
-once when the fault can be undone, and people may approve the others they asked
-for. A line of a click has
-`bound_by` and says nothing of the place. Do not copy one without it.
+counts as no production, unless its name says so:
+
+- A run of the plan that only measures starts at once.
+- People may approve the other runs they asked for.
+- A run with a fault that can be undone starts at once only when
+  `TUMULT_ENVIRONMENT` is set too.
+
+A line that you write names no tools, so it does not see that a tool changed.
+A line of a click has `bound_by` and says nothing of the place. Do not copy
+such a line and leave `bound_by` out.
 
 ## Keep it safe
 
