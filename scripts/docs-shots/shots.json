@@ -2270,9 +2270,8 @@
    "after": "tour-slo-run",
    "crop": "#run-slos",
    "shows": [
-    "#run-slos:text-matches(\"Budget burned: \\\\d+\\\\.\\\\d\\\\d %\")"
-   ],
-   "old": "the share has four decimals"
+    "#run-slos :text-matches(\"Budget burned: \\\\d+\\\\.\\\\d\\\\d %\")"
+   ]
   },
   {
    "name": "tour-slo-page",
