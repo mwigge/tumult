@@ -68,7 +68,7 @@ See also [Manual](../reference/kronika-manual.md#manual).
 | `owner` | text | Required: who makes sure it runs | `admin` |
 | `planned_at` | time | When it is set to run. Not after `due_at` | |
 | `due_at` | time | Required: when it must have run | `2026-11-18` |
-| `interval_days` | days | 1 to 3650. When a record fulfils the plan, a new plan comes back, due this many days after the exercise ran. Without it, no plan comes back | `365` |
+| `interval_days` | days | 1 to 3650. When a record fulfils the plan, a new plan comes back, due this many days after the exercise ran. A plan of a DR type gets 365 when you leave it out. Another plan without it does not come back | `365` |
 | `rto_target_s`, `rpo_target_s` | seconds | The targets of the exercise | `900`, `60` |
 
 A DR plan also sets the due interval of its target: see
@@ -172,9 +172,9 @@ The docs demo plans a failover of `config-db`. `plan.json`:
 
 ![A manual failover drill: the plan it fulfils, its recovery against its targets, steps, actions, the file it holds and its sign-off](../images/3.0/screenshots/manual.png)
 
-The plan has no `interval_days`, so no new plan comes back. The due
-register counts 365 days from the drill, unless the function has a DR test
-plan with its own interval.
+The plan sets no `interval_days`. It is a DR plan, so it gets 365 days:
+once the record is verified, a new plan comes back, due 365 days after the
+drill.
 
 ## Next
 
