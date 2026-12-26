@@ -106,11 +106,12 @@ function privateText(text) {
   return null;
 }
 
-// `{key}` in a route or a step, from ids.json.
-function fill(text) {
+// `{key}` in a route or a step, from ids.json: as an address takes it, or
+// `as` it is typed.
+function fill(text, as = encodeURIComponent) {
   return text.replace(/\{([a-z._-]+)\}/g, (_, key) => {
     if (!(key in ids)) throw new Error(`no id ${key} in ids.json`);
-    return encodeURIComponent(ids[key]);
+    return as(ids[key]);
   });
 }
 
@@ -163,7 +164,7 @@ async function step(page, s) {
   const at = (selector) => page.locator(fill(selector)).first();
   if (s.click) await at(s.click).click({ timeout });
   if (s.check) await at(s.check).check({ timeout });
-  if (s.fill) await at(s.fill[0]).fill(fill(s.fill[1]), { timeout });
+  if (s.fill) await at(s.fill[0]).fill(fill(s.fill[1], String), { timeout });
   if (s.select) await at(s.select[0]).selectOption(fill(s.select[1]), { timeout });
   if (s.approve) await approve(page, s.approve);
   if (s.reload) await page.reload();

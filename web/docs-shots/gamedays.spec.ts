@@ -437,7 +437,15 @@ const gamedayAnswers = {
         return { count: runs.length, runs };
     },
 };
+// The planner reads each experiment that is picked: whether it shows a recovery.
+const definitions = Object.fromEntries(
+    ['reg-a', 'reg-b', 'reg-c'].map((id) => [
+        `/api/registry/${id}`,
+        { definition: { id, definition_toon: 'title: a step\nsteady_state_hypothesis:\n' } },
+    ]),
+);
 const listAnswers = {
+    ...definitions,
     '/api/gamedays': { count: entries.length, gamedays: entries },
     '/api/gamedays/board': board,
     '/api/registry': registry,
