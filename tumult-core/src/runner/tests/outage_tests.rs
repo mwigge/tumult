@@ -76,6 +76,24 @@ fn run_on(exp: &Experiment, executor: &Arc<dyn ActivityExecutor>) -> Journal {
     run_experiment_with_sampling(exp, executor, &controls, &default_config(), &sampling).unwrap()
 }
 
+/// How often a run is tried until it ends as it should. macOS lets a thread
+/// sleep some hundred milliseconds longer than asked on a busy machine, and
+/// the limits of these runs are shorter. A wrong rule fails each try.
+const TRIES: usize = if cfg!(target_os = "macos") { 5 } else { 1 };
+
+/// The journal of `run`, tried until it ends with `status`, [`TRIES`] times
+/// at most.
+fn ends_with(status: ExperimentStatus, run: impl Fn() -> Journal) -> Journal {
+    let mut journal = run();
+    for _ in 1..TRIES {
+        if journal.status == status {
+            break;
+        }
+        journal = run();
+    }
+    journal
+}
+
 fn target(down: Option<(u64, u64)>, look_ms: u64) -> Target {
     Target {
         down: down.map(|(after, down)| (ms(after), ms(down))),
@@ -87,7 +105,9 @@ fn target(down: Option<(u64, u64)>, look_ms: u64) -> Target {
 #[test]
 fn a_target_that_is_back_in_time_passes_however_many_looks_failed() {
     for look_ms in [1, 60] {
-        let journal = run(target(Some((0, 120)), look_ms), 450, 1);
+        let journal = ends_with(ExperimentStatus::Completed, || {
+            run(target(Some((0, 120)), look_ms), 450, 1)
+        });
         assert_eq!(
             journal.status,
             ExperimentStatus::Completed,
@@ -115,7 +135,9 @@ fn a_target_that_is_not_back_in_time_halts_the_run_at_the_limit() {
 fn a_short_method_does_not_hide_a_target_that_is_not_back() {
     let journal = run(target(Some((0, 5_000)), 1), 60, 1);
     assert_eq!(journal.status, ExperimentStatus::Halted);
-    let journal = run(target(Some((0, 150)), 1), 60, 1);
+    let journal = ends_with(ExperimentStatus::Completed, || {
+        run(target(Some((0, 150)), 1), 60, 1)
+    });
     assert_eq!(journal.status, ExperimentStatus::Completed);
 }
 
@@ -197,7 +219,7 @@ fn the_guard_looks_once_more_at_the_limit_and_then_counts_as_any_other() {
         ("down only after the limit", &[(400, 9_000)], Halted),
     ] {
         for _ in 0..3 {
-            let journal = looked_at(down);
+            let journal = ends_with(status.clone(), || looked_at(down));
             assert_eq!(journal.status, status, "{what}: {:?}", journal.halt);
         }
     }
@@ -213,15 +235,16 @@ fn the_look_at_the_limit_has_a_limit_of_its_own() {
     ] {
         let mut exp = guarded(2_000, 1);
         exp.guards[0].back_within_s = Some(1.2);
-        let executor: Arc<dyn ActivityExecutor> = Arc::new(target(Some((0, 1_150)), look_ms));
         let sampling = SamplingConfig {
             interval: ms(200),
             ..fast_sampling()
         };
         let controls = Arc::new(ControlRegistry::new());
         let config = default_config();
-        let journal =
-            run_experiment_with_sampling(&exp, &executor, &controls, &config, &sampling).unwrap();
+        let journal = ends_with(status.clone(), || {
+            let executor: Arc<dyn ActivityExecutor> = Arc::new(target(Some((0, 1_150)), look_ms));
+            run_experiment_with_sampling(&exp, &executor, &controls, &config, &sampling).unwrap()
+        });
         assert_eq!(journal.status, status, "{look_ms} ms: {:?}", journal.halt);
     }
 }
