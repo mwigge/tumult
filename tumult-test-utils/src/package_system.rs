@@ -181,8 +181,7 @@ impl PackageSystem {
         pids[0]
             .split_whitespace()
             .filter_map(|pid| pid.parse::<libc::pid_t>().ok())
-            // SAFETY: signal 0 only asks whether the process is there.
-            .any(|pid| unsafe { libc::kill(pid, 0) } == 0)
+            .any(runs)
     }
 
     /// Each call of a program of the package manager, in order.
@@ -205,5 +204,49 @@ impl PackageSystem {
             .lines()
             .map(str::to_string)
             .collect()
+    }
+}
+
+/// Whether the process `pid` runs. One that ended and that its parent did not
+/// wait for yet does not, though it still takes a signal: on macOS such a
+/// process is no longer in its group, so a caller that waits for the group to
+/// be empty may see it a moment later.
+fn runs(pid: libc::pid_t) -> bool {
+    // SAFETY: signal 0 only asks whether the process is there.
+    if unsafe { libc::kill(pid, 0) } != 0 {
+        return false;
+    }
+    let state = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("run ps");
+    let state = String::from_utf8_lossy(&state.stdout);
+    // `ps` says nothing of a process that is gone by now.
+    !matches!(state.trim().chars().next(), None | Some('Z'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_that_ended_does_not_run_though_nobody_waited_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = PackageSystem::make(dir.path(), "debian");
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = libc::pid_t::try_from(child.id()).unwrap();
+        system.write("pids", &format!("{pid}\n"));
+        assert!(system.still_runs());
+
+        child.kill().unwrap();
+
+        assert!(crate::until(|| !system.still_runs()));
+        // SAFETY: signal 0 only asks whether the process is there.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "nobody waited for it");
+        child.wait().unwrap();
+        assert!(!system.still_runs());
     }
 }
