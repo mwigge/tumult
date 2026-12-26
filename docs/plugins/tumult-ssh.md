@@ -44,11 +44,11 @@ The arguments of `execute`:
 | `port` | `22` | The SSH port |
 | `key_file` | the SSH agent | A private key. Without it, Tumult asks the agent that `SSH_AUTH_SOCK` names. |
 | `host_key_policy` | `verify` | How to check the host key, see below |
+| `connect_timeout_s` | `30` | Seconds to wait for the connection, 1 to 3600 |
+| `command_timeout_s` | `60` | Seconds to wait for the command, 1 to 3600 |
 
 The output of the command is the result of the step. A command that exits
 with another code than 0 fails the step, with that code and its stderr.
-Tumult waits up to 30 seconds for the connection and 60 seconds for the
-command.
 
 ## Allow a command first
 
@@ -71,14 +71,52 @@ tumult run examples/ssh-remote.toon
 Each command writes one entry to `~/.tumult/tools.toon`, or to the file you
 give with `--policy`. The entry holds the host, the port, the user, the key
 file and the command. Change one of them in the step, and it needs a new
-entry. Without an entry the run starts no step and says:
+entry. Without an entry the run starts no step and says, for each step:
 
 ```text
-an SSH command runs only under an exact allow_remote entry
+step 'ssh-check' runs a command on another machine. Tumult does that only for a command an admin allowed, with the same user, port, key file and check of the host key. Ask an admin, who can allow it with: tumult tools allow-step examples/ssh-remote.toon ssh-check
 ```
 
 The template `ssh-stress` needs the same for its steps `ssh-check`,
 `ssh-cpu-stress` and `ssh-verify-reachable`.
+
+## Run a bundled tool on the host
+
+`run_tool` runs one action or probe of a bundled script plugin on the
+other host. Tumult sends the script over the connection, so you copy
+nothing there. The host needs the programs of the tool, such as
+`stress-ng` here.
+
+```toon
+method[1]:
+  - name: load-the-cpu-of-the-app-host
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-ssh
+      function: run_tool
+      arguments:
+        host: app-01.example.com
+        user: ops
+        plugin: tumult-stress
+        function: cpu-stress
+        arguments:
+          workers: 2
+          timeout: 30
+```
+
+`run_tool` takes the arguments of `execute` but `command`, and three more:
+
+| Argument | Default | What it does |
+|---|---|---|
+| `plugin` | required | A bundled script plugin, such as `tumult-stress` |
+| `function` | required | An action or a probe of that plugin |
+| `arguments` | none | The arguments of the function, by name |
+
+It always checks the host key: `accept-any` is refused. In your terminal,
+a step with the SSH agent and `verify` needs no entry in the tool policy.
+A step with a `key_file` or `trust-on-first-use` needs one, written by
+`tumult tools allow-step` as above.
 
 ## On the daemon and the MCP server
 
@@ -115,5 +153,5 @@ the `rsa` crate has a timing flaw with no fix
 
 ## Next
 
-- Run a plugin script on another host: copy it there and call it with `execute`.
+- What a step may run, and who allows it: [What an experiment may run](../security/what-an-experiment-may-run.md).
 - Use the SSH code from Rust: the [crate README](https://github.com/mwigge/tumult/blob/main/tumult-ssh/README.md).
