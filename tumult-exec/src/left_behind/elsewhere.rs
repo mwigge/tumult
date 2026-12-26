@@ -90,6 +90,25 @@ mod tests {
     }
 
     #[test]
+    fn a_group_is_there_after_its_leader_ended() {
+        use std::os::unix::process::CommandExt as _;
+        let mut leader = std::process::Command::new("sh")
+            .args(["-c", "sleep 60 >/dev/null 2>&1 &"])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        leader.wait().unwrap();
+        let group = i32::try_from(leader.id()).unwrap();
+
+        let there = is_there(group);
+        // SAFETY: the group is the one this test made, and its `sleep` keeps
+        // the number from being given again.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+
+        assert!(there);
+    }
+
+    #[test]
     fn a_claimed_session_that_may_run_is_not_signalled_and_nothing_tells() {
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(said(folder.path()), Ok(()), "no claim");

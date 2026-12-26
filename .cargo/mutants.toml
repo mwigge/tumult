@@ -148,7 +148,9 @@ exclude_re = [
     "tumult-exec/src/reach\\.rs:\\d+:\\d+: replace \\| with \\^$",
     # What other systems than Linux have for the clock of start times is not
     # compiled on Linux.
-    "tumult-exec/src/left_behind/elsewhere\\.rs.*replace now -> Option<u64>",
+    "tumult-exec/src/left_behind/elsewhere\\.rs.*replace (now -> Option<u64>|pid_place)",
+    # Nor is the twin of is_there for other systems than Unix. The line pins it.
+    "tumult-exec/src/left_behind/elsewhere\\.rs:72:5: replace is_there -> bool",
     # Two different open flags again.
     "tumult-lake/src/lake_lock\\.rs.*replace \\| with \\^ in open_regular",
     # `<=` differs at one instant only, and the pause is how often a reader

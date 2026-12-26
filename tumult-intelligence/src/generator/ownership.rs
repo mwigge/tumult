@@ -728,6 +728,7 @@ mod tests {
             ("lab.app", false, None),
             ("app-db.lab", false, None),
             ("-app", true, None),
+            ("-app-1", true, None),
             ("app-", true, None),
         ] {
             assert_eq!(named_as(server, is_container, "app"), tie, "{server}");
