@@ -35,6 +35,10 @@ fi
 
 # A case pattern reads the whole value: a lower-case letter or '_' first,
 # then lower-case letters, digits and '_', at most 63 bytes.
+# In some locales a-z holds capitals too, and PostgreSQL reads Orders as
+# orders: C is the locale where it holds the 26 lower-case letters only.
+LC_ALL=C
+export LC_ALL
 case "${DATABASE}" in
     ''|[!a-z_]*|*[!a-z0-9_]*)
         echo "error: TUMULT_PG_DATABASE must be a lower-case name: letters, digits and '_'" >&2
