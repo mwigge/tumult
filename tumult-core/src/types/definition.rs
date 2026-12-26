@@ -718,6 +718,32 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_is_for_another_environment_only_when_it_names_one() {
+        for (named, env, another) in [
+            (None, "dev", false),
+            (Some(" "), "dev", false),
+            (Some("dev"), "dev", false),
+            (Some(" Dev "), " dEV", false),
+            (Some("staging"), "dev", true),
+        ] {
+            let target = named.map(|name| ExperimentTarget {
+                system: "orders".into(),
+                technology: None,
+                environment: Some(name.into()),
+                criticality: None,
+                namespace: None,
+                version: None,
+            });
+            let plan = Experiment {
+                target,
+                ..Experiment::default()
+            };
+            let found = plan.is_for_another_environment(env);
+            assert_eq!(found, another, "{named:?} {env:?}");
+        }
+    }
+
+    #[test]
     fn a_plan_only_measures_when_no_place_of_it_can_act() {
         type Change = fn(&mut Experiment);
         let probes = a_probe_in_each_place();
