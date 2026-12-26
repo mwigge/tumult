@@ -156,6 +156,18 @@ fn a_secret_is_read_ten_times_at_most_and_a_refused_one_once() {
     ));
 }
 
+/// Between the look at a name and the read of its target the link can be
+/// replaced.
+#[test]
+fn a_link_that_is_none_by_now_was_replaced_and_is_read_again() {
+    use super::Unread;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("..data");
+    std::fs::write(&file, "x").unwrap();
+    let no_link = std::fs::read_link(&file).unwrap_err();
+    assert!(matches!(Unread::from(no_link), Unread::Moved(_)));
+}
+
 #[test]
 fn a_name_in_a_sticky_folder_is_resolved_only_through_entries_of_root_or_the_service() {
     let dir = tempfile::tempdir().unwrap();
