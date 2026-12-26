@@ -309,7 +309,7 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 | Tool | What it does | What it takes |
 |---|---|---|
 | `tumult_suggest_experiments` | The faults worth a run: why, what they fit, where each value came from, the tier. Fixed rules, no model | `environment`, `limit` |
-| `tumult_draft_experiment` | Makes a draft of one, checked as a file is, for a person to read | The `id` of the candidate, and `values` from its `may_set` |
+| `tumult_draft_experiment` | Makes a draft of one, checked as a file is, for a person to read | `candidate`, the id of the candidate, and `values` from its `may_set` |
 | `tumult_backlog` | "Did we test this, and what came of it?" The candidate, the runs, the risks they left open and the re-test | A draft, candidate, run, risk or target |
 | `tumult_draft_text` | A text for a person to finish. Nothing is kept | A `kind`, and what it needs, see below |
 
@@ -628,7 +628,7 @@ percent-encoded: `svc:checkout` is `svc%3Acheckout`.
 | `tumult://run/{id}` | What one run found |
 | `tumult://draft/{id}` | A draft experiment with its reasons, for those who see its environment |
 | `tumult://starmap/{node}` | One node of the [Star Map](star-map.md) of the last 7 days, with its details and neighbours |
-| `tumult://journal/{file}`, `tumult://experiment/{file}`, `tumult://gameday/{file}` | A file of the workspace |
+| `tumult://journal/{file}`, `tumult://experiment/{file}`, `tumult://gameday/{file}` | A `.toon` file at the top of the workspace, by its file name |
 
 A definition or a GameDay belongs to no environment, so every user sees its
 name, as in Krönika. Its runs show only to a user of their environment. A
@@ -744,7 +744,7 @@ found" for what the server does not offer.
 |---|---|
 | viewer, any user | `discover`, `fault_catalog`, `scaffold_experiment`, `agents`, the three `agentic_` tools, `validate`, `list_experiments`, `whoami` |
 | viewer, in the environments of the user | `suggest_experiments`, `backlog`, `draft_text`, `risks`, `due`, `run_findings`, `compare_runs`, `evidence`: the daemon keeps the answer to them |
-| viewer, every environment | the journal, store, compliance, trend, coverage, `chaosgraph_`, topology map, autopilot status and manual tools |
+| viewer, every environment | `analyze`, `read_journal`, `list_journals`, `query_traces`, `store_stats`, `analyze_store`, `compliance`, `trend`, `coverage`, `gameday_analyze`, `gameday_list`, the four `chaosgraph_` tools, `topology_map`, `compliance_lineage`, `recommend_injection`, `autopilot_status`, `manual_list`, `manual_get`, `manual_plans_list` |
 | viewer, in the environments of the user | `run_status` |
 | operator, in the environments of the user | `draft_experiment`, `dry_run`, `submit_run`, as `POST /api/drafts`, `POST /api/runs/dry-run` and `POST /api/runs` |
 | operator, any user | `create_experiment` |
@@ -755,8 +755,8 @@ found" for what the server does not offer.
 | viewer, every environment | `resources/read` of a file of the workspace, as `read_journal` |
 | viewer, in the environments of the user | `resources/read` of a [fact](#resources) |
 
-Each name starts with `tumult_`. `tumult_whoami` says who you are: your user,
-role and environments.
+Each name starts with `tumult_`. `tumult_whoami` says who you are: your role,
+and with a token for MCP your user and environments.
 
 ### Refusals and limits
 
