@@ -8,21 +8,25 @@
 //! the finding. A target that no fault or load fits gets a 422 that says
 //! why, and nothing is kept. The draft is kept as `POST /api/drafts` keeps
 //! one, so only who sees its environment finds it.
+//!
+//! `GET /api/risks` says of each finding whether a test of it can be made
+//! ([`say_of_each`]), by the same rules and in the same words.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde::Serialize;
 use serde_json::{json, Value};
+use tumult_auth::Role;
 use tumult_autopilot::{AmbientContext, ConfidenceTier, Trigger};
 use tumult_core::engine::parse_experiment;
-use tumult_intelligence::generator::{Candidate, Generated, NotDrafted};
-use tumult_risk::{Risk, Severity};
+use tumult_intelligence::generator::{Candidate, Generated, Lake, NotDrafted};
+use tumult_risk::{Definition, ExperimentLatest, Inputs, Risk, Severity};
 
 use crate::auth::Principal;
-use crate::error::{not_found, unavailable, unprocessable, ApiError};
+use crate::error::{unavailable, unprocessable, ApiError};
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
 
@@ -54,48 +58,158 @@ pub(crate) enum Wanted {
         rationale: String,
     },
     Rerun {
-        experiment: String,
+        experiment: Registration,
         rationale: String,
     },
+}
+
+/// How a finding names the registered definition to run again.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Registration {
+    Id(String),
+    /// The newest one with this name.
+    Name(String),
+}
+
+/// Why no test of a finding can be made.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NoTest {
+    status: StatusCode,
+    /// The whole reason: the answer of `recommend`.
+    why: String,
+    /// What the reader can do, in one short line.
+    what_to_do: String,
+}
+
+impl NoTest {
+    fn unfit(why: String, what_to_do: String) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            why,
+            what_to_do,
+        }
+    }
+
+    fn not_registered(name: &str) -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            why: format!("no registered definition named {name}; register it first"),
+            what_to_do: "Register its experiment first. Then Tumult can run it again.".into(),
+        }
+    }
+}
+
+impl From<NoTest> for ApiError {
+    fn from(no: NoTest) -> Self {
+        use axum::response::IntoResponse;
+        (no.status, Json(json!({"error": no.why})))
+            .into_response()
+            .into()
+    }
 }
 
 /// The disciplines the generator has a fault or a load for.
 const DRAFTED_KINDS: [&str; 4] = ["chaos", "dr", "robustness", "performance"];
 
-/// Map one finding to the experiment that would retire it. `None` means no
-/// automated experiment fits (security findings, for one).
-pub(crate) fn wanted_for(risk: &Risk) -> Option<Wanted> {
+/// The experiments of the target of `risk`, in its environment.
+fn experiments_of<'i>(
+    risk: &'i Risk,
+    inputs: &'i Inputs,
+) -> impl Iterator<Item = &'i ExperimentLatest> {
+    let is_its = |t: &&tumult_risk::TargetEvidence| {
+        Some(&t.target) == risk.target.as_ref() && t.environment == risk.environment
+    };
+    let its = inputs.targets.iter().filter(is_its);
+    its.flat_map(|t| &t.experiments)
+}
+
+/// The name of the experiment that the subject of `risk` names before its
+/// objective. Both may hold a `/`, so the subject alone does not tell.
+fn before_its_objective(risk: &Risk, inputs: &Inputs) -> Option<String> {
+    experiments_of(risk, inputs)
+        .find(|e| {
+            let objective = risk.subject.strip_prefix(e.name.as_str());
+            objective
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(|id| id == "rto" || e.verdicts.iter().any(|v| v.nfr_id == id))
+        })
+        .map(|e| e.name.clone())
+}
+
+fn is_registered(name: &str, definitions: &[Definition]) -> bool {
+    definitions.iter().any(|d| d.name == name)
+}
+
+/// The newest experiment that gave the stale evidence `risk` is about and
+/// that is registered.
+fn newest_registered(risk: &Risk, inputs: &Inputs) -> Option<String> {
+    experiments_of(risk, inputs)
+        .filter(|e| e.kind.as_ref() == Some(&risk.subject))
+        .filter(|e| is_registered(&e.name, &inputs.definitions))
+        .max_by_key(|e| e.last_run_ns)
+        .map(|e| e.name.clone())
+}
+
+/// Map one finding of the scan of `inputs` to the experiment that would
+/// retire it.
+///
+/// # Errors
+///
+/// Returns why there is none: no automated experiment fits (security
+/// findings, for one), or the one to run again is not registered.
+pub(crate) fn wanted_for(risk: &Risk, inputs: &Inputs) -> Result<Wanted, NoTest> {
     let target = risk.target.clone().unwrap_or_else(|| risk.subject.clone());
     let kind = risk
         .recommended_kind
         .clone()
         .unwrap_or_else(|| "chaos".into());
-    let fitting = |rationale: String| {
-        DRAFTED_KINDS
-            .contains(&kind.as_str())
-            .then(|| Wanted::Fitting {
-                target: target.clone(),
-                kind: kind.clone(),
-                rationale,
-            })
+    let none_fits = || {
+        NoTest::unfit(
+            format!(
+                "no automated experiment fits rule {} ({})",
+                risk.rule, risk.title
+            ),
+            "Tumult has no test for this finding. Write one yourself, or do what the finding says."
+                .into(),
+        )
     };
-    let rerun = |rationale: &str| {
-        let experiment = risk.subject.split('/').next().unwrap_or("").to_string();
-        (!experiment.is_empty()).then(|| Wanted::Rerun {
-            experiment,
+    let fitting = |rationale: String| {
+        if !DRAFTED_KINDS.contains(&kind.as_str()) {
+            return Err(none_fits());
+        }
+        Ok(Wanted::Fitting {
+            target: target.clone(),
+            kind: kind.clone(),
+            rationale,
+        })
+    };
+    let rerun = |name: Option<String>, rationale: &str| {
+        let name = name.ok_or_else(none_fits)?;
+        if !is_registered(&name, &inputs.definitions) {
+            return Err(NoTest::not_registered(&name));
+        }
+        Ok(Wanted::Rerun {
+            experiment: Registration::Name(name),
             rationale: rationale.to_string(),
         })
     };
+    let after_the_fix = "the latest run deviated; rerun after the fix to close the finding";
     match risk.rule.as_str() {
         "discipline_gap" => fitting(format!(
             "no {kind} evidence for {target}; start with one bounded test"
         )),
-        "stale_evidence" => rerun("evidence is stale; rerun the latest experiment")
-            .or_else(|| fitting(format!("{kind} evidence for {target} is stale"))),
-        "latest_run_failed" | "objective_breached" | "recovery_target_missed" => {
-            rerun("the latest run deviated; rerun after the fix to close the finding")
+        "stale_evidence" => match newest_registered(risk, inputs) {
+            None => fitting(format!("{kind} evidence for {target} is stale")),
+            name => rerun(name, "evidence is stale; rerun the latest experiment"),
+        },
+        "latest_run_failed" => rerun(Some(risk.subject.clone()), after_the_fix),
+        "objective_breached" | "recovery_target_missed" => {
+            rerun(before_its_objective(risk, inputs), after_the_fix)
         }
-        "never_run_definition" => rerun("a registered definition that never ran"),
+        "never_run_definition" => Ok(Wanted::Rerun {
+            experiment: Registration::Id(risk.subject.clone()),
+            rationale: "a registered definition that never ran".into(),
+        }),
         "untested_dependency" => fitting(format!("{target} is called but nothing ever tested it")),
         "single_replica" | "no_pod_disruption_budget" => fitting(format!(
             "{target} cannot lose an instance; prove what happens when it does"
@@ -106,7 +220,7 @@ pub(crate) fn wanted_for(risk: &Risk) -> Option<Wanted> {
         "no_readiness_probe" => fitting(format!(
             "{target} has no readiness probe; it keeps receiving traffic while it is down"
         )),
-        _ => None,
+        _ => Err(none_fits()),
     }
 }
 
@@ -121,25 +235,141 @@ fn tests_the(kind: &str, candidate: &Candidate) -> bool {
 }
 
 /// Why nothing the generator has fits `target` for a test of `kind`.
-fn nothing_fits(target: &str, kind: &str, found: Option<&Generated>) -> String {
-    let because = match found {
-        None => "no registered experiment names it as its target, so its kind of system and its \
+fn nothing_fits(target: &str, kind: &str, found: Option<&Generated>) -> NoTest {
+    let (because, what_to_do) = match found {
+        None => (
+            "no registered experiment names it as its target, so its kind of system and its \
              address are not known"
-            .to_string(),
+                .to_string(),
+            format!(
+                "Tumult does not know {target} yet. Register an experiment that has it as target."
+            ),
+        ),
         Some(found) if !found.not_offered.is_empty() => {
-            let reasons: std::collections::BTreeSet<&str> = found
+            let reasons: BTreeSet<&str> = found
                 .not_offered
                 .iter()
                 .map(|not| not.reason.as_str())
                 .collect();
-            reasons.into_iter().collect::<Vec<_>>().join("; ")
+            (
+                reasons.into_iter().collect::<Vec<_>>().join("; "),
+                format!("Tumult can not aim a test at {target} yet. Read why, then change its experiment."),
+            )
         }
-        Some(found) if found.candidates.is_empty() => {
-            "no fault that fits it is due: each ran not long ago".to_string()
-        }
-        Some(_) => format!("what fits it is no {kind} test"),
+        Some(found) if found.candidates.is_empty() => (
+            "no fault that fits it is due: each ran not long ago".to_string(),
+            format!("Each fault that fits {target} ran not long ago. Wait, or pick one yourself."),
+        ),
+        Some(_) => (
+            format!("what fits it is no {kind} test"),
+            format!("Tumult has no {kind} test for this kind of system. Write one yourself."),
+        ),
     };
-    format!("no {kind} test fits {target}: {because}")
+    NoTest::unfit(
+        format!("no {kind} test fits {target}: {because}"),
+        what_to_do,
+    )
+}
+
+/// The candidates in `found` that test the discipline `kind` on `target`.
+///
+/// # Errors
+///
+/// Returns why there is none.
+fn fitting_in<'g>(
+    found: Option<&'g Generated>,
+    target: &str,
+    kind: &str,
+) -> Result<Vec<&'g Candidate>, NoTest> {
+    let candidates = found.iter().flat_map(|found| &found.candidates);
+    let fitting: Vec<&Candidate> = candidates.filter(|c| tests_the(kind, c)).collect();
+    if fitting.is_empty() {
+        return Err(nothing_fits(target, kind, found));
+    }
+    Ok(fitting)
+}
+
+/// The environments the generator reads for `risk`: its own when it names
+/// one, else what `principal` sees.
+fn read_for(risk: &Risk, principal: &Principal) -> Vec<String> {
+    match &risk.environment {
+        Some(environment) => vec![environment.clone()],
+        None => principal.env_scopes.clone(),
+    }
+}
+
+/// Whether `principal` may ask for the test of a finding here. An agent may
+/// not: it reads the findings as every role does.
+pub(crate) fn may_ask(state: &ApiState, principal: &Principal) -> bool {
+    principal.role >= Role::Operator && !principal.is_an_agent() && state.ingest_handle().is_some()
+}
+
+/// Say of each finding in `report`, the body of `GET /api/risks`, whether
+/// Tumult can make a test of it, and else why not: the field `test`. Nothing
+/// is drafted or kept, so the press may still find a reason of its own, such
+/// as a program that is missing.
+///
+/// The lake is read once for each environment of the findings, all at the
+/// same time.
+pub(crate) async fn say_of_each(
+    state: &ApiState,
+    principal: &Principal,
+    inputs: &Inputs,
+    report: &tumult_risk::Report,
+    body: &mut Value,
+) -> Result<(), ApiError> {
+    let lists = [("risks", &report.risks), ("suppressed", &report.suppressed)];
+    let of_all = || lists.iter().flat_map(|(_, risks)| risks.iter());
+    let mut systems: BTreeMap<Vec<String>, BTreeSet<String>> = BTreeMap::new();
+    for risk in of_all() {
+        if let Ok(Wanted::Fitting { target, .. }) = wanted_for(risk, inputs) {
+            let targets = systems.entry(read_for(risk, principal)).or_default();
+            targets.insert(target);
+        }
+    }
+    let reads = systems.into_iter().map(|(envs, targets)| {
+        let path = state.db_path.as_ref().clone();
+        tokio::task::spawn_blocking(move || {
+            let lake = Lake::read(&path, &envs)?;
+            let suggest = |target: String| (target.clone(), lake.suggest_for(&target));
+            Ok::<_, String>((envs, targets.into_iter().map(suggest).collect()))
+        })
+    });
+    // Each read starts here, before the first is waited for.
+    let reads: Vec<_> = reads.collect();
+    let mut found: BTreeMap<Vec<String>, BTreeMap<String, Option<Generated>>> = BTreeMap::new();
+    for read in reads {
+        let (envs, suggested) = read
+            .await
+            .map_err(|e| internal(format!("the generator failed: {e}")))?
+            .map_err(internal)?;
+        found.insert(envs, suggested);
+    }
+    let test_of = |risk: &Risk| -> Result<(), NoTest> {
+        let Wanted::Fitting { target, kind, .. } = wanted_for(risk, inputs)? else {
+            return Ok(());
+        };
+        let suggested = found
+            .get(&read_for(risk, principal))
+            .and_then(|there| there.get(&target)?.as_ref());
+        fitting_in(suggested, &target, &kind).map(|_| ())
+    };
+    for (list, risks) in lists {
+        for (risk, row) in risks
+            .iter()
+            .zip(body[list].as_array_mut().into_iter().flatten())
+        {
+            row["test"] = match test_of(risk) {
+                Ok(()) => json!({"can_make": true}),
+                Err(no) => json!({
+                    "can_make": false,
+                    "why_not": no.why,
+                    "what_to_do": no.what_to_do,
+                }),
+            };
+        }
+    }
+    Ok(())
 }
 
 fn confidence(risk: &Risk) -> ConfidenceTier {
@@ -181,26 +411,16 @@ async fn draft_what_fits(
     target: &str,
     kind: &str,
 ) -> Result<(String, Registered), ApiError> {
-    let envs = match &risk.environment {
-        Some(environment) => vec![environment.clone()],
-        None => principal.env_scopes.clone(),
-    };
-    let lake = crate::drafts::read_lake(state, envs).await?;
+    let lake = crate::drafts::read_lake(state, read_for(risk, principal)).await?;
     let (system, discipline) = (target.to_string(), kind.to_string());
-    let (found, drafted) = tokio::task::spawn_blocking(move || {
+    let drafted = tokio::task::spawn_blocking(move || {
         let found = lake.suggest_for(&system);
-        let fitting = found.iter().flat_map(|found| &found.candidates);
-        let drafted: Vec<Result<Candidate, NotDrafted>> = fitting
-            .filter(|candidate| tests_the(&discipline, candidate))
-            .map(|candidate| lake.draft(&candidate.id, &std::collections::BTreeMap::new()))
-            .collect();
-        (found, drafted)
+        let fitting = fitting_in(found.as_ref(), &system, &discipline)?;
+        let draft = |candidate: &Candidate| lake.draft(&candidate.id, &BTreeMap::new());
+        Ok::<Vec<_>, NoTest>(fitting.into_iter().map(draft).collect())
     })
     .await
-    .map_err(|e| internal(format!("the generator failed: {e}")))?;
-    if drafted.is_empty() {
-        return Err(unprocessable(nothing_fits(target, kind, found.as_ref())));
-    }
+    .map_err(|e| internal(format!("the generator failed: {e}")))??;
     let mut refused = Vec::new();
     for candidate in drafted {
         let candidate = match candidate {
@@ -239,17 +459,18 @@ async fn draft_what_fits(
     )))
 }
 
-async fn find_registered(state: &ApiState, name: &str) -> Result<Registered, ApiError> {
-    let needle = name.to_string();
+async fn find_registered(
+    state: &ApiState,
+    experiment: Registration,
+) -> Result<Registered, ApiError> {
+    let stmt = registered_sql(&experiment);
     let row = with_reader(&state.db_path, move |reader| {
-        let stmt = registered_sql(&needle);
         crate::sql_util::bound_rows(reader, &stmt).map(|rows| rows.into_iter().next())
     })
     .await?;
     let Some(row) = row else {
-        return Err(not_found(format!(
-            "no registered definition named {name}; register it first"
-        )));
+        let (Registration::Id(named) | Registration::Name(named)) = experiment;
+        return Err(NoTest::not_registered(&named).into());
     };
     let toon = row["definition_toon"]
         .as_str()
@@ -395,7 +616,7 @@ pub(crate) async fn recommend(
     Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let (_, report) = super::risks::scan_for(&state, &principal, None).await?;
+    let (inputs, report) = super::risks::scan_for(&state, &principal, None).await?;
     let Some(risk) = report
         .risks
         .iter()
@@ -403,18 +624,11 @@ pub(crate) async fn recommend(
         .find(|r| r.id == id)
         .cloned()
     else {
-        return Err(not_found(format!("no current risk with id {id}")));
-    };
-    let Some(wanted) = wanted_for(&risk) else {
-        return Err(ApiError::from(axum::response::IntoResponse::into_response(
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({
-                    "error": format!("no automated experiment fits rule {} ({})", risk.rule, risk.title)
-                })),
-            ),
+        return Err(crate::error::not_found(format!(
+            "no current risk with id {id}"
         )));
     };
+    let wanted = wanted_for(&risk, &inputs)?;
     if state.ingest_handle().is_none() {
         return Err(unavailable(
             "recommendations are not wired (no ingest handle)",
@@ -442,9 +656,9 @@ pub(crate) async fn recommend(
             experiment,
             rationale,
         } => {
-            let registered = find_registered(&state, &experiment).await?;
+            let registered = find_registered(&state, experiment).await?;
             let rec = Recommendation::Rerun {
-                experiment,
+                experiment: registered.name.clone(),
                 rationale,
             };
             (rec, registered)
@@ -477,13 +691,17 @@ pub(crate) async fn recommend(
     ))
 }
 
-/// The newest registered definition with the name `name`.
-fn registered_sql(name: &str) -> tumult_lake::bind::Bound {
+/// The registered definition that `experiment` names.
+fn registered_sql(experiment: &Registration) -> tumult_lake::bind::Bound {
     let mut binds = tumult_lake::bind::Binds::new();
+    let (column, value) = match experiment {
+        Registration::Id(id) => ("id", id),
+        Registration::Name(name) => ("name", name),
+    };
     let sql = format!(
-        "SELECT id, name, definition_toon FROM run_registry WHERE name = {} AND kind IS NULL \
+        "SELECT id, name, definition_toon FROM run_registry WHERE {column} = {} AND kind IS NULL \
          ORDER BY registered_at_ns DESC LIMIT 1",
-        binds.text(name)
+        binds.text(value)
     );
     tumult_lake::bind::Bound { sql, binds }
 }
@@ -491,7 +709,10 @@ fn registered_sql(name: &str) -> tumult_lake::bind::Bound {
 /// The statements of the recommendations, for the SQL corpus.
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    tumult_test_utils::sql_statements![registered_sql("checkout-latency")]
+    tumult_test_utils::sql_statements![
+        registered_sql(&Registration::Name("checkout-latency".into())),
+        registered_sql(&Registration::Id("reg-1".into())),
+    ]
 }
 
 #[cfg(test)]
@@ -516,51 +737,142 @@ mod tests {
         }
     }
 
+    /// The scan of a lake where `database` of `demo` had the experiments
+    /// `ran`, as `(name, kind, last run, objectives)`, and where the
+    /// definitions `registered` are.
+    fn inputs(ran: &[(&str, &str, i64, &[&str])], registered: &[&str]) -> Inputs {
+        let experiments = ran.iter().map(|(name, kind, last_run_ns, objectives)| {
+            let verdicts: Vec<Value> = objectives
+                .iter()
+                .map(|id| {
+                    json!({"nfr_id": id, "kind": "latency", "state": "breached",
+                           "criticality": "major", "threshold": 1.0})
+                })
+                .collect();
+            json!({"name": name, "kind": kind, "last_run_ns": last_run_ns, "passed": false,
+                   "verdicts": verdicts})
+        });
+        let targets = json!([
+            {"target": "database", "environment": "other",
+             "experiments": [{"name": "elsewhere", "kind": "chaos", "last_run_ns": 99,
+                              "passed": true}]},
+            {"target": "database", "environment": "demo",
+             "experiments": experiments.collect::<Vec<_>>()},
+        ]);
+        let definitions = registered.iter().map(|name| Definition {
+            id: format!("reg-{name}"),
+            name: (*name).into(),
+            runs: 1,
+        });
+        Inputs {
+            targets: serde_json::from_value(targets).unwrap(),
+            definitions: definitions.collect(),
+            ..Inputs::default()
+        }
+    }
+
+    fn named(wanted: Result<Wanted, NoTest>) -> Option<String> {
+        match wanted {
+            Ok(Wanted::Rerun {
+                experiment: Registration::Name(name),
+                ..
+            }) => Some(name),
+            _ => None,
+        }
+    }
+
     #[test]
     fn a_discipline_gap_wants_a_fitting_test_of_the_kind() {
-        let gap = |kind| wanted_for(&risk("discipline_gap", Some(kind), kind));
+        let gap = |kind| {
+            let risk = risk("discipline_gap", Some(kind), kind);
+            wanted_for(&risk, &Inputs::default())
+        };
         for named in ["chaos", "dr", "robustness", "performance"] {
             assert!(
                 matches!(
                     gap(named),
-                    Some(Wanted::Fitting { ref target, ref kind, .. })
+                    Ok(Wanted::Fitting { ref target, ref kind, .. })
                         if target == "database" && kind == named
                 ),
                 "{named}"
             );
         }
-        assert_eq!(gap("security"), None);
+        let no = gap("security").unwrap_err();
+        assert_eq!(no.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            no.why,
+            "no automated experiment fits rule discipline_gap (t)"
+        );
     }
 
     #[test]
     fn evidence_findings_rerun_the_experiment_they_are_about() {
-        for (rule, subject, named) in [
-            ("objective_breached", "pg-failover/p99", "pg-failover"),
-            ("never_run_definition", "reg-1", "reg-1"),
-            ("stale_evidence", "nightly", "nightly"),
+        let ran: [(&str, &str, i64, &[&str]); 3] = [
+            ("pg", "dr", 1, &[]),
+            ("pg/failover", "dr", 2, &["p99", "a/b"]),
+            ("nightly", "chaos", 3, &[]),
+        ];
+        let lake = inputs(&ran, &["pg", "pg/failover", "nightly"]);
+        for (rule, subject, experiment) in [
+            ("objective_breached", "pg/failover/p99", "pg/failover"),
+            ("objective_breached", "pg/failover/a/b", "pg/failover"),
+            ("recovery_target_missed", "pg/failover/rto", "pg/failover"),
+            ("recovery_target_missed", "pg/rto", "pg"),
+            ("latest_run_failed", "pg/failover", "pg/failover"),
         ] {
-            assert!(
-                matches!(
-                    wanted_for(&risk(rule, None, subject)),
-                    Some(Wanted::Rerun { ref experiment, .. }) if experiment == named
-                ),
-                "{rule}"
-            );
+            let wanted = wanted_for(&risk(rule, None, subject), &lake);
+            assert_eq!(named(wanted).as_deref(), Some(experiment), "{subject}");
         }
-        assert_eq!(wanted_for(&risk("latest_run_failed", None, "")), None);
+        let unknown = risk("objective_breached", None, "gone/p99");
+        assert_eq!(named(wanted_for(&unknown, &lake)), None);
+
+        let gone = wanted_for(&risk("latest_run_failed", None, "gone"), &lake).unwrap_err();
+        assert_eq!(gone.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            gone.why,
+            "no registered definition named gone; register it first"
+        );
+    }
+
+    #[test]
+    fn a_definition_that_never_ran_is_named_by_its_id() {
+        let never = risk("never_run_definition", None, "reg-1");
         assert!(matches!(
-            wanted_for(&risk("stale_evidence", Some("dr"), "")),
-            Some(Wanted::Fitting { .. })
+            wanted_for(&never, &Inputs::default()),
+            Ok(Wanted::Rerun { experiment: Registration::Id(ref id), .. }) if id == "reg-1"
+        ));
+    }
+
+    #[test]
+    fn stale_evidence_reruns_the_newest_registered_experiment_of_its_discipline() {
+        let ran: [(&str, &str, i64, &[&str]); 4] = [
+            ("oldest", "chaos", 1, &[]),
+            ("older", "chaos", 2, &[]),
+            ("not registered", "chaos", 3, &[]),
+            ("of another kind", "performance", 4, &[]),
+        ];
+        let registered = ["oldest", "older", "of another kind", "elsewhere"];
+        let stale = risk("stale_evidence", Some("chaos"), "chaos");
+
+        let known = wanted_for(&stale, &inputs(&ran, &registered));
+        let unknown = wanted_for(&stale, &inputs(&ran, &["elsewhere"]));
+
+        assert_eq!(named(known).as_deref(), Some("older"));
+        assert!(matches!(
+            unknown,
+            Ok(Wanted::Fitting { ref target, ref kind, .. })
+                if target == "database" && kind == "chaos"
         ));
     }
 
     #[test]
     fn manifest_and_dependency_findings_want_a_test_of_their_target() {
+        let wanted_for = |risk: &Risk| wanted_for(risk, &Inputs::default());
         let mut dependency = risk("untested_dependency", Some("chaos"), "payments");
         dependency.target = None;
         assert!(matches!(
             wanted_for(&dependency),
-            Some(Wanted::Fitting { ref target, .. }) if target == "payments"
+            Ok(Wanted::Fitting { ref target, .. }) if target == "payments"
         ));
         for rule in [
             "single_replica",
@@ -571,12 +883,12 @@ mod tests {
             assert!(
                 matches!(
                     wanted_for(&risk(rule, None, "demo/api")),
-                    Some(Wanted::Fitting { ref kind, .. }) if kind == "chaos"
+                    Ok(Wanted::Fitting { ref kind, .. }) if kind == "chaos"
                 ),
                 "{rule}"
             );
         }
-        assert_eq!(wanted_for(&risk("unknown_rule", None, "x")), None);
+        assert!(wanted_for(&risk("unknown_rule", None, "x")).is_err());
     }
 
     #[test]
@@ -592,12 +904,16 @@ mod tests {
         found.not_offered = vec![not("of no class"), not("of no class"), not("no host")];
         let not_offered = nothing_fits("database", "dr", Some(&found));
 
-        assert!(unknown.starts_with("no dr test fits database: no registered"));
-        assert!(nothing_due.contains("is due"), "{nothing_due}");
+        let starts = "no dr test fits database: no registered";
+        assert!(unknown.why.starts_with(starts), "{unknown:?}");
+        assert!(nothing_due.why.contains("is due"), "{nothing_due:?}");
         assert_eq!(
-            not_offered,
+            not_offered.why,
             "no dr test fits database: no host; of no class"
         );
+        let to_do = [unknown, nothing_due, not_offered].map(|no| no.what_to_do);
+        let different: BTreeSet<&String> = to_do.iter().collect();
+        assert_eq!(different.len(), 3, "{to_do:?}");
     }
 
     /// The faults of a Redis server in a container: some end by themselves,
@@ -633,7 +949,7 @@ mod tests {
             ..found.clone()
         };
         assert_eq!(
-            nothing_fits("cache", "performance", Some(&fits_another)),
+            nothing_fits("cache", "performance", Some(&fits_another)).why,
             "no performance test fits cache: what fits it is no performance test"
         );
 

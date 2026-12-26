@@ -5,7 +5,9 @@
 //!   verdicts, the span call graph, registered definitions, planned manual
 //!   exercises, the DR test register, the open re-tests after a change,
 //!   the reconciliation of the register of information), the optional
-//!   Kubernetes manifests directory and the suppression table.
+//!   Kubernetes manifests directory and the suppression table. An operator
+//!   also reads of each finding whether Tumult can make a test of it, and
+//!   else why not ([`recommend::say_of_each`]).
 //! * `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary, the coverage matrix and the top findings: the opening
 //!   view of the `/posture` page.
@@ -34,6 +36,7 @@ use tumult_risk::{
     Report, Suppression, TargetEvidence, Verdict,
 };
 
+use super::recommend;
 use super::starmap::{self, Window};
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, not_found, unavailable, ApiError};
@@ -592,10 +595,12 @@ pub(crate) async fn risks(
     Extension(principal): Extension<Principal>,
     Query(q): Query<ScopeQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let (_, report) = scan_for(&state, &principal, q.env).await?;
-    serde_json::to_value(report)
-        .map(Json)
-        .map_err(|e| internal(e.to_string()))
+    let (inputs, report) = scan_for(&state, &principal, q.env).await?;
+    let mut body = serde_json::to_value(&report).map_err(|e| internal(e.to_string()))?;
+    if recommend::may_ask(&state, &principal) {
+        recommend::say_of_each(&state, &principal, &inputs, &report, &mut body).await?;
+    }
+    Ok(Json(body))
 }
 
 pub(crate) async fn posture(

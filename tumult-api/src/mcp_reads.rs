@@ -21,8 +21,8 @@ use crate::ApiState;
 
 /// The routes a token for MCP opens to read, each by its path template.
 /// Every one is a `GET` that a viewer may call, keeps its answer to the
-/// environments of the caller, says the same to every role, and changes
-/// nothing.
+/// environments of the caller, says the same to an agent of every role, and
+/// changes nothing.
 pub const READS: &[&str] = &[
     "/api/backlog",
     "/api/candidates",

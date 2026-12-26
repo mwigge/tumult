@@ -788,8 +788,11 @@ WITH mine AS (SELECT experiment_id, ts_ns, probe_name, value FROM probe_samples 
 -- tumult-api/src/handlers/perf/evidence.rs:targets_sql()
 SELECT target_system AS target, target_environment AS env, count(DISTINCT experiment_id) AS runs, max(ts_ns) AS last_run FROM run_roots WHERE target_system IS NOT NULL AND experiment_id IS NOT NULL AND ts_ns >= $1 AND ($2 IS NULL OR list_contains(from_json(CAST($2 AS VARCHAR), '["VARCHAR"]'), target_environment)) GROUP BY target_system, target_environment ORDER BY target_system, target_environment NULLS LAST;
 
--- tumult-api/src/handlers/recommend.rs:registered_sql("checkout-latency")
+-- tumult-api/src/handlers/recommend.rs:registered_sql(&Registration::Name("checkout-latency".into()))
 SELECT id, name, definition_toon FROM run_registry WHERE name = $1 AND kind IS NULL ORDER BY registered_at_ns DESC LIMIT 1;
+
+-- tumult-api/src/handlers/recommend.rs:registered_sql(&Registration::Id("reg-1".into()))
+SELECT id, name, definition_toon FROM run_registry WHERE id = $1 AND kind IS NULL ORDER BY registered_at_ns DESC LIMIT 1;
 
 -- tumult-api/src/handlers/risks.rs:automated_kinds_sql(&ids)
 SELECT experiment_id, test_kind, rto_target_s, nullif(rto_measured_s, 0) AS rto_measured_s, rpo_target_s, rpo_measured_s FROM experiments WHERE experiment_id IN ($1, $2);

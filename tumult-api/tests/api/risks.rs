@@ -430,6 +430,265 @@ async fn recommend_refuses_what_it_cannot_automate() {
     assert_eq!(status, 403, "{body}");
 }
 
+/// Register a definition with the name `name` that has one step and no target.
+/// Returns its id.
+async fn register_a_step(srv: &TestServer, name: &str) -> String {
+    let toon = crate::common::RUN_TOON.replace("api run test experiment", name);
+    let hash = tumult_lake::definition_hash(&toon);
+    let definition = tumult_lake::RegisteredDefinition {
+        id: tumult_lake::definition_id(&hash),
+        name: name.into(),
+        definition_toon: toon,
+        content_hash: hash,
+        registered_at_ns: 1,
+        registered_by: None,
+    };
+    let id = definition.id.clone();
+    exec_write(srv, move |writer| {
+        writer
+            .register_definition(&definition)
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    id
+}
+
+/// Ask for the test of the finding `finding`.
+async fn press(srv: &TestServer, finding: &Value) -> (u16, Value) {
+    let id = finding["id"].as_str().unwrap();
+    post(&srv.base, &format!("/api/risks/{id}/recommend"), json!({})).await
+}
+
+/// The findings of `rule` in `report`.
+fn of_rule<'r>(report: &'r Value, rule: &str) -> Vec<&'r Value> {
+    let risks = report["risks"].as_array().unwrap();
+    risks.iter().filter(|r| r["rule"] == rule).collect()
+}
+
+/// The finding names the definition by its id, and it is that one that is
+/// started, also when a newer one has its name.
+#[tokio::test]
+async fn a_definition_that_never_ran_is_the_test_of_its_finding() {
+    let srv = spawn_server().await;
+    let id = register_a_step(&srv, "shop/checkout drill").await;
+    let (_, report) = get(&srv.base, "/api/risks").await;
+
+    let (status, body) = press(&srv, of_rule(&report, "never_run_definition")[0]).await;
+
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["experiment"]["registry_id"], id);
+    assert_eq!(body["experiment"]["name"], "shop/checkout drill");
+    assert_eq!(body["experiment"]["draft"], Value::Null);
+    assert_eq!(body["recommendation"]["type"], "rerun");
+    assert_eq!(body["recommendation"]["experiment"], "shop/checkout drill");
+}
+
+/// A name may hold a slash, as the file of an experiment in a folder does.
+#[tokio::test]
+async fn a_failed_experiment_with_a_slash_in_its_name_is_found_to_run_again() {
+    let srv = spawn_server().await;
+    let mut runs = recovery_runs("shop/orders", "shop/cart", "shop/ledger");
+    // A run that failed with no objective is a finding of the run itself.
+    runs[1].0.status = ExperimentStatus::Deviated;
+    let names: Vec<String> = runs
+        .iter()
+        .map(|(j, _)| j.experiment_title.clone())
+        .collect();
+    store_runs(&srv, runs).await;
+    let mut ids = std::collections::BTreeMap::new();
+    for name in names {
+        ids.insert(name.clone(), register_a_step(&srv, &name).await);
+    }
+    let (_, report) = get(&srv.base, "/api/risks").await;
+
+    let mut rules = BTreeSet::new();
+    for rule in [
+        "latest_run_failed",
+        "objective_breached",
+        "recovery_target_missed",
+    ] {
+        for finding in of_rule(&report, rule) {
+            let title = finding["title"].as_str().unwrap();
+            let detail = finding["detail"].as_str().unwrap();
+            let named = |name: &&String| title.contains(*name) || detail.contains(*name);
+            let Some(name) = ids.keys().find(named) else {
+                continue;
+            };
+            let (status, body) = press(&srv, finding).await;
+            assert_eq!(status, 201, "{finding}: {body}");
+            assert_eq!(body["experiment"]["registry_id"], ids[name], "{finding}");
+            rules.insert(rule);
+        }
+    }
+    assert!(rules.contains("latest_run_failed"), "{report}");
+    assert!(rules.contains("objective_breached"), "{report}");
+}
+
+/// The finding names a discipline, not an experiment: the newest experiment
+/// of that discipline that is registered runs again.
+#[tokio::test]
+async fn stale_evidence_runs_the_newest_registered_experiment_of_its_discipline_again() {
+    let srv = spawn_server().await;
+    let run = |name: &str, kind: TestKind, days: i64| {
+        let (mut journal, definition) =
+            dr_run(name, "orders", ExperimentStatus::Completed, no_outage(9.0));
+        journal.objectives = None;
+        journal.kind = kind;
+        journal.started_at_ns = now_ns() - days * 86_400 * NS;
+        journal.ended_at_ns = journal.started_at_ns + 60 * NS;
+        (journal, definition)
+    };
+    let runs = vec![
+        run("orders oldest", TestKind::Chaos, 60),
+        run("orders older", TestKind::Chaos, 50),
+        run("orders not registered", TestKind::Chaos, 40),
+        run("orders under load", TestKind::Performance, 35),
+    ];
+    store_runs(&srv, runs).await;
+    register_a_step(&srv, "orders oldest").await;
+    register_a_step(&srv, "orders under load").await;
+    let older = register_a_step(&srv, "orders older").await;
+    let (_, report) = get(&srv.base, "/api/risks").await;
+    let stale = of_rule(&report, "stale_evidence");
+    let of_chaos = stale.iter().find(|r| r["subject"] == "chaos").unwrap();
+
+    let (status, body) = press(&srv, of_chaos).await;
+
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["experiment"]["registry_id"], older, "{body}");
+}
+
+/// With no registered experiment to run again, a draft that fits is made, and
+/// the answer is about the target, not about an experiment named `chaos`.
+#[tokio::test]
+async fn stale_evidence_with_no_registered_experiment_asks_for_a_draft() {
+    let srv = spawn_server().await;
+    let (mut journal, definition) = dr_run(
+        "orders by hand",
+        "orders",
+        ExperimentStatus::Completed,
+        no_outage(9.0),
+    );
+    journal.kind = TestKind::Chaos;
+    journal.started_at_ns = now_ns() - 40 * 86_400 * NS;
+    store_runs(&srv, vec![(journal, definition)]).await;
+    let (_, report) = get(&srv.base, "/api/risks").await;
+    let stale = of_rule(&report, "stale_evidence");
+
+    let (status, body) = press(&srv, stale[0]).await;
+
+    assert_eq!(status, 422, "{body}");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.starts_with("no chaos test fits orders"), "{body}");
+}
+
+/// The list says of each finding what the press answers, in the same words,
+/// and to read the list keeps nothing.
+#[tokio::test]
+async fn the_list_says_of_each_finding_what_the_press_answers() {
+    let srv = spawn_server().await;
+    register_a_redis(&srv, "database", "demo").await;
+    register_a_step(&srv, "never run").await;
+    store_runs(&srv, recovery_runs("orders", "cart", "ledger")).await;
+    let pentest = manual_record("p", ExerciseType::Pentest, "edge", ManualOutcome::Passed);
+    add_verified(&srv, pentest).await;
+    let before = kept(&srv);
+
+    let (status, report) = get(&srv.base, "/api/risks").await;
+
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(kept(&srv), before, "to read the list keeps nothing");
+    let mut said = BTreeSet::new();
+    for finding in report["risks"].as_array().unwrap() {
+        let test = &finding["test"];
+        let (status, body) = press(&srv, finding).await;
+        assert_eq!(test["can_make"], status == 201, "{finding}: {body}");
+        if status == 201 {
+            assert_eq!(*test, json!({"can_make": true}));
+        } else {
+            assert_eq!(test["why_not"], body["error"], "{finding}");
+            let what_to_do = test["what_to_do"].as_str().unwrap();
+            assert!(what_to_do.len() < 120, "one short line: {what_to_do}");
+        }
+        said.insert(status);
+    }
+    assert_eq!(said, BTreeSet::from([201, 404, 422]), "{report}");
+}
+
+/// A finding that was accepted has its answer too.
+#[tokio::test]
+async fn an_accepted_finding_says_whether_a_test_can_be_made() {
+    let srv = spawn_server().await;
+    register_a_redis(&srv, "database", "demo").await;
+    let (_, report) = get(&srv.base, "/api/risks").await;
+    let id = risk_id(&report, "discipline_gap", Some("robustness"));
+    let accept = json!({"reason": "known", "actor": "olle"});
+    let (status, body) = post(&srv.base, &format!("/api/risks/{id}/suppress"), accept).await;
+    assert_eq!(status, 201, "{body}");
+
+    let (_, report) = get(&srv.base, "/api/risks").await;
+
+    let accepted = &report["suppressed"][0];
+    assert_eq!(accepted["id"], id, "{report}");
+    assert_eq!(accepted["test"]["can_make"], true, "{accepted}");
+}
+
+/// Only who may press the button is told: not a viewer, and not an agent,
+/// which reads the same as every role.
+#[tokio::test]
+async fn a_viewer_and_an_agent_are_not_told_whether_a_test_can_be_made() {
+    let srv = spawn_server().await;
+    let operator = add_scoped_token(&srv, "olle", "operator", &["demo"]).await;
+    let viewer = add_scoped_token(&srv, "vera", "viewer", &["demo"]).await;
+    let of_agent = reqwest::Client::new()
+        .get(format!("{}/api/risks", srv.base))
+        .bearer_auth(&operator)
+        .header("tumult-agent-client", "an agent")
+        .send()
+        .await
+        .unwrap();
+    let to_agent: Value = of_agent.json().await.unwrap();
+    let (_, to_viewer) = get_auth(&srv.base, "/api/risks", &viewer).await;
+    let (_, to_operator) = get_auth(&srv.base, "/api/risks", &operator).await;
+
+    let told = |report: &Value| {
+        let risks = report["risks"].as_array().unwrap();
+        assert!(!risks.is_empty(), "{report}");
+        risks.iter().filter(|r| r.get("test").is_some()).count()
+    };
+    assert_eq!((told(&to_viewer), told(&to_agent)), (0, 0));
+    assert_eq!(
+        told(&to_operator),
+        to_operator["risks"].as_array().unwrap().len()
+    );
+}
+
+/// The reason is of the environment of the finding, and names nothing of one
+/// that the caller does not see.
+#[tokio::test]
+async fn the_list_tells_nothing_of_an_environment_the_caller_does_not_see() {
+    let srv = spawn_server().await;
+    register_a_redis(&srv, "database", "hidden-env").await;
+    let operator = add_scoped_token(&srv, "olle", "operator", &["demo"]).await;
+    let robustness = |report: &Value| {
+        let id = risk_id(report, "discipline_gap", Some("robustness"));
+        let risks = report["risks"].as_array().unwrap();
+        risks.iter().find(|r| r["id"] == id).unwrap()["test"].clone()
+    };
+
+    let (_, scoped) = get_auth(&srv.base, "/api/risks", &operator).await;
+
+    let test = robustness(&scoped);
+    assert_eq!(test["can_make"], false, "{test}");
+    assert!(!test.to_string().contains("hidden-env"), "{test}");
+    let why = test["why_not"].as_str().unwrap();
+    assert!(why.contains("no registered experiment"), "{test}");
+
+    register_a_redis(&srv, "database", "demo").await;
+    let (_, scoped) = get_auth(&srv.base, "/api/risks", &operator).await;
+    assert_eq!(robustness(&scoped), json!({"can_make": true}));
+}
+
 /// The seed's root spans carry the target but the action spans do not, so
 /// the `tumult` service reports level `none` with the target keys missing;
 /// the contract and the summary come with it.
@@ -1396,7 +1655,10 @@ async fn an_overdue_dr_test_takes_in_the_runs_that_measured_no_recovery() {
     let (status, posture) = get(&srv.base, "/api/posture").await;
     assert_eq!(status, 200, "{posture}");
     assert_eq!(posture["summary"], risks["summary"]);
-    let first: Vec<&Value> = risks["risks"].as_array().unwrap().iter().take(5).collect();
-    let top: Vec<&Value> = posture["top_risks"].as_array().unwrap().iter().collect();
-    assert_eq!(top, first);
+    let mut first: Vec<Value> = risks["risks"].as_array().unwrap()[..5].to_vec();
+    for risk in &mut first {
+        // The list alone says whether a test can be made.
+        risk.as_object_mut().unwrap().remove("test").unwrap();
+    }
+    assert_eq!(posture["top_risks"], json!(first));
 }
