@@ -24,10 +24,17 @@ exclude_re = [
     # The twin of write_wrapper for other systems than Unix is not compiled
     # on Linux. The line pins it, so the Unix one is still mutated.
     "tumult-plugin/src/programs\\.rs:351:5: replace write_wrapper -> std::io::Result<\\(\\)>",
-    # The twin of on_a_pseudo_file_system for other systems than Linux is
+    # The twin of file_system_of_the_kernel for other systems than Linux is
     # not compiled on Linux. The line pins it, so the Linux one is still
     # mutated.
-    "tumult-core/src/tool_policy/folder\\.rs:90:5: replace on_a_pseudo_file_system -> bool",
+    "tumult-core/src/tool_policy/folder\\.rs:102:5: replace file_system_of_the_kernel -> Option<bool>",
+    # A test build does not compile the system_policy of a release. The line
+    # pins it, so its twin for tests is still mutated.
+    "tumult-core/src/tool_policy/file\\.rs:23:5: replace system_policy -> Option<PathBuf>",
+    # `<=` differs for a look at the very nanosecond the outage was to end.
+    "tumult-core/src/runner/experiment\\.rs.*replace < with <= in run_cleared",
+    # A test T3 has a reason in `stops` too, so it never starts alone.
+    "tumult-ingest/src/execution_policy\\.rs.*replace < with <= in shape_of",
     # A list item closes the objects deeper than its hyphen. No file that
     # either reader takes has one open at the hyphen itself: the key above the
     # list stands less deep, and closed it.

@@ -188,6 +188,7 @@ fn a_step_that_sets_a_control_variable_is_refused_also_with_its_entry() {
         );
         // The entry is the exact step: nothing of its environment is left out.
         assert_eq!(entry.env.len(), 2, "{entry:?}");
+        assert_eq!(entry.program, "sh");
         assert_eq!(entry.arguments, ["-c", "echo $TUMULT_CONTROL_EVENT"]);
     }
     assert_eq!(AllowedStep::exactly(&script("x")), None);

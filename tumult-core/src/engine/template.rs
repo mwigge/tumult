@@ -1281,17 +1281,29 @@ mod tests {
 
     #[test]
     fn another_native_step_gets_no_mark() {
-        let exp = with_provider(Provider::Native {
-            plugin: "tumult-net".into(),
-            function: "reachable".into(),
-            arguments: HashMap::from([("host".into(), serde_json::json!("${secrets.api.key}"))]),
-        });
         let secrets = HashMap::from([("api.key".to_string(), "k".to_string())]);
-        let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
-        let Provider::Native { arguments, .. } = &filled.method[0].provider else {
-            panic!("a native step");
-        };
-        assert!(!arguments.contains_key(crate::tool_policy::CARRIES_SERVER_VALUE));
+        for (plugin, function) in [
+            ("tumult-net", "reachable"),
+            ("tumult-hold", "sleep"),
+            ("tumult-net", "noop"),
+        ] {
+            let exp = with_provider(Provider::Native {
+                plugin: plugin.into(),
+                function: function.into(),
+                arguments: HashMap::from([(
+                    "host".into(),
+                    serde_json::json!("${secrets.api.key}"),
+                )]),
+            });
+            let filled = apply_template_vars(&exp, &no_vars(), &no_vars(), &secrets).unwrap();
+            let Provider::Native { arguments, .. } = &filled.method[0].provider else {
+                panic!("a native step");
+            };
+            assert!(
+                !arguments.contains_key(crate::tool_policy::CARRIES_SERVER_VALUE),
+                "{plugin} {function}"
+            );
+        }
     }
 
     /// A native step with a placeholder in its function or in the name of

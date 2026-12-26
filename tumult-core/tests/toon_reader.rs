@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-use tumult_core::engine::parse_experiment;
+use tumult_core::engine::{parse_experiment, parse_for_recovery};
 use tumult_core::toon;
 use tumult_core::types::{Experiment, GameDay, Journal, Provider};
 
@@ -600,4 +600,31 @@ fn hostile_text_is_answered_without_a_crash_or_a_large_answer() {
         let _ = toon::read_plan::<Experiment>(&text);
         let _ = toon::old_form::<Experiment>(&text);
     }
+}
+
+/// 3.1.1 wrote the plan and read it back only when it had values to fill in:
+/// those of the caller, of the configuration or of the secrets.
+#[test]
+fn the_rest_of_a_run_knows_from_its_plan_whether_values_were_filled_in() {
+    let configuration = "configuration:\n  site:\n    type: env\n    key: SITE\n";
+    let secrets = "secrets:\n  api:\n    token:\n      type: env\n      key: TOKEN\n";
+    let as_read = json!({ "size": 1e20 });
+    let as_filled = json!({ "size": "100000000000000000000" });
+    for (more, has_vars, expected) in [
+        ("", false, &as_read),
+        ("", true, &as_filled),
+        (configuration, false, &as_filled),
+        (secrets, false, &as_filled),
+    ] {
+        let text = format!("{}{more}", with_arguments("size: 1e20"));
+        assert!(parse_experiment(&text).is_err(), "a new run is refused");
+
+        let plan = parse_for_recovery(&text, has_vars).unwrap_or_else(|e| panic!("{e}:\n{text}"));
+
+        let Provider::Native { arguments, .. } = &plan.method[0].provider else {
+            panic!("a native step");
+        };
+        assert_eq!(json!(arguments), *expected, "{more} {has_vars}");
+    }
+    assert!(parse_for_recovery("nothing", false).is_err());
 }
