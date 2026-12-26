@@ -460,3 +460,80 @@ async fn a_plugin_with_the_name_of_a_harmless_one_does_not_run_in_its_place() {
     }
     assert!(!folder.with_file_name("taken").exists(), "{run}");
 }
+
+/// The one setting that opens the easy path is told where it is missing, and
+/// nowhere else: a run in production waits whatever the server is called.
+#[tokio::test]
+async fn the_setting_that_is_missing_is_told_only_where_it_would_help() {
+    let anywhere = WHOLE_FAULT.replace("  environment: dev\n", "");
+    for (daemon, env, told) in [
+        (None, "dev", true),
+        (None, "prod", false),
+        (Some("live"), "dev", false),
+        (Some("lab"), "dev", false),
+    ] {
+        let p = people(spawn_server_in(daemon).await).await;
+        let id = register(&p.srv.base, &p.root, &anywhere).await;
+        let test = json!({"registry_id": id, "env": env});
+        let (_, seen) = ask(&p, &p.root, "/api/runs/dry-run", test).await;
+        let how = &seen["execution_context"]["binding"]["how_to_start_alone"];
+        assert_eq!(how.is_string(), told, "{daemon:?} {env}: {seen}");
+    }
+}
+
+/// The log says who changed the list, and says nothing when nothing changed.
+#[tokio::test]
+async fn each_change_of_the_list_is_one_line_in_the_log_without_the_fingerprint() {
+    let p = on_a_test_server().await;
+    let id = register(&p.srv.base, &p.root, &WHOLE_FAULT).await;
+    let test = json!({"registry_id": id, "env": "dev"});
+    let (_, seen) = ask(&p, &p.root, "/api/runs/dry-run", test.clone()).await;
+    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
+
+    let (_, made) = ask(&p, &p.root, PATH, test.clone()).await;
+    ask(&p, &p.root, PATH, test).await;
+    let path = format!("{PATH}/{}/delete", made["binding"]["id"].as_str().unwrap());
+    ask(&p, &p.root, &path, json!({})).await;
+
+    let logs = capture.snapshot();
+    let lines = logs.named("binding.changed");
+    let changes: Vec<&Value> = lines
+        .iter()
+        .map(|line| &line["tumult.binding.change"])
+        .collect();
+    assert_eq!(changes, ["made", "removed"], "{}", logs.raw);
+    assert_eq!(lines[0]["enduser.name"], "root", "{}", logs.raw);
+    assert_eq!(lines[0]["tumult.binding.with_token"], true, "{}", logs.raw);
+    let fingerprint = seen["binding_hash"].as_str().unwrap();
+    assert!(!logs.raw.contains(fingerprint), "{}", logs.raw);
+}
+
+/// The run waits behind another one when its test is taken back. It never
+/// started, so its page does not say that it did.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_never_started_does_not_say_that_it_started_without_an_approval() {
+    let (srv, hold) = spawn_server_with_held_activity().await;
+    let p = people(srv).await;
+    p.srv.runs.runs_in(Some("lab".into()));
+    let base = &p.srv.base;
+    let id = register(base, &p.root, &WHOLE_FAULT).await;
+    let test = json!({"registry_id": id, "env": "dev"});
+    let (_, made) = ask(&p, &p.root, PATH, test.clone()).await;
+    let (_, first) = ask(&p, &p.root, "/api/runs", test.clone()).await;
+    hold.wait_until_entered().await;
+    let (_, second) = ask(&p, &p.root, "/api/runs", test).await;
+    assert_eq!(second["state"], "queued", "{second}");
+    let path = format!("{PATH}/{}/delete", made["binding"]["id"].as_str().unwrap());
+    assert_eq!(ask(&p, &p.root, &path, json!({})).await.0, 200);
+    hold.release();
+
+    let notes = [&first, &second].map(|run| run["run_id"].as_str().unwrap().to_string());
+    for (id, words) in notes
+        .iter()
+        .zip(["started without an approval", "needs no approval"])
+    {
+        let done = ended(base, &p.root, id).await;
+        let note = done["approval"]["note"].as_str().unwrap();
+        assert!(note.starts_with(words), "{done}");
+    }
+}
