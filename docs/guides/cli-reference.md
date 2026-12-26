@@ -389,18 +389,16 @@ The RTO and RPO metrics come from the objectives of each run. A margin is
 the target minus what the run measured, so a margin below zero is a
 breach.
 
-- A run that did not recover has no RTO. Its point says `not recovered`
-  and shows a bound: `at least` the time it watched, or `at most` the
-  margin. The summary leaves it out.
-- A run that saw no outage, or measured no RTO or RPO, is no point. The
-  last lines count it.
-- A run with no RTO or RPO objective is no point either, and the last
-  line counts it too. A margin needs the target, so a run without
-  `rto_target_s` or `rpo_target_s` has no margin. So, as in the pass
-  rate, every run is counted once.
+| The run | In the output | Count in the JSON |
+|---|---|---|
+| Did not recover | A point that says `not recovered`, with a bound: `at least` the time it watched, or `at most` the margin. The summary leaves it out | |
+| Saw no outage | No point. The last lines count it | `runs_without_outage` |
+| Measured no RTO or RPO | No point. The last lines count it | `runs_not_measured` |
+| Has no RTO or RPO objective | No point. The last line counts it | `runs_without_objective` |
 
-In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
-`runs_without_objective`.
+A margin needs the target, so a run without `rto_target_s` or
+`rpo_target_s` has no margin. So, as in the pass rate, every run is
+counted once.
 
 ## tumult init
 
@@ -954,9 +952,16 @@ information: the CSV file `b_06.01.csv` of an EBA report package. It
 opens no lake. When the authority would reject the file, such as for a
 function with no `roi_code`, the command lists every fault, writes
 nothing and exits `1`. A rounded RTO or RPO and a function never assessed
-are warnings on stderr. See
-[DORA score](dora-register.md#export-template-b_0601).
-`tumult dora export roi` is the same command.
+are warnings on stderr. `tumult dora export roi` is the same command.
+
+The other three talk to the daemon, so they need its URL and a token:
+
+| Command | Role of the token | More on the DORA score page |
+|---|---|---|
+| `roi export` | none, no daemon | [Export template B_06.01](dora-register.md#export-template-b_0601) |
+| `roi import` | Operator | [Import the register of information](dora-register.md#import-the-register-of-information) |
+| `roi remove` | Operator | [The register in force](dora-register.md#the-register-in-force) |
+| `roi reconcile` | Viewer | [Reconcile the register](dora-register.md#reconcile-the-register-with-what-tumult-sees) |
 
 `tumult roi import <PATH>` sends the register of information you file to
 the daemon, which keeps it in the lake. `<PATH>` is the report package as
@@ -964,21 +969,16 @@ a zip, the folder it unpacks to, or one table file such as `b_06.01.csv`.
 The command packs a folder into a zip first, with the limits and rules of
 the daemon. It prints the rows of each template, the warnings, whether the
 file was imported before, and which import is the register in force. A
-refused file exits `1` with the reason. It needs the daemon URL and a token
-of the Operator role. See
-[DORA score](dora-register.md#import-the-register-of-information).
+refused file exits `1` with the reason.
 
 `tumult roi remove <IMPORT ID>` removes a wrong import from the lake of
 the daemon, with each of its rows, and prints which import is the register
-in force after it. An unknown id exits `1`. It needs the daemon URL and a
-token of the Operator role. See
-[DORA score](dora-register.md#the-register-in-force).
+in force after it. An unknown id exits `1`.
 
 `tumult roi reconcile` prints how the daemon sets the register in force of
 each legal entity against the external peers its functions reach: each
 peer with its provider, as your own, or not in the register with the id
-of its risk. It needs the daemon URL and a token of the Viewer role. See
-[DORA score](dora-register.md#reconcile-the-register-with-what-tumult-sees).
+of its risk.
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
@@ -1336,13 +1336,11 @@ tumult incident unlink 529900T8BM49AURSDO55 INC-2026-042 test=db-failover
 
 A report to an authority may need more:
 
-- `--lei` names the affected entity. A report that names several needs it
-  once for each. The report is then imported for each entity.
-- `--submitted-at` is when the report was sent, in RFC 3339. A report to FI
-  gives only the day. Without the flag it counts as sent by the last second
-  of that day, and is never called late, as its time is not given.
-- `--reference` names the incident (field 2.1), for a CSSF report of only
-  later sections.
+| Flag | What it gives |
+|---|---|
+| `--lei` | The affected entity. A report that names several needs it once for each. The report is then imported for each entity |
+| `--submitted-at` | When the report was sent, in RFC 3339. A report to FI gives only the day. Without the flag it counts as sent by the last second of that day, and is never called late, as its time is not given |
+| `--reference` | The incident (field 2.1), for a CSSF report of only later sections |
 
 A file of `tumult.incidents/v1` states all three itself, so they are
 refused with it. `--link` links each incident of the file to a function,
@@ -1359,13 +1357,18 @@ A test that no run or manual record names yet is kept, with a `warning:`
 line: the incident closes once a run of that title passes.
 
 The import and the links need the operator role. The legal entity must be
-in `legal_entities` of the org file. The same file imported again changes
-nothing and prints `duplicate`. A new report of a kept incident prints
-`updated`. The contact persons and the indicators of compromise are not
+in `legal_entities` of the org file. The contact persons and the indicators of compromise are not
 kept, and the import says so. The text of an incident is for the operator
 role and up. To a viewer, `show` prints the ids, stages, dates and links
-only. The command exits `1` when the daemon refuses a request, and shows
-what it said.
+only.
+
+| The import prints | When |
+|---|---|
+| `duplicate` | The same file was imported before. Nothing changes |
+| `updated` | The file is a new report of a kept incident |
+
+The command exits `1` when the daemon refuses a request, and shows what
+it said.
 
 ## tumult tui
 
