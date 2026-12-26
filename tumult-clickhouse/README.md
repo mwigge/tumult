@@ -2,7 +2,7 @@
 
 A ClickHouse store for Tumult journals, shared with SigNoz.
 
-**Deprecated.** Tumult 3.1 removes this crate. When `TUMULT_CLICKHOUSE_URL`
+**Deprecated.** A later release removes this crate. When `TUMULT_CLICKHOUSE_URL`
 is set, `tumult run` writes to ClickHouse and logs a warning once. Unset it
 to write to the lake.
 

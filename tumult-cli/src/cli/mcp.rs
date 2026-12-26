@@ -17,7 +17,8 @@ pub(crate) enum McpAction {
         #[arg(long, default_value_t = McpTransport::Stdio, value_enum)]
         transport: McpTransport,
         /// Bind address for the HTTP transport and health endpoint. Loopback by
-        /// default; a non-loopback bind (e.g. 0.0.0.0) requires --token.
+        /// default; a bind that other machines reach (e.g. 0.0.0.0) needs a token
+        /// or `TUMULT_DAEMON_URL`.
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
         /// Port for the HTTP transport
@@ -26,9 +27,10 @@ pub(crate) enum McpAction {
         /// Port for the /health endpoint (default: port + 1)
         #[arg(long)]
         health_port: Option<u16>,
-        /// Require this bearer token (sets `TUMULT_MCP_TOKEN`, mapped to the
-        /// `operator` role). Over HTTP every request needs it; over stdio every
-        /// tool and resource request needs it, and `initialize` does not
+        /// Require this bearer token (sets `TUMULT_MCP_TOKEN`). Over HTTP every
+        /// request needs it, and it only reads. Over stdio it has the role
+        /// operator: every tool and resource request needs it, and `initialize`
+        /// does not
         #[arg(long)]
         token: Option<String>,
         /// Path to a TOML auth config file granting per-token roles (viewer,

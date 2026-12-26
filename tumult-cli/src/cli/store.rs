@@ -45,7 +45,7 @@ pub(crate) enum StoreAction {
     // backticks would leak into the help text, so silence the doc-markdown
     // lint here.
     #[allow(clippy::doc_markdown)]
-    /// Copy the store to ClickHouse (deprecated: Tumult 3.1 removes ClickHouse)
+    /// Copy the store to ClickHouse (deprecated: a later release removes it)
     Migrate,
     /// Import rows from legacy pre-unification databases (an old
     /// tumult-analytics store and/or a kronika lake) into the unified

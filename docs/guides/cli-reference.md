@@ -484,7 +484,7 @@ has is skipped, and each pair of files is committed only when both load.
 | `export` | `--output <OUTPUT>` (default `tumult-export`) | Write the Parquet directory that `tumult import` reads. Refuses a directory that already holds one |
 | `purge` | `--older-than-days <OLDER_THAN_DAYS>` | Delete runs older than N days, with their steps, load results, probe samples, verdicts and graph rows. Telemetry, the run registry, the audit trail, manual records, forecasts, sightings and the autopilot tables stay |
 | `path` | | Print the path of the store |
-| `migrate` | | Copy the store to ClickHouse (deprecated; Tumult 3.1 removes ClickHouse) |
+| `migrate` | | Copy the store to ClickHouse (deprecated; a later release removes it) |
 | `import-legacy` | `--analytics-db <ANALYTICS_DB>`, `--kronika-db <KRONIKA_DB>`, `--store <STORE>` | Read the databases of older installs into the store; rows already there are skipped |
 
 `restore` refuses a backup of a newer schema than this build knows, and
@@ -857,10 +857,10 @@ the service files are in [Production deployment](production-deployment.md).
 | Flag | Default | What it does |
 |---|---|---|
 | `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
-| `--host <HOST>` | `127.0.0.1` | Bind address. Another address needs `--token` or `--auth-config` |
+| `--host <HOST>` | `127.0.0.1` | Bind address. An address that other machines reach needs a token, `--auth-config` or `TUMULT_DAEMON_URL` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
-| `--token <TOKEN>` | none | Require this bearer token (the `operator` role) |
+| `--token <TOKEN>` | none | Require this bearer token. Over HTTP it only reads, over stdio it has the `operator` role |
 | `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
 | `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
 | `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call can not name a file |
