@@ -70,31 +70,17 @@ flowchart TD
     col --> signoz[SigNoz :3301]
 ```
 
-- **demo-app** sends a span per request; **demo-traffic** keeps a steady
-  load on it, so there is always live signal to disrupt.
-- **tumult-mcp** is the MCP server. The tour of the labs shell is its MCP
-  client. It starts no step, so it has no Docker socket: it asks tumultd
-  for a run, as the user of the token.
-- **tumultd** judges each run, waits for a person to approve
-  it, and runs it. Its tool policy, `docker/policies/demo.toon`, names the
-  demo targets only, so a step on another container of your machine is
-  refused.
-- **docker-proxy** is the one container with the Docker socket. It passes the
-  Docker calls of the demo steps, and refuses every other one. See
-  [The Docker proxy](../docs/guides/production-deployment.md#the-docker-proxy-of-the-demo).
-- **tumult-collector** takes spans from the app and from the labs and
-  sends them to **SigNoz**, and the traces and the host the demo runs on
-  to **tumultd**, the daemon of Krönika, as well. It publishes no OTLP
-  port: tumultd has 14317 and 14318.
-- **Krönika** is that `tumultd` with its seed and report. `make demo-stop`
-  stops the whole stack and keeps its data.
-- **labs** is the labs shell. Each lab run goes to Krönika in the
-  environment `lab`, under its own legal entity, Tumult Learning Lab, so
-  the DORA view of Demo Firm stays as it is. **lab-setup** makes the user
-  `lab-runner` whose token the labs send runs with, and the users
-  `learner` and `reviewer`, who see the environment `lab` only. See
-  [See your lab runs in Krönika](../docs/get-started/see-lab-runs-in-kronika.md).
-  The tour runs the experiments of this folder, in the environment `demo`.
+| Part | What it does |
+|---|---|
+| **demo-app** | Sends a span per request |
+| **demo-traffic** | Keeps a steady load on demo-app, so there is always live signal to disrupt |
+| **tumult-mcp** | The MCP server. The tour of the labs shell is its MCP client. It starts no step, so it has no Docker socket: it asks tumultd for a run, as the user of the token |
+| **tumultd** | Judges each run, waits for a person to approve it, and runs it. Its tool policy, `docker/policies/demo.toon`, names the demo targets only, so a step on another container of your machine is refused |
+| **docker-proxy** | The one container with the Docker socket. It passes the Docker calls of the demo steps, and refuses every other one. See [The Docker proxy](../docs/guides/production-deployment.md#the-docker-proxy-of-the-demo) |
+| **tumult-collector** | Takes spans from the app and from the labs and sends them to **SigNoz**, and the traces and the host the demo runs on to **tumultd** as well. It publishes no OTLP port: tumultd has 14317 and 14318 |
+| **Krönika** | That `tumultd` with its seed and report. `make demo-stop` stops the whole stack and keeps its data |
+| **labs** | The labs shell. Each lab run goes to Krönika in the environment `lab`, under its own legal entity, Tumult Learning Lab, so the DORA view of Demo Firm stays as it is. The tour runs the experiments of this folder, in the environment `demo` |
+| **lab-setup** | Makes the user `lab-runner` whose token the labs send runs with, and the users `learner` and `reviewer`, who see the environment `lab` only. See [See your lab runs in Krönika](../docs/get-started/see-lab-runs-in-kronika.md) |
 
 ## The tour
 
@@ -110,7 +96,8 @@ tool call:
    and the **DORA** view shows what they prove.
 3. **Find what to test next**: the **Star Map** shows what was tested and
    the risks it found.
-4. **Break one part of the demo**: one experiment of each domain below.
+4. **Break one part of the demo**: one experiment of nine of the domains
+   below. The tour leaves out agentic-trajectory.
 5. **Watch a guardrail halt a run**: `demo-guard-halt.toon`. Its guard
    halts the run when demo-app turns unhealthy, so **halted** is the
    expected result.
@@ -215,51 +202,25 @@ approves it as `admin` through the API, and prints both names
 failure with its reason. The check then asks the Krönika of the stack, on
 port 14318 with the token of `admin` in `.env`.
 
-1. **Each journal is as expected**: `scripts/check-proof-journals.py`
-   compares each journal with `demo/experiments/expectations.json`
-   (status, steady state before and after, rollbacks, objective verdicts),
-   the journals the Krönika seed left in its container with
-   `demo/kronika/experiments/expectations.json`, the DR examples with
-   `examples/expectations.json`, which also names the RPO the restore must
-   measure, and the GameDay with `demo/kronika/gamedays/expectations.json`,
-   which also names its score. The check prints the RTO and the RPO each
-   DR example measured.
-2. **The DR examples are DR evidence**: `scripts/dr-check.py` asks Krönika:
-   - `GET /api/dr` holds each DR example as a DR test that is met and
-     recovered, and the restore with its RPO in the range of
-     `examples/expectations.json`;
-   - `GET /dr` serves the DR page. It is the app shell, built in the
-     browser, so the check also reads the route module of the page. This
-     proves the page is in the build, not what it shows;
-   - the DR test report of `demo-postgres` names the restore with its RPO
-     and its verdict, and the DORA evidence pack holds the row of RTS
-     2024/1774 Art. 26;
-   - `GET /api/dora` shows the plan scenario `backup_restore` as passed by
-     the restore, for `cif-0001`, the function `demo/kronika/org.yaml`
-     binds `demo-postgres` to;
-   - each DORA export answers with its file: the catalogue, the OSCAL
-     catalog, the OSCAL results of Demo Firm and the register of
-     information (B_06.01).
-3. **Telemetry arrived**: the collector counts accepted spans on `:18888`.
-4. **The demo incident is read back**: the seed of the Krönika demo
-   imports `kronika/incidents/demo-incident.json`, a made-up incident of
-   the demo entity, through `POST /api/incidents/import`. Its days count
-   back from the day of the seed. `scripts/incident-check.py` then asks
-   Krönika:
-   - `GET /api/incidents` lists `DEMO-INC-1` with its three reports and
-     its links to `cif-0001`, `api-worker` and the api-worker freeze test,
-     and the incident feed is connected;
-   - the incident is closed, as the linked test passed after it, and its
-     intermediate report reads as late;
-   - `GET /api/dora` lists the incident feed as connected.
-5. **The Star Map holds**: Krönika has entity events on, and the collector
-   sends it the traces of the demo and the host the demo runs on. So the
-   map must show the database of the demo app as an external peer, and
-   that host as `live`, with `demo-app` on it. The collector and the spans
-   get the same `host.id` from a fixed demo machine id
-   (`docker/tumult-collector/demo-machine-id`), so the check runs the same
-   on any Docker host. The check suppresses one risk to show a suppressed
-   one: it may write, as it deleted the data first.
+| Check | How |
+|---|---|
+| **Each journal is as expected** | `scripts/check-proof-journals.py` compares each journal with `demo/experiments/expectations.json` (status, steady state before and after, rollbacks, objective verdicts). It compares the journals the Krönika seed left in its container with `demo/kronika/experiments/expectations.json`, the DR examples with `examples/expectations.json`, which also names the RPO the restore must measure, and the GameDay with `demo/kronika/gamedays/expectations.json`, which also names its score. The check prints the RTO and the RPO each DR example measured |
+| **The DR examples are DR evidence** | `scripts/dr-check.py` asks Krönika. See the table below |
+| **Telemetry arrived** | The collector counts accepted spans on `:18888` |
+| **The demo incident is read back** | The seed of the Krönika demo imports `kronika/incidents/demo-incident.json`, a made-up incident of the demo entity, through `POST /api/incidents/import`. Its days count back from the day of the seed. `scripts/incident-check.py` then asks Krönika. See the table below |
+| **The Star Map holds** | Krönika has entity events on, and the collector sends it the traces of the demo and the host the demo runs on. So the map must show the database of the demo app as an external peer, and that host as `live`, with `demo-app` on it. The collector and the spans get the same `host.id` from a fixed demo machine id (`docker/tumult-collector/demo-machine-id`), so the check runs the same on any Docker host. The check suppresses one risk to show a suppressed one: it may write, as it deleted the data first |
+
+What the two scripts ask Krönika:
+
+| Script | Question | What must hold |
+|---|---|---|
+| `scripts/dr-check.py` | `GET /api/dr` | Each DR example is a DR test that is met and recovered, and the restore has its RPO in the range of `examples/expectations.json` |
+| | `GET /dr` | It serves the DR page. It is the app shell, built in the browser, so the check also reads the route module of the page. This proves the page is in the build, not what it shows |
+| | The DR test report of `demo-postgres`, the DORA evidence pack | The report names the restore with its RPO and its verdict, and the pack holds the row of RTS 2024/1774 Art. 26 |
+| | `GET /api/dora` | The plan scenario `backup_restore` is passed by the restore, for `cif-0001`, the function `demo/kronika/org.yaml` binds `demo-postgres` to |
+| | Each DORA export | It answers with its file: the catalogue, the OSCAL catalog, the OSCAL results of Demo Firm and the register of information (B_06.01) |
+| `scripts/incident-check.py` | `GET /api/incidents` | It lists `DEMO-INC-1` with its three reports and its links to `cif-0001`, `api-worker` and the api-worker freeze test, and the incident feed is connected. The incident is closed, as the linked test passed after it, and its intermediate report reads as late |
+| | `GET /api/dora` | It lists the incident feed as connected |
 
 After a check, Krönika holds more than after `make demo`: the seed, the
 sweep, the two DR examples and the four runs of the GameDay, all in the
@@ -321,18 +282,11 @@ The demo runs in plain Docker Compose; the only extra right is the Docker
 socket, which `docker-proxy` alone has. Each service has a limit of memory and CPU; the table is in
 [`CONTRACT.md`](./CONTRACT.md).
 
-- **No Kubernetes.** The `tumult-kubernetes` plugin is in the image and
-  works against a real cluster.
-- **net**: the proxy sits in front of demo-app, not between demo-app and
-  Postgres, because the database URL of the app is fixed at start.
-- **postgres**: `demo-postgres.toon` runs the `psql` of the Postgres
-  container. Same SQL as `tumult-db-postgres`. The DR examples run the
-  actions of `tumult-db-postgres` with the `psql`, `pg_dump` and
-  `pg_restore` of the runner image, of PostgreSQL 16 as the server.
-- **stress**: `tumult-stress` loads its own machine, as a noisy neighbour of
-  demo-app. Pumba loads one container, but it makes containers of its own,
-  and `docker-proxy` refuses that. So the daemon refuses a Pumba fault at
-  the dry run.
-- **ssh**: the host key of demo-sshd changes with each build, so the step
-  uses `host_key_policy: accept-any`.
-- **agentic**: the fake adapters need no external API.
+| Limit | Why |
+|---|---|
+| **No Kubernetes** | The `tumult-kubernetes` plugin is in the image and works against a real cluster |
+| **net** | The proxy sits in front of demo-app, not between demo-app and Postgres, because the database URL of the app is fixed at start |
+| **postgres** | `demo-postgres.toon` runs the `psql` of the Postgres container. Same SQL as `tumult-db-postgres`. The DR examples run the actions of `tumult-db-postgres` with the `psql`, `pg_dump` and `pg_restore` of the runner image, of PostgreSQL 16 as the server |
+| **stress** | `tumult-stress` loads its own machine, as a noisy neighbour of demo-app. Pumba loads one container, but it makes containers of its own, and `docker-proxy` refuses that. So the daemon refuses a Pumba fault at the dry run |
+| **ssh** | The host key of demo-sshd changes with each build, so the step uses `host_key_policy: accept-any` |
+| **agentic** | The fake adapters need no external API |
