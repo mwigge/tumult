@@ -85,11 +85,10 @@ const TRIES: usize = if cfg!(target_os = "macos") { 5 } else { 1 };
 /// at most.
 fn ends_with(status: ExperimentStatus, run: impl Fn() -> Journal) -> Journal {
     let mut journal = run();
-    for _ in 1..TRIES {
-        if journal.status == status {
-            break;
-        }
+    let mut tries = 1;
+    while journal.status != status && tries < TRIES {
         journal = run();
+        tries += 1;
     }
     journal
 }

@@ -592,12 +592,14 @@ fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
                         let halted = halt.time_to_halt_ms as f64;
                         halted < limit * 1.6 + 60.0
                     };
+                    let as_wanted = |journal: &Journal| {
+                        journal.status == status && journal.halt.as_ref().is_none_or(in_time)
+                    };
                     let mut journal = run_slow(&kill.draft, Some(back_s), look_s);
-                    for _ in 1..TRIES {
-                        if journal.status == status && journal.halt.as_ref().is_none_or(in_time) {
-                            break;
-                        }
+                    let mut tries = 1;
+                    while !as_wanted(&journal) && tries < TRIES {
                         journal = run_slow(&kill.draft, Some(back_s), look_s);
+                        tries += 1;
                     }
                     assert_eq!(
                         journal.status, status,
