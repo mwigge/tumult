@@ -199,13 +199,16 @@ Cut short, without the blocks `functions`, `dora` and `retest`:
 (50). (3 x 100 + 50) / 4 = 87.5: over the floor of 70, but a failure keeps
 the verdict at `warn`.
 
-| `verdict` | When |
+| Answer | When |
 |---|---|
-| `pass` | The score is at the floor or above, the newest run is younger than `max_age_days`, and no experiment failed on its latest run |
-| `warn` | The evidence is stale, or an experiment failed on its latest run |
-| `fail` | The score is below `min_score`, or the target has no run |
+| `pass` | The score is at `min_score` or above, the newest run is younger than `max_age_days`, no experiment failed on its latest run, and no re-test after a change is open |
+| `warn` | The evidence is stale, or an experiment failed on its latest run, or a re-test is open and `retest` is `warn` |
+| `fail` | The score is below `min_score`, or a re-test is open and `retest` is `fail` |
+| `404` | Nothing names the target: no run that ended with a verdict and no verified manual record, in the environment of `env`, or in the ones you may see. The error is `no evidence for target <name>` |
 
-A target that no experiment names is a `404`.
+A target with no run is a `404`, never a `fail`: the gate has no score to
+judge. An aborted or interrupted run is no evidence. With `retest=off` an
+open re-test changes nothing.
 
 ### Make a webhook
 
