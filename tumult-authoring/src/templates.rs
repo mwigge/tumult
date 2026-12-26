@@ -422,6 +422,13 @@ const AGENTIC_SMOKE_PARAMS: &[TemplateParam] = &[
     ),
 ];
 
+const DR_STARTER_PARAMS: &[TemplateParam] = &[param!(
+    "down_s",
+    "4",
+    "Seconds the service stays down. The target is 30",
+    ParamKind::Whole { min: 2, max: 55 }
+)];
+
 /// The name of the starter template: a first experiment that takes a file of
 /// its own run away and puts it back, so it runs on any machine. `tumult
 /// init` writes it.
@@ -437,6 +444,13 @@ pub fn all_templates() -> Vec<Template> {
             domain: Domain::Other,
             params: &[],
             body: include_str!("templates/starter.toon"),
+        },
+        Template {
+            name: "dr-starter",
+            description: "A first disaster recovery test: measure how long a service is away, against a target. Needs nothing but Tumult",
+            domain: Domain::Other,
+            params: DR_STARTER_PARAMS,
+            body: include_str!("templates/dr-starter.toon"),
         },
         Template {
             name: "net-latency",
@@ -701,13 +715,13 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
-    fn there_are_eleven_templates_with_unique_names() {
+    fn there_are_twelve_templates_with_unique_names() {
         let templates = all_templates();
-        assert_eq!(templates.len(), 11);
+        assert_eq!(templates.len(), 12);
         let mut names: Vec<&str> = templates.iter().map(|t| t.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 11, "template names must be unique");
+        assert_eq!(names.len(), 12, "template names must be unique");
     }
 
     /// A catalog with the plugin `lab-target`, one action and one probe.

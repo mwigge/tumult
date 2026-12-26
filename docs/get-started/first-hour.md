@@ -184,7 +184,8 @@ Select **All labs**. The labs shell lists every lab, and Krönika.
 - Learn when to test by the error budget, and how a test reaches the DORA
   evidence: [From SLI to DORA](../sli-to-dora/index.md).
 - See every lab, and what each one teaches: [Learn labs](learn-labs.md).
-- Test your own service: [Your first experiment](first-experiment.md).
+- Test your own service: [Your first experiment](first-experiment.md), then
+  [your own server](your-own-server.md).
 
 ## When a step says something else
 

@@ -7,7 +7,8 @@ nav_order: 1
 # Other ways to run
 
 [Get started](index.md) runs Tumult from a terminal. These are the other
-ways in. Each needs Docker. Run the commands from the root of a clone of the
+ways in. Each but [your own server](#your-own-server-without-docker) needs
+Docker. Run the commands from the root of a clone of the
 repository.
 
 ```mermaid
@@ -113,6 +114,11 @@ MCP server. More in the
 ./start.sh infra observe   # targets, then SigNoz at http://localhost:3301
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:14317 tumult run examples/redis-chaos.toon
 ```
+
+## Your own server, without Docker
+
+`tumultd` is one program with the web UI in it. [Your own server](your-own-server.md)
+goes from the program to a first approved run.
 
 ## The CLI in a container
 

@@ -118,6 +118,41 @@ pub(crate) fn warn_of_unclear_names(db_path: &std::path::Path, environment: Opti
     }
 }
 
+/// Warns that the operator did not say where the daemon runs. Without it a
+/// person can not approve a run they asked for, so on a server of one admin
+/// no run that waits can start.
+pub(crate) fn warn_of_no_environment(environment: Option<&str>) {
+    if environment.is_some() {
+        return;
+    }
+    tracing::warn!(
+        name: "environment.not_set",
+        "TUMULT_ENVIRONMENT is not set, so no one can approve a run they asked for: another \
+         person has to. Is this a test server? Stop tumultd and start it again with: \
+         TUMULT_ENVIRONMENT=dev tumultd. In production, set it to the name of the environment, \
+         such as production"
+    );
+}
+
+/// The address of the web UI for a browser on this machine. A daemon that
+/// listens on every address answers at `localhost` too.
+fn address_to_open(http: std::net::SocketAddr, tls_enabled: bool) -> String {
+    let scheme = if tls_enabled { "https" } else { "http" };
+    if http.ip().is_unspecified() {
+        return format!("{scheme}://localhost:{}/", http.port());
+    }
+    format!("{scheme}://{http}/")
+}
+
+/// Says that the daemon serves, and the address to open.
+pub(crate) fn ready(config: &Config, tls_enabled: bool) {
+    tracing::info!(
+        name: "daemon.ready",
+        { url.full = %address_to_open(config.otlp_http_addr, tls_enabled) },
+        "Krönika is ready: open this address in a browser"
+    );
+}
+
 /// Announces the ports of the daemon once both are bound. A port set to 0
 /// is the one the system picked.
 pub(crate) fn listening(config: &Config) {
@@ -161,8 +196,8 @@ mod tests {
     use tumult_otel::logging::testing::capture_json;
 
     use super::{
-        fatal, fatal_was_reported, log_options, report_fatal, server_stopped, service_name_from,
-        starting, INGEST_PATH, SERVICE_NAME,
+        address_to_open, fatal, fatal_was_reported, log_options, report_fatal, server_stopped,
+        service_name_from, starting, warn_of_no_environment, INGEST_PATH, SERVICE_NAME,
     };
 
     fn store_locked() -> anyhow::Error {
@@ -224,6 +259,33 @@ mod tests {
         assert_eq!(service_name_from(None), SERVICE_NAME);
         assert_eq!(service_name_from(Some("  ".into())), SERVICE_NAME);
         assert_eq!(service_name_from(Some("tumultd-eu".into())), "tumultd-eu");
+    }
+
+    #[test]
+    fn a_start_that_does_not_say_where_it_runs_warns_with_the_one_setting() {
+        let said = capture_json(Level::WARN, || warn_of_no_environment(Some("dev")));
+        assert!(said.events.is_empty(), "{}", said.raw);
+
+        let unsaid = capture_json(Level::WARN, || warn_of_no_environment(None));
+
+        assert_eq!(unsaid.events.len(), 1, "{}", unsaid.raw);
+        let event = &unsaid.events[0];
+        assert_eq!(event["event.name"], "environment.not_set");
+        assert_eq!(event["level"], "WARN");
+        let message = event["message"].as_str().unwrap();
+        assert!(
+            message.contains("start it again with: TUMULT_ENVIRONMENT=dev tumultd."),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn the_address_to_open_works_in_a_browser_on_this_machine() {
+        let open = |address: &str, tls| address_to_open(address.parse().unwrap(), tls);
+        assert_eq!(open("127.0.0.1:4318", false), "http://127.0.0.1:4318/");
+        assert_eq!(open("[::1]:4318", true), "https://[::1]:4318/");
+        assert_eq!(open("0.0.0.0:4318", false), "http://localhost:4318/");
+        assert_eq!(open("[::]:4318", true), "https://localhost:4318/");
     }
 
     #[test]

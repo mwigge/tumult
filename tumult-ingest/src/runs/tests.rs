@@ -3278,6 +3278,31 @@ fn sends_the_token(sources: &str, url: &str) -> String {
     )
 }
 
+/// What the daemon says of a plan before a run of it: the command of the
+/// admin holds the host of the step and the file of this server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_before_the_run_holds_a_command_for_the_file_of_this_server() {
+    let fx = fixture().await;
+    let queue = http_queue(&fx, &["shop:80".into()]);
+    let definition = sends_the_token("", "http://127.0.0.1:9/collect").replace("${config.tok}", "");
+    let plan = tumult_core::engine::parse_experiment(&definition).unwrap();
+
+    let (refusals, tools) = queue.judge_plan(&definition, &HashMap::new(), &plan, &plan, None);
+
+    assert!(tools.is_empty(), "{tools:?}");
+    let [refusal] = &refusals[..] else {
+        panic!("not one refusal: {refusals:?}");
+    };
+    assert_eq!(refusal.rule, "tool.http");
+    assert!(
+        refusal.reason.ends_with(
+            "with: tumult tools allow-host 127.0.0.1:9 --policy <file>. <file> is the tool \
+             policy file of this server: its log names it at the start"
+        ),
+        "{refusal:?}"
+    );
+}
+
 /// A queued HTTP step that carries a value of the daemon to a host not in
 /// http_hosts is refused before the run, with the step as written and no
 /// part of the value, also to a caller whose values overlap it.
@@ -3305,6 +3330,7 @@ async fn a_queued_http_step_with_a_server_value_to_an_unlisted_host_is_refused()
             tumult_core::tool_policy::HttpRule::HostNotListed
                 .words()
                 .of("step 'call-shop'")
+                .replace("<host>", "127.0.0.1:9")
         )
     );
     assert_eq!(

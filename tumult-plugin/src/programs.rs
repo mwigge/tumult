@@ -50,6 +50,25 @@ pub fn path_of_the_steps(listed: Option<&[PathBuf]>) -> OsString {
     }
 }
 
+/// The folders that [`path_of_the_steps`] leaves out though they are there:
+/// someone else than root or the user that runs may write them, so a
+/// program in one of them is never started.
+#[must_use]
+pub fn left_out_of_the_path(listed: Option<&[PathBuf]>) -> Vec<PathBuf> {
+    if let Some(folders) = listed.filter(|folders| !folders.is_empty()) {
+        return tumult_spawn::environment::left_out(folders);
+    }
+    #[cfg(feature = "test-programs")]
+    if std::env::var_os(TEST_SYSTEM_PATH).is_some() {
+        return Vec::new();
+    }
+    let system: Vec<PathBuf> = tumult_spawn::environment::STEP_PATH
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+    tumult_spawn::environment::left_out(&system)
+}
+
 /// One entry of a list of programs: its alternatives, and whether it may
 /// be missing.
 struct Entry<'a> {

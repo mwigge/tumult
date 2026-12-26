@@ -5,7 +5,7 @@
 
 use crate::types::Experiment;
 
-use super::{AdminEntry, Rule};
+use super::{AdminEntry, HttpRule, Rule};
 
 /// How an admin allows one exact `process` step.
 pub const HOW_TO_ALLOW: &str =
@@ -124,6 +124,23 @@ impl Place {
             .collect()
     }
 
+    /// The host and the port of the `url` of the step here, as the entry of
+    /// `http_hosts` names them. `None` when `experiment` does not write them
+    /// out, or when they hold a character that a shell reads.
+    fn host_in(self, experiment: &Experiment) -> Option<String> {
+        let (_, provider) = Self::providers_of(experiment)
+            .into_iter()
+            .find(|(place, _)| *place == self)?;
+        let crate::types::Provider::Native { arguments, .. } = provider else {
+            return None;
+        };
+        let text = arguments.get("url")?.as_str()?;
+        let url = url::Url::parse(text).ok()?;
+        let named = format!("{}:{}", url.host_str()?, url.port_or_known_default()?);
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':');
+        named.chars().all(plain).then_some(named)
+    }
+
     /// The provider at this place, named as `experiment` names it, such as
     /// `step 'name'`. A place `experiment` does not have is named by
     /// its position.
@@ -223,7 +240,7 @@ impl PlanRefusal {
     /// user of the CLI and the log of a service.
     #[must_use]
     pub fn named_in(&self, experiment: &Experiment) -> String {
-        self.render(|place| place.owner_in(experiment))
+        self.render(Some(experiment))
     }
 
     /// Each refused step alone: the name of its rule ([`Rule::id`]) and its
@@ -235,23 +252,19 @@ impl PlanRefusal {
             Self::NotTaken(reason) => vec![(NOT_TAKEN, reason.clone())],
             Self::Steps(steps) => steps
                 .iter()
-                .map(|step| {
-                    let owner = step.place.owner_in(experiment);
-                    (step.rule.id(), line_of(&owner, &step.rule))
-                })
+                .map(|step| (step.rule.id(), line_of(step, Some(experiment))))
                 .collect(),
         }
     }
 
-    fn render(&self, owner: impl Fn(Place) -> String) -> String {
+    /// The refusal with each step named as `experiment` names it, or by its
+    /// place when there is none.
+    fn render(&self, experiment: Option<&Experiment>) -> String {
         let steps = match self {
             Self::NotTaken(reason) => return reason.clone(),
             Self::Steps(steps) => steps,
         };
-        let lines: Vec<String> = steps
-            .iter()
-            .map(|step| line_of(&owner(step.place), &step.rule))
-            .collect();
+        let lines: Vec<String> = steps.iter().map(|step| line_of(step, experiment)).collect();
         let head = if lines.len() == 1 {
             "1 step may not run".to_string()
         } else {
@@ -264,12 +277,25 @@ impl PlanRefusal {
     }
 }
 
-/// The refusal of `owner` by `rule`, with the name of the step in a command
-/// that asks for it. A name of words goes there in quotes. Any other name
-/// could carry more than a name into the shell of an admin, so it is left
-/// out.
-fn line_of(owner: &str, rule: &Rule) -> String {
-    let line = rule.words().of(owner);
+/// The refusal of `step`, named as `experiment` names it, with the name of
+/// the step and the host it calls in a command that asks for them. A name of
+/// words goes there in quotes. Any other name could carry more than a name
+/// into the shell of an admin, so it is left out.
+fn line_of(step: &RefusedStep, experiment: Option<&Experiment>) -> String {
+    let (place, rule) = (step.place, &step.rule);
+    let owner = experiment.map_or_else(|| place.to_string(), |e| place.owner_in(e));
+    let mut line = rule.words().of(&owner);
+    // Not for a metadata address: an admin lists none by a copied command.
+    let of_a_host = matches!(
+        rule,
+        Rule::Http(
+            HttpRule::LocalAddress | HttpRule::HostNotListed | HttpRule::ServiceHostNotListed
+        )
+    );
+    let host = experiment.filter(|_| of_a_host);
+    if let Some(host) = host.and_then(|e| place.host_in(e)) {
+        line = line.replace("<host>", &host);
+    }
     let name = owner
         .split_once(" '")
         .and_then(|(_, rest)| rest.strip_suffix('\''));
@@ -282,10 +308,62 @@ fn line_of(owner: &str, rule: &Rule) -> String {
     }
 }
 
+/// The words for the file in a command of the admin.
+const THE_FILE: &str = "<file>";
+
+/// The refusals `reasons` of a run of the service with the tool policy
+/// `policy`, with the file of that service in each command of the admin.
+/// Without it `tumult tools` writes the file of the CLI, which no service
+/// reads. The caller learns no folder of the host: only the system file,
+/// which has the same name on every host, is named. For any other one, the
+/// last reason with a command says once which file is meant.
+#[must_use]
+pub fn for_the_service(reasons: Vec<String>, policy: &super::ToolPolicy) -> Vec<String> {
+    const COMMAND: &str = "tumult tools allow-";
+    let system = policy
+        .path()
+        .filter(|path| super::is_the_system_file(path))
+        .map(|path| path.display().to_string());
+    let file = system.as_deref().unwrap_or(THE_FILE);
+    let last = reasons.iter().rposition(|reason| reason.contains(COMMAND));
+    let mut reasons: Vec<String> = reasons
+        .into_iter()
+        .map(|reason| {
+            let lines: Vec<String> = reason
+                .split('\n')
+                .map(|line| {
+                    if line.contains(COMMAND) {
+                        return format!("{line} --policy {file}");
+                    }
+                    line.to_string()
+                })
+                .collect();
+            lines.join("\n")
+        })
+        .collect();
+    let Some(last) = last.filter(|_| system.is_none()) else {
+        return reasons;
+    };
+    reasons[last].push_str(if policy.path().is_some() {
+        THE_FILE_IS_THERE
+    } else {
+        THE_FILE_IS_NEW
+    });
+    reasons
+}
+
+/// Which file is meant by [`THE_FILE`] on a service that reads one.
+const THE_FILE_IS_THERE: &str =
+    ". <file> is the tool policy file of this server: its log names it at the start";
+
+/// Which file is meant by [`THE_FILE`] on a service that reads none.
+const THE_FILE_IS_NEW: &str = ". This server has no tool policy file yet, so <file> is a new one, \
+     such as tools.toon. Then the admin starts the server again with TUMULT_TOOL_POLICY=<file>";
+
 /// The refusal with each step named by its place only.
 impl std::fmt::Display for PlanRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.render(|place| place.to_string()))
+        f.write_str(&self.render(None))
     }
 }
 
@@ -293,6 +371,7 @@ impl std::error::Error for PlanRefusal {}
 
 #[cfg(test)]
 mod tests {
+    use super::super::ToolPolicy;
     use super::*;
 
     #[test]
@@ -417,6 +496,95 @@ mod tests {
         assert!(
             said.ends_with("tumult tools allow-step <experiment file> 'look on the host'"),
             "{said}"
+        );
+    }
+
+    /// A plan with one HTTP step that calls `url`, and the line of `rule` for
+    /// it.
+    fn calling(url: &str, rule: HttpRule) -> String {
+        let mut plan = plan();
+        plan.method[0].provider = crate::types::Provider::Native {
+            plugin: "tumult-http".into(),
+            function: "check".into(),
+            arguments: [("url".to_string(), serde_json::json!(url))].into(),
+        };
+        let refusal = PlanRefusal::Steps(vec![step(0, Rule::Http(rule))]);
+        refusal.lines_in(&plan).remove(0).1
+    }
+
+    #[test]
+    fn the_command_for_a_host_names_the_host_and_the_port_of_the_step() {
+        for (url, named) in [
+            ("http://localhost:8080/health", "localhost:8080"),
+            ("https://shop.example.com/", "shop.example.com:443"),
+            ("http://${shop}/", "<host>"),
+            ("http://a;id/", "<host>"),
+            ("http://[::1]:8080/", "<host>"),
+            ("${shop}/health", "<host>"),
+        ] {
+            let said = calling(url, HttpRule::ServiceHostNotListed);
+            assert!(
+                said.ends_with(&format!("with: tumult tools allow-host {named}")),
+                "{url}: {said}"
+            );
+        }
+        // The keys of the machine are no thing to list by a copied command.
+        let said = calling("http://169.254.169.254/", HttpRule::MetadataAddress);
+        assert!(said.ends_with("allow-host <host>"), "{said}");
+    }
+
+    #[test]
+    fn a_service_names_its_own_file_in_each_command_of_the_admin_and_explains_it_once() {
+        let ask = "Ask an admin, who can list it with: tumult tools allow-host shop:80";
+        let other = "step 'a' has no url that Tumult can call.";
+        let reasons = || vec![ask.to_string(), ask.to_string(), other.to_string()];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tools.toon");
+        let with_file = format!("{ask} --policy <file>");
+
+        assert_eq!(
+            for_the_service(reasons(), &ToolPolicy::without_file()),
+            [
+                with_file.clone(),
+                format!(
+                    "{with_file}. This server has no tool policy file yet, so <file> is a new \
+                     one, such as tools.toon. Then the admin starts the server again with \
+                     TUMULT_TOOL_POLICY=<file>"
+                ),
+                other.to_string(),
+            ]
+        );
+
+        std::fs::write(&path, "http_hosts[1]: other:80\n").unwrap();
+        let policy = ToolPolicy::load_first(std::slice::from_ref(&path)).unwrap();
+        assert_eq!(
+            for_the_service(reasons(), &policy),
+            [
+                with_file.clone(),
+                format!(
+                    "{with_file}. <file> is the tool policy file of this server: its log names \
+                     it at the start"
+                ),
+                other.to_string(),
+            ]
+        );
+        let two = "1 value is refused:\nAn admin lists one with: tumult tools allow-env <NAME>";
+        let two = for_the_service(vec![two.to_string()], &policy).remove(0);
+        assert!(
+            two.starts_with(
+                "1 value is refused:\nAn admin lists one with: tumult tools allow-env <NAME> \
+                 --policy <file>. "
+            ),
+            "{two}"
+        );
+        assert_eq!(for_the_service(vec![other.into()], &policy), [other]);
+
+        // The system file has the same name on every host.
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set(super::super::TEST_SYSTEM_POLICY_VARIABLE, &path);
+        assert_eq!(
+            for_the_service(vec![ask.into()], &policy),
+            [format!("{ask} --policy {}", path.display())]
         );
     }
 

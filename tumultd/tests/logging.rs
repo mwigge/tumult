@@ -203,6 +203,7 @@ fn serve_command(dir: &Path) -> Command {
         )
         .env_remove("RUST_LOG")
         .env_remove("TUMULT_LOG_FORMAT")
+        .env_remove("TUMULT_ENVIRONMENT")
         .env_remove("OTEL_SERVICE_NAME")
         .env_remove("KRONIKA_DB")
         .env_remove("KRONIKA_INGEST_TOKEN")
@@ -303,6 +304,32 @@ fn event<'a>(events: &'a [Value], name: &str) -> &'a Value {
         panic!("not one {name} event in {events:#?}");
     };
     one
+}
+
+/// A person who starts the daemon by hand reads what to open, and the one
+/// setting that is missing.
+#[cfg(unix)]
+#[test]
+fn the_start_says_what_to_open_and_that_it_does_not_know_where_it_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut daemon = Daemon::start(dir.path());
+    let port = ports::http_port(&daemon.log, daemon.process.as_mut().unwrap());
+    let output = daemon.terminate();
+
+    let events = json_lines(&output.stderr);
+    let ready = event(&events, "daemon.ready");
+    assert_eq!(ready["url.full"], format!("http://127.0.0.1:{port}/"));
+    assert_eq!(event(&events, "environment.not_set")["level"], "WARN");
+
+    let dir = tempfile::tempdir().unwrap();
+    let output = Daemon::start_with(dir.path(), &[("TUMULT_ENVIRONMENT", "dev")]).terminate();
+    let events = json_lines(&output.stderr);
+    assert!(
+        events
+            .iter()
+            .all(|event| event["event.name"] != "environment.not_set"),
+        "{events:#?}"
+    );
 }
 
 /// A number in a log event is a JSON number and a value that is not set

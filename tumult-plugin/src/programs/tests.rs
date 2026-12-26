@@ -363,3 +363,29 @@ fn where_no_file_may_run_the_entry_of_a_program_is_a_link_to_it() {
     assert_eq!(code, Some(0));
     assert!(said.starts_with("from the tool:"), "{said}");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_folders_left_out_are_those_of_the_list_that_is_used() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = |name: &str, mode: u32| {
+        let path = dir.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        path
+    };
+    let (open, closed) = (folder("open", 0o777), folder("closed", 0o755));
+
+    let listed = left_out_of_the_path(Some(&[closed, open.clone()]));
+
+    assert_eq!(listed, [open]);
+    // With no list it is the real state of the system folders.
+    let system: Vec<PathBuf> = tumult_spawn::environment::STEP_PATH
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+    let system = tumult_spawn::environment::left_out(&system);
+    assert_eq!(left_out_of_the_path(None), system);
+    assert_eq!(left_out_of_the_path(Some(&[])), system);
+}

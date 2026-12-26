@@ -273,7 +273,7 @@ pub async fn cmd_gameday_run(
 
     // One writer per lake, as for `tumult run`: a day whose runs would go
     // into a lake that has a writer stops here, before its first fault.
-    super::run::refuse_a_held_lake(auto_ingest)?;
+    super::run::refuse_what_can_not_be_stored(auto_ingest).await?;
 
     // The journal is reserved before the first experiment runs, at the
     // path `gameday analyze` reads: the rule of the core refuses one that

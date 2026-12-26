@@ -132,6 +132,7 @@ What an experiment can do:
 - `if_not` lets a container step pass when the container is in the wanted state already.
 - `max_rps` of a load, 1 to 10000, holds the requests of all users together.
 - `rollbacks_only_after_method: true` runs no rollback when the run ends before its first step.
+- The template `dr-starter` is a first disaster recovery test. It needs nothing but Tumult: `tumult new --from dr-starter`. A DR run that saw no outage says what to change.
 
 Tools and their policy:
 
@@ -160,6 +161,7 @@ The demo and the labs:
 - `docker-proxy` is the one service of the demo stack with the Docker socket. It passes the calls of the demo steps and refuses every other call. See [The Docker proxy of the demo](docs/guides/production-deployment.md#the-docker-proxy-of-the-demo).
 - The demo sets `TUMULT_ENVIRONMENT=demo`, so `admin` can ask for a run and approve it. `second-admin` is the other person for an example in `prod`. `make demo` writes its password to `.env`, as `DEMO_SECOND_ADMIN_PASSWORD`.
 - The tour shows how an agent asks for a run. You approve it in Krönika, and the page follows it to its evidence.
+- The labs say that nobody approves a run there, and that a person does on your own server. The home page of the labs leads to a test of your own service.
 
 Docs:
 
@@ -168,6 +170,7 @@ Docs:
 - A [Security section](docs/security/index.md), with how to add a tool and what a browser is told.
 - A reference of every table, view and column of the lake in `docs/reference/lake/`, checked against the schema in CI.
 - The large guides are split by task, each with a data model, tables and worked examples. Old links keep working.
+- [Your own server](docs/get-started/your-own-server.md): from the program `tumultd` to a first approved run, without Docker.
 
 ### Changed
 
@@ -207,6 +210,12 @@ Docs:
 - The libraries, the images and the test tools are at newer versions: Python 3.13 in the labs, MySQL 8.4 in the test targets, and `russh` 0.66 for SSH.
 - The TOON library moves from 0.5 to 0.7. A file may hold comments, on lines that start with `#`. What Tumult writes keeps its layout.
 - The standalone chaos lab of a release runs the Tumult of that release. It ran the release before it.
+- `tumultd` starts with no setting: without `KRONIKA_INGEST_TOKEN` it listens on this machine only. Before, it refused to start until you set both addresses. With the token it listens on every address, as before.
+- The start of `tumultd` ends with the address to open in a browser. It warns when `TUMULT_ENVIRONMENT` is not set, and names the one setting for a test server.
+- With `TUMULT_DAEMON_URL` set, `tumult run` and `tumult gameday run` first ask the daemon whether it would store the run. With no token, a wrong one, or that of a viewer, they stop before the first step and say how to get a token.
+- A refusal of the daemon names the host of your step and the file of the server in the command of the admin, so the command works as it stands.
+- `tumult run` says what a failed check should have given. When a program is missing, it also names the folders where it did not look, because others may write there.
+- The files of `tumult manual create` and `tumult manual plans create` take a date, such as `executed_at: 2026-11-18T09:00:00Z`.
 
 ### Deprecated
 

@@ -110,6 +110,8 @@ every run, also a run that passes.
 
 ## Next
 
+- [Your own server](your-own-server.md): run the same file in the web UI,
+  where a person approves it and the evidence stays.
 - [How a run works](../guides/execution-flow.md): what happens, step by
   step, and when the rollbacks run.
 - [Experiment format](../guides/experiment-format.md): every field.

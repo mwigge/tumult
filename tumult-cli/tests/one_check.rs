@@ -207,6 +207,19 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
         let stages = ["template: ", "validate: "];
         let without_stage = stages.iter().find_map(|stage| reason.strip_prefix(stage));
         let reason = without_stage.unwrap_or(&reason);
+        // The daemon adds its own file to the command of the admin.
+        let (reason, file) = reason
+            .split_once(" --policy <file>")
+            .unwrap_or((reason, ". <file> is the tool policy file of this server"));
+        assert_eq!(
+            reason.contains("tumult tools allow-"),
+            said.contains(" --policy <file>"),
+            "{what}: {said}"
+        );
+        assert!(
+            file.starts_with(". <file> is the tool policy file"),
+            "{said}"
+        );
         for (who, text) in [
             // The CLI knows the name of the file.
             ("cli", words(&cli).replace("x.toon", "<experiment file>")),

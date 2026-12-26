@@ -322,6 +322,7 @@ make demo
 | I want to | Go to |
 |---|---|
 | Start | [Get started](https://tumult.rs/get-started/) |
+| Run the web UI on my own machine, without Docker | [Your own server](https://tumult.rs/get-started/your-own-server.html) |
 | Learn the ideas | [Concepts](https://tumult.rs/concepts/): [kinds of testing](https://tumult.rs/concepts/kinds-of-testing.html), [regulations](https://tumult.rs/concepts/regulations.html) |
 | Find a guide | [Guides](https://tumult.rs/guides/) |
 | Look up a command | [CLI reference](https://tumult.rs/guides/cli-reference.html) |

@@ -181,6 +181,8 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     let secrets = resolve_secrets(&experiment.secrets)?;
     let secrets_flat = flatten_secrets(&secrets);
 
+    let written = experiment.clone();
+
     // Apply template substitution when any placeholder source exists: --var
     // values plus the ${config.<name>} / ${secrets.<group>.<key>} namespaces.
     // $${...} escapes to a literal ${...} for shell-style text.
@@ -208,8 +210,9 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 
     // One writer per lake: a run whose journal would go into a lake that
     // has a writer stops here, before it reserves a journal or touches the
-    // target.
-    refuse_a_held_lake(auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only)?;
+    // target. So does one whose journal the daemon would not take.
+    let stores = auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only;
+    refuse_what_can_not_be_stored(stores).await?;
 
     // A journal holds the evidence of exactly one run: the rule of the core
     // refuses one that is already there unless --force was given. Reserved
@@ -348,16 +351,13 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
 
     // Auto-ingest into persistent analytics store. A run that was meant to
     // be stored and was not fails once its status is checked.
-    let not_stored = if auto_ingest && baseline_mode != tumult_core::runner::BaselineMode::Only {
+    let not_stored = if stores {
         store_the_run(&journal, &experiment, journal_path).await
     } else {
         None
     };
 
-    crate::out!(
-        "{}",
-        super::why::of_run(&experiment, &journal, journal_path)
-    );
+    crate::out!("{}", super::why::of_run(&written, &journal, journal_path));
     outcome(journal.status, left, not_stored)
 }
 
@@ -507,16 +507,34 @@ pub(super) const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
 /// Env var with the daemon API token (`kro_...`): when set, the journal
 /// POST sends `Authorization: Bearer <token>`. Unset means no header
 /// (loopback dev daemon).
-const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
+pub(super) const DAEMON_TOKEN_ENV: &str = "TUMULT_DAEMON_TOKEN";
 
 /// What a run beside a lake with a writer can do instead.
-const LAKE_IN_USE_WAYS_OUT: &str = "the run did not start: set TUMULT_DAEMON_URL to send its \
-     journal to the daemon (POST /api/import/journal), or pass --no-ingest";
+const LAKE_IN_USE_WAYS_OUT: &str = "the run did not start, because a running tumultd holds the \
+     store. Give the run to it with two settings: TUMULT_DAEMON_URL, its address, such as \
+     http://127.0.0.1:4318, and TUMULT_DAEMON_TOKEN, the token of a user with the role operator, \
+     which an admin makes on the page Users of Krönika. Or run it and store nothing with \
+     --no-ingest";
+
+/// Fail when a run that `stores` its journal could not be stored: another
+/// process writes the lake, or the daemon that `TUMULT_DAEMON_URL` names
+/// would not take the journal from whoever `TUMULT_DAEMON_TOKEN` names.
+/// Every command that stores runs the way `tumult run` does asks this
+/// before its first step.
+pub(super) async fn refuse_what_can_not_be_stored(stores: bool) -> Result<()> {
+    refuse_a_held_lake(stores)?;
+    if !stores || tumult_clickhouse::ClickHouseConfig::is_configured() {
+        return Ok(());
+    }
+    let Ok(base) = std::env::var(DAEMON_URL_ENV) else {
+        return Ok(());
+    };
+    super::daemon_client::refuse_who_may_not_import(&base).await
+}
 
 /// Fail when a run that `stores` its journal would store it into a lake
-/// that another process writes. Every command that stores runs the way
-/// `tumult run` does checks this before its first step.
-pub(super) fn refuse_a_held_lake(stores: bool) -> Result<()> {
+/// that another process writes.
+fn refuse_a_held_lake(stores: bool) -> Result<()> {
     if !stores || !ingests_into_the_lake() {
         return Ok(());
     }

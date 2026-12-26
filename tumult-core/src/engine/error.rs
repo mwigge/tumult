@@ -95,7 +95,10 @@ pub enum EngineError {
     #[error("{field} must be a finite, positive number of seconds")]
     InvalidRecoveryTarget { field: String },
     /// A `dr` experiment declares no recovery time objective.
-    #[error("kind = dr requires rto_target_s (the recovery time objective the failover is measured against)")]
+    #[error(
+        "a test of kind dr needs its target: the longest time the system may be down. Add a line \
+         rto_target_s, in seconds, beside kind, such as rto_target_s: 30"
+    )]
     DrRequiresRto,
     /// The declared `target.version` is outside the bounds (see `reason`).
     #[error("target.version is invalid: {reason}")]

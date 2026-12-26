@@ -92,8 +92,19 @@ fn verdicts(verdicts: &[NfrVerdict]) -> String {
         .filter(|verdict| verdict.state != NfrState::Met)
         .map(not_met)
         .collect();
+    let unseen = verdicts
+        .iter()
+        .any(|verdict| verdict.reason.as_deref() == Some(NfrVerdict::NO_OUTAGE_OBSERVED));
+    if unseen {
+        return counts + &open + NOTHING_WAS_DOWN;
+    }
     counts + &open
 }
+
+/// What to change in a test that measured no recovery, for it saw no outage.
+const NOTHING_WAS_DOWN: &str = "  No check failed, so there was no outage to time. Keep the \
+     system down for longer than one read: recovery.interval_s, or 1 s. An example of a file: \
+     tumult new --from dr-starter\n";
 
 fn not_met(verdict: &NfrVerdict) -> String {
     let observed =

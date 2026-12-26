@@ -61,8 +61,8 @@ users.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `KRONIKA_OTLP_HTTP_ADDR` | `0.0.0.0:4318` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. For port 0, here or for gRPC, the system picks a free port, and the log line `daemon.listening` names it. |
-| `KRONIKA_OTLP_GRPC_ADDR` | `0.0.0.0:4317` | The OTLP/gRPC and OTel-Arrow listener. |
+| `KRONIKA_OTLP_HTTP_ADDR` | `127.0.0.1:4318`, or `0.0.0.0:4318` with `KRONIKA_INGEST_TOKEN` | The HTTP listener: the API, the web UI, the health endpoints and OTLP/HTTP. A value that is not `host:port` stops the start. For port 0, here or for gRPC, the system picks a free port, and the log line `daemon.listening` names it. |
+| `KRONIKA_OTLP_GRPC_ADDR` | `127.0.0.1:4317`, or `0.0.0.0:4317` with `KRONIKA_INGEST_TOKEN` | The OTLP/gRPC and OTel-Arrow listener. |
 | `KRONIKA_INGEST_TOKEN` | unset | The bearer token that OTLP senders must send. Without it, a listener on an address that is not loopback stops the start. |
 | `KRONIKA_TLS_CERT`, `KRONIKA_TLS_KEY` | unset | PEM files. Set both, and both listeners serve TLS. |
 | `TUMULT_LAKE_PATH` | `~/.tumult/lake.duckdb` | The lake. `KRONIKA_DB` is its old name: it is read only when `TUMULT_LAKE_PATH` is unset, and it logs a warning. |

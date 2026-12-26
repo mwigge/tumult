@@ -184,4 +184,5 @@ can afford it, and follows the run to the DORA evidence. See
 ## Next
 
 After the last lesson, **Back to all labs** opens the labs shell. Then
-[open the chaos lab](chaos-lab.md).
+[open the chaos lab](chaos-lab.md), or test your own service on
+[your own server](your-own-server.md).

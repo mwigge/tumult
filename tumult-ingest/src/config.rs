@@ -5,8 +5,11 @@ use std::path::PathBuf;
 
 /// Runtime configuration. Every knob is an env var with a sensible default:
 ///
-/// * `KRONIKA_OTLP_GRPC_ADDR` — OTLP/gRPC listen addr (default `0.0.0.0:4317`)
-/// * `KRONIKA_OTLP_HTTP_ADDR` — OTLP/HTTP listen addr (default `0.0.0.0:4318`)
+/// * `KRONIKA_OTLP_GRPC_ADDR` — OTLP/gRPC listen addr (default port 4317)
+/// * `KRONIKA_OTLP_HTTP_ADDR` — OTLP/HTTP listen addr (default port 4318).
+///   Each defaults to every address (`0.0.0.0`) with `KRONIKA_INGEST_TOKEN`,
+///   and to this machine only (`127.0.0.1`) without it, where every address
+///   would refuse the start
 /// * `TUMULT_LAKE_PATH` — unified DuckDB store path (default `~/.tumult/lake.duckdb`);
 ///   `KRONIKA_DB` is honored as a deprecated alias with a warning
 /// * `KRONIKA_METRICS_DIR` — semantic metric definitions (default `metrics/`)
@@ -65,19 +68,26 @@ impl Config {
                     .ok_or("cannot determine home directory; set TUMULT_LAKE_PATH")?,
             },
         };
+        let ingest_token = std::env::var("KRONIKA_INGEST_TOKEN")
+            .ok()
+            .filter(|t| !t.is_empty());
+        // Without a token a listener on the network refuses the start, so a
+        // first start by hand serves this machine.
+        let listens_on = if ingest_token.is_some() {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
         let otlp_grpc_addr = std::env::var("KRONIKA_OTLP_GRPC_ADDR")
-            .unwrap_or_else(|_| "0.0.0.0:4317".into())
+            .unwrap_or_else(|_| format!("{listens_on}:4317"))
             .parse()
             .map_err(|e| format!("invalid KRONIKA_OTLP_GRPC_ADDR: {e}"))?;
         let otlp_http_addr = std::env::var("KRONIKA_OTLP_HTTP_ADDR")
-            .unwrap_or_else(|_| "0.0.0.0:4318".into())
+            .unwrap_or_else(|_| format!("{listens_on}:4318"))
             .parse()
             .map_err(|e| format!("invalid KRONIKA_OTLP_HTTP_ADDR: {e}"))?;
         let metrics_dir = std::env::var("KRONIKA_METRICS_DIR")
             .map_or_else(|_| PathBuf::from("metrics"), PathBuf::from);
-        let ingest_token = std::env::var("KRONIKA_INGEST_TOKEN")
-            .ok()
-            .filter(|t| !t.is_empty());
         let (tls_cert, tls_key) = tls_from_env()?;
         Ok(Self {
             db_path,
@@ -155,8 +165,10 @@ mod tests {
         env.remove("KRONIKA_TLS_CERT");
         env.remove("KRONIKA_TLS_KEY");
         let cfg = Config::from_env().unwrap();
-        assert_eq!(cfg.otlp_grpc_addr.port(), 4317);
-        assert_eq!(cfg.otlp_http_addr.port(), 4318);
+        // A start with no setting serves this machine and is not refused.
+        assert_eq!(cfg.otlp_grpc_addr.to_string(), "127.0.0.1:4317");
+        assert_eq!(cfg.otlp_http_addr.to_string(), "127.0.0.1:4318");
+        assert_eq!(cfg.ensure_ingest_auth(), Ok(()));
         assert!(cfg.db_path.ends_with("lake.duckdb"));
         assert_eq!(cfg.ingest_token, None);
 
@@ -174,10 +186,10 @@ mod tests {
         env.set("KRONIKA_INGEST_TOKEN", "");
         assert_eq!(Config::from_env().unwrap().ingest_token, None);
         env.set("KRONIKA_INGEST_TOKEN", "kro_secret");
-        assert_eq!(
-            Config::from_env().unwrap().ingest_token.as_deref(),
-            Some("kro_secret")
-        );
+        let cfg = Config::from_env().unwrap();
+        assert_eq!(cfg.ingest_token.as_deref(), Some("kro_secret"));
+        assert_eq!(cfg.otlp_grpc_addr.to_string(), "0.0.0.0:4317");
+        assert_eq!(cfg.otlp_http_addr.to_string(), "0.0.0.0:4318");
         env.remove("KRONIKA_INGEST_TOKEN");
 
         // KRONIKA_TLS_CERT / KRONIKA_TLS_KEY: both or neither.

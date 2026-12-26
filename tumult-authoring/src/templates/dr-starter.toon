@@ -1,0 +1,100 @@
+title: A lost service is back within its recovery target
+description: A first disaster recovery test that needs nothing but Tumult. A file in the folder of the run stands for the service. It is away for a few seconds and Tumult measures how long. Then change the steps to your own failover or restore
+
+tags[2]: starter, disaster-recovery
+
+kind: dr
+rto_target_s: 30
+
+recovery:
+  window_s: 60
+  interval_s: 1
+
+controls[1]:
+  - name: write-the-file
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: write-file
+      arguments:
+        area: dr-starter
+        at: before_experiment
+        name: service
+        text: ready
+      timeout_s: 10.0
+
+steady_state_hypothesis:
+  title: The file is there
+  probes[1]:
+    - name: file-is-there
+      activity_type: probe
+      provider:
+        type: script
+        plugin: tumult-rehearsal
+        function: file-state
+        arguments:
+          area: dr-starter
+          name: service
+        timeout_s: 10.0
+      tolerance:
+        type: exact
+        value: present
+
+method[4]:
+  - name: take-the-file-away
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: dr-starter
+        from: service
+        to: service.away
+      timeout_s: 10.0
+  - name: file-is-gone
+    activity_type: probe
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: file-state
+      arguments:
+        area: dr-starter
+        name: service
+      timeout_s: 10.0
+    tolerance:
+      type: exact
+      value: missing
+  - name: stay-down-longer-than-one-read
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: ${down_s}
+  - name: put-the-file-back
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: dr-starter
+        from: service.away
+        to: service
+      timeout_s: 10.0
+
+rollbacks[1]:
+  - name: put-the-file-back-if-needed
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-rehearsal
+      function: move-file
+      arguments:
+        area: dr-starter
+        from: service.away
+        to: service
+        if_present: true
+      timeout_s: 10.0

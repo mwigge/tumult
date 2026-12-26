@@ -42,6 +42,10 @@ Each lesson asks you to predict what a test does, runs it, and shows what
 Tumult measured. Each lesson card says how far you got. One experiment
 runs at a time, in any lab of the shell.
 
+**Who approves?** In the tour you approve each run, as on a real server. In
+the other four labs nobody does: a lesson only touches the small system of
+its lab. On your own server a person approves a test before it runs.
+
 ## What each lab gives you
 
 | Lab | What you get | How long | First lesson |
@@ -118,6 +122,7 @@ For every other way a run starts, see
 | Ask how much load a service takes | [The performance lab](performance-lab.md) |
 | Ask if a restore works | [The DR lab](dr-lab.md) |
 | Ask what a fault does under load | [The resilience lab](resilience-lab.md) |
+| Did a lab and want to test your own service | [Your own server](your-own-server.md) |
 | Want the path from a number to DORA | [From SLI to DORA](../sli-to-dora/index.md) |
 
 ## Reset and fixes

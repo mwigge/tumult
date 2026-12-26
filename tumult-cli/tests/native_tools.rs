@@ -376,8 +376,10 @@ fn allow_host_takes_this_machine_without_a_port_for_the_cli_and_warns_of_a_servi
     assert!(bare.status.success(), "{warned}");
     assert!(
         warned.contains(
-            "warning: a daemon or an MCP server refuses the tool policy with the entry \
-             localhost: name the one port a step calls, such as localhost:8080"
+            "warning: the entry localhost is only for the runs you start with tumult. It opens \
+             every port of this machine, so a server (tumultd, tumult-mcp) whose file holds it \
+             refuses every run. For a server, name the one port a step calls, such as \
+             localhost:8080"
         ),
         "{warned}"
     );
@@ -421,6 +423,14 @@ fn allow_host_refuses_this_machine_without_a_port_in_a_file_a_service_reads() {
     }
     assert!(!system.exists(), "the system file was written");
     assert!(with_port.status.success());
+    let said = String::from_utf8_lossy(&with_port.stdout);
+    assert!(
+        said.contains(&format!(
+            "It is a new file. A server reads it once it is started with TUMULT_TOOL_POLICY={}.",
+            named.display()
+        )),
+        "{said}"
+    );
     // The same file by another path is the same file.
     let by_another_path = lab
         .command(&["tools", "allow-host", "localhost", "--policy"])

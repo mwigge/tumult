@@ -108,7 +108,7 @@ fn a_lab_lesson_needs_its_target_listed_and_no_step_entry() {
     let error = fatal_error(&refused.stderr);
     assert!(!refused.status.success(), "the lesson went ahead");
     assert!(
-        error.contains("step 'inject' ") && error.contains("tumult tools allow-host <host>"),
+        error.contains("step 'inject' ") && error.contains("tumult tools allow-host 127.0.0.1:9"),
         "{error}"
     );
     assert!(!error.contains("allow_steps"), "{error}");

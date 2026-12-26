@@ -142,8 +142,9 @@ pub fn cmd_tools_allow_host(host: &str, policy: Option<&Path>) -> Result<()> {
             );
         }
         crate::errln!(
-            "warning: a daemon or an MCP server refuses the tool policy with the entry {host}: \
-             name the one port a step calls, such as localhost:8080"
+            "warning: the entry {host} is only for the runs you start with tumult. It opens every \
+             port of this machine, so a server (tumultd, tumult-mcp) whose file holds it refuses \
+             every run. For a server, name the one port a step calls, such as localhost:8080"
         );
     }
     refuse_a_file_the_cli_does_not_read(&path)?;
@@ -1372,8 +1373,8 @@ fn update_policy_file(
 }
 
 /// What the person has to know of the policy file `target` they just wrote:
-/// that a `system` file is `new`, or that no server reads the one of their
-/// home folder.
+/// that a `system` file is `new`, that no server reads the one of their
+/// home folder, or how a server gets to read any other one that is `new`.
 fn note_on(target: &Path, system: bool, new: bool) -> Option<String> {
     if system {
         return new.then(|| {
@@ -1386,11 +1387,20 @@ fn note_on(target: &Path, system: bool, new: bool) -> Option<String> {
         });
     }
     let of_the_cli = Reader::Cli.candidates().ok()?;
-    of_the_cli.iter().any(|read| read == target).then(|| {
+    if !of_the_cli.iter().any(|read| read == target) {
+        return new.then(|| {
+            format!(
+                "It is a new file. A server reads it once it is started with \
+                 TUMULT_TOOL_POLICY={}.",
+                target.display()
+            )
+        });
+    }
+    Some(
         "It is for the runs you start with tumult. A server (tumultd, tumult-mcp) does not read \
          this file: for its runs, run this command again with --policy <the file of the server>."
-            .to_string()
-    })
+            .to_string(),
+    )
 }
 
 /// The file allow-step writes for `path`: the path itself, made absolute,

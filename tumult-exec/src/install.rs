@@ -329,8 +329,9 @@ fn failed(error: &InstallError, policy: &ToolPolicy) -> String {
 
 /// Why a step or the load can not start: `lack`, with `path`, where Tumult
 /// looked, and how to get what is missing. The CLI, the daemon and MCP say
-/// the same. The CLI adds the folders; on a service the caller learns no
-/// folder of the host, and the log names them.
+/// the same. The CLI adds the folders, and those it left out with the
+/// reason; on a service the caller learns no folder of the host, and the log
+/// names them.
 pub(crate) fn in_words(lack: &Lack, path: &OsStr, policy: &ToolPolicy) -> String {
     let listed = !policy.step_path().is_empty();
     let (programs, it) = match lack.missing.as_slice() {
@@ -348,10 +349,18 @@ pub(crate) fn in_words(lack: &Lack, path: &OsStr, policy: &ToolPolicy) -> String
     } else {
         "the system folders of the steps"
     };
-    let folders: Vec<String> = std::env::split_paths(path)
-        .filter(|folder| !folder.as_os_str().is_empty())
-        .map(|folder| folder.display().to_string())
-        .collect();
+    let named = |folders: Vec<std::path::PathBuf>| -> Vec<String> {
+        folders
+            .iter()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .map(|folder| folder.display().to_string())
+            .collect()
+    };
+    let folders = named(std::env::split_paths(path).collect());
+    let left_out = named(tumult_plugin::programs::left_out_of_the_path(Some(
+        &policy.step_path(),
+    )))
+    .join(", ");
     if folders.is_empty() {
         return format!(
             "{needs}, and Tumult had no folder to look in: each of {place} is missing, or others \
@@ -372,6 +381,11 @@ pub(crate) fn in_words(lack: &Lack, path: &OsStr, policy: &ToolPolicy) -> String
         }
         words.push_str(". Tumult looked in: ");
         words.push_str(&folders);
+        if !left_out.is_empty() {
+            words.push_str(". It did not look in ");
+            words.push_str(&left_out);
+            words.push_str(", because someone else than root or you may write there");
+        }
         return words;
     }
     tracing::warn!(
@@ -380,6 +394,7 @@ pub(crate) fn in_words(lack: &Lack, path: &OsStr, policy: &ToolPolicy) -> String
         needed_by = %lack.name(),
         programs = %lack.missing.join(", "),
         folders = %folders,
+        left_out = %left_out,
         "a run needs programs that are not in the folders of the steps"
     );
     words
