@@ -18,7 +18,7 @@ events go, and how you sign in.
 | Viewer | Reads every page but Users and Webhooks |
 | Operator | Starts, stops and schedules runs, records manual evidence, makes reports |
 | Approver | Approves runs, signs off manual records, decides on SLOs |
-| Admin | Users, tokens, webhooks, break-glass, and every route the route table does not name |
+| Admin | Users, tokens, webhooks, allowed tests, break-glass, and every route the route table does not name |
 
 Each role has all the rights of the roles above it in the table.
 
