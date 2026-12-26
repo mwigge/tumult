@@ -298,7 +298,9 @@ Restore drill    orders-db      5.0000        1.0117          false      met
 
 Every column: [the views](../reference/lake/views.md#dr_tests).
 
-![tumult analyze --query on dr_tests after the four worked experiments ran](../images/3.1.2/screenshots/terminal-analytics-dr-tests.png)
+The picture shows the same query on a smaller lake, with three runs:
+
+![tumult analyze --query on dr_tests in a lake of three runs: two restore drills that met their RTO and one run with no outage](../images/3.1.2/screenshots/terminal-analytics-dr-tests.png)
 
 ```bash
 tumult analyze --query "SELECT target_system, executed_at_ns, origin, verdict FROM dr_tests ORDER BY executed_at_ns DESC"
