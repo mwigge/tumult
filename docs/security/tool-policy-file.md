@@ -330,7 +330,8 @@ secret_sources[1]: /run/secrets
 
 A folder may not be `/`, a file system of the kernel, `/etc`, `/home`,
 `/root`, `/var`, `/run` or the temp folder as a whole, a home folder, or a
-folder of Tumult. The rules for each layout are in
+folder of Tumult. On macOS `/Users`, `/private`, `/System` and `/Library` are
+refused too. The rules for each layout are in
 [Variables and secrets](../guides/variables-and-secrets.md#on-the-daemon-and-mcp).
 
 ## `step_env`

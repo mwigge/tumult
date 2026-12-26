@@ -13,6 +13,32 @@ use std::path::{Component, Path, PathBuf};
 /// The folders of the system that may never be listed as a whole.
 pub const NEVER_LISTED: [&str; 5] = ["/etc", "/home", "/root", "/var", "/run"];
 
+/// The folders of macOS that may never be listed as a whole, on macOS:
+/// `/Users` holds the homes, and `/etc` and `/var` are links into
+/// `/private`.
+pub const NEVER_LISTED_ON_MACOS: [&str; 4] = ["/Users", "/private", "/System", "/Library"];
+
+/// `folders`, and on macOS those of [`NEVER_LISTED_ON_MACOS`] too.
+fn with_those_of_macos(folders: &[&str], is_macos: bool) -> Vec<PathBuf> {
+    let more: &[&str] = if is_macos {
+        &NEVER_LISTED_ON_MACOS
+    } else {
+        &[]
+    };
+    folders.iter().chain(more).map(PathBuf::from).collect()
+}
+
+/// The home folders of users: `/root` and each folder of `/home`, and on
+/// macOS each folder of `/Users`.
+fn homes_of_users(is_macos: bool) -> Vec<PathBuf> {
+    let more: &[&str] = if is_macos { &["/Users/*"] } else { &[] };
+    ["/root", "/home/*"]
+        .iter()
+        .chain(more)
+        .map(PathBuf::from)
+        .collect()
+}
+
 /// The folders a folder entry is judged against. A root whose last part
 /// ends in `*`, such as `/lib*` or `/home/*`, stands for each folder of its
 /// parent whose name starts so.
@@ -43,11 +69,11 @@ impl Roots {
     /// relative path is taken from the working folder.
     #[must_use]
     pub fn of_this_service(policy: Option<&Path>) -> Self {
-        let mut never: Vec<PathBuf> = NEVER_LISTED.iter().map(PathBuf::from).collect();
+        let mut never = with_those_of_macos(&NEVER_LISTED, cfg!(target_os = "macos"));
         never.push(crate::spawn::folder::temp_folder());
         // The home of the service: `HOME` when it is set and not empty,
         // else the home the system gives the user.
-        let mut homes = vec![PathBuf::from("/root"), PathBuf::from("/home/*")];
+        let mut homes = homes_of_users(cfg!(target_os = "macos"));
         homes.extend(dirs_next::home_dir());
         Self {
             never,
@@ -65,7 +91,7 @@ impl Roots {
     #[must_use]
     pub fn for_load_folders(policy: Option<&Path>) -> Self {
         Self {
-            never: super::SYSTEM_FOLDERS.iter().map(PathBuf::from).collect(),
+            never: with_those_of_macos(super::SYSTEM_FOLDERS, cfg!(target_os = "macos")),
             homes: Vec::new(),
             own: own_files(policy, &[MCP_WORKSPACE]),
         }
@@ -228,4 +254,63 @@ pub(super) fn forms_of(path: &Path) -> Vec<PathBuf> {
         }
     }
     forms
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The roots of a secret folder and of a folder of load scripts.
+    fn both(is_macos: bool) -> [Roots; 2] {
+        let secrets = Roots {
+            never: with_those_of_macos(&NEVER_LISTED, is_macos),
+            homes: homes_of_users(is_macos),
+            own: Vec::new(),
+        };
+        let load = Roots {
+            never: with_those_of_macos(super::super::SYSTEM_FOLDERS, is_macos),
+            ..Roots::default()
+        };
+        [secrets, load]
+    }
+
+    #[test]
+    fn on_macos_the_homes_and_the_folders_of_the_system_are_no_folder_of_an_entry() {
+        for roots in both(true) {
+            for folder in ["/Users", "/private", "/System", "/Library", "/etc", "/home"] {
+                let why = judge_root(Path::new(folder), &roots);
+                assert_eq!(why, Some(RefusedRoot::System), "{folder}");
+            }
+            for below in ["/Users/someone/secrets", "/private/etc/tumult/secrets"] {
+                assert_eq!(judge_root(Path::new(below), &roots), None, "{below}");
+            }
+        }
+        for roots in both(false) {
+            assert_eq!(judge_root(Path::new("/Library"), &roots), None);
+        }
+    }
+
+    #[test]
+    fn a_home_folder_of_macos_is_no_secret_folder() {
+        let [on_macos, _] = both(true);
+        let home = Path::new("/Users/someone");
+        assert_eq!(judge_root(home, &on_macos), Some(RefusedRoot::Home));
+        let [elsewhere, _] = both(false);
+        assert_eq!(judge_root(home, &elsewhere), None);
+        let home = Path::new("/home/someone");
+        assert_eq!(judge_root(home, &elsewhere), Some(RefusedRoot::Home));
+    }
+
+    #[test]
+    fn the_roots_of_this_service_are_those_of_its_system() {
+        let is_macos = cfg!(target_os = "macos");
+        let users = PathBuf::from("/Users");
+        let secrets = Roots::of_this_service(None);
+        assert_eq!(secrets.never.contains(&users), is_macos);
+        assert_eq!(secrets.homes.contains(&users.join("*")), is_macos);
+        assert_eq!(
+            Roots::for_load_folders(None).never.contains(&users),
+            is_macos
+        );
+    }
 }

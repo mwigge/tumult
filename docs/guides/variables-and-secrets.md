@@ -74,7 +74,8 @@ tumult tools allow-secret-folder /etc/tumult/secrets --policy /etc/tumult/tools.
 A secret folder may not be `/`, `/proc`, `/sys`, `/dev` or another file
 system of the kernel. It may not be `/etc`, `/home`, `/root`, `/var`,
 `/run` or the temp folder as a whole (a folder below one is fine), or the
-home folder of a user. It may not hold, lie above or lie in a file or a
+home folder of a user. On macOS it may not be `/Users`, `/private`, `/System`
+or `/Library` as a whole either. It may not hold, lie above or lie in a file or a
 folder of Tumult: the policy file, the folder `.tumult` of the home (found
 as the lake finds it, also when `HOME` is unset), the lake, each file a
 `TUMULT_` or `KRONIKA_` setting names (a relative path is taken from the
