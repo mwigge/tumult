@@ -1136,9 +1136,9 @@ fn an_answer_over_http_gives_paths_in_the_workspace() {
     let ran = again.call("tumult_run_experiment", run);
     assert!(ws.join("root-j.toon").exists(), "{ran}");
     // So does the lake, where the run is a fact with an address.
-    let read = json!({ "uri": "tumult://journal/root-j.toon" });
-    let read = again.request("resources/read", read);
-    let kept = read["result"]["contents"][0]["text"].as_str();
+    let kept = json!({ "uri": "tumult://journal/root-j.toon" });
+    let kept = again.request("resources/read", kept);
+    let kept = kept["result"]["contents"][0]["text"].as_str();
     let kept: Value = serde_json::from_str(kept.expect("the journal")).expect("JSON");
     let run = kept["journal"]["experiment_id"].as_str().expect("an id");
     let run = format!("tumult://run/{run}");
