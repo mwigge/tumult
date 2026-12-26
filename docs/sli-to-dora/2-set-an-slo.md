@@ -12,6 +12,18 @@ summary: "Pick a target and a window, read the error budget it gives, save the S
 An active SLO with an error budget. In the example: **Jobs are accepted**,
 99.5 % of the jobs over 28 days. Only an active SLO counts for DORA.
 
+```mermaid
+flowchart LR
+  accTitle: Step 2 of 6: set an SLO and its budget
+  accDescr: Step 2 takes the SLI of step 1, the proposal of /jobs. You set a target and a window, save a draft, and a second person activates it. It gives an active SLO with an error budget. Step 3 tests it.
+  prev["Step 1: pick an SLI"] --> input["The proposal of /jobs"]
+  input --> step["Step 2: set an SLO and its budget<br/>target, window, save as draft,<br/>a second person activates"]
+  step --> out["An active SLO<br/>with an error budget"]
+  out --> next["Step 3: test it"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
 ## Before you start
 
 - You picked an SLI, as in [1. Pick an SLI](1-pick-an-sli.md).

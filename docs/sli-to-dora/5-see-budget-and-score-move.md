@@ -12,6 +12,24 @@ summary: "Find the run on the page of the SLO and in the DORA view, and read the
 The run in two more places: on the page of the SLO, and as DORA evidence
 of Demo Firm under Art. 24 and 25.
 
+```mermaid
+flowchart LR
+  accTitle: Step 5 of 6: see the budget and the score move
+  accDescr: Step 5 takes the run of step 3, which names an active SLO. It shows the run in two places: in the panel Tests of this SLO on the page of the SLO, and as an evidence line under Art. 24 and 25 in the DORA view. Step 6 exports the files.
+  prev["Step 3: test it"] --> input["A run that names<br/>an active SLO"]
+  input --> step["Step 5: see the budget<br/>and the score move"]
+  step --> page["The page of the SLO:<br/>Tests of this SLO"]
+  step --> dora["The DORA view:<br/>evidence of Art. 24 and 25"]
+  dora --> next["Step 6: export for DORA"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
+| Place | Where on the page | What it shows of the run |
+|---|---|---|
+| The page of the SLO | The panel **Tests of this SLO** | Date, experiment, verdict, **Band at start**, **Budget burned** |
+| The DORA view | The evidence of **Art. 25(1)** and of the rows of Art. 24 | One line: the SLO, the band at start, the budget burned |
+
 ## Before you start
 
 - You ran a test that names an active SLO, as in [3. Test it](3-test-it.md).

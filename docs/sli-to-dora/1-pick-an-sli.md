@@ -13,6 +13,17 @@ One SLI: the number your users feel when the service goes wrong. In the
 example it is **jobs accepted**, of all jobs sent to `/jobs` of
 api-worker.
 
+```mermaid
+flowchart LR
+  accTitle: Step 1 of 6: pick an SLI
+  accDescr: Step 1 takes the telemetry Tumult holds, the entry spans of the service. With tumult slo suggest or the page New SLO it gives one SLI, in the example availability on /jobs. Step 2 sets an SLO on it.
+  input["Telemetry Tumult holds:<br/>entry spans of api-worker"] --> step["Step 1: pick an SLI<br/>tumult slo suggest,<br/>or the page New SLO"]
+  step --> out["One SLI:<br/>availability on /jobs"]
+  out --> next["Step 2: set an SLO<br/>and its budget"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
 ## Before you start
 
 - The demo stack is up: `make demo`.
