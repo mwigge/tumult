@@ -123,7 +123,8 @@ jobs:
     # JSON/Parquet add native compilation; allow that work and cache upload
     # to finish so the next run does not repeat another cold build. The
     # 3.0 workspace (35 crates, DuckDB 2.0) was still linking after 66 min.
-    timeout-minutes: 150
+    # The 10,000 tests of 3.1.2 were cut off at 150 min on a slow runner.
+    timeout-minutes: 240
     env:
       # Linking the big test binaries (duckdb/parquet static libs) with full
       # debuginfo nearly fills the runner disk and ld dies with SIGBUS —

@@ -424,6 +424,7 @@ fn a_reader_does_not_wait_at_a_pipe() {
             reader.wait().unwrap();
             panic!("the reader waits at the pipe");
         }
+        // sleep: between two looks at a process that ends
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }

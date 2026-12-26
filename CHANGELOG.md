@@ -247,7 +247,7 @@ Krönika and the lake:
 - On a phone, the audit trail and the decisions of a run wrap in place of being cut.
 - The list of experiments in `GET /api/registry` has a share of its own, so GameDays no longer push experiments out.
 - The Star Map no longer shows the target of a daemon run as an untested peer.
-- Two commands that each write once to the lake, such as two imports, wait up to a minute for each other. A write also waits up to 10 seconds for readers.
+- Two commands that each write once to the lake, such as two imports, wait up to a minute for each other. A write of one thing, such as the result of a run, waits up to 40 seconds for readers.
 - When the connection of `tumultd` to its lake breaks, the daemon opens it again without holding up its other work.
 
 The demo and the servers:

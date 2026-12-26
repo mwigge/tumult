@@ -51,7 +51,7 @@ pub(crate) fn open_to_write(
         |refused, patience| match refused {
             NotOpened::Held => {
                 turn = turn.take().or_else(|| ask_for_the_turn(path));
-                patience.lasts_for_a_reader()
+                patience.lasts_for_a_reader(hold)
             }
             NotOpened::Lock(LockError::InUse(_)) => patience.lasts_for_a_writer(path),
             NotOpened::Lock(LockError::Io { .. }) | NotOpened::DuckDb(_) => false,

@@ -209,8 +209,9 @@ impl AnalyticsStore {
     /// write path. The store holds the share until it is dropped.
     ///
     /// While another process reads the lake, or opened it for one write,
-    /// this waits up to 10 seconds for it to let go. While another one holds
-    /// the lake for longer, it fails at once with
+    /// this waits for it to let go: up to 10 seconds, or 40 seconds behind a
+    /// reader and a minute behind a writer when this open is for one write
+    /// too. While another one holds the lake for longer, it fails at once with
     /// [`AnalyticsError::WriterLock`]. For read-only access that works
     /// beside a writer, use [`AnalyticsStore::open_read_only`].
     ///

@@ -1377,9 +1377,9 @@ crash or a kill, so a lock file that is left behind blocks nothing.
 
 A command that opens the lake for one write, such as `import`, says so in
 that file. Another command that writes waits up to a minute for it, and up to
-10 seconds for processes that read the lake. New reads let a writer that waits go first, for 2
-seconds at most: it says that it waits in the file `lake.duckdb.turn`. A process that holds the lake for longer
-says that too. While a holder says nothing, such as a `tumultd` of an older
+40 seconds for processes that read the lake. New reads let a writer that waits go first, for 2
+seconds at most: it says that it waits in the file `lake.duckdb.turn`. A process that holds the
+lake for longer says that too, and waits 10 seconds for readers when it starts. While a holder says nothing, such as a `tumultd` of an older
 version, a command tries for 3 seconds before it stops.
 
 These commands write the lake. While a process holds it for longer, such as

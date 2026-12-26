@@ -84,6 +84,11 @@ const WAIT: Duration = Duration::from_secs(10);
 /// a busy machine one of them takes seconds.
 const QUEUE: Duration = Duration::from_secs(50);
 
+/// How much longer a write of one thing waits while a reader is in the way.
+/// One question to the lake may take 30 seconds, and what is written here has
+/// happened already: a run that is over is not run again to store it.
+const READ: Duration = Duration::from_secs(30);
+
 /// How long the tries go on while a writer with the word [`LONG`] holds the
 /// lock: the time of one try of a daemon that waits for a reader, or of a
 /// writer that has not yet written over the word of a killed daemon.
@@ -384,7 +389,8 @@ fn said_hold(lake: &Path) -> Option<Hold> {
 
 /// Do `try_once` until it is done, until `goes_on` says of its refusal that
 /// waiting does not help, or until `end`, and [`QUEUE`] later behind a writer
-/// for one write. It is done at least once.
+/// for one write, or [`READ`] when a write of one thing is behind a reader. It
+/// is done at least once.
 pub(crate) fn until_done<T, E>(
     end: Instant,
     mut try_once: impl FnMut() -> Result<T, E>,
@@ -409,12 +415,18 @@ pub(crate) struct Patience {
     may_stay_since: Option<Instant>,
     /// Whether the last try met a writer for one write.
     in_the_queue: bool,
+    /// Whether the last try of a write of one thing met a reader.
+    behind_a_reader: bool,
 }
 
 impl Patience {
-    /// Whether to go on while a reader of another process is in the way.
-    pub(crate) fn lasts_for_a_reader(&mut self) -> bool {
-        *self = Self::default();
+    /// Whether to go on while a reader of another process is in the way of an
+    /// open that is to `hold` the lake.
+    pub(crate) fn lasts_for_a_reader(&mut self, hold: Hold) -> bool {
+        *self = Self {
+            behind_a_reader: hold == Hold::OneWrite,
+            ..Self::default()
+        };
         true
     }
 
@@ -422,6 +434,9 @@ impl Patience {
     fn lasts_until(&self, end: Instant) -> Instant {
         if self.in_the_queue {
             return end + QUEUE;
+        }
+        if self.behind_a_reader {
+            return end + READ;
         }
         end
     }
@@ -434,8 +449,8 @@ impl Patience {
         let limit = match said_hold(lake) {
             Some(Hold::OneWrite) => {
                 *self = Self {
-                    may_stay_since: None,
                     in_the_queue: true,
+                    ..Self::default()
                 };
                 return true;
             }
@@ -443,6 +458,7 @@ impl Patience {
             None => SILENCE,
         };
         self.in_the_queue = false;
+        self.behind_a_reader = false;
         let since = self.may_stay_since.get_or_insert_with(Instant::now);
         since.elapsed() < limit
     }
@@ -713,7 +729,7 @@ mod tests {
         let lake = dir.path().join("lake.duckdb");
         let before = |ago| Patience {
             may_stay_since: Instant::now().checked_sub(ago),
-            in_the_queue: false,
+            ..Patience::default()
         };
         for (word, soon, later, at_last) in [
             ("short", true, true, true),
@@ -766,7 +782,7 @@ mod tests {
                 },
                 |_, patience| {
                     waits += 1;
-                    patience.lasts_for_a_reader() && waits < 20
+                    patience.lasts_for_a_reader(Hold::Long) && waits < 20
                 },
             );
             assert_eq!(refused, Err("no"));
@@ -796,7 +812,7 @@ mod tests {
                     Ok(())
                 },
                 |(), patience| match word {
-                    "reader" => patience.lasts_for_a_reader(),
+                    "reader" => patience.lasts_for_a_reader(Hold::Long),
                     _ => patience.lasts_for_a_writer(&lake),
                 },
             );
@@ -816,6 +832,27 @@ mod tests {
         assert_eq!(patience.lasts_until(end), end, "a daemon came between");
     }
 
+    /// A question to the lake may take 30 seconds on a slow machine. What is
+    /// stored in one write, such as the journal of a run that is over, waits
+    /// for longer than that. A daemon that starts does not.
+    #[test]
+    fn a_write_of_one_thing_waits_for_longer_than_one_question_takes() {
+        let end = Instant::now();
+        let mut patience = Patience::default();
+        assert!(patience.lasts_for_a_reader(Hold::OneWrite));
+        assert_eq!(patience.lasts_until(end), end + READ);
+        assert!(WAIT + READ > Duration::from_secs(30));
+        assert!(patience.lasts_for_a_reader(Hold::Long));
+        assert_eq!(patience.lasts_until(end), end);
+
+        let dir = tempfile::tempdir().unwrap();
+        let lake = dir.path().join("lake.duckdb");
+        std::fs::write(lock_path(&lake), "long").unwrap();
+        patience.lasts_for_a_reader(Hold::OneWrite);
+        patience.lasts_for_a_writer(&lake);
+        assert_eq!(patience.lasts_until(end), end, "a daemon came between");
+    }
+
     #[test]
     fn a_holder_that_may_stay_is_looked_at_more_often() {
         let dir = tempfile::tempdir().unwrap();
@@ -824,7 +861,7 @@ mod tests {
         assert_eq!(patience.pause(), PAUSE);
         assert!(patience.lasts_for_a_writer(&lake));
         assert_eq!(patience.pause(), PAUSE / 10);
-        assert!(patience.lasts_for_a_reader());
+        assert!(patience.lasts_for_a_reader(Hold::Long));
         assert_eq!(patience.pause(), PAUSE);
     }
 
