@@ -7,9 +7,13 @@ use std::process::Command;
 /// Set for the test that runs in its own mount space.
 const INSIDE: &str = "TUMULT_TEST_OWN_MOUNT_SPACE";
 
-/// Runs the test `name` of the calling binary again in a user and mount
+/// Runs the test `name` of the calling binary again in a user, mount and pid
 /// space of its own, where `true` comes back. Outside, `false` comes back
 /// once that run passed.
+///
+/// The pid space hides what other tests start meanwhile: from a user space of
+/// its own the test could see those processes and not read them, and the end of
+/// a run says of such a one that nothing tells whose it is.
 ///
 /// Where the machine gives no user namespace the test says on stderr that it
 /// did not run, and why. In CI that is a failure.
@@ -24,7 +28,8 @@ pub fn in_a_mount_space(name: &str) -> bool {
     }
     let unshare = || {
         let mut command = Command::new("unshare");
-        command.args(["--user", "--map-root-user", "--mount"]);
+        command.args(["--user", "--map-root-user", "--pid", "--fork"]);
+        command.args(["--mount-proc", "--kill-child"]);
         command
     };
     let given = unshare().arg("true").output().expect("run unshare");
