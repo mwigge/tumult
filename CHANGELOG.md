@@ -216,6 +216,8 @@ Docs:
 - A refusal of the daemon names the host of your step and the file of the server in the command of the admin, so the command works as it stands.
 - `tumult run` says what a failed check should have given. When a program is missing, it also names the folders where it did not look, because others may write there.
 - The files of `tumult manual create` and `tumult manual plans create` take a date, such as `executed_at: 2026-11-18T09:00:00Z`.
+- On the Resilience page, **make this test** shows only where Tumult can make the test. Elsewhere one short line says what to do, and **why** gives the whole reason.
+- For an operator, `GET /api/risks` says of each finding whether Tumult can make a test of it, and else why not and what to do, in the field `test`. A viewer and an agent do not get the field.
 
 ### Deprecated
 
@@ -283,6 +285,9 @@ The demo and the servers:
 - `tumultd` and `tumult-mcp` take port 0, and name the port they got in the log.
 - macOS: a step finds the programs of Homebrew. Its installer lets the group `admin` write `/opt/homebrew/bin`, and Tumult left such a folder out of the path of the steps, so `k6`, `stress-ng` or `redis-cli` from Homebrew counted as missing. The members of `admin` may become root anyway; any other group that may write a folder still leaves it out.
 - A secret file whose link is replaced at the moment it is read is read again, also where the system answers "invalid argument".
+- The finding of an experiment that is registered and has never run opens that experiment. It answered that no such definition is registered.
+- An experiment with a "/" in its name is found again when a finding asks to run it again.
+- A finding of old evidence runs the newest registered experiment of that discipline again, or drafts a test that fits. It looked for an experiment with the name of the discipline.
 
 ### Security
 
