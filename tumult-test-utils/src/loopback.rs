@@ -60,12 +60,17 @@ pub fn unused_addr() -> SocketAddr {
     addr
 }
 
-/// A port of `127.0.0.1` that refuses each connection, and that no other
-/// program can take while this is held.
+/// A port of `127.0.0.1` that refuses each connection, and that the system
+/// gives to no other program while this is held.
 ///
 /// It is the port of the client of an open connection. A port that is only
 /// bound refuses a connection on Linux, and on macOS says nothing, so that a
 /// caller waits until its timeout.
+///
+/// On Linux nobody else can bind the port. On macOS a program that asks for
+/// this very port and sets `SO_REUSEADDR` gets it: its kernel then looks only
+/// for sockets that are not connected. One that asks for any free port, as
+/// the tests do, never gets this one there either.
 pub struct RefusingPort {
     client: TcpStream,
     _server: TcpStream,
@@ -106,13 +111,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_held_port_refuses_each_connection_and_nobody_else_gets_it() {
+    fn a_held_port_refuses_each_connection_and_is_not_free() {
         let closed = RefusingPort::new();
 
         for _ in 0..3 {
             let error = TcpStream::connect(closed.addr()).unwrap_err();
             assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused);
         }
+        // `bind` sets SO_REUSEADDR, with which macOS gives the port of a
+        // connected socket to who asks for it: see `RefusingPort`.
+        #[cfg(target_os = "linux")]
         assert!(TcpListener::bind(closed.addr()).is_err());
     }
 

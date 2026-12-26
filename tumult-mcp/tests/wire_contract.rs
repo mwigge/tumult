@@ -1002,6 +1002,67 @@ fn no_refusal_over_http_names_a_folder_of_the_server() {
     assert!(text(&own).contains(&hidden[1]), "{own}");
 }
 
+/// The workspace of a server may be a link, or lie below one, as each folder
+/// of a user below `/tmp` or `/var` does on macOS. A path that begins with
+/// either of its names is one of the workspace, and no answer gives one.
+#[cfg(unix)]
+#[test]
+fn a_workspace_behind_a_link_is_known_and_hidden_by_both_its_names() {
+    let setup = Setup::new();
+    let real = setup.workspace.canonicalize().expect("a path");
+    let real = real.as_path();
+    let itself = setup.outside.join("a-link");
+    let above = setup.outside.join("above");
+    std::os::unix::fs::symlink(real, &itself).expect("a link");
+    std::os::unix::fs::symlink(real.parent().expect("a folder"), &above).expect("a link");
+    let below = above.join("ws");
+    std::fs::write(real.join("fine.toon"), "title: fine\n").expect("a file");
+
+    // Its operator names it, or starts the server in it from a shell.
+    for (setting, named) in [
+        ("TUMULT_MCP_WORKSPACE", &itself),
+        ("TUMULT_MCP_WORKSPACE", &below),
+        ("PWD", &itself),
+        ("PWD", &below),
+    ] {
+        let case = format!("{setting}={}", named.display());
+        let folders = [real, named].map(|folder| folder.display().to_string());
+        let hides = |said: &str| !folders.iter().any(|folder| said.contains(folder));
+        let steps = folders.clone().map(|folder| format!("{folder}/program"));
+        std::fs::write(real.join("steps.toon"), steps.join("\n")).expect("a file");
+        let to_a_file = real.join("inside.toon");
+        std::fs::remove_file(&to_a_file).ok();
+        std::os::unix::fs::symlink(named.join("fine.toon"), &to_a_file).expect("a link");
+
+        let http = setup.http_server(&[NO_RATE_LIMIT, (setting, named.to_str().expect("UTF-8"))]);
+        let session = http.session(None);
+        for folder in &folders {
+            let gone = json!({ "experiment_path": format!("{folder}/gone/x.toon") });
+            let said = text(&session.call("tumult_validate", &gone));
+            assert!(
+                said.contains("there is no file at gone/x.toon: "),
+                "{case}: {said}"
+            );
+            let made = json!({ "output_path": format!("{folder}/made.toon") });
+            let made = session.call("tumult_create_experiment", &made);
+            assert!(!is_error(&made), "{case}: {made}");
+            assert!(hides(&made.to_string()), "{case}: {made}");
+            std::fs::remove_file(real.join("made.toon")).expect("the file it made");
+        }
+        // A link in the workspace may name its file by either name too.
+        for (file, holds) in [("inside.toon", "title: fine"), ("steps.toon", "program")] {
+            let uri = json!({ "uri": format!("tumult://experiment/{file}") });
+            let got = session.request("resources/read", &uri);
+            let got = got["result"]["contents"][0]["text"].to_string();
+            assert!(got.contains(holds), "{case}: {file}: {got}");
+            assert!(hides(&got), "{case}: {file}: {got}");
+        }
+        let listed = session.call("tumult_list_experiments", &json!({}));
+        assert!(text(&listed).contains("path=fine.toon"), "{case}: {listed}");
+        assert!(hides(&listed.to_string()), "{case}: {listed}");
+    }
+}
+
 /// An answer over HTTP gives a path that the other tools take, and no folder
 /// of the server. Over stdio it stays the full path.
 #[test]
@@ -1074,9 +1135,17 @@ fn an_answer_over_http_gives_paths_in_the_workspace() {
     let mut again = setup.server_with(&[NO_RATE_LIMIT]);
     let ran = again.call("tumult_run_experiment", run);
     assert!(ws.join("root-j.toon").exists(), "{ran}");
+    // So does the lake, where the run is a fact with an address.
+    let kept = json!({ "uri": "tumult://journal/root-j.toon" });
+    let kept = again.request("resources/read", kept);
+    let kept = kept["result"]["contents"][0]["text"].as_str();
+    let kept: Value = serde_json::from_str(kept.expect("the journal")).expect("JSON");
+    let run = kept["journal"]["experiment_id"].as_str().expect("an id");
+    let run = format!("tumult://run/{run}");
     for uri in [
         "tumult://journal/root-j.toon",
         "tumult://experiment/root.toon",
+        &run,
     ] {
         let ask = json!({ "uri": uri });
         let read = session.request("resources/read", &ask);
@@ -1089,7 +1158,8 @@ fn an_answer_over_http_gives_paths_in_the_workspace() {
     }
 
     let own = stdio.call("tumult_list_journals", json!({ "path": "days" }));
-    assert!(own.to_string().contains(&folder), "{own}");
+    let real = ws.canonicalize().expect("a path").display().to_string();
+    assert!(own.to_string().contains(&real), "{own}");
 }
 
 #[test]

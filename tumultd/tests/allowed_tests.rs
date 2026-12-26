@@ -306,7 +306,10 @@ async fn the_starter_and_a_step_of_the_demo_gameday_start_alone_once_they_are_al
         write_policy(dir, &file);
     };
     let (place, ()) = Place::with(&[("TUMULT_ENVIRONMENT", "demo")], policy).await;
-    for (toon, env) in [
+    // The step of the demo brings its worker back with start-worker, which
+    // needs `setsid`: macOS does not have it, and Tumult refuses the test there.
+    let runs_here = |toon: &str| cfg!(target_os = "linux") || !toon.contains("start-worker");
+    let tests = [
         (
             include_str!("../../tumult-authoring/src/templates/starter.toon"),
             "dev",
@@ -315,7 +318,8 @@ async fn the_starter_and_a_step_of_the_demo_gameday_start_alone_once_they_are_al
             include_str!("../../demo/kronika/experiments/api-worker-freeze.toon"),
             "demo",
         ),
-    ] {
+    ];
+    for (toon, env) in tests.into_iter().filter(|(toon, _)| runs_here(toon)) {
         let id = place.register(toon).await;
         place.allow(&id, env).await;
         let (status, run) = place.ask(&place.root, &id, env).await;

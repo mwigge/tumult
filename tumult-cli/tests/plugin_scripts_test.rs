@@ -4918,10 +4918,11 @@ fn spawn_latency_prints_the_milliseconds_a_shell_took_to_start() {
 
 /// The tools of the machine a script needs to run at all, linked into the
 /// path of the run. Every other program a function declares is a stand-in
-/// that records what it got.
-const BASIC_TOOLS: [&str; 22] = [
+/// that records what it got, but `uname`: it says Linux on each machine, as
+/// the scripts of `tc` and `iptables` refuse to act on any other system.
+const BASIC_TOOLS: [&str; 21] = [
     "sh", "cat", "dirname", "basename", "grep", "sed", "awk", "tr", "head", "tail", "cut", "date",
-    "mktemp", "rm", "rmdir", "mkdir", "touch", "sleep", "wc", "sort", "env", "uname",
+    "mktemp", "rm", "rmdir", "mkdir", "touch", "sleep", "wc", "sort", "env",
 ];
 
 /// The target arguments this test does not try, each with why. A function
@@ -5045,6 +5046,7 @@ fn what_programs_got(
     for name in BASIC_TOOLS {
         let _ = std::os::unix::fs::symlink(tool_of_the_machine(name), bin.join(name));
     }
+    tumult_test_utils::fake_bin(&bin, "uname", "echo Linux");
     // `iptables -C` finds no rule: a rollback removes each copy it finds.
     let record = format!(
         "{{ printf 'ARGV %s\\n' \"$0 $*\"; env | grep -v '^TUMULT_'; printf 'STDIN\\n'; cat; \
@@ -5053,7 +5055,7 @@ fn what_programs_got(
     );
     for program in programs {
         for name in program.trim_end_matches('?').split('|') {
-            if !BASIC_TOOLS.contains(&name) {
+            if name != "uname" && !BASIC_TOOLS.contains(&name) {
                 let answer = ANSWERS
                     .iter()
                     .find(|(p, f, n, _)| *p == plugin && *f == function && *n == name)

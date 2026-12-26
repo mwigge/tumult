@@ -140,8 +140,8 @@ impl TumultHandler {
                 Refused::Request(reason) => ErrorData::invalid_params(reason, None),
                 other => ErrorData::internal_error(other.told(), None),
             })?;
-        let contents =
-            ResourceContents::text(answer.into_text(), place.uri()).with_mime_type(FACT_MIME);
+        let text = self.said_to_the_caller(answer.into_text());
+        let contents = ResourceContents::text(text, place.uri()).with_mime_type(FACT_MIME);
         Ok(ReadResourceResult::new(vec![contents]))
     }
 
