@@ -1061,6 +1061,26 @@ def refused_runs(stack: Stack, registry_id: str) -> tuple[str, str]:
     return runs[0], runs[1]
 
 
+def starter(stack: Stack) -> dict:
+    """The file that `tumult init` writes, registered, and a run of it in dev
+    that admin asked for and approved."""
+    folder = stack.work / "starter"
+    folder.mkdir(exist_ok=True)
+    subprocess.run([stack.tumult, "init"], cwd=folder, env=stack.cli_env(), check=True)
+    toon = (folder / "experiment.toon").read_text(encoding="utf-8")
+    registered = stack.admin.post("/api/runs/validate", {"toon": toon})
+    if not registered.get("valid"):
+        raise SystemExit(f"the first experiment is not valid: {registered}")
+    run_id = request_run(stack.admin, registered["registry_id"], "dev", {})
+    approve(stack.admin, run_id, "it moves a file of its own")
+    wait_state(stack, run_id, "passed")
+    return {
+        "starter.toon": toon,
+        "registry.starter": registered["registry_id"],
+        "run.starter": run_id,
+    }
+
+
 def group_late(stack: Stack) -> dict:
     slo_run(stack)
     peer_calls(stack)
@@ -1073,4 +1093,5 @@ def group_late(stack: Stack) -> dict:
         "run.refused.function": function,
         "run.container": container_run(stack),
         "run.rollback": failed_rollback(stack),
+        **starter(stack),
     }

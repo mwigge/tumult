@@ -121,17 +121,23 @@ In Krönika:
    starts.
 3. Select **Dry run it now**.
 
+![The file of tumult init, registered, with Dry run it now](../images/3.1.2/screenshots/own-server-file.png)
+
 ## 6. Ask for a run and approve it
 
-1. Under **Environment**, type `dev`.
+1. Under **Environment**, `dev` is there already: the server told the page.
 2. Select **Dry run**. It starts nothing. It shows each step, and what the run
    waits for.
 3. Select **Start run**. The run now waits for a person.
 4. Go down the page of the run to **Approval chain**, and select **Approve**.
    On this test server that person may be you.
 
+![The dry run: who approves, Allow this test in dev, and the blast radius](../images/3.1.2/screenshots/own-server-dry-run.png)
+
 The run starts at once. A few seconds later it says **passed**. Its page
 is the evidence: each step, who asked, who approved, and the journal.
+
+![The page of the run: passed, with its times and its steps](../images/3.1.2/screenshots/own-server-passed.png)
 
 Do you not want to approve the same test each time? On the dry run, an admin
 can [allow the test in dev](../guides/execution-bindings.md).

@@ -13,7 +13,7 @@
   {
    "name": "late",
    "stack": "docs",
-   "data": "group_late of data.py: a run that names an SLO, a register of information, calls to external peers, a change that asks for a re-test, a plugin of an admin, runs the daemon refuses and a run whose rollback fails."
+   "data": "group_late of data.py: a run that names an SLO, a register of information, calls to external peers, a change that asks for a re-test, a plugin of an admin, runs the daemon refuses, a run whose rollback fails, and the first experiment of `tumult init` with its run."
   },
   {
    "name": "stopped",
@@ -1430,6 +1430,76 @@
    "shows": [
     "_meta.json",
     "snapshots"
+   ]
+  },
+  {
+   "name": "own-server-file",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/own-server-file.png",
+   "route": "/author/new",
+   "height": 780,
+   "steps": [
+    {
+     "fill": [
+      "textarea",
+      "{starter.toon}"
+     ]
+    },
+    {
+     "click": "button:has-text(\"Validate & register\")"
+    },
+    {
+     "waitFor": "text=Dry run it now"
+    },
+    {
+     "blur": true
+    }
+   ],
+   "shows": [
+    "text=Dry run it now",
+    "text=registered as"
+   ]
+  },
+  {
+   "name": "own-server-dry-run",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/own-server-dry-run.png",
+   "route": "/runs/new?registry_id={registry.starter}",
+   "height": 1000,
+   "steps": [
+    {
+     "fill": [
+      "input[placeholder=\"such as dev\"]",
+      "dev"
+     ]
+    },
+    {
+     "click": "button:text-is(\"Dry run\")"
+    },
+    {
+     "waitFor": "[data-testid=allow-test]"
+    },
+    {
+     "blur": true
+    }
+   ],
+   "crop": ".panel:has([data-testid=allow-test])",
+   "shows": [
+    "button:has-text(\"Allow this test in\")",
+    "h3:has-text(\"Blast radius\")"
+   ]
+  },
+  {
+   "name": "own-server-passed",
+   "group": "late",
+   "file_in_docs": "docs/images/3.1.2/screenshots/own-server-passed.png",
+   "route": "/runs/{run.starter}",
+   "height": 900,
+   "shows": [
+    "text=passed"
+   ],
+   "may": [
+    "empty"
    ]
   },
   {
