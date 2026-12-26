@@ -36,6 +36,7 @@ flowchart TD
 | [`templates`](#tumult-templates) | List the starter templates of `new` |
 | [`import`](#tumult-import) | Read a Parquet directory into the store |
 | [`store`](#tumult-store) | Back up, restore, export and clean the store |
+| [`tools`](#tumult-tools) | Allow what an experiment may run besides the tools of Tumult |
 | [`recommend`](#tumult-recommend) | Suggest the next useful experiment |
 | [`agents`](#tumult-agents) | List the agent command lines Tumult can use |
 | [`agentic`](#tumult-agentic) | Fault scenarios for AI agents |
@@ -52,6 +53,7 @@ flowchart TD
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
 | [`manual`](#tumult-manual) | Manual records and planned exercises in the daemon |
 | [`change`](#tumult-change) | Record and list the changes of a service in the daemon |
+| [`rollback`](#tumult-rollback) | Run the pending rollback of a run of the daemon once more |
 | [`incident`](#tumult-incident) | Import and read incident reports in the daemon, and link them |
 | [`tui`](#tumult-tui) | Dashboard of the store in the terminal |
 
@@ -258,9 +260,9 @@ folder is searched: not `./plugins/`, not `~/.tumult/plugins/`, and not
 plugin has the name of a bundled plugin, the bundled plugin runs and the
 admin plugin gets a warning. An admin plugin whose tree changed is left
 out, with a warning that says how to allow the new tree. A script plugin
-with the name of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
-`tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`,
-`tumult-http` and `tumult-hold`. `tumult discover --plugin <name>` lists the
+with the name of a native plugin gets a warning too. The native plugins are
+`tumult-agentic`, `tumult-cloud`, `tumult-hold`, `tumult-http`,
+`tumult-kubernetes`, `tumult-net`, `tumult-ssh` and `tumult-windows`. `tumult discover --plugin <name>` lists the
 arguments of each function of a native plugin that declares them.
 
 ## tumult analyze
@@ -874,6 +876,8 @@ build from source, not in the release archives. It offers 56 tools; the
 
 | Area | Tools |
 |---|---|
+| Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
+| Draft | `tumult_suggest_experiments`, `tumult_draft_experiment`, `tumult_draft_text`, `tumult_backlog` |
 | Ask for a run | `tumult_dry_run`, `tumult_submit_run`, `tumult_run_status` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
