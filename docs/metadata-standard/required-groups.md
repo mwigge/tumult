@@ -40,6 +40,8 @@ and these names on the span of the step:
 
 ```text
 span name                    resilience.action
+resilience.action.name       stop-the-primary
+resilience.activity.type     action
 resilience.fault.type        injection
 resilience.fault.name        stop-the-primary
 resilience.plugin.name       tumult-db-postgres
