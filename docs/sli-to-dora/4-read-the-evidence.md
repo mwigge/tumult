@@ -32,7 +32,7 @@ events it saw, and the share of the error budget it burned.
    |---|---|
    | **SLO** | The id of the SLO |
    | **Objectives** | The objectives of the run that name it |
-   | **Bad events** | The samples the run read, and how many were bad |
+   | **Bad events** | How many of the samples the run read were bad |
    | **Budget burned** | The share of the budget of one window the run spent |
    | **Downtime seen** | From the first bad sample to the first good one after the last bad one |
    | **Band at start** | The test advice of the SLO when the run started |
@@ -52,8 +52,9 @@ is met. It shows what a fault costs.
 - In the demo the band at start reads `care`: the advice of the SLO when the test started.
 - The budget burned is small, such as `0.02 %`. Two decimals keep a small
   cost from reading as `0 %`.
-- The band is empty when the run could not read the budget at its start.
-  The run ran all the same, and said why in a notice.
+- The band shows a dash when the run could not read the budget at its start.
+  When no SLO of the run has a band, the column is not there. The run ran
+  all the same, and said why in a notice.
 
 Below the panel, a run that names an SLO also reads each outage it saw
 against RTS 2024/1772. See
