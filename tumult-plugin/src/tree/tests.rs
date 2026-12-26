@@ -255,11 +255,13 @@ fn a_file_that_became_a_fifo_after_the_folder_was_read_is_refused_without_waitin
 }
 
 /// A plugin folder `plugin` in a folder `holder` of a new temp folder,
-/// with one script; the temp folder and the plugin folder.
+/// with one script; the temp folder and the plugin folder, by its real path:
+/// the guard names that one, and the temp folder of macOS is behind a link.
 #[cfg(unix)]
 fn plugin_on_disk() -> (TempDir, PathBuf) {
     let dir = TempDir::new().unwrap();
-    let plugin = dir.path().join("holder").join("plugin");
+    let real = std::fs::canonicalize(dir.path()).unwrap();
+    let plugin = real.join("holder").join("plugin");
     std::fs::create_dir_all(plugin.join("actions")).unwrap();
     std::fs::write(plugin.join("plugin.toon"), "name: plugin\n").unwrap();
     std::fs::write(plugin.join("actions/run.sh"), "echo run\n").unwrap();
@@ -338,7 +340,8 @@ fn a_file_others_may_write_refuses_its_plugin_folder() {
 #[test]
 fn a_parent_folder_others_may_write_refuses_the_plugin_folder() {
     let (dir, plugin) = plugin_on_disk();
-    let holder = dir.path().join("holder");
+    let real = std::fs::canonicalize(dir.path()).unwrap();
+    let holder = real.join("holder");
     set_mode(&holder, 0o777);
 
     assert_eq!(
@@ -362,7 +365,7 @@ fn a_parent_folder_others_may_write_refuses_the_plugin_folder() {
         super::guard_folder(&plugin),
         Err(TreeError::WritableByOthers {
             tree: plugin.clone(),
-            at: dir.path().to_path_buf(),
+            at: real,
         })
     );
     set_mode(dir.path(), 0o700);

@@ -370,7 +370,9 @@ fn for_a_caller_of_a_service_a_tree_that_can_not_be_read_is_named_by_its_listed_
 fn an_admin_folder_others_may_write_is_refused_before_its_tree_is_read() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = TempDir::new().unwrap();
-    let folder = dir.path().join("acme");
+    // The refusal names the real path, and the temp folder of macOS is behind
+    // a link.
+    let folder = fs::canonicalize(dir.path()).unwrap().join("acme");
     write_plugin(&folder, "acme-queue");
     let listed = crate::tree::folder_digest(&folder).unwrap();
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o777)).unwrap();
