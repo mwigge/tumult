@@ -90,8 +90,8 @@ ends `failed`. It also adds:
 |---|---|
 | Node `dev:<id>` | `{"status": "failed", "failing_actions": ["lose-and-restart-dependency"]}` |
 | Edge `exhibited` | `run:<id>` to `dev:<id>` |
-| Edge `caused_by` | `dev:<id>` to `fault:lose-and-restart-dependency` |
-| Service | none: its `rm` names no container, URL or host |
+| Edge `caused_by` | `dev:<id>` to `fault:tumult-rehearsal::remove` |
+| Service | none: its step names no container, URL or host |
 
 ### How a step names its service
 
