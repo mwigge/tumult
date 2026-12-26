@@ -21,7 +21,8 @@
     } = $props();
 
     const steps = $derived(operatorSteps.length === 1 ? '1 step' : `${operatorSteps.length} steps`);
-    const are = $derived(operatorSteps.length === 1 ? 'is' : 'are');
+    const them = $derived(operatorSteps.length === 1 ? 'it' : 'them');
+    const run = $derived(ended ? 'ran' : operatorSteps.length === 1 ? 'runs' : 'run');
     const OLD_FORM = 'definition.old_form';
     const oldForm = $derived(warnings.find((warning) => warning.rule === OLD_FORM));
     const lacks = $derived(warnings.filter((warning) => warning.rule !== OLD_FORM));
@@ -40,9 +41,7 @@
     <div class="note" role="status" data-testid="operator-steps">
         <b>
             {steps} of this {ended ? 'run' : 'plan'}
-            {are} no tool that Tumult provides. The operator allowed {operatorSteps.length === 1
-                ? 'it'
-                : 'each one'} in the tool policy.
+            {run} only because an admin allowed {them} in the tool policy.
         </b>
         <ul>
             {#each operatorSteps as line, i (i)}

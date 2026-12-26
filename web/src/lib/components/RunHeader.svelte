@@ -22,6 +22,7 @@
         awaitingTier,
         triggerActor,
         blockedHint = null,
+        youMayApprove = false,
     }: {
         run: RunRow;
         runId: string;
@@ -31,7 +32,12 @@
         triggerActor: string | null;
         /** Why no approval can release the run, as the API says it; null when one can. */
         blockedHint?: string | null;
+        /** The reader may approve the run. */
+        youMayApprove?: boolean;
     } = $props();
+
+    // The run gives its tier: an admin approves T3, an approver the others too.
+    const approver = $derived(awaitingTier === 'T3' ? 'an admin' : 'an approver or an admin');
 
     let confirmingStop = $state(false);
     let stopping = $state(false);
@@ -91,7 +97,10 @@
             {#if blockedHint}
                 {blockedHint}
             {:else}
-                Awaiting approval (tier {awaitingTier}): the run starts once one person approves it.
+                Awaiting approval (tier {awaitingTier}): the run starts once {approver} approves it.
+                {youMayApprove
+                    ? 'You may approve it on this page.'
+                    : 'Send them the link to this page.'}
             {/if}
         </span>
         <a href="/approvals">view the approvals queue →</a>

@@ -8,11 +8,15 @@ describe('the notes of a plan', () => {
     it('counts the steps the operator allowed, of a plan and of a run', () => {
         const one = render(PlanNotes, { props: { operatorSteps: [line('a')] } }).body;
         const text = one.replace(/\s+/g, ' ');
-        expect(text).toContain('1 step of this plan is no tool');
+        expect(text).toContain(
+            '1 step of this plan runs only because an admin allowed it in the tool policy.',
+        );
         const two = render(PlanNotes, {
             props: { operatorSteps: [line('a'), line('b')], ended: true },
         }).body.replace(/\s+/g, ' ');
-        expect(two).toContain('2 steps of this run are no tool');
+        expect(two).toContain(
+            '2 steps of this run ran only because an admin allowed them in the tool policy.',
+        );
         expect(two).toContain(line('b'));
     });
 
@@ -22,7 +26,7 @@ describe('the notes of a plan', () => {
         expect(said).toContain('agent.guard');
         expect(said).toContain('a fault needs a guard');
         expect(said).toContain('You may ask for this run. An AI agent may not');
-        expect(said).not.toContain('no tool');
+        expect(said).not.toContain('tool policy');
     });
 
     it('says what to write in a file of an old form, and not that a fault lacks it', () => {

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// A step under an entry of the operator is no tool that Tumult provides.
+// A step under an entry of the tool policy runs only because an admin allowed it.
 // The page of a run and the approvals say which steps are, before the run
 // (from the dry run) and after it (from the run). The API is mocked.
 
@@ -90,7 +90,9 @@ test('a run that waits names the steps the operator allowed, from the dry run', 
     await mock(page, false, { ...seen, operator_steps: [LINE], warnings: [] });
     await page.goto('/runs/run-1');
     const note = page.getByTestId('operator-steps');
-    await expect(note).toContainText('1 step of this plan is no tool that Tumult provides.');
+    await expect(note).toContainText(
+        '1 step of this plan runs only because an admin allowed it in the tool policy.',
+    );
     await expect(note.getByRole('listitem')).toHaveText([LINE]);
 });
 
@@ -100,7 +102,9 @@ test('a run that ended names the steps its journal recorded, not those of now', 
     await mock(page, true, { ...seen, operator_steps: [LINE], warnings: [] });
     await page.goto('/runs/run-1');
     const note = page.getByTestId('operator-steps');
-    await expect(note).toContainText('1 step of this run is no tool that Tumult provides.');
+    await expect(note).toContainText(
+        '1 step of this run ran only because an admin allowed it in the tool policy.',
+    );
     await expect(note.getByRole('listitem')).toHaveText([AFTER]);
 });
 

@@ -146,16 +146,17 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 
 ### Author
 
-Routes `/author` and `/author/new`. Which faults can I use, and how do I
-write an experiment from one?
+Routes `/author` and `/author/new`. Which faults can I use, how do I
+write an experiment from one, and how do I bring in a file of my own?
 
 ![Author: the fault catalog](../images/3.0/screenshots/author.png)
 
 | Part | What it shows | Data from |
 |---|---|---|
 | Fault catalog | The actions of the mounted plugins, each with the arguments its script reads; a star marks the ones the script stops without. Native plugins are not here | `GET /api/authoring/catalog`; the plugin manifests |
-| Wizard | Opens from an action of the catalog and writes a TOON experiment. Opened with no action, it links back | `POST /api/authoring/scaffold` |
-| Check | Checks the experiment (Operator) | `POST /api/runs/validate` |
+| Wizard | Opens from an action of the catalog and writes a TOON experiment | `POST /api/authoring/scaffold` |
+| Your own file | **Open or paste your experiment file** opens `/author/new` with no action. It takes a file or its text, and ends on **Dry run it now** | Your file |
+| Check | Checks the experiment and saves it, or lists what stops it (Operator) | `POST /api/runs/validate` |
 
 `POST /api/runs/validate` answers `{"valid": false, "error": ...}` for a
 definition that does not hold up. The error starts with the stage that

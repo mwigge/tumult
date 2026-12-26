@@ -115,6 +115,7 @@ test('a saved draft can be reopened, edited, and submitted without duplication',
     await page.getByLabel('Executed at').fill('2026-10-08T12:00');
     await page.getByLabel('Hypothesis', { exact: true }).first().fill('Healthy');
     await page.getByLabel('Method', { exact: true }).fill('Original method');
+    await page.getByLabel('Outcome').selectOption('passed');
     await page.getByLabel('Attestation text', { exact: true }).fill('I attest this is accurate');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page.getByText(/draft manual-1 saved/)).toBeVisible();
@@ -264,10 +265,13 @@ test('a scoped evidence author gets a clear environment requirement before savin
     await page.getByLabel('Executed at').fill('2026-10-08T12:00');
     await page.getByLabel('Hypothesis', { exact: true }).first().fill('Healthy');
     await page.getByLabel('Method', { exact: true }).fill('Manual check');
+    await page.getByLabel('Outcome').selectOption('passed');
     await page.getByLabel('Attestation text', { exact: true }).fill('I attest');
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(
-        page.getByText('Choose a target environment allowed by your account: staging, development'),
+        page.getByText(
+            'Choose a target environment that your account may use: staging, development.',
+        ),
     ).toBeVisible();
     expect(creates).toBe(0);
     await page.getByLabel('Target environment', { exact: true }).fill('staging');

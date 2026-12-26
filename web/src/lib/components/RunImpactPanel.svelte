@@ -95,7 +95,8 @@
 
     function notMeasurable(r: RunImpact): string {
         const n = r.probes.length;
-        return `none of the ${n} ${n === 1 ? 'probe' : 'probes'} could be evaluated, so there is no recovery to report`;
+        const none = n === 1 ? 'the probe' : `none of the ${n} probes`;
+        return `${none} could ${n === 1 ? 'not ' : ''}be compared, so there is no recovery to report`;
     }
 
     function undetermined(r: RunImpact): string {

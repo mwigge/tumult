@@ -4,7 +4,11 @@
     // continuous resilience score per target (/api/posture). Operators can
     // accept a finding for a while; suppressions are hash-chained server side.
     import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
     import { api, fmtAgo } from '#lib/api.js';
+    import { authorHref, launchHref, type Aim } from '#lib/author.js';
+    import { draftHref } from '#lib/drafts.js';
+    import { errorText } from '#lib/manual.js';
     import type { EChartsCoreOption } from '#lib/echarts.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { LegendItem } from '#lib/legend.js';
@@ -107,6 +111,34 @@
             submitting = false;
         }
     }
+
+    // The finding that a test is being made for, and why none was made.
+    let making = $state<string | null>(null);
+    let notMade = $state<{ id: string; why: string } | null>(null);
+
+    /** One click from a finding to a test of its target: the draft that fits
+        it, or the test that was there, ready for its dry run. */
+    async function makeTest(r: Risk) {
+        if (making) return;
+        making = r.id;
+        notMade = null;
+        try {
+            const { experiment } = await api.testForRisk(r.id);
+            await goto(
+                experiment.draft
+                    ? draftHref(experiment.draft)
+                    : launchHref(experiment.registry_id, aimOfRisk(r)),
+            );
+        } catch (e) {
+            notMade = { id: r.id, why: errorText(e) };
+        } finally {
+            making = null;
+        }
+    }
+    const aimOfRisk = (r: Risk): Aim => ({
+        target: r.target ?? '',
+        environment: r.environment ?? '',
+    });
 
     // The charts are drawn in the colours of the theme in force.
     let theme = $state(chartTheme());
@@ -346,7 +378,26 @@
                         {#if r.recommended_kind}
                             <div class="hint">
                                 next: run a <b>{disciplineLabel(r.recommended_kind)}</b> test
+                                {#if canSuppress && r.recommended_kind !== 'security'}
+                                    <button
+                                        class="link"
+                                        disabled={making !== null}
+                                        onclick={() => makeTest(r)}
+                                    >
+                                        {making === r.id ? 'making it…' : 'make this test'}
+                                    </button>
+                                    or
+                                    <a href={authorHref('/author', aimOfRisk(r))}>
+                                        pick the fault yourself
+                                    </a>
+                                {/if}
                             </div>
+                            {#if notMade?.id === r.id}
+                                <div class="hint" role="alert" data-testid="test-not-made">
+                                    Tumult could not make this test, so pick the fault yourself.
+                                    Why: {notMade.why}
+                                </div>
+                            {/if}
                         {/if}
                         {#if suppressing === r.id}
                             <form

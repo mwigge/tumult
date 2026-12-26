@@ -73,6 +73,19 @@
         return parts.length > 1 ? parts.slice(1).join('.') : '';
     }
 
+    /** The step that a span is of, the script that it starts, or nothing. */
+    function stepOf(span: Span): string {
+        const attrs = span.span_attrs ?? {};
+        const script = attrs['script.path']?.split('/').pop()?.replace(/\.sh$/, '');
+        return attrs['resilience.action.name'] ?? script ?? '';
+    }
+
+    /** What the pointer reads: the kind of span with its step, or the full name. */
+    function fullName(span: Span): string {
+        const step = stepOf(span);
+        return step ? `${tag(span.span_name) || span.span_name} ${step}` : span.span_name;
+    }
+
     function tickLabel(ns: number): string {
         const ms = ns / 1_000_000;
         if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -104,10 +117,11 @@
         <button
             class="row"
             onclick={() => onselect(s)}
-            title="{s.span_name} — {fmtDuration(s.duration_ns)} ({s.status_code})"
+            title="{fullName(s)} — {fmtDuration(s.duration_ns)} ({s.status_code})"
         >
             <span class="name" style="padding-left: {row.depth * 16}px">
                 {#if tag(s.span_name)}<em>{tag(s.span_name)}</em>{:else}{s.span_name}{/if}
+                {stepOf(s)}
             </span>
             <span class="lane">
                 <span class="bar" style="left: {left}%; width: {width}%; background: {barColor(s)}"

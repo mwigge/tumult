@@ -262,12 +262,13 @@ test.describe('filters in the URL', () => {
     });
 });
 
-test('Author with no action chosen points to the catalog, not to an error', async ({ page }) => {
+test('Author with no action chosen takes a file, and links the catalog', async ({ page }) => {
     await serve(page, at('author-new', '/author/new'));
     await page.goto('/author/new');
 
-    await expect(page.getByText('No action chosen.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'the catalog' })).toHaveAttribute(
+    await expect(page.getByLabel('Open a file')).toBeVisible();
+    await expect(page.getByLabel('Experiment TOON')).toBeEmpty();
+    await expect(page.getByRole('link', { name: 'Pick a fault' })).toHaveAttribute(
         'href',
         '/author',
     );

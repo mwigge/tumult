@@ -37,8 +37,8 @@ const AGENDA: [(u32, &str); 4] = [
 /// The medal a day aims for.
 const AIM: &str = "gold";
 
-/// Whether a step must show a recovery.
-const RECOVERY_REQUIRED: bool = true;
+/// Whether a step must show a recovery. Off: a step can pass with no outage.
+const RECOVERY_REQUIRED: bool = false;
 
 /// The roles of a day, for a person to fill in.
 const ROLES: [&str; 4] = ["facilitator", "responders", "observers", "scribe"];

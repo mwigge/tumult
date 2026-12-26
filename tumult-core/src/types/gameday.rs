@@ -507,7 +507,7 @@ pub fn gameday_toon_template(spec: &GameDayTemplateSpec<'_>) -> String {
     writeln!(content, "\nscoring:").ok();
     writeln!(content, "  pass_threshold: 0.75").ok();
     writeln!(content, "  mttr_target_s: 30.0").ok();
-    writeln!(content, "  recovery_required: true").ok();
+    writeln!(content, "  recovery_required: false").ok();
 
     content
 }
@@ -892,7 +892,7 @@ mod tests {
         assert_eq!(gameday.experiments.len(), 2);
         assert_eq!(gameday.experiments[0].path, PathBuf::from("a.toon"));
         assert!(gameday.load.is_some());
-        assert!(gameday.scoring.recovery_required);
+        assert!(!gameday.scoring.recovery_required);
     }
 
     #[test]

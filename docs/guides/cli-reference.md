@@ -807,7 +807,7 @@ The recovery share judges each run against its own `rto_target_s`, and a
 run that declares none against `scoring.mttr_target_s` (default `30`). A
 run that measured no recovery (no outage seen, method failed, watch cut
 short) is left out. With `scoring.recovery_required: true` it counts as
-late. `tumult gameday create` writes `recovery_required: true`. How each
+late. `tumult gameday create` writes `recovery_required: false`. How each
 run counts is in [Objectives](objectives.md#recovery-over-many-runs).
 
 A part that was not measured gives its weight to the parts that were:

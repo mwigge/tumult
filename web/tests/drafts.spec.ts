@@ -29,6 +29,8 @@ test('the page of a draft says who it is for, why, and what a person has to do',
     await expect(outcome).toContainText('latest_run_failed');
     // Nothing on the page approves, binds or starts.
     await expect(page.locator('main').getByRole('button')).toHaveCount(0);
+    // The address starts with /dr, the page of Disaster recovery.
+    await expect(page.locator('nav [aria-current=page]')).toHaveCount(0);
 });
 
 test('a name from outside shows as text and a draft of a person names no agent', async ({

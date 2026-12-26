@@ -63,7 +63,7 @@ and how resilient is each target?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Top risks | Findings of the passive risk scan, with an inline accept | `GET /api/risks`; runs, [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence), [`manual_experiments`, `manual_exercise_plans`](../operate/lake-tables.md#manual-records), `org.yaml` |
+| Top risks | Findings of the passive risk scan, with an inline accept. **make this test** drafts a test that fits the target, or says why none does (Operator). **pick the fault yourself** opens Author with the target filled in | `GET /api/risks`, `POST /api/risks/{id}/recommend`; runs, [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence), [`manual_experiments`, `manual_exercise_plans`](../operate/lake-tables.md#manual-records), `org.yaml` |
 | Accept a risk | Hides a finding for a while, with a reason (Operator) | `POST /api/risks/{id}/suppress`; writes [`risk_suppressions`](../operate/lake-tables.md#analysis) |
 | Coverage heatmap and radar | The four disciplines per target | `GET /api/posture` |
 | Objectives heatmap | Each objective coloured by its margin | `GET /api/posture`; [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |

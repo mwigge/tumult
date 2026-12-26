@@ -100,6 +100,14 @@ every run, also a run that passes.
 
 `tumult discover` lists every action and probe you can use.
 
+## Bring your file into Krönika
+
+1. Open **Author**, then **Open or paste your experiment file**.
+2. Choose your file and click **Validate & register**. The page saves it, or
+   lists what stops it. Nothing starts.
+3. Click **Dry run it now**, name the environment and read the plan.
+4. Click **Start run**. The page says who has to approve it.
+
 ## Next
 
 - [How a run works](../guides/execution-flow.md): what happens, step by

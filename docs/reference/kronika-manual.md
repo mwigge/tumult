@@ -37,8 +37,8 @@ or done?
 |---|---|---|
 | New entry | Records an exercise as a draft, then submits it (Operator). See [Record a DR exercise](#record-a-dr-exercise) | `POST /api/manual/experiments`, `PUT /api/manual/experiments/{id}`, `POST /api/manual/experiments/{id}/submit`; writes [`manual_experiments`](../operate/lake-tables.md#manual-records) and its child tables |
 | Plans | Lists the plans with their due dates; plans, edits and cancels one (Operator) | `GET /api/manual/plans`, `GET /api/manual/plans/{id}`, `POST /api/manual/plans`, `PATCH /api/manual/plans/{id}`, `POST /api/manual/plans/{id}/cancel`; `manual_exercise_plans`, `manual_plan_audit` |
-| Verification queue | The submitted records; open one to sign it off (Approver) | `GET /api/manual/experiments`, `POST /api/manual/experiments/{id}/verify`, `POST /api/manual/experiments/{id}/reject`; `manual_signoffs` |
-| All records | Every record; open one for its plan scenarios, steps, actions, evidence, sign-offs and audit trail | `GET /api/manual/experiments/{id}`; every table above |
+| Verification queue | The submitted records; open one to read all that was entered, then sign it off (Approver) | `GET /api/manual/experiments`, `POST /api/manual/experiments/{id}/verify`, `POST /api/manual/experiments/{id}/reject`; `manual_signoffs` |
+| All records | Every record; open one for its hypothesis, method, findings, steps, actions, evidence, sign-offs and audit trail | `GET /api/manual/experiments/{id}`; every table above |
 | Import | Takes records as JSON, as drafts in one batch (Operator) | `POST /api/manual/import`; writes `import_batches` |
 | Evidence of a record | Upload and download files (Operator uploads) | `POST /api/manual/experiments/{id}/attachments`, `GET /api/manual/experiments/{id}/attachments/{attachment_id}/file`; [`evidence_attachments`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Verify audit trail | Checks a record or a plan again, straight from the lake | `GET /api/manual/experiments/{id}/audit/verify`, `GET /api/manual/plans/{id}/audit/verify` |
@@ -87,6 +87,9 @@ failover drill or a tabletop:
 | Tester | The tester, `internal` or `external` (DORA Art. 24(4)) |
 | Framework refs | The requirements the record is evidence for. See [Cite a requirement](#cite-a-requirement) |
 | Plan scenarios | The scenarios of RTS 2024/1774 the exercise tested, such as `premises_loss, power_outage`. An unknown id is refused with 422 and the nearest id. See [Plan scenarios](../guides/dora-plan-scenarios.md#plan-scenarios) |
+
+A field with a * is required. When one is missing, the page lists all that
+is missing. You choose the outcome: the form has no default.
 
 Save the draft first. Then attach files and links in **Evidence**, and
 submit it with **Save & submit**.
