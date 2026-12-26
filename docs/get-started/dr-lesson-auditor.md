@@ -139,7 +139,7 @@ Select **Verify audit trail** to check that nobody changed it. Then
 select **Open the plans of the orders app in Krönika**: your plan, its
 owner and its due date.
 
-![The tab Plans in Krönika with the plan of the fix, owner learner and due date 2027-01-15](../images/3.0/screenshots/dr-auditor-plans.png)
+![The tab Plans in Krönika with the plan of the fix, owner learner and its due date](../images/3.0/screenshots/dr-auditor-plans.png)
 
 ## 8. Answer the questions
 

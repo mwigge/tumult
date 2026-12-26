@@ -69,7 +69,7 @@ and RPO targets that are met, and this run shows the RPO is not. Art.
 24(5) asks you to fix what a test finds, for example to back up more
 often, and to test again.
 
-![The journal checks and what an auditor reads](../images/3.0/screenshots/dr-missed-auditor.png)
+![What an auditor reads](../images/3.0/screenshots/dr-missed-auditor.png)
 
 ## 6. Open the run in Krönika
 

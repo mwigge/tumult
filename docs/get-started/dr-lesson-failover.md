@@ -91,7 +91,7 @@ takes writes and the standby streams a copy. **What an auditor reads**
 says what the run shows as evidence, and **Open the DR page** under
 **Saved in Krönika** shows the run as a DR test of the orders app.
 
-![The pair put back and what an auditor reads](../images/3.0/screenshots/dr-failover-after.png)
+![The pair put back](../images/3.0/screenshots/dr-failover-after.png)
 
 ## Next
 

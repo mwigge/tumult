@@ -108,7 +108,7 @@ the primary takes writes. **What an auditor reads** says what the run
 shows as evidence, and **Open the run in Krönika** under
 **Saved in Krönika** shows the run with its SLO budget.
 
-![The targets put back and what an auditor reads](../images/3.0/screenshots/resilience-payday-after.png)
+![The targets put back](../images/3.0/screenshots/resilience-payday-after.png)
 
 ## Next
 
