@@ -80,7 +80,7 @@ Tumult refuses to list these folders:
 
 | Refused | Folders |
 |---|---|
-| The root and the system | `/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib*`, `/var`, `/boot`, `/root`, and `/home` itself |
+| The root and the system | `/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/lib*`, `/var`, `/boot`, `/root`, and `/home` itself. On macOS also `/Users`, `/private`, `/System` and `/Library` |
 | The kernel and devices | `/proc`, `/sys`, `/dev`, or a pseudo file system |
 
 ## When the load runs

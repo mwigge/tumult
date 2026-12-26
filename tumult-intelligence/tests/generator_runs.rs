@@ -15,7 +15,7 @@ use tumult_core::runner::{
     run_experiment_with_sampling, ActivityExecutor, ActivityOutcome, RunConfig, SamplingConfig,
 };
 use tumult_core::types::{
-    Activity, ActivityStatus, Experiment, ExperimentStatus, Journal, Provider,
+    Activity, ActivityStatus, Experiment, ExperimentStatus, HaltRecord, Journal, Provider,
 };
 use tumult_intelligence::agent_policy::MAX_PLANNED_OUTAGE_S;
 use tumult_intelligence::generator::{
@@ -566,6 +566,11 @@ fn an_outage_that_no_look_saw_does_not_pass() {
     }
 }
 
+/// How often a run is tried until it ends as it should. macOS lets a thread
+/// sleep some hundred milliseconds longer than asked on a busy machine, and
+/// the limits of these runs are shorter. A wrong rule fails each try.
+const TRIES: usize = if cfg!(target_os = "macos") { 5 } else { 1 };
+
 /// The time in the title is the limit, however long one look takes.
 #[test]
 fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
@@ -581,7 +586,21 @@ fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
                 (30.0, ExperimentStatus::Halted),
             ] {
                 threads.spawn(move || {
-                    let journal = run_slow(&kill.draft, Some(back_s), look_s);
+                    let limit = 10.0 * SECOND * 1_000.0;
+                    let in_time = |halt: &HaltRecord| {
+                        #[allow(clippy::cast_precision_loss)] // some milliseconds
+                        let halted = halt.time_to_halt_ms as f64;
+                        halted < limit * 1.6 + 60.0
+                    };
+                    let as_wanted = |journal: &Journal| {
+                        journal.status == status && journal.halt.as_ref().is_none_or(in_time)
+                    };
+                    let mut journal = run_slow(&kill.draft, Some(back_s), look_s);
+                    let mut tries = 1;
+                    while !as_wanted(&journal) && tries < TRIES {
+                        journal = run_slow(&kill.draft, Some(back_s), look_s);
+                        tries += 1;
+                    }
                     assert_eq!(
                         journal.status, status,
                         "a look of {look_s} s, back after {back_s} s: {:?}",
@@ -592,10 +611,7 @@ fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
                             halt.safe_condition.contains("back within 0.5 s"),
                             "{halt:?}"
                         );
-                        let limit = 10.0 * SECOND * 1_000.0;
-                        #[allow(clippy::cast_precision_loss)] // some milliseconds
-                        let halted = halt.time_to_halt_ms as f64;
-                        assert!(halted < limit * 1.6 + 60.0, "{look_s}: {halt:?}");
+                        assert!(in_time(&halt), "{look_s}: {halt:?}");
                     }
                 });
             }

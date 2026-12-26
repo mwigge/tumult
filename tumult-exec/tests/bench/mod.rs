@@ -44,6 +44,11 @@ const SHELL_TOOLS: [&str; 26] = [
     "wc",
 ];
 
+/// The tools of [`SHELL_TOOLS`] that macOS does not have, or not in each
+/// version. A step that needs one does not run there: Tumult names it
+/// before the run.
+const NOT_ON_MACOS: [&str; 3] = ["flock", "setsid", "sha256sum"];
+
 /// Every variable the operator can name a program, an image or a folder in.
 const SETTINGS: [&str; 10] = [
     "TUMULT_PUMBA_IMAGE",
@@ -96,7 +101,12 @@ impl Bench {
         let root = dir.path();
         std::fs::create_dir_all(root.join("bin")).expect("bin");
         for tool in SHELL_TOOLS {
-            std::os::unix::fs::symlink(on_the_machine(tool), root.join("bin").join(tool))
+            let Some(real) = on_the_machine(tool) else {
+                let may_lack = cfg!(target_os = "macos") && NOT_ON_MACOS.contains(&tool);
+                assert!(may_lack, "{tool} is not on this machine");
+                continue;
+            };
+            std::os::unix::fs::symlink(real, root.join("bin").join(tool))
                 .expect("link a shell tool");
         }
         for (tool, then) in STAND_INS {
@@ -326,12 +336,11 @@ pub fn bundled_plugins() -> PathBuf {
 /// The shell tool `tool` on the system path, the one a step finds outside
 /// a test. A wrapper on the `PATH` of the caller that looks up its own name
 /// again would find itself in the folder of the bench.
-fn on_the_machine(tool: &str) -> PathBuf {
+fn on_the_machine(tool: &str) -> Option<PathBuf> {
     tumult_core::spawn::environment::STEP_PATH
         .iter()
         .map(|folder| Path::new(folder).join(tool))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("{tool} is not on this machine"))
 }
 
 /// An entry of every bundled function a manifest or a native plugin

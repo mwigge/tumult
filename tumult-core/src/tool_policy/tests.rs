@@ -2407,7 +2407,7 @@ fn a_script_in_a_listed_system_folder_is_refused_on_a_service() {
     let policy = listing_load_folders(Seat::Service, &[Path::new("/etc")]);
 
     let refused = policy
-        .load_script(Path::new("/etc/hostname"), &LoadPlaces::default())
+        .load_script(Path::new("/etc/hosts"), &LoadPlaces::default())
         .unwrap_err();
 
     assert!(refused.contains("system folder"), "{refused}");
@@ -2598,10 +2598,18 @@ fn a_folder_that_is_there_in_another_case_than_a_kept_one_takes_files() {
         workspace,
         _env,
     } = listing_in_the_workspace(dir.path());
-    // On a file system that keeps case, `K6` is a folder of its own.
-    std::fs::create_dir(workspace.join("examples/K6")).unwrap();
+    // On a file system that keeps case, `K6` is a folder of its own. On one
+    // that ignores case, as that of macOS, it is the kept folder.
+    let made = std::fs::create_dir(workspace.join("examples/K6"));
+    let ignores_case = made
+        .as_ref()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists);
+    assert!(made.is_ok() || ignores_case, "{made:?}");
 
-    assert!(policy.may_write(&workspace.join("examples/K6/new.js"), Written::File));
+    assert_eq!(
+        policy.may_write(&workspace.join("examples/K6/new.js"), Written::File),
+        !ignores_case
+    );
     assert!(!policy.may_write(&workspace.join("examples/k6/new.js"), Written::File));
 }
 

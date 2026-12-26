@@ -16,6 +16,8 @@
 //! | [`in_a_mount_space`], [`bind`] | always, Linux | a test that mounts something, in a user and mount space of its own |
 //! | [`until`] | always | wait for a file or the end of a process, with one generous limit |
 //! | [`unused_addr`] | always | a loopback address for a program that must be told its port |
+//! | [`RefusingPort`] | always | a port of `127.0.0.1` that refuses each connection while it is held |
+//! | [`end_reads_of`] | always, Unix | end every read of a named pipe, also where one end reaches one reader only |
 //! | [`capture_spans`], [`capture_spans_async`] | `otel` | the spans a piece of code finished, isolated per test |
 //! | [`MetricCapture`] | `otel` | a private meter provider whose counters, gauges and histograms can be read back |
 //! | [`action`], [`background_action`], [`minimal_experiment`] | `builders` (default) | experiment fixtures for runner tests |
@@ -47,6 +49,8 @@ mod mount_space;
 mod otel;
 #[cfg(unix)]
 mod package_system;
+#[cfg(unix)]
+mod pipe;
 #[cfg(feature = "recorded")]
 pub mod recorded;
 #[cfg(feature = "sql-corpus")]
@@ -70,7 +74,7 @@ pub use http_stub::{HttpStub, Reply};
 #[cfg(unix)]
 pub use interrupt::take_interrupts;
 pub use leak::{overlap_guesses, overlap_guesses_as_config, parts_beyond};
-pub use loopback::unused_addr;
+pub use loopback::{unused_addr, RefusingPort};
 #[cfg(target_os = "linux")]
 pub use mount_space::{bind, in_a_mount_space};
 #[cfg(feature = "otel")]
@@ -80,6 +84,8 @@ pub use otel::{
 };
 #[cfg(unix)]
 pub use package_system::PackageSystem;
+#[cfg(unix)]
+pub use pipe::end_reads_of;
 #[cfg(feature = "tls")]
 pub use tls::{TestCa, TestCaFiles};
 #[cfg(feature = "builders")]

@@ -480,6 +480,8 @@ fn alive(pid: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+// start-worker needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_worker_beats_freezes_dies_and_comes_back() {
     let run = Run::new();
@@ -546,6 +548,8 @@ fn the_worker_beats_freezes_dies_and_comes_back() {
     assert_eq!(state(&run), "missing\n");
 }
 
+// start-worker needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_worker_ends_on_its_own_when_its_run_folder_goes() {
     let run = Run::new();
@@ -769,6 +773,8 @@ fn a_freeze_step_that_is_stopped_lets_the_worker_go_on() {
     run.ok("actions/stop-worker.sh", &[area]);
 }
 
+// start-worker needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_worker_of_one_area_is_no_worker_of_an_area_whose_name_it_starts_with() {
     let run = Run::new();
@@ -792,6 +798,8 @@ fn a_worker_of_one_area_is_no_worker_of_an_area_whose_name_it_starts_with() {
     run.ok("actions/stop-worker.sh", &[("TUMULT_AREA", "ab")]);
 }
 
+// start-worker needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_step_can_not_write_or_remove_a_file_the_worker_keeps() {
     let run = Run::new();
@@ -879,6 +887,8 @@ fn the_fills_of_a_run_hold_at_most_one_gibibyte_in_all() {
     assert_eq!(at_the_bound.0, 0, "{}", at_the_bound.2);
 }
 
+// start-worker needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_run_has_at_most_four_workers_and_a_worker_may_start_again_in_its_area() {
     let run = Run::new();

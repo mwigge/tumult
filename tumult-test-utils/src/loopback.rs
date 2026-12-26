@@ -60,9 +60,61 @@ pub fn unused_addr() -> SocketAddr {
     addr
 }
 
+/// A port of `127.0.0.1` that refuses each connection, and that no other
+/// program can take while this is held.
+///
+/// It is the port of the client of an open connection. A port that is only
+/// bound refuses a connection on Linux, and on macOS says nothing, so that a
+/// caller waits until its timeout.
+pub struct RefusingPort {
+    client: TcpStream,
+    _server: TcpStream,
+}
+
+impl RefusingPort {
+    /// Take a port that refuses.
+    ///
+    /// # Panics
+    ///
+    /// When no connection can be made on `127.0.0.1`.
+    #[must_use]
+    #[allow(clippy::new_without_default)] // it takes a port of the system
+    pub fn new() -> Self {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind a loopback port");
+        let server = listener.local_addr().expect("the address of the server");
+        let client = TcpStream::connect(server).expect("a connection to this process");
+        let (server, _) = listener.accept().expect("the connection of this process");
+        Self {
+            client,
+            _server: server,
+        }
+    }
+
+    /// The address that refuses.
+    ///
+    /// # Panics
+    ///
+    /// When the system does not tell the address.
+    #[must_use]
+    pub fn addr(&self) -> SocketAddr {
+        self.client.local_addr().expect("the address of the client")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_port_refuses_each_connection_and_nobody_else_gets_it() {
+        let closed = RefusingPort::new();
+
+        for _ in 0..3 {
+            let error = TcpStream::connect(closed.addr()).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused);
+        }
+        assert!(TcpListener::bind(closed.addr()).is_err());
+    }
 
     #[test]
     fn an_unused_address_is_a_loopback_address_that_refuses_a_connection_and_can_be_bound() {

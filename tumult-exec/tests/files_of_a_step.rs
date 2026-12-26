@@ -231,6 +231,8 @@ fn run_folders(bench: &Bench) -> Vec<std::path::PathBuf> {
     found
 }
 
+// k6-start needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn k6_stop_removes_the_pid_file_that_k6_start_of_the_same_run_wrote() {
     let bench = Bench::new();
@@ -322,6 +324,8 @@ fn an_output_of_k6_that_can_write_a_file_of_its_own_choice_is_refused() {
     }
 }
 
+// k6-start needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn an_output_of_k6_that_writes_no_file_still_reaches_k6() {
     let bench = Bench::new();

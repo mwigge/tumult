@@ -175,8 +175,12 @@ enum Unread {
 }
 
 impl From<std::io::Error> for Unread {
+    /// The kinds that a name gives while another one takes its place: it is
+    /// gone, or it is no link any more when its target is read. macOS says
+    /// the second of a link that a link replaces, too.
     fn from(error: std::io::Error) -> Self {
-        if error.kind() == std::io::ErrorKind::NotFound {
+        use std::io::ErrorKind::{InvalidInput, NotFound};
+        if matches!(error.kind(), NotFound | InvalidInput) {
             return Self::Moved(error.to_string());
         }
         Self::Refused(error.to_string())

@@ -68,7 +68,13 @@ fn allow_load_folder_refuses_a_folder_others_may_write_or_that_is_not_there() {
 fn allow_load_folder_refuses_the_root_and_a_system_folder() {
     let lab = Lab::with_state("ok");
 
-    for folder in ["/", "/etc", "/usr", "/home", "/proc/self", "/sys"] {
+    let everywhere = ["/", "/etc", "/usr", "/home", "/dev"];
+    // Only Linux has these file systems of the kernel.
+    #[cfg(target_os = "linux")]
+    let of_the_system = ["/proc/self", "/sys"];
+    #[cfg(not(target_os = "linux"))]
+    let of_the_system = ["/private", "/Users"];
+    for folder in everywhere.into_iter().chain(of_the_system) {
         let output = allow_load_folder(&lab, &[folder]);
 
         assert!(!output.status.success(), "{folder}");

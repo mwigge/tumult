@@ -11,6 +11,10 @@ use super::{serve, serve_on, ServeOptions, Transport};
 
 mod identity;
 mod sessions;
+// The callers of these tests come from many addresses of 127.0.0.0/8. Only
+// Linux has more than 127.0.0.1 on its loopback. The rules themselves are
+// tested on every system in `server::sources`.
+#[cfg(target_os = "linux")]
 mod sources;
 
 const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
