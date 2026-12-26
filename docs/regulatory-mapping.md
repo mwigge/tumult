@@ -330,7 +330,8 @@ are from `examples/recorded/postgres-failover.journal.toon`.
 | Prediction against outcome | `estimate`, `analysis` | none in this run |
 | The trace of each step | `trace_id`, `span_id` of each step result | empty: the run sent no telemetry |
 
-`tumult report` turns a journal into HTML, PDF, JSON or JUnit. A run
+`tumult report` turns a journal into HTML, HTML to print as a PDF, JSON
+or JUnit XML. A run
 without telemetry has an empty `trace_id`; with it, an auditor can go
 from a report to the journal and on to the trace.
 
