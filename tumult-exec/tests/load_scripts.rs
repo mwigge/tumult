@@ -36,6 +36,7 @@ fn executor(bench: &Bench, seat: Seat, listed: &[&str]) -> ProviderExecutor {
 
 /// Start k6 with the script `script`, and give the outcome and the calls
 /// of k6.
+#[cfg(target_os = "linux")]
 fn start(bench: &Bench, executor: &ProviderExecutor, script: &str) -> (bool, String, Vec<String>) {
     let outcome = bench::script_with(
         executor,

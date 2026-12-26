@@ -9,6 +9,7 @@ mod bench;
 use std::collections::HashMap;
 
 use bench::Bench;
+#[cfg(target_os = "linux")]
 use tumult_core::engine::{build_config_env, build_secret_env, flatten_secrets};
 use tumult_core::runner::ActivityOutcome;
 
