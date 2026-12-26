@@ -15,6 +15,55 @@ Each version of an SLO, its good and valid events a day, and what a run did to i
 **Null**: `yes` when the column can be empty. A time that ends in `_ns`
 is nanoseconds since 1970 in UTC.
 
+## Example queries
+
+Run each with `tumult analyze --query "<SELECT>"`. The rows are from a lake
+with one SLO, saved as a draft, and one run that named it. Yours differ.
+
+The SLOs and their versions:
+
+```sql
+SELECT slo_id, version, status, created_by FROM slo_definitions
+```
+
+```text
+slo_id                        version  status  created_by
+api-worker-jobs-availability  1        draft   anonymous
+```
+
+`anonymous` is the name on a daemon with no users.
+
+What each run cost an SLO:
+
+```sql
+SELECT e.title, i.slo_id, i.bad_events, i.budget_burned, i.band_at_start
+FROM run_slo_impacts i
+JOIN experiments e ON e.experiment_id = i.experiment_id
+```
+
+```text
+title                    slo_id                        bad_events  budget_burned  band_at_start
+api-worker jobs SLO ...  api-worker-jobs-availability  2           0.0001         NULL
+```
+
+`budget_burned` is a share: 0.0001 is 0.01 %. The title is cut short here.
+
+The days of an SLO, and how many requests they hold:
+
+```sql
+SELECT count(*) AS days, sum(valid) AS valid, sum(good) AS good
+FROM slo_daily
+WHERE slo_id = 'api-worker-jobs-availability'
+```
+
+```text
+days  valid  good
+28    0      0
+```
+
+One row a day of the window. `valid` is 0 here: no service sent a request
+of the SLI to this lake.
+
 <!-- lake-columns: start. Made by scripts/check-lake-docs.py --write from scripts/lake-docs/columns.toml. Do not edit by hand. -->
 
 ## `slo_definitions`

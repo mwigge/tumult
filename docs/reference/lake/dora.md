@@ -15,6 +15,76 @@ The function register of the org file, the daily score, the incidents a financia
 **Null**: `yes` when the column can be empty. A time that ends in `_ns`
 is nanoseconds since 1970 in UTC.
 
+## Example queries
+
+Run each with `tumult analyze --query "<SELECT>"`. The rows are from a
+daemon that started with the org file of the demo,
+`demo/kronika/org.yaml`, and imported one incident. Yours differ.
+
+The functions of the register, with their legal entity:
+
+```sql
+SELECT f.register_code, f.name, f.is_critical_or_important AS critical,
+       f.rto_s, e.name AS entity
+FROM ict_functions f
+JOIN ict_legal_entities e ON e.lei = f.lei
+ORDER BY f.register_code
+LIMIT 4
+```
+
+```text
+register_code  name              critical  rto_s      entity
+F1             Checkout          true      NULL       Tumult Learning Lab
+F1             Order processing  true      3600.0000  Demo Firm
+F2             Messaging         true      NULL       Demo Firm
+F2             Lab orders        true      30.0000    Tumult Learning Lab
+```
+
+The status of every requirement on the newest day:
+
+```sql
+SELECT status, count(*) AS requirements
+FROM requirement_status_daily
+WHERE as_of = (SELECT max(as_of) FROM requirement_status_daily)
+GROUP BY ALL
+ORDER BY requirements DESC
+```
+
+```text
+status    requirements
+unknown   105
+none      76
+designed  11
+```
+
+The level of each legal entity, day by day:
+
+```sql
+SELECT as_of, lei, level, index_value
+FROM maturity_daily
+ORDER BY as_of DESC, lei
+```
+
+```text
+as_of       lei                   level  index_value
+2026-12-26  529900T8BM49AURSDO55  1      1.0000
+2026-12-26  TMLT00LEARNLAB000165  1      1.0000
+```
+
+Each incident as it is now, with what it links to:
+
+```sql
+SELECT l.incident_ref, l.stage, l.major, l.versions, k.kind, k.target
+FROM incident_latest l
+LEFT JOIN incident_links k
+  ON k.lei = l.lei AND k.incident_ref = l.incident_ref
+```
+
+```text
+incident_ref  stage    major  versions  kind  target
+INC-1         initial  true   1         test  db-failover
+```
+
 <!-- lake-columns: start. Made by scripts/check-lake-docs.py --write from scripts/lake-docs/columns.toml. Do not edit by hand. -->
 
 ## `ict_legal_entities`

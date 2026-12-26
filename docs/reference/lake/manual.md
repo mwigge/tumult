@@ -15,6 +15,59 @@ A test a person ran by hand, such as a DR exercise, with its plan and its sign-o
 **Null**: `yes` when the column can be empty. A time that ends in `_ns`
 is nanoseconds since 1970 in UTC.
 
+## Example queries
+
+Run each with `tumult analyze --query "<SELECT>"`. The rows are from a
+lake with the sample record of
+[tumult manual](../../guides/cli-reference.md#the-record-body), made with
+`tumult manual create --file record.toon --by bob`. Yours differ.
+
+The records:
+
+```sql
+SELECT experiment_name, exercise_type, outcome_status, status,
+       recovery_time_s, rto_target_s, entered_by
+FROM manual_experiments
+```
+
+```text
+experiment_name             exercise_type  outcome_status  status  recovery_time_s  rto_target_s  entered_by
+Payments database failover  failover       passed          draft   240.0000         300.0000      bob
+```
+
+The steps of a record:
+
+```sql
+SELECT s.ordinal, s.title, s.actor, s.result
+FROM manual_exercise_steps s
+JOIN manual_experiments m ON m.id = s.experiment_id
+ORDER BY s.ordinal
+```
+
+```text
+ordinal  title                actor  result
+1        Stop the primary     bob    done
+2        Promote the replica  bob    done
+```
+
+The audit trail of the records. The first change of a record has no hash
+before it:
+
+```sql
+SELECT action, changed_by, prev_hash IS NULL AS first,
+       length(new_hash) AS hash_chars
+FROM manual_experiment_audit
+ORDER BY changed_at_ns
+```
+
+```text
+action  changed_by  first  hash_chars
+create  bob         true   64
+```
+
+A draft is no row of the view `dr_tests` yet: only a submitted or verified
+record is.
+
 <!-- lake-columns: start. Made by scripts/check-lake-docs.py --write from scripts/lake-docs/columns.toml. Do not edit by hand. -->
 
 ## `manual_experiments`
