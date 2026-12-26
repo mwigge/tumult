@@ -88,10 +88,6 @@ fn guarded(method_ms: u32, min_breaches: u32) -> Experiment {
     exp
 }
 
-fn run_on(exp: &Experiment, executor: &Arc<dyn ActivityExecutor>) -> Journal {
-    run_each(ms(20), exp, executor)
-}
-
 /// Run `exp` with a look each `interval`.
 fn run_each(interval: Duration, exp: &Experiment, executor: &Arc<dyn ActivityExecutor>) -> Journal {
     let sampling = SamplingConfig {
@@ -328,9 +324,12 @@ fn an_outage_that_only_a_sample_saw_was_seen() {
         ((0, 100), ExperimentStatus::Completed),
         ((320, 50), ExperimentStatus::Failed),
     ] {
-        let seen = MissedByTheGuard(target(Some(down), 1));
-        let executor: Arc<dyn ActivityExecutor> = Arc::new(seen);
-        let journal = run_on(&exp, &executor);
+        let journal = ends_with(&status, |by| {
+            let down = (down.0 * u64::from(by), down.1 * u64::from(by));
+            let seen = MissedByTheGuard(target(Some(down), 1));
+            let executor: Arc<dyn ActivityExecutor> = Arc::new(seen);
+            run_each(ms(20) * by, &slower(by, exp.clone()), &executor)
+        });
         assert_eq!(journal.status, status, "{down:?}");
     }
 }
