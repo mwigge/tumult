@@ -141,8 +141,9 @@ impl Story {
 
     /// The daemon may aim at the caches, and finds a `redis-cli` that notes
     /// each call, hangs when it is told to, and answers as a healthy server.
-    /// It names its own programs without a folder: `sleep`, `cat` and `date`
-    /// are in `/bin` on macOS and not in `/usr/bin`, and a step finds both.
+    /// It takes `sleep`, `cat` and `date` from `/bin`, where macOS and Linux
+    /// have them: macOS has none in `/usr/bin`, and the path of a step holds
+    /// only the programs that its function declares.
     fn policy(setup: &Setup) -> PathBuf {
         let bin = setup.outside.join("bin");
         std::fs::create_dir(&bin).expect("a folder");
@@ -151,16 +152,16 @@ impl Story {
         let script = format!(
             r#"#!/bin/sh
 echo "$*" >> '{calls}'
-now=$(date +%s)
+now=$(/bin/date +%s)
 case "$*" in
   *"DEBUG SLEEP"*)
     for seconds in "$@"; do :; done
     echo $((now + seconds)) > '{calls}.until'
-    sleep "$seconds"
+    /bin/sleep "$seconds"
     echo OK ;;
   *)
-    until=$(cat '{calls}.until' 2>/dev/null || echo 0)
-    [ "$until" -le "$now" ] || sleep $((until - now))
+    until=$(/bin/cat '{calls}.until' 2>/dev/null || echo 0)
+    [ "$until" -le "$now" ] || /bin/sleep $((until - now))
     echo PONG ;;
 esac
 "#,
