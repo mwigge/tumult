@@ -32,8 +32,8 @@ The steps of group_docs, in order:
 
 group_late adds what would change the pictures before it: a run that names
 an SLO, runs that the daemon refuses, a run whose rollback fails, a plugin of
-an admin, a change that asks for a re-test, calls to external peers and a
-register of information.
+an admin, a change that asks for a re-test, calls to external peers, a
+register of information and a robustness run: checkout under a spike.
 
 The CLI runs with a HOME and a lake of its own inside the work dir, so it
 never reads or writes the lake of the person who runs it.
@@ -305,15 +305,14 @@ def accept_risk(stack: Stack) -> None:
     log("accepted one risk of config-service")
 
 
-def bind(stack: Stack, registry_id: str, holds: list[str]) -> None:
-    """Allow the definition in env demo for each value of hold_s, as an admin
-    does with one click (see seed-gameday.sh of the demo)."""
-    for hold in holds:
-        stack.admin.post(
-            "/api/bindings",
-            {"registry_id": registry_id, "env": "demo", "vars": {"hold_s": hold}},
-        )
-    log(f"allowed {registry_id} in env demo for hold_s {', '.join(holds)}")
+def bind(stack: Stack, registry_id: str, hold: str) -> None:
+    """Allow the definition in env demo with this hold_s, as an admin does
+    with one click (see seed-gameday.sh of the demo)."""
+    stack.admin.post(
+        "/api/bindings",
+        {"registry_id": registry_id, "env": "demo", "vars": {"hold_s": hold}},
+    )
+    log(f"allowed {registry_id} in env demo for hold_s {hold}")
 
 
 def user_id(stack: Stack, name: str) -> str:
@@ -363,13 +362,18 @@ def wait_state(stack: Stack, run_id: str, wanted: str) -> None:
 def governed(stack: Stack) -> dict:
     toon = GOVERNED.read_text(encoding="utf-8")
     # The definition keeps its ${hold_s}; validation needs one value for it.
-    registered = stack.admin.post(
-        "/api/runs/validate", {"toon": toon, "vars": {"hold_s": "30"}}
+    registry_id = register(stack, toon, {"hold_s": "30"})
+    bind(stack, registry_id, "30")
+    # The run that the pictures stop has a title of its own: the page
+    # Approvals names each allowed test by its title.
+    title = "title: message-queue consumer pause, orders queue up and drain"
+    if title not in toon:
+        raise SystemExit(f"{GOVERNED.name} has another title")
+    held = toon.replace(
+        title, "title: message-queue consumer pause, held until a person stops it"
     )
-    if not registered.get("valid"):
-        raise SystemExit(f"the governed definition is not valid: {registered}")
-    registry_id = registered["registry_id"]
-    bind(stack, registry_id, ["30", "120", STOP_HOLD_S])
+    held_id = register(stack, held, {"hold_s": STOP_HOLD_S})
+    bind(stack, held_id, STOP_HOLD_S)
     # These values of hold_s are bound to no environment, so each run is tier
     # T3 and waits for an administrator. admin asked for both: outside
     # production admin may approve it alone, in production only another
@@ -380,6 +384,7 @@ def governed(stack: Stack) -> dict:
     log(f"runs {own} (demo) and {prod} (prod) wait for approval")
     return {
         "registry.governed": registry_id,
+        "registry.held": held_id,
         "run.pending": own,
         "run.pending.prod": prod,
     }
@@ -808,7 +813,7 @@ def group_docs(stack: Stack) -> dict:
     html_report(stack, journal)
     reports(stack, dr(stack))
     found.update(ids(stack))
-    found["run.stop"] = running(stack, found["registry.governed"])
+    found["run.stop"] = running(stack, found["registry.held"])
     return found
 
 
@@ -929,8 +934,8 @@ def tools(stack: Stack, *args: str) -> None:
         raise SystemExit(f"tumult tools {' '.join(args)}: {done.stderr}")
 
 
-def register(stack: Stack, toon: str) -> str:
-    made = stack.admin.post("/api/runs/validate", {"toon": toon, "vars": {}})
+def register(stack: Stack, toon: str, values: dict | None = None) -> str:
+    made = stack.admin.post("/api/runs/validate", {"toon": toon, "vars": values or {}})
     if not made.get("valid"):
         raise SystemExit(f"a definition of the pictures is not valid: {made}")
     return made["registry_id"]
@@ -1081,6 +1086,28 @@ def starter(stack: Stack) -> dict:
     }
 
 
+def spike(stack: Stack) -> str:
+    """A robustness run: a spike of users on the checkout service, which gets
+    slower and comes back. It says nothing of a build, so no verdict of the
+    page Performance reads it."""
+    port = stack.target_port
+    with (stack.work / "spike-service.log").open("w") as service_log:
+        service = subprocess.Popen(
+            [sys.executable, str(PROOF / "target.py"), str(port), "20"],
+            stdout=service_log,
+            stderr=subprocess.STDOUT,
+        )
+    try:
+        wait_ready(port)
+        journal = stack.work / "checkout-spike.journal.toon"
+        toon = EXPERIMENTS / "checkout-spike.toon"
+        stack.run(toon, journal, "--var", f"port={port}")
+    finally:
+        service.terminate()
+        service.wait(timeout=10)
+    return newest_experiment(stack, "checkout under a spike")
+
+
 def group_late(stack: Stack) -> dict:
     slo_run(stack)
     peer_calls(stack)
@@ -1093,5 +1120,6 @@ def group_late(stack: Stack) -> dict:
         "run.refused.function": function,
         "run.container": container_run(stack),
         "run.rollback": failed_rollback(stack),
+        "experiment.spike": spike(stack),
         **starter(stack),
     }
