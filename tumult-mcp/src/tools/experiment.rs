@@ -1325,11 +1325,38 @@ objective:
                 &tumult_core::tool_policy::HttpRule::HostNotListed
                     .words()
                     .of("step 'call-shop'")
+                    .replace("<host>", "127.0.0.1:9")
             ),
             "{said}"
         );
         assert!(!said.contains("?t="), "{said}");
         assert!(!said.contains("Bearer"), "{said}");
+        assert_eq!(
+            tumult_test_utils::parts_beyond(SERVER, &said, &toon),
+            Vec::<String>::new(),
+            "{said}"
+        );
+    }
+
+    /// The command that lists a host names the one the caller wrote, and
+    /// never one that a value of the server fills in.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_host_that_is_a_server_value_is_not_named_in_the_refusal() {
+        const SERVER: &str = "q7j9vzk3w8";
+        let dir = TempDir::new().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        env.set("MCP_HTTP_HOST", SERVER);
+        let sources = oracle_sources("MCP_HTTP_HOST");
+        let toon = format!(
+            "title: oracle\n{sources}method[1]:\n  - name: call-shop\n    activity_type: \
+             action\n    provider:\n      type: native\n      plugin: tumult-http\n      \
+             function: send\n      arguments:\n        url: \"http://${{config.tok}}.example/\"\n\
+             rollbacks[0]:\n"
+        );
+
+        let said = refusal_listing(dir.path(), &toon, "MCP_HTTP_HOST");
+
+        assert!(said.contains("tumult tools allow-host <host>"), "{said}");
         assert_eq!(
             tumult_test_utils::parts_beyond(SERVER, &said, &toon),
             Vec::<String>::new(),
