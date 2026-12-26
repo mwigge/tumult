@@ -301,3 +301,26 @@ fn guarded(path: &Path) -> Result<(), String> {
         Ok(())
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn a_script_that_others_may_write_is_guarded_against() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = folder.path().join("load.js");
+        std::fs::write(&script, "").unwrap();
+        for mode in [0o464, 0o446] {
+            let may = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&script, may).unwrap();
+
+            let reason = guarded(&script).unwrap_err();
+
+            assert!(reason.contains("another user than root"), "{reason}");
+        }
+        assert!(guarded(&folder.path().join("gone.js")).is_err());
+    }
+}

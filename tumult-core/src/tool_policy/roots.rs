@@ -291,6 +291,15 @@ mod tests {
     }
 
     #[test]
+    fn the_root_is_no_folder_of_an_entry() {
+        for roots in both(false) {
+            let why = judge_root(Path::new("/"), &roots);
+            assert_eq!(why, Some(RefusedRoot::Root));
+            assert_eq!(judge_root(Path::new("/opt/secrets"), &roots), None);
+        }
+    }
+
+    #[test]
     fn a_home_folder_of_macos_is_no_secret_folder() {
         let [on_macos, _] = both(true);
         let home = Path::new("/Users/someone");

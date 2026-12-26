@@ -163,3 +163,20 @@ fn is_a_value(value: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_names_one_plain_value() {
+        let longest = "a".repeat(LONGEST_VALUE);
+        for value in ["shop", "_shop_1.old", "S", &longest] {
+            assert!(is_a_value(value), "{value}");
+        }
+        let longer = "a".repeat(LONGEST_VALUE + 1);
+        for value in ["", "1shop", ".shop", "shop-1", "shop;x", "é", &longer] {
+            assert!(!is_a_value(value), "{value}");
+        }
+    }
+}

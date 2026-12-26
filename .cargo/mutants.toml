@@ -134,6 +134,8 @@ exclude_re = [
     "tumult-plugin/src/packages/install\\.rs.*replace \\| with \\^ in lock_file",
     # The flags of waitid are different bits too.
     "tumult-agent-cli/src/runner\\.rs:208:.*replace \\| with \\^",
+    # The default names no argument: an empty `vec![]` is the same list.
+    "tumult-core/src/tool_policy/judge\\.rs.*replace StepFacts::argument_names -> Vec<String> with vec!\\[\\]",
     # The default of `refusals_of` refuses nothing: an empty `vec![]` is the
     # same list.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::refusals_of -> .* with vec!\\[\\]",
