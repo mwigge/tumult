@@ -68,19 +68,12 @@ over stdio and over HTTP. It is built on `rmcp`, the official Rust SDK.
 
 ### Sessions
 
-A session over HTTP ends when the client sends `DELETE /mcp` with its
-`Mcp-Session-Id`, or by itself after 30 minutes with no request, no call that
-still runs and no open stream. A client that keeps the stream of
-`GET /mcp` open, as many do, keeps its session.
-
-The next request in a session that ended gets 404. The client then sends
-`initialize` again and goes on. Nothing is lost: drafts, runs and journals
-are not part of a session.
-
-One user can have 64 sessions open, and the server keeps 1024 in all. All who
-share one token count as one user. A script that opens a session for each call
-must end it, or it gets 429 after 64 calls. A client of revision 2026-07-28
-needs no session.
+| Question | A session over HTTP |
+|---|---|
+| When does it end? | When the client sends `DELETE /mcp` with its `Mcp-Session-Id`, or by itself after 30 minutes with no request, no call that still runs and no open stream. A client that keeps the stream of `GET /mcp` open, as many do, keeps its session |
+| What comes after? | The next request gets 404. The client then sends `initialize` again and goes on. Nothing is lost: drafts, runs and journals are not part of a session |
+| How many can be open? | 64 of one user, and 1024 in all. All who share one token count as one user |
+| What must a script do? | End the session it opens for each call, or it gets 429 after 64 calls. A client of revision 2026-07-28 needs no session |
 
 ### The workspace
 
@@ -309,7 +302,7 @@ pack from a shell, use `tumult agentic run --scenario <pack>`.
 | Tool | What it does | What it takes |
 |---|---|---|
 | `tumult_suggest_experiments` | The faults worth a run: why, what they fit, where each value came from, the tier. Fixed rules, no model | `environment`, `limit` |
-| `tumult_draft_experiment` | Makes a draft of one, checked as a file is, for a person to read | The `id` of the candidate, and `values` from its `may_set` |
+| `tumult_draft_experiment` | Makes a draft of one, checked as a file is, for a person to read | `candidate`, the id of the candidate, and `values` from its `may_set` |
 | `tumult_backlog` | "Did we test this, and what came of it?" The candidate, the runs, the risks they left open and the re-test | A draft, candidate, run, risk or target |
 | `tumult_draft_text` | A text for a person to finish. Nothing is kept | A `kind`, and what it needs, see below |
 
@@ -373,41 +366,18 @@ sequenceDiagram
 | `tumult_submit_run` | Asks for the run, as your user | The same, the `execution_hash` of the dry run and a `request_key` you choose |
 | `tumult_run_status` | Says where the run stands | The `run_id` |
 
-- **A look starts nothing.** The daemon keeps the definition it looked at in
-  its registry, as Krönika does when you validate one. So the tool is not
-  marked read-only, and a client may ask you before it calls it.
-- **A fault needs four things from an agent**: a guard, a rollback when it does
-  not end by itself, an environment and a blast radius. Both tools name what is
-  missing. See
-  [What an agent has to give a fault](../architecture/runs-and-approvals.md#what-an-agent-has-to-give-a-fault).
-  Without a daemon `tumult_dry_run` lists it under `warnings`: that run is
-  yours, on your machine.
-- **Another run is refused.** The `execution_hash` is good for the plan, the
-  environment and the target of its dry run. When one of them, a value or a
-  secret changed, or the daemon restarted, make the dry run again.
-- **One key asks once.** A second call with the same `request_key` gives the
-  first run back, with `already_asked: true`, before the daemon compares the
-  `execution_hash`. A client that got no answer calls again with the same key.
-- **A key names one run for good.** With another file, value, environment or
-  target it is refused, and the refusal names the first run and its state.
-  After a run expired, was rejected or ended, choose a new key to ask again.
-- **Your agent can not approve it.** You may, in Krönika, when you have the
-  role and the run is
-  [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run).
-  `approval.who` says so. The daemon refuses the decision of every client that
-  says it is an agent, as this server does for its clients.
-- **Give an agent a token for MCP, not one for the API.** With a token for the
-  API, or the one a server over stdio holds, an agent has the rights of its
-  user. The daemon refuses an agent that says what it is. It can not tell one
-  that does not, for example a script that calls the API itself.
-- **Approved is not for good.** A run can go from `queued` back to
-  `pending_approval`, when the plan, a tool or a file changed after the
-  approval. `trail` says what changed.
-- `approval.pin` and `approval.binding` say which state of the request waits:
-  the page in Krönika shows the same.
-- `page` is the page of the run. Set `TUMULT_MCP_KRONIKA_URL` to the address
-  of Krönika in a browser, and it is a whole link. Every caller sees it, so the
-  server does not start when the address holds a user, a password or a query.
+| Rule | What it means |
+|---|---|
+| A look starts nothing | The daemon keeps the definition it looked at in its registry, as Krönika does when you validate one. So the tool is not marked read-only, and a client may ask you before it calls it |
+| A fault needs four things from an agent | A guard, a rollback when it does not end by itself, an environment and a blast radius. Both tools name what is missing. See [What an agent has to give a fault](../architecture/runs-and-approvals.md#what-an-agent-has-to-give-a-fault). Without a daemon `tumult_dry_run` lists it under `warnings`: that run is yours, on your machine |
+| Another run is refused | The `execution_hash` is good for the plan, the environment and the target of its dry run. When one of them, a value or a secret changed, or the daemon restarted, make the dry run again |
+| One key asks once | A second call with the same `request_key` gives the first run back, with `already_asked: true`, before the daemon compares the `execution_hash`. A client that got no answer calls again with the same key |
+| A key names one run for good | With another file, value, environment or target it is refused, and the refusal names the first run and its state. After a run expired, was rejected or ended, choose a new key to ask again |
+| Your agent can not approve it | You may, in Krönika, when you have the role and the run is [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run). `approval.who` says so. The daemon refuses the decision of every client that says it is an agent, as this server does for its clients |
+| Give an agent a token for MCP, not one for the API | With a token for the API, or the one a server over stdio holds, an agent has the rights of its user. The daemon refuses an agent that says what it is. It can not tell one that does not, for example a script that calls the API itself |
+| Approved is not for good | A run can go from `queued` back to `pending_approval`, when the plan, a tool or a file changed after the approval. `trail` says what changed |
+| `approval.pin` and `approval.binding` | They say which state of the request waits: the page in Krönika shows the same |
+| `page` | The page of the run. Set `TUMULT_MCP_KRONIKA_URL` to the address of Krönika in a browser, and it is a whole link. Every caller sees it, so the server does not start when the address holds a user, a password or a query |
 
 ### Where a run may start
 
@@ -477,7 +447,7 @@ answer has no `execution_hash`. For a `registry_id` it has one, and
 ```json
 { "facts": { "allowed": false, "refusals": [{
     "rule": "tool.process_not_listed",
-    "reason": "step 'wait' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step <experiment file> wait" }] } }
+    "reason": "step 'wait' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step <experiment file> wait ..." }] } }
 ```
 
 ## Ask what broke, what is due and what to test next
@@ -628,7 +598,7 @@ percent-encoded: `svc:checkout` is `svc%3Acheckout`.
 | `tumult://run/{id}` | What one run found |
 | `tumult://draft/{id}` | A draft experiment with its reasons, for those who see its environment |
 | `tumult://starmap/{node}` | One node of the [Star Map](star-map.md) of the last 7 days, with its details and neighbours |
-| `tumult://journal/{file}`, `tumult://experiment/{file}`, `tumult://gameday/{file}` | A file of the workspace |
+| `tumult://journal/{file}`, `tumult://experiment/{file}`, `tumult://gameday/{file}` | A `.toon` file at the top of the workspace, by its file name |
 
 A definition or a GameDay belongs to no environment, so every user sees its
 name, as in Krönika. Its runs show only to a user of their environment. A
@@ -744,7 +714,7 @@ found" for what the server does not offer.
 |---|---|
 | viewer, any user | `discover`, `fault_catalog`, `scaffold_experiment`, `agents`, the three `agentic_` tools, `validate`, `list_experiments`, `whoami` |
 | viewer, in the environments of the user | `suggest_experiments`, `backlog`, `draft_text`, `risks`, `due`, `run_findings`, `compare_runs`, `evidence`: the daemon keeps the answer to them |
-| viewer, every environment | the journal, store, compliance, trend, coverage, `chaosgraph_`, topology map, autopilot status and manual tools |
+| viewer, every environment | `analyze`, `read_journal`, `list_journals`, `query_traces`, `store_stats`, `analyze_store`, `compliance`, `trend`, `coverage`, `gameday_analyze`, `gameday_list`, the four `chaosgraph_` tools, `topology_map`, `compliance_lineage`, `recommend_injection`, `autopilot_status`, `manual_list`, `manual_get`, `manual_plans_list` |
 | viewer, in the environments of the user | `run_status` |
 | operator, in the environments of the user | `draft_experiment`, `dry_run`, `submit_run`, as `POST /api/drafts`, `POST /api/runs/dry-run` and `POST /api/runs` |
 | operator, any user | `create_experiment` |
@@ -755,8 +725,8 @@ found" for what the server does not offer.
 | viewer, every environment | `resources/read` of a file of the workspace, as `read_journal` |
 | viewer, in the environments of the user | `resources/read` of a [fact](#resources) |
 
-Each name starts with `tumult_`. `tumult_whoami` says who you are: your user,
-role and environments.
+Each name starts with `tumult_`. `tumult_whoami` says who you are: your role,
+and with a token for MCP your user and environments.
 
 ### Refusals and limits
 
@@ -812,21 +782,14 @@ All users share the 10 calls that run at once. With the default of 8, one
 user can not fill them. `TUMULT_MCP_CALLS_AT_ONCE` at `0`, or at 10 or more,
 lets one user fill them, and then the tools of every other user wait.
 
-The address is the peer address of the connection, never a header. An IPv6
-address counts by its /64. The server keeps addresses in memory only, and
-never drops one with a question open.
-
-While many addresses send tokens that name no one, a new caller can wait
-about 2 seconds for its first request, and sometimes gets 503. When an
-address sent 20 tokens that name no one in the last 30 seconds, a token that
-is not known yet gets 429 from it with no question to the daemon.
-`Retry-After` says when to try again, at most 30 seconds after the bad tokens
-stop.
-
-The server keeps the hash of a token that names no one for 30 seconds, so the
-same wrong token costs no new question. A token the daemon did not accept
-stays refused for up to 30 seconds, also when it becomes good in that time.
-A known token that the daemon refuses is no longer known.
+| Subject | What holds |
+|---|---|
+| The address | It is the peer address of the connection, never a header. An IPv6 address counts by its /64. The server keeps addresses in memory only, and never drops one with a question open |
+| Many addresses send tokens that name no one | A new caller can wait about 2 seconds for its first request, and sometimes gets 503 |
+| One address sent 20 tokens that name no one in the last 30 seconds | A token that is not known yet gets 429 from it with no question to the daemon. `Retry-After` says when to try again, at most 30 seconds after the bad tokens stop |
+| A token that names no one | The server keeps its hash for 30 seconds, so the same wrong token costs no new question |
+| A token the daemon did not accept | It stays refused for up to 30 seconds, also when it becomes good in that time |
+| A known token that the daemon refuses | It is no longer known |
 
 ### What these limits do not do
 
@@ -864,11 +827,14 @@ line, a refused call too. It names the user, the client and the tool, with a
 digest of the arguments, never the arguments or the token:
 
 ```json
-{"name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
+{"event.name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
  "mcp.through_agent": true, "mcp.client.name": "claude-code",
  "gen_ai.tool.name": "tumult_submit_run",
  "mcp.arguments.digest": "9b1c...e04a", "mcp.outcome": "done", "duration_ms": 212}
 ```
+
+The line has the level `info`. With no OTLP endpoint the server logs from
+`warn`: set `RUST_LOG=info` to see it on stderr.
 
 The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
 client name is what the client says of itself, cut to 64 characters, with no
@@ -963,16 +929,14 @@ each of them, by name:
 | The manual tools | They list and read the manual registry and draft a record. None submits, signs off, verifies or attaches evidence: an agent may draft, a person signs. They read and write the lake file, so the daemon must not hold it |
 | `tumult_recommend` | With an agent it may call a model; an experiment it proposes is parsed and validated before it is written. The agent CLI gets no token of the server: see [Over MCP](agentic-recommendations.md#over-mcp) |
 
-`tumult_analyze_store` reads only the evidence tables of the lake and the
-views over them: runs, telemetry, experiments, manual records, DORA, SLOs,
-incidents and changes. For every role it refuses SQL that reads a table of
-sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`,
-`webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a
-file. It refuses `PIVOT`, more than one statement, and table functions that
-pick a table as the query runs (`query`, `query_table`,
-`histogram_values`); `range`, `generate_series` and `unnest` work. Tumult
-checks the plan of each query before it runs, so a view, a CTE or a
-subquery cannot hide a table, and the error names what it refused.
+| `tumult_analyze_store` | For every role |
+|---|---|
+| Reads | Only the evidence tables of the lake and the views over them: runs, telemetry, experiments, manual records, DORA, SLOs, incidents and changes |
+| Refuses | SQL that reads a table of sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`, `webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a file |
+| Refuses too | `PIVOT`, more than one statement, and table functions that pick a table as the query runs (`query`, `query_table`, `histogram_values`) |
+| Takes | `range`, `generate_series` and `unnest` |
+| How it checks | Tumult checks the plan of each query before it runs, so a view, a CTE or a subquery cannot hide a table, and the error names what it refused |
+
 `tumult_analyze` follows the same rule. The lists are in
 `tumult-lake/src/caller_sql.rs`.
 
