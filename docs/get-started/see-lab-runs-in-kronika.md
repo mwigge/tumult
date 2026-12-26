@@ -57,8 +57,9 @@ is in `.env`, as `LAB_LEARNER_PASSWORD`:
 grep LAB_LEARNER_PASSWORD .env
 ```
 
-Select **Open the run in Krönika**, and sign in with the user `learner`
-and that password. The first sign-in asks for a new password of 12
+Select **Open the run in Krönika**. If Krönika shows you signed in as
+`admin`, select **Log out** first. Sign in with the user `learner` and that
+password. The first sign-in asks for a new password of 12
 characters or more, as it does for `admin`.
 
 ![The sign-in page of Krönika](../images/3.0/screenshots/kronika-learner-login.png)
