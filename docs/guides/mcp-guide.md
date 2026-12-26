@@ -447,7 +447,7 @@ answer has no `execution_hash`. For a `registry_id` it has one, and
 ```json
 { "facts": { "allowed": false, "refusals": [{
     "rule": "tool.process_not_listed",
-    "reason": "step 'wait' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step <experiment file> wait" }] } }
+    "reason": "step 'wait' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. Use a tool of Tumult, such as tumult-http for a health check. tumult discover lists them. Or ask an admin, who can allow this step with: tumult tools allow-step <experiment file> wait ..." }] } }
 ```
 
 ## Ask what broke, what is due and what to test next
@@ -827,11 +827,14 @@ line, a refused call too. It names the user, the client and the tool, with a
 digest of the arguments, never the arguments or the token:
 
 ```json
-{"name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
+{"event.name": "mcp.tool.audit", "enduser.id": "u-1f3c", "enduser.name": "olga",
  "mcp.through_agent": true, "mcp.client.name": "claude-code",
  "gen_ai.tool.name": "tumult_submit_run",
  "mcp.arguments.digest": "9b1c...e04a", "mcp.outcome": "done", "duration_ms": 212}
 ```
+
+The line has the level `info`. With no OTLP endpoint the server logs from
+`warn`: set `RUST_LOG=info` to see it on stderr.
 
 The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
 client name is what the client says of itself, cut to 64 characters, with no
