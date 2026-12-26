@@ -9,7 +9,8 @@ use super::{Limits, Manager};
 /// turn on, this variable names the root folder of the system a test makes.
 /// Without it a test finds no package manager, so no test starts a real
 /// one. In that folder the file `uid` holds the user the process counts as,
-/// and a file `read-only` makes the system read-only.
+/// and a file `read-only` makes the system read-only. Its `etc/os-release`
+/// names its family on every system the tests run on, `ID=macos` too.
 #[cfg(feature = "test-programs")]
 pub const TEST_SYSTEM_ROOT: &str = "TUMULT_TEST_SYSTEM_ROOT";
 
@@ -34,6 +35,8 @@ pub struct System {
     /// The user the process counts as.
     user: u32,
     read_only: bool,
+    /// Whether this is macOS, which has no `os-release`.
+    is_macos: bool,
     pub(super) limits: Limits,
 }
 
@@ -54,6 +57,7 @@ impl System {
             root: PathBuf::from("/"),
             user: this_user(),
             read_only: is_read_only(Path::new("/usr")),
+            is_macos: cfg!(target_os = "macos"),
             limits: Limits::default(),
         }
     }
@@ -68,6 +72,7 @@ impl System {
             .unwrap_or_else(this_user);
         Self {
             read_only: root.join("read-only").exists(),
+            is_macos: false,
             root,
             user,
             limits: Limits::default(),
@@ -78,7 +83,7 @@ impl System {
     /// program is there. A second manager on the system is not used.
     #[must_use]
     pub fn manager(&self) -> Option<Manager> {
-        let manager = if cfg!(target_os = "macos") {
+        let manager = if self.is_macos {
             Manager::Brew
         } else {
             let release = ["etc/os-release", "usr/lib/os-release"]
