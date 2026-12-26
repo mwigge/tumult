@@ -1062,6 +1062,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_step_with_a_value_that_names_no_target_is_not_aimed() {
+        const HOST: &str = r#"{"name": "host", "type": "text"}"#;
+        let number = r#"{"name": "count", "type": "integer"}"#;
+        let host = argument("host", false, Some(Property::Host), HOST);
+        let mut count = argument("count", true, None, number);
+        count.value = Some("5".into());
+        let entry = entry(false, TargetClass::Postgres, vec![host, count]);
+        let nowhere = Target::new("ext:db", "db", "ext");
+        let there = Target::new("ext:db", "db", "ext").with(Property::Host, "db.lab", "a test");
+
+        assert!(aim(&entry, &nowhere).is_err());
+        assert_eq!(aim(&entry, &there).map(|set| set.len()), Ok(2));
+    }
+
     /// A script function of the plugin `lab` with `arguments`.
     fn entry(native: bool, fits: TargetClass, arguments: Vec<ArgumentSource>) -> FitEntry {
         FitEntry {
