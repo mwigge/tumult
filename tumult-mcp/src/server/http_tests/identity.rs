@@ -1027,16 +1027,12 @@ impl SlowJournal {
 
 impl Drop for SlowJournal {
     fn drop(&mut self) {
-        // Open for both, so the open itself waits for no reader. A read
-        // ends when the last writer goes.
-        let writer = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&self.path);
-        let removed = std::fs::remove_file(&self.path);
-        // sleep: each waiting open sees the writer before it goes
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        drop(writer);
+        // Another name first: a call that lists the journals now sees none.
+        let gone = self.path.with_extension("gone");
+        let removed = std::fs::rename(&self.path, &gone).and_then(|()| {
+            tumult_test_utils::end_reads_of(&gone);
+            std::fs::remove_file(&gone)
+        });
         if !std::thread::panicking() {
             removed.unwrap();
         }
