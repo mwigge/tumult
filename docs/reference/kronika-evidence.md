@@ -74,7 +74,8 @@ and how resilient is each target?
 ![Resilience: accepted risks](../images/3.0/screenshots/posture-suppressed.png)
 
 - **API:** `GET /api/risks`, `GET /api/posture`, `GET /api/scores/tree`,
-  `GET /api/otel/conformance`, `POST /api/risks/{id}/suppress`.
+  `GET /api/otel/conformance`, `POST /api/risks/{id}/suppress`,
+  `POST /api/risks/{id}/recommend`.
 
 #### Findings about recovery
 

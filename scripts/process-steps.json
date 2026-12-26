@@ -21,6 +21,6 @@
   "docs": 1
  },
  "tests of the process provider (recorded runs, and tests that start a process step under their own allow_steps entry)": {
-  "test data": 31
+  "test data": 32
  }
 }
