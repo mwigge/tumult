@@ -142,8 +142,8 @@ entry:
 allow_steps[1]:
   - program: sh
     arguments[2]: "-c","curl -sf -m 5 http://shop.internal:8080/health"
-    added_by: "ops-admin"
-    reason: "shop health check until it moves to tumult-http"
+    added_by: ops-admin
+    reason: shop health check until it moves to tumult-http
 ```
 
 ```console
