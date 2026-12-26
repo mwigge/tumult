@@ -75,9 +75,9 @@ nothing shows room either.
 Under **Pick the test the advice allows**, choose a test, then select
 **Run the lesson**. When the run starts, the lab reads the same advice in
 Krönika. It starts only a test the advice allows. Pick the heavy test in
-care, and the lab does not start it. The reason is above the list of the
-lessons: scroll up to read it. The share of the budget left depends on the
-day you run it:
+care, and the lab does not start it. The page moves up to the
+reason, above the list of the lessons. The share of the budget left depends on
+the day you run it:
 
 ```text
 The test advice of the SLO lab-checkout-availability does not allow this test now. Krönika gives the band care: 40.48 % of the error budget is left, under 50 %: test with care, with a small blast radius and off peak. This test runs only in room. Pick a test the advice allows.

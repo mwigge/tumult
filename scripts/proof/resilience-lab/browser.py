@@ -572,6 +572,7 @@ def budget(page: Page, kronika: Page, out: Path) -> None:
     expect(notice).to_contain_text("does not allow this test now")
     expect(notice).to_contain_text("Krönika gives the band care")
     # The reason is above the lessons, and the button far below them.
+    expect(notice).to_be_in_viewport()
     notice.evaluate("element => element.scrollIntoView({block: 'start'})")
     page.screenshot(path=str(out / "resilience-budget-refused.png"))
 
