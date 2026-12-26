@@ -4,7 +4,7 @@ A script plugin for faults of time and randomness: a skewed clock, a
 certificate or a token that expires, and a random number generator under
 load. Tumult finds it in `plugins/`.
 
-It runs where Tumult runs (in the demo, the `tumult-mcp` container). A
+It runs where Tumult runs (in the demo, the `tumultd` container). A
 step acts on that machine, or on a sibling container through
 `docker exec` when you set `target`.
 
