@@ -33,7 +33,9 @@ flowchart LR
 Over HTTP an agent asks for a run as its user, and the daemon judges it.
 
 - **A run that only measures** starts at once, with no approval, when an admin
-  has [bound](execution-bindings.md) its plan to that environment and target:
+  has [allowed](execution-bindings.md) its test in that environment and on that
+  target, and the operator says that the server is
+  [not production](execution-bindings.md#on-a-server-that-nobody-named):
   tier T0. [Nothing in such a plan can act](../architecture/runs-and-approvals.md#risk-tiers).
 - **Every other run** waits until a person approves it in Krönika, also for a
   test that an admin allowed. In
