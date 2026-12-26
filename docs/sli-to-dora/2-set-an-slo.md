@@ -49,7 +49,7 @@ releases and fix reliability first.
 
 3. Under **4 · Alerts and DORA**, pick the criticality. Name the function
    the service supports, such as `cif-0001`, Order processing of Demo
-   Firm. Keep the two alerts **Page** and **Ticket**.
+   Firm. Tick the two alerts **Page** and **Ticket**: a proposal has none.
 4. Under **5 · Name and review**, give an **Id** and a **Name**. Select
    **Check the SLO**. The page shows the file, or the rule the SLO breaks.
 5. Select **Save as draft**. In the demo, use a new id, such as
@@ -59,8 +59,8 @@ releases and fix reliability first.
 
 6. Ask a second person to activate it. The person who saved a draft may
    not activate it. In the demo, sign in as `bob`, with the password that
-   `make demo` printed. Open the draft **The status of a job answers** and
-   select **Activate**.
+   `make demo` printed. Open your draft and select **Activate**. The demo
+   also has a draft of its own to try, **The status of a job answers**.
 
    ![An approver on the page of a draft SLO, with the button Activate](../images/3.1.2/screenshots/slo-activate.png)
 
