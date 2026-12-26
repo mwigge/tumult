@@ -80,6 +80,15 @@ Tumult 3.1.2 writes schema v37.
 tumult analyze --query "SELECT step, name, tumult_version FROM schema_ledger ORDER BY step"
 ```
 
+The last rows, on a lake that Tumult 3.1.2 made:
+
+```text
+step  name               tumult_version
+35    token kind         3.1.2
+36    approval binding   3.1.2
+37    experiment drafts  3.1.2
+```
+
 ## How an upgrade runs
 
 An open to write (`tumultd` at start, or a CLI command that writes) runs
