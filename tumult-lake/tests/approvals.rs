@@ -1160,3 +1160,60 @@ fn another_person_who_approved_is_named_before_the_requester() {
     assert_eq!(people.approved_by.as_deref(), Some("bob"));
     assert_eq!(reader.approvals_list(1).unwrap()[0]["approved_by"], "bob");
 }
+
+/// A run of an allowed test has no approval request. Its people name who
+/// asked, and who allowed the test in place of an approver.
+#[test]
+fn a_run_of_an_allowed_test_keeps_why_nobody_approved_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = tumult_lake::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+    let writer = store.writer().unwrap();
+    let add = |id: &str, env: &str, started_at_ns: Option<i64>, allowed: Option<&str>| {
+        let run = tumult_lake::NewRun {
+            id: id.into(),
+            registry_id: "reg-1".into(),
+            params_json: None,
+            queued_at_ns: 1,
+            actor: Some("olga".into()),
+        };
+        let context = serde_json::json!({ "env": env }).to_string();
+        writer
+            .insert_allowed_run(&run, Some(&context), None, allowed)
+            .unwrap();
+        if let Some(at) = started_at_ns {
+            writer
+                .execute(
+                    "UPDATE runs SET started_at_ns = ? WHERE id = ?",
+                    [at.to_string(), id.to_string()],
+                )
+                .unwrap();
+        }
+    };
+    let why = "root allowed this test in dev";
+    add("early", "dev", Some(10), Some(why));
+    add("late", "dev", Some(30), Some(why));
+    add("lab", "lab", Some(20), Some(why));
+    add("queued", "dev", None, Some(why));
+    add("trusted", "dev", Some(20), None);
+
+    let reader = store.read_only().unwrap();
+    let people = reader.run_people("early").unwrap();
+    assert_eq!(people.requested_by.as_deref(), Some("olga"));
+    assert_eq!(people.allowed.as_deref(), Some(why));
+    assert_eq!(people.approved_by, None);
+    assert_eq!(reader.run_people("trusted").unwrap().allowed, None);
+
+    let listed = |limit, envs: &[&str], period| -> Vec<String> {
+        let envs: Vec<String> = envs.iter().map(|env| (*env).to_string()).collect();
+        let runs = reader.allowed_runs(limit, &envs, period).unwrap();
+        assert!(runs.iter().all(|run| run["allowed"] == why), "{runs:?}");
+        let id = |run: &serde_json::Value| run["run_id"].as_str().unwrap().to_string();
+        runs.iter().map(id).collect()
+    };
+    let always = (i64::MIN, i64::MAX);
+    assert_eq!(listed(9, &[], always), ["late", "lab", "early"]);
+    assert_eq!(listed(1, &[], always), ["late"]);
+    assert_eq!(listed(9, &["dev"], always), ["late", "early"]);
+    assert_eq!(listed(9, &["dev", "lab"], (20, 30)), ["late", "lab"]);
+    assert_eq!(listed(9, &["prod"], always), Vec::<String>::new());
+}
