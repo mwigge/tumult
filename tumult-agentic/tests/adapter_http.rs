@@ -263,12 +263,8 @@ async fn invoke_errors_on_an_undecodable_response_body() {
 
 #[tokio::test]
 async fn invoke_errors_when_the_endpoint_is_unreachable() {
-    // Bound and never told to listen: the address refuses each connection.
-    let closed = tokio::net::TcpSocket::new_v4().expect("a socket");
-    closed
-        .bind("127.0.0.1:0".parse().expect("an address"))
-        .expect("bind");
-    let addr = closed.local_addr().expect("addr");
+    let closed = tumult_test_utils::RefusingPort::new();
+    let addr = closed.addr();
     let adapter = HttpAgentAdapter::new(format!("http://{addr}/agent"))
         .with_timeout(Duration::from_millis(500));
 

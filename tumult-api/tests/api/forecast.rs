@@ -1099,17 +1099,17 @@ async fn mismatched_sidecar_levels_fall_back_and_never_fail_the_request() {
 
 #[tokio::test]
 async fn an_unreachable_sidecar_costs_one_attempt_per_cooldown() {
-    // The port is bound and nobody listens on it: the connection is refused.
-    let port = tokio::net::TcpSocket::new_v4().unwrap();
-    port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let url = format!("http://{}", port.local_addr().unwrap());
+    // Nobody listens there: the connection is refused.
+    let addr = tumult_test_utils::unused_addr();
+    let url = format!("http://{addr}");
     let srv = spawn_server_with_forecast_sidecar(&url, Duration::from_secs(600)).await;
     seed_run_with_samples(&srv, "run-refused", "exp-refused").await;
     let (_, first) = get(&srv.base, "/api/runs/run-refused/impact").await;
     assert_eq!(first["provenance"]["fallback_reason"], "unreachable");
 
     // Now somebody listens there, and sees each further attempt.
-    let sidecar = port.listen(8).unwrap().into_std().unwrap();
+    let sidecar = std::net::TcpListener::bind(addr).unwrap();
+    sidecar.set_nonblocking(true).unwrap();
     let (status, second) = get(&srv.base, "/api/runs/run-refused/impact").await;
     assert_eq!(status, 200, "{second}");
     assert_eq!(second["provenance"]["fallback_reason"], "circuit_open");
