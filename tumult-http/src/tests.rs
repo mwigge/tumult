@@ -1202,7 +1202,8 @@ async fn sample_sends_its_requests_one_after_another_and_gives_the_nearest_rank_
     .unwrap();
 
     // Four gaps of 50 ms between five requests.
-    assert!(started.elapsed() >= Duration::from_millis(200));
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(200));
     assert_eq!(server.requests().len(), 5);
     assert_eq!(output["count"], 5);
     assert_eq!(output["expected"], 5);
@@ -1212,7 +1213,24 @@ async fn sample_sends_its_requests_one_after_another_and_gives_the_nearest_rank_
     assert!(ms("min_ms") <= ms("p50_ms"), "{output}");
     assert!(ms("p50_ms") <= ms("p95_ms"), "{output}");
     assert!(ms("p95_ms") <= ms("max_ms"), "{output}");
+    assert!(ms("max_ms") <= took.as_secs_f64() * 1000.0, "{output}");
     assert!(output.get("body").is_none(), "{output}");
+}
+
+#[tokio::test]
+async fn a_sample_of_one_request_waits_for_no_gap() {
+    let server = HttpStub::start(|_| Reply::text(200, "work"));
+    let started = Instant::now();
+
+    call(
+        "sample",
+        serde_json::json!({"url": server.url("/"), "count": 2, "gap_ms": 1000}),
+    )
+    .await
+    .unwrap();
+
+    // One gap between the two, and none before the first.
+    assert!(started.elapsed() < Duration::from_secs(2));
 }
 
 #[tokio::test]

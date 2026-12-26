@@ -56,8 +56,15 @@ fn is_there(pid: i32) -> bool {
     [pid, -pid].into_iter().any(|target| {
         // SAFETY: signal 0 is sent to nobody.
         let asked = unsafe { libc::kill(target, 0) };
-        asked == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+        may_be_there(asked, std::io::Error::last_os_error().raw_os_error())
     })
+}
+
+/// What `asked`, the answer to signal 0, and its `error` tell: only "no such
+/// process" says that nothing is there.
+#[cfg(unix)]
+fn may_be_there(asked: i32, error: Option<i32>) -> bool {
+    asked == 0 || error != Some(libc::ESRCH)
 }
 
 #[cfg(not(unix))]
@@ -72,6 +79,14 @@ mod tests {
     fn said(folder: &Path) -> Result<(), NotEnded> {
         let traces = super::super::traces_of(folder, None, None);
         end_from(&traces, None, Reader::Caller, None)
+    }
+
+    #[test]
+    fn only_the_answer_that_there_is_no_such_process_says_that_it_is_gone() {
+        // After a success the error is one of an older call.
+        assert!(may_be_there(0, Some(libc::ESRCH)));
+        assert!(may_be_there(-1, Some(libc::EPERM)));
+        assert!(!may_be_there(-1, Some(libc::ESRCH)));
     }
 
     #[test]

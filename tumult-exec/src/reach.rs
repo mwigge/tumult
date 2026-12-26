@@ -795,6 +795,21 @@ mod tests {
         assert_eq!(odd, Some(TOO_MANY));
     }
 
+    #[test]
+    fn a_folder_is_read_with_twice_as_many_names_as_claims_and_no_more() {
+        let folder = tempfile::tempdir().unwrap();
+        let read = || names_in(&File::open(folder.path()).unwrap());
+        for name in 0..2 * MOST_CLAIMS {
+            std::fs::write(folder.path().join(name.to_string()), "").unwrap();
+        }
+        let (names, all) = read();
+        assert_eq!((names.len(), all), (2 * MOST_CLAIMS, true));
+
+        std::fs::write(folder.path().join("one-more"), "").unwrap();
+        let (names, all) = read();
+        assert_eq!((names.len(), all), (2 * MOST_CLAIMS, false));
+    }
+
     /// A process in a session of its own, with `folder` in its environment
     /// when `named`.
     struct Session(std::process::Child);

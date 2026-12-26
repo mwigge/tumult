@@ -987,6 +987,36 @@ pub(super) fn passes_every_check(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_draft_with_a_process_step_or_a_tool_that_is_not_there_does_not_pass() {
+        let with = |provider: Provider| Experiment {
+            title: "a draft".into(),
+            method: vec![Activity {
+                name: "fault".into(),
+                provider,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let process = with(Provider::Process {
+            path: "true".into(),
+            arguments: vec![],
+            env: HashMap::new(),
+            timeout_s: None,
+        });
+        let unknown = with(Provider::Native {
+            plugin: "tumult-nope".into(),
+            function: "execute".into(),
+            arguments: HashMap::new(),
+        });
+        let refused = |draft: &Experiment| {
+            passes_every_check(draft, &DiscoveryReport::default()).unwrap_err()
+        };
+
+        assert_eq!(refused(&process), "a draft never holds a process step");
+        assert!(refused(&unknown).contains("tumult-nope"));
+    }
+
     fn secret(required: bool) -> ArgumentSource {
         ArgumentSource {
             name: "db_password".into(),
