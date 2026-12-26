@@ -63,7 +63,7 @@ probes[1]:
 
 | Field | What it holds |
 |---|---|
-| `name` | The plugin name, such as `tumult-nginx`. It must be unique in all plugin folders. |
+| `name` | The plugin name, such as `tumult-nginx`. Give it a name of its own: a name of a plugin of Tumult is refused. Of two allowed folders with one name, only the first in the tool policy runs, and a warning names the other. |
 | `version` | A version, such as `0.1.0` |
 | `description` | One line about the plugin |
 | `actions` | The faults. Each has a `name`, a `script` and a `description`. The list may be empty: `actions[0]:` |
