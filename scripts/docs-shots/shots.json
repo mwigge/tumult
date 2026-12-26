@@ -810,7 +810,6 @@
     "[data-testid=webhook-event-names]:has-text(\"approval_voided\")",
     ".hint:has-text(\"Tumult tries again, then sets the event aside\")"
    ],
-   "old": "26 of the 38 event names, and an old hint",
    "height": 700,
    "made": [
     "Tumult tries again, then sets the event aside"
@@ -1788,7 +1787,6 @@
     "Krönika, the web UI of Tumult",
     "User:      admin"
    ],
-   "old": "it ends after the addresses and the user admin",
    "between": [
     "The Tumult demo is up",
     "Password:"
@@ -1974,7 +1972,6 @@
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "kronika-sign-in",
-   "old": "signed in as lab-journey, the text says admin",
    "shows": [
     "h1:has-text(\"Tumult\")"
    ]
@@ -1995,7 +1992,6 @@
    "depends": [
     "self-approval"
    ],
-   "old": "signed in as lab-journey, the text says admin",
    "shows": [
     ".user-chip .username:text-is(\"admin\")",
     "h2:has-text(\"Approval chain\")"
@@ -2017,7 +2013,6 @@
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "chaos",
-   "old": "it says Tumult 3.1.0",
    "shows": [
     "#engine-status:has-text(\"ready\")",
     "#target-status:has-text(\"responding\")",
@@ -2037,7 +2032,6 @@
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "chaos-run",
-   "old": "the run still prepares",
    "shows": [
     "#run-description:has-text(\"in progress · running\")",
     "#run-stop"
@@ -2059,7 +2053,6 @@
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "chaos-kronika",
-   "old": "signed in as lab-journey, the text says admin",
    "shows": [
     ".user-chip .username:text-is(\"admin\")",
     "h1:has-text(\"lab chaos latency on the teaching API\")"
@@ -2334,8 +2327,7 @@
    ],
    "shows": [
     "[data-testid=slo-cost]:text-matches(\"budget burned \\\\d+\\\\.\\\\d\\\\d %\")"
-   ],
-   "old": "the share has no decimals"
+   ]
   },
   {
    "name": "labs-chaos-run",
@@ -2585,8 +2577,7 @@
    "made": [
     "Take the tour",
     "Open Krönika"
-   ],
-   "old": "the part Krönika is below the picture"
+   ]
   },
   {
    "name": "lab-reset-terminal",
@@ -2604,7 +2595,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "no box Your lab in the picture",
    "shows": [
     "#primary-status:has-text(\"The primary takes writes\")",
     "#orders-status:has-text(\"The orders app writes to\")",
@@ -2616,7 +2606,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "two of the four steps are below the picture",
    "shows": [
     "#drill-step-restore",
     "#drill-record",
@@ -2659,7 +2648,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "of another run than the other pictures of the lesson",
    "shows": [
     "[data-testid=evidence-drawer]:has-text(\"lab dr missed-target\")"
    ],
@@ -2672,7 +2660,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "of another run than the other pictures of the lesson",
    "shows": [
     "a:has-text(\"lab dr missed-target of the orders database\")",
     "text=from its plan"
@@ -2686,7 +2673,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "of another run than the other pictures of the lesson",
    "shows": [
     "#plan-missed:has-text(\"RPO: the run lost\")"
    ],
@@ -2699,7 +2685,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "of another run than the other pictures of the lesson",
    "shows": [
     "#plan-status:has-text(\"Planned in Krönika\")"
    ]
@@ -2709,7 +2694,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "of another run than the other pictures of the lesson",
    "shows": [
     "td:has-text(\"lab dr fix: restore the orders database\")"
    ]
@@ -2788,7 +2772,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "the row of the server lacks .body.server",
    "shows": [
     "#run-checks code:text-is(\"step.orders-app-writes-to-the-standby.body.server\")"
    ]
@@ -2798,7 +2781,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "of another run than the checks",
    "shows": [
     "#recovery .metric >> nth=1"
    ]
@@ -2922,7 +2904,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "the row of the server lacks .body.server",
    "shows": [
     "#run-checks code:text-is(\"step.orders-app-writes-to-the-standby.body.server\")"
    ]
@@ -2932,7 +2913,6 @@
    "group": "dr",
    "by": "proof",
    "script": "scripts/proof/dr-lab/browser.py",
-   "old": "of another run than the checks",
    "shows": [
     "#recovery .metric >> nth=1"
    ]
@@ -2954,7 +2934,6 @@
    "group": "resilience",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "it is the list of the lessons, not the lesson",
    "shows": [
     "#lesson-steps li",
     "#lesson-rto:has-text(\"RTO target\")",
@@ -2976,7 +2955,6 @@
    "group": "resilience",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "no box Your lab in the picture",
    "shows": [
     "#engine-status:has-text(\"ready\")",
     "#shop-status:has-text(\"alone\")",
@@ -2988,7 +2966,6 @@
    "group": "resilience",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "no box Your lab in the picture",
    "shows": [
     "#engine-status:has-text(\"ready\")",
     "#shop-status:has-text(\"alone\")",
@@ -3002,7 +2979,6 @@
    "group": "resilience",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "it is the list of the GameDays, not the scoreboard",
    "shows": [
     "[data-testid=gameday-score]:has-text(\"gold\")",
     "h1:has-text(\"lab resilience the GameDay\")",
@@ -3017,7 +2993,6 @@
    "depends": [
     "words"
    ],
-   "old": "the reason is not in the picture",
    "shows": [
     "#notice:has-text(\"does not allow this test now\")"
    ]
@@ -3099,7 +3074,6 @@
    "group": "resilience",
    "by": "proof",
    "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "it says Tumult 3.1.0",
    "shows": [
     "#engine-status:has-text(\"ready\")",
     "#shop-status:has-text(\"calls the orders app\")"
@@ -3249,8 +3223,7 @@
    ],
    "shows": [
     "[data-testid=slo-cost]:text-matches(\"budget burned \\\\d+\\\\.\\\\d\\\\d %\")"
-   ],
-   "old": "the share has no decimals"
+   ]
   },
   {
    "name": "perf-lab",
@@ -3271,8 +3244,7 @@
    ],
    "made": [
     "Shop on build"
-   ],
-   "old": "two of the eight lessons are below the picture"
+   ]
   },
   {
    "name": "perf-predict",
@@ -3712,7 +3684,6 @@
     ".user-chip .username:text-is(\"learner\")",
     "tr[data-slo=lab-checkout-availability] a.row-link"
    ],
-   "old": "it is the page of one SLO, the text describes the list",
    "user": "learner"
   },
   {
@@ -3762,7 +3733,6 @@
     "#read-lesson fieldset.question",
     "a:text-is(\"Open the DORA view of Tumult Learning Lab in Krönika\")"
    ],
-   "old": "the link has another name now",
    "made": [
     "Open the DORA view of Tumult Learning Lab in Krönika"
    ]
@@ -3794,8 +3764,7 @@
    "crop": "#read-detail",
    "shows": [
     "#read-lesson .question-result.fail"
-   ],
-   "old": "the link has another name now"
+   ]
   },
   {
    "name": "perf-art9-done",
@@ -3812,8 +3781,7 @@
    "crop": "#read-detail",
    "shows": [
     "#read-next"
-   ],
-   "old": "the link has another name now"
+   ]
   },
   {
    "name": "kronika-art9-view",
@@ -3837,6 +3805,9 @@
   },
   {
    "name": "kronika-art9-panel",
+   "may": [
+    "empty"
+   ],
    "group": "perf",
    "route": "/scores?view=dora&lei=TMLT00LEARNLAB000165",
    "user": "learner",
@@ -3860,7 +3831,6 @@
     "[data-testid=evidence-drawer] tr:has-text(\"lab perf regression\")",
     "[data-testid=evidence-drawer] tr:has-text(\"lab perf slo\")"
    ],
-   "old": "it lists runs of the resilience lab too",
    "made": [
     "lab perf baseline",
     "lab perf tail",
@@ -3889,7 +3859,6 @@
     ".user-chip .username:text-is(\"learner\")",
     "[data-testid=evidence-steps]"
    ],
-   "old": "it is the run of Database timeout, seen by admin",
    "user": "learner",
    "made": [
     "lab chaos latency on the teaching API"

@@ -560,7 +560,10 @@ fn a_worker_ends_on_its_own_when_its_run_folder_goes() {
     let pid = pid.trim().to_string();
     assert!(alive(&pid));
 
-    std::fs::remove_dir_all(run.folder()).expect("the run folder goes");
+    // The worker still writes its beat, so a file can come back meanwhile.
+    let folder = run.folder();
+    let gone = eventually(|| std::fs::remove_dir_all(&folder).is_ok() || !folder.exists());
+    assert!(gone, "the run folder goes");
 
     assert!(eventually(|| !alive(&pid)), "the worker {pid} lives on");
 }

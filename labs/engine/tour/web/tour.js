@@ -247,9 +247,10 @@ async function renderAdvice(lesson) {
   }
 }
 
-// A share of the error budget as a percentage, such as 0.02 %.
+// A share of the error budget as a percentage with two decimals, such as
+// 0.02 %, as Krönika shows it.
 function share(value) {
-  return `${Number((value * 100).toFixed(4))} %`;
+  return `${(value * 100).toFixed(2)} %`;
 }
 
 // What the run cost each SLO it named, with the band at its start.
