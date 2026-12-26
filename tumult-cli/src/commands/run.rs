@@ -583,7 +583,7 @@ async fn auto_ingest_journal(
 ) -> Result<(bool, Option<String>)> {
     use tumult_lake::AnalyticsBackend;
 
-    // Dual-mode: ClickHouse if configured (deprecated, 3.1 removes it),
+    // Dual-mode: ClickHouse if configured (deprecated, a later release removes it),
     // DuckDB otherwise
     if tumult_clickhouse::ClickHouseConfig::is_configured() {
         events::clickhouse_deprecated();

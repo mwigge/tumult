@@ -289,6 +289,10 @@ The demo and the servers:
 - An experiment with a "/" in its name is found again when a finding asks to run it again.
 - A finding of old evidence runs the newest registered experiment of that discipline again, or drafts a test that fits. It looked for an experiment with the name of the discipline.
 - MCP: a full path that begins with the name the operator gave the workspace is taken also when the workspace is a link or lies behind one. Before, the server knew only the folder the link leads to, and refused such a path as one outside the workspace.
+- `GET /api/approvals` gives the id of a run once. Each waiting run had it a second time, as `run_id_1`.
+- `tumult validate` refuses more than 500 connections for `exhaust-connections` of PostgreSQL. It took up to 10,000, and the step then failed.
+- The help of `tumult mcp serve` says what the shared token may do and when the server needs one. The help for ClickHouse names no release that is already out, and the Webhooks page says that a failed delivery is tried again.
+- Performance lab: the lesson "Catch a regression between builds" says that other work on the machine can hide the difference.
 
 ### Security
 

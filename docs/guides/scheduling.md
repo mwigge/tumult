@@ -81,30 +81,20 @@ flowchart TD
 The worker and the states of a run are in
 [runs, approvals and roles](../architecture/runs-and-approvals.md).
 
-- The first fire is one interval after creation.
-- A scheduled run goes through the same tier check and approval as any run,
-  so a production run still waits for approval. Outside production a run of an
-  [allowed test](execution-bindings.md) does not. Its actor is the person who
-  made the schedule, and it shows in the audit trail. In production that
-  person can not approve it: see
-  [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run).
-- After the daemon was down, a schedule fires once on the first tick back.
-  Missed fires do not pile up.
-- A full run queue tries again on the next tick. A definition that no longer
-  resolves moves on to its next fire, so it does not fail every tick.
-- A plan that the daemon could not run gets no schedule: the request is a 422
-  with each step and its rule.
-- When the tool policy refuses the plan later, the fire makes a run that has
-  failed at once. Its error names the step and the rule, no step starts, and no
-  one is asked to approve it. **Last run** on the Schedules page leads to it,
-  and the daemon logs `schedule.run.refused`.
-- A fire that an SLO holds makes no run, so **Last run** stays the one before.
-- While the last run of a schedule waits for an approval, its next fires ask for
-  no other one. **Last run** says `waits for approval` and leads to it, and the
-  page **Approvals** names the schedule.
-- A client that says it is an agent makes no schedule of a test with a fault, and
-  turns none on: its runs could start with nobody who looks at them.
-- `TUMULTD_SCHEDULE_TICK_S` sets the tick (default 30, at least 1).
+| Case | What happens |
+|---|---|
+| The first fire | One interval after creation |
+| Tier and approval | A scheduled run goes through the same tier check and approval as any run, so a production run still waits for approval. Outside production a run of an [allowed test](execution-bindings.md) does not |
+| The actor | The person who made the schedule. It shows in the audit trail. In production that person can not approve the run: see [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run) |
+| The daemon was down | A schedule fires once on the first tick back. Missed fires do not pile up |
+| The run queue is full | The schedule tries again on the next tick |
+| The definition no longer resolves | The schedule moves on to its next fire, so it does not fail every tick |
+| The daemon could not run the plan | It gets no schedule: the request is a 422 with each step and its rule |
+| The tool policy refuses the plan later | The fire makes a run that has failed at once. Its error names the step and the rule, no step starts, and no one is asked to approve it. **Last run** on the Schedules page leads to it, and the daemon logs `schedule.run.refused` |
+| An SLO holds the fire | It makes no run, so **Last run** stays the one before |
+| The last run waits for an approval | The next fires ask for no other one. **Last run** says `waits for approval` and leads to it, and the page **Approvals** names the schedule |
+| A client that says it is an agent | It makes no schedule of a test with a fault, and turns none on: its runs could start with nobody who looks at them |
+| `TUMULTD_SCHEDULE_TICK_S` | Sets the tick (default 30, at least 1) |
 
 ## Without the daemon
 

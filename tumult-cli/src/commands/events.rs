@@ -64,12 +64,12 @@ pub(super) fn auto_ingest_failed(error: &anyhow::Error) {
     );
 }
 
-/// The run writes its journal to `ClickHouse`, a store that Tumult 3.1
-/// removes.
+/// The run writes its journal to `ClickHouse`, a store that a
+/// later release removes.
 pub(super) fn clickhouse_deprecated() {
     tracing::warn!(
         name: "cli.clickhouse.deprecated",
-        "the ClickHouse store is deprecated and Tumult 3.1 removes it; unset TUMULT_CLICKHOUSE_URL to write to the lake"
+        "the ClickHouse store is deprecated and a later release removes it; unset TUMULT_CLICKHOUSE_URL to write to the lake"
     );
 }
 

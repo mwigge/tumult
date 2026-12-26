@@ -302,7 +302,10 @@ fn expired_pending_lists_only_stale_gated_runs() {
         reader.expired_pending_approvals(50).unwrap(),
         ["run-stale".to_string()]
     );
-    assert_eq!(reader.approvals_queue().unwrap().len(), 2);
+    let queue = reader.approvals_queue().unwrap();
+    assert_eq!(queue.len(), 2);
+    assert_eq!(queue[0]["run_id"], "run-stale");
+    assert!(queue[0].get("run_id_1").is_none(), "{}", queue[0]);
     assert_eq!(reader.approvals_list(10).unwrap().len(), 2);
 }
 
