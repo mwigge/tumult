@@ -497,7 +497,7 @@ created_at_ns = { meaning = "When the token was made, in ns since 1970 UTC.", ex
 last_used_at_ns = { meaning = "When the token was last used, in ns since 1970 UTC.", example = "NULL" }
 revoked = { meaning = "True when the token was revoked.", example = "false" }
 expires_at_ns = { meaning = "When the token stops working, in ns since 1970 UTC. NULL for never.", example = "NULL" }
-kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. `api` on the rows stored before schema v35.", example = "api" }
+kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `api` on the rows stored before schema v35.", example = "api" }
 
 [sessions]
 page = "other"
