@@ -3,6 +3,7 @@
 //! undo, and one that never comes back. The stand-in lets in only the user
 //! that the registered steps name, as the server does.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -22,11 +23,39 @@ use tumult_intelligence::generator::{
     generate, target_of_definition, Candidate, FitTable, Knowledge, Property, Target,
 };
 
-/// A second of a draft in the time of the test.
-const SECOND: f64 = 0.05;
+/// How long a second of a draft takes in a test, in seconds.
+#[derive(Clone, Copy)]
+struct Second(f64);
 
-fn seconds(of_the_draft: f64) -> Duration {
-    Duration::from_secs_f64(of_the_draft * SECOND)
+impl Second {
+    fn times(self, of_the_draft: f64) -> Duration {
+        Duration::from_secs_f64(of_the_draft * self.0)
+    }
+}
+
+/// The second of the first try of a run, and of each next one until it ends as
+/// it should. The times of a draft are the same shares of each other at every
+/// length, so a wrong rule or draft fails each try. How much later than asked
+/// a busy machine wakes a thread does not grow with the second. macOS was some
+/// 0.3 s late: six seconds of a draft in the first try, and a small part of
+/// one in the last.
+const SECONDS: [Second; 4] = [Second(0.05), Second(0.2), Second(0.8), Second(2.0)];
+
+/// The journal of `run`, tried with each of [`SECONDS`] until it is `wanted`.
+fn tried(wanted: impl Fn(Second, &Journal) -> bool, run: impl Fn(Second) -> Journal) -> Journal {
+    let [first, longer @ ..] = SECONDS;
+    let (mut second, mut journal) = (first, run(first));
+    for next in longer {
+        if wanted(second, &journal) {
+            break;
+        }
+        (second, journal) = (next, run(next));
+    }
+    journal
+}
+
+fn completed(_: Second, journal: &Journal) -> bool {
+    journal.status == ExperimentStatus::Completed
 }
 
 /// What the target does now.
@@ -41,6 +70,7 @@ enum Now {
 
 /// A target and the tools that reach it.
 struct StandIn {
+    second: Second,
     now: Mutex<Now>,
     comes_back: bool,
     /// The arguments that let a step in, such as the user of the server: a
@@ -97,7 +127,7 @@ impl StandIn {
     fn hangs_for(&self, of_the_draft: f64) {
         let for_ever = Duration::from_secs(3_600);
         let length = if self.comes_back {
-            seconds(of_the_draft)
+            self.second.times(of_the_draft)
         } else {
             for_ever
         };
@@ -111,7 +141,7 @@ impl StandIn {
             Now::Down => answered(false, "refused"),
             Now::Hangs(until) => {
                 let left = until.saturating_duration_since(Instant::now());
-                let waits = seconds(timeout_s);
+                let waits = self.second.times(timeout_s);
                 // sleep: the target hangs, and the probe waits for it
                 std::thread::sleep(left.min(waits));
                 answered(left < waits, healthy(function))
@@ -166,28 +196,38 @@ impl ActivityExecutor for StandIn {
     }
 }
 
-/// Run `draft` against `target`, each second of it in the time of the test.
-fn run(draft: &str, target: StandIn) -> Journal {
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
-    run_on(draft, &executor)
+/// Run `draft` against `target`, until it completes: see [`tried`].
+fn run(draft: &str, target: &StandIn) -> Journal {
+    tried(completed, |second| run_once(draft, target, second))
 }
 
-fn run_on(draft: &str, executor: &Arc<dyn ActivityExecutor>) -> Journal {
+/// Run `draft` against a target as `target` is before any run.
+fn run_once(draft: &str, target: &StandIn, second: Second) -> Journal {
+    let target = StandIn {
+        second,
+        ..up(target.comes_back, &target.lets_in)
+    };
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
+    run_on(draft, &executor, second)
+}
+
+/// Run `draft`, each second of it as long as `second`.
+fn run_on(draft: &str, executor: &Arc<dyn ActivityExecutor>, second: Second) -> Journal {
     let mut experiment = parse_experiment(draft).expect("a draft parses");
     for step in experiment
         .method
         .iter_mut()
         .chain(&mut experiment.rollbacks)
     {
-        step.pause_after_s = step.pause_after_s.map(|pause| pause * SECOND);
+        step.pause_after_s = step.pause_after_s.map(|pause| pause * second.0);
     }
     for guard in &mut experiment.guards {
-        guard.back_within_s = guard.back_within_s.map(|limit| limit * SECOND);
+        guard.back_within_s = guard.back_within_s.map(|limit| limit * second.0);
     }
     let sampling = SamplingConfig {
-        interval: seconds(1.0),
-        recovery_timeout: seconds(30.0),
-        recovery_interval: seconds(1.0),
+        interval: second.times(1.0),
+        recovery_timeout: second.times(30.0),
+        recovery_interval: second.times(1.0),
         ..SamplingConfig::default()
     };
     let config = RunConfig {
@@ -201,6 +241,7 @@ fn run_on(draft: &str, executor: &Arc<dyn ActivityExecutor>) -> Journal {
 
 fn up(comes_back: bool, lets_in: &BTreeMap<String, String>) -> StandIn {
     StandIn {
+        second: SECONDS[0],
         now: Mutex::new(Now::Up),
         comes_back,
         lets_in: lets_in.clone(),
@@ -267,8 +308,18 @@ fn one_of_each() -> BTreeMap<String, Candidate> {
 
 #[test]
 fn a_draft_passes_on_a_target_that_comes_back() {
+    let failed_looks = |journal: &Journal| {
+        let during = journal.during_result.as_ref();
+        during.is_some_and(|during| during.probes.iter().any(|probe| probe.breach_count > 0))
+    };
     for (function, candidate) in one_of_each() {
-        let journal = run(&candidate.draft, up(true, &BTreeMap::new()));
+        let takes_it_down = function.contains("container");
+        let as_wanted = |second, journal: &Journal| {
+            completed(second, journal) && (failed_looks(journal) || !takes_it_down)
+        };
+        let journal = tried(as_wanted, |second| {
+            run_once(&candidate.draft, &up(true, &BTreeMap::new()), second)
+        });
         assert_eq!(
             journal.status,
             ExperimentStatus::Completed,
@@ -278,11 +329,8 @@ fn a_draft_passes_on_a_target_that_comes_back() {
         );
         assert!(journal.rollback_results.is_empty(), "{function}");
         let down = TAKES_DOWN.contains(&function.as_str());
-        let failed_looks = journal
-            .during_result
-            .as_ref()
-            .is_some_and(|during| during.probes.iter().any(|probe| probe.breach_count > 0));
-        if function.contains("container") {
+        let failed_looks = failed_looks(&journal);
+        if takes_it_down {
             assert!(failed_looks, "{function} took the target down");
         }
         assert!(down || !failed_looks, "{function}");
@@ -294,7 +342,9 @@ fn a_target_that_does_not_come_back_halts_the_run_and_is_undone_once_more() {
     let each = one_of_each();
     for function in TAKES_DOWN {
         let candidate = &each[function];
-        let journal = run(&candidate.draft, up(false, &BTreeMap::new()));
+        // One try: nothing that comes late makes this target come back.
+        let target = up(false, &BTreeMap::new());
+        let journal = run_once(&candidate.draft, &target, SECONDS[0]);
         assert_eq!(
             journal.status,
             ExperimentStatus::Halted,
@@ -339,7 +389,7 @@ fn a_fault_that_a_caller_makes_longer_gets_the_guard_and_the_time_for_it() {
             Some(MAX_PLANNED_OUTAGE_S),
             "{function}"
         );
-        let journal = run(&made.draft, up(true, &BTreeMap::new()));
+        let journal = run(&made.draft, &up(true, &BTreeMap::new()));
         assert_eq!(journal.status, ExperimentStatus::Completed, "{function}");
     }
 }
@@ -431,7 +481,7 @@ fn each_candidate_of_the_shipped_files_reaches_its_target_as_the_file_does() {
             for candidate in &candidates {
                 threads.spawn(|| {
                     assert!(!candidate.draft.contains("password"), "{file}");
-                    let journal = run(&candidate.draft, up(true, &users));
+                    let journal = run(&candidate.draft, &up(true, &users));
                     let before = journal.steady_state_before.iter();
                     let said: Vec<_> = before
                         .flat_map(|state| &state.probe_results)
@@ -495,11 +545,11 @@ fn the_check_of_a_database_logs_in_as_the_user_of_the_fault() {
         // With another user no step of the draft runs, and nothing is hurt.
         let other = BTreeMap::from([("pg_user".to_string(), "root".to_string())]);
         assert_eq!(
-            run(&candidate.draft, up(true, &other)).status,
+            run_once(&candidate.draft, &up(true, &other), SECONDS[0]).status,
             ExperimentStatus::Aborted
         );
         assert_eq!(
-            run(&candidate.draft, up(true, &users)).status,
+            run(&candidate.draft, &up(true, &users)).status,
             ExperimentStatus::Completed
         );
     }
@@ -509,6 +559,7 @@ fn the_check_of_a_database_logs_in_as_the_user_of_the_fault() {
 /// does, and whose probe takes `look_s` seconds. `None`: the fault says it is
 /// done and does nothing, as `DEBUG SLEEP` on a server that refuses it.
 struct Slow {
+    second: Second,
     down_at: Mutex<Option<Instant>>,
     back_s: Option<f64>,
     look_s: f64,
@@ -529,9 +580,9 @@ impl ActivityExecutor for Slow {
         let down_at = *self.down_at.lock().unwrap();
         let down = down_at
             .zip(self.back_s)
-            .is_some_and(|(at, back_s)| at.elapsed() < seconds(back_s));
+            .is_some_and(|(at, back_s)| at.elapsed() < self.second.times(back_s));
         // sleep: the time that one look takes
-        std::thread::sleep(seconds(self.look_s));
+        std::thread::sleep(self.second.times(self.look_s));
         if down {
             answered(false, "starting")
         } else {
@@ -540,14 +591,15 @@ impl ActivityExecutor for Slow {
     }
 }
 
-fn run_slow(draft: &str, back_s: Option<f64>, look_s: f64) -> Journal {
+fn run_slow(draft: &str, back_s: Option<f64>, look_s: f64, second: Second) -> Journal {
     let target = Slow {
+        second,
         down_at: Mutex::new(None),
         back_s,
         look_s,
     };
     let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
-    run_on(draft, &executor)
+    run_on(draft, &executor, second)
 }
 
 /// A fault that did nothing shows nothing: the run does not pass, and says
@@ -556,7 +608,7 @@ fn run_slow(draft: &str, back_s: Option<f64>, look_s: f64) -> Journal {
 fn an_outage_that_no_look_saw_does_not_pass() {
     let each = one_of_each();
     for function in TAKES_DOWN {
-        let journal = run_slow(&each[function].draft, None, 0.05);
+        let journal = run_slow(&each[function].draft, None, 0.05, SECONDS[0]);
         assert_eq!(journal.status, ExperimentStatus::Failed, "{function}");
         let fault = &journal.method_results[0];
         assert_eq!(fault.status, ActivityStatus::Failed, "{function}");
@@ -565,11 +617,6 @@ fn an_outage_that_no_look_saw_does_not_pass() {
         assert!(said.contains("shows nothing"), "{function}: {said}");
     }
 }
-
-/// How often a run is tried until it ends as it should. macOS lets a thread
-/// sleep some hundred milliseconds longer than asked on a busy machine, and
-/// the limits of these runs are shorter. A wrong rule fails each try.
-const TRIES: usize = if cfg!(target_os = "macos") { 5 } else { 1 };
 
 /// The time in the title is the limit, however long one look takes.
 #[test]
@@ -586,32 +633,30 @@ fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
                 (30.0, ExperimentStatus::Halted),
             ] {
                 threads.spawn(move || {
-                    let limit = 10.0 * SECOND * 1_000.0;
-                    let in_time = |halt: &HaltRecord| {
+                    let limit_s = |Second(length)| 10.0 * length;
+                    let in_time = |second, halt: &HaltRecord| {
                         #[allow(clippy::cast_precision_loss)] // some milliseconds
                         let halted = halt.time_to_halt_ms as f64;
-                        halted < limit * 1.6 + 60.0
+                        halted < limit_s(second) * 1_600.0 + 60.0
                     };
-                    let as_wanted = |journal: &Journal| {
-                        journal.status == status && journal.halt.as_ref().is_none_or(in_time)
+                    let as_wanted = |second, journal: &Journal| {
+                        let halt = journal.halt.as_ref();
+                        journal.status == status && halt.is_none_or(|halt| in_time(second, halt))
                     };
-                    let mut journal = run_slow(&kill.draft, Some(back_s), look_s);
-                    let mut tries = 1;
-                    while !as_wanted(&journal) && tries < TRIES {
-                        journal = run_slow(&kill.draft, Some(back_s), look_s);
-                        tries += 1;
-                    }
+                    let last = Cell::new(SECONDS[0]);
+                    let journal = tried(as_wanted, |second| {
+                        last.set(second);
+                        run_slow(&kill.draft, Some(back_s), look_s, second)
+                    });
                     assert_eq!(
                         journal.status, status,
                         "a look of {look_s} s, back after {back_s} s: {:?}",
                         journal.halt
                     );
                     if let Some(halt) = journal.halt {
-                        assert!(
-                            halt.safe_condition.contains("back within 0.5 s"),
-                            "{halt:?}"
-                        );
-                        assert!(in_time(&halt), "{look_s}: {halt:?}");
+                        let limit = format!("back within {} s", limit_s(last.get()));
+                        assert!(halt.safe_condition.contains(&limit), "{halt:?}");
+                        assert!(in_time(last.get(), &halt), "{look_s}: {halt:?}");
                     }
                 });
             }
@@ -622,6 +667,7 @@ fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
 /// A server that hangs: a look waits for the end of the hang or for its own
 /// limit, and the step that makes it returns after a second.
 struct Hanging {
+    second: Second,
     until: Mutex<Option<Instant>>,
     hang_s: f64,
 }
@@ -630,16 +676,16 @@ impl ActivityExecutor for Hanging {
     fn execute(&self, activity: &Activity) -> ActivityOutcome {
         let (_, _, _, timeout_s) = call_of(activity);
         if activity.activity_type == tumult_core::types::ActivityType::Action {
-            *self.until.lock().unwrap() = Some(Instant::now() + seconds(self.hang_s));
+            *self.until.lock().unwrap() = Some(Instant::now() + self.second.times(self.hang_s));
             // sleep: the step waits for a refusal
-            std::thread::sleep(seconds(1.0));
+            std::thread::sleep(self.second.times(1.0));
             return answered(true, "done");
         }
         let until = *self.until.lock().unwrap();
         let left = until.map_or(Duration::ZERO, |until| {
             until.saturating_duration_since(Instant::now())
         });
-        let limit = seconds(timeout_s);
+        let limit = self.second.times(timeout_s);
         // sleep: the target hangs, and the probe waits for it
         std::thread::sleep(left.min(limit));
         answered(left < limit, "PONG")
@@ -678,13 +724,16 @@ fn the_shortest_hang_that_a_draft_takes_is_seen() {
             let hang_s = least as f64 / f64::from(in_a_second);
             for _ in 0..4 {
                 threads.spawn(move || {
-                    let target = Hanging {
-                        until: Mutex::new(None),
-                        hang_s,
-                    };
                     let draft = made(least).unwrap().draft;
-                    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
-                    let journal = run_on(&draft, &executor);
+                    let journal = tried(completed, |second| {
+                        let target = Hanging {
+                            second,
+                            until: Mutex::new(None),
+                            hang_s,
+                        };
+                        let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
+                        run_on(&draft, &executor, second)
+                    });
                     assert_eq!(
                         journal.status,
                         ExperimentStatus::Completed,

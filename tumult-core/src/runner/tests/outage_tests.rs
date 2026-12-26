@@ -43,8 +43,29 @@ const fn ms(ms: u64) -> Duration {
 }
 
 fn run(target: Target, method_ms: u32, min_breaches: u32) -> Journal {
-    let executor: Arc<dyn ActivityExecutor> = Arc::new(target);
-    run_on(&guarded(method_ms, min_breaches), &executor)
+    run_slower(1, target, method_ms, min_breaches)
+}
+
+/// [`run`], with every time of it `by` times as long.
+fn run_slower(by: u32, target: Target, method_ms: u32, min_breaches: u32) -> Journal {
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(Target {
+        down: target.down.map(|(after, down)| (after * by, down * by)),
+        look: target.look * by,
+        ..target
+    });
+    let exp = slower(by, guarded(method_ms, min_breaches));
+    run_each(ms(20) * by, &exp, &executor)
+}
+
+/// `exp`, with the pause of its fault and the limit of its guard `by` times as
+/// long.
+fn slower(by: u32, mut exp: Experiment) -> Experiment {
+    let by = f64::from(by);
+    let pause = &mut exp.method[0].pause_after_s;
+    *pause = pause.map(|pause| pause * by);
+    let limit = &mut exp.guards[0].back_within_s;
+    *limit = limit.map(|limit| limit * by);
+    exp
 }
 
 /// A method of `method_ms` whose guard gives the target 300 ms.
@@ -68,29 +89,43 @@ fn guarded(method_ms: u32, min_breaches: u32) -> Experiment {
 }
 
 fn run_on(exp: &Experiment, executor: &Arc<dyn ActivityExecutor>) -> Journal {
+    run_each(ms(20), exp, executor)
+}
+
+/// Run `exp` with a look each `interval`.
+fn run_each(interval: Duration, exp: &Experiment, executor: &Arc<dyn ActivityExecutor>) -> Journal {
     let sampling = SamplingConfig {
-        interval: ms(20),
+        interval,
         ..fast_sampling()
     };
     let controls = Arc::new(ControlRegistry::new());
     run_experiment_with_sampling(exp, executor, &controls, &default_config(), &sampling).unwrap()
 }
 
-/// How often a run is tried until it ends as it should. macOS lets a thread
-/// sleep some hundred milliseconds longer than asked on a busy machine, and
-/// the limits of these runs are shorter. A wrong rule fails each try.
-const TRIES: usize = if cfg!(target_os = "macos") { 5 } else { 1 };
+/// How many times as long a run takes in each try, until it ends as it
+/// should. A rule holds for a share of the limit, and so at every length: a
+/// wrong one fails each try. How much later than asked a busy machine wakes a
+/// thread does not grow with the run. macOS was some 0.3 s late: more than the
+/// slack of the first try, and a small part of the longest one.
+const TIMES_AS_LONG: [u32; 3] = [1, 4, 16];
 
-/// The journal of `run`, tried until it ends with `status`, [`TRIES`] times
-/// at most.
-fn ends_with(status: &ExperimentStatus, run: impl Fn() -> Journal) -> Journal {
-    let mut journal = run();
-    let mut tries = 1;
-    while journal.status != *status && tries < TRIES {
-        journal = run();
-        tries += 1;
+/// The journal of `run`, tried at each length of [`TIMES_AS_LONG`] until it is
+/// `wanted`, and the length of that try.
+fn tried(wanted: impl Fn(u32, &Journal) -> bool, run: impl Fn(u32) -> Journal) -> (u32, Journal) {
+    let [mut by, longer @ ..] = TIMES_AS_LONG;
+    let mut journal = run(by);
+    for next in longer {
+        if wanted(by, &journal) {
+            break;
+        }
+        (by, journal) = (next, run(next));
     }
-    journal
+    (by, journal)
+}
+
+/// The journal of `run`, [`tried`] until it ends with `status`.
+fn ends_with(status: &ExperimentStatus, run: impl Fn(u32) -> Journal) -> Journal {
+    tried(|_, journal| journal.status == *status, run).1
 }
 
 fn target(down: Option<(u64, u64)>, look_ms: u64) -> Target {
@@ -104,8 +139,8 @@ fn target(down: Option<(u64, u64)>, look_ms: u64) -> Target {
 #[test]
 fn a_target_that_is_back_in_time_passes_however_many_looks_failed() {
     for look_ms in [1, 60] {
-        let journal = ends_with(&ExperimentStatus::Completed, || {
-            run(target(Some((0, 120)), look_ms), 450, 1)
+        let journal = ends_with(&ExperimentStatus::Completed, |by| {
+            run_slower(by, target(Some((0, 120)), look_ms), 450, 1)
         });
         assert_eq!(
             journal.status,
@@ -118,12 +153,24 @@ fn a_target_that_is_back_in_time_passes_however_many_looks_failed() {
 
 #[test]
 fn a_target_that_is_not_back_in_time_halts_the_run_at_the_limit() {
+    let at_the_limit = |by, halt: &HaltRecord| {
+        let by = u64::from(by);
+        (300 * by..700 * by).contains(&halt.time_to_halt_ms)
+    };
     for look_ms in [1, 60] {
-        let journal = run(target(Some((0, 5_000)), look_ms), 2_000, 100);
+        let halts = |by, journal: &Journal| {
+            let halt = journal.halt.as_ref();
+            halt.is_some_and(|halt| at_the_limit(by, halt))
+        };
+        let (by, journal) = tried(halts, |by| {
+            run_slower(by, target(Some((0, 5_000)), look_ms), 2_000, 100)
+        });
         assert_eq!(journal.status, ExperimentStatus::Halted, "{look_ms} ms");
         let halt = journal.halt.unwrap();
-        assert!((300..700).contains(&halt.time_to_halt_ms), "{halt:?}");
-        assert_eq!(halt.safe_condition, "back within 0.3 s, with regex /ok/");
+        assert!(at_the_limit(by, &halt), "{by} times as long: {halt:?}");
+        let limit = 0.3 * f64::from(by);
+        let safe = format!("back within {limit} s, with regex /ok/");
+        assert_eq!(halt.safe_condition, safe);
         assert_eq!(halt.observed.as_deref(), Some("down"));
         assert_eq!(journal.rollback_results.len(), 1);
     }
@@ -134,8 +181,8 @@ fn a_target_that_is_not_back_in_time_halts_the_run_at_the_limit() {
 fn a_short_method_does_not_hide_a_target_that_is_not_back() {
     let journal = run(target(Some((0, 5_000)), 1), 60, 1);
     assert_eq!(journal.status, ExperimentStatus::Halted);
-    let journal = ends_with(&ExperimentStatus::Completed, || {
-        run(target(Some((0, 150)), 1), 60, 1)
+    let journal = ends_with(&ExperimentStatus::Completed, |by| {
+        run_slower(by, target(Some((0, 150)), 1), 60, 1)
     });
     assert_eq!(journal.status, ExperimentStatus::Completed);
 }
@@ -167,19 +214,15 @@ impl ActivityExecutor for Spans {
     }
 }
 
-/// The loop, with a limit of 300 ms, a look each 50 ms and two breaches.
-fn looked_at(down: &[(u64, u64)]) -> Journal {
+/// The loop, with a limit of 300 ms, a look each 50 ms and two breaches, and
+/// every time of it `by` times as long.
+fn looked_at(by: u32, down: &[(u64, u64)]) -> Journal {
+    let longer = |(from, to): &(u64, u64)| (from * u64::from(by), to * u64::from(by));
     let executor: Arc<dyn ActivityExecutor> = Arc::new(Spans {
-        down: down.to_vec(),
+        down: down.iter().map(longer).collect(),
         hit: Mutex::new(None),
     });
-    let sampling = SamplingConfig {
-        interval: ms(50),
-        ..fast_sampling()
-    };
-    let exp = guarded(600, 2);
-    let controls = Arc::new(ControlRegistry::new());
-    run_experiment_with_sampling(&exp, &executor, &controls, &default_config(), &sampling).unwrap()
+    run_each(ms(50) * by, &slower(by, guarded(600, 2)), &executor)
 }
 
 #[test]
@@ -218,7 +261,7 @@ fn the_guard_looks_once_more_at_the_limit_and_then_counts_as_any_other() {
         ("down only after the limit", &[(400, 9_000)], Halted),
     ] {
         for _ in 0..3 {
-            let journal = ends_with(&status, || looked_at(down));
+            let journal = ends_with(&status, |by| looked_at(by, down));
             assert_eq!(journal.status, status, "{what}: {:?}", journal.halt);
         }
     }
@@ -234,15 +277,11 @@ fn the_look_at_the_limit_has_a_limit_of_its_own() {
     ] {
         let mut exp = guarded(2_000, 1);
         exp.guards[0].back_within_s = Some(1.2);
-        let sampling = SamplingConfig {
-            interval: ms(200),
-            ..fast_sampling()
-        };
-        let controls = Arc::new(ControlRegistry::new());
-        let config = default_config();
-        let journal = ends_with(&status, || {
-            let executor: Arc<dyn ActivityExecutor> = Arc::new(target(Some((0, 1_150)), look_ms));
-            run_experiment_with_sampling(&exp, &executor, &controls, &config, &sampling).unwrap()
+        let journal = ends_with(&status, |by| {
+            let down = (0, 1_150 * u64::from(by));
+            let look_ms = look_ms * u64::from(by);
+            let executor: Arc<dyn ActivityExecutor> = Arc::new(target(Some(down), look_ms));
+            run_each(ms(200) * by, &slower(by, exp.clone()), &executor)
         });
         assert_eq!(journal.status, status, "{look_ms} ms: {:?}", journal.halt);
     }
