@@ -516,7 +516,9 @@ async fn a_run_that_never_started_does_not_say_that_it_started_without_an_approv
     let p = people(srv).await;
     p.srv.runs.runs_in(Some("lab".into()));
     let base = &p.srv.base;
-    let id = register(base, &p.root, &WHOLE_FAULT).await;
+    // The executor holds a step with such a name.
+    let held = WHOLE_FAULT.replace("name: break-it", "name: hold-it");
+    let id = register(base, &p.root, &held).await;
     let test = json!({"registry_id": id, "env": "dev"});
     let (_, made) = ask(&p, &p.root, PATH, test.clone()).await;
     let (_, first) = ask(&p, &p.root, "/api/runs", test.clone()).await;

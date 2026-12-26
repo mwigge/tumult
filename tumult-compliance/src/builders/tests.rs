@@ -3716,7 +3716,7 @@ fn a_long_list_of_runs_without_an_approval_is_of_its_scope_and_says_when_it_is_c
             .unwrap();
     };
     add("the-old-one".into(), "dev", BASE_NS);
-    for n in 0..501 {
+    for n in 0..500 {
         add(format!("lab-{n}"), "lab", BASE_NS + 1 + n);
     }
     let listed = |env: &str| {
@@ -3741,6 +3741,8 @@ fn a_long_list_of_runs_without_an_approval_is_of_its_scope_and_says_when_it_is_c
         (rows, cut)
     };
     assert_eq!(listed("dev"), (Some(1), false));
+    assert_eq!(listed("lab"), (Some(500), false));
+    add("one-more".into(), "lab", BASE_NS);
     assert_eq!(listed("lab"), (Some(500), true));
 }
 
