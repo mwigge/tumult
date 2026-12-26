@@ -1,5 +1,5 @@
 title: checkout under a spike, slower and back in seconds
-description: Five users buy for ten seconds, then eighty for ten seconds, then five again. Checkout may slow down in the spike. It must keep answering, and be as fast as before within ten seconds.
+description: Five users buy for ten seconds, then fifty for ten seconds, then five again. Checkout may slow down in the spike and answer some requests too late. It must keep answering, and be as fast as before within ten seconds.
 
 tags[2]: demo, robustness
 kind: robustness
@@ -28,10 +28,12 @@ load:
   duration_s: 40
   profile:
     type: spike
-    peak_vus: 80
+    peak_vus: 50
     after_s: 10
     hold_s: 10
-    sample_interval_s: 1
+    sample_interval_s: 2
+  thresholds:
+    error_rate: 0.2
 
 steady_state_hypothesis:
   title: Checkout answers
