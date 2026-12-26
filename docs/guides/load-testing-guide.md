@@ -185,13 +185,21 @@ no windows, so with k6 their verdict is `inconclusive`.
 
 ![A soak that drifts: the p95 of twelve soak windows grows from about 100 ms to about 155 ms. The median of the first quarter, windows 1 to 3, is 100 ms. The median of the last quarter, windows 10 to 12, is 150 ms. The drift is 50 percent](../images/3.0/charts/load-soak-drift.png)
 
+For a soak:
+
 ```toon
-nfr[2]:
+nfr[1]:
   - id: p95-drift
     kind: latency
     metric: load.p95_drift_pct
     operator: lte
     threshold: 20
+```
+
+For a spike with `sample_interval_s`:
+
+```toon
+nfr[1]:
   - id: back-after-spike
     kind: recovery
     metric: load.spike_recovery_s
