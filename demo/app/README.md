@@ -115,7 +115,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 From the repository root, `make demo-test` runs `cargo fmt --check`, clippy and
-the tests of this crate and the two other demo crates, each with its own lock
+the tests of this crate and of `demo/traffic`, each with its own lock
 file. CI runs it in the job "Demo crates".
 
 ## Source map
