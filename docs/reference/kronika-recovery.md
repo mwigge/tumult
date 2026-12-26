@@ -179,11 +179,11 @@ Route `/slos/new`. How do I write a new SLO?
 
 | Step | What you fill in | Data from |
 |---|---|---|
-| 1. Start | A proposal of the telemetry, or a blank SLO. A service narrows the proposals; they read 7, 14 or 30 days. **Use** fills the steps | `GET /api/slo/suggest`; [`spans`, `metric_histograms`](../operate/lake-tables.md#telemetry) |
+| 1. Start from | A proposal of the telemetry, or a blank SLO. A service narrows the proposals; they read 7, 14 or 30 days. **Use** fills the steps | `GET /api/slo/suggest`; [`spans`, `metric_histograms`](../operate/lake-tables.md#telemetry) |
 | 2. SLI | What counts as a good event | none |
 | 3. Target and window | The target, the window and the error budget as a time | none |
-| 4. Alerts and function | The page and ticket alerts, and the DORA function | none |
-| 5. Check and save | The id and the name, a check of the file, then **Save as draft** (Operator) | `POST /api/slo/check`, `POST /api/slos`; writes [`slo_definitions`](../operate/lake-tables.md#slos) |
+| 4. Alerts and DORA | The page and ticket alerts, and the DORA function | none |
+| 5. Name and review | The id and the name, **Check the SLO**, then **Save as draft** (Operator) | `POST /api/slo/check`, `POST /api/slos`; writes [`slo_definitions`](../operate/lake-tables.md#slos) |
 
 - `/slos/new?from={id}`, the **Edit** link of an SLO page, starts from the
   saved SLO, under the title **Edit SLO**. Alerts other than the page and

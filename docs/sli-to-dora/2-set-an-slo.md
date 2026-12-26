@@ -12,6 +12,18 @@ summary: "Pick a target and a window, read the error budget it gives, save the S
 An active SLO with an error budget. In the example: **Jobs are accepted**,
 99.5 % of the jobs over 28 days. Only an active SLO counts for DORA.
 
+```mermaid
+flowchart LR
+  accTitle: Step 2 of 6: set an SLO and its budget
+  accDescr: Step 2 takes the SLI of step 1, the proposal of /jobs. You set a target and a window, save a draft, and a second person activates it. It gives an active SLO with an error budget. Step 3 tests it.
+  prev["Step 1: pick an SLI"] --> input["The proposal of /jobs"]
+  input --> step["Step 2: set an SLO and its budget<br/>target, window, save as draft,<br/>a second person activates"]
+  step --> out["An active SLO<br/>with an error budget"]
+  out --> next["Step 3: test it"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
 ## Before you start
 
 - You picked an SLI, as in [1. Pick an SLI](1-pick-an-sli.md).
@@ -49,7 +61,7 @@ releases and fix reliability first.
 
 3. Under **4 · Alerts and DORA**, pick the criticality. Name the function
    the service supports, such as `cif-0001`, Order processing of Demo
-   Firm. Keep the two alerts **Page** and **Ticket**.
+   Firm. Tick the two alerts **Page** and **Ticket**: a proposal has none.
 4. Under **5 · Name and review**, give an **Id** and a **Name**. Select
    **Check the SLO**. The page shows the file, or the rule the SLO breaks.
 5. Select **Save as draft**. In the demo, use a new id, such as
@@ -59,8 +71,8 @@ releases and fix reliability first.
 
 6. Ask a second person to activate it. The person who saved a draft may
    not activate it. In the demo, sign in as `bob`, with the password that
-   `make demo` printed. Open the draft **The status of a job answers** and
-   select **Activate**.
+   `make demo` printed. Open your draft and select **Activate**. The demo
+   also has a draft of its own to try, **The status of a job answers**.
 
    ![An approver on the page of a draft SLO, with the button Activate](../images/3.1.2/screenshots/slo-activate.png)
 

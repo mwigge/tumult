@@ -52,6 +52,7 @@ puts these names on the `resilience.load` span:
 | `resilience.load.thresholds_met` | `true` | at the end |
 | `resilience.load.duration_s` | `60.11` | at the end |
 | `resilience.load.planned_windows`, `.completed_windows` | `3`, `3` | at the end |
+| `resilience.load.unanswered_windows`, `.lost_to_unanswered` | `0`, `0` | at the end |
 | `resilience.load.aborted`, `.truncated` | `false`, `false` | at the end |
 
 The values at the end are rounded here; the span has every digit.

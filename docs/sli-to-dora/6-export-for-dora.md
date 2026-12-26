@@ -19,6 +19,18 @@ Three sets of files, each for one reader:
 
 The files hold evidence, not a verdict. No export names a person.
 
+```mermaid
+flowchart LR
+  accTitle: Step 6 of 6: export for DORA
+  accDescr: Step 6 takes the run of step 3 in Krönika. It gives three sets of files: template B_06.01 of the register of information as CSV for your authority, the OSCAL results as JSON for your auditor, and the testing year report R6 as PDF for your management body.
+  input["The run of step 3,<br/>in Krönika"] --> step["Step 6: export for DORA"]
+  step --> roi["B_06.01, CSV:<br/>your authority"]
+  step --> oscal["OSCAL results, JSON:<br/>your auditor"]
+  step --> report["Testing year report (R6), PDF:<br/>your management body"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
 ## Before you start
 
 - The demo stack is up, and the run of [3. Test it](3-test-it.md) is in

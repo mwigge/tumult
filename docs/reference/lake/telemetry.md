@@ -15,6 +15,79 @@ What services send to the daemon over OTLP, and what the daemon keeps from it.
 **Null**: `yes` when the column can be empty. A time that ends in `_ns`
 is nanoseconds since 1970 in UTC.
 
+## Example queries
+
+Run each with `tumult analyze --query "<SELECT>"`. The rows are from a
+daemon that received two runs of `tumult run` with
+`OTEL_EXPORTER_OTLP_ENDPOINT` set. Yours differ.
+
+The spans the lake holds, by name:
+
+```sql
+SELECT span_name, count(*) AS spans
+FROM spans
+GROUP BY ALL
+ORDER BY spans DESC
+LIMIT 6
+```
+
+```text
+span_name                     spans
+script.execute                41
+resilience.probe              13
+resilience.hypothesis.before  2
+resilience.hypothesis.after   2
+resilience.analytics.ingest   2
+resilience.action             2
+```
+
+The spans of one run:
+
+```sql
+SELECT span_name, service_name, duration_ns // 1000000 AS ms
+FROM spans
+WHERE experiment_name = 'Lake tour'
+ORDER BY ts_ns
+```
+
+```text
+span_name                    service_name  ms
+resilience.experiment        tumult        3078
+resilience.analytics.ingest  tumultd       70
+```
+
+The counters:
+
+```sql
+SELECT metric_name, count(*) AS points, sum(value) AS total
+FROM metric_sums
+GROUP BY ALL
+ORDER BY metric_name
+```
+
+```text
+metric_name                            points  total
+tumult.actions.total                   2       2.0000
+tumult.experiments.total               2       2.0000
+tumult.plugin.script.executions.total  1       41.0000
+tumult.probes.total                    4       13.0000
+```
+
+Which version of each service was seen where:
+
+```sql
+SELECT service_name, environment, service_version, deployments
+FROM service_version_sightings
+```
+
+```text
+service_name  environment  service_version  deployments
+tumult        NULL         3.1.2            1
+tumult        lab          3.1.2            1
+tumultd       NULL         3.1.2            1
+tumult        demo         3.1.2            1
+```
+
 <!-- lake-columns: start. Made by scripts/check-lake-docs.py --write from scripts/lake-docs/columns.toml. Do not edit by hand. -->
 
 ## `spans`

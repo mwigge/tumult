@@ -33,8 +33,8 @@ One row per run of an experiment, from its journal.
 | `rollback_count` | `BIGINT` | no | The number of rollback steps that ran. | `0` |
 | `hypothesis_before_met` | `BOOLEAN` | yes | Whether the steady state held before the method. NULL when the run had no hypothesis. | `true` |
 | `hypothesis_after_met` | `BOOLEAN` | yes | Whether the steady state held after the method. NULL when that check did not run. | `true` |
-| `estimate_accuracy` | `DOUBLE` | yes | 1.0 when the estimate of the run named the outcome it measured, else 0.0. NULL when the run has no such outcome. | `1.0` |
-| `resilience_score` | `DOUBLE` | yes | The score of the run: 1.0 when it completed, 0.0 when it did not. | `1.0` |
+| `estimate_accuracy` | `DOUBLE` | yes | 1.0 when the estimate of the run named the outcome it measured, else 0.0. NULL when the experiment has no estimate, and when the run has no such outcome. | `1.0` |
+| `resilience_score` | `DOUBLE` | yes | The score of the run: 1.0 when it completed, 0.0 when it did not. NULL when the experiment has no estimate. | `1.0` |
 | `test_kind` | `VARCHAR` | yes | The kind of test: chaos, performance, robustness, dr or security. | `dr` |
 | `rto_target_s` | `DOUBLE` | yes | The recovery time objective of the run, in seconds. | `5.0` |
 | `rpo_target_s` | `DOUBLE` | yes | The recovery point objective of the run, in seconds of data loss. | `NULL` |

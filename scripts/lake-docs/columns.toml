@@ -24,8 +24,8 @@ method_step_count = { meaning = "The number of method steps that ran.", example 
 rollback_count = { meaning = "The number of rollback steps that ran.", example = "0" }
 hypothesis_before_met = { meaning = "Whether the steady state held before the method. NULL when the run had no hypothesis.", example = "true" }
 hypothesis_after_met = { meaning = "Whether the steady state held after the method. NULL when that check did not run.", example = "true" }
-estimate_accuracy = { meaning = "1.0 when the estimate of the run named the outcome it measured, else 0.0. NULL when the run has no such outcome.", example = "1.0" }
-resilience_score = { meaning = "The score of the run: 1.0 when it completed, 0.0 when it did not.", example = "1.0" }
+estimate_accuracy = { meaning = "1.0 when the estimate of the run named the outcome it measured, else 0.0. NULL when the experiment has no estimate, and when the run has no such outcome.", example = "1.0" }
+resilience_score = { meaning = "The score of the run: 1.0 when it completed, 0.0 when it did not. NULL when the experiment has no estimate.", example = "1.0" }
 test_kind = { meaning = "The kind of test: chaos, performance, robustness, dr or security.", example = "dr" }
 rto_target_s = { meaning = "The recovery time objective of the run, in seconds.", example = "5.0" }
 rpo_target_s = { meaning = "The recovery point objective of the run, in seconds of data loss.", example = "NULL" }
@@ -497,7 +497,7 @@ created_at_ns = { meaning = "When the token was made, in ns since 1970 UTC.", ex
 last_used_at_ns = { meaning = "When the token was last used, in ns since 1970 UTC.", example = "NULL" }
 revoked = { meaning = "True when the token was revoked.", example = "false" }
 expires_at_ns = { meaning = "When the token stops working, in ns since 1970 UTC. NULL for never.", example = "NULL" }
-kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server and opens no other route than `GET /api/mcp/principal` and `POST /api/runs`. `api` on the rows stored before schema v35.", example = "api" }
+kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `api` on the rows stored before schema v35.", example = "api" }
 
 [sessions]
 page = "other"

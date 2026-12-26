@@ -111,7 +111,7 @@ a column of `spans`. Every other attribute goes in the `span_attrs` map.
 | `blast_radius` | `resilience.fault.blast_radius` |
 | `plugin_name` | `resilience.fault.plugin`, else `resilience.plugin.name` |
 | `target_system`, `target_technology` | `resilience.target.system`, `.technology` |
-| `target_environment` | `resilience.target.environment`, else `deployment.environment.name` |
+| `target_environment` | `resilience.target.environment`, else `deployment.environment.name`, else `deployment.environment` |
 
 A span attribute wins over a resource attribute of the same name.
 

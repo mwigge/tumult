@@ -12,6 +12,18 @@ summary: "Read the band at start and the budget a run burned on the run page, an
 The facts the run keeps about the SLO: the band at its start, the bad
 events it saw, and the share of the error budget it burned.
 
+```mermaid
+flowchart LR
+  accTitle: Step 4 of 6: read the evidence
+  accDescr: Step 4 takes the run of step 3, which names the SLO. On the page of the run, the panel SLO budget gives the band at start, the bad events and the budget burned. tumult slo check gives the same from an SLO file and a journal. Step 5 finds the run on the page of the SLO and in the DORA view.
+  prev["Step 3: test it"] --> input["A run that names the SLO"]
+  input --> step["Step 4: read the evidence<br/>the panel SLO budget,<br/>or tumult slo check"]
+  step --> out["Band at start, bad events,<br/>budget burned"]
+  out --> next["Step 5: see the budget<br/>and the score move"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
 ## Before you start
 
 - You ran a test that names the SLO, as in [3. Test it](3-test-it.md).
@@ -32,7 +44,7 @@ events it saw, and the share of the error budget it burned.
    |---|---|
    | **SLO** | The id of the SLO |
    | **Objectives** | The objectives of the run that name it |
-   | **Bad events** | The samples the run read, and how many were bad |
+   | **Bad events** | How many of the samples the run read were bad |
    | **Budget burned** | The share of the budget of one window the run spent |
    | **Downtime seen** | From the first bad sample to the first good one after the last bad one |
    | **Band at start** | The test advice of the SLO when the run started |
@@ -52,8 +64,9 @@ is met. It shows what a fault costs.
 - In the demo the band at start reads `care`: the advice of the SLO when the test started.
 - The budget burned is small, such as `0.02 %`. Two decimals keep a small
   cost from reading as `0 %`.
-- The band is empty when the run could not read the budget at its start.
-  The run ran all the same, and said why in a notice.
+- The band shows a dash when the run could not read the budget at its start.
+  When no SLO of the run has a band, the column is not there. The run ran
+  all the same, and said why in a notice.
 
 Below the panel, a run that names an SLO also reads each outage it saw
 against RTS 2024/1772. See
