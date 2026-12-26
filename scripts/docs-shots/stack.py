@@ -181,7 +181,13 @@ class Daemon:
         if self.process is None or self.process.poll() is not None:
             return
         self.process.send_signal(signal.SIGTERM)
-        self.process.wait(timeout=60)
+        try:
+            self.process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            # It waits for its running run, which holds a fault for minutes.
+            # Nothing of this stack is kept.
+            self.process.kill()
+            self.process.wait()
 
     def seed(self) -> None:
         """The seed of the demo, against this daemon."""
