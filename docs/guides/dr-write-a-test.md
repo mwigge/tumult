@@ -54,7 +54,7 @@ All other fields are in the [experiment format](experiment-format.md#the-section
 | 1 | `write-before-the-backup` | action | `tumult-db-postgres` `write-markers` | Writes 3 markers, and notes each in the ledger |
 | 2 | `back-up-the-database` | action | `tumult-db-postgres` `backup` | Backs up the database `orders` |
 | 3 | `write-after-the-backup` | action | `tumult-db-postgres` `write-markers` | Writes more markers, which the backup misses |
-| 4 | `lose-the-database` | action | `psql` | Drops the database. The one process step of the labs: the policy of the labs image lists it |
+| 4 | `lose-the-database` | action | `tumult-db-postgres` `drop-database` | Drops the database `orders`. On a daemon or MCP server the operator lists this function first, see [tumult tools](cli-reference.md#tumult-tools) |
 | 5 | `orders-app-lost-the-database` | probe | `tumult-http` `wait_until` | Waits until the app answers 503, at most 10 s |
 | 6 | `restore-the-backup` | action | `tumult-db-postgres` `restore` | Restores the backup |
 
