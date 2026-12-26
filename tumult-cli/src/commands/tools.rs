@@ -1586,7 +1586,7 @@ pub(crate) fn replace_file(
 
 /// Put the rename in the folder of `target` on the disk. Windows keeps
 /// the rename without it.
-fn sync_folder_of(target: &Path) -> Result<()> {
+pub(super) fn sync_folder_of(target: &Path) -> Result<()> {
     #[cfg(unix)]
     if let Some(folder) = target.parent() {
         std::fs::File::open(folder)

@@ -141,3 +141,19 @@ fn a_file_of_root_is_not_shown_as_one_a_service_could_have_written() {
     assert!(!not_of_root(&std::fs::symlink_metadata("/").unwrap()));
     assert!(not_of_root(&std::fs::symlink_metadata(&own).unwrap()));
 }
+
+/// The rename of a policy file counts as stored only once its folder is on
+/// the disk, so a folder that can not be read is an error.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_can_not_be_put_on_the_disk_is_an_error() {
+    use super::super::tools::sync_folder_of;
+    let dir = tempfile::tempdir().unwrap();
+    sync_folder_of(&dir.path().join("tools.toon")).unwrap();
+
+    let gone = dir.path().join("gone");
+    let error = sync_folder_of(&gone.join("tools.toon")).unwrap_err();
+
+    let wanted = format!("can not write the folder {}", gone.display());
+    assert_eq!(error.to_string(), wanted);
+}

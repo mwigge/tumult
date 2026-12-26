@@ -292,6 +292,13 @@ mod tests {
     }
 
     #[test]
+    fn the_executor_tells_the_arguments_of_each_function() {
+        for function in CloudExecutor.functions() {
+            assert!(!CloudExecutor.arguments(function).is_empty(), "{function}");
+        }
+    }
+
+    #[test]
     fn the_two_status_functions_are_probes() {
         assert_eq!(
             CloudExecutor.probes(),

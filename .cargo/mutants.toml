@@ -125,4 +125,12 @@ exclude_re = [
     "tumult-core/src/tool_policy/file\\.rs.*replace \\| with \\^ in open_without_waiting",
     # The flags of the lock file of the installs are different bits too.
     "tumult-plugin/src/packages/install\\.rs.*replace \\| with \\^ in lock_file",
+    # The flags of waitid are different bits too.
+    "tumult-agent-cli/src/runner\\.rs:208:.*replace \\| with \\^",
+    # The default of `refusals_of` refuses nothing: an empty `vec![]` is the
+    # same list.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::refusals_of -> .* with vec!\\[\\]",
+    # The twin of reader_uid for other systems than Unix is not compiled on
+    # Linux. The line pins it, so the Unix one is still mutated.
+    "tumult-cli/src/commands/tools\\.rs:1491:5: replace reader_uid -> u32",
 ]
