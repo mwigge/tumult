@@ -294,7 +294,7 @@ def drill(page: Page, browser: Browser, out: Path) -> None:
     expect(page.locator("#drill-panel")).to_be_visible()
     expect(page.locator("#drill-title")).to_have_text("A drill by hand")
     expect(page.locator("#drill-restore")).to_be_enabled(timeout=60000)
-    page.screenshot(path=str(out / "dr-drill.png"))
+    page.locator("#drill-panel").screenshot(path=str(out / "dr-drill.png"))
     page.locator("#drill-restore").click()
     expect(page.locator("#drill-restored .metric")).to_have_count(3, timeout=120000)
     expect(page.locator("#drill-counted")).to_contain_text("The backup holds")
@@ -435,6 +435,8 @@ def main() -> None:
             expect(page.locator(".lesson-card")).to_have_count(7)
             expect(page.locator("#lesson-title")).to_have_text("Back up and restore")
             expect(page.locator("#run-start")).to_be_disabled()
+            # The page scrolls to its lesson, and Your lab is at its top.
+            page.evaluate("window.scrollTo(0, 0)")
             page.screenshot(path=str(out / "dr-lab.png"))
 
             expect(page.locator("#lesson-steps li")).to_have_count(6)

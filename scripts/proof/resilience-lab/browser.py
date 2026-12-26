@@ -118,7 +118,7 @@ def payday(page: Page, out: Path) -> str:
     expect(page.locator("#lesson-steps li")).to_have_count(6)
     expect(page.locator("#lesson-promises li")).to_have_count(3)
     expect(page.locator("#run-start")).to_be_disabled()
-    page.screenshot(path=str(out / "resilience-payday.png"))
+    page.locator("#lesson-detail").screenshot(path=str(out / "resilience-payday.png"))
 
     page.get_by_label(ANSWER, exact=True).check()
     expect(page.locator("#run-start")).to_be_enabled()
@@ -259,7 +259,7 @@ def timeout_and_fallback(page: Page, out: Path) -> None:
     expect(page.locator("#run-checks")).to_contain_text("fallback")
     expect(page.locator("#auditor-reading")).to_contain_text("Art. 24(5)")
     targets_back(page)
-    page.locator("#run-panel").screenshot(
+    page.locator(".system-status").screenshot(
         path=str(out / "resilience-fallback-after.png")
     )
     expect(page.locator("#next-step")).to_have_text("Next lesson: The GameDay")
@@ -337,7 +337,7 @@ def gameday(page: Page, out: Path) -> None:
     expect(page.locator("#gameday-link")).to_be_visible()
     expect(page.locator("#kronika-runs a")).to_have_count(2)
     targets_back(page)
-    page.locator("#run-panel").screenshot(
+    page.locator(".system-status").screenshot(
         path=str(out / "resilience-gameday-after.png")
     )
     expect(page.locator("#next-step")).to_have_text(f"Next lesson: {EVIDENCE}")
@@ -449,11 +449,14 @@ def read_kronika(kronika: Page, links: list[str], runs: dict, out: Path) -> None
     objectives.screenshot(path=str(out / "kronika-evidence-p95.png"))
 
     kronika.goto(gamedays)
-    expect(kronika.get_by_text("lab resilience the GameDay").first).to_be_visible(
-        timeout=60000
-    )
-    kronika.screenshot(path=str(out / "kronika-evidence-gameday.png"), full_page=True)
+    day = kronika.locator("a.row-link", has_text="lab resilience the GameDay").first
+    expect(day).to_be_visible(timeout=60000)
     kronika.screenshot(path=str(out / "resilience-gameday-kronika.png"))
+    day.click()
+    score = kronika.get_by_test_id("gameday-score")
+    expect(score).to_contain_text("gold", timeout=60000)
+    expect(score).to_contain_text("Held under load")
+    kronika.screenshot(path=str(out / "kronika-evidence-gameday.png"), full_page=True)
 
     kronika.goto(dora)
     expect(kronika.get_by_test_id("dora-header")).to_contain_text(
@@ -568,6 +571,8 @@ def budget(page: Page, kronika: Page, out: Path) -> None:
     notice = page.locator("#notice")
     expect(notice).to_contain_text("does not allow this test now")
     expect(notice).to_contain_text("Krönika gives the band care")
+    # The reason is above the lessons, and the button far below them.
+    notice.evaluate("element => element.scrollIntoView({block: 'start'})")
     page.screenshot(path=str(out / "resilience-budget-refused.png"))
 
     page.get_by_label(SMALL, exact=True).check()
