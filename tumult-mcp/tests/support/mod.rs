@@ -45,6 +45,9 @@ fn program(workspace: &Path, home: &Path, lake: &Path, env: &[(&str, &str)]) -> 
     let mut command = Command::new(env!("CARGO_BIN_EXE_tumult-mcp"));
     command
         .current_dir(workspace)
+        // As a shell does: without it a server in a folder behind a link, such
+        // as each temp folder on macOS, does not know the name with the link.
+        .env("PWD", workspace)
         .env("HOME", home)
         .env("TUMULT_LAKE_PATH", lake)
         .env(

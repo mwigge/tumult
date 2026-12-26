@@ -196,6 +196,15 @@ impl TumultHandler {
         ))
     }
 
+    /// The `text` of a resource as its caller reads it: as in the answer of a
+    /// tool, over HTTP it names no folder of the server.
+    fn said_to_the_caller(&self, text: String) -> String {
+        match self.host_paths() {
+            Some(paths) => paths.hidden_in(&text),
+            None => text,
+        }
+    }
+
     /// Each of `user_paths` resolved as [`Self::resolve_path`] resolves one.
     fn resolve_paths(
         &self,

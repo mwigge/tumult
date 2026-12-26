@@ -98,6 +98,10 @@ path in the workspace, such as `days/journal.toon`. Every tool takes that path.
 The address of a file link has the workspace as its root:
 `file:///days/report.json`. No answer names a folder of the server.
 
+The workspace may be a link, or lie behind one. It then has two names: the one
+you gave it and the one the link leads to. A tool takes a full path that begins
+with either, and an answer over HTTP gives neither.
+
 The deployments that Tumult ships do this:
 
 | Deployment | Workspace | Lake |
