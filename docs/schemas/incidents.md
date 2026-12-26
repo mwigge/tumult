@@ -78,7 +78,9 @@ a contact address in field 1.8, which Tumult does not keep:
 }
 ```
 
-Import it, with `TUMULT_DAEMON_URL` set to the daemon:
+Import it, with `TUMULT_DAEMON_URL` set to the daemon. The legal entity
+must be in the register of the org file, as Demo Firm is in the demo.
+Another LEI refuses the import:
 
 ```bash
 tumult incident import incidents.json --format tumult
@@ -108,7 +110,9 @@ records:
 ```
 
 The demo has a longer file, with three reports of one incident and a
-`tumult` block: `demo/kronika/incidents/demo-incident.json`.
+`tumult` block: `demo/kronika/incidents/demo-incident.json`. Its days are
+placeholders such as `@D-30@`, which the demo fills in. So the file does
+not import as it is.
 
 ## When a report was sent
 
@@ -136,12 +140,14 @@ entity.
 | `workloads` | `workload` | The name of a workload | `api-worker` |
 | `tests` | `test` | The title of an experiment, exactly as its `title`, or the name of a manual record of a test discipline | `db-failover` |
 
+Import the file of the example above once more, with a link:
+
 ```bash
 tumult incident import incidents.json --format tumult --link test=db-failover
 ```
 
 ```text
-529900T8BM49AURSDO55 INC-1: created
+529900T8BM49AURSDO55 INC-1: updated
 not kept: 1.8 (personal or security data that Tumult does not store)
 warning: test 'db-failover' matches no run or manual record yet: a test link names an experiment by its title, and the incident closes once a run of that title passes
 ```
