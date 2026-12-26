@@ -7,7 +7,7 @@
 //!   the reconciliation of the register of information), the optional
 //!   Kubernetes manifests directory and the suppression table. An operator
 //!   also reads of each finding whether Tumult can make a test of it, and
-//!   else why not ([`recommend::say_of_each`]).
+//!   else why not (`recommend::say_of_each`).
 //! * `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary, the coverage matrix and the top findings: the opening
 //!   view of the `/posture` page.

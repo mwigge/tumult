@@ -10,7 +10,7 @@
 //! one, so only who sees its environment finds it.
 //!
 //! `GET /api/risks` says of each finding whether a test of it can be made
-//! ([`say_of_each`]), by the same rules and in the same words.
+//! (`say_of_each`), by the same rules and in the same words.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -808,7 +808,7 @@ mod tests {
     #[test]
     fn evidence_findings_rerun_the_experiment_they_are_about() {
         let ran: [(&str, &str, i64, &[&str]); 3] = [
-            ("pg", "dr", 1, &[]),
+            ("pg", "dr", 1, &["p50"]),
             ("pg/failover", "dr", 2, &["p99", "a/b"]),
             ("nightly", "chaos", 3, &[]),
         ];
