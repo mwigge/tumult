@@ -26,6 +26,8 @@ takes the picture of that page. An entry holds:
            before
   alone    true: with no daemon, and a new lake of its own
   lake     the file name of the lake in the home of the stack that it reads
+  between  two texts: keep the lines of the output from the first one that
+           holds the first text to the next one that holds the second
   tail     keep the last lines of the output of each command only
   exit     the exit code of the last command (default 0)
   shows    texts the output must hold
@@ -252,6 +254,14 @@ def kept_lines(stack: Stack, name: str) -> list[str]:
     return ANSI.sub("", text).rstrip("\n").split("\n")
 
 
+def part_of(lines: list[str], first: str, last: str) -> list[str]:
+    """The lines from the first that holds `first` to the next that holds
+    `last`; none when the output has no such part."""
+    start = next((n for n, line in enumerate(lines) if first in line), len(lines))
+    end = next((n for n, line in enumerate(lines[start:], start) if last in line), -1)
+    return lines[start : end + 1]
+
+
 def terminal(stack: Stack, shot: dict) -> str | None:
     """Write the page of one terminal picture. What is wrong, or None."""
     for command in shot.get("prepare", []):
@@ -264,6 +274,7 @@ def terminal(stack: Stack, shot: dict) -> str | None:
             lines = kept_lines(stack, shot["kept"])
         else:
             code, lines = shell(stack, command, shot)
+        lines = part_of(lines, *shot["between"]) if "between" in shot else lines
         lines = lines[-shot["tail"] :] if "tail" in shot else lines
         text = "\n".join(lines)
         printed += text + "\n"

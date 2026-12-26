@@ -7,7 +7,8 @@ lab. This runs one of them as it is, with a browser that takes pictures the
 way shoot.mjs does: two pixels for each CSS pixel, light theme, en-GB,
 Europe/Stockholm and no animation. The text of each page is read first: a
 picture whose page holds a secret, an email address or a path of this
-machine is saved as <name>.failed.png, the walk goes on, and this exits 1.
+machine, or that does not show what its entry of shots.json says in `shows`,
+is saved as <name>.failed.png, the walk goes on, and this exits 1.
 
 The .env that LAB_ENV_FILE names gives the secrets to look for.
 
@@ -25,6 +26,7 @@ import socket
 import sys
 from pathlib import Path
 
+import shots
 from playwright.sync_api import Browser, Locator, Page
 
 HERE = Path(__file__).resolve().parent
@@ -75,9 +77,34 @@ def private_text(text: str, secrets: list[str]) -> str | None:
     return None
 
 
-def as_docs_pictures(secrets: list[str]) -> None:
+def not_shown(page: Page, part: Locator | None, whole: bool, selectors) -> str | None:
+    """The first of `selectors` that the picture would not show, or None. The
+    picture is `part` of the page, the `whole` page, or else its window."""
+    size = page.viewport_size or {"width": 0, "height": 0}
+    area = part.bounding_box() if part else {"x": 0, "y": 0, **size}
+
+    def seen(found: Locator) -> bool:
+        box = found.bounding_box() if found.is_visible() else None
+        if not box or not area:
+            return False
+        across = (
+            box["x"] < area["x"] + area["width"] and area["x"] < box["x"] + box["width"]
+        )
+        down = (
+            box["y"] < area["y"] + area["height"]
+            and area["y"] < box["y"] + box["height"]
+        )
+        return whole or (across and down)
+
+    for selector in selectors:
+        if not any(seen(found) for found in page.locator(selector).all()):
+            return selector
+    return None
+
+
+def as_docs_pictures(secrets: list[str], entries: dict[str, dict]) -> None:
     """Give every page of the walk the look of the docs pictures, and read
-    each page before its picture."""
+    each page before its picture. `entries` are those of shots.json by name."""
     new_context, new_page = Browser.new_context, Browser.new_page
     page_shot, part_shot = Page.screenshot, Locator.screenshot
 
@@ -92,19 +119,29 @@ def as_docs_pictures(secrets: list[str]) -> None:
         made.context.add_init_script(LIGHT)
         return made
 
-    def checked(shown: Page, options: dict) -> dict:
-        size = shown.viewport_size or {"width": 0}
+    def wrong(shown: Page, part: Locator | None, options: dict) -> str | None:
         held = private_text(shown.evaluate(TEXT), secrets)
-        if held and size["width"] >= NARROW:
+        if held:
+            return f"its page holds {held}"
+        shows = entries.get(Path(options["path"]).stem, {}).get("shows", [])
+        lost = not_shown(shown, part, options.get("full_page", False), shows)
+        return lost and f"it does not show {lost}"
+
+    def checked(shown: Page, part: Locator | None, options: dict) -> dict:
+        size = shown.viewport_size or {"width": 0}
+        fault = wrong(shown, part, options) if size["width"] >= NARROW else None
+        if fault:
             path = Path(options["path"])
             failed.append(path.stem)
-            print(f"   FAIL: {path.stem}: its page holds {held}", flush=True)
+            print(f"   FAIL: {path.stem}: {fault}", flush=True)
             options = {**options, "path": str(path.with_suffix(".failed.png"))}
         return {"animations": "disabled", **options}
 
     Browser.new_context, Browser.new_page = context, page
-    Page.screenshot = lambda self, **o: page_shot(self, **checked(self, o))
-    Locator.screenshot = lambda self, **o: part_shot(self, **checked(self.page, o))
+    Page.screenshot = lambda self, **o: page_shot(self, **checked(self, None, o))
+    Locator.screenshot = lambda self, **o: part_shot(
+        self, **checked(self.page, self, o)
+    )
 
 
 def main() -> int:
@@ -112,7 +149,8 @@ def main() -> int:
         sys.stderr.write(__doc__)
         return 2
     walk = Path(sys.argv[1]).resolve()
-    as_docs_pictures(secrets_of(Path(os.environ["LAB_ENV_FILE"])))
+    entries = {shot["name"]: shot for shot in shots.load()["shots"]}
+    as_docs_pictures(secrets_of(Path(os.environ["LAB_ENV_FILE"])), entries)
     sys.argv = [str(walk), *sys.argv[2:]]
     sys.path.insert(0, str(walk.parent))
     code = 0

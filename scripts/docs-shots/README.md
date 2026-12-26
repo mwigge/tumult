@@ -47,14 +47,15 @@ An entry holds:
 | `route`, `base`, `file`, `after` | The page: an address of Krönika, or of the labs with `"base": "labs"`, a file of the work dir, or the page of an entry before it |
 | `user`, `theme`, `height` | Who is signed in (`none` for nobody), `dark`, and the height. The width is 1440, at two pixels each |
 | `steps`, `shows`, `crop`, `may` | What to do first, what must show, one part of the page only, and the states that may show. `shoot.mjs` says more |
-| `run`, `prepare`, `tail`, `alone`, `lake` | The commands of a terminal picture. `cast.py` says more |
+| `run`, `prepare`, `between`, `tail`, `alone`, `lake` | The commands of a terminal picture. `cast.py` says more |
 | `depends` | A change still under way that the picture shows. `DOCS_SHOTS_WAITING=skip` leaves these out, `only` takes these alone, the right ones too |
 | `made` | Texts that a page puts together, so no source has them whole |
 
 ## What stops a wrong picture
 
 A picture fails when it does not show what `shows` says, when it shows a
-sign in, an error, a loading or an empty state that `may` does not name, or
+sign in, an error, a loading or an empty state that `may` does not name (a
+walk asserts the state of its page itself), or
 when its page holds a token, a password, an email address or a path of this
 machine (`private.json`). It is then `<name>.failed.png`, the pass goes on
 and ends with an error, and `put` leaves the place in the docs alone.
@@ -72,7 +73,8 @@ such picture.
   tokens go with the work dir.
 - `demo`: `demo.py` walks the labs and approves each run of the Tour as
   `admin`. Three walks are the proofs of the labs, run by `lab.py` with the
-  look of the docs pictures.
+  look of the docs pictures. The first hour signs in as `admin` for the
+  first time, as its reader does, so no group before it signs in as `admin`.
 
 ## Take one picture again
 
