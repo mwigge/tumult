@@ -9,7 +9,7 @@ has_toc: false
 # Plugins
 
 A plugin gives Tumult faults to inject and probes to read. Tumult ships
-17 plugins. This page lists them and shows how a step calls one.
+20 plugins. This page lists them and shows how a step calls one.
 
 ```mermaid
 flowchart TD
@@ -215,7 +215,7 @@ rules, not by the list. Two functions then connect out of the container:
 
 | Function | Argument it reaches from the container |
 |---|---|
-| The Kafka probes and `create-topic` | `kafka_bootstrap` |
+| `create-topic`, `broker-count`, `topic-exists` and `wait-topic` of `tumult-kafka` | `kafka_bootstrap` |
 | The Pumba ping | `ping_host` |
 
 On the CLI you own the host, so any target may be named. A link-local or
