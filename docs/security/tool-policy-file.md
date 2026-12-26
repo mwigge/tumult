@@ -124,9 +124,9 @@ The tool policy /etc/tumult/tools.toon now allows step 'selftest' of selftest.to
 
 ```toon
 allow_steps[1]:
-  - program: "/usr/local/bin/orders-selftest"
+  - program: /usr/local/bin/orders-selftest
     arguments[2]: "--quick","--region=eu-north-1"
-    added_by: "ops-admin"
+    added_by: ops-admin
 ```
 
 Without `--store-values-in-clear`, a value from the environment or a

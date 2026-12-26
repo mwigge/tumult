@@ -314,7 +314,7 @@ is set, nothing says [production](#who-may-approve-a-run), and its fault ends by
 itself or the test undoes it. The dry run names
 [what stops it](../guides/execution-bindings.md#what-stops-a-start-without-an-approval).
 When an agent asks for it, a person approves it. A plan that no admin allowed is
-tier T3.
+tier T3, also when it only measures.
 
 A run only measures when nothing in its plan can act: no action in the method,
 the rollbacks, the steady state or the guards, no control, and no load. A plan
@@ -473,8 +473,9 @@ run lists each tool with its digest, in `approval.request.tools` of
 In both cases the run waits for a new approval of the plan and the tools as
 they are now. The time of the request does not start again.
 
-A release says which state of the request the approver read: the `pin` and
-the number `binding` of `approval.request`. The number goes up each time a
+A release says which state of the request the approver read. Its body holds
+`pin`, which is the `pin_hash` of `approval.request`, and the number `binding`
+of `approval.request`. The number goes up each time a
 change binds the request again, also when the pin stays, as after a changed
 secret. Without them, or with those of an old page, the release answers 409
 with the `reason` `read_again` and the values of now. Krönika sends what its
@@ -522,16 +523,14 @@ glass, and let only an admin write to it.
 
 #### What an approval does not see
 
-- a change of a file between the start of the run and the step that names it
-- a file that a program or a script of a `process` step opens itself
-- the bytes of a file over 256 MiB that a `process` step names: its size and
-  the time it changed are bound
-- a module that a k6 script loads from an `https` address
-- a file of the host that a k6 script opens through another name for `open`:
-  the check finds mistakes and is no wall. Only an admin of the host can
-  write such a script, so list a folder only when you trust its scripts
-- a program that a plugin starts, such as `psql`: a new version of it starts
-  under the old approval
+| Not seen | More |
+|---|---|
+| A change of a file between the start of the run and the step that names it | |
+| A file that a program or a script of a `process` step opens itself | |
+| The bytes of a file over 256 MiB that a `process` step names | Its size and the time it changed are bound |
+| A module that a k6 script loads from an `https` address | |
+| A file of the host that a k6 script opens through another name for `open` | The check finds mistakes and is no wall. Only an admin of the host can write such a script, so list a folder only when you trust its scripts |
+| A program that a plugin starts, such as `psql` | A new version of it starts under the old approval |
 
 A rollback after a restart, or a retry of one, does not wait for an
 approval: a fault may be active. It uses the tools of that moment. When one

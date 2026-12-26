@@ -63,7 +63,7 @@ probes[1]:
 
 | Field | What it holds |
 |---|---|
-| `name` | The plugin name, such as `tumult-nginx`. It must be unique in all plugin folders. |
+| `name` | The plugin name, such as `tumult-nginx`. Give it a name of its own: a name of a plugin of Tumult is refused. Of two allowed folders with one name, only the first in the tool policy runs, and a warning names the other. |
 | `version` | A version, such as `0.1.0` |
 | `description` | One line about the plugin |
 | `actions` | The faults. Each has a `name`, a `script` and a `description`. The list may be empty: `actions[0]:` |
@@ -197,13 +197,15 @@ as data, never as shell code:
 ## 4. Test it
 
 Allow the folder in your tool policy, then run `tumult`. Allow it again
-after each change: a run refuses a plugin whose files changed. See
+after each change: a run refuses a plugin whose files changed. The script
+kills the pid it gets, so test it on a process you started yourself. See
 [where Tumult finds plugins](index.md#where-tumult-finds-script-plugins).
 
 ```bash
 tumult tools allow-plugin plugins/tumult-nginx  # the admin allows the folder
 tumult discover --plugin tumult-nginx       # Tumult sees the plugin
-TUMULT_WORKER_PID=12345 sh plugins/tumult-nginx/actions/kill-worker.sh
+sleep 600 &                                 # a process of your own to kill
+TUMULT_WORKER_PID=$! sh plugins/tumult-nginx/actions/kill-worker.sh
 tumult init --plugin tumult-nginx           # experiment.toon that reads your first probe
 tumult validate experiment.toon
 ```

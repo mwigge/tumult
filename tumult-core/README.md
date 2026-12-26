@@ -15,16 +15,23 @@ state and writes the journal.
 ## Use it from Rust
 
 ```rust
+use std::collections::HashMap;
 use std::sync::Arc;
 use tumult_core::controls::ControlRegistry;
 use tumult_core::engine::parse_experiment;
 use tumult_core::runner::{run_experiment, ActivityExecutor, RunConfig};
+use tumult_core::tool_policy::ToolPolicy;
 use tumult_exec::ProviderExecutor;
 
 let experiment = parse_experiment(&std::fs::read_to_string("experiment.toon")?)?;
-let executor: Arc<dyn ActivityExecutor> = Arc::new(ProviderExecutor::new());
+let policy = Arc::new(ToolPolicy::without_file());
+let executor: Arc<dyn ActivityExecutor> =
+    Arc::new(ProviderExecutor::new(policy.clone(), HashMap::new()));
 let controls = Arc::new(ControlRegistry::new());
-let journal = run_experiment(&experiment, &executor, &controls, &RunConfig::without_policy_file())?;
+let journal = run_experiment(&experiment, &executor, &controls, &RunConfig::new(policy))?;
 ```
+
+`ToolPolicy::without_file` is the policy of no policy file: the run starts
+only the tools Tumult provides.
 
 The order of a run is in [Execution flow](../docs/guides/execution-flow.md).

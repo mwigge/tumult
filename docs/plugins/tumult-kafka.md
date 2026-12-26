@@ -104,9 +104,10 @@ rollbacks[1]:
 ```
 
 The probe is a script of the bundled plugin. Its argument
-`kafka_bootstrap` reaches the script as `TUMULT_KAFKA_BOOTSTRAP`. A test runs
-this probe. The
-kill goes to the broker host through [tumult-ssh](tumult-ssh.md).
+`kafka_bootstrap` reaches the script as `TUMULT_KAFKA_BOOTSTRAP`. The
+kill goes to the broker host through [tumult-ssh](tumult-ssh.md). Allow
+the two SSH commands before the run: see
+[allow a command first](tumult-ssh.md#allow-a-command-first).
 
 ## Example: a topic for the test
 

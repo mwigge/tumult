@@ -65,6 +65,13 @@ method[1]:
         image: MyService.exe
 ```
 
+The probe starts a program of its own, `cmd`, so allow that step first.
+Without it the run starts nothing:
+
+```
+tumult tools allow-step <experiment file> service-running
+```
+
 The run writes a normal journal, so the results reach the lake, the
 scores and the Star Map like any other run.
 
