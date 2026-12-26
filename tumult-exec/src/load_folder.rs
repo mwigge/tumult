@@ -373,7 +373,7 @@ mod tests {
         let paths: Vec<&str> = loaded.tree.files().iter().map(|f| &*f.path).collect();
         assert_eq!(paths, ["..data-1/a.js", "..data/a.js", "a.js"]);
 
-        symlink("/etc/hostname", dir.path().join("b.js")).unwrap();
+        symlink("/etc/hosts", dir.path().join("b.js")).unwrap();
         assert_eq!(words(&dir), "a link in it leads out of it");
         std::fs::remove_file(dir.path().join("b.js")).unwrap();
         symlink(".", dir.path().join("round")).unwrap();
