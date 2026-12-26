@@ -5010,6 +5010,13 @@ async fn an_allowed_test_whose_tool_changed_starts_no_run_alone() {
     };
     let alone = || queue.judge(run, false).unwrap().starts_alone(false);
     assert!(alone().is_some());
+    // What a click changes, for this queue on this server.
+    assert_eq!(queue.known(&plan, "dev").tools, Some(one_tool("1")));
+    assert!(!queue.once_allowed(run, false).needs_approval);
+    assert!(queue.once_allowed(run, true).needs_approval);
+    queue.runs_in(None);
+    assert!(queue.once_allowed(run, false).needs_approval);
+    queue.runs_in(Some("lab".into()));
     let asked = || queue.enqueue_checked(request(), Some("alice".into()), Some(hash.clone()));
     let id = asked().await.unwrap();
     await_state(&fx, &id, "passed").await;

@@ -355,6 +355,9 @@ mod tests {
         assert_stops(&plan(1, 0), &[step(method, Ends)], "it has no rollbacks");
         // A plan that has no action in its method needs none.
         assert_eq!(ends(&plan(0, 0), &[]), Ok(Ending::NoFault));
+        let mut looks = plan(1, 0);
+        looks.method[0].activity_type = ActivityType::Probe;
+        assert_eq!(ends(&looks, &[step(method, NoFault)]), Ok(Ending::NoFault));
         // The words of each differ.
         let words = [Ending::NoFault, Ending::ByItself, Ending::Undone].map(Ending::in_words);
         assert_eq!(std::collections::BTreeSet::from(words).len(), 3);

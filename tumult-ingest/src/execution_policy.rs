@@ -547,6 +547,16 @@ mod tests {
         }
     }
 
+    /// The word of the operator counts, also when an admin clicked first.
+    #[test]
+    fn a_line_of_the_operator_counts_before_a_click() {
+        let plan = look();
+        let both = [clicked(&plan, "dev"), line(&plan, "dev")];
+        let judged = judged(&plan, &both, None, &known(&plan));
+        let why = judged.starts_alone(false).unwrap();
+        assert!(why.starts_with("the operator of the server"), "{why}");
+    }
+
     /// A manifest says that the step acts. The label of the file is no proof,
     /// for a click, for a line of the operator and for an agent.
     #[test]
