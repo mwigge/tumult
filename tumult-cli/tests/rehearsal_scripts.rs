@@ -461,6 +461,7 @@ fn a_control_acts_only_at_the_event_it_names() {
 }
 
 /// Wait up to 5 s until `done` holds.
+#[cfg(target_os = "linux")]
 fn eventually(done: impl Fn() -> bool) -> bool {
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(5) {
