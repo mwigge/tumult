@@ -107,14 +107,14 @@
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\" > span": {
       "display": "block"
     },
-    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"⟲ Disaster recovery\"": {
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\"": {
+      "color": "rgb(59, 71, 81)",
       "display": "flex",
-      "background-color": "rgb(233, 238, 242)",
-      "border-left": "2px solid rgb(31, 111, 178)",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
       "padding": "4px 20px",
       "gap": "8px"
     },
-    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"⟲ Disaster recovery\" > span": {
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\" > span": {
       "display": "block"
     },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚑ Incidents\"": {

@@ -374,6 +374,44 @@ fn turn_file(lake: &Path) -> std::path::PathBuf {
     lake.with_extension("duckdb.turn")
 }
 
+/// A writer behind a reader asks for its turn for as long as it waits, so
+/// that the next readers let it go first.
+#[test]
+fn a_writer_that_waits_for_a_reader_asks_for_its_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let lake = dir.path().join("lake.duckdb");
+    drop(Store::open(&lake).unwrap());
+    let reads = Store::at(&lake);
+    let reader = reads.read_only().unwrap();
+    let mut writer = child("write", &lake)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let is_asked = || {
+        let file = std::fs::File::open(turn_file(&lake)).ok()?;
+        let refused = file.try_lock().err()?;
+        Some(matches!(refused, std::fs::TryLockError::WouldBlock))
+    };
+    while is_asked() != Some(true) {
+        let asks = std::time::Instant::now() < end && writer.try_wait().unwrap().is_none();
+        if !asks {
+            writer.kill().unwrap();
+            writer.wait().unwrap();
+            panic!("the writer waits and does not ask for its turn");
+        }
+        // sleep: between two looks at the file of the writer
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(reader);
+
+    let done = writer.wait_with_output().unwrap();
+    assert!(done.status.success());
+    assert_eq!(next_outcome(done.stdout.as_slice()), "WRITE_OK");
+    assert_eq!(is_asked(), None, "no one waits any more");
+}
+
 /// How long it takes to open the lake to read it.
 fn time_to_read(lake: &Path) -> std::time::Duration {
     let started = std::time::Instant::now();

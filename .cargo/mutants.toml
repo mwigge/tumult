@@ -133,4 +133,9 @@ exclude_re = [
     # The twin of reader_uid for other systems than Unix is not compiled on
     # Linux. The line pins it, so the Unix one is still mutated.
     "tumult-cli/src/commands/tools\\.rs:1491:5: replace reader_uid -> u32",
+    # Two different open flags again.
+    "tumult-lake/src/lake_lock\\.rs.*replace \\| with \\^ in open_regular",
+    # `<=` differs at one instant only, and the pause is how often a reader
+    # looks whether the writer is done: neither changes who goes first.
+    "tumult-lake/src/lake_lock\\.rs.*replace (< with <=|/ with \\*) in let_a_writer_go_first",
 ]
