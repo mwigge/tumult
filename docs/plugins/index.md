@@ -311,6 +311,8 @@ Some rules for a folder of your own:
   `chmod -R go-w <folder>`.
 - It holds everything its scripts load, such as its own `lib` folder. The
   shared `lib` of the bundled plugins is not there.
+- Give it a name of its own. A plugin with the name of a plugin of Tumult
+  is refused, by `allow-plugin` and by each run.
 - When two allowed folders hold a plugin of the same name, the first in
   the tool policy runs and a warning names the other.
 - The daemon and MCP name a plugin of your own by its name and digest to
