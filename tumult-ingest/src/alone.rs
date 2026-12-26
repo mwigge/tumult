@@ -273,3 +273,205 @@ fn kind_of(provider: &Provider) -> Vec<String> {
         } => std::iter::once(path).chain(arguments).cloned().collect(),
     }
 }
+
+/// The rule on plans whose steps do what the test says. What the shipped
+/// files and the real manifests give is in
+/// `tumult-intelligence/tests/starts_alone.rs`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Effect::{Ends, NoFault, Stays};
+
+    fn native(plugin: &str, arguments: serde_json::Value) -> Activity {
+        serde_json::from_value(serde_json::json!({
+            "name": "s", "activity_type": "action",
+            "provider": {"type": "native", "plugin": plugin, "function": "run_tool",
+                         "arguments": arguments},
+        }))
+        .unwrap()
+    }
+
+    /// A plan with `faults` steps of one kind in its method and `rollbacks`
+    /// rollbacks, each an action.
+    fn plan(faults: usize, rollbacks: usize) -> Experiment {
+        Experiment {
+            method: vec![Activity::default(); faults],
+            rollbacks: vec![Activity::default(); rollbacks],
+            ..Experiment::default()
+        }
+    }
+
+    fn step(place: Place, effect: Effect) -> StepEffect {
+        StepEffect {
+            place,
+            effect,
+            in_the_method: effect,
+            undoes: false,
+            is_known: true,
+        }
+    }
+
+    /// A rollback that undoes a fault, and that would be one in the method.
+    fn undo(at: usize) -> StepEffect {
+        StepEffect {
+            in_the_method: Stays,
+            undoes: true,
+            ..step(Place::Rollback(at), NoFault)
+        }
+    }
+
+    /// How `plan` ends when its steps do `steps`, or what stops it.
+    fn ends(plan: &Experiment, steps: &[StepEffect]) -> Result<Ending, String> {
+        let known = Known {
+            steps: Some(steps.to_vec()),
+            tools: None,
+        };
+        known.how_it_ends(plan).map_err(|stops| stops.join("; "))
+    }
+
+    #[track_caller]
+    fn assert_stops(plan: &Experiment, steps: &[StepEffect], why: &str) {
+        let said = ends(plan, steps).unwrap_err();
+        assert!(said.contains(why), "{why}: {said}");
+        assert_eq!(said.matches("; ").count(), 0, "one reason: {said}");
+    }
+
+    #[test]
+    fn a_fault_that_stays_needs_an_undo_and_one_that_ends_needs_any_rollback() {
+        let method = Place::Method(0);
+        let rest = step(Place::Rollback(0), NoFault);
+        for (steps, ending) in [
+            ([step(method, Stays), undo(0)], Ending::Undone),
+            ([step(method, Ends), rest], Ending::ByItself),
+            ([step(method, NoFault), rest], Ending::NoFault),
+        ] {
+            assert_eq!(ends(&plan(1, 1), &steps), Ok(ending));
+        }
+        assert_stops(
+            &plan(1, 1),
+            &[step(method, Stays), rest],
+            "the fault of the method step 1 stays",
+        );
+        assert_stops(&plan(1, 0), &[step(method, Ends)], "it has no rollbacks");
+        // A plan that has no action in its method needs none.
+        assert_eq!(ends(&plan(0, 0), &[]), Ok(Ending::NoFault));
+        // The words of each differ.
+        let words = [Ending::NoFault, Ending::ByItself, Ending::Undone].map(Ending::in_words);
+        assert_eq!(std::collections::BTreeSet::from(words).len(), 3);
+    }
+
+    #[test]
+    fn a_rollback_that_is_a_fault_or_that_has_none_to_undo_stops_it() {
+        let fault = step(Place::Method(0), Stays);
+        let bad = step(Place::Rollback(1), Ends);
+        assert_stops(&plan(1, 2), &[fault, undo(0), bad], "the rollback 2 acts");
+        assert_stops(&plan(0, 1), &[undo(0)], "the rollback 1 acts");
+        // One that only cleans up is no fault anywhere.
+        let harmless = step(Place::Rollback(0), NoFault);
+        assert_eq!(ends(&plan(0, 1), &[harmless]), Ok(Ending::NoFault));
+    }
+
+    #[test]
+    fn a_step_around_the_method_has_to_be_known_as_harmless() {
+        let fault = [step(Place::Method(0), Stays), undo(0)];
+        for place in [
+            Place::SteadyStateProbe(0),
+            Place::Guard(0),
+            Place::Control(0),
+        ] {
+            let with = |around| [fault[0], fault[1], around];
+            let harmless = step(place, NoFault);
+            assert_eq!(ends(&plan(1, 1), &with(harmless)), Ok(Ending::Undone));
+            let unknown = StepEffect {
+                is_known: false,
+                ..harmless
+            };
+            let words = format!("the {place} is no probe");
+            assert_stops(&plan(1, 1), &with(unknown), &words);
+            assert_stops(&plan(1, 1), &with(step(place, Ends)), &words);
+        }
+        // What a program of the method does is what its step says.
+        let program = StepEffect {
+            is_known: false,
+            ..fault[0]
+        };
+        assert_eq!(ends(&plan(1, 1), &[program, undo(0)]), Ok(Ending::Undone));
+    }
+
+    #[test]
+    fn two_kinds_of_fault_stop_it_and_the_same_one_twice_does_not() {
+        let steps = [
+            step(Place::Method(0), Stays),
+            step(Place::Method(1), Stays),
+            undo(0),
+        ];
+        assert_eq!(ends(&plan(2, 1), &steps), Ok(Ending::Undone));
+        let of = |one: Activity, other: Activity| Experiment {
+            method: vec![one, other],
+            ..plan(0, 1)
+        };
+        let tool = |name| {
+            native(
+                "tumult-ssh",
+                serde_json::json!({"plugin": "p", "function": name}),
+            )
+        };
+        let same = of(tool("a"), tool("a"));
+        assert_eq!(ends(&same, &steps), Ok(Ending::Undone));
+        let kinds = "more than one kind of fault, in method step 1, method step 2";
+        assert_stops(&of(tool("a"), tool("b")), &steps, kinds);
+        // The arguments of any other function do not make another kind.
+        let other = |name| native("own", serde_json::json!({"plugin": "p", "function": name}));
+        assert_eq!(
+            ends(&of(other("a"), other("b")), &steps),
+            Ok(Ending::Undone)
+        );
+        assert_stops(&of(other("a"), tool("a")), &steps, kinds);
+        // The second one undoes the first, and the tier counts it.
+        let undone_there = [
+            step(Place::Method(0), Ends),
+            step(Place::Method(1), NoFault),
+        ];
+        assert_stops(
+            &of(other("a"), native("another", serde_json::json!({}))),
+            &undone_there,
+            "more than one kind of action, in method step 1, method step 2",
+        );
+    }
+
+    #[test]
+    fn a_probe_that_acts_is_named_wherever_it_stands() {
+        let mut plan = plan(1, 1);
+        plan.method[0].activity_type = ActivityType::Probe;
+        plan.rollbacks[0].activity_type = ActivityType::Probe;
+        let probe = plan.method[0].clone();
+        plan.guards =
+            vec![
+                serde_json::from_value(serde_json::json!({"name": "g", "probe": probe.clone()}))
+                    .unwrap(),
+            ];
+        plan.steady_state_hypothesis = Some(tumult_core::types::Hypothesis {
+            title: "h".into(),
+            probes: vec![probe],
+        });
+        let places = [
+            Place::Method(0),
+            Place::Rollback(0),
+            Place::SteadyStateProbe(0),
+            Place::Guard(0),
+        ];
+        let known = |effect| Known {
+            steps: Some(places.map(|place| step(place, effect)).to_vec()),
+            tools: None,
+        };
+        let named = known(Ends).not_as_it_says(&plan, "dev");
+        assert_eq!(named.len(), 4, "{named:?}");
+        assert!(!known(Ends).only_measures(&plan));
+        assert!(known(NoFault).only_measures(&plan));
+        assert!(known(NoFault).not_as_it_says(&plan, "dev").is_empty());
+        // An action says that it acts.
+        plan.method[0].activity_type = ActivityType::Action;
+        assert_eq!(known(Ends).not_as_it_says(&plan, "dev").len(), 3);
+        assert!(!known(NoFault).only_measures(&plan));
+    }
+}
