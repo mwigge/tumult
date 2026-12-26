@@ -18,7 +18,7 @@ You need the demo stack: run `make demo` (see
 ## 1. Open the lesson
 
 Open <http://localhost:8088/perf/>. **Measure a baseline** is selected: it
-is the one lesson that is open. The other five say **Locked** and what to
+is the one lesson that is open. The other seven say **Locked** and what to
 finish first.
 
 ![The performance lab with its eight lessons, the first one open and the others locked](../images/3.0/screenshots/perf-lab.png)
