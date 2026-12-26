@@ -86,10 +86,10 @@ mod tests {
 
     #[test]
     fn a_proxy_that_takes_no_sigterm_gets_sigkill_after_a_while() {
-        let ignores = "import signal, time\n\
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)\n\
-            time.sleep(60)";
-        let (child, daemon) = named("tumult-net-proxyd", "python3", &["-c", ignores]);
+        // A shell keeps the name it is given. The python3 of macOS may start
+        // itself again under its own.
+        let ignores = "trap '' TERM; while :; do sleep 1; done";
+        let (child, daemon) = named("tumult-net-proxyd", "/bin/sh", &["-c", ignores]);
         let begun = Instant::now();
 
         let said = end(daemon, Path::new("/nowhere")).unwrap();
