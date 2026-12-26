@@ -45,7 +45,7 @@ node stage first.
 | `src/lib/chart-theme.ts`       | The theme of the charts, from the tokens                         |
 | `tests/`                       | The Playwright tests on mocked pages, and the style snapshot     |
 | `live-tests/`, `report-tests/` | The Playwright tests on a real daemon and on the HTML report     |
-| `docs-shots/`                  | The pictures of the UI standard page                             |
+| `docs-shots/`                  | The docs pictures that come from mocked pages                    |
 
 ## Design tokens
 
