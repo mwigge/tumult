@@ -926,7 +926,8 @@ class PerfLab(RunLifecycle):
             f"{reason}. It compares the runs Krönika holds of build "
             f'{compare.baseline}, from the lesson "{baseline}", with those of '
             f"build {build}, from this lesson. "
-            f'Run "{baseline}" again, then this lesson.'
+            f"Other work on this machine can hide the difference: let it end, run "
+            f'"{baseline}" again, then this lesson.'
         )
 
     async def _compare(
