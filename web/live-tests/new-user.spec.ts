@@ -218,10 +218,12 @@ test('a finding leads to a test of its target', async ({ page }, info) => {
         .filter({ hasText: 'orders' })
         .filter({ hasText: 'next: run a chaos test' })
         .first();
-    await finding.getByRole('button', { name: 'make this test' }).click();
     // Nothing is known of this target, so Tumult can not choose a fault.
-    const why = finding.getByTestId('test-not-made');
-    await expect(why).toContainText('so pick the fault yourself. Why: no chaos test fits orders');
+    await expect(finding.getByRole('button', { name: 'make this test' })).toHaveCount(0);
+    const no = finding.getByTestId('no-test');
+    await expect(no).toContainText('Tumult does not know orders yet.');
+    await no.getByText('why', { exact: true }).click();
+    await expect(no).toContainText('no chaos test fits orders');
     await page.screenshot({ path: info.outputPath('risk.png'), fullPage: true });
     await finding.getByRole('link', { name: 'pick the fault yourself' }).click();
     await expect(page.getByTestId('author-aim')).toContainText('For a test of orders');

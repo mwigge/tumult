@@ -225,6 +225,12 @@ const finding = (id: string, title: string): Risk => ({
     recommended_kind: 'dr',
     evidence: ['run-1'],
     suppression: null,
+    test: {
+        can_make: false,
+        why_not: 'no dr test fits ledger: no registered experiment names it as its target',
+        what_to_do:
+            'Tumult does not know ledger yet. Register an experiment that has it as target.',
+    },
 });
 
 /** The Resilience page with findings whose titles are longer than a phone is wide. */

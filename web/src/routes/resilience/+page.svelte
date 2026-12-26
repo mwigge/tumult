@@ -135,6 +135,8 @@
             making = null;
         }
     }
+    /** Whether the finding asks for a test that Author has a fault for. */
+    const pickable = (r: Risk) => !!r.recommended_kind && r.recommended_kind !== 'security';
     const aimOfRisk = (r: Risk): Aim => ({
         target: r.target ?? '',
         environment: r.environment ?? '',
@@ -375,10 +377,13 @@
                             {/if}
                         </div>
                         <div class="detail">{r.detail}</div>
-                        {#if r.recommended_kind}
+                        {#if r.recommended_kind || (canSuppress && r.test?.can_make)}
                             <div class="hint">
-                                next: run a <b>{disciplineLabel(r.recommended_kind)}</b> test
-                                {#if canSuppress && r.recommended_kind !== 'security'}
+                                next:
+                                {#if r.recommended_kind}
+                                    run a <b>{disciplineLabel(r.recommended_kind)}</b> test
+                                {/if}
+                                {#if canSuppress && r.test?.can_make}
                                     <button
                                         class="link"
                                         disabled={making !== null}
@@ -386,12 +391,23 @@
                                     >
                                         {making === r.id ? 'making it…' : 'make this test'}
                                     </button>
-                                    or
+                                    {#if pickable(r)}or{/if}
+                                {/if}
+                                {#if canSuppress && pickable(r)}
                                     <a href={authorHref('/author', aimOfRisk(r))}>
                                         pick the fault yourself
                                     </a>
                                 {/if}
                             </div>
+                            {#if canSuppress && pickable(r) && r.test?.can_make === false}
+                                <div class="hint" data-testid="no-test">
+                                    {r.test.what_to_do}
+                                    <details>
+                                        <summary>why</summary>
+                                        <p>{r.test.why_not}</p>
+                                    </details>
+                                </div>
+                            {/if}
                             {#if notMade?.id === r.id}
                                 <div class="hint" role="alert" data-testid="test-not-made">
                                     Tumult could not make this test, so pick the fault yourself.
@@ -709,6 +725,18 @@
         color: var(--text-faint);
         font-size: var(--font-size-xs);
         margin-top: var(--space-1);
+        overflow-wrap: anywhere;
+    }
+    .risks details {
+        display: inline;
+    }
+    .risks summary {
+        display: inline;
+        color: var(--accent);
+        cursor: pointer;
+    }
+    .risks details p {
+        margin: var(--space-1) 0 0;
     }
     .link {
         background: none;

@@ -2002,6 +2002,8 @@ export interface Risk {
     recommended_kind: string | null;
     evidence: string[];
     suppression: RiskSuppression | null;
+    /** Whether Tumult can make a test of it. Absent for who may not ask. */
+    test?: { can_make: true } | { can_make: false; why_not: string; what_to_do: string };
 }
 
 export interface CoverageCell {
