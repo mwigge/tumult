@@ -129,7 +129,7 @@ actions[12]:
         type: integer
         default: "50"
         min: 0
-        max: 10000
+        max: 500
       - name: duration
         type: integer
         default: "30"
