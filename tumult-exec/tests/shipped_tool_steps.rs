@@ -846,6 +846,9 @@ fn the_labs_policy_passes_each_variable_a_lab_step_reads_and_no_more() {
     }
 }
 
+/// The image is a Linux one, so its policy lists the system folders of
+/// Linux: those of macOS are others.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_labs_policy_finds_the_programs_of_a_lab_step_on_the_path_of_the_image() {
     let file = PolicyFile::from_bytes(read(LAB_POLICY).as_bytes()).expect("the labs policy");

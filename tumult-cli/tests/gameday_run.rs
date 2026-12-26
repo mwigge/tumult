@@ -790,6 +790,9 @@ fn run_facts(run: &Journal) -> Value {
     })
 }
 
+/// Two of its experiments start the stand-in worker of tumult-rehearsal,
+/// which needs `setsid`: a program macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_demo_gameday_scores_what_its_expectations_say() {
     let lab = Lab::with_state("ok");

@@ -32,8 +32,12 @@ impl Bench {
             let found = ["/usr/bin", "/bin"]
                 .iter()
                 .map(|folder| Path::new(folder).join(tool))
-                .find(|path| path.is_file())
-                .unwrap_or_else(|| panic!("{tool} is not on this machine"));
+                .find(|path| path.is_file());
+            // macOS has no `setsid`: only a step that starts a worker needs it.
+            if found.is_none() && tool == "setsid" && cfg!(target_os = "macos") {
+                continue;
+            }
+            let found = found.unwrap_or_else(|| panic!("{tool} is not on this machine"));
             std::os::unix::fs::symlink(found, bin.join(tool)).expect("link a tool");
         }
         Self { dir }
@@ -154,6 +158,8 @@ fn clock_offset_runs_only_its_fixed_command_in_the_target() {
     );
 }
 
+// k6-start needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn k6_start_runs_the_k6_of_its_path_and_no_program_the_environment_names() {
     let bench = Bench::new();

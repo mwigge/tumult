@@ -9,6 +9,7 @@
 mod lab;
 
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -1678,6 +1679,30 @@ fn postgres_drop_database_refuses_a_system_database_or_a_hostile_name() {
         assert_eq!(stdout, "", "{name:?}");
         assert!(stderr.contains("TUMULT_PG_DATABASE"), "{name:?}: {stderr}");
     }
+}
+
+/// In a locale such as the one of macOS, `a-z` holds capitals too, and the
+/// name `Orders` would drop `orders`. The script reads the name in C.
+#[test]
+fn postgres_drop_database_reads_the_name_in_the_c_locale() {
+    let stubs = pg_stubs();
+    let seen = stubs.path("locale");
+    stubs.tool(
+        "bin/psql",
+        &format!("printf '%s' \"$LC_ALL\" > '{}'", seen.display()),
+    );
+
+    let (code, _, stderr) = stubs.run(
+        POSTGRES_DROP_DATABASE,
+        &[
+            ("LC_ALL", "en_US.UTF-8"),
+            ("TUMULT_PG_DATABASE", "orders"),
+            ("TUMULT_CONFIRM", "true"),
+        ],
+    );
+
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stubs.text("locale"), "C");
 }
 
 #[test]
@@ -5040,10 +5065,10 @@ fn what_programs_got(
     }
     // The run ends when the script and every program it started, in the
     // background too, have closed its output: reading both pipes to their
-    // end waits on that. `timeout` ends the whole process group of a run
-    // that hangs.
-    let run = Command::new(tool_of_the_machine("timeout"))
-        .args(["10", "sh"])
+    // end waits on that. The whole process group of a run that hangs is
+    // ended after ten seconds, without `timeout`, which macOS does not have.
+    let script = Command::new(tool_of_the_machine("sh"))
+        .process_group(0)
         .arg(plugin_path(&format!("{plugin}/{}", script.display())))
         .current_dir(dir.path())
         .env_clear()
@@ -5053,8 +5078,23 @@ fn what_programs_got(
         .env("TUMULT_RUN_DIR", dir.path())
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .stdin(std::process::Stdio::null())
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .expect("run sh");
+    let group = libc::pid_t::try_from(script.id()).expect("a pid");
+    let (over, is_over) = std::sync::mpsc::channel::<()>();
+    let watch = std::thread::spawn(move || {
+        let waited = is_over.recv_timeout(std::time::Duration::from_secs(10));
+        if waited == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            // SAFETY: the group of the script, whose leader nobody waited
+            // for yet, so its number is not given again.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+    });
+    let run = script.wait_with_output().expect("the output of sh");
+    drop(over);
+    watch.join().expect("the watch of the run");
     (
         std::fs::read_to_string(&got).unwrap_or_default(),
         String::from_utf8_lossy(&run.stderr).into_owned(),

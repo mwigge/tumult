@@ -52,6 +52,8 @@ fn start(bench: &Bench, executor: &ProviderExecutor, script: &str) -> (bool, Str
     (outcome.success, outcome.error.unwrap_or_default(), calls)
 }
 
+// k6-start needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn on_a_service_a_k6_step_starts_a_bundled_script_or_one_in_a_listed_folder() {
     let bench = Bench::new();
@@ -90,6 +92,8 @@ fn on_a_service_a_k6_step_starts_a_bundled_script_or_one_in_a_listed_folder() {
     }
 }
 
+// k6-start needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn on_the_cli_a_k6_step_starts_a_file_in_the_working_folder_or_the_files_folder() {
     let bench = Bench::new();

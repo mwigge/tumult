@@ -87,11 +87,14 @@ fn bench(programs: &[&str]) -> Bench {
     let system = temp.path().join("system");
     std::fs::create_dir_all(&system).unwrap();
     for tool in ["cat", "uname"] {
-        std::os::unix::fs::symlink(Path::new("/usr/bin").join(tool), system.join(tool))
-            .or_else(|_| {
-                std::os::unix::fs::symlink(Path::new("/bin").join(tool), system.join(tool))
-            })
+        // macOS has `cat` in /bin only. A link to nothing is made too, so the
+        // program is looked for first.
+        let real = ["/usr/bin", "/bin"]
+            .iter()
+            .map(|folder| Path::new(folder).join(tool))
+            .find(|path| path.is_file())
             .unwrap();
+        std::os::unix::fs::symlink(real, system.join(tool)).unwrap();
     }
     env.set("TMPDIR", temp.path())
         .set("TUMULT_TEST_SYSTEM_PATH", &system);

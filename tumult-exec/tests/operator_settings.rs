@@ -237,6 +237,8 @@ fn the_injected_values_of_an_experiment_set_no_operator_setting() {
 
 /// The names of the configuration and the secrets of an experiment, as a run
 /// gives them to a step. They get a name of their own in the script.
+// k6-start needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_configuration_value_and_a_secret_set_no_operator_setting() {
     let bench = Bench::new();
@@ -359,6 +361,8 @@ fn a_pattern_of_container_names_still_reaches_pumba() {
     }
 }
 
+// k6-start needs `setsid`, which macOS does not have.
+#[cfg(target_os = "linux")]
 #[test]
 fn k6_gets_no_other_binary_for_an_extension() {
     let mut bench = Bench::new();
