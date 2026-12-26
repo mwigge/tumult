@@ -7,7 +7,7 @@ summary: "The tables of the lake, what one row is, and how the tables link, with
 
 # What the lake holds
 
-The lake is one DuckDB file with 71 tables and 6 views. Read this before
+The lake is one DuckDB file with 72 tables and 6 views. Read this before
 you write a query, an export job or a report.
 
 ## How the tables link
@@ -87,7 +87,7 @@ Read it back with `tumult analyze --query` (run id
 | 3. Its samples | `SELECT probe_name, phase, ok FROM probe_samples ORDER BY ts_ns` | 3 rows: `answers` `during` `true` twice, then `answers` `post` `true` |
 | 4. Its objective | `SELECT nfr_id, metric, threshold, observed, state, reason FROM nfr_verdicts` | `rto`, `recovery.mttr_s`, `5.0`, `NULL`, `inconclusive`, `no outage observed` |
 | 5. Its DR verdict | `SELECT test_id, verdict, no_outage FROM dr_tests` | `automated:b09beb93-...`, `not_measured`, `true` |
-| 6. Its graph | `SELECT src, rel, dst FROM graph_edges` | `exp:Lake tour` `yielded` `run:b09beb93-...`, and `exp:Lake tour` `injects` `fault:restart` |
+| 6. Its graph | `SELECT src, rel, dst FROM graph_edges` | `exp:Lake tour` `yielded` `run:b09beb93-...`, and `exp:Lake tour` `injects` `fault:tumult-hold::hold` |
 
 The steps of step 2:
 
@@ -125,8 +125,9 @@ Each open also writes 35 `compliance_article` nodes, such as
 
 ## The tables, by area
 
-**Export**: whether `tumult store export` writes the table to Parquet. A
-backup holds every table. See [Data portability](../guides/data-portability.md).
+**Export**: whether the portable archive (`POST /api/lake/export`) holds
+the table. A backup holds every table. `tumult store export` writes runs
+only. See [Data portability](../guides/data-portability.md).
 
 ### A run and its evidence
 
@@ -149,6 +150,7 @@ Every column, its type and an example: [Lake column reference](../reference/lake
 | Table | One row per | Links by | Export |
 |---|---|---|---|
 | `run_registry` | Experiment file the daemon may run, with its hash | `id` | yes |
+| `experiment_drafts` | Version of a draft of an experiment that a person or an agent asked for | `id`, `registry_id` | yes |
 | `runs` | Run the daemon queued, and its `state` | `registry_id`, `experiment_id` once it ran | yes |
 | `run_audit` | Event of a run, hash-chained, with the `actor` | `run_id` = `runs.id` | yes |
 | `approval_requests`, `approval_decisions` | Request for approval, and each decision on it | `run_id` | yes |
