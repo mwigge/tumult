@@ -45,6 +45,6 @@ Every call returns `Result<_, SshError>`. The main cases:
 
 ## Build notes
 
-The crate uses `russh` 0.65 with the `aws-lc-rs` crypto backend (it builds
+The crate uses `russh` 0.66 with the `aws-lc-rs` crypto backend (it builds
 the C library AWS-LC), and without the `rsa` feature. RSA keys therefore
 do not load.
