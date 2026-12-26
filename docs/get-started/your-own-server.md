@@ -163,7 +163,9 @@ TUMULT_TOOL_POLICY=~/tumultd-tools.toon TUMULT_ENVIRONMENT=dev tumultd
 ```
 
 You do this once. The server reads the file again for each run, so the next
-`allow` command counts at once. All of them:
+`allow` command counts at once. A step that names a container or another
+machine needs `tumult tools allow-target` in the same way: the refusal says
+the command. All of them:
 [The tool policy file](../security/tool-policy-file.md).
 
 ## 8. Send the runs of your terminal to the server
@@ -200,7 +202,8 @@ runs on your machine, as you.
 | `the lake at ... is in use by another Tumult process` | The server runs already. For `create-admin`, stop it first |
 | `Address already in use` | Take two other ports: see [step 3](#3-start-the-server) |
 | No one can approve this run | Start the server with `TUMULT_ENVIRONMENT=dev`. The run still waits, and you can approve it then |
-| `may not run`, or a host is not listed | An admin allows it: see [step 7](#7-test-your-own-service) |
+| `may not run`, or a host or a target is not listed | An admin allows it: see [step 7](#7-test-your-own-service) |
+| `'journal.toon' holds the result of an earlier run` | Add `--force` to replace that file, or `--journal-path` to keep it |
 | You lost the password of `admin` | Stop the server. Make another admin with `tumultd create-admin --username admin2`, and reset the password on the page **Users** |
 
 ## Next
