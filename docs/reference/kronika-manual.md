@@ -94,9 +94,9 @@ is missing. You choose the outcome: the form has no default.
 Save the draft first. Then attach files and links in **Evidence**, and
 submit it with **Save & submit**.
 
-The form sends the actions as `actions`, not the older `action_items`
-list. Nor do the MCP tool `tumult_manual_create_draft`, the draft of a
-break-glass run and the demo seed. When you edit an older draft, each plain
+The form sends the actions as `actions`, not as the older `action_items`
+list. The MCP tool `tumult_manual_create_draft`, the draft of a
+break-glass run and the demo seed do the same. When you edit an older draft, each plain
 action item becomes an action that still needs an owner.
 
 ## Cite a requirement
