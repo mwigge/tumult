@@ -77,7 +77,7 @@ async function daemon(page: import('@playwright/test').Page, mock: Mock) {
                 env_scopes: [],
             };
         if (path === '/api/registry') body = { count: 1, definitions: [definition] };
-        if (path === '/api/registry/reg-a') body = { definition };
+        if (path === '/api/registry/reg-a') body = { definition, suggested_environment: 'dev' };
         if (path === '/api/gamedays/gd-1') body = day;
         if (path === '/api/runs') body = { count: 0, runs: [] };
         if (path === '/api/approvals') body = { count: 0, queue: [], daemon_environment: 'dev' };
@@ -280,6 +280,35 @@ test('a test that can start alone is allowed on the form of the schedule', async
     await expect(page.getByTestId('schedule-runs')).toContainText('Each run would start at once.');
     await page.getByRole('button', { name: 'Create schedule' }).click();
     await expect.poll(() => seen.schedules.length).toBe(1);
+});
+
+test('the form of a schedule fills in the environment of this server, and keeps a typed one', async ({
+    page,
+}) => {
+    await daemon(page, { then: { 'reg-a': FAULT, 'reg-b': FAULT } });
+    const both = ['reg-a', 'reg-b'].map((id) => ({ id, name: id, content_hash: id }));
+    await page.route('**/api/registry', (route) =>
+        route.fulfill({ json: { count: 2, definitions: both } }),
+    );
+    await page.route('**/api/registry/*', (route) =>
+        route.fulfill({
+            json: {
+                definition: { title: 'a test', method: [] },
+                suggested_environment: route.request().url().endsWith('reg-b') ? 'staging' : 'demo',
+            },
+        }),
+    );
+    await schedule(page);
+    const environment = page.getByLabel('Environment');
+    await expect(environment).toHaveValue('demo');
+    await expect(page.getByRole('button', { name: 'Allow this test in demo' })).toBeVisible();
+    await page.getByLabel('Definition').selectOption('reg-b');
+    await expect(environment).toHaveValue('staging');
+
+    await environment.fill('lab');
+    await page.getByLabel('Definition').selectOption('reg-a');
+    await expect(page.getByRole('button', { name: 'Allow this test in lab' })).toBeVisible();
+    await expect(environment).toHaveValue('lab');
 });
 
 test('the list of schedules says that the last run waits, and links it', async ({ page }) => {

@@ -32,7 +32,9 @@
     let newName = $state('');
     let newRegistryId = $state('');
     let newInterval = $state(3600);
-    let newEnv = $state('dev');
+    let newEnv = $state('');
+    // The environment that the daemon suggested for the test, and not a person.
+    let filledIn = '';
     let newVars = $state('');
     let createError = $state<string | null>(null);
     let creating = $state(false);
@@ -91,8 +93,9 @@
     /** The run that the form means; null while a field is missing or can not be read. */
     function planned(): PlannedRun | null {
         const vars = parseVars();
-        if (!newRegistryId || vars === null) return null;
-        return { registry_id: newRegistryId, vars, env: newEnv.trim() || 'dev' };
+        const env = newEnv.trim();
+        if (!newRegistryId || !env || vars === null) return null;
+        return { registry_id: newRegistryId, vars, env };
     }
 
     /** Read what each run of the form does. */
@@ -100,6 +103,23 @@
         const key = formKey;
         const dry = await api.dryRun(run.registry_id, run.vars, run.env);
         if (formKey === key) seen = { dry, run, key };
+    }
+
+    /** Fill in where the picked test runs. What a person typed stays. */
+    async function pick() {
+        const id = newRegistryId;
+        createError = null;
+        try {
+            const suggested = (await api.registryDefinition(id)).suggested_environment ?? '';
+            if (newRegistryId !== id) return;
+            if (!newEnv.trim() || newEnv === filledIn) {
+                filledIn = suggested;
+                newEnv = suggested;
+            }
+            await lookAhead();
+        } catch (e) {
+            if (newRegistryId === id) createError = String(e);
+        }
     }
 
     /** Say it as soon as the form has what it needs. */
@@ -124,7 +144,7 @@
         creating = true;
         createError = null;
         try {
-            const run = { registry_id: newRegistryId, vars, env: newEnv.trim() || 'dev' };
+            const run = { registry_id: newRegistryId, vars, env: newEnv.trim() };
             if (!told) {
                 await look(run);
                 if (waits) return;
@@ -276,7 +296,7 @@
                 </label>
                 <label>
                     Definition
-                    <select bind:value={newRegistryId} onchange={lookAhead} required>
+                    <select bind:value={newRegistryId} onchange={pick} required>
                         <option value="" disabled>pick an experiment…</option>
                         {#each registry ?? [] as d (d.id)}
                             <option value={d.id}>{d.name}</option>
@@ -293,7 +313,13 @@
                 </label>
                 <label>
                     Environment
-                    <input type="text" bind:value={newEnv} onchange={lookAhead} placeholder="dev" />
+                    <input
+                        type="text"
+                        bind:value={newEnv}
+                        onchange={lookAhead}
+                        placeholder="such as dev"
+                        required
+                    />
                 </label>
                 <label>
                     Vars (optional JSON object)
@@ -311,6 +337,7 @@
                         disabled={creating ||
                             !newName.trim() ||
                             !newRegistryId ||
+                            !newEnv.trim() ||
                             (told?.dry.valid && !told.dry.allowed)}
                     >
                         {creating
