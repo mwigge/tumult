@@ -179,7 +179,9 @@ fn a_target_that_is_not_back_in_time_halts_the_run_at_the_limit() {
 /// The method can end before the outage does: the limit still counts.
 #[test]
 fn a_short_method_does_not_hide_a_target_that_is_not_back() {
-    let journal = run(target(Some((0, 5_000)), 1), 60, 1);
+    let journal = ends_with(&ExperimentStatus::Halted, |by| {
+        run_slower(by, target(Some((0, 5_000)), 1), 60, 1)
+    });
     assert_eq!(journal.status, ExperimentStatus::Halted);
     let journal = ends_with(&ExperimentStatus::Completed, |by| {
         run_slower(by, target(Some((0, 150)), 1), 60, 1)
