@@ -108,7 +108,7 @@ for last. Who drafted this experiment, why, and what comes next?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; `experiment_drafts` |
+| Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
 | What comes next | What a person has to do, and a link to New run with the draft picked | The same |
 | What came of it | One sentence, each run of each version, and the open risks that rest on them | The same; `runs` |
 | Why this test | Each rule that fired, and what the run would prove | The same |
