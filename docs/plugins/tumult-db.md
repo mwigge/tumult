@@ -21,16 +21,18 @@ flowchart LR
 
 ## PostgreSQL
 
-Arguments of every function: `pg_host` (`localhost`), `pg_port` (`5432`),
-`pg_user` (`postgres`), `pg_password` (empty; Tumult writes it to a
-temporary `.pgpass` file, not to the command line).
+Arguments of every function that connects to the server: `pg_host`
+(`localhost`), `pg_port` (`5432`), `pg_user` (`postgres`), `pg_password`
+(empty; Tumult writes it to a temporary `.pgpass` file, not to the command
+line). `restart-if-down` and `start-primary` reach only the container, so
+they take no `pg_host` and no `pg_port`.
 
 | Function | Kind | What it does | More arguments |
 |---|---|---|---|
 | `kill-connections` | action | Ends every connection to a database and prints how many | `pg_database` (required) |
 | `lock-table` | action | Holds an exclusive lock on a table | `pg_database`, `pg_table` (required), `duration` in seconds (10) |
 | `inject-latency` | action | Runs `pg_sleep` in the database | `pg_database` (required), `latency_ms` (100) |
-| `exhaust-connections` | action | Opens idle connections and holds them | `pg_database` (required), `connection_count` (50, at most 500), `duration` in seconds (30) |
+| `exhaust-connections` | action | Opens idle connections and holds them. On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-postgres/exhaust-connections` | `pg_database` (required), `connection_count` (50, at most 500), `duration` in seconds (30) |
 | `connection-count` | probe | The number of connections | `pg_database` (optional: only that database) |
 | `replication-lag` | probe | Replica lag in seconds, 0 on a primary | |
 | `pool-utilization` | probe | JSON: `current_connections`, `max_connections`, `utilization_pct` | |
@@ -40,7 +42,8 @@ temporary `.pgpass` file, not to the command line).
 | `restart-if-down` | action | Restarts the container when the server does not answer | `container_id` (required), `pg_database` (`postgres`), `runtime` |
 
 `kill-connections` also takes `only_idle` (`false`): with `true` it ends
-only the idle connections.
+only the idle connections. With `all: true` and `only_idle: true` it ends
+the idle connections of every database, and takes no `pg_database`.
 
 ### A server in a container
 
@@ -62,7 +65,7 @@ SQL.
 | `select-one` | `1` when a query runs |
 | `connection-count` | The number of connections to `pg_database` |
 | `in-recovery` | `t` on a standby, `f` on a primary |
-| `row-count` | The number of rows in `pg_table` (a name of letters, digits and `_`) |
+| `row-count` | The number of rows in `pg_table`: a name of letters, digits and `_`, or `schema.name`. Not a table of the system catalog |
 
 ```toon
 - name: orders-table-is-there
@@ -415,13 +418,14 @@ Arguments of every function: `redis_host` (`localhost`), `redis_port`
 | `redis-info` | probe | JSON: `connected_clients`, `used_memory_bytes`, `ops_per_sec` and more. A reply without these fields fails the probe. | |
 | `set-key` | action | Sets a key a test owns: its name starts with `tumult:` | `key` (required), `value` (required, up to 512 letters, digits, spaces and `_.:,=/+-`) |
 | `delete-key` | action | Deletes a key that starts with `tumult:` | `key` (required) |
-| `flush-db` | action | Deletes every key of one numbered database (`FLUSHDB`) | `redis_db` (1 to 255, required), `confirm` (`true`, required) |
+| `flush-db` | action | Deletes every key of one numbered database (`FLUSHDB`). On the daemon or the MCP server it needs `tumult tools allow-function tumult-db-redis/flush-db` | `redis_db` (1 to 255, required), `confirm` (`true`, required) |
 | `get-key` | probe | The value of a key | `key` (required) |
 | `key-exists` | probe | `1` when the key is there, else `0` | `key` (required) |
 | `dbsize` | probe | The number of keys in the database | |
 
-The new functions and `redis-ping` also take `redis_db` (the database
-number), `container_id` and `runtime`. With `container_id` the client runs
+`set-key`, `delete-key`, `flush-db`, `get-key`, `key-exists`, `dbsize` and
+`redis-ping` also take `redis_db` (the database number, 0 when not given),
+`container_id` and `runtime` (`docker` or `podman`). With `container_id` the client runs
 inside that container and the step takes no `redis_host`, `redis_port` or
 `redis_auth`.
 
