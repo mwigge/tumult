@@ -154,7 +154,7 @@ written twice, is an error.
 |---|---|---|---|
 | `process` | `path`, `arguments` (list), `env` (map), `timeout_s` | A program on this machine. It runs only under an `allow_steps` entry of the tool policy. To probe an HTTP endpoint, use `tumult-http` | `path: sh` |
 | `script` | `plugin`, `function`, `arguments` (map), `timeout_s` | An action or probe of a script plugin, through `/bin/sh` (not on Windows) | `plugin: tumult-db-postgres` |
-| `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-ssh`, `tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`, `tumult-http`, `tumult-hold` | `plugin: tumult-kubernetes` |
+| `native` | `plugin`, `function`, `arguments` (map) | A function built into Tumult: `tumult-agentic`, `tumult-cloud`, `tumult-hold`, `tumult-http`, `tumult-kubernetes`, `tumult-net`, `tumult-ssh`, `tumult-windows` | `plugin: tumult-kubernetes` |
 
 | Note | Detail |
 |---|---|
@@ -263,6 +263,11 @@ method[1]:
       arguments:
         container_id: checkout-cache-1
 ```
+
+The control `event-log` is a program of your own. `tumult validate` and a run
+refuse the file until an admin allows that step:
+`tumult tools allow-step <file> event-log`. See
+[tumult tools](cli-reference.md#tumult-tools).
 
 Events, in order: `before_experiment`, `before_hypothesis`,
 `after_hypothesis`, `before_method`, `before_activity`, `after_activity`,

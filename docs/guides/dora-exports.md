@@ -170,7 +170,7 @@ row, with the row id as the control id.
 
 | OSCAL object | What it holds | Example |
 |---|---|---|
-| `metadata.title` | The registry version | `DORA requirement catalogue of Tumult 2026.12.5` |
+| `metadata.title`, `metadata.version` | The name, and the registry version | `DORA requirement catalogue of Tumult`, `2026.12.5` |
 | `groups` | One per act, then one per article | `Governance and organisation` |
 | control | One per row, with the props of [Props of Tumult](#props-of-tumult) | `dora.art5.2` |
 | control `links` | The ELI of the article and the paragraph | `rel: reference`, `rel: alternate` |

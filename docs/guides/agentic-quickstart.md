@@ -66,7 +66,8 @@ to try.
 
 ## Run a scenario pack
 
-A pack joins faults to the contracts the agent must keep.
+A pack joins faults to the contracts the agent must keep. The fixture of the
+`replay` line is a file of the Tumult repository, so run that line in a clone.
 
 ```bash
 tumult agentic list-packs

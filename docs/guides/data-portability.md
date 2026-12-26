@@ -161,14 +161,14 @@ the snapshot was written, not proof that every earlier event had arrived.
 The answer of `POST /api/lake/export` calls it `watermark_ns`, and
 `GET /api/lake/status` calls the map `watermarks`.
 
-What the archive holds (61 tables) and leaves out (10):
+What the archive holds (62 tables) and leaves out (10):
 
 | Holds | Leaves out |
 |---|---|
 | Telemetry: spans, logs, metrics | Users, sessions, tokens, environment scopes |
 | Runs, their steps, load results, probe samples, verdicts, forecasts | Webhook settings |
 | Manual records, their audit trails, plans, sign-offs and files | Recovery plans and execution pins of runs |
-| Approvals, schedules, the graph, autopilot and agentic runs | The schema tables and the sightings backfill cursor |
+| Approvals, schedules, drafts of experiments, the graph, autopilot and agentic runs | The schema tables and the sightings backfill cursor |
 | The function register, daily DORA history, SLOs, incidents, imported registers | |
 
 ![The folder of a portable archive after POST /api/lake/export on the demo: _meta.json, snapshots and attachments](../images/3.1.2/screenshots/lake-archive-folder.png)
@@ -195,7 +195,7 @@ once.
 ```console
 $ tumult store export --output runs-2026-12
 Exported to: runs-2026-12
-<count> experiments, <count> activities, with load results, probe samples, run roots and version history
+<count> experiments, <count> steps, with load results, probe samples, run roots and version history
 ```
 
 It moves no spans, credentials or schedules, so it is not a backup.
