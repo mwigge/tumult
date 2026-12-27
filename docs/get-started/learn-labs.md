@@ -46,6 +46,10 @@ runs at a time, in any lab of the shell.
 the other four labs nobody does: a lesson only touches the small system of
 its lab. On your own server a person approves a test before it runs.
 
+**How do you sign in to Krönika?** As `admin` with the password `admin`. The
+other people of the demo have
+[the same password](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+
 ## What each lab gives you
 
 | Lab | What you get | How long | First lesson |

@@ -38,6 +38,34 @@ Tumult trusts the files it runs. An experiment, a plugin script or an
 autopilot policy can do anything the user that runs Tumult can do. Keep
 them in a reviewed repository.
 
+## The sign-in of the demo
+
+The demo of `make demo` has a known password. Each person of it, `admin`
+too, signs in with `admin`, and nobody has to change it. This is on purpose:
+a demo is for a first look, and a random password in a file stood in the way.
+
+What keeps it safe:
+
+| Rule | Where it is kept |
+|---|---|
+| Every port of the stack is on 127.0.0.1, so no other machine reaches it | The compose files; a test checks each port |
+| Only a demo can have it: `KRONIKA_DEMO_SIGN_IN=1` and `TUMULT_ENVIRONMENT=demo` together. With another environment, or none, the daemon does not start | `tumultd/src/sign_in.rs` |
+| The daemon warns at each start, and the sign-in page says that it is a demo | `tumultd/src/sign_in.rs`, `web/src/routes/login/+page.svelte` |
+| Tokens stay random | `scripts/demo-up.sh` |
+
+A daemon in this form also takes the token of its settings when its lake has
+users already, so a second clone of Tumult works on the data of the first.
+
+What stays open: every user and every program of your machine can sign in to
+the demo as `admin`. A run of the demo reaches the containers of the demo
+only. Keep no real data in it, and put no proxy or tunnel in front of it.
+`DEMO_PASSWORD` in `.env` sets
+[another password](get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+
+Every other server asks for 12 characters or more, and for a new password at
+the first sign-in: `tumultd create-admin`, the Kubernetes and systemd files,
+and [your own server](get-started/your-own-server.md).
+
 ## How this pass was made
 
 The tools ran on a developer machine and in CI. A first round read the code

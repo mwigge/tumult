@@ -50,17 +50,9 @@ The run itself, its checks and its downloads, stays in the lab either way.
 
 ## 3. Sign in as learner
 
-`make demo` names a second sign-in, for the user `learner`. The password
-is in `.env`, as `LAB_LEARNER_PASSWORD`:
-
-```bash
-grep LAB_LEARNER_PASSWORD .env
-```
-
 Select **Open the run in Krönika**. If Krönika shows you signed in as
-`admin`, select **Log out** first. Sign in with the user `learner` and that
-password. The first sign-in asks for a new password of 12
-characters or more, as it does for `admin`.
+`admin`, select **Log out** first. Sign in as `learner` with the password
+`admin`.
 
 ![The sign-in page of Krönika](../images/3.0/screenshots/kronika-learner-login.png)
 
@@ -92,14 +84,34 @@ framework, with three functions:
 A lab run counts for Tumult Learning Lab only. The DORA view of Demo Firm,
 the firm of the demo, stays as it is.
 
-## Who sees what
+## The people of the demo and their password
 
-| User | Role | Sees |
-|---|---|---|
-| `admin` | admin | Every run, of the demo and of the labs |
-| `second-admin` | admin | Every run too. The other person of the example for production: approves a run in `prod` that `admin` asked for |
-| `learner` | operator | The environment `lab` only. Starts a run in Krönika only once an admin [allowed the test](../guides/execution-bindings.md) in `lab` |
-| `reviewer` | approver | The environment `lab` only; verifies a record that `learner` submits |
+Every person of the demo signs in with the password `admin`. Nobody has to
+change it.
+
+| User | Password | Role | Sees |
+|---|---|---|---|
+| `admin` | `admin` | admin | Every run, of the demo and of the labs |
+| `second-admin` | `admin` | admin | Every run too. The other person of the example for production: approves a run in `prod` that `admin` asked for |
+| `bob` | `admin` | approver | Every run too. Activates an SLO that `admin` saved, and verifies a record that `admin` submits |
+| `learner` | `admin` | operator | The environment `lab` only. Starts a run in Krönika only once an admin [allowed the test](../guides/execution-bindings.md) in `lab` |
+| `reviewer` | `admin` | approver | The environment `lab` only; verifies a record that `learner` submits |
+
+Everyone knows this password. So the demo is on your machine only, and it
+is no place for real data: see
+[the sign-in of the demo](../security-assessment.md#the-sign-in-of-the-demo).
+
+Do you want another password? Set `DEMO_PASSWORD` in `.env`, before the
+first `make demo` or together with `make demo-reset`:
+
+```bash
+echo "DEMO_PASSWORD=my-own-password" >> .env
+make demo-reset     # deletes all the data of the demo
+```
+
+It counts for a new demo. A demo that is there keeps its people and their
+passwords, also when another clone of Tumult started it. `make demo` says
+who does not sign in with `DEMO_PASSWORD`.
 
 The labs send their runs with the token of the user `lab-runner`,
 which nobody signs in as. The DR lab holds a token of `learner` too: it

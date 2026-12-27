@@ -105,7 +105,7 @@ is in [4. Read the evidence](../sli-to-dora/4-read-the-evidence.md).
 ## 6. Open the page of the SLO
 
 Under **Follow the run**, select **Open the page of the SLO in Krönika**,
-and sign in as `admin` with the password that `make demo` showed. The page
+and sign in as `admin` with the password `admin`. The page
 of **Jobs are accepted** lists the runs that named it, with the band at the
 start of each and the budget it burned. Your run is at the top.
 

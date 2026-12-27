@@ -240,7 +240,7 @@ new events are sent.
 | `POST /api/auth/login` | viewer | Sign in with `username` and `password`. Needs no token. Sets a session cookie for 12 hours. |
 | `POST /api/auth/logout` | viewer | End the session. |
 | `POST /api/auth/change-password` | viewer | Change your own password. Ends every session of the user, and every token too, except at the first change of a one-time password, which keeps the tokens. |
-| `GET /api/me` | viewer | Who you are: your user name, role and scopes, and whether sign-in is on. |
+| `GET /api/me` | viewer | Who you are: your user name, role and scopes, and whether sign-in is on. A [demo](../security-assessment.md#the-sign-in-of-the-demo) adds `demo_sign_in`: `true` while `admin` has the known password. |
 | `GET /api/users` | admin | The users. |
 | `POST /api/users` | admin | Make a user. |
 | `POST /api/users/{id}/role` | admin | Change the role of a user. |
@@ -569,9 +569,9 @@ A field with `?` is optional.
 |---|---|
 | `POST /api/auth/login` | `{"username", "password"}` |
 | `POST /api/auth/change-password` | `{"current_password", "new_password"}` |
-| `POST /api/users` | `{"username", "password"?, "role", "env_scopes"?}`. The role is `viewer`, `operator`, `approver` or `admin`. Without a password, the answer holds a one-time password. With or without, the new user must change the password at the first sign-in. |
+| `POST /api/users` | `{"username", "password"?, "role", "env_scopes"?}`. The role is `viewer`, `operator`, `approver` or `admin`. Without a password, the answer holds a one-time password. With or without, the new user must change the password at the first sign-in, except in a [demo](../security-assessment.md#the-sign-in-of-the-demo). |
 | `POST /api/users/{id}/role` | `{"role"}` |
-| `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
+| `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more. A demo takes a shorter one |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
 | `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server. It opens [a few routes](#routes-for-a-token-for-mcp) and no other. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |

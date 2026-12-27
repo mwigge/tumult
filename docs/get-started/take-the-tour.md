@@ -73,7 +73,7 @@ experiment of the demo is tier T3, as no admin
 No step ran yet. The page says **A person approves this run**:
 
 1. Select **Open the request in Krönika**, and sign in as `admin` with the
-   password that `make demo` printed.
+   password `admin`. The page says it above the button.
 2. Read what the run does. Then select **Approve**.
 3. Go back to the tour. It follows the run, which takes up to a minute.
 

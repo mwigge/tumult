@@ -58,6 +58,9 @@ means every environment:
 ```
 
 - A new password ends the sessions and revokes the tokens of the user.
+- A password has 12 characters or more, and the user changes it at the next
+  sign in. In [the demo](../security-assessment.md#the-sign-in-of-the-demo) it
+  may be short, and the user keeps it.
 - Revoking a token id the lake does not have is a 404, as for a user.
 
 - **API:** `GET /api/users`, `POST /api/users`,
@@ -94,7 +97,7 @@ sign in.
 
 | Part | What it does | Data from |
 |---|---|---|
-| Sign in | Starts a session. It needs no session of its own | `POST /api/auth/login`; [`users`, `sessions`](../operate/lake-tables.md#access-and-the-schema) |
+| Sign in | Starts a session. It needs no session of its own. In a new demo it says the name and the password | `POST /api/auth/login`, `GET /api/me`; [`users`, `sessions`](../operate/lake-tables.md#access-and-the-schema) |
 | Change password | At the first sign in, or when asked | `POST /api/auth/change-password`; `users`, `sessions`, `tokens` |
 
 Where you go after you sign in:
@@ -109,4 +112,5 @@ revokes the API tokens of the user. So the page shows the sign-in form
 again with a note. Sign in with the new password, and you go on to the
 page you came from.
 
-- **API:** `POST /api/auth/login`, `POST /api/auth/change-password`.
+- **API:** `POST /api/auth/login`, `POST /api/auth/change-password`,
+  `GET /api/me`.

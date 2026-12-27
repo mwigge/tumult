@@ -86,10 +86,10 @@ make demo-reset
 ```
 
 It deletes all the data of the stack, the runs in Krönika too, and starts
-it again. At its end it prints the addresses, the password of `admin` and
-where to start. The password shows on your terminal only.
+it again. At its end it prints the addresses, how to sign in and where to
+start.
 
-![What make demo-reset prints at its end: the addresses and the user admin. Here the output is not a terminal, so no password shows](../images/3.0/screenshots/demo-reset-terminal.png)
+![What make demo-reset prints at its end: the addresses and how to sign in](../images/3.0/screenshots/demo-reset-terminal.png)
 
 ## Next
 

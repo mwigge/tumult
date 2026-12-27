@@ -682,6 +682,81 @@ def check_wrong_claims(
             errors.append(f"{page}: says {words!r}, but {fact}")
 
 
+# Every person of the demo signs in with DEMO_PASSWORD, which is admin. The
+# passwords it had before 3.1.3, by their key in .env or by value.
+OLD_DEMO_PASSWORD = re.compile(
+    r"LAB_LEARNER_PASSWORD|LAB_REVIEWER_PASSWORD|DEMO_SECOND_ADMIN_PASSWORD"
+    r"|demo-bob-[a-z-]+"
+)
+# What names them on purpose: the records of the past, the start script, which
+# says that they are not read any more, and its test and the ones of this check.
+MAY_NAME_THEM = (
+    "CHANGELOG.md",
+    *DATED,
+    "docs/security/upgrade-to-",
+    "scripts/check-docs.py",
+    "scripts/demo-up.sh",
+    "scripts/test-check-docs.py",
+    "scripts/test-distribution.py",
+)
+# The pages and the files of the demo, the Tour and the labs.
+DEMO_PAGES = (
+    "README.md",
+    ".env.example",
+    "Makefile",
+    "install.sh",
+    "chaos-lab/",
+    "demo/",
+    "docker/",
+    "docs/get-started/",
+    "docs/guides/platform-walkthrough.md",
+    "docs/sli-to-dora/",
+    "dr-lab/",
+    "labs/",
+    "perf-lab/",
+    "resilience-lab/",
+)
+# A server of your own keeps the strict rules.
+OWN_SERVER = "docs/get-started/your-own-server.md"
+# What a page says about a random, a one-time or a changed password.
+OTHER_SIGN_IN = re.compile(
+    r"KRONIKA_BOOTSTRAP_ADMIN_PASSWORD(?!: \$\{DEMO_PASSWORD:-admin\})"
+    r"|one-time password"
+    r"|password that `?make demo"
+    r"|(?<!DEMO_)password of `?\.env"
+    r"|first sign-in asks",
+    re.IGNORECASE,
+)
+
+
+def check_demo_sign_in(errors: list[str], root: Path = ROOT) -> None:
+    """Nothing names an old password of the demo, and no page of the demo
+    says that its sign-in needs another one than DEMO_PASSWORD, also across a
+    line break."""
+    for name in repository_files(root):
+        if name.startswith(MAY_NAME_THEM) or name.endswith((".png", ".lock")):
+            continue
+        try:
+            text = " ".join(read(root, name).split())
+        except UnicodeDecodeError:
+            continue
+        old = OLD_DEMO_PASSWORD.search(text)
+        if old:
+            errors.append(
+                f"{name}: names {old[0]}, a password the demo no longer has;"
+                " every person signs in with DEMO_PASSWORD"
+            )
+            continue
+        if not name.startswith(DEMO_PAGES) or name == OWN_SERVER:
+            continue
+        other = OTHER_SIGN_IN.search(text)
+        if other:
+            errors.append(
+                f"{name}: says {other[0]!r}, but every person of the demo signs"
+                " in with DEMO_PASSWORD, which is admin, and changes nothing"
+            )
+
+
 LAB_TABLE = "labs/labs.json"
 LABS_COMPOSE = "docker/docker-compose.labs.yml"
 LABS_APP = "labs/engine/labs_app.py"
@@ -835,6 +910,7 @@ def main() -> int:
     check_ci_prerequisites(errors)
     check_wrong_claims(errors)
     check_lab_table(errors)
+    check_demo_sign_in(errors)
     if errors:
         print("Documentation checks failed:", file=sys.stderr)
         for error in errors:
@@ -844,7 +920,8 @@ def main() -> int:
         "Documentation checks passed: local links and anchors, repository paths,"
         " 27-post index, MCP inventory, API routes, daemon settings and metrics,"
         " the lists of the tool policy file, nav orders, lake version, OSCAL props,"
-        " CI prerequisites, wrong claims, the table of the learn labs."
+        " CI prerequisites, wrong claims, the table of the learn labs, the sign-in"
+        " of the demo."
     )
     return 0
 

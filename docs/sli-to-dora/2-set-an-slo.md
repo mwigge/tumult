@@ -70,8 +70,8 @@ releases and fix reliability first.
    ![The new SLO page for `/jobs` of api-worker, with both alerts ticked and the file checked](../images/3.0/screenshots/slos-new.png)
 
 6. Ask a second person to activate it. The person who saved a draft may
-   not activate it. In the demo, sign in as `bob`, with the password that
-   `make demo` printed. Open your draft and select **Activate**. The demo
+   not activate it. In the demo, sign in as `bob` with the password
+   `admin`. Open your draft and select **Activate**. The demo
    also has a draft of its own to try, **The status of a job answers**.
 
    ![An approver on the page of a draft SLO, with the button Activate](../images/3.1.2/screenshots/slo-activate.png)
