@@ -51,6 +51,7 @@ fn token_of(writer: &tumult_lake::Writer, name: &str, kind: &str) -> String {
         revoked: false,
         expires_at_ns: None,
         kind: kind.into(),
+        environment: None,
     };
     writer.create_token(&token).unwrap();
     secret

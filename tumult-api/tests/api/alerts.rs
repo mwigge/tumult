@@ -477,18 +477,29 @@ async fn a_reader_sees_the_alerts_of_its_environments_and_a_viewer_no_descriptio
         let (status, said) = get_auth(&srv.base, &format!("/api/alerts?{bad}"), &root).await;
         assert_eq!(status, 400, "{bad}: {said}");
     }
-    // The alerts of the messages started in 2026 and are open, or long ago.
+    let seen = alerts(&srv, &root, "?environment=staging&limit=1").await;
+    assert_eq!(
+        (&seen["count"], &seen["truncated"]),
+        (&json!(1), &json!(false))
+    );
     let ended = one_alert(|alert| {
         alert["status"] = json!("resolved");
         alert["startsAt"] = json!("2020-01-01T00:00:00Z");
         alert["endsAt"] = json!("2020-01-01T00:10:00Z");
     });
     send(&srv, &sender, &ended).await;
-    assert_eq!(alerts(&srv, &root, "?state=past").await["count"], 1);
-    assert_eq!(
-        alerts(&srv, &root, "?state=past&range=24h").await["count"],
-        0
-    );
+    let hours_ago = |hours: i64| {
+        chrono::DateTime::from_timestamp_nanos(now_ns() - hours * 3600 * NS).to_rfc3339()
+    };
+    let today = one_alert(|alert| {
+        alert["status"] = json!("resolved");
+        alert["startsAt"] = json!(hours_ago(20));
+        alert["endsAt"] = json!(hours_ago(19));
+    });
+    send(&srv, &sender, &today).await;
+    assert_eq!(alerts(&srv, &root, "?state=past").await["count"], 2);
+    let last_day = alerts(&srv, &root, "?state=past&range=24h").await;
+    assert_eq!(last_day["count"], 1, "{last_day}");
 }
 
 /// The seeded run `exp-fail` on `database` in `demo` started ten minutes ago

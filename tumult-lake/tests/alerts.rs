@@ -285,7 +285,9 @@ fn an_alert_on_the_service_of_a_run_after_its_fault_is_noticed_in_that_run() {
     let (_dir, store) = lake();
     let spans = run("exp-1", 0, 100, Some(30));
     store.writer().unwrap().insert_spans(&spans).unwrap();
-    let after = i64::try_from(ALERT_AFTER_RUN.as_secs()).unwrap();
+    // Five minutes after the run ended is the last moment that counts.
+    let after = 300;
+    assert_eq!(ALERT_AFTER_RUN.as_secs(), 300);
     let other_service = AlertNotice {
         service: Some("ledger".into()),
         ..firing("service", 60)
