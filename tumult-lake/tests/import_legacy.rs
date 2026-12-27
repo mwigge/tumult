@@ -40,7 +40,11 @@ fn build_legacy_analytics(path: &Path) {
         CREATE TABLE graph_nodes (
             id VARCHAR PRIMARY KEY, kind VARCHAR NOT NULL, label VARCHAR NOT NULL
         );
-        INSERT INTO graph_nodes VALUES ('svc:legacy', 'service', 'legacy');",
+        INSERT INTO graph_nodes VALUES ('svc:legacy', 'service', 'legacy');
+        CREATE TABLE graph_edges (
+            src VARCHAR NOT NULL, rel VARCHAR NOT NULL, dst VARCHAR NOT NULL,
+            run_id VARCHAR NOT NULL, ts BIGINT NOT NULL
+        );",
     )
     .unwrap();
 }
@@ -209,18 +213,27 @@ fn a_declared_topology_of_a_legacy_store_is_of_the_source_file_and_outlives_an_i
 fn the_sources_of_a_newer_store_are_merged_as_they_are() {
     let dir = tempfile::tempdir().unwrap();
     let other = dir.path().join("other.duckdb");
-    let doc = tumult_graph::parse_topology("[[service]]\nname = \"shop\"\n").unwrap();
-    let catalog = "catalog".parse().unwrap();
+    let shop = |owner: &str| {
+        let toml = format!("[[service]]\nname = \"shop\"\nowner = \"{owner}\"\n");
+        tumult_graph::parse_topology(&toml).unwrap()
+    };
     AnalyticsStore::open(&other)
         .unwrap()
-        .import_topology(&catalog, &doc)
+        .import_topology(&"catalog".parse().unwrap(), &shop("team-web"))
         .unwrap();
     let store = AnalyticsStore::open(&dir.path().join("lake.duckdb")).unwrap();
+    store
+        .import_topology(&"team-shop".parse().unwrap(), &shop("team-shop"))
+        .unwrap();
 
     store.import_legacy(&other).unwrap();
 
     let sources = store.topology_declarations().unwrap().sources();
-    assert_eq!(sources.len(), 1, "{sources:?}");
-    assert_eq!(sources[0].source, "catalog");
+    let names: Vec<&str> = sources.iter().map(|s| s.source.as_str()).collect();
+    assert_eq!(names, ["catalog", "team-shop"]);
     assert!(sources[0].imported_at_ns.is_some());
+    let owner = store
+        .query("SELECT attrs->>'owner' FROM graph_nodes WHERE id = 'svc:shop'")
+        .unwrap();
+    assert_eq!(owner[0][0], "team-web", "the catalog counts first");
 }

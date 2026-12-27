@@ -703,6 +703,7 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("# new:"), "{text}");
+        assert_eq!(text.matches("# declared by another").count(), 1, "{text}");
         assert!(
             text.contains("# Left out: 1 service that only other sources declare."),
             "{text}"
