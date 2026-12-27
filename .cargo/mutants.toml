@@ -167,7 +167,7 @@ exclude_re = [
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::(target_ports|absent_means_all) -> .* with Vec::leak\\(Vec::new\\(\\)\\)",
     # The twins of these for macOS and for other systems than Unix are not
     # compiled on Linux. The lines pin them, so the Linux ones are mutated.
-    "tumult-plugin/src/programs\\.rs:(122|239|260|261|262|263|264|265|266|267|268|269|274):.*(runnable|files_may_run_in|no_exec_of)",
+    "tumult-plugin/src/programs\\.rs:(122|239|260|261|262|263|264|265|266|267|268|269|274|289|351):.*(runnable|files_may_run_in|no_exec_of|link|write_wrapper)",
     # Two different open flags again.
     "tumult-lake/src/lake_lock\\.rs.*replace \\| with \\^ in open_regular",
     # `<=` differs at one instant only, and the pause is how often a reader
