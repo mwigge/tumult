@@ -43,8 +43,8 @@ kronika-budget-slo.png, resilience-budget-refused.png,
 resilience-budget-run.png, resilience-budget-checks.png,
 kronika-budget-art25.png and resilience-phone.png, and
 resilience-gameday-kronika.png, the first screen of the GameDay in Krönika.
-To sign in to Krönika, admin gives learner a new one-time
-password with the token of admin in the .env that LAB_ENV_FILE names.
+learner signs in to Krönika with DEMO_PASSWORD of the .env that
+LAB_ENV_FILE names.
 Exits 1 on the first failed expectation. LABS_URL names another address of
 the shell.
 
@@ -54,10 +54,7 @@ the shell.
 import json
 import os
 import re
-import secrets
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
@@ -78,7 +75,6 @@ EVIDENCE_LESSON = next(item for item in LESSONS if item["title"] == EVIDENCE)
 READING = EVIDENCE_LESSON["reading"]
 EVIDENCE_CARD = f'.lesson-card[data-lesson="{EVIDENCE_LESSON["id"]}"]'
 LAB_LEI = "TMLT00LEARNLAB000165"
-OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 ANSWER = "A small part, well under 1 %"
 SLOW_ANSWER = "About 420 ms: each checkout waits for the provider"
 FALLBACK_ANSWER = "Close to the baseline of about 22 ms"
@@ -343,57 +339,13 @@ def gameday(page: Page, out: Path) -> None:
     expect(page.locator("#next-step")).to_have_text(f"Next lesson: {EVIDENCE}")
 
 
-def env_value(key: str) -> str:
-    """The last value of `key` in the .env of the stack (LAB_ENV_FILE), or ''."""
-    lines = Path(os.environ["LAB_ENV_FILE"]).read_text().splitlines()
-    values = [line.split("=", 1)[1] for line in lines if line.startswith(key + "=")]
-    return values[-1] if values else ""
-
-
-def as_admin(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
-    """The status and the JSON answer of a request to Krönika as admin."""
-    port = env_value("KRONIKA_HOST_HTTP_PORT") or "14318"
-    data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{port}{path}", data=data, method=method
-    )
-    request.add_header(
-        "Authorization", "Bearer " + env_value("KRONIKA_BOOTSTRAP_TOKEN")
-    )
-    if data is not None:
-        request.add_header("Content-Type", "application/json")
-    try:
-        with OPENER.open(request, timeout=30) as answer:
-            return answer.status, json.loads(answer.read() or b"{}")
-    except urllib.error.HTTPError as error:
-        return error.code, {}
-
-
 def sign_in_as_learner(kronika: Page) -> None:
-    """Sign in as learner with a one-time password from admin: the form for
-    a new password too. Krönika then opens the page the link named."""
-    _, users = as_admin("GET", "/api/users")
-    learner = next(
-        user["id"] for user in users.get("users", []) if user["username"] == "learner"
-    )
-    password = secrets.token_hex(16)
-    status, _ = as_admin(
-        "POST", f"/api/users/{learner}/password", {"password": password}
-    )
-    if status != 200:
-        raise AssertionError(f"admin cannot give learner a password ({status})")
+    """Sign in as learner. Krönika then opens the page the link named."""
     kronika.wait_for_url(re.compile(r"/login\?next="))
     kronika.get_by_label("Username").fill("learner")
-    kronika.get_by_label("Password", exact=True).fill(password)
-    kronika.get_by_role("button", name="Sign in", exact=True).click()
-    expect(kronika.get_by_label("New password", exact=True)).to_be_visible()
-    password = secrets.token_hex(16)
-    kronika.get_by_label("New password", exact=True).fill(password)
-    kronika.get_by_label("Confirm new password").fill(password)
-    kronika.get_by_role("button", name="Set new password").click()
-    expect(kronika.get_by_role("status")).to_contain_text("Your password is changed")
-    kronika.get_by_label("Username").fill("learner")
-    kronika.get_by_label("Password", exact=True).fill(password)
+    kronika.get_by_label("Password", exact=True).fill(
+        ports.password(Path(os.environ["LAB_ENV_FILE"]))
+    )
     kronika.get_by_role("button", name="Sign in", exact=True).click()
 
 

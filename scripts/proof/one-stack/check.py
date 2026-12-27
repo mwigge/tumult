@@ -290,26 +290,12 @@ def check_a_wrong_token_is_refused(stack):
 
 
 def operator_token(stack):
-    """A token of a new operator user with no scope, as the seed makes one
-    for bob: a new user must change the one-time password first, and the
-    change revokes the token that made it."""
-    first, second = secrets.token_hex(12), secrets.token_hex(12)
-    body = {"username": "demo-mcp", "password": first, "role": "operator"}
+    """A token of a new operator user with no scope, as make demo makes one."""
+    body = {"username": "demo-mcp", "role": "operator"}
     status, answer = stack.api("/api/users", body=body)
     if status != 201:
         return None, f"no user: HTTP {status} {answer}"
     user = json.loads(answer)["id"]
-    status, answer = stack.api(
-        "/api/tokens", body={"name": "demo-mcp", "user_id": user}
-    )
-    if status not in (200, 201):
-        return None, f"no first token: HTTP {status} {answer}"
-    change = {"current_password": first, "new_password": second}
-    status, answer = stack.api(
-        "/api/auth/change-password", token=json.loads(answer)["token"], body=change
-    )
-    if status != 200:
-        return None, f"no password change: HTTP {status} {answer}"
     status, answer = stack.api(
         "/api/tokens", body={"name": "demo-mcp", "user_id": user}
     )

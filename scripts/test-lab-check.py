@@ -413,7 +413,7 @@ def run_check(faults=(), states=None, up_exit=0, journey=None, env=None):
             )
             (repo / ".env").write_text(
                 f"KRONIKA_BOOTSTRAP_TOKEN={ADMIN}\n"
-                f"LAB_LEARNER_PASSWORD={PASSWORD}\n"
+                f"DEMO_PASSWORD={PASSWORD}\n"
                 f"KRONIKA_HOST_HTTP_PORT={stand.kronika.server_port}\n"
             )
             if journey is not None:
@@ -495,7 +495,7 @@ class LabCheckTests(unittest.TestCase):
             "dr: Krönika holds the run of backup-restore in the environment lab",
             "dr: Reset answers: Reset of dr done.",
             "the DORA view of Demo Firm is the same before and after the runs of the environment lab",
-            "learner signs in with the password of .env",
+            "learner signs in with the password of the demo",
             "learner lists the runs of the environment lab only (lab)",
             "learner does not see a run of the environment demo (404)",
             "ALL CHECKS PASSED",

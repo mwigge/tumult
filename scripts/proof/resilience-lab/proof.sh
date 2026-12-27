@@ -146,10 +146,9 @@ done
     || { echo "LAB_BROWSER_PYTHON ($browser_python) needs playwright"; exit 2; }
 
 # Nothing of the caller's environment may change the stack.
-unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
+unset DEMO_PASSWORD KRONIKA_DEMO_SIGN_IN KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
     KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
-    LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD DEMO_SECOND_ADMIN_PASSWORD \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES MAKEFLAGS \
     LAB_URL OLLAMA_BASE_URL LAB_RESET_WAIT
 
@@ -228,12 +227,6 @@ finish() {
     save_logs
     remove
     rm -rf "$clone"
-    # On a terminal, the hints of make demo show the passwords of admin and of learner.
-    # The stack is gone, but the logs are evidence that may be shared.
-    for log in "$work"/*-run"$run".log; do
-        [[ -f "$log" ]] || continue
-        sed -i.bak 's/^\(  Password:  \).*/\1(removed)/' "$log" && rm -f "$log.bak"
-    done
     exit "$status"
 }
 

@@ -5,8 +5,8 @@ tumult-demo.
 
 Prints one line per check, `ok   ` or `FAIL `, and exits 1 when a check
 fails. No line prints a secret. A phase hands what the next one needs to
-the state file: the id of a run and hashes of the token of tumult-mcp and
-of the password of admin, never the values.
+the state file: the id of a run and a hash of the token of tumult-mcp, never
+the value.
 
     python3 scripts/proof/demo-up/check.py PHASE --clone DIR --log FILE --state FILE
 
@@ -50,10 +50,11 @@ ADDRESSES = {
 # A demo experiment that needs no outside service: a fake adapter.
 EXPERIMENT = "/demo/experiments/demo-agentic.toon"
 VIA_DAEMON = "via daemon (http://tumultd:4318)"
+# The people of the demo. Each signs in with DEMO_PASSWORD of .env.
+PEOPLE = ("admin", "learner", "reviewer", "second-admin", "bob")
 # Volumes that hold the data of Krönika and of SigNoz.
 DATA_VOLUMES = ("tumult-demo_tumult-kronika-data", "tumult-demo_signoz-data")
 SECRETS = (
-    "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
     "KRONIKA_BOOTSTRAP_TOKEN",
     "KRONIKA_INGEST_TOKEN",
     "TUMULT_MCP_DAEMON_TOKEN",
@@ -148,8 +149,7 @@ def check_env_file(clone):
 
 def check_addresses(clone):
     """Each address the hints of make demo print answers, and the hints say
-    where the password of admin is. The log is no terminal, so it does not
-    hold the password itself."""
+    how to sign in."""
     hints = clone.log.split("The Tumult demo is up", 1)[-1]
     printed = re.findall(r"http://localhost:(\d+)(/\S*)", hints)
     ports = {int(port) for port, _ in printed}
@@ -166,16 +166,33 @@ def check_addresses(clone):
         else:
             ok = 0 < status < 500
         clone.line(ok, f"http://localhost:{port}{path} answers (HTTP {status})")
-    password = clone.value("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD") or ""
     clone.line(
-        bool(password) and password not in clone.log,
-        "the log of make demo does not hold the password of admin",
+        "  User:      admin\n  Password:  admin\n" in hints,
+        "the hints say to sign in as admin with the password admin",
     )
-    clone.line(
-        f"The password is in {clone.path}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD."
-        in hints,
-        "the hints say where the password is",
+
+
+def signs_in(name):
+    """The answer to a sign-in of `name` with the password of a new demo."""
+    request = urllib.request.Request(
+        KRONIKA + "/api/auth/login",
+        data=json.dumps({"username": name, "password": "admin"}).encode(),
+        headers={"content-type": "application/json"},
     )
+    status, body = fetch(request)
+    return json.loads(body) if status == 200 else None
+
+
+def check_people(clone):
+    """Every person signs in with the one password, and changes nothing. bob
+    comes with the seed, which takes about a minute."""
+    clone.line(clone.value("DEMO_PASSWORD") == "admin", ".env has the password admin")
+    for name in PEOPLE:
+        answer = wait_for(lambda name=name: signs_in(name)) or {}
+        clone.line(
+            answer.get("must_change") is False,
+            f"{name} signs in with admin and is not asked for a new password",
+        )
 
 
 def check_mcp_token(clone):
@@ -280,12 +297,12 @@ def check_run_lands(clone, name):
 def first(clone):
     check_env_file(clone)
     check_addresses(clone)
+    check_people(clone)
     check_mcp_token(clone)
     run_id = check_run_lands(clone, "first")
     clone.save(
         run_id=run_id,
         token=digest(clone.value("TUMULT_MCP_DAEMON_TOKEN") or ""),
-        password=digest(clone.value("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD") or ""),
     )
 
 
@@ -328,10 +345,6 @@ def reset(clone):
     clone.line(
         status == 404, f"Krönika no longer holds the run {run_id} (HTTP {status})"
     )
-    password = clone.value("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD") or ""
-    clone.line(
-        digest(password) == state.get("password"), "the password of admin is the same"
-    )
     token = clone.value("TUMULT_MCP_DAEMON_TOKEN") or ""
     clone.line(digest(token) != state.get("token"), "tumult-mcp has a new token")
     clone.line(
@@ -339,6 +352,7 @@ def reset(clone):
         "make demo-reset made the new token",
     )
     check_addresses(clone)
+    check_people(clone)
     check_mcp_token(clone)
     check_run_lands(clone, "reset")
 

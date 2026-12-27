@@ -7,7 +7,8 @@
 #   1. make demo. check.py first: .env is for its owner only and holds every
 #      secret, SIGNOZ and COMPOSE_PROFILES; each address make demo printed
 #      answers (Krönika, the labs shell, SigNoz, the demo app, MCP); the
-#      hints say where the password of admin is; TUMULT_MCP_DAEMON_TOKEN is
+#      hints say to sign in with admin and admin, and each person of the
+#      demo does so with no change; TUMULT_MCP_DAEMON_TOKEN is
 #      an operator token of demo-mcp, not the bootstrap token, and
 #      tumult-mcp runs with it; a run in tumult-mcp lands in Krönika, and
 #      the last use of that token moves.
@@ -15,9 +16,9 @@
 #      left, and the volumes of Krönika and SigNoz stay.
 #   3. make demo again. check.py kept: the run is still in Krönika, .env
 #      kept the token of tumult-mcp, and a new run lands with it.
-#   4. make demo-reset. check.py reset: the run is gone, the password of
-#      admin is the same, tumult-mcp has a new token, the addresses answer
-#      again, and a new run lands with the new token.
+#   4. make demo-reset. check.py reset: the run is gone, tumult-mcp has a
+#      new token, the addresses answer again, the people sign in, and a new
+#      run lands with the new token.
 #   5. make demo-down, and nothing of the project is left.
 #
 #   bash scripts/proof/demo-up/proof.sh [run-number]
@@ -48,7 +49,7 @@ for tool in docker git make python3; do
 done
 
 # Nothing of the caller's environment may change the stack.
-unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
+unset DEMO_PASSWORD KRONIKA_DEMO_SIGN_IN KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
     KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES MAKEFLAGS
@@ -132,12 +133,6 @@ finish() {
     save_logs
     remove
     rm -rf "$clone"
-    # On a terminal, the hints of make demo show the password of admin. The stack is gone,
-    # but the logs are evidence that may be shared.
-    for log in "$work"/*-run"$run".log; do
-        [[ -f "$log" ]] || continue
-        sed -i.bak 's/^\(  Password:  \).*/\1(removed)/' "$log" && rm -f "$log.bak"
-    done
     exit "$status"
 }
 

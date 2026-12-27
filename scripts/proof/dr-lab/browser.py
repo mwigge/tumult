@@ -9,8 +9,8 @@ failover after a crash: the learner runs each, reads its RTO, its RPO and
 the server the orders app writes to after the switch, and sees the pair
 put back. Next lesson opens A drill by hand: the learner restores the last
 backup with its button, records the drill and submits it; then, in a
-browser of its own, the reviewer signs in to Krönika (a new password at
-the first sign-in), approves the record and verifies its audit trail.
+browser of its own, the reviewer signs in to Krönika, approves the record
+and verifies its audit trail.
 Back in the lab the record shows verified; the learner signs in to
 Krönika, finds the record among the evidence of DORA Art. 12(2) of Tumult
 Learning Lab, and answers the questions of the lesson. Next lesson opens
@@ -34,14 +34,13 @@ dr-auditor-sign-in.png, dr-auditor-dr-page.png, dr-auditor-dora.png,
 dr-auditor-plans.png and dr-auditor-done.png for the seventh; and
 dr-phone.png. Exits 1 on the first failed expectation. LABS_URL names
 another address of the shell. LAB_ENV_FILE names the .env of the stack,
-with the passwords of reviewer and learner.
+with the password of its people (DEMO_PASSWORD).
 
     LAB_ENV_FILE=.env python3 scripts/proof/dr-lab/browser.py OUT
 """
 
 import os
 import re
-import secrets
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -73,8 +72,6 @@ AUDITOR_ANSWERS = (
 )
 # A run of a lesson may take a few minutes.
 RUN_TIMEOUT_MS = 300000
-# The new password of each user that signed in to Krönika for the first time.
-NEW_PASSWORDS: dict[str, str] = {}
 
 
 def run_next_lesson(
@@ -194,41 +191,13 @@ def switch_lesson(
     page.locator(".system-status").screenshot(path=str(out / f"dr-{name}-after.png"))
 
 
-def env_value(key: str) -> str:
-    """The last value of `key` in the .env of LAB_ENV_FILE."""
-    lines = Path(os.environ["LAB_ENV_FILE"]).read_text().splitlines()
-    values = [line.split("=", 1)[1] for line in lines if line.startswith(key + "=")]
-    if not values:
-        raise AssertionError(f"the .env of the stack has no {key}")
-    return values[-1]
-
-
-def sign_in(kronika: Page, user: str, password: str, shot: Path | None = None) -> None:
-    """Sign in to Krönika for the first time, as a new user does: the
-    password of .env, then a new one, then sign in with it."""
+def sign_in(kronika: Page, user: str, shot: Path | None = None) -> None:
+    """Sign in to Krönika with the one password of the people of the demo."""
     kronika.wait_for_url(re.compile(r"/login\?next="))
     kronika.get_by_label("Username").fill(user)
-    kronika.get_by_label("Password", exact=True).fill(password)
-    if shot:
-        kronika.screenshot(path=str(shot))
-    kronika.get_by_role("button", name="Sign in", exact=True).click()
-    expect(kronika.get_by_label("New password", exact=True)).to_be_visible()
-    fresh = secrets.token_hex(16)
-    kronika.get_by_label("New password", exact=True).fill(fresh)
-    kronika.get_by_label("Confirm new password").fill(fresh)
-    kronika.get_by_role("button", name="Set new password").click()
-    expect(kronika.get_by_role("status")).to_contain_text("Your password is changed")
-    NEW_PASSWORDS[user] = fresh
-    kronika.get_by_label("Username").fill(user)
-    kronika.get_by_label("Password", exact=True).fill(fresh)
-    kronika.get_by_role("button", name="Sign in", exact=True).click()
-
-
-def sign_in_again(kronika: Page, user: str, shot: Path | None = None) -> None:
-    """Sign in to Krönika as a user that changed its password before."""
-    kronika.wait_for_url(re.compile(r"/login\?next="))
-    kronika.get_by_label("Username").fill(user)
-    kronika.get_by_label("Password", exact=True).fill(NEW_PASSWORDS[user])
+    kronika.get_by_label("Password", exact=True).fill(
+        ports.password(Path(os.environ["LAB_ENV_FILE"]))
+    )
     if shot:
         kronika.screenshot(path=str(shot))
     kronika.get_by_role("button", name="Sign in", exact=True).click()
@@ -242,12 +211,7 @@ def review(browser: Browser, link: str, out: Path) -> None:
     try:
         kronika = reviewer.new_page()
         kronika.goto(link)
-        sign_in(
-            kronika,
-            "reviewer",
-            env_value("LAB_REVIEWER_PASSWORD"),
-            out / "dr-drill-sign-in.png",
-        )
+        sign_in(kronika, "reviewer", out / "dr-drill-sign-in.png")
         kronika.wait_for_url(re.compile(rf"/manual\?tab=queue&record={record}"))
         expect(kronika.get_by_role("heading", name="Sign-off")).to_be_visible()
         kronika.get_by_role("button", name="Approve", exact=True).click()
@@ -272,7 +236,7 @@ def counted(browser: Browser, link: str, out: Path) -> None:
     try:
         kronika = learner.new_page()
         kronika.goto(f"{base}/scores?view=dora&lei={LAB_LEI}")
-        sign_in(kronika, "learner", env_value("LAB_LEARNER_PASSWORD"))
+        sign_in(kronika, "learner")
         kronika.wait_for_url(re.compile(r"/scores\?view=dora"))
         row = kronika.get_by_test_id("dora-expectations").locator(
             "tr", has_text="Art. 12(2)"
@@ -342,7 +306,7 @@ def read_kronika(browser: Browser, page: Page, out: Path) -> None:
     try:
         kronika = learner.new_page()
         kronika.goto(dr_page or "")
-        sign_in_again(kronika, "learner", out / "dr-auditor-sign-in.png")
+        sign_in(kronika, "learner", out / "dr-auditor-sign-in.png")
         kronika.wait_for_url(re.compile(r"/dr\?target=dr-orders"))
         register = kronika.get_by_role("region", name="Due register")
         expect(register).to_contain_text("from its plan", timeout=60000)
