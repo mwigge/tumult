@@ -139,6 +139,13 @@ A lab page shows Reset with `setUpReset()` of `./kit/reset.js`. The page
 holds `#reset-panel`, `#reset-help`, the button `#lab-reset` and the line
 `#reset-status`. A lab alone has no reset, so the part stays hidden.
 
+A lab page shows how to sign in to Krönika with `setUpSignIn()` of
+`./kit/sign-in.js`. It fills each place with `data-sign-in="admin"`, or
+`data-sign-in="learner admin"` for a choice, and shows it. The password of a
+new demo is there. For any other password the page names `DEMO_PASSWORD` of
+`.env`. A lab alone has no Krönika, so a hidden place stays hidden. Write no
+password in a lab page or a lesson.
+
 ## Lesson manifest
 
 A lab lists its lessons as data in one JSON file. The lab reads the file at

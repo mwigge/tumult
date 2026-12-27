@@ -264,6 +264,24 @@ main {
 .small {
   font-size: 0.75rem;
 }
+/* The sign-in to Krönika: one click takes a whole word, to copy it. A run
+   that is not saved there has no button to sign in for. */
+.sign-in {
+  line-height: 1.9;
+}
+.sign-in code {
+  padding: 0.1em 0.45em;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.95em;
+  -webkit-user-select: all;
+  user-select: all;
+}
+#kronika-panel:has(#kronika-link[hidden]) .sign-in {
+  display: none;
+}
 .muted {
   color: var(--muted);
 }

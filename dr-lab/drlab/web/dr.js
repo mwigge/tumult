@@ -21,6 +21,7 @@ import {
   renderSteps,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
+import { setUpSignIn } from "./kit/sign-in.js";
 
 const state = {
   lessons: [],
@@ -1050,4 +1051,5 @@ $("refresh-history").addEventListener("click", () =>
   refreshHistory().catch((error) => notice(error.message)),
 );
 setUpReset();
+setUpSignIn();
 initialize();

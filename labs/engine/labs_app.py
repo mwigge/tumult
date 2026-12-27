@@ -14,11 +14,12 @@ has for each lab of the table: its title, its summary and its app.
 
 import os
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from agent.app import create_app as chaos_app
 from drlab.app import create_app as dr_app
-from labkit.kronika import Kronika
+from labkit.kronika import Kronika, known_password
 from labkit.reset import SoftReset
 from labkit.shell import Lab, create_shell
 from labkit.table import LabTable, load_table
@@ -90,4 +91,5 @@ KRONIKA = Kronika.from_env()
 app = create_shell(
     labs_of(load_table(TABLE)),
     kronika_url=KRONIKA.public_url if KRONIKA else None,
+    password=partial(known_password, KRONIKA) if KRONIKA else None,
 )

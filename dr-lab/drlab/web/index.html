@@ -244,11 +244,8 @@
                     signed in as another user, select <strong>Log out</strong>
                     first.
                   </li>
-                  <li>
-                    Sign in as <code>reviewer</code>. The password is in the
-                    file <code>.env</code> of Tumult, as
-                    <code>LAB_REVIEWER_PASSWORD</code>. The first sign-in asks
-                    for a new password.
+                  <li class="sign-in" data-sign-in="reviewer">
+                    Sign in as <code>reviewer</code>.
                   </li>
                   <li>Under <strong>Sign-off</strong>, select Approve.</li>
                   <li>Come back to this page: it sees the sign-off.</li>
@@ -362,11 +359,8 @@
                     user, such as reviewer, select
                     <strong>Log out</strong> first.
                   </li>
-                  <li>
-                    Sign in as <code>learner</code>. The password is in the file
-                    <code>.env</code> of Tumult, as
-                    <code>LAB_LEARNER_PASSWORD</code>. The first sign-in asks
-                    for a new password.
+                  <li class="sign-in" data-sign-in="learner">
+                    Sign in as <code>learner</code>.
                   </li>
                   <li>Read each page, then answer here.</li>
                 </ol>
@@ -470,6 +464,7 @@
             <div id="kronika-panel" class="checks" hidden>
               <h4 id="kronika-title">Krönika</h4>
               <p id="kronika-status" class="small"></p>
+              <p class="sign-in small" data-sign-in="learner admin" hidden></p>
               <a
                 id="kronika-link"
                 class="button secondary"

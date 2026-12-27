@@ -16,6 +16,10 @@ const assets = {
   "kit/shell.js": { path: resolve(kit, "shell.js"), type: "text/javascript" },
   "kit/shell.css": { path: resolve(kit, "shell.css"), type: "text/css" },
   "kit/reset.js": { path: resolve(kit, "reset.js"), type: "text/javascript" },
+  "kit/sign-in.js": {
+    path: resolve(kit, "sign-in.js"),
+    type: "text/javascript",
+  },
 };
 // What the labs shell says of Reset for a lab, and its answer to a reset.
 function resetPlan(lab, calls) {
@@ -34,6 +38,7 @@ const shellAssets = {
   "kit/home.js": { path: resolve(kit, "home.js"), type: "text/javascript" },
   "kit/shell.js": assets["kit/shell.js"],
   "kit/shell.css": assets["kit/shell.css"],
+  "kit/sign-in.js": assets["kit/sign-in.js"],
 };
 const shellLabs = {
   labs: [
@@ -61,6 +66,7 @@ const tourAssets = {
   "kit/shell.js": assets["kit/shell.js"],
   "kit/shell.css": assets["kit/shell.css"],
   "kit/reset.js": assets["kit/reset.js"],
+  "kit/sign-in.js": assets["kit/sign-in.js"],
 };
 const playwright = process.env.PLAYWRIGHT_MODULE || "@playwright/test";
 const { chromium } = await import(
@@ -306,7 +312,7 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
       .waitFor();
     assert.equal(
       await page.locator("#approval-help").textContent(),
-      "Sign in to Krönika as admin, open this link, and approve the run.",
+      "Open this link, sign in to Krönika, and approve the run.",
     );
     const request = page.getByRole("link", {
       name: "Open the request in Krönika",
@@ -354,10 +360,9 @@ test("learner takes the tour, a person approves the run, and it opens in Krönik
         .getAttribute("href"),
       `http://localhost:14318/experiments/run-1?lab=${encodeURIComponent(`${origin}/tour/`)}`,
     );
-    // It says who to sign in as: learner does not see the runs of the tour.
     assert.equal(
       await page.locator("#kronika-status").textContent(),
-      "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo wrote to .env, to read its steps, its journal and its traces.",
+      "Krönika keeps this run in the environment demo, under Demo Firm. Open it to read its steps, its journal and its traces.",
     );
     const steps = page
       .getByRole("list", { name: "What happened" })
@@ -1444,11 +1449,6 @@ async function learnerRunsALab(base) {
           .getAttribute("href"),
         "http://localhost:14318",
       );
-      // Krönika asks for a sign in: the card says who to sign in as.
-      assert.match(
-        await page.getByRole("link", { name: /Open Krönika/ }).textContent(),
-        /Sign in as admin, with the password that make demo wrote to \.env\./,
-      );
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         assert.equal(
@@ -1594,7 +1594,7 @@ async function learnerRunsALab(base) {
     );
     assert.equal(
       await page.locator("#kronika-status").textContent(),
-      "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there as admin, or as learner, to read its journal, its traces and the DORA rows it counts for.",
+      "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Open it to read its journal, its traces and the DORA rows it counts for.",
     );
     // One next step: the run did not pass its checks, so the lesson again.
     const next = page.locator("#next-step");
@@ -1807,6 +1807,131 @@ test("learner reads why Reset is not there, and a lab alone shows no Reset", asy
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+const KNOWN = "Sign in as admin with the password admin.";
+const OF_ENV =
+  "Sign in as admin. The password is the value of DEMO_PASSWORD in the file .env of Tumult, unless you changed it in Krönika.";
+
+test("learner reads how to sign in to Krönika next to each button that opens it", async () => {
+  // What the shell says of the sign-in: a status and its body.
+  let answer = [200, { password: "admin" }];
+  const pages = {
+    "/": ["", shellAssets],
+    "/tour/": ["/tour/", tourAssets],
+    "/chaos/": ["/chaos/", { ...assets, "": assets["index.html"] }],
+  };
+  const said = {
+    "/api/labs": shellLabs,
+    "/tour/api/status": {
+      mcp: { ready: true, role: "operator", reason: null },
+      kronika: "http://localhost:14318",
+      running: null,
+    },
+    "/tour/api/lessons": { lessons: [] },
+    "/tour/api/reset": resetPlan("tour", 0),
+  };
+  const server = createServer(async (req, res) => {
+    if (req.url === "/api/sign-in") {
+      res.writeHead(answer[0], { "Content-Type": "application/json" });
+      res.end(JSON.stringify(answer[1]));
+      return;
+    }
+    if (said[req.url]) {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(said[req.url]));
+      return;
+    }
+    const at = Object.keys(pages).findLast((path) => req.url.startsWith(path));
+    await send(res, pages[at][1][req.url.slice(at.length)]);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+        : {}),
+    });
+    const page = await browser.newPage();
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    // What each place of the page `path` says once the shell answered.
+    const places = async (path) => {
+      const asked = page.waitForResponse(`${origin}/api/sign-in`);
+      await page.goto(origin + path);
+      await asked;
+      await page.waitForLoadState("networkidle");
+      return page
+        .locator("[data-sign-in]")
+        .evaluateAll((found) =>
+          found.map((place) =>
+            place.hidden ? "" : place.textContent.replace(/\s+/g, " ").trim(),
+          ),
+        );
+    };
+    // The home page of the labs says it once, above the way to Krönika.
+    assert.deepEqual(await places("/"), [KNOWN]);
+    // The Tour says it from the start, at the approval and at the saved run.
+    assert.deepEqual(await places("/tour/"), [KNOWN, KNOWN, KNOWN]);
+    const first = page.locator(".system-status [data-sign-in]");
+    assert.equal(await first.isVisible(), true);
+    // The words are dark on light, also in the dark box of the Tour.
+    assert.deepEqual(
+      await first
+        .locator("code")
+        .last()
+        .evaluate((word) => {
+          const { color, backgroundColor } = window.getComputedStyle(word);
+          return [color, backgroundColor];
+        }),
+      ["rgb(23, 47, 52)", "rgb(243, 243, 237)"],
+    );
+    // One click takes a whole word, to copy it.
+    await first.locator("code").last().click();
+    assert.equal(
+      await page.evaluate(() => window.getSelection().toString()),
+      "admin",
+    );
+    // The line stands before the button that opens Krönika.
+    for (const [panel, button] of [
+      ["#approval-panel", "#approval-link"],
+      ["#kronika-panel", "#kronika-link"],
+    ])
+      assert.equal(
+        await page.evaluate(
+          ([box, link]) =>
+            document
+              .querySelector(`${box} [data-sign-in]`)
+              .compareDocumentPosition(document.querySelector(link)) ===
+            window.Node.DOCUMENT_POSITION_FOLLOWING,
+          [panel, button],
+        ),
+        true,
+        panel,
+      );
+    // The runs of a lab are there for learner and for admin.
+    assert.deepEqual(await places("/chaos/"), [
+      "Sign in as learner or admin with the password admin.",
+    ]);
+    // A password a person chose is never on the page: it says where it is. So
+    // it does when the shell can not say.
+    for (const other of [
+      [200, { password: null }],
+      [500, { detail: "no answer" }],
+    ]) {
+      answer = other;
+      assert.deepEqual(await places("/tour/"), [OF_ENV, OF_ENV, OF_ENV]);
+    }
+    // A lab alone has no Krönika to sign in to.
+    answer = [404, { detail: "Not Found" }];
+    assert.deepEqual(await places("/"), [""]);
+    assert.deepEqual(await places("/chaos/"), [""]);
+  } finally {
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 // A page with the track of the steps of a run, drawn by the kit shell.
 const stepsPage = `<!doctype html>
 <html lang="en">
