@@ -391,6 +391,10 @@ def step_kronika_run(state: State) -> None:
     expect(kronika.get_by_text("Approved", exact=False).first).to_be_visible(
         timeout=RUN_MS
     )
+    # The page grows when the run starts, which moves the chain out of view.
+    kronika.get_by_role(
+        "heading", name=re.compile("Approval chain")
+    ).scroll_into_view_if_needed()
 
 
 def step_back_to_tour(state: State) -> None:
