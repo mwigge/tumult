@@ -1,13 +1,13 @@
 ---
-title: Upgrade from 3.1.2 to 3.1.3
+title: Upgrade from 3.1.3 to 3.1.4
 parent: Security
 nav_order: 0.4
-summary: "Every change of 3.1.3 that asks something of you: what changes, who it touches and what to do"
+summary: "Every change of 3.1.4 that asks something of you: what changes, who it touches and what to do"
 ---
 
-# Upgrade from 3.1.2 to 3.1.3
+# Upgrade from 3.1.3 to 3.1.4
 
-Each row is one change. From an older version, read
+Each row is one change. From 3.1.1 or older, read
 [Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md) first.
 
 ## The MCP server

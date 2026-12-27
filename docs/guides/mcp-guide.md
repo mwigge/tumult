@@ -689,7 +689,7 @@ flowchart LR
     tool -->|"asks for a run,<br/>same token"| daemon
 ```
 
-A shared token says nothing of who calls. Since 3.1.3 a server over HTTP does
+A shared token says nothing of who calls. Since 3.1.4 a server over HTTP does
 not start with one, and says what sets it: `TUMULT_MCP_TOKEN`,
 `TUMULT_MCP_AUTH_CONFIG` or the file `~/.tumult/mcp-auth.toml`.
 

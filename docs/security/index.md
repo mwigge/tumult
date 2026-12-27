@@ -38,7 +38,7 @@ flowchart TD
 
 ## Upgrade
 
-[Upgrade from 3.1.2 to 3.1.3](upgrade-to-3-1-3.md) has one row for each
+[Upgrade from 3.1.3 to 3.1.4](upgrade-to-3-1-4.md) has one row for each
 change that asks something of you. From 3.1.1, read
 [Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md) first.
 
