@@ -8,8 +8,8 @@ use std::path::Path;
 use tumult_test_utils::EnvGuard;
 
 use super::{
-    call_tool, exchange, post_mcp, start, start_limited, Reply, Tokens, INITIALIZE, OPERATOR_TOKEN,
-    RUN_EXPERIMENT, VIEWER_TOKEN, WHOAMI,
+    call_tool, exchange, post_mcp, start, start_limited, Reply, Tokens, INITIALIZE, RUN_EXPERIMENT,
+    WHOAMI,
 };
 
 /// The tokens a test daemon made, each a secret.
@@ -133,9 +133,18 @@ pub(super) async fn daemon(lake: &Path) -> (String, People) {
 pub(super) async fn beside_a_daemon(
     env: &mut EnvGuard,
 ) -> (super::TestServer, People, tempfile::TempDir) {
+    start_beside_a_daemon(env, "127.0.0.1", None).await
+}
+
+/// [`beside_a_daemon`], on `host` and with the origins the operator names.
+pub(super) async fn start_beside_a_daemon(
+    env: &mut EnvGuard,
+    host: &str,
+    named_origins: Option<&str>,
+) -> (super::TestServer, People, tempfile::TempDir) {
     let lake = tempfile::tempdir().unwrap();
     let (url, people) = daemon(&lake.path().join("daemon.duckdb")).await;
-    let server = start(env, "127.0.0.1", Tokens::Daemon(url), None).await;
+    let server = start(env, host, Tokens::Daemon(url), named_origins).await;
     (server, people, lake)
 }
 
@@ -262,31 +271,8 @@ async fn a_user_with_environments_is_refused_a_tool_that_reaches_every_environme
     );
 }
 
-// One thread, so that the capture of the logs sees every task of the
-// server and of the daemon.
-#[tokio::test]
-async fn the_old_shared_token_reads_and_is_told_how_to_make_a_token_for_a_tool_that_writes() {
-    let mut env = EnvGuard::lock();
-    let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
-    let (server, _people, _lake) = beside_a_daemon(&mut env).await;
-    let shared = bearer(OPERATOR_TOKEN);
-
-    let read = call_tool(server.port, &[("Authorization", &shared)], WHOAMI).await;
-    let write = call_tool(server.port, &[("Authorization", &shared)], RUN_EXPERIMENT).await;
-    call_tool(server.port, &[("Authorization", &shared)], WHOAMI).await;
-    let logs = capture.snapshot();
-
-    assert!(
-        read.body.contains(r#""authenticated":true"#),
-        "{}",
-        read.body
-    );
-    assert!(write.body.contains("shared token"), "{}", write.body);
-    assert!(write.body.contains("for MCP"), "{}", write.body);
-    let warned = logs.named("mcp.auth.shared_token");
-    assert_eq!(warned.len(), 1, "one warning a start: {}", logs.raw);
-    assert_eq!(warned[0]["level"], "WARN");
-}
+/// A token that is not of the form of the daemon.
+const OF_NO_DAEMON: &str = "a-token-of-the-tests-that-no-daemon-made-0123456789";
 
 // One thread, so that the capture of the logs sees every task of the
 // server and of the daemon.
@@ -297,11 +283,7 @@ async fn no_token_shows_in_a_log_or_an_answer() {
     let (server, people, _lake) = beside_a_daemon(&mut env).await;
 
     let mut answers = String::new();
-    for secret in people
-        .every_secret()
-        .into_iter()
-        .chain([VIEWER_TOKEN, OPERATOR_TOKEN])
-    {
+    for secret in people.every_secret().into_iter().chain([OF_NO_DAEMON]) {
         for call in [WHOAMI, RUN_EXPERIMENT] {
             let reply = call_tool_or_refusal(server.port, &bearer(secret), call).await;
             answers.push_str(&reply);
@@ -309,11 +291,7 @@ async fn no_token_shows_in_a_log_or_an_answer() {
     }
     let logs = capture.snapshot();
 
-    for secret in people
-        .every_secret()
-        .into_iter()
-        .chain([VIEWER_TOKEN, OPERATOR_TOKEN])
-    {
+    for secret in people.every_secret().into_iter().chain([OF_NO_DAEMON]) {
         let hash = tumult_auth::sha256_hex(secret);
         for text in [secret, &secret[secret.len() - 16..], hash.as_str()] {
             assert!(!answers.contains(text), "an answer shows a token");
@@ -744,7 +722,7 @@ async fn an_answer_of_the_daemon_up_to_its_size_bound_is_read() {
 async fn a_refusal_at_the_gate_writes_a_log_line_at_most_once_a_second() {
     let mut env = EnvGuard::lock();
     let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let (server, _people, _lake) = beside_a_daemon(&mut env).await;
 
     for _ in 0..5 {
         assert_eq!(
@@ -773,7 +751,7 @@ async fn a_refusal_at_the_gate_writes_a_log_line_at_most_once_a_second() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_without_a_token_gets_a_challenge_with_no_error_code() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let (server, _people, _lake) = beside_a_daemon(&mut env).await;
 
     let none = exchange(server.port, &post_mcp(server.port, &[], INITIALIZE), None).await;
     let bad = status_of(server.port, "a-token-no-one-has").await;
@@ -792,46 +770,13 @@ async fn a_request_without_a_token_gets_a_challenge_with_no_error_code() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_shared_token_of_the_form_of_the_daemon_stops_the_start_beside_a_daemon() {
-    let mut env = EnvGuard::lock();
-    let home = tempfile::tempdir().unwrap();
-    env.set("HOME", home.path());
-    env.set("TUMULT_LAKE_PATH", home.path().join("lake.duckdb"));
-    env.remove("TUMULT_MCP_AUTH_CONFIG");
-    env.set("TUMULT_MCP_TOKEN", kro('9'));
-    env.set("TUMULT_DAEMON_URL", "http://127.0.0.1:1");
-    let options = crate::server::ServeOptions {
-        transport: crate::server::Transport::Http,
-        host: "127.0.0.1".into(),
-        port: 0,
-        health_port: Some(0),
-        workspace: Some(home.path().to_path_buf()),
-        tool_policy: Some(tumult_test_utils::write_tool_policy(
-            &home.path().join(".admin/.tumult"),
-            std::iter::empty(),
-        )),
-    };
-
-    let started = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        crate::server::serve(options),
-    )
-    .await;
-
-    let error = started
-        .expect("the start stops at once")
-        .expect_err("the start is refused");
-    assert!(error.to_string().contains("kro_"), "{error}");
-}
-
 // One thread, so that the capture of the logs sees every task of the
 // server.
 #[tokio::test]
 async fn a_refused_host_is_logged_cut_and_at_most_once_a_second() {
     let mut env = EnvGuard::lock();
     let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::WARN);
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let (server, _people, _lake) = beside_a_daemon(&mut env).await;
     let host = format!("{}.example.test", "h".repeat(100));
 
     for _ in 0..3 {

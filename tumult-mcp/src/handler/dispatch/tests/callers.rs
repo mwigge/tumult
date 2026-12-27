@@ -108,16 +108,12 @@ async fn refused(handler: &TumultHandler, caller: Caller, tool: &str) -> bool {
     false
 }
 
-/// Whether `text` refuses the caller by the rule of the tool: for its role,
-/// for its environments, or as the shared token.
+/// Whether `text` refuses the caller by the rule of the tool: for its role or
+/// for its environments.
 fn is_a_refusal_of_the_caller(text: &str) -> bool {
-    [
-        " needs the role ",
-        " reaches every environment, and ",
-        " is refused to the shared token of the server",
-    ]
-    .iter()
-    .any(|words| text.contains(words))
+    [" needs the role ", " reaches every environment, and "]
+        .iter()
+        .any(|words| text.contains(words))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -155,12 +151,6 @@ async fn each_tool_is_refused_below_its_least_role_and_outside_the_environments_
             tool.name
         );
         assert_eq!(
-            refused(&handler, Caller::Shared(Role::Admin), &tool.name).await,
-            least > Role::Viewer,
-            "{}: the shared token only reads",
-            tool.name
-        );
-        assert_eq!(
             refused(&handler, Caller::Terminal(Role::Operator), &tool.name).await,
             least > Role::Operator,
             "{}: over stdio the role of the token counts",
@@ -189,12 +179,10 @@ async fn a_refusal_says_how_far_the_user_may_act_and_the_rule_the_tool_has() {
     let scoped = ask(user(Role::Admin, &["staging", "qa"]), "tumult_store_stats").await;
     let viewer = ask(user(Role::Viewer, &[]), "tumult_run_experiment").await;
     let operator = ask(user(Role::Operator, &[]), "tumult_autopilot_respond").await;
-    let shared = ask(Caller::Shared(Role::Admin), "tumult_create_experiment").await;
 
     assert!(scoped.contains("may act only in staging, qa"), "{scoped}");
     assert!(viewer.contains("your role is viewer, and "), "{viewer}");
     assert!(operator.contains("needs the role approver"), "{operator}");
-    assert!(shared.contains("\"kind\": \"mcp\""), "{shared}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -254,7 +242,7 @@ async fn the_resources_follow_the_rule_of_the_tools_that_read_the_same_journals(
     let handler = open_handler(tmp.path());
     let read = || rmcp::model::ReadResourceRequestParams::new("tumult://journal/journal.toon");
 
-    for caller in [user(Role::Viewer, &[]), Caller::Shared(Role::Viewer)] {
+    for caller in [user(Role::Viewer, &[]), Caller::Terminal(Role::Viewer)] {
         let listed = handler
             .handle_list_resources_request(None, sent_by(caller.clone()))
             .await;
@@ -366,7 +354,6 @@ async fn the_audit_line_says_through_an_agent_only_for_a_user_of_a_token_for_mcp
 
     for caller in [
         user(Role::Viewer, &[]),
-        Caller::Shared(Role::Viewer),
         Caller::Terminal(Role::Viewer),
         Caller::Open,
     ] {
@@ -391,7 +378,6 @@ async fn the_audit_line_says_through_an_agent_only_for_a_user_of_a_token_for_mcp
         said,
         [
             (true.into(), "user".into()),
-            (false.into(), "shared token".into()),
             (false.into(), "terminal".into()),
             (false.into(), "open".into()),
         ],

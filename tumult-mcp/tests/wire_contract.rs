@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use support::{is_error, text, token, write_process_experiment, Setup};
+use support::{daemon::Daemon, is_error, text, token, write_process_experiment, Setup};
 
 /// How long a server gets to end by itself.
 const END: Duration = Duration::from_secs(30);
@@ -124,8 +124,8 @@ fn every_tool_refuses_an_unknown_argument_by_name_over_both_transports() {
 
 /// The least role each tool needs, over stdio with the token in `_meta`. A
 /// call that is let through stops at its unknown argument, so no tool does
-/// anything here. Over HTTP a shared token only reads; a token for MCP of a
-/// user is tried in the tests of the server.
+/// anything here. A token for MCP of a user, over HTTP, is tried in the tests
+/// of the server.
 #[test]
 fn each_tool_takes_the_roles_it_took_before() {
     let setup = Setup::new();
@@ -439,9 +439,10 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
     let config = setup.auth_config();
     let auth = ("TUMULT_MCP_AUTH_CONFIG", config.as_str());
     let mut stdio = setup.server_with(&[auth]);
-    let http = setup.http_server(&[auth]);
+    let daemon = Daemon::start(&setup.home.join("daemon"));
+    let http = setup.http_server(&[("TUMULT_DAEMON_URL", &daemon.url)]);
     let known = token("viewer");
-    let session = http.session(Some(&known));
+    let session = http.session(Some(&daemon.viewer));
     let uri = "tumult://experiment/none.toon";
 
     for (method, params) in [
@@ -483,11 +484,11 @@ fn with_tokens_set_a_list_and_a_read_need_one_too() {
 #[test]
 fn a_caller_that_sends_too_much_is_told_to_slow_down() {
     let setup = Setup::new();
-    let config = setup.auth_config();
+    let daemon = Daemon::start(&setup.home.join("daemon"));
     let limits = [
         ("TUMULT_MCP_RATE_LIMIT_RPS", "0.001"),
         ("TUMULT_MCP_RATE_LIMIT_BURST", "2"),
-        ("TUMULT_MCP_AUTH_CONFIG", config.as_str()),
+        ("TUMULT_DAEMON_URL", daemon.url.as_str()),
     ];
     let said = "rate limit exceeded: too many requests; slow down";
     let mut stdio = setup.server_with(&limits[..2]);
@@ -504,17 +505,16 @@ fn a_caller_that_sends_too_much_is_told_to_slow_down() {
 
     // Over HTTP each caller has a limit of its own, and the two requests
     // that open a session count.
-    let viewer = token("viewer");
-    let first = http.session(Some(&viewer));
+    let first = http.session(Some(&daemon.viewer));
     let call = json!({
         "jsonrpc": "2.0", "id": 9, "method": "tools/call",
         "params": { "name": "tumult_whoami", "arguments": {} },
     });
-    let over = first.post_as(Some(&viewer), &call);
+    let over = first.post_as(Some(&daemon.viewer), &call);
     assert_eq!(over.status, 429, "{}", over.body);
     assert!(over.header("retry-after").is_some(), "{}", over.body);
-    let second = http.session(Some(&token("operator")));
-    assert_eq!(second.post_as(Some(&token("operator")), &call).status, 429);
+    let second = http.session(Some(&daemon.operator));
+    assert_eq!(second.post_as(Some(&daemon.operator), &call).status, 429);
 }
 
 #[test]
@@ -681,13 +681,13 @@ fn each_event_of_an_answer_over_http_is_a_message() {
 #[test]
 fn the_http_transport_refuses_with_the_status_and_the_body_it_gave_before() {
     let setup = Setup::new();
-    let config = setup.auth_config();
-    let http = setup.http_server(&[("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let daemon = Daemon::start(&setup.home.join("daemon"));
+    let http = setup.http_server(&[("TUMULT_DAEMON_URL", &daemon.url)]);
     let opening = json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": support::initialize_params("2025-11-25"),
     });
-    let bearer = format!("Bearer {}", token("viewer"));
+    let bearer = format!("Bearer {}", daemon.viewer);
     let known = ("authorization", bearer.as_str());
 
     // A request with no credential gets the challenge with no error code,
@@ -731,8 +731,8 @@ fn the_http_transport_refuses_with_the_status_and_the_body_it_gave_before() {
 
     let long = json!({ "jsonrpc": "2.0", "id": 2, "method": "ping",
         "params": { "long": "a".repeat(2 * 1024 * 1024) } });
-    let session = http.session(Some(&token("viewer")));
-    let reply = session.post_as(Some(&token("viewer")), &long);
+    let session = http.session(Some(&daemon.viewer));
+    let reply = session.post_as(Some(&daemon.viewer), &long);
     assert_eq!(reply.status, 413, "{}", reply.body);
     assert_eq!(
         reply.json(),

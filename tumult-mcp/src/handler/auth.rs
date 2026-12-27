@@ -36,8 +36,9 @@ enum AuthMode {
 /// Built via [`McpAuth::load`] (fallible, used at server startup) or
 /// [`McpAuth::from_env`] (infallible, fail-closed on error). The legacy
 /// single-token deployment (`TUMULT_MCP_TOKEN`) maps to a single `operator`
-/// token. Over HTTP these old shared tokens only read in this release; a
-/// caller there brings a token for MCP of its own user.
+/// token. These shared tokens are for stdio. A server over HTTP does not
+/// start with one ([`McpAuth::shared_tokens_set`]); a caller there brings a
+/// token for MCP of its own user.
 #[derive(Clone)]
 pub struct McpAuth {
     mode: AuthMode,
@@ -82,14 +83,24 @@ impl McpAuth {
         !matches!(self.mode, AuthMode::Open)
     }
 
-    /// Whether a shared token has the form of a token of the daemon. Beside
-    /// a daemon such a token would go to the daemon, not to this table.
-    #[must_use]
-    pub(crate) fn has_daemon_form(&self) -> bool {
-        match &self.mode {
-            AuthMode::Tokens(tokens) => tokens.iter().any(|(token, _)| token.starts_with("kro_")),
-            _ => false,
-        }
+    /// What sets a shared token now, as a person finds it: a variable with a
+    /// value or its flag, and the file in the home. Empty when nothing does.
+    pub(crate) fn shared_tokens_set() -> Vec<&'static str> {
+        let has_a_value = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+        [
+            (
+                has_a_value(AUTH_CONFIG_ENV),
+                "TUMULT_MCP_AUTH_CONFIG (or --auth-config)",
+            ),
+            (has_a_value(TOKEN_ENV), "TUMULT_MCP_TOKEN (or --token)"),
+            (
+                default_config_path().is_some_and(|path| path.exists()),
+                "the file ~/.tumult/mcp-auth.toml",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(is_set, said)| is_set.then_some(said))
+        .collect()
     }
 
     /// Resolve authentication config from the environment, fail-closed.

@@ -21,4 +21,5 @@ Run Tumult for real.
 | Allow a test in an environment, so that its runs start at once outside production | [Execution bindings](../guides/execution-bindings.md) |
 | Back up, restore, export or move the lake | [Data portability and recovery](../guides/data-portability.md) |
 | Read the logs | [Logging](../guides/logging.md) |
+| Upgrade from 3.1.2 | [Upgrade from 3.1.2 to 3.1.3](../security/upgrade-to-3-1-3.md) |
 | Upgrade from 3.1.1 | [Upgrade from 3.1.1 to 3.1.2](../security/upgrade-to-3-1-2.md) |

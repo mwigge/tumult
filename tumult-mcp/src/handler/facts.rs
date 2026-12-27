@@ -113,7 +113,7 @@ impl TumultHandler {
             Caller::Open if sender.caller.is_none() => {
                 token_in(authorization(meta, sender)).or_else(|| daemon.terminal_token.clone())
             }
-            Caller::Open | Caller::Terminal(_) | Caller::Shared(_) => {
+            Caller::Open | Caller::Terminal(_) => {
                 return Err(Refused::Request(NOT_OF_THE_DAEMON.to_string()))
             }
         };
@@ -233,11 +233,7 @@ mod tests {
         });
 
         assert_eq!(asked_with(&Caller::Open, false, None).as_deref(), Some(OWN));
-        for (caller, over_http) in [
-            (Caller::Open, true),
-            (Caller::Shared(Role::Admin), true),
-            (Caller::Terminal(Role::Admin), false),
-        ] {
+        for (caller, over_http) in [(Caller::Open, true), (Caller::Terminal(Role::Admin), false)] {
             assert_eq!(asked_with(&caller, over_http, None), None, "{caller:?}");
         }
         assert_eq!(

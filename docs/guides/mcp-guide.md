@@ -482,7 +482,6 @@ flowchart LR
 | The server runs | The facts come from | Asked as |
 |---|---|---|
 | Over HTTP with `TUMULT_DAEMON_URL` | The daemon | The user of the token for MCP |
-| Over HTTP, with an old shared token beside a daemon | None: the tool says to use a token for MCP | |
 | Over stdio with `TUMULT_DAEMON_URL` | The daemon | You: set `TUMULT_DAEMON_TOKEN` to your own token |
 | Without `TUMULT_DAEMON_URL` | The lake of the server | Every environment |
 
@@ -630,7 +629,6 @@ environments of that user, and no more.
 | How the server runs | Who calls |
 |---|---|
 | HTTP with `TUMULT_DAEMON_URL` | The user that a token for MCP names. The daemon checks the token. |
-| HTTP with a shared token | Anyone who holds it. It only reads in this release. |
 | HTTP with no token and no daemon | Anyone on this machine. Loopback only. |
 | stdio | You, at your terminal. |
 
@@ -691,13 +689,12 @@ flowchart LR
     tool -->|"asks for a run,<br/>same token"| daemon
 ```
 
-Old shared tokens, from `TUMULT_MCP_TOKEN` or the file of
-`TUMULT_MCP_AUTH_CONFIG`, still work over HTTP in this release, for the
-tools a viewer may call. Every other tool refuses them and says how to get a
-token for MCP. The server warns once at the start. They go in the next
-release.
+A shared token says nothing of who calls. Since 3.1.3 a server over HTTP does
+not start with one, and says what sets it: `TUMULT_MCP_TOKEN`,
+`TUMULT_MCP_AUTH_CONFIG` or the file `~/.tumult/mcp-auth.toml`.
 
-Over stdio the server is you, at your terminal. A token there is optional:
+Over stdio the server is you, at your terminal. A token there is optional, and
+these settings work as before:
 pass `_meta.authorization: "Bearer <token>"` in the params of each request,
 and the role of that token counts.
 
@@ -840,7 +837,7 @@ The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
 client name is what the client says of itself, cut to 64 characters, with no
 control or format character and no parenthesis. `mcp.through_agent` is true
 for the user of a token for MCP only; `mcp.caller` says `user`,
-`shared token`, `terminal` or `open`.
+`terminal` or `open`.
 
 A request the gate refuses (401, 429 or 503) writes the line
 `mcp.http.refused` instead, with no token, at most once a second. The next
@@ -877,8 +874,8 @@ their own clients use.
 
 The compose files publish the server on 127.0.0.1. For a client on another
 machine, `docker/docker-compose.tumult.yml` takes the address to publish on
-from `TUMULT_BIND_ADDRESS`. Set a strong `TUMULT_MCP_TOKEN` first, or name a
-daemon and turn the shared token off.
+from `TUMULT_BIND_ADDRESS`. That server needs a daemon: name it with
+`TUMULT_MCP_DAEMON_URL`.
 
 ## Clients and origins
 

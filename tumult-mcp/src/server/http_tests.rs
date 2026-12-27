@@ -11,14 +11,15 @@ use super::{serve, serve_on, ServeOptions, Transport};
 
 mod identity;
 mod sessions;
+mod shared_token;
 // The callers of these tests come from many addresses of 127.0.0.0/8. Only
 // Linux has more than 127.0.0.1 on its loopback. The rules themselves are
 // tested on every system in `server::sources`.
 #[cfg(target_os = "linux")]
 mod sources;
 
-const VIEWER_TOKEN: &str = "viewer-token-of-the-transport-tests-0123456789";
-const OPERATOR_TOKEN: &str = "operator-token-of-the-transport-tests-0123456789";
+use identity::{bearer, beside_a_daemon, start_beside_a_daemon};
+
 const ORIGINS_ENV: &str = "TUMULT_MCP_ALLOWED_ORIGINS";
 const HOSTS_ENV: &str = "TUMULT_MCP_ALLOWED_HOSTS";
 
@@ -32,15 +33,12 @@ const RUN_EXPERIMENT: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","p
 enum Tokens {
     /// No token is set: the server is open (loopback only).
     None,
-    /// A viewer token and an operator token from an auth config file.
-    ViewerAndOperator,
-    /// The daemon at the URL checks each token for MCP, and the old shared
-    /// tokens of [`Tokens::ViewerAndOperator`] are set too.
+    /// The daemon at the URL checks each token for MCP.
     Daemon(String),
 }
 
-/// A running test server. The temp dir holds its home, its lake, its auth
-/// file and its workspace.
+/// A running test server. The temp dir holds its home, its lake and its
+/// workspace.
 struct TestServer {
     port: u16,
     home: tempfile::TempDir,
@@ -89,25 +87,9 @@ async fn launch(
         env.remove("TUMULT_MCP_CALLS_AT_ONCE");
     }
     env.remove(HOSTS_ENV);
+    env.remove("TUMULT_MCP_AUTH_CONFIG");
     if let Tokens::Daemon(url) = &tokens {
         env.set("TUMULT_DAEMON_URL", url);
-    }
-    match tokens {
-        Tokens::None => {
-            env.remove("TUMULT_MCP_AUTH_CONFIG");
-        }
-        Tokens::ViewerAndOperator | Tokens::Daemon(_) => {
-            let path = home.path().join("mcp-auth.toml");
-            std::fs::write(
-                &path,
-                format!(
-                    "[[tokens]]\ntoken = \"{VIEWER_TOKEN}\"\nrole = \"viewer\"\n\n\
-                     [[tokens]]\ntoken = \"{OPERATOR_TOKEN}\"\nrole = \"operator\"\n"
-                ),
-            )
-            .unwrap();
-            env.set("TUMULT_MCP_AUTH_CONFIG", &path);
-        }
     }
     match named_origins {
         Some(value) => env.set(ORIGINS_ENV, value),
@@ -258,10 +240,10 @@ async fn call_tool(port: u16, headers: &[(&str, &str)], call: &str) -> Reply {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_without_origin_and_with_a_valid_token_is_served() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-    let bearer = format!("Bearer {VIEWER_TOKEN}");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let token = bearer(&people.vera);
 
-    let reply = call_tool(server.port, &[("Authorization", &bearer)], WHOAMI).await;
+    let reply = call_tool(server.port, &[("Authorization", &token)], WHOAMI).await;
 
     assert_eq!(reply.status, 200, "{}\n{}", reply.head, reply.body);
     assert!(reply.body.contains(r#""role":"viewer""#), "{}", reply.body);
@@ -276,7 +258,7 @@ async fn a_client_without_origin_and_with_a_valid_token_is_served() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_without_origin_and_without_a_token_gets_401() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let (server, _people, _lake) = beside_a_daemon(&mut env).await;
 
     let reply = exchange(server.port, &post_mcp(server.port, &[], INITIALIZE), None).await;
 
@@ -290,8 +272,8 @@ async fn a_client_without_origin_and_without_a_token_gets_401() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_that_sends_another_scheme_than_bearer_gets_401() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-    let basic = format!("Basic {VIEWER_TOKEN}");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let basic = format!("Basic {}", people.vera);
 
     let reply = exchange(
         server.port,
@@ -336,7 +318,7 @@ async fn the_paths_of_the_removed_sse_transport_get_the_404_of_any_unknown_path(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_without_origin_and_with_an_unknown_token_gets_401() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
+    let (server, _people, _lake) = beside_a_daemon(&mut env).await;
     let headers = [("Authorization", "Bearer not-a-configured-token")];
 
     let reply = exchange(
@@ -352,24 +334,12 @@ async fn a_client_without_origin_and_with_an_unknown_token_gets_401() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_client_without_origin_keeps_the_rule_of_its_shared_token() {
-    let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-
-    for token in [VIEWER_TOKEN, OPERATOR_TOKEN] {
-        let bearer = format!("Bearer {token}");
-        let reply = call_tool(server.port, &[("Authorization", &bearer)], RUN_EXPERIMENT).await;
-        assert!(reply.body.contains("shared token"), "{}", reply.body);
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_from_an_origin_that_is_not_allowed_gets_403_even_with_a_valid_token() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-    let bearer = format!("Bearer {OPERATOR_TOKEN}");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let token = bearer(&people.olga);
     let headers = [
-        ("Authorization", bearer.as_str()),
+        ("Authorization", token.as_str()),
         ("Origin", "http://other-site.test"),
     ];
 
@@ -420,11 +390,11 @@ async fn an_open_loopback_server_serves_a_client_without_origin() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_from_a_loopback_origin_is_served() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "127.0.0.1", Tokens::ViewerAndOperator, None).await;
-    let bearer = format!("Bearer {VIEWER_TOKEN}");
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    let token = bearer(&people.vera);
     let origin = format!("http://localhost:{}", server.port);
     let headers = [
-        ("Authorization", bearer.as_str()),
+        ("Authorization", token.as_str()),
         ("Origin", origin.as_str()),
     ];
 
@@ -442,16 +412,11 @@ async fn a_request_from_a_loopback_origin_is_served() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wide_bind_serves_an_origin_named_in_the_setting() {
     let mut env = EnvGuard::lock();
-    let server = start(
-        &mut env,
-        "0.0.0.0",
-        Tokens::ViewerAndOperator,
-        Some("https://first.example.test, https://mcp.example.test/"),
-    )
-    .await;
-    let bearer = format!("Bearer {VIEWER_TOKEN}");
+    let origins = "https://first.example.test, https://mcp.example.test/";
+    let (server, people, _lake) = start_beside_a_daemon(&mut env, "0.0.0.0", Some(origins)).await;
+    let token = bearer(&people.vera);
     let headers = [
-        ("Authorization", bearer.as_str()),
+        ("Authorization", token.as_str()),
         ("Origin", "https://mcp.example.test"),
     ];
 
@@ -468,10 +433,10 @@ async fn a_wide_bind_serves_an_origin_named_in_the_setting() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wide_bind_without_the_setting_refuses_a_host_name_origin() {
     let mut env = EnvGuard::lock();
-    let server = start(&mut env, "0.0.0.0", Tokens::ViewerAndOperator, None).await;
-    let bearer = format!("Bearer {VIEWER_TOKEN}");
+    let (server, people, _lake) = start_beside_a_daemon(&mut env, "0.0.0.0", None).await;
+    let token = bearer(&people.vera);
     let headers = [
-        ("Authorization", bearer.as_str()),
+        ("Authorization", token.as_str()),
         ("Origin", "https://mcp.example.test"),
     ];
 
@@ -492,6 +457,7 @@ async fn refused_start(setting: &str, value: &str) -> String {
     env.set("HOME", home.path());
     env.remove("TUMULT_MCP_TOKEN");
     env.remove("TUMULT_MCP_AUTH_CONFIG");
+    env.remove("TUMULT_DAEMON_URL");
     env.set(setting, value);
 
     let started = tokio::time::timeout(

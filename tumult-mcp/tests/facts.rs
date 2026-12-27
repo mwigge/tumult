@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use support::daemon::Daemon;
 use support::facts_lake::{self, broken, campaign, held, old, HOSTILE_CLEANED, PLACES};
-use support::{is_error, text, token, HttpServer, Server, Setup};
+use support::{is_error, text, HttpServer, Server, Setup};
 
 /// No limit on the number of requests: a test here sends many.
 const NO_RATE_LIMIT: (&str, &str) = ("TUMULT_MCP_RATE_LIMIT_RPS", "0");
@@ -681,14 +681,12 @@ fn a_title_that_reads_as_an_instruction_stays_data() {
 #[test]
 fn the_facts_are_asked_with_the_token_of_the_caller_and_no_other() {
     let story = Story::new();
-    let shared = story.setup.auth_config();
     let viewer = format!("Bearer {}", story.daemon.viewer);
     let http = story.setup.http_server(&[
         NO_RATE_LIMIT,
         ("TUMULT_DAEMON_URL", &story.daemon.url),
         // What the server itself holds: it sees everything.
         ("TUMULT_DAEMON_TOKEN", &story.daemon.operator),
-        ("TUMULT_MCP_AUTH_CONFIG", &shared),
     ]);
 
     // A token beside the one the gate checked changes nothing.
@@ -699,21 +697,8 @@ fn the_facts_are_asked_with_the_token_of_the_caller_and_no_other() {
     let answer = facts_of(&staging.request("tools/call", &params)["result"]);
     assert!(!names(&answer, "prod"), "{answer}");
 
-    // The daemon does not know the shared token, and the server lends none.
-    let old = http.session(Some(&token("viewer")));
-    let refused = old.call("tumult_risks", &json!({}));
-    assert!(is_error(&refused), "{refused}");
-    assert!(
-        text(&refused).contains("does not know this token"),
-        "{refused}"
-    );
-    let read = old.request("resources/read", &json!({ "uri": "tumult://dr-due" }));
-    assert!(read["error"]["message"]
-        .as_str()
-        .is_some_and(|m| m.contains("does not know")));
-
     // The catalog is of this server, and holds nothing of the daemon.
-    let catalog = old.request(
+    let catalog = staging.request(
         "resources/read",
         &json!({ "uri": "tumult://fault-catalog" }),
     );

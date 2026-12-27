@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use support::{is_error, stateless, text, token, HttpServer, Reply, Setup, STATELESS};
+use support::{daemon::Daemon, is_error, stateless, text, HttpServer, Reply, Setup, STATELESS};
 
 /// No limit on the number of requests, for a test that sends many.
 const NO_RATE_LIMIT: (&str, &str) = ("TUMULT_MCP_RATE_LIMIT_RPS", "0");
@@ -288,21 +288,24 @@ fn a_caller_gets_no_answer_of_another_by_resuming_its_stream() {
 /// did not name the role of the caller.
 fn roles_of_another_caller(id: impl Fn() -> Value + Sync) -> usize {
     let setup = Setup::new();
-    let config = setup.auth_config();
-    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
-    let session = http.session(Some(&token("viewer")));
+    let daemon = Daemon::start(&setup.home.join("daemon"));
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_DAEMON_URL", &daemon.url)]);
+    let session = http.session(Some(&daemon.viewer));
+    let of = |role| match role {
+        "viewer" => &daemon.viewer,
+        _ => &daemon.operator,
+    };
 
     std::thread::scope(|scope| {
         let callers = ["viewer", "operator", "viewer", "operator"].map(|role| {
-            let (session, id) = (&session, &id);
+            let (session, id, token) = (&session, &id, of(role));
             scope.spawn(move || {
-                let token = token(role);
                 (0..250)
                     .filter(|_| {
                         let id = id();
                         let call = json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
                             "params": { "name": "tumult_whoami", "arguments": {} } });
-                        let who = session.post_as(Some(&token), &call).message(&id);
+                        let who = session.post_as(Some(token), &call).message(&id);
                         who.is_none_or(|who| who["result"]["structuredContent"]["role"] != role)
                     })
                     .count()
@@ -318,14 +321,14 @@ fn roles_of_another_caller(id: impl Fn() -> Value + Sync) -> usize {
 #[test]
 fn each_request_of_2026_07_28_has_the_role_of_its_own_token() {
     let setup = Setup::new();
-    let config = setup.auth_config();
-    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let daemon = Daemon::start(&setup.home.join("daemon"));
+    let http = setup.http_server(&[NO_RATE_LIMIT, ("TUMULT_DAEMON_URL", &daemon.url)]);
     std::thread::scope(|scope| {
-        for role in ["viewer", "operator", "admin"] {
+        for (role, token) in [("viewer", &daemon.viewer), ("operator", &daemon.operator)] {
             let http = &http;
             scope.spawn(move || {
                 for _ in 0..50 {
-                    assert_eq!(role_seen(http, &token(role)), role);
+                    assert_eq!(role_seen(http, token), role);
                 }
             });
         }

@@ -47,7 +47,6 @@ pub(crate) fn audit_tool_call(audit: &Audit<'_>) {
     // Every other caller says what it is.
     let (user_id, user_name, kind) = match audit.caller {
         Some(Caller::User(user)) => (user.id.as_str(), user.name.as_str(), "user"),
-        Some(Caller::Shared(_)) => ("", "shared token", "shared token"),
         Some(Caller::Terminal(_)) => ("", "terminal token", "terminal"),
         Some(Caller::Open) => ("", "open", "open"),
         None => ("", "none", "none"),

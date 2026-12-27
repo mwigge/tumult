@@ -151,7 +151,7 @@ TUMULT_DAEMON_URL="$DAEMON" tumult mcp serve --transport http --port 3100
 ```
 
 Over HTTP each user makes a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents)
-in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
+in the daemon.
 
 Ask "what broke, what is due, and what should we test next?" and the agent
 answers from the facts in your lake, with a link to each. Seven

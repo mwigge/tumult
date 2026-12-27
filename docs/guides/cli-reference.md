@@ -857,11 +857,11 @@ the service files are in [Production deployment](production-deployment.md).
 | Flag | Default | What it does |
 |---|---|---|
 | `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
-| `--host <HOST>` | `127.0.0.1` | Bind address. An address that other machines reach needs a token, `--auth-config` or `TUMULT_DAEMON_URL` |
+| `--host <HOST>` | `127.0.0.1` | Bind address. An address that other machines reach needs `TUMULT_DAEMON_URL` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
-| `--token <TOKEN>` | none | Require this bearer token. Over HTTP it only reads, over stdio it has the `operator` role |
-| `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
+| `--token <TOKEN>` | none | Over stdio only: require this bearer token, with the `operator` role. Over HTTP the server does not start with it |
+| `--auth-config <AUTH_CONFIG>` | none | Over stdio only: TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token`. Over HTTP the server does not start with it |
 | `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
 | `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call can not name a file |
 
@@ -1453,7 +1453,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
-| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Shared tokens of the MCP server; `--token` and `--auth-config` set them. Over HTTP they only read in this release; see [Tokens for agents](mcp-guide.md#tokens-for-agents) |
+| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Shared tokens of the MCP server; `--token` and `--auth-config` set them. For stdio only: a server over HTTP does not start with one; see [Tokens for agents](mcp-guide.md#tokens-for-agents) |
 | `TUMULT_DAEMON_URL` for `mcp serve` | Over HTTP the server asks this daemon who each token for MCP names, and every request needs a token. A daemon not over HTTPS must be on loopback, unless `TUMULT_DAEMON_INSECURE=1` |
 | `TUMULT_MCP_RATE_LIMIT_RPS`, `TUMULT_MCP_RATE_LIMIT_BURST`, `TUMULT_MCP_CALLS_AT_ONCE`, `TUMULT_MCP_SESSIONS_PER_USER`, `TUMULT_MCP_SESSIONS`, `TUMULT_MCP_LOOKUPS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_PER_SOURCE`, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` | Limits of each caller of the MCP server, and of the questions to the daemon; see [Refusals and limits](mcp-guide.md#refusals-and-limits) |
 | `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |
