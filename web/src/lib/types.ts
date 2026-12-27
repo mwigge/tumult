@@ -1172,6 +1172,11 @@ export interface MeResponse {
     role?: Role;
     must_change?: boolean;
     env_scopes?: string[];
+    /**
+     * Only a demo has it: true while admin signs in with the known password.
+     * A demo takes any password, and asks for no change of it.
+     */
+    demo_sign_in?: boolean;
 }
 
 // --- admin: user management (tumultd admin API, Admin role) -------------------

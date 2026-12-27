@@ -6,6 +6,7 @@
 //!   parsed fail-closed from configuration.
 //! - [`hash_password`] / [`verify_password`] — argon2id password hashing with
 //!   the OWASP-recommended parameters (m = 19 MiB, t = 2, p = 1).
+//! - [`SignInRules`]: what a server asks of the password of a person.
 //! - [`dummy_password_hash`] — a precomputed valid PHC-string hash used for
 //!   timing equalization when a username does not exist.
 //! - [`new_session_id`] / [`new_token`] / [`new_password`] — cryptographically
@@ -69,6 +70,46 @@ impl Role {
 impl std::fmt::Display for Role {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+/// The least length of a password on every server but a demo.
+const LEAST_LENGTH: usize = 12;
+
+/// What a server asks of the password of a person. The server builds it once
+/// at its start and hands it to every place that judges a password.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SignInRules {
+    /// Every server but a demo: 12 characters or more, and a password that
+    /// someone else chose is changed at the first sign-in.
+    #[default]
+    Strict,
+    /// A demo on one machine: any password that is not empty, and no change
+    /// is asked for.
+    Demo,
+}
+
+impl SignInRules {
+    /// Check a password a person or an admin sets.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the password, to put behind the name of its field.
+    pub fn check(self, password: &str) -> Result<(), &'static str> {
+        match self {
+            Self::Strict if password.chars().count() < LEAST_LENGTH => {
+                Err("must be at least 12 characters")
+            }
+            Self::Demo if password.is_empty() => Err("must not be empty"),
+            Self::Strict | Self::Demo => Ok(()),
+        }
+    }
+
+    /// Whether a person changes a password that someone else chose at the
+    /// first sign-in.
+    #[must_use]
+    pub fn must_change(self) -> bool {
+        self == Self::Strict
     }
 }
 
@@ -489,6 +530,32 @@ mod tests {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() && c.is_ascii()));
         }
+    }
+
+    // ── SignInRules ───────────────────────────────────────────────
+
+    #[test]
+    fn the_strict_rules_ask_for_12_characters_and_a_change() {
+        let rules = SignInRules::default();
+        assert_eq!(rules, SignInRules::Strict);
+        assert_eq!(rules.check("twelve-chars"), Ok(()));
+        // Characters are counted, not bytes: these are 11 of two bytes each.
+        for short in ["eleven-char", "ååååååååååå", "admin", ""] {
+            assert_eq!(
+                rules.check(short),
+                Err("must be at least 12 characters"),
+                "{short:?}"
+            );
+        }
+        assert!(rules.must_change());
+    }
+
+    #[test]
+    fn the_rules_of_a_demo_take_any_password_and_ask_for_no_change() {
+        let rules = SignInRules::Demo;
+        assert_eq!(rules.check("admin"), Ok(()));
+        assert_eq!(rules.check(""), Err("must not be empty"));
+        assert!(!rules.must_change());
     }
 
     // ── sha256_hex ────────────────────────────────────────────────

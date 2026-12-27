@@ -8,6 +8,7 @@ plugins. Nothing here starts docker.
 
 import ast
 import csv
+import fnmatch
 import importlib.util
 import json
 import re
@@ -1353,6 +1354,77 @@ class ProofTagTests(unittest.TestCase):
 
     def test_no_line_of_the_proof_names_a_release_as_the_default(self):
         self.assertNotRegex(self.PROOF.read_text(), r"default v\d")
+
+
+def left_out(path, patterns):
+    """Whether the .dockerignore `patterns` keep path out of the build. The
+    last pattern that fits path or a folder above it decides, as in Docker."""
+    parts = path.split("/")
+    out = False
+    for pattern in patterns:
+        keep = pattern.startswith("!")
+        rule = pattern.removeprefix("!").strip("/")
+        tail = rule.removeprefix("**/")
+        for end in range(1, len(parts) + 1):
+            starts = range(end) if tail != rule else (0,)
+            if any(
+                end - start == tail.count("/") + 1
+                and fnmatch.fnmatchcase("/".join(parts[start:end]), tail)
+                for start in starts
+            ):
+                out = not keep
+                break
+    return out
+
+
+class BuildContextTests(unittest.TestCase):
+    """`COPY . .` takes the whole folder. A file that the demo or a person
+    writes there would build every program again, for half an hour, and .env
+    holds tokens."""
+
+    def setUp(self):
+        lines = (ROOT / ".dockerignore").read_text().splitlines()
+        self.patterns = [x for x in lines if x.strip() and not x.startswith("#")]
+
+    def test_what_a_start_of_the_demo_writes_is_in_no_build(self):
+        for path in (
+            ".env",
+            ".env.local",
+            ".env.bak",
+            "demo-out/report.html",
+            "docs-shots-out/a.png",
+            "labs/journey/shots/a.png",
+            "labs/kit/labkit/__pycache__/a.pyc",
+            ".ruff_cache/a",
+            ".quality-venv/bin/python",
+            "web/node_modules/a/b.js",
+            "web/build/index.html",
+            "web/.svelte-kit/a",
+            "web/test-results/a",
+            "web/playwright-report/a",
+            "lake.duckdb",
+            "demo/proof/topology/store.duckdb.wal",
+            "experiment.toon",
+            "journal.toon",
+            "target/release/tumult",
+            "demo/app/target/a",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(left_out(path, self.patterns))
+
+    def test_what_a_build_needs_is_in_it(self):
+        for path in (
+            "Cargo.lock",
+            "README.md",
+            "examples/redis-chaos.toon",
+            "gamedays/q4.gameday.toon",
+            "plugins/tumult-process/plugin.toon",
+            "tumult-cli/src/main.rs",
+            "web/src/app.html",
+            "docker/stress-ng/build.sh",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(left_out(path, self.patterns))
 
 
 if __name__ == "__main__":

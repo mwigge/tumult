@@ -7,22 +7,18 @@ against the docs page "Your first hour with Tumult"."""
 import contextlib
 import importlib.util
 import io
-import json
 import os
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "labs/journey/run.sh"
 WALK = ROOT / "labs/journey/walk.py"
 DOCS = ROOT / "docs/get-started/first-hour.md"
-ADMIN = "kro_admin_token_of_the_journey_tests"
 
 
 def load_walk():
@@ -63,37 +59,6 @@ def env_file(directory, text):
     return str(path)
 
 
-class Krönika(BaseHTTPRequestHandler):
-    """A stand-in Krönika: the user routes that admin calls."""
-
-    def log_message(self, *args):
-        return
-
-    def answer(self, status, value):
-        body = json.dumps(value).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        self.server.seen.append(("GET", self.path, None, self.headers["Authorization"]))
-        self.answer(200, {"users": self.server.users})
-
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(length) or b"{}")
-        self.server.seen.append(
-            ("POST", self.path, body, self.headers["Authorization"])
-        )
-        if self.path == "/api/users":
-            self.server.users.append({"id": "u-new", "username": body["username"]})
-            self.answer(201, {"id": "u-new", "username": body["username"]})
-            return
-        self.answer(200, {"ok": True})
-
-
 def gone(pid):
     """Whether the process `pid` has ended, within a few seconds."""
     for _ in range(50):
@@ -110,13 +75,6 @@ def gone(pid):
     return False
 
 
-def stand_in(users):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Krönika)
-    server.users, server.seen = list(users), []
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
 class JourneyTests(unittest.TestCase):
     def test_it_lists_the_steps_of_the_journey_in_order_without_a_browser(self):
         listed = run("--list")
@@ -131,7 +89,6 @@ class JourneyTests(unittest.TestCase):
                 "tour",
                 "tour-run",
                 "kronika-sign-in",
-                "kronika-new-password",
                 "kronika-run",
                 "back-to-tour",
                 "chaos",
@@ -182,9 +139,7 @@ class JourneyTests(unittest.TestCase):
             env = {
                 "LAB_SHELL_URL": "http://192.168.1.10:8088",
                 "KRONIKA_URL": "http://127.0.0.1:14318",
-                "LAB_ENV_FILE": env_file(
-                    directory, f"KRONIKA_BOOTSTRAP_TOKEN={ADMIN}\n"
-                ),
+                "LAB_ENV_FILE": env_file(directory, "DEMO_PASSWORD=admin\n"),
             }
             refused = run(env=env)
             self.assertEqual(refused.returncode, 2)
@@ -196,21 +151,6 @@ class JourneyTests(unittest.TestCase):
             refused = run(env={**env, "LAB_SHELL_URL": "http://127.0.0.1:8088/chaos/"})
             self.assertEqual(refused.returncode, 2)
             self.assertIn("LAB_SHELL_URL must name the address only", refused.stderr)
-
-    def test_it_needs_the_token_of_admin_in_the_env_file(self):
-        with tempfile.TemporaryDirectory() as directory:
-            refused = run(
-                env={
-                    "LAB_SHELL_URL": "http://127.0.0.1:8088",
-                    "KRONIKA_URL": "http://127.0.0.1:14318",
-                    "LAB_ENV_FILE": env_file(directory, "SIGNOZ=1\n"),
-                }
-            )
-        self.assertEqual(refused.returncode, 2)
-        self.assertIn(
-            "has no KRONIKA_BOOTSTRAP_TOKEN. Start the stack with make demo.",
-            refused.stderr,
-        )
 
     def test_it_says_when_its_python_has_no_playwright(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -225,9 +165,7 @@ class JourneyTests(unittest.TestCase):
                     # Nothing answers here: the walk asks Krönika nothing
                     # before it has a browser.
                     "KRONIKA_URL": "http://127.0.0.1:9",
-                    "LAB_ENV_FILE": env_file(
-                        directory, f"KRONIKA_BOOTSTRAP_TOKEN={ADMIN}\n"
-                    ),
+                    "LAB_ENV_FILE": env_file(directory, ""),
                 }
             )
         self.assertEqual(refused.returncode, 2)
@@ -247,7 +185,7 @@ class JourneyTests(unittest.TestCase):
         )
 
     def test_the_browser_reaches_the_shell_and_krönika_of_the_stack_only(self):
-        stack = walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:14318", ADMIN)
+        stack = walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:14318")
         for url in (
             "http://127.0.0.1:8088/",
             "http://localhost:8088/chaos/api/status",
@@ -271,9 +209,8 @@ class JourneyTests(unittest.TestCase):
 
     def test_a_run_link_must_go_to_this_krönika_and_name_the_lab(self):
         state = walk.State(
-            walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:14318", ADMIN),
+            walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:14318"),
             walk.Walk("light", 1440),
-            "",
             None,
         )
         lab = "http://127.0.0.1:8088/tour/"
@@ -293,9 +230,8 @@ class JourneyTests(unittest.TestCase):
 
     def test_the_request_link_must_go_to_the_page_of_a_run_of_this_krönika(self):
         state = walk.State(
-            walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:14318", ADMIN),
+            walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:14318"),
             walk.Walk("light", 1440),
-            "",
             None,
         )
         good = "http://localhost:14318/runs/request-1"
@@ -319,7 +255,7 @@ class JourneyTests(unittest.TestCase):
                 )
             )
             self.assertEqual(walk.env_value(path, "KRONIKA_BOOTSTRAP_TOKEN"), "new")
-            self.assertEqual(walk.env_value(path, "LAB_LEARNER_PASSWORD"), "")
+            self.assertEqual(walk.env_value(path, "DEMO_PASSWORD"), "")
 
     def test_each_walk_is_a_theme_at_a_width_the_wide_ones_first(self):
         self.assertEqual(
@@ -330,84 +266,19 @@ class JourneyTests(unittest.TestCase):
             walk.shot_name("dark", 390, 3, "tour-run"), "dark-390-03-tour-run.png"
         )
 
-    def test_admin_makes_the_user_of_the_walk_once_and_disables_it_at_the_end(self):
-        server = stand_in([{"id": "u-admin", "username": "admin"}])
-        try:
-            stack = walk.Stack(
-                "http://127.0.0.1:8088", f"http://127.0.0.1:{server.server_port}", ADMIN
-            )
-            user = walk.journey_user(stack)
-            password = walk.one_time_password(stack, user)
-            self.assertEqual(walk.journey_user(stack), user)
-            walk.disable(stack, user)
-        finally:
-            server.shutdown()
-            server.server_close()
-        self.assertEqual(user, "u-new")
-        self.assertGreaterEqual(len(password), 12)
-        # Every call goes to Krönika with the token of admin, and these are all.
-        self.assertEqual({seen[3] for seen in server.seen}, {f"Bearer {ADMIN}"})
-        self.assertEqual(
-            [(method, path, body) for method, path, body, _ in server.seen],
-            [
-                ("GET", "/api/users", None),
-                (
-                    "POST",
-                    "/api/users",
-                    {
-                        "username": "lab-journey",
-                        "role": "admin",
-                        "password": server.seen[1][2]["password"],
-                    },
-                ),
-                ("POST", "/api/users/u-new/password", {"password": password}),
-                ("POST", "/api/users/u-new/disable", {"disabled": False}),
-                ("GET", "/api/users", None),
-                # A user of an older walk only read: an admin approves.
-                ("POST", "/api/users/u-new/role", {"role": "admin"}),
-                ("POST", "/api/users/u-new/disable", {"disabled": True}),
-            ],
-        )
+    def test_the_walk_signs_in_as_admin_with_the_password_of_the_demo(self):
+        for text, password in (("", "admin"), ("DEMO_PASSWORD=my-own\n", "my-own")):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as directory:
+                environ = {
+                    "LAB_SHELL_URL": "http://127.0.0.1:8088",
+                    "KRONIKA_URL": "http://127.0.0.1:9",
+                    "LAB_ENV_FILE": env_file(directory, text),
+                }
+                stack = walk.Stack.from_env(environ)
+                self.assertEqual((walk.USER, stack.password), ("admin", password))
+                self.assertNotIn("my-own", repr(stack))
 
-    def test_a_walk_as_admin_takes_the_password_of_the_env_file_and_asks_no_user(self):
-        with tempfile.TemporaryDirectory() as directory:
-            keep = Path(directory) / "admin.json"
-            stack = walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:9", ADMIN)
-            with self.assertRaisesRegex(walk.Unusable, "ADMIN_PASSWORD"):
-                walk.admin_account(stack, keep)
-            environ = {
-                "LAB_SHELL_URL": "http://127.0.0.1:8088",
-                "KRONIKA_URL": "http://127.0.0.1:9",
-                "LAB_ENV_FILE": env_file(
-                    directory,
-                    f"KRONIKA_BOOTSTRAP_TOKEN={ADMIN}\n"
-                    "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=of-the-env-file\n",
-                ),
-            }
-            account = walk.admin_account(walk.Stack.from_env(environ), keep)
-            self.assertEqual(
-                (account.name, account.password, account.keep),
-                ("admin", "of-the-env-file", keep),
-            )
-            self.assertNotIn("of-the-env-file", repr(account))
-            walk.keep_password(keep, "a new one")
-            self.assertEqual(json.loads(keep.read_text()), {"password": "a new one"})
-            self.assertEqual(keep.stat().st_mode & 0o777, 0o600)
-
-    def test_a_walk_as_admin_is_one_walk(self):
-        for argv in (["--admin", "f"], ["--admin", "f", "--theme", "light"]):
-            with self.subTest(argv=argv):
-                with contextlib.redirect_stderr(io.StringIO()) as said:
-                    with self.assertRaises(SystemExit):
-                        walk.parse(argv)
-                self.assertIn("--admin walks once", said.getvalue())
-        argv = ["--admin", "f", "--theme", "light", "--width", "1440"]
-        self.assertEqual(walk.parse(argv).admin, Path("f"))
-
-    def test_the_walk_stops_at_its_time_limit_names_the_step_and_disables_the_user(
-        self,
-    ):
-        server = stand_in([{"id": "u-journey", "username": "lab-journey"}])
+    def test_the_walk_stops_at_its_time_limit_and_names_the_step(self):
         with tempfile.TemporaryDirectory() as directory:
             grandchild = Path(directory) / "grandchild.pid"
             # A walk that passes its first step and hangs in the second, with
@@ -420,24 +291,12 @@ class JourneyTests(unittest.TestCase):
                 f"open({str(grandchild)!r}, 'w').write(str(sleeper.pid))\n"
                 "sleeper.wait()\n"
             )
-            stack = walk.Stack(
-                "http://127.0.0.1:8088",
-                f"http://127.0.0.1:{server.server_port}",
-                ADMIN,
-            )
             out = io.StringIO()
             started = time.monotonic()
-            try:
-                with contextlib.redirect_stdout(out):
-                    code = walk.watch(
-                        [sys.executable, "-c", child],
-                        {"PATH": os.environ["PATH"]},
-                        stack,
-                        3,
-                    )
-            finally:
-                server.shutdown()
-                server.server_close()
+            with contextlib.redirect_stdout(out):
+                code = walk.watch(
+                    [sys.executable, "-c", child], {"PATH": os.environ["PATH"]}, 3
+                )
             self.assertEqual(code, 1)
             self.assertLess(time.monotonic() - started, 20)
             self.assertIn("  ok    01 shell: Open the labs shell\n", out.getvalue())
@@ -452,13 +311,8 @@ class JourneyTests(unittest.TestCase):
             # The whole walk stops, the process it started too.
             pid = int(grandchild.read_text())
             self.assertTrue(gone(pid), f"process {pid} of the walk still runs")
-        self.assertIn(
-            ("POST", "/api/users/u-journey/disable", {"disabled": True}),
-            [(method, path, body) for method, path, body, _ in server.seen],
-        )
 
     def test_the_watch_gives_the_exit_code_of_the_walk(self):
-        stack = walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:9", ADMIN)
         for code in (0, 1, 2):
             with self.subTest(code=code):
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -466,7 +320,6 @@ class JourneyTests(unittest.TestCase):
                         walk.watch(
                             [sys.executable, "-c", f"raise SystemExit({code})"],
                             {"PATH": os.environ["PATH"]},
-                            stack,
                             30,
                         ),
                         code,

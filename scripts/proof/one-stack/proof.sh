@@ -56,7 +56,7 @@ for tool in docker python3; do
 done
 
 # Nothing of the caller's environment may change the stack.
-unset KRONIKA_BOOTSTRAP_ADMIN_PASSWORD KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
+unset DEMO_PASSWORD KRONIKA_DEMO_SIGN_IN KRONIKA_BOOTSTRAP_TOKEN KRONIKA_INGEST_TOKEN \
     KRONIKA_HOST_GRPC_PORT KRONIKA_HOST_HTTP_PORT KRONIKA_NAME_PREFIX KRONIKA_IMAGE \
     KRONIKA_ENTITY_EVENTS TUMULT_MCP_DAEMON_TOKEN TUMULTD_FORECAST_URL \
     SIGNOZ COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES
@@ -68,7 +68,6 @@ secret() { python3 -c 'import secrets; print(secrets.token_hex(16))'; }
 (
     umask 077
     {
-        echo "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=$(secret)"
         echo "KRONIKA_BOOTSTRAP_TOKEN=kro_proof_$(secret)"
         echo "KRONIKA_INGEST_TOKEN=kro_proof_ingest_$(secret)"
         echo "TUMULT_MCP_DAEMON_TOKEN="

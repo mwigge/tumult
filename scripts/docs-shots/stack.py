@@ -99,7 +99,8 @@ class Daemon:
         self.process: subprocess.Popen | None = None
         self.lake = WORK / "lake.duckdb"
         self.policy = WORK / "tools.toon"
-        self.password = secrets.token_hex(24)
+        # The password of every person of a new demo.
+        self.password = "admin"
         self.token = f"kro_docs_seed_{secrets.token_hex(24)}"
         self.ingest = f"kro_docs_ingest_{secrets.token_hex(24)}"
 
@@ -120,7 +121,7 @@ class Daemon:
             "policy": str(self.policy),
             "target_port": int(os.environ["DOCS_SHOTS_TARGET_PORT"]),
             "tumult": str(WORK / "bin/tumult"),
-            "admin_password": self.password,
+            "password": self.password,
             "token": self.token,
             "ingest_token": self.ingest,
         }
@@ -145,6 +146,7 @@ class Daemon:
             "KRONIKA_RETENTION_DAYS": "0",
             "KRONIKA_ENTITY_EVENTS": "on",
             "TUMULT_ENVIRONMENT": "demo",
+            "KRONIKA_DEMO_SIGN_IN": "1",
             "KRONIKA_OTLP_GRPC_ADDR": self.grpc,
             "KRONIKA_OTLP_HTTP_ADDR": self.http,
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD": self.password,
@@ -207,6 +209,7 @@ class Daemon:
             "TUMULT_DAEMON_URL": f"http://{self.http}",
             "TUMULT_DAEMON_TOKEN": self.token,
             "KRONIKA_INGEST_TOKEN": self.ingest,
+            "DEMO_PASSWORD": self.password,
             "GAMEDAY_FILE": str(DEMO / "gamedays/platform-resilience.gameday.toon"),
             "EXPERIMENTS_DIR": str(DEMO / "experiments"),
         }

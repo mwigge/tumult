@@ -19,6 +19,7 @@
 //! [`tumult_ingest::Batch::Exec`], like every other write endpoint; reads
 //! run on a fresh read-only connection.
 
+mod known_password;
 mod middleware;
 mod rate_limit;
 mod route_table;
@@ -29,6 +30,7 @@ mod users;
 
 use tumult_auth::Role;
 
+pub(crate) use known_password::KnownPassword;
 pub use middleware::auth_middleware;
 pub(crate) use route_table::template_of;
 pub use route_table::ROUTE_TABLE;

@@ -16,6 +16,7 @@ from labkit.kronika import (
     RESTART,
     Kronika,
     arrival,
+    known_password,
     look_up,
     sending,
     slo_advice,
@@ -535,6 +536,26 @@ def test_a_krönika_that_does_not_answer_gives_no_advice_and_says_why(tmp_path, 
     advice = slo_advice(kronika_at(url, tmp_path), SLO)
     assert advice["band"] is None and advice["read"] is False
     assert advice["reason"].startswith(f"Krönika did not answer at {url}")
+
+
+def test_the_password_of_a_new_demo_is_known_while_krönika_says_so(tmp_path, daemon):
+    kronika = kronika_at(daemon.url, tmp_path)
+    daemon.answers["/api/me"] = (200, {"demo_sign_in": True}, {})
+    assert known_password(kronika) == "admin"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(200, {"auth_required": True}), (200, {"demo_sign_in": "yes"}), (500, {}), None],
+    ids=["another-password", "no-yes-or-no", "an-error", "no-answer"],
+)
+def test_any_other_password_is_not_known(tmp_path, daemon, answer):
+    kronika = kronika_at(daemon.url, tmp_path)
+    if answer is None:
+        daemon.close()
+    else:
+        daemon.answers["/api/me"] = (*answer, {})
+    assert known_password(kronika) is None
 
 
 def test_a_lab_with_no_token_gives_no_advice_and_says_why(tmp_path, daemon):

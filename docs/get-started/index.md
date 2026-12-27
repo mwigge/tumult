@@ -155,22 +155,21 @@ The install script starts the stack as its last step, unless you set
 make demo
 ```
 
-It prints the addresses, the web UI at <http://localhost:14318/>, the
-password of `admin` and what to try first: start a run from
+Open the web UI at <http://localhost:14318/> and sign in:
+
+| User | Password |
+|---|---|
+| `admin` | `admin` |
+
+`make demo` prints the addresses and what to try first: start a run from
 **Runs > New run**, approve it on its page, launch the GameDay again. One
 approval starts a run, and in the demo you may give it yourself. The
 [README](https://github.com/mwigge/tumult#what-the-install-starts) lists
 every service of the stack and its memory.
 
-The password of `.env` is for the first sign-in. The UI then asks for a new
-password of 12 characters or more. Tumult does not store it anywhere else,
-so keep it. If you lose it, or the sign-in says that it is not right:
-
-```bash
-make demo-reset  # deletes all the demo data, starts again with the password of .env
-```
-
-`make demo-stop` stops the stack and keeps its data.
+`make demo-stop` stops the stack and keeps its data. Do you want another
+password, or does the sign-in say that it is not right? See
+[the people of the demo and their password](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 
 Do you want the web UI without the demo and without Docker? See
 [Your own server](your-own-server.md). More in

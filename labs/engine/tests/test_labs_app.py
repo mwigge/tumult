@@ -166,6 +166,8 @@ def test_the_home_page_links_to_the_krönika_of_the_stack(
     with TestClient(app, base_url="http://localhost:8088") as client:
         assert client.get("/api/labs").json()["kronika"] == "http://localhost:24318"
         status = client.get("/tour/api/status").json()
+        # Nothing answers at the Krönika of the test, so no password is known.
+        assert client.get("/api/sign-in").json() == {"password": None}
     assert status["kronika"] == "http://localhost:24318"
 
 

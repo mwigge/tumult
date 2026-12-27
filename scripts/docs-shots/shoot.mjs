@@ -35,8 +35,7 @@
 // state that `may` does not allow, when its text holds a secret, an email
 // address or a path of this machine, and when the PNG has metadata.
 
-import { readFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { readFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -83,13 +82,14 @@ const unknown = only.filter((name) => !byName.has(name));
 if (unknown.length) throw new Error(`not taken by shoot.mjs: ${unknown.join(', ')}`);
 
 // The text a picture may not hold: the patterns of private.json, and the
-// secrets of this stack and the names of this machine by value.
+// secrets of this stack and the names of this machine by value. The password
+// of a new demo is no secret: the pages show it.
 const PRIVATE = read(join(HERE, 'private.json')).map(
   ({ name, pattern }) => [name, new RegExp(pattern)],
 );
 const SECRETS = new Set(
   Object.entries(stack)
-    .filter(([key, value]) => /password|token|secret/.test(key) && value)
+    .filter(([key, value]) => /password|token|secret/.test(key) && value && value !== 'admin')
     .map(([, value]) => value),
 );
 
@@ -195,51 +195,15 @@ async function step(page, s) {
   await settle(page);
 }
 
-// The password of admin, once this script set a new one. It stays in the
-// work dir for the next call, and goes with it.
-const ADMIN = join(work, 'admin-password.json');
-
-// The password `user` signs in with now. A new password that admin gives a
-// user revokes the tokens of that user, so admin itself signs in with the
-// password of the stack, and each other user with a one-time password that
-// admin sets with the token of the stack.
-async function password(user) {
-  if (user === 'admin') return read(ADMIN, null)?.password ?? stack.admin_password;
-  const { users } = await ask('GET', '/api/users');
-  const found = users.find((row) => row.username === user);
-  if (!found) throw new Error(`the stack has no user ${user}`);
-  const once = randomBytes(16).toString('hex');
-  await ask('POST', `/api/users/${encodeURIComponent(found.id)}/password`, { password: once });
-  return once;
-}
-
-// Sign in as `user`, with a new password when the page asks for one.
+// Sign in as `user`, with the one password of the people of the stack.
 async function signIn(page, user) {
-  const now = await password(user);
-  SECRETS.add(now);
   await page.goto(`${stack.url}/login`);
   await page.fill('input[autocomplete=username]', user);
-  await page.fill('input[autocomplete=current-password]', now);
+  await page.fill('input[autocomplete=current-password]', stack.password);
   await page.click('button[type=submit]');
-  const inside = page.waitForURL((url) => !url.pathname.startsWith('/login'));
-  const change = page.locator('input[autocomplete=new-password]');
-  await Promise.race([inside, change.first().waitFor()]).catch(() => {
+  await page.waitForURL((url) => !url.pathname.startsWith('/login')).catch(() => {
     throw new Error(`${user} can not sign in: start from a stack where no one changed a password`);
   });
-  if (!page.url().includes('/login')) return;
-  const fresh = randomBytes(16).toString('hex');
-  SECRETS.add(fresh);
-  await change.nth(0).fill(fresh);
-  await change.nth(1).fill(fresh);
-  await page.click('button[type=submit]');
-  await page.getByRole('status').waitFor();
-  if (user === 'admin') {
-    writeFileSync(ADMIN, JSON.stringify({ password: fresh }), { mode: 0o600 });
-  }
-  await page.fill('input[autocomplete=username]', user);
-  await page.fill('input[autocomplete=current-password]', fresh);
-  await page.click('button[type=submit]');
-  await inside;
 }
 
 // Where the route of a shot is: Krönika, or the labs shell for base labs.

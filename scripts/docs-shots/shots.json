@@ -38,7 +38,7 @@
   {
    "name": "journey",
    "stack": "demo",
-   "data": "The first hour, walked by labs/journey/walk.py as admin, who signs in for the first time: the first lesson of the Tour with its approval, and the first lesson of the chaos lab. No picture before it signs in as admin."
+   "data": "The first hour, walked by labs/journey/walk.py as admin: the first lesson of the Tour with its approval, and the first lesson of the chaos lab."
   },
   {
    "name": "tour",
@@ -53,7 +53,7 @@
   {
    "name": "dr",
    "stack": "demo",
-   "data": "The DR lab, walked by scripts/proof/dr-lab/browser.py: the five lessons, the drill by hand that the user reviewer verifies, and the plan. It needs a stack where learner and reviewer did not sign in yet."
+   "data": "The DR lab, walked by scripts/proof/dr-lab/browser.py: the five lessons, the drill by hand that the user reviewer verifies, and the plan."
   },
   {
    "name": "perf",
@@ -1977,14 +1977,7 @@
    ]
   },
   {
-   "name": "light-1440-05-kronika-new-password",
-   "group": "journey",
-   "by": "proof",
-   "script": "labs/journey/walk.py",
-   "part": "kronika-new-password"
-  },
-  {
-   "name": "light-1440-06-kronika-run",
+   "name": "light-1440-05-kronika-run",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -1998,7 +1991,7 @@
    ]
   },
   {
-   "name": "light-1440-07-back-to-tour",
+   "name": "light-1440-06-back-to-tour",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -2008,7 +2001,7 @@
    ]
   },
   {
-   "name": "light-1440-08-chaos",
+   "name": "light-1440-07-chaos",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -2020,14 +2013,14 @@
    ]
   },
   {
-   "name": "light-1440-09-chaos-predict",
+   "name": "light-1440-08-chaos-predict",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "chaos-predict"
   },
   {
-   "name": "light-1440-10-chaos-run",
+   "name": "light-1440-09-chaos-run",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -2041,14 +2034,14 @@
    ]
   },
   {
-   "name": "light-1440-11-chaos-verdict",
+   "name": "light-1440-10-chaos-verdict",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "chaos-verdict"
   },
   {
-   "name": "light-1440-12-chaos-kronika",
+   "name": "light-1440-11-chaos-kronika",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -2062,14 +2055,14 @@
    ]
   },
   {
-   "name": "light-1440-13-reset",
+   "name": "light-1440-12-reset",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "reset"
   },
   {
-   "name": "light-1440-14-next",
+   "name": "light-1440-13-next",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",

@@ -48,6 +48,11 @@
     // (no users yet) lets anyone in — that is how the first admin is created.
     const isAdmin = $derived(me ? !me.auth_required || me.role === 'admin' : false);
 
+    // A demo takes any password, and the person keeps it. Every other server
+    // asks for 12 characters, and for a change at the first sign-in.
+    const isDemo = $derived(me?.demo_sign_in !== undefined);
+    const leastLength = $derived(isDemo ? 1 : 12);
+
     onMount(() => {
         api.me()
             .then((m) => (me = m))
@@ -333,21 +338,28 @@
                                             <div class="row">
                                                 <input
                                                     type="password"
-                                                    aria-label="New one-time password"
-                                                    placeholder="new one-time password (min 12 chars)"
+                                                    aria-label={isDemo
+                                                        ? 'New password'
+                                                        : 'New one-time password'}
+                                                    placeholder={isDemo
+                                                        ? 'new password'
+                                                        : 'new one-time password (min 12 chars)'}
                                                     autocomplete="new-password"
                                                     bind:value={passwordEdit}
                                                 />
                                                 <button
                                                     class="btn"
                                                     onclick={() => savePassword(u)}
-                                                    disabled={busy || passwordEdit.length < 12}
+                                                    disabled={busy ||
+                                                        passwordEdit.length < leastLength}
                                                 >
                                                     Reset
                                                 </button>
                                             </div>
                                             <div class="hint">
-                                                The user must change it at next login.
+                                                {isDemo
+                                                    ? 'The user keeps this password.'
+                                                    : 'The user must change it at next login.'}
                                             </div>
                                             <h2>Account</h2>
                                             {#if me?.username === u.username}
@@ -401,10 +413,12 @@
                     type="password"
                     bind:value={newPassword}
                     autocomplete="new-password"
-                    placeholder="empty = generate one-time"
+                    placeholder={isDemo ? 'empty = generate one' : 'empty = generate one-time'}
                 />
                 <span class="hint">
-                    12+ characters if set; empty generates a one-time password.
+                    {isDemo
+                        ? 'The user keeps it; empty generates a password.'
+                        : '12+ characters if set; empty generates a one-time password.'}
                 </span>
             </label>
             <label>
@@ -421,7 +435,7 @@
                     type="submit"
                     disabled={creating ||
                         !newUsername.trim() ||
-                        (newPassword.length > 0 && newPassword.length < 12)}
+                        (newPassword.length > 0 && newPassword.length < leastLength)}
                 >
                     {creating ? 'Creating…' : 'Create user'}
                 </button>
@@ -432,8 +446,12 @@
             </State>{/if}
         {#if oneTime}
             <div class="onetime">
-                One-time password for <b>{oneTime.username}</b> — shown once, never stored; the user
-                must change it at first login:
+                {#if isDemo}
+                    Password of <b>{oneTime.username}</b>, shown once and never stored:
+                {:else}
+                    One-time password for <b>{oneTime.username}</b> — shown once, never stored; the user
+                    must change it at first login:
+                {/if}
                 <div class="mono pw">{oneTime.password}</div>
             </div>
         {/if}

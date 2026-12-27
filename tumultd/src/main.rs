@@ -66,6 +66,7 @@ mod ops;
 mod reports;
 mod score_jobs;
 mod serve;
+mod sign_in;
 mod slo_jobs;
 
 use std::path::PathBuf;

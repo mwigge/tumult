@@ -12,27 +12,19 @@ It takes the stack as make lab-check gives it:
 
     LAB_SHELL_URL   the labs shell, such as http://127.0.0.1:8088
     KRONIKA_URL     Krönika, such as http://127.0.0.1:14318
-    LAB_ENV_FILE    the .env of the stack, with KRONIKA_BOOTSTRAP_TOKEN
+    LAB_ENV_FILE    the .env of the stack, with DEMO_PASSWORD
 
 Both addresses must be on this machine (localhost or 127.0.0.1), and the
 browser reaches these two and nothing else.
 
-Krönika asks for a sign in. The password of admin in .env is for the first
-sign in only: it must be changed then, and the printed one would stop
-working. So the walk signs in as a user of its own. The first lesson of the
-Tour asks for a run as the user demo-tour, and an admin approves it. So the
-walk makes the user lab-journey (role admin, every environment) with the
-token of admin, gives it a new one-time password before each walk, signs in
-with it as a first-time user does (the form for a new password too),
-approves the run on its page, and disables the user at the end.
-
-The docs pictures show what a reader sees, who signs in as admin. For them,
-`--admin FILE` walks as admin, with the password of .env. That works once,
-on a stack where admin never signed in. The new password goes to FILE.
+Krönika asks for a sign in. The walk signs in as admin with the password of
+the demo, as a reader does: DEMO_PASSWORD of .env, or admin without it. The
+first lesson of the Tour asks for a run as the user demo-tour, and admin
+approves it on its page.
 
 The walk runs in a child process, and ends within --timeout seconds (1200
 by default): once the time is up, the walk stops its child and the browser
-with it, names the step it was in, and disables the user.
+with it, and names the step it was in.
 
 Exit 0 when every step passes. Exit 1 when a step fails, or the time is up:
 the last line names the theme, the width and the step. Exit 2 for a wrong
@@ -45,14 +37,11 @@ import argparse
 import json
 import os
 import re
-import secrets
 import signal
 import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,12 +54,12 @@ THEMES = ("light", "dark")
 WIDTHS = (1440, 390)
 HEIGHT = 900
 LOOPBACK = frozenset({"localhost", "127.0.0.1"})
-# The user the walk signs in to Krönika as. An admin approves a run of tier
-# T3, as each run of the Tour is.
-USER = "lab-journey"
-ROLE = "admin"
-TOKEN_KEY = "KRONIKA_BOOTSTRAP_TOKEN"
-PASSWORD_KEY = "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"
+# Who signs in to Krönika. An admin approves a run of tier T3, as each run of
+# the Tour is.
+USER = "admin"
+PASSWORD_KEY = "DEMO_PASSWORD"
+# The password of every person of a new demo, when .env names no other.
+DEFAULT_PASSWORD = "admin"
 # How long the walk waits for a page, and for a run of a lesson, in ms.
 STEP_MS = 30_000
 RUN_MS = 240_000
@@ -80,7 +69,6 @@ TIMEOUT_S = 1200
 CHILD = "LAB_JOURNEY_CHILD"
 # The prediction of the first chaos lesson that the run proves right.
 BREAKS = "It breaks while the fault is on."
-OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 @dataclass(frozen=True)
@@ -98,8 +86,7 @@ STEPS = (
     Step("tour", "Take the tour: its first lesson is open"),
     Step("tour-run", "Run the first lesson: it asks, and waits for a person"),
     Step("kronika-sign-in", "Open the request in Krönika: it asks for a sign in"),
-    Step("kronika-new-password", "Sign in for the first time: set a new password"),
-    Step("kronika-run", "Sign in again and approve the run: it runs"),
+    Step("kronika-run", "Sign in and approve the run: it runs"),
     Step("back-to-tour", "Back in the tour: the run is saved in Krönika"),
     Step("chaos", "All labs, then the chaos lab: Tumult and the sandbox are ready"),
     Step("chaos-predict", "Pick the first lesson and predict what the fault does"),
@@ -163,13 +150,12 @@ def loopback(url: str, name: str) -> str:
 
 @dataclass(frozen=True)
 class Stack:
-    """The labs shell and the Krönika of the stack, and the token and the
-    first password of admin."""
+    """The labs shell and the Krönika of the stack, and the password of its
+    people."""
 
     shell: str
     kronika: str
-    admin_token: str = field(repr=False)
-    admin_password: str = field(repr=False, default="")
+    password: str = field(repr=False, default=DEFAULT_PASSWORD)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Stack:
@@ -183,16 +169,10 @@ class Stack:
         env_file = Path(environ["LAB_ENV_FILE"])
         if not env_file.is_file():
             raise Unusable(f"LAB_ENV_FILE names no file: {env_file}.")
-        token = env_value(env_file, TOKEN_KEY)
-        if not token:
-            raise Unusable(
-                f"{env_file} has no {TOKEN_KEY}. Start the stack with make demo."
-            )
         return cls(
             loopback(environ["LAB_SHELL_URL"].strip(), "LAB_SHELL_URL"),
             loopback(environ["KRONIKA_URL"].strip(), "KRONIKA_URL"),
-            token,
-            env_value(env_file, PASSWORD_KEY),
+            env_value(env_file, PASSWORD_KEY) or DEFAULT_PASSWORD,
         )
 
     def ports(self) -> set[int]:
@@ -231,26 +211,6 @@ class Walk:
         return f"{self.theme}, {self.width} px"
 
 
-@dataclass(frozen=True)
-class Account:
-    """Who signs in to Krönika for the first time: the name, the one-time
-    password, and the file that keeps the new one, if any."""
-
-    name: str
-    password: str = field(repr=False)
-    keep: Path | None = None
-
-
-def admin_account(stack: Stack, keep: Path) -> Account:
-    """admin, with the password of .env. Its new password goes to `keep`."""
-    if not stack.admin_password:
-        raise Unusable(
-            f"The .env of the stack has no {PASSWORD_KEY}. Start the stack with "
-            "make demo."
-        )
-    return Account("admin", stack.admin_password, keep)
-
-
 def walks_of(themes: Sequence[str], widths: Sequence[int]) -> list[Walk]:
     """Each theme at each width, the wide ones first."""
     return [Walk(theme, width) for width in widths for theme in themes]
@@ -283,94 +243,10 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
         default=TIMEOUT_S,
         help=f"end the walk after this many seconds (default: {TIMEOUT_S})",
     )
-    parser.add_argument(
-        "--admin",
-        type=Path,
-        metavar="FILE",
-        help="walk as admin, once, on a stack where admin never signed in, and "
-        "save the new password in FILE (needs --theme and --width)",
-    )
     args = parser.parse_args(argv)
     if args.timeout < 1:
         parser.error("--timeout must be 1 second or more")
-    if args.admin and not (args.theme and args.width):
-        parser.error("--admin walks once: name the --theme and the --width")
     return args
-
-
-# Krönika, with the token of admin.
-
-
-def ask(stack: Stack, method: str, path: str, body: Any = None) -> tuple[int, Any]:
-    """The status and the JSON answer of a request to Krönika as admin."""
-    data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(stack.kronika + path, data=data, method=method)
-    request.add_header("Authorization", "Bearer " + stack.admin_token)
-    if data is not None:
-        request.add_header("Content-Type", "application/json")
-    try:
-        with OPENER.open(request, timeout=30) as answer:
-            status, text = answer.status, answer.read().decode()
-    except urllib.error.HTTPError as error:
-        status, text = error.code, error.read().decode()
-    except OSError as error:
-        raise Unusable(
-            f"Krönika did not answer at {stack.kronika} ({error})."
-        ) from None
-    try:
-        return status, json.loads(text) if text else {}
-    except ValueError:
-        return status, {"detail": text[:200]}
-
-
-def find_user(stack: Stack) -> str | None:
-    """The id of the user lab-journey, or None when Krönika has none."""
-    status, users = ask(stack, "GET", "/api/users")
-    if status != 200:
-        raise Unusable(f"admin cannot list the users of Krönika ({status}).")
-    for user in users.get("users", []):
-        if user.get("username") == USER:
-            return str(user["id"])
-    return None
-
-
-def journey_user(stack: Stack) -> str:
-    """The id of the user lab-journey, made by admin when it is missing. One
-    of an older walk only read, so it gets the role."""
-    found = find_user(stack)
-    if found is not None:
-        status, said = ask(stack, "POST", f"/api/users/{found}/role", {"role": ROLE})
-        if status != 200:
-            raise Unusable(f"admin cannot make {USER} an {ROLE} ({status}: {said}).")
-        return found
-    status, made = ask(
-        stack,
-        "POST",
-        "/api/users",
-        {"username": USER, "role": ROLE, "password": secrets.token_hex(16)},
-    )
-    if status != 201:
-        raise Unusable(f"admin cannot make the user {USER} in Krönika ({status}).")
-    return str(made["id"])
-
-
-def one_time_password(stack: Stack, user: str) -> str:
-    """Give the user a new one-time password, and let it sign in."""
-    password = secrets.token_hex(16)
-    for path, body in (
-        (f"/api/users/{user}/password", {"password": password}),
-        (f"/api/users/{user}/disable", {"disabled": False}),
-    ):
-        status, said = ask(stack, "POST", path, body)
-        if status != 200:
-            raise Unusable(f"Krönika refused {path} ({status}: {said}).")
-    return password
-
-
-def disable(stack: Stack, user: str) -> None:
-    status, said = ask(stack, "POST", f"/api/users/{user}/disable", {"disabled": True})
-    if status != 200:
-        print(f"  WARN  the user {USER} stays enabled in Krönika ({status}: {said})")
 
 
 # The steps.
@@ -382,15 +258,12 @@ class State:
 
     stack: Stack
     walk: Walk
-    account: Account
     page: Any
     kronika: Any = None
     request: str = ""
     tour_run: str = ""
     chaos_run: str = ""
     errors: list[str] = field(default_factory=list)
-    # The new password, once the walk set one.
-    password: str = field(default="", repr=False)
 
     @property
     def tour_url(self) -> str:
@@ -470,6 +343,9 @@ def step_tour(state: State) -> None:
     ).to_be_visible()
     expect(page.locator("#mcp-status")).to_contain_text("tumult-mcp ready")
     expect(page.locator("#kronika-status-line")).to_contain_text("saved in Krönika")
+    expect(page.locator("[data-sign-in]").first).to_have_text(
+        re.compile(f"^Sign in to Krönika as {USER}")
+    )
 
 
 def step_tour_run(state: State) -> None:
@@ -500,37 +376,14 @@ def step_kronika_sign_in(state: State) -> None:
     state.kronika = kronika
     kronika.wait_for_url(re.compile(r"/login\?next="))
     expect(kronika.get_by_label("Username")).to_be_visible()
-    kronika.get_by_label("Username").fill(state.account.name)
-    kronika.get_by_label("Password", exact=True).fill(state.account.password)
-
-
-def step_kronika_new_password(state: State) -> None:
-    from playwright.sync_api import expect
-
-    kronika = state.kronika
-    kronika.get_by_role("button", name="Sign in", exact=True).click()
-    expect(kronika.get_by_label("New password", exact=True)).to_be_visible()
-    state.password = secrets.token_hex(16)
-    kronika.get_by_label("New password", exact=True).fill(state.password)
-    kronika.get_by_label("Confirm new password").fill(state.password)
-
-
-def keep_password(path: Path, password: str) -> None:
-    """Save the new password in a file that only its owner reads."""
-    path.touch(mode=0o600)
-    path.write_text(json.dumps({"password": password}), encoding="utf-8")
+    kronika.get_by_label("Username").fill(USER)
+    kronika.get_by_label("Password", exact=True).fill(state.stack.password)
 
 
 def step_kronika_run(state: State) -> None:
     from playwright.sync_api import expect
 
     kronika = state.kronika
-    kronika.get_by_role("button", name="Set new password").click()
-    expect(kronika.get_by_role("status")).to_contain_text("Your password is changed")
-    if state.account.keep:
-        keep_password(state.account.keep, state.password)
-    kronika.get_by_label("Username").fill(state.account.name)
-    kronika.get_by_label("Password", exact=True).fill(state.password)
     kronika.get_by_role("button", name="Sign in", exact=True).click()
     kronika.wait_for_url(re.compile(re.escape(state.request)))
     expect(kronika.get_by_text("demo-tour").first).to_be_visible()
@@ -538,6 +391,10 @@ def step_kronika_run(state: State) -> None:
     expect(kronika.get_by_text("Approved", exact=False).first).to_be_visible(
         timeout=RUN_MS
     )
+    # The page grows when the run starts, which moves the chain out of view.
+    kronika.get_by_role(
+        "heading", name=re.compile("Approval chain")
+    ).scroll_into_view_if_needed()
 
 
 def step_back_to_tour(state: State) -> None:
@@ -719,7 +576,6 @@ ACTIONS: dict[str, Callable[[State], None]] = {
     "tour": step_tour,
     "tour-run": step_tour_run,
     "kronika-sign-in": step_kronika_sign_in,
-    "kronika-new-password": step_kronika_new_password,
     "kronika-run": step_kronika_run,
     "back-to-tour": step_back_to_tour,
     "chaos": step_chaos,
@@ -751,11 +607,8 @@ def picture(page: Any, path: Path) -> None:
         print(f"        no picture of the failed step: {error}", flush=True)
 
 
-def walk_once(
-    browser: Any, stack: Stack, account: Account, walk: Walk, shots: Path
-) -> None:
-    """Walk the journey once as `account`, in the theme and at the width of
-    `walk`."""
+def walk_once(browser: Any, stack: Stack, walk: Walk, shots: Path) -> None:
+    """Walk the journey once, in the theme and at the width of `walk`."""
     from playwright.sync_api import Error as PlaywrightError
 
     context = browser.new_context(
@@ -779,7 +632,7 @@ def walk_once(
             route.continue_() if stack.reaches(route.request.url) else route.abort()
         ),
     )
-    state = State(stack, walk, account, None)
+    state = State(stack, walk, None)
     state.page = state.watch(context.new_page())
     try:
         for number, step in enumerate(STEPS, 1):
@@ -813,37 +666,25 @@ def need_playwright() -> None:
 
 
 def walk_all(
-    stack: Stack,
-    walks: Sequence[Walk],
-    shots: Path,
-    chromium: str = "",
-    admin: Path | None = None,
+    stack: Stack, walks: Sequence[Walk], shots: Path, chromium: str = ""
 ) -> None:
     """Walk each of `walks` in one browser. `chromium` is the browser to
-    start, when it is not the one of Playwright. `admin` is the file for the
-    new password of admin, when the walk is as admin."""
+    start, when it is not the one of Playwright."""
     from playwright.sync_api import expect, sync_playwright
 
     shots.mkdir(parents=True, exist_ok=True)
     expect.set_options(timeout=STEP_MS)
-    account = admin_account(stack, admin) if admin else None
-    user = None if account else journey_user(stack)
     options: dict[str, Any] = {"headless": True}
     if chromium:
         options["executable_path"] = chromium
-    try:
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(**options)
-            try:
-                for walk in walks:
-                    print(walk.name, flush=True)
-                    who = account or Account(USER, one_time_password(stack, user))
-                    walk_once(browser, stack, who, walk, shots)
-            finally:
-                browser.close()
-    finally:
-        if user is not None:
-            disable(stack, user)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(**options)
+        try:
+            for walk in walks:
+                print(walk.name, flush=True)
+                walk_once(browser, stack, walk, shots)
+        finally:
+            browser.close()
 
 
 class Progress:
@@ -873,9 +714,7 @@ class Progress:
         return f"{self.walk}, step {self.passed + 1:02d} {step.name} ({step.does})"
 
 
-def watch(
-    command: Sequence[str], environ: Mapping[str, str], stack: Stack, seconds: int
-) -> int:
+def watch(command: Sequence[str], environ: Mapping[str, str], seconds: int) -> int:
     """Run the walk in a child process, and stop it, the browser with it,
     once `seconds` have passed. The exit code of the child, or 1 when the
     time was up."""
@@ -900,9 +739,6 @@ def watch(
             "so it was stopped",
             flush=True,
         )
-        user = find_user(stack)
-        if user is not None:
-            disable(stack, user)
         return 1
     reader.join()
     return code
@@ -923,14 +759,9 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         need_playwright()
         if environ.get(CHILD) != "1":
             command = [sys.executable, "-B", str(Path(__file__).resolve()), *argv]
-            return watch(command, environ, stack, args.timeout)
-        walk_all(
-            stack,
-            walks,
-            args.shots,
-            environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE", ""),
-            args.admin,
-        )
+            return watch(command, environ, args.timeout)
+        chromium = environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE", "")
+        walk_all(stack, walks, args.shots, chromium)
     except Unusable as error:
         print(f"The journey cannot start: {error}", file=sys.stderr)
         return 2

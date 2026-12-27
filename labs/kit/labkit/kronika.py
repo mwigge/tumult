@@ -17,6 +17,10 @@ lesson page links to each run and to the GameDay.
 A lab may also read the test advice of an SLO as its page in Krönika shows
 it (`slo_advice`), to say whether a test fits the error budget now.
 
+The shell asks Krönika whether its people sign in with the known password of
+a new demo (`known_password`), so a page shows that password only while it
+works.
+
 The settings come from the environment of the lab. They are the lab's own,
 so a `TUMULT_DAEMON_URL` of the shell of a developer does not send runs:
 
@@ -55,6 +59,8 @@ GAMEDAY_ID = "gameday_id"
 JOURNAL_AT = " Its journal is at "
 SAVED = "Saved in Krönika."
 RESTART = "Run make demo again: the service lab-setup makes a new token."
+# The password of every person of a new demo: the default of DEMO_PASSWORD.
+DEMO_PASSWORD = "admin"  # nosec B105
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -229,6 +235,16 @@ def _asked(kronika: Kronika, path: str) -> tuple[int, Any] | dict:
             f"Krönika did not answer at {kronika.url} ({reason}). Start the "
             "demo stack with make demo."
         )
+
+
+def known_password(kronika: Kronika) -> str | None:
+    """The password of the people of a new demo, while Krönika says that
+    admin signs in with it. None for any other password, and when Krönika
+    does not say: the page then names DEMO_PASSWORD of .env."""
+    asked = _asked(kronika, "/api/me")
+    me = asked[1] if isinstance(asked, tuple) else None
+    known = isinstance(me, dict) and me.get("demo_sign_in") is True
+    return DEMO_PASSWORD if known else None
 
 
 def _no_advice(reason: str) -> dict[str, Any]:

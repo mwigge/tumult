@@ -54,7 +54,11 @@ MADE_TOKEN = "kro_made_for_u-new_0123456789abcdef"
 # config of the stack (STUB_CONFIG, with each ${NAME:-port} filled in as
 # compose does) and the API of tumultd, asked with curl inside its
 # container. The token of a request comes on stdin, as `curl -H @-` reads
-# it, and goes to STUB_AUTH_LOG with the method and the path.
+# it, and goes to STUB_AUTH_LOG with the method and the path. So does the
+# body of a sign-in, as `curl -d @-` reads it: STUB_PEOPLE holds the people of
+# Krönika with their passwords as JSON; without it, admin and bob of a new
+# demo have the DEMO_PASSWORD of .env, or admin. STUB_DATA is the volume of
+# an earlier demo on the machine.
 STUB_DOCKER = r"""
 import json
 import os
@@ -68,14 +72,33 @@ ME = (
     '{"auth_required":true,"authenticated":true,"env_scopes":[],'
     '"must_change":true,"role":"operator","username":"demo-mcp"}'
 )
-USERS = (
-    '{"users":[{"created_at_ns":1,"disabled":false,"env_scopes":[],'
-    '"id":"u-admin","must_change":false,"role":"admin","username":"admin"},'
-    '{"created_at_ns":2,"disabled":false,"env_scopes":[],"id":"u-old",'
-    '"must_change":true,"role":"operator","username":"demo-mcp"},'
-    '{"created_at_ns":3,"disabled":false,"env_scopes":[],"id":"u-bob",'
-    '"must_change":false,"role":"approver","username":"bob"}]}'
-)
+
+
+# The values of the .env of the folder.
+def dotenv():
+    if not os.path.exists(".env"):
+        return {}
+    lines = open(".env").read().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+# The people of Krönika, each with the password that signs in.
+def people():
+    first = dotenv().get("DEMO_PASSWORD") or "admin"
+    given = ENV.get("STUB_PEOPLE")
+    return json.loads(given) if given else {"admin": first, "bob": first}
+
+
+def users():
+    names = {"demo-mcp": "u-old", **{name: "u-" + name for name in people()}}
+    return json.dumps(
+        {"users": [
+            {"created_at_ns": 1, "disabled": False, "env_scopes": [], "id": key,
+             "must_change": False, "role": "admin", "username": name}
+            for name, key in names.items()
+        ]},
+        separators=(",", ":"),
+    )
 
 
 def log(name, line):
@@ -84,6 +107,11 @@ def log(name, line):
 
 
 def api(method, path, body, token):
+    if path == "/api/auth/login":
+        asked = json.loads(body)
+        name = asked["username"]
+        print("200" if people().get(name) == asked["password"] else "401", end="")
+        return 0
     if path == "/healthz":
         return 7 if ENV.get("STUB_DAEMON_DOWN") else 0
     if path == "/api/me":
@@ -93,11 +121,13 @@ def api(method, path, body, token):
     if (method, path) == ("POST", "/api/users"):
         if ENV.get("STUB_USER_EXISTS"):
             return 22
-        print('{"id":"u-new","must_change":true,"one_time_password":"x",'
+        print('{"id":"u-new","must_change":false,"one_time_password":"x",'
               '"role":"operator","username":"demo-mcp"}')
         return 0
     if (method, path) == ("GET", "/api/users"):
-        print(USERS)
+        if ENV.get("STUB_DAEMON_DOWN"):
+            return 7
+        print(users())
         return 0
     if (method, path) == ("POST", "/api/tokens"):
         user = json.loads(body)["user_id"]
@@ -110,15 +140,10 @@ def api(method, path, body, token):
 def interpolate(text):
     # Each ${NAME:-port}: the environment first, then the .env of the
     # folder, then the default, as compose fills them in.
-    dotenv = {}
-    if os.path.exists(".env"):
-        for line in open(".env").read().splitlines():
-            key, found, value = line.partition("=")
-            if found:
-                dotenv[key] = value
+    given = dotenv()
     return re.sub(
         r"\$\{(\w+):-([^}]*)\}",
-        lambda name: ENV.get(name[1]) or dotenv.get(name[1]) or name[2],
+        lambda name: ENV.get(name[1]) or given.get(name[1]) or name[2],
         text,
     )
 
@@ -152,14 +177,19 @@ if ARGS[:1] == ["ps"]:
         print(ENV.get("STUB_CONTAINERS", ""))
     sys.exit(0)
 if ARGS[:2] == ["volume", "ls"]:
-    print(ENV.get("STUB_OLD_VOLUMES", ""))
+    ours = "label=com.docker.compose.project=tumult-demo" in TEXT
+    print(ENV.get("STUB_DATA" if ours else "STUB_OLD_VOLUMES", ""))
     sys.exit(0)
 if "exec" in ARGS and "curl" in ARGS:
-    header = sys.stdin.read()
-    token = header.split("Bearer ", 1)[1].strip() if "Bearer " in header else ""
+    given = sys.stdin.read()
+    token = given.split("Bearer ", 1)[1].strip() if "Bearer " in given else ""
     path = [a for a in ARGS if a.startswith("http://")][-1].split(":4318", 1)[1]
-    method = ARGS[ARGS.index("-X") + 1] if "-X" in ARGS else "GET"
+    sends = "POST" if "-d" in ARGS else "GET"
+    method = ARGS[ARGS.index("-X") + 1] if "-X" in ARGS else sends
     body = ARGS[ARGS.index("-d") + 1] if "-d" in ARGS else ""
+    if body == "@-":
+        body = given
+        token = json.loads(body)["username"]
     log("STUB_AUTH_LOG", f"{method} {path} {token}")
     sys.exit(api(method, path, body, token))
 """
@@ -218,8 +248,9 @@ def run_on_a_pipe(command, **options):
     return subprocess.run(command, capture_output=True, text=True, **options)
 
 
-# What the launcher and the installer print for a password when their
-# output is not a terminal.
+# What the launcher and the installer print for the password of a new demo,
+# and for one that a person chose when their output is not a terminal.
+SHOWN = "  User:      admin\n  Password:  admin\n"
 NOT_SHOWN = "Password:  not shown: this output is not a terminal\n"
 
 
@@ -1068,11 +1099,7 @@ class DistributionTests(unittest.TestCase):
             with self.subTest(address=address):
                 self.assertIn(address, hints)
         self.assertNotIn("http://localhost:8087/", hints)
-        self.assertRegex(hints, r"Password:  [0-9a-f]{32}\n")
-        self.assertIn(
-            f"The password is in {result.root}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
-            hints,
-        )
+        self.assertIn(SHOWN, hints)
         self.assertIn("Runs > New run", hints)
 
     def test_installer_prints_the_addresses_once_after_the_start(self):
@@ -1083,15 +1110,15 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(result.stdout.count("Sign in to Krönika"), 1)
         before, after = result.stdout.split("Tumult is ready!", 1)
         self.assertIn("Demo stack started", before)
-        # This output is a pipe, so it holds no password.
-        self.assertEqual(after.count(NOT_SHOWN), 3)
+        # The password of a new demo is no secret: a pipe gets it too.
+        self.assertEqual(after.count(SHOWN), 1)
         self.assertIn("Sign in to Krönika", after)
 
     def test_installer_leaves_the_web_ui_credentials_for_their_owner_only(self):
         result, _ = self.run_installer("", on_path=[".cargo/bin"])
         self.assertEqual(result.returncode, 0, result.stderr)
         env = result.root / ".env"
-        self.assertRegex(env.read_text(), r"KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=\w{12}")
+        self.assertRegex(env.read_text(), r"KRONIKA_BOOTSTRAP_TOKEN=kro_\w{20}")
         self.assertIn(f"TUMULT_MCP_DAEMON_TOKEN={MADE_TOKEN}\n", env.read_text())
         self.assertEqual(oct(env.stat().st_mode & 0o777), "0o600")
 
@@ -1183,6 +1210,9 @@ PORT_SETTINGS = {
     ("labs", 8000): ("LABS_PORT", 8088),
 }
 CALLER_SETTINGS = (
+    "DEMO_PASSWORD",
+    "TUMULT_ENVIRONMENT",
+    "KRONIKA_DEMO_SIGN_IN",
     "SIGNOZ",
     "COMPOSE_PROFILES",
     "TUMULT_MCP_DAEMON_TOKEN",
@@ -1337,13 +1367,31 @@ def default_limits():
     return sum(mib for mib, profiled in stack_limits().values() if not profiled)
 
 
-# An .env with the three values of Krönika set.
+# An .env with the two tokens of Krönika set.
 BOOTSTRAP = "kro_my_own_token_0123456789"
 SET_ENV = (
-    "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
     f"KRONIKA_BOOTSTRAP_TOKEN={BOOTSTRAP}\n"
     "KRONIKA_INGEST_TOKEN=kro_my_ingest_token_0123456789\n"
 )
+# The keys the .env of an older demo has for the passwords of its
+# people. The demo reads none of them any more.
+OLD_KEYS = {
+    "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD": "admin-of-the-old-demo",
+    "LAB_LEARNER_PASSWORD": "learner-of-the-old-demo",
+    "LAB_REVIEWER_PASSWORD": "reviewer-of-the-old-demo",
+    "DEMO_SECOND_ADMIN_PASSWORD": "second-of-the-old-demo",
+}
+OLD_ENV = SET_ENV + "".join(f"{key}={value}\n" for key, value in OLD_KEYS.items())
+# The people of that demo, in Krönika with those passwords.
+OLD_PEOPLE = {
+    "admin": OLD_KEYS["KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"],
+    "learner": OLD_KEYS["LAB_LEARNER_PASSWORD"],
+    "reviewer": OLD_KEYS["LAB_REVIEWER_PASSWORD"],
+    "second-admin": OLD_KEYS["DEMO_SECOND_ADMIN_PASSWORD"],
+    "bob": "bob-of-the-old-demo",
+}
+# The volume with the data of Krönika, as Docker names it.
+DATA = "tumult-demo_tumult-kronika-data"
 # What GET /api/me says of a token of admin, and of an operator token that
 # is scoped to one environment.
 ME_ADMIN = (
@@ -1385,8 +1433,6 @@ class DemoLauncherTests(unittest.TestCase):
     def test_it_writes_values_that_keep_the_rules_of_the_daemon(self):
         result, env, calls = run_demo_up()
         self.assertEqual(result.returncode, 0, result.stderr)
-        password = env_value(env, "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
-        self.assertGreaterEqual(len(password), 12)
         self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
         self.assertTrue(env_value(env, "KRONIKA_INGEST_TOKEN"))
         # One line per key: the empty lines of .env.example are filled.
@@ -1398,35 +1444,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertLess(base, build)
         self.assertLess(build, self.at(calls, UP))
         self.assertIn("http://localhost:14318/", result.stdout)
-        self.assertIn(NOT_SHOWN, result.stdout)
-        self.assertNotIn(password, result.stdout + result.stderr)
         self.assertIn("Runs > New run", result.stdout)
-
-    def test_a_terminal_shows_the_passwords_and_a_log_names_where_they_are(self):
-        # The output of a start is often kept: in a log of CI, in a file, in
-        # a ticket. The passwords of the stack do not go there.
-        mine = (
-            SET_ENV
-            + "LAB_LEARNER_PASSWORD=my-learner-password\n"
-            + "DEMO_SECOND_ADMIN_PASSWORD=my-second-password\n"
-        )
-        shown, _, _ = run_demo_up(mine, ["--hints"], run=run_on_a_terminal)
-        logged, _, _ = run_demo_up(mine, ["--hints"])
-        self.assertEqual(shown.returncode, 0, shown.stderr)
-        self.assertEqual(logged.returncode, 0, logged.stderr)
-        for password, key in (
-            ("my-own-password", "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"),
-            ("my-learner-password", "LAB_LEARNER_PASSWORD"),
-            ("my-second-password", "DEMO_SECOND_ADMIN_PASSWORD"),
-        ):
-            with self.subTest(key=key):
-                self.assertIn(f"  Password:  {password}\n", shown.stdout)
-                self.assertNotIn(password, logged.stdout + logged.stderr)
-                where = f"The password is in {{}}/.env, as {key}."
-                self.assertIn(where.format(shown.repo), shown.stdout)
-                self.assertIn(where.format(logged.repo), logged.stdout)
-        self.assertNotIn("not shown", shown.stdout)
-        self.assertEqual(logged.stdout.count(NOT_SHOWN), 3)
 
     def test_it_moves_to_other_ports_when_a_collector_holds_14318(self):
         # The collector answers "404 page not found" where the UI should be.
@@ -1445,7 +1463,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIsNone(env_value(env, "KRONIKA_HOST_HTTP_PORT"))
         self.assertIn("http://localhost:14318/", result.stdout)
 
-    def test_reset_deletes_all_the_data_and_keeps_the_password_of_env(self):
+    def test_reset_deletes_all_the_data_and_keeps_the_values_of_env(self):
         result, env, calls = run_demo_up(SET_ENV, args=["--reset"])
         self.assertEqual(result.returncode, 0, result.stderr)
         # Every volume of the project, the ones of the profiles too.
@@ -1454,10 +1472,8 @@ class DemoLauncherTests(unittest.TestCase):
         )
         self.assertLess(down, self.at(calls, BUILD_BASE))
         self.assertLess(down, self.at(calls, UP))
-        self.assertEqual(
-            env_value(env, "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"), "my-own-password"
-        )
-        self.assertIn(NOT_SHOWN, result.stdout)
+        self.assertEqual(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), BOOTSTRAP)
+        self.assertIn(SHOWN, result.stdout)
 
     def test_check_deletes_all_the_data_and_starts_the_stack_without_the_warm_up(self):
         # make demo-check starts the stack this way and runs the sweep
@@ -1499,10 +1515,13 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn(UP, calls)
         self.assertNotIn("Password:", result.stdout)
 
-    def test_hints_print_every_address_and_where_the_password_is(self):
-        result, _, calls = run_demo_up(SET_ENV + "SIGNOZ=1\n", args=["--hints"])
+    def test_hints_print_every_address_and_change_nothing(self):
+        result, env, calls = run_demo_up(SET_ENV + "SIGNOZ=1\n", args=["--hints"])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, "")
+        self.assertEqual(env, SET_ENV + "SIGNOZ=1\n")
+        # They ask Krönika who signs in, and call Docker for nothing else.
+        for call in calls.splitlines():
+            self.assertIn(ASK, call)
         for address in (
             "http://localhost:14318/",
             "http://localhost:8088/",
@@ -1525,11 +1544,7 @@ class DemoLauncherTests(unittest.TestCase):
             "run, as an\nAI agent does. You approve it in Krönika, as admin.",
             result.stdout,
         )
-        self.assertIn(NOT_SHOWN, result.stdout)
-        self.assertIn(
-            f"The password is in {result.repo}/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.",
-            result.stdout,
-        )
+        self.assertIn(SHOWN, result.stdout)
         for command in ("make demo-stop", "make demo-reset", "make demo-down"):
             with self.subTest(command=command):
                 self.assertIn(command, result.stdout)
@@ -1568,7 +1583,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn("make demo-reset", result.stdout)
 
     def test_it_makes_an_operator_token_for_mcp_once_the_daemon_answers(self):
-        result, env, calls = run_demo_up(SET_ENV)
+        result, env, calls = run_demo_up(SET_ENV, args=["--start-only"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
         # Admin asks, with the bootstrap token, once tumultd answers.
@@ -1591,10 +1606,11 @@ class DemoLauncherTests(unittest.TestCase):
 
     def test_no_secret_is_in_the_arguments_of_a_command(self):
         # The process list of the machine shows the arguments of a command.
-        result, env, calls = run_demo_up(SET_ENV)
+        result, env, calls = run_demo_up(SET_ENV + "DEMO_PASSWORD=my-own-password\n")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("POST /api/auth/login admin", result.asked)
         for key in (
-            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
+            "DEMO_PASSWORD",
             "KRONIKA_BOOTSTRAP_TOKEN",
             "KRONIKA_INGEST_TOKEN",
             "TUMULT_MCP_DAEMON_TOKEN",
@@ -1606,6 +1622,7 @@ class DemoLauncherTests(unittest.TestCase):
         mine = "kro_mine_operator_0123456789abcdef"
         result, env, calls = run_demo_up(
             SET_ENV + f"TUMULT_MCP_DAEMON_TOKEN={mine}\n",
+            args=["--start-only"],
             env={"STUB_VALID_TOKEN": mine},
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1638,7 +1655,9 @@ class DemoLauncherTests(unittest.TestCase):
                 self.assertEqual(env_value(env, "TUMULT_MCP_DAEMON_TOKEN"), MADE_TOKEN)
 
     def test_the_user_of_mcp_of_an_earlier_start_gets_a_new_token(self):
-        result, env, _ = run_demo_up(SET_ENV, env={"STUB_USER_EXISTS": "1"})
+        result, env, _ = run_demo_up(
+            SET_ENV, args=["--start-only"], env={"STUB_USER_EXISTS": "1"}
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             env_value(env, "TUMULT_MCP_DAEMON_TOKEN"),
@@ -1819,40 +1838,14 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(constant("FORECAST_MIB"), limits["forecastd"][0])
 
     def test_it_keeps_the_values_of_an_existing_env_file(self):
-        mine = "OTHER=1\nKRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
+        mine = "OTHER=1\nDEMO_PASSWORD=my-own-password\n"
         result, env, _ = run_demo_up(mine)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(env.startswith(mine))
-        self.assertIn(NOT_SHOWN, result.stdout)
         self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
 
-    def test_it_writes_the_passwords_of_the_lab_users_once_and_keeps_them(self):
-        # lab-setup makes learner and reviewer in Krönika with these.
-        result, env, _ = run_demo_up(SET_ENV)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for key in (
-            "LAB_LEARNER_PASSWORD",
-            "LAB_REVIEWER_PASSWORD",
-            "DEMO_SECOND_ADMIN_PASSWORD",
-        ):
-            with self.subTest(key=key):
-                self.assertRegex(env_value(env, key) or "none", r"^[0-9a-f]{32}$")
-        mine = SET_ENV + "LAB_LEARNER_PASSWORD=my-learner-password\n"
-        result, env, _ = run_demo_up(mine)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(env_value(env, "LAB_LEARNER_PASSWORD"), "my-learner-password")
-        # The hints say how to see the runs of the labs alone.
-        hints = result.stdout.split("Sign in as learner", 1)[1]
-        self.assertIn("  User:      learner\n", hints)
-        self.assertIn(NOT_SHOWN, hints)
-        self.assertIn("as LAB_LEARNER_PASSWORD.", hints)
-        # In production another admin approves a T3 run that admin asked for.
-        hints = result.stdout.split("Sign in as second-admin", 1)[1]
-        self.assertIn("  User:      second-admin\n", hints)
-        self.assertIn("as DEMO_SECOND_ADMIN_PASSWORD.", hints)
-
     def test_a_new_env_file_is_for_its_owner_only(self):
-        # It holds the password of admin and the tokens. Each rewrite moves
+        # It holds the tokens. Each rewrite moves
         # a file that only the owner can read, so they are never open.
         result, _, _ = run_demo_up()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1869,10 +1862,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(oct(result.env_mode), "0o600")
 
     def test_an_env_file_for_its_owner_only_stays_so_when_rewritten(self):
-        mine = (
-            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
-            "KRONIKA_INGEST_TOKEN=\n"
-        )
+        mine = "DEMO_PASSWORD=my-own-password\nKRONIKA_INGEST_TOKEN=\n"
         result, env, _ = run_demo_up(mine, env_mode=0o600)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
@@ -1888,16 +1878,228 @@ class DemoLauncherTests(unittest.TestCase):
 
     def test_an_open_tmp_file_of_a_stopped_run_does_not_open_the_env_file(self):
         # One empty value, so one rewrite: it reuses the open .env.tmp.
-        mine = (
-            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=my-own-password\n"
-            f"KRONIKA_BOOTSTRAP_TOKEN={BOOTSTRAP}\n"
-            "KRONIKA_INGEST_TOKEN=\n"
-        )
+        mine = f"KRONIKA_BOOTSTRAP_TOKEN={BOOTSTRAP}\nKRONIKA_INGEST_TOKEN=\n"
         result, env, _ = run_demo_up(mine, env_mode=0o600, stale_tmp=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.moved, ["-rw-r--r--"])
         self.assertRegex(env_value(env, "KRONIKA_INGEST_TOKEN"), r"^kro_.{20,}$")
         self.assertEqual(oct(result.env_mode), "0o600")
+
+
+class DemoSignInTests(unittest.TestCase):
+    """One password for every person of the demo: DEMO_PASSWORD of .env, and
+    admin without it."""
+
+    def test_a_new_demo_has_the_password_admin_on_a_terminal_and_in_a_log(self):
+        for run in (run_on_a_terminal, run_on_a_pipe):
+            with self.subTest(run=run.__name__):
+                result, env, _ = run_demo_up(run=run)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(env_value(env, "DEMO_PASSWORD"), "admin")
+                self.assertIn(SHOWN, result.stdout)
+                self.assertIn(
+                    "\n  learner, reviewer, second-admin and bob have the same "
+                    "password.\n",
+                    result.stdout,
+                )
+                self.assertEqual(result.stdout.count("Password:"), 1)
+                self.assertNotIn("not shown", result.stdout)
+                for key in OLD_KEYS:
+                    self.assertNotIn(key, env)
+
+    def test_a_password_of_ones_own_is_on_a_terminal_and_never_in_a_log(self):
+        # The output of a start is often kept: in a log of CI, in a file, in
+        # a ticket. A password a person chose does not go there.
+        mine = SET_ENV + "DEMO_PASSWORD=my-own-password\n"
+        shown, _, _ = run_demo_up(mine, ["--hints"], run=run_on_a_terminal)
+        logged, _, _ = run_demo_up(mine, ["--hints"])
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(logged.returncode, 0, logged.stderr)
+        self.assertIn("  Password:  my-own-password\n", shown.stdout)
+        self.assertIn(NOT_SHOWN, logged.stdout)
+        self.assertNotIn("my-own-password", logged.stdout + logged.stderr)
+        for result in (shown, logged):
+            self.assertIn(f"It is DEMO_PASSWORD in {result.repo}/.env.", result.stdout)
+            self.assertNotIn(SHOWN, result.stdout)
+
+    def test_a_password_of_the_shell_does_not_count(self):
+        # The next start reads .env alone, so this one does too.
+        result, _, _ = run_demo_up(SET_ENV, env={"DEMO_PASSWORD": "of-the-shell"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(SHOWN, result.stdout)
+
+    def test_a_password_that_compose_or_json_reads_in_another_way_stops_the_start(self):
+        for password in ('"admin"', "a b", "a$b", "a#b", "a\\b", "å"):
+            with self.subTest(password=password):
+                result, _, calls = run_demo_up(SET_ENV + f"DEMO_PASSWORD={password}\n")
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("DEMO_PASSWORD in .env can have letters", result.stderr)
+                self.assertNotIn(password, result.stderr)
+                self.assertNotIn("docker compose", calls)
+
+    def test_an_old_env_still_starts_and_one_line_says_what_is_not_read_any_more(self):
+        result, env, calls = run_demo_up(OLD_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+        said = [line for line in result.stdout.splitlines() if "not read" in line]
+        self.assertEqual(len(said), 1, result.stdout)
+        for key, value in OLD_KEYS.items():
+            with self.subTest(key=key):
+                self.assertIn(key, said[0])
+                self.assertNotIn(value, result.stdout + result.stderr)
+                # The file stays the file of its owner.
+                self.assertEqual(env_value(env, key), value)
+        self.assertIn("DEMO_PASSWORD", said[0])
+        self.assertIn(SHOWN, result.stdout)
+        clean, _, _ = run_demo_up(SET_ENV)
+        self.assertNotIn("not read", clean.stdout)
+
+    def test_a_demo_that_keeps_its_people_never_shows_a_password_that_does_not_work(
+        self,
+    ):
+        for run in (run_on_a_terminal, run_on_a_pipe):
+            with self.subTest(run=run.__name__):
+                result, _, _ = run_demo_up(
+                    OLD_ENV, env={"STUB_PEOPLE": json.dumps(OLD_PEOPLE)}, run=run
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("Password:  admin", result.stdout)
+                self.assertNotIn("the same password", result.stdout)
+                self.assertIn(
+                    "Krönika refused DEMO_PASSWORD of .env for: admin, learner, "
+                    "reviewer, second-admin, bob.",
+                    result.stdout,
+                )
+                self.assertIn(
+                    "'make demo-reset' deletes all the data of the demo", result.stdout
+                )
+                self.assertIn("sign in with admin again", result.stdout)
+                for password in OLD_PEOPLE.values():
+                    self.assertNotIn(password, result.stdout + result.stderr)
+
+    def test_a_person_with_a_password_of_their_own_is_named_and_admin_still_shown(
+        self,
+    ):
+        people = {"admin": "admin", "learner": "changed", "bob": "admin"}
+        result, _, _ = run_demo_up(
+            SET_ENV, ["--hints"], env={"STUB_PEOPLE": json.dumps(people)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(SHOWN, result.stdout)
+        self.assertIn("refused DEMO_PASSWORD of .env for: learner.", result.stdout)
+        # reviewer and second-admin are not there yet: lab-setup makes them
+        # with DEMO_PASSWORD, so no sign-in is tried and none is named.
+        self.assertNotIn("POST /api/auth/login reviewer", result.asked)
+
+    def test_hints_of_a_kronika_that_does_not_answer_show_no_password(self):
+        result, _, _ = run_demo_up(SET_ENV, ["--hints"], env={"STUB_DAEMON_DOWN": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Password:  admin", result.stdout)
+        self.assertIn("Krönika does not answer", result.stdout)
+
+    def test_an_environment_that_is_no_demo_stops_the_start_before_docker_works(self):
+        # Krönika would refuse to start with it, after a build of half an hour.
+        for env_text, env in (
+            (SET_ENV + "TUMULT_ENVIRONMENT=prod\n", {}),
+            (SET_ENV, {"TUMULT_ENVIRONMENT": "prod"}),
+        ):
+            with self.subTest(env=env):
+                result, _, calls = run_demo_up(env_text, env=env)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("TUMULT_ENVIRONMENT is 'prod'", result.stderr)
+                self.assertIn("KRONIKA_DEMO_SIGN_IN=0", result.stderr)
+                self.assertNotIn("docker compose", calls)
+
+    def test_a_stack_without_the_demo_sign_in_takes_any_environment(self):
+        strict = "TUMULT_ENVIRONMENT=prod\nKRONIKA_DEMO_SIGN_IN=0\n"
+        long = SET_ENV + strict + "DEMO_PASSWORD=my-own-password\n"
+        result, _, calls = run_demo_up(long)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(UP, calls)
+        # Krönika then wants 12 characters, so admin does not do.
+        result, _, calls = run_demo_up(SET_ENV + strict)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("12 characters", result.stderr)
+        self.assertNotIn("docker compose", calls)
+
+    def test_a_second_clone_says_at_once_that_it_goes_on_with_the_data_that_is_there(
+        self,
+    ):
+        # A clone has a .env of its own, and the data is that of the machine.
+        result, env, calls = run_demo_up(
+            env={"STUB_DATA": DATA, "STUB_PEOPLE": json.dumps(OLD_PEOPLE)}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        said = f"the data of an earlier demo (the volume {DATA})"
+        self.assertIn(said, result.stdout)
+        self.assertIn("make demo-reset", result.stdout.split(said)[1].splitlines()[0])
+        # Before the long part, and it deletes nothing.
+        self.assertLess(
+            result.stdout.index(said), result.stdout.index("Building every image")
+        )
+        self.assertNotIn(" down", calls)
+        self.assertNotIn("volume rm", calls)
+        # The stack starts, with tokens of this .env.
+        self.assertIn(UP, calls)
+        self.assertRegex(env_value(env, "KRONIKA_BOOTSTRAP_TOKEN"), r"^kro_.{20,}$")
+        self.assertNotIn("Password:  admin", result.stdout)
+
+    def test_only_the_first_start_of_a_clone_speaks_of_the_data_of_another(self):
+        for name, env_text, args, data in (
+            ("no data", None, (), ""),
+            ("its own data", SET_ENV, (), DATA),
+            ("a reset", None, ("--reset",), DATA),
+        ):
+            with self.subTest(name=name):
+                result, _, _ = run_demo_up(env_text, args, env={"STUB_DATA": data})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("data of an earlier demo", result.stdout)
+
+    def test_a_kronika_that_refuses_the_token_of_env_says_so_and_what_helps(self):
+        # Its health check asks with that token, so nothing after it starts.
+        fails = {"MOCK_DOCKER_FAILS": " up -d"}
+        result, _, calls = run_demo_up(SET_ENV, env=fails)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not take KRONIKA_BOOTSTRAP_TOKEN of .env", result.stderr)
+        self.assertIn("make demo-reset", result.stderr)
+        self.assertNotIn(" down", calls)
+        self.assertNotIn("Password:", result.stdout)
+        # Another reason is not that one: compose gave its own message.
+        known = {**fails, "STUB_VALID_TOKEN": BOOTSTRAP, "STUB_ME": ME_ADMIN}
+        result, _, _ = run_demo_up(SET_ENV, env=known)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("KRONIKA_BOOTSTRAP_TOKEN", result.stderr)
+
+    def test_the_demo_sign_in_is_in_the_demo_alone_and_its_ports_on_this_machine(self):
+        setting = re.compile(r"^\s*KRONIKA_DEMO_SIGN_IN: (.+)$", re.M)
+        # A file with the setting is a file of the demo stack.
+        having = [
+            path
+            for path in sorted((ROOT / "docker").glob("*.yml"))
+            if setting.search(path.read_text())
+        ]
+        self.assertEqual(having, [KRONIKA])
+        self.assertEqual(
+            setting.findall(KRONIKA.read_text()), ["${KRONIKA_DEMO_SIGN_IN:-1}"]
+        )
+        for path in having:
+            for port in re.findall(
+                r"(?m)^    ports:\n((?:      .*\n)+)", path.read_text()
+            ):
+                for line in re.findall(r"(?m)^      - (.+)$", port):
+                    self.assertRegex(line, r'^"127\.0\.0\.1:[^"]+"$')
+        for path in ("deploy/k8s/tumultd.yaml", "deploy/systemd/tumultd.service"):
+            self.assertNotIn("KRONIKA_DEMO_SIGN_IN", (ROOT / path).read_text())
+
+    def test_no_file_of_the_stack_reads_an_old_key(self):
+        for path in (KRONIKA, LABS, DEMO):
+            with self.subTest(file=path.name):
+                text = path.read_text()
+                for key in OLD_KEYS:
+                    self.assertNotIn("${" + key, text)
+                self.assertNotIn("demo-bob-", text)
+        self.assertIn("${DEMO_PASSWORD:-admin}", KRONIKA.read_text())
+        self.assertIn("${DEMO_PASSWORD:-admin}", LABS.read_text())
 
 
 def config_of(ports):
@@ -3185,12 +3387,10 @@ class LabDocsTests(unittest.TestCase):
         self.assertNotIn("tumult run examples/postgres-failover.toon", readme)
 
     def test_kronika_setup_names_the_password_and_the_value_rules(self):
-        page = (ROOT / "docs/get-started/other-ways-to-run.md").read_text()
-        self.assertIn("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD", page)
         for name in ("docs/get-started/other-ways-to-run.md", ".env.example"):
             text = (ROOT / name).read_text()
             with self.subTest(file=name):
-                self.assertIn("12 characters", text)
+                self.assertIn("DEMO_PASSWORD", text)
                 self.assertIn("20 characters", text)
 
 
@@ -3323,7 +3523,7 @@ class ReadmeServicesTests(unittest.TestCase):
             "make demo-reset",
             "make demo-down",
             "make lab-reset LAB=",
-            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
+            "DEMO_PASSWORD",
         ):
             with self.subTest(words=words):
                 self.assertIn(words, self.section)

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mwigge/tumult/actions/workflows/ci.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/ci.yml)
 [![Coverage](https://github.com/mwigge/tumult/actions/workflows/coverage.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/coverage.yml)
-![Version](https://img.shields.io/badge/version-3.1.2-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.3-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.92.0%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -209,13 +209,13 @@ cannot reach it.
 
 | Open | What it is |
 |---|---|
-| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password that `make demo` shows on a terminal. It is `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` in `.env` |
+| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password `admin` |
 | <http://localhost:8088/> | The learn labs |
 | <http://localhost:3301/> | SigNoz |
 
-The password is in `.env` too, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The
-other users of the demo are in
-[See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
+The other people of the demo have the same password. `DEMO_PASSWORD` in
+`.env` sets another one for a new demo: see
+[the people of the demo](docs/get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 
 The memory limits add up to 11.5 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.5 GB. These are limits, not what the stack uses. `make
@@ -306,7 +306,7 @@ check out its tag:
 
 ```bash
 git fetch --tags
-git checkout v3.1.2
+git checkout v3.1.3
 make demo
 ```
 

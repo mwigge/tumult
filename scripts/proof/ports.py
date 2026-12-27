@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The host ports of the demo stack, as .env sets them.
+"""The host ports of the demo stack, and the password of its people, as .env
+sets them.
 
 Each host port of the stack is a setting, such as LABS_PORT. The value of
 the environment comes first, then the one of .env at the root of the
@@ -39,6 +40,12 @@ def from_env_file(name, env_file):
         if sep and key.strip() == name:
             found = value.strip()
     return found or None
+
+
+def password(env_file=None):
+    """The password of every person of a new demo: DEMO_PASSWORD, or admin."""
+    env_file = ROOT / ".env" if env_file is None else env_file
+    return from_env_file("DEMO_PASSWORD", env_file) or "admin"
 
 
 def port(name, environ=None, env_file=None):

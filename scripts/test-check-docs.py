@@ -566,6 +566,60 @@ class WrongClaims(RepoTest):
         )
 
 
+class DemoSignIn(RepoTest):
+    """The demo has one password. No page names one of the old ones."""
+
+    def errors(self):
+        errors = []
+        check_docs.check_demo_sign_in(errors, self.root)
+        return errors
+
+    def test_pages_with_the_one_password_pass(self):
+        self.write("README.md", "Sign in as `admin` with the password `admin`.\n")
+        self.write(
+            "docker/docker-compose.kronika.yml",
+            "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: ${DEMO_PASSWORD:-admin}\n",
+        )
+        self.assertEqual(self.errors(), [])
+
+    def test_a_page_of_the_demo_that_names_another_password_fails(self):
+        for words in (
+            "The password is `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` in `.env`.",
+            "Sign in with the password that `make demo` showed.",
+            "Sign in as admin, with the password that make demo\nwrote to .env.",
+            "The first sign-in asks for a new password of 12 characters.",
+            "Admin gives learner a one-time password.",
+            "It prints the password of `.env`.",
+            "bob has the password `demo-bob-permanent-pw`.",
+        ):
+            for page in ("README.md", "docs/get-started/first-hour.md", "labs/a.js"):
+                with self.subTest(words=words, page=page):
+                    self.write(page, words + "\n")
+                    self.assertEqual(len(self.errors()), 1, self.errors())
+                    self.assertIn(page, self.errors()[0])
+                    self.write(page, "")
+
+    def test_a_page_of_your_own_server_may_ask_for_a_change(self):
+        words = "Sign in with the one-time password, and choose a new password.\n"
+        for page in ("docs/get-started/your-own-server.md", "docs/operate/a.md"):
+            self.write(page, words)
+        self.assertEqual(self.errors(), [])
+
+    def test_no_file_but_a_record_names_an_old_key(self):
+        text = "grep LAB_LEARNER_PASSWORD .env\n"
+        for record in ("CHANGELOG.md", "docs/releases/3.1.2.md"):
+            self.write(record, text)
+        self.assertEqual(self.errors(), [])
+        self.write("scripts/a-check.py", text)
+        self.assertEqual(
+            self.errors(),
+            [
+                "scripts/a-check.py: names LAB_LEARNER_PASSWORD, a password the"
+                " demo no longer has; every person signs in with DEMO_PASSWORD"
+            ],
+        )
+
+
 LAB_TABLE = """{
   "format": "tumult-lab-table/v1",
   "labs": [

@@ -10,7 +10,7 @@
 #   make demo      # writes the secrets to .env, starts Krönika, the demo
 #                  # system and the learn labs next to it (scripts/demo-up.sh)
 #
-# By hand, with the three KRONIKA_* values in .env (see ../.env.example):
+# By hand, with the two KRONIKA_* tokens in .env (see ../.env.example):
 #   docker compose --env-file .env -p tumult-demo \
 #     -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml \
 #     -f docker/docker-compose.labs.yml up -d tumultd seed report
@@ -94,13 +94,16 @@ services:
       # Parquet lake: export into /data/lake on the default 24h interval;
       # retention OFF — the demo accumulates, never deletes.
       KRONIKA_RETENTION_DAYS: "0"
-      # DEMO ONLY — never for a real deployment. The daemon binds 0.0.0.0 in
-      # the container, and a non-loopback bind without any user refuses to
-      # start (fail-closed guard, ADR-012); the bootstrap env vars create the
-      # demo's admin (must_change=false here; the real `tumultd create-admin`
-      # path forces a password change) and the seed's API token on first boot.
-      # Values come from .env (see ../.env.example) — no credentials in git.
-      KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: ${KRONIKA_BOOTSTRAP_ADMIN_PASSWORD:?required - copy .env.example to .env and set a value}
+      # DEMO ONLY, never for a real server. The daemon binds 0.0.0.0 in the
+      # container, and with no user it does not start on such an address
+      # (ADR-012). These settings make admin and the API token of the seed.
+      # With the sign-in of the demo, admin signs in with a short, known
+      # password and is not asked for a new one, and a daemon on the data of
+      # another clone takes the token of this .env. tumultd starts with it in
+      # the environment demo only, and every port of this stack is on this
+      # machine only. 0 in .env gives the rules of every other server.
+      KRONIKA_DEMO_SIGN_IN: ${KRONIKA_DEMO_SIGN_IN:-1}
+      KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: ${DEMO_PASSWORD:-admin}
       KRONIKA_BOOTSTRAP_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required - copy .env.example to .env and set a value}
       # OTLP ingest (/v1/* HTTP + gRPC) requires this bearer token. /healthz
       # rides API auth (Viewer), so healthchecks use the API bootstrap token.
@@ -191,6 +194,8 @@ services:
       # The SLO seed below sends the request history of its service to the
       # OTLP/HTTP endpoint with curl, so it needs the token by itself.
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required}
+      # The password of bob, the reviewer the seed makes.
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-admin}
     volumes:
       - ../demo/kronika/experiments:/experiments:ro
       # The declared topology of the demos, which the seed sends to the
@@ -243,16 +248,9 @@ services:
         # Auth is enabled (bootstrap admin), so the actor identity comes from
         # the credential, not the request body: admin's token authors and
         # submits; the verify step needs a SECOND identity because the store
-        # enforces reviewer != enterer. bob is provisioned via the admin API
-        # (one-time password -> immediate change). Cookie sessions cannot
-        # carry this flow inside the compose network: libcurl's cookie
-        # engine rejects Set-Cookie from a single-label host like `tumultd`
-        # (public-suffix rule), so bob authenticates with a minted API token
-        # instead. (The browser login + must_change flow is covered by the
-        # UI e2e.) On re-runs bob already exists with his changed password,
-        # and a drifted store (bob exists with a third password, e.g. from
-        # an earlier seed generation) is recovered via the admin
-        # password-reset endpoint, which re-arms must_change.
+        # enforces reviewer != enterer. The admin API makes bob, with the
+        # password of the demo for the UI, and gives the seed a token of bob.
+        # On a second start bob is there and keeps the password he has.
         API=http://tumultd:4318/api
         AUTH="Authorization: Bearer $$TUMULT_DAEMON_TOKEN"
         CT='content-type: application/json'
@@ -266,20 +264,8 @@ services:
           echo "=== seed: declared topology NOT loaded: the Star Map shows no dependencies"
           broke topology
         fi
-        BOB_PW="demo-bob-one-time-pw"
-        BOB_PW2="demo-bob-permanent-pw"
-        curl -sf -X POST "$$API/users" -H "$$AUTH" -H "$$CT" -d "{\"username\":\"bob\",\"password\":\"$$BOB_PW\",\"role\":\"approver\"}" > /dev/null || true
+        curl -sf -X POST "$$API/users" -H "$$AUTH" -H "$$CT" -d "{\"username\":\"bob\",\"password\":\"$$DEMO_PASSWORD\",\"role\":\"approver\"}" > /dev/null || true
         BOB_ID=$$(curl -sf "$$API/users" -H "$$AUTH" | sed -n 's/.*"id":"\([^"]*\)"[^}]*"username":"bob".*/\1/p')
-        if ! curl -sf -X POST "$$API/auth/login" -H "$$CT" -d "{\"username\":\"bob\",\"password\":\"$$BOB_PW2\"}" > /dev/null; then
-          if ! curl -sf -X POST "$$API/auth/login" -H "$$CT" -d "{\"username\":\"bob\",\"password\":\"$$BOB_PW\"}" > /dev/null; then
-            echo "=== seed: bob password drifted — admin-reset to the one-time password"
-            curl -sf -X POST "$$API/users/$$BOB_ID/password" -H "$$AUTH" -H "$$CT" -d "{\"password\":\"$$BOB_PW\"}" > /dev/null
-          fi
-          # change-password is exempt from the must_change gate; a bearer
-          # token authenticates it (cookies do not work here, see above).
-          BOB_TOKEN=$$(curl -sf -X POST "$$API/tokens" -H "$$AUTH" -H "$$CT" -d "{\"name\":\"seed-bob\",\"user_id\":\"$$BOB_ID\"}" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
-          curl -sf -X POST "$$API/auth/change-password" -H "Authorization: Bearer $$BOB_TOKEN" -H "$$CT" -d "{\"current_password\":\"$$BOB_PW\",\"new_password\":\"$$BOB_PW2\"}" > /dev/null
-        fi
         BOB_TOKEN=$$(curl -sf -X POST "$$API/tokens" -H "$$AUTH" -H "$$CT" -d "{\"name\":\"seed-bob\",\"user_id\":\"$$BOB_ID\"}" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
         [ -n "$$BOB_TOKEN" ] || broke user-bob
         BOB_AUTH="Authorization: Bearer $$BOB_TOKEN"

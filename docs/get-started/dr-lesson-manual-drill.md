@@ -88,15 +88,8 @@ Select **Open the record to verify**. Krönika opens the record in its
 page **Manual evidence**. If Krönika shows you signed in as another user,
 select **Log out** first.
 
-Sign in with the user `reviewer`. Its password is in `.env`, as
-`LAB_REVIEWER_PASSWORD`:
-
-```bash
-grep LAB_REVIEWER_PASSWORD .env
-```
-
-The first sign-in asks for a new password of 12 characters or more, as
-it does for `admin`. Then sign in again with the new one.
+Sign in as `reviewer` with the password `admin`. The page of the lesson
+says it too.
 
 ![The sign-in page of Krönika with the user reviewer filled in](../images/3.0/screenshots/dr-drill-sign-in.png)
 

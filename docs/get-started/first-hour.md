@@ -44,8 +44,14 @@ an install the stack is up. The last lines say where to start:
 Start here: open http://localhost:8088/ and select Take the tour.
 ```
 
-Above them are the addresses and the password of `admin` for Krönika. Keep
-the terminal open: you need the password in step 5.
+Above them are the addresses, and how to sign in to Krönika:
+
+| User | Password |
+|---|---|
+| `admin` | `admin` |
+
+Nobody asks you to change it. The other people of the demo have
+[the same password](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 
 ![The last lines of make demo in a terminal, with "Start here"](../images/3.1.2/screenshots/terminal-make-demo.png)
 
@@ -60,7 +66,7 @@ labs**, **Krönika** and **Test your own service**. Nothing runs yet.
 
 Under **The tour**, select **Take the tour**. The first lesson, **Run your
 first experiment**, is open. The **Your tour** box says that tumult-mcp is
-ready and that each run is saved in Krönika.
+ready, that each run is saved in Krönika, and how you sign in there.
 
 ![The first lesson of the tour](../images/3.0/screenshots/light-1440-02-tour.png)
 
@@ -79,21 +85,16 @@ approves this run**.
 
 1. Select **Open the request in Krönika**. Krönika opens in a new tab and
    asks you to sign in.
-2. Sign in as `admin` with the password that `make demo` showed. It is
-   also in `.env`, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
+2. Sign in as `admin` with the password `admin`. The page of the tour says
+   it next to the button, and so does the sign-in page.
 
 ![The sign-in page of Krönika](../images/3.0/screenshots/light-1440-04-kronika-sign-in.png)
 
-3. The first sign-in asks for a new password of 12 characters or more. Set
-   it, and keep it: it is not stored anywhere else.
+3. Krönika opens the page of the request: what the run does, and that
+   `demo-tour` asked for it.
+4. Select **Approve**. The run starts.
 
-![The form for a new password](../images/3.0/screenshots/light-1440-05-kronika-new-password.png)
-
-4. Sign in with the new password. Krönika opens the page of the request:
-   what the run does, and that `demo-tour` asked for it.
-5. Select **Approve**. The run starts.
-
-![The run after its approval](../images/3.0/screenshots/light-1440-06-kronika-run.png)
+![The run after its approval](../images/3.0/screenshots/light-1440-05-kronika-run.png)
 
 The tour asked as the user `demo-tour`, and you approve as `admin`.
 The demo is not production, so you may also approve a run you asked for
@@ -107,7 +108,7 @@ Then it says that the run went as planned, and **Saved in Krönika** has the
 link to its evidence. **Back to the lab** at the top of that page opens the
 tour again.
 
-![The tour with Saved in Krönika](../images/3.0/screenshots/light-1440-07-back-to-tour.png)
+![The tour with Saved in Krönika](../images/3.0/screenshots/light-1440-06-back-to-tour.png)
 
 ## 7. Open the chaos lab
 
@@ -119,7 +120,7 @@ that did not pass), **Done** (a run that passed the checks of the lesson),
 or **Locked**, with the lesson to finish first. The lab keeps your
 progress when you reload the page or restart the stack.
 
-![The chaos lab with its lessons](../images/3.0/screenshots/light-1440-08-chaos.png)
+![The chaos lab with its lessons](../images/3.0/screenshots/light-1440-07-chaos.png)
 
 ## 8. Predict what the fault does
 
@@ -128,7 +129,7 @@ progress when you reload the page or restart the stack.
    request succeeds within 200 ms.** or **It breaks while the fault is on.**
 3. Tick **I understand this changes only the bundled sandbox**.
 
-![The two predictions and Run experiment](../images/3.0/screenshots/light-1440-09-chaos-predict.png)
+![The two predictions and Run experiment](../images/3.0/screenshots/light-1440-08-chaos-predict.png)
 
 ## 9. Run the lesson
 
@@ -139,7 +140,7 @@ takes less than a minute.
 One experiment runs at a time, in any lab. While this one runs, the labs
 shell says **The chaos lab is running an experiment**, and the tour waits.
 
-![The run panel while the run goes on](../images/3.0/screenshots/light-1440-10-chaos-run.png)
+![The run panel while the run goes on](../images/3.0/screenshots/light-1440-09-chaos-run.png)
 
 ## 10. Read the verdict
 
@@ -153,7 +154,7 @@ When the run ends you see:
 - **Saved in Krönika**, with the link to the run;
 - one next step, such as **Next lesson: HTTP failures**.
 
-![The verdict, the prediction and the journal checks](../images/3.0/screenshots/light-1440-11-chaos-verdict.png)
+![The verdict, the prediction and the journal checks](../images/3.0/screenshots/light-1440-10-chaos-verdict.png)
 
 ## 11. See the lesson run in Krönika
 
@@ -162,7 +163,7 @@ of the run opens at once. Its name starts with `lab `, and it counts for
 Tumult Learning Lab, not for Demo Firm. **Back to the lab** opens the chaos
 lab again.
 
-![The run of the lesson in Krönika](../images/3.0/screenshots/light-1440-12-chaos-kronika.png)
+![The run of the lesson in Krönika](../images/3.0/screenshots/light-1440-11-chaos-kronika.png)
 
 ## 12. Reset the lab
 
@@ -170,13 +171,13 @@ In the **Your lab** box, select **Reset the lab**. The line below says
 **Reset done: chaos-target took the reset.** The small API of the lab has
 no fault now.
 
-![The Your lab box after the reset](../images/3.0/screenshots/light-1440-13-reset.png)
+![The Your lab box after the reset](../images/3.0/screenshots/light-1440-12-reset.png)
 
 ## 13. Pick what to learn next
 
 Select **All labs**. The labs shell lists every lab, and Krönika.
 
-![The labs of the shell](../images/3.0/screenshots/light-1440-14-next.png)
+![The labs of the shell](../images/3.0/screenshots/light-1440-13-next.png)
 
 - Run the other lessons of the chaos lab, one page each: [The chaos lab](chaos-lab.md).
 - Put a small shop under load: [The performance lab](performance-lab.md).
@@ -214,5 +215,5 @@ LAB_ENV_FILE=.env LAB_BROWSER_PYTHON=/path/to/python \
   sh labs/journey/run.sh
 ```
 
-It signs in to Krönika as a user of its own, `lab-journey`, an admin who
-approves the run of the tour on its page. It disables that user at the end, so the password of `admin` stays the one of `.env`.
+It signs in to Krönika as `admin`, as you do, and approves the run of the
+tour on its page.

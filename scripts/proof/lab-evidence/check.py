@@ -256,14 +256,14 @@ def check_dora(stack, run_id, before):
 
 
 def check_learner(stack, users, run_id):
-    password = stack.env("LAB_LEARNER_PASSWORD")
+    password = stack.env("DEMO_PASSWORD") or "admin"
     status, answer = stack.request(
         stack.kronika + "/api/auth/login",
         {"username": "learner", "password": password},
     )
     stack.line(
-        status == 200 and bool(password),
-        f"learner signs in with the password of .env ({status})",
+        status == 200,
+        f"learner signs in with the password of the demo ({status})",
     )
     learner = users.get("learner", {}).get("id", "")
     status, minted = stack.ask(

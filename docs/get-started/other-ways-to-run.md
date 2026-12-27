@@ -47,23 +47,18 @@ and `make demo` starts all of it.
 make demo        # make demo-stop stops it and keeps its data
 ```
 
-It writes the secrets to `.env` when they are missing, starts the stack and
+It writes its tokens to `.env` when they are missing, starts the stack and
 prints the addresses, the web UI at <http://localhost:14318/>, and what to
-try first. On a terminal it shows the password of `admin` too; in a log it
-names the line of `.env`. `make ui` is another name for it.
-
-At the first sign-in the UI asks `admin` for a new password of 12 characters
-or more. Lost it? `make demo-reset` deletes the demo data and starts again
-with the password in `.env`. In a real install, another admin sets a
-one-time password on the **Users** page.
+try first. Sign in as `admin` with the password `admin`; `DEMO_PASSWORD` in
+`.env` [sets another one](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+`make ui` is another name for it.
 
 `404 page not found` at <http://localhost:14318/>? That is the collector of
 `make up`, which holds the same port. `make demo` then takes port 24318 and
 prints that address.
 
-Or start only the web UI by hand: set the three `KRONIKA_*` values in
-`.env`; the file says how. Then sign in as `admin` with the password in
-`KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`.
+Or start only the web UI by hand: set the two `KRONIKA_*` tokens in
+`.env`; the file says how.
 
 ```bash
 cp .env.example .env
@@ -77,7 +72,7 @@ The daemon does not start when a value breaks a rule:
 
 | Value | Rule |
 |---|---|
-| `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` | At least 12 characters |
+| `DEMO_PASSWORD` | Letters from a to z, digits and `. _ ~ @ % + = : , / -` |
 | `KRONIKA_BOOTSTRAP_TOKEN` | `kro_` and then at least 20 characters |
 | `KRONIKA_INGEST_TOKEN` | Not empty |
 

@@ -489,13 +489,11 @@ def check_dora(check: Check, before: dict, after: dict) -> None:
 
 def check_learner(check: Check, stack: Stack, demo_runs: list[str]) -> None:
     """The user learner sees the runs of the environment lab, and no other."""
-    password = env_value("LAB_LEARNER_PASSWORD")
+    password = env_value("DEMO_PASSWORD") or "admin"
     status, _ = request(
         stack.kronika + "/api/auth/login", {"username": "learner", "password": password}
     )
-    check.line(
-        status == 200 and bool(password), "learner signs in with the password of .env"
-    )
+    check.line(status == 200, "learner signs in with the password of the demo")
     _, users = stack.ask("/api/users")
     learner = next(
         (u["id"] for u in users.get("users", []) if u.get("username") == "learner"), ""

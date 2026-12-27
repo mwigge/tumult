@@ -73,8 +73,8 @@ such picture.
   tokens go with the work dir.
 - `demo`: `demo.py` walks the labs and approves each run of the Tour as
   `admin`. Three walks are the proofs of the labs, run by `lab.py` with the
-  look of the docs pictures. The first hour signs in as `admin` for the
-  first time, as its reader does, so no group before it signs in as `admin`.
+  look of the docs pictures. Everybody signs in with `DEMO_PASSWORD` of
+  `.env`, which is `admin` in a new demo.
 
 ## Take one picture again
 

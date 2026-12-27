@@ -11,6 +11,7 @@ lists the labs, and each lab under its own path. Every lab gets the same
 `RunSlot`, so a learner runs one experiment at a time across the labs.
 """
 
+import asyncio
 import re
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -75,11 +76,18 @@ def _check_paths(labs: Sequence[Lab]) -> None:
         raise ValueError("The shell has one lab to start with at most.")
 
 
-def create_shell(labs: Sequence[Lab], *, kronika_url: str | None = None) -> FastAPI:
+def create_shell(
+    labs: Sequence[Lab],
+    *,
+    kronika_url: str | None = None,
+    password: Callable[[], str | None] | None = None,
+) -> FastAPI:
     """Host every lab in one app, with one run at a time across them.
 
     `kronika_url` is Krönika as the browser reaches it; the home page links
-    to it. None when the stack has no Krönika.
+    to it. `password` gives the known password of a new demo, or None when
+    its people have another one; `kit/sign-in.js` asks for it at
+    `/api/sign-in`. Both are None when the stack has no Krönika.
     """
     _check_paths(labs)
     slot = RunSlot()
@@ -125,6 +133,12 @@ def create_shell(labs: Sequence[Lab], *, kronika_url: str | None = None) -> Fast
             "running": slot.holder,
             "kronika": kronika_url,
         }
+
+    if password is not None:
+
+        @shell.get("/api/sign-in")
+        async def sign_in():
+            return {"password": await asyncio.to_thread(password)}
 
     @shell.get("/")
     async def home():

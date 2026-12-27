@@ -171,9 +171,9 @@ services:
 
   # ── The users of the labs in Krönika, and the token of the labs ──────
   # Runs once tumultd is healthy, and again at each start: a user that is
-  # there keeps its password, and a token tumultd knows is kept. The
-  # passwords of learner, reviewer and second-admin come from .env, where
-  # make demo writes them. second-admin is the other person of the example for
+  # there keeps its password, and a token tumultd knows is kept. learner,
+  # reviewer and second-admin get DEMO_PASSWORD of .env, or admin without
+  # it. second-admin is the other person of the example for
   # production, where admin may not approve a run that admin asked for. lab-runner is an operator of every environment, since
   # tumultd takes a journal only from a token with no environment scope.
   # demo-tour is an operator of every environment, the least role that may
@@ -193,9 +193,7 @@ services:
       KRONIKA_URL: http://tumultd:4318
       KRONIKA_ADMIN_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required - run make demo, which writes .env}
       LAB_TOKEN_DIR: /lab-daemon
-      LAB_LEARNER_PASSWORD: ${LAB_LEARNER_PASSWORD:-}
-      LAB_REVIEWER_PASSWORD: ${LAB_REVIEWER_PASSWORD:-}
-      DEMO_SECOND_ADMIN_PASSWORD: ${DEMO_SECOND_ADMIN_PASSWORD:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-admin}
       LAB_SLO_DIR: /lab-slos
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}
     volumes:

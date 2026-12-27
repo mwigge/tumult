@@ -373,6 +373,8 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // A list of production names that can not be read says nothing of what
     // is production.
     tumult_core::environment::production_names().map_err(anyhow::Error::msg)?;
+    // The simple sign-in of a demo stops the start of any other server.
+    let sign_in_rules = crate::sign_in::rules_of_this_process()?;
     let mut config = Config::from_env().map_err(anyhow::Error::msg)?;
     // Fail-closed: refuse a token-less OTLP ingest on a network interface.
     config.ensure_ingest_auth().map_err(anyhow::Error::msg)?;
@@ -387,6 +389,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     crate::events::starting(&config, tls.is_some(), environment.as_deref());
     crate::events::warn_of_no_environment(environment.as_deref());
     crate::events::warn_of_unclear_names(&config.db_path, environment.as_deref());
+    crate::sign_in::warn_of_the_demo(sign_in_rules);
 
     // With gRPC TLS enabled, the daemon's own exporter does not dial its
     // public TLS listener: the certificate need not name a loopback address,
@@ -425,7 +428,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // Auth bind guard + demo bootstrap: refuses a network-exposed bind with
     // zero users and no bootstrap password; provisions the env bootstrap
     // admin/token on the zero-users path. Runs before any server binds.
-    enforce_bind_guard(&writer, &store, &config)?;
+    enforce_bind_guard(&writer, &store, &config, sign_in_rules)?;
 
     // Both public addresses are bound here, before the writer, the run
     // queue or any background task exists: a daemon that cannot have its
@@ -593,6 +596,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         // Secure cookies whenever the API is served beyond loopback.
         !tumult_auth::host_is_loopback(&http_addr.ip().to_string()),
     )
+    .with_sign_in_rules(sign_in_rules)
     .with_entity_events(entities_on_map)
     .forecast_from_env()
     .map_err(anyhow::Error::msg)?;

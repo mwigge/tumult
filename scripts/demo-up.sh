@@ -7,15 +7,16 @@
 #   make demo          (or: sh scripts/demo-up.sh)   pull or build, start, print the addresses
 #   make demo-stop     stop the stack and keep its data
 #   make demo-reset    delete all the data and start again (sh scripts/demo-up.sh --reset):
-#                      the way back in when the password of admin is lost
+#                      the way back in when a password is lost
 #   make demo-down     stop the stack and delete all its data
 #   make ui, ui-down and ui-reset are the same as demo, demo-stop and demo-reset.
 #
 # install.sh runs it in two parts, so the addresses are in its last lines:
 #   sh scripts/demo-up.sh --start-only   write .env and start the stack
 #   sh scripts/demo-up.sh --hints        print the addresses and what to try
-# The hints show the passwords on a terminal only. In a log or a pipe they
-# name the file and the key of each.
+# The hints show the password admin of a new demo anywhere: it is no secret.
+# They show a DEMO_PASSWORD of your own on a terminal only, and never a
+# password that Krönika refuses.
 # make demo-check runs `sh scripts/demo-up.sh --check`: delete all the data,
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
@@ -29,11 +30,12 @@
 # The stack is docker/docker-compose.demo.yml,
 # docker/docker-compose.kronika.yml and docker/docker-compose.labs.yml, the
 # compose project tumult-demo. .env
-# holds its secrets. The three KRONIKA_* values, the passwords of the
-# users learner, reviewer and second-admin (LAB_LEARNER_PASSWORD,
-# LAB_REVIEWER_PASSWORD and DEMO_SECOND_ADMIN_PASSWORD, which lab-setup
-# gives them) are generated here
-# when they are missing or empty, and kept when they are set. TUMULT_MCP_DAEMON_TOKEN
+# holds its settings. DEMO_PASSWORD there is the password of every person of
+# a new demo: admin, learner, reviewer, second-admin and bob. Without it, it
+# is admin. The two tokens KRONIKA_* are generated here when they are missing
+# or empty, and kept when they are set. A second clone on the same machine
+# goes on with the data that is there: Krönika takes the token of its .env,
+# and the people keep their passwords. TUMULT_MCP_DAEMON_TOKEN
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
 # again when tumultd no longer knows the token of .env. .env also keeps
@@ -71,15 +73,20 @@ case "$MODE" in
     *) echo "Usage: $0 [--start-only|--hints|--reset|--check]" >&2; exit 2 ;;
 esac
 
-# tumult-mcp gets the token of .env. Compose would take one of the caller's
-# shell first.
-unset TUMULT_MCP_DAEMON_TOKEN
+# The volume of the data of Krönika, by its labels.
+KRONIKA_DATA="--filter label=com.docker.compose.project=tumult-demo --filter label=com.docker.compose.volume=tumult-kronika-data"
+# The password of every person of a new demo, unless .env has another one.
+DEFAULT_PASSWORD=admin
+
+# tumult-mcp gets the token of .env, and the people the password of .env.
+# Compose would take one of the caller's shell first.
+unset TUMULT_MCP_DAEMON_TOKEN DEMO_PASSWORD
 
 value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
 
-# The host port that the setting $1 gives, or the default $2: the shell of
-# the caller first, then .env, as compose reads them.
-host_port() {
+# The value of the setting $1, or the default $2: the shell of the caller
+# first, then .env, as compose reads them.
+setting() {
     eval "given=\${$1:-}"
     [ -n "$given" ] || given="$(value "$1")"
     echo "${given:-$2}"
@@ -101,6 +108,59 @@ read_settings() {
             ;;
     esac
     export SIGNOZ COMPOSE_PROFILES
+}
+
+# DEMO_PASSWORD: .env, else the default. Compose, JSON and this script read
+# the signs it may have in one way.
+read_password() {
+    DEMO_PASSWORD="$(value DEMO_PASSWORD)"
+    DEMO_PASSWORD="${DEMO_PASSWORD:-$DEFAULT_PASSWORD}"
+    case "$DEMO_PASSWORD" in
+        *[!A-Za-z0-9._~@%+=:,/-]*)
+            echo "DEMO_PASSWORD in $ENV_FILE can have letters from a to z, digits and these signs: . _ ~ @ % + = : , / -  Change it there, then run the command again." >&2
+            exit 2
+            ;;
+    esac
+}
+
+# Krönika lets people in with a short password only in the environment demo,
+# and does not start with that sign-in anywhere else. Say so before a build.
+check_sign_in_rules() {
+    environment="$(setting TUMULT_ENVIRONMENT demo)"
+    if [ "$(setting KRONIKA_DEMO_SIGN_IN 1)" != 0 ]; then
+        [ "$environment" != demo ] || return 0
+        echo "TUMULT_ENVIRONMENT is '$environment', and the simple sign-in of the demo works in the environment demo only. Take TUMULT_ENVIRONMENT out of $ENV_FILE and of your shell. To keep the name, set KRONIKA_DEMO_SIGN_IN=0 in $ENV_FILE and a DEMO_PASSWORD of 12 characters or more: each person then sets a new password at the first sign-in." >&2
+        exit 2
+    fi
+    [ "${#DEMO_PASSWORD}" -lt 12 ] || return 0
+    echo "KRONIKA_DEMO_SIGN_IN is 0, so Krönika wants passwords of 12 characters or more. Set a longer DEMO_PASSWORD in $ENV_FILE, or take KRONIKA_DEMO_SIGN_IN out." >&2
+    exit 2
+}
+
+# One line for the .env of an older demo: the keys it has for the
+# passwords of the people, which nothing reads any more.
+say_old_keys() {
+    old=""
+    for key in KRONIKA_BOOTSTRAP_ADMIN_PASSWORD LAB_LEARNER_PASSWORD LAB_REVIEWER_PASSWORD DEMO_SECOND_ADMIN_PASSWORD; do
+        [ -z "$(value "$key")" ] || old="$old, $key"
+    done
+    [ -n "$old" ] || return 0
+    echo "These keys of $ENV_FILE are not read any more, and you can delete them: ${old#, }. DEMO_PASSWORD is the one password of a new demo."
+}
+
+# Ask tumultd inside its container: ask TOKEN METHOD PATH [BODY]. The token
+# goes on stdin, so no argument list of a process holds it. Prints the body
+# of the answer, and fails on an HTTP error.
+ask() {
+    ask_token=$1
+    shift
+    if [ $# -ge 3 ]; then
+        printf 'Authorization: Bearer %s\n' "$ask_token" \
+            | $COMPOSE exec -T tumultd curl -sf -H @- -H 'content-type: application/json' -X "$1" -d "$3" "http://localhost:4318$2"
+        return
+    fi
+    printf 'Authorization: Bearer %s\n' "$ask_token" \
+        | $COMPOSE exec -T tumultd curl -sf -H @- -X "$1" "http://localhost:4318$2"
 }
 
 if [ "$MODE" != "--hints" ]; then
@@ -135,19 +195,27 @@ set_if_empty() {
     echo "Generated $1 in $ENV_FILE"
 }
 
-# Ask tumultd inside its container: ask TOKEN METHOD PATH [BODY]. The token
-# goes on stdin, so no argument list of a process holds it. Prints the body
-# of the answer, and fails on an HTTP error.
-ask() {
-    ask_token=$1
-    shift
-    if [ $# -ge 3 ]; then
-        printf 'Authorization: Bearer %s\n' "$ask_token" \
-            | $COMPOSE exec -T tumultd curl -sf -H @- -H 'content-type: application/json' -X "$1" -d "$3" "http://localhost:4318$2"
-        return
+# A first start of this clone where the machine holds the data of an earlier
+# demo, of another clone: say that the start goes on with it.
+say_other_data() {
+    data="$(docker volume ls -q $KRONIKA_DATA | head -1)"
+    [ -n "$data" ] || return 0
+    echo "This machine has the data of an earlier demo (the volume $data), and this start goes on with it: its runs, its people and their passwords. To delete it and start with a new demo: make demo-reset"
+}
+
+# Start the stack, and say what helps when Krönika does not know the token
+# of .env: its health check asks with it, so nothing after Krönika starts.
+start_stack() {
+    if $COMPOSE up -d "$@"; then
+        return 0
     fi
-    printf 'Authorization: Bearer %s\n' "$ask_token" \
-        | $COMPOSE exec -T tumultd curl -sf -H @- -X "$1" "http://localhost:4318$2"
+    me="$(ask "$(value KRONIKA_BOOTSTRAP_TOKEN)" GET /api/me)" || exit 1
+    case "$me" in
+        *'"authenticated":false'*)
+            echo "Krönika runs, but its data does not take KRONIKA_BOOTSTRAP_TOKEN of $ENV_FILE: the user admin is disabled or is no admin any more, or the token was revoked. The rest of the demo can not start. Nothing is deleted. To delete all the data of the demo and start again: make demo-reset" >&2
+            ;;
+    esac
+    exit 1
 }
 
 # An old Krönika, from before 3.1.0, is the compose project
@@ -471,17 +539,18 @@ socket_group() {
         tumult-mcp:demo -c %g /var/run/docker.sock
 }
 
+FIRST_START=0
 if [ ! -f "$ENV_FILE" ]; then
     cp .env.example "$ENV_FILE"
+    FIRST_START=1
 fi
 chmod 600 "$ENV_FILE"
-set_if_empty KRONIKA_BOOTSTRAP_ADMIN_PASSWORD "$(secret)"
 set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
-set_if_empty LAB_LEARNER_PASSWORD "$(secret)"
-set_if_empty LAB_REVIEWER_PASSWORD "$(secret)"
-set_if_empty DEMO_SECOND_ADMIN_PASSWORD "$(secret)"
 read_settings
+read_password
+check_sign_in_rules
+say_old_keys
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
 
@@ -509,15 +578,17 @@ warn_memory
 if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     echo "Deleting all the data of the demo stack: Krönika, SigNoz and the demo..."
     $COMPOSE --profile forecast down -v --remove-orphans
+elif [ "$FIRST_START" = 1 ]; then
+    say_other_data
 fi
 
 build_images
 set_value DOCKER_SOCKET_GID "$(socket_group)"
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
-    $COMPOSE up -d --scale signoz=0
+    start_stack --scale signoz=0
 else
-    $COMPOSE up -d
+    start_stack
 fi
 
 wait_for_daemon
@@ -528,7 +599,7 @@ echo "Running one fault per domain once, so the dashboards and Krönika have dat
 COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate
 if [ "$SIGNOZ" = 1 ]; then
     echo "Importing the SigNoz dashboards..."
-    SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}" SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}" bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(host_port SIGNOZ_PORT 3301)" \
+    SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}" SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}" bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(setting SIGNOZ_PORT 3301)" \
         || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
 fi
 
@@ -537,21 +608,68 @@ fi
 [ "$MODE" != "--start-only" ] || exit 0
 
 read_settings
+read_password
 # Each address follows the port of .env, as the stack publishes it.
-PORT="$(host_port KRONIKA_HOST_HTTP_PORT 14318)"
-LABS_AT="http://localhost:$(host_port LABS_PORT 8088)/"
-SIGNOZ_AT="http://localhost:$(host_port SIGNOZ_PORT 3301)/"
+PORT="$(setting KRONIKA_HOST_HTTP_PORT 14318)"
+LABS_AT="http://localhost:$(setting LABS_PORT 8088)/"
+SIGNOZ_AT="http://localhost:$(setting SIGNOZ_PORT 3301)/"
 [ "$SIGNOZ" = 1 ] || SIGNOZ_AT="off (SIGNOZ=0 in .env; SIGNOZ=1 make demo starts it)"
-# The passwords for a person at a terminal. A log or a pipe may be kept or
-# shared, so there the hints only name the file and the key.
-ADMIN_PASSWORD="not shown: this output is not a terminal"
-LEARNER_PASSWORD="$ADMIN_PASSWORD"
-SECOND_PASSWORD="$ADMIN_PASSWORD"
-if [ -t 1 ]; then
-    ADMIN_PASSWORD="$(value KRONIKA_BOOTSTRAP_ADMIN_PASSWORD)"
-    LEARNER_PASSWORD="$(value LAB_LEARNER_PASSWORD)"
-    SECOND_PASSWORD="$(value DEMO_SECOND_ADMIN_PASSWORD)"
-fi
+
+# Whether $1 signs in to Krönika with DEMO_PASSWORD. The password goes on
+# stdin, so no argument list of a process holds it.
+signs_in() {
+    status="$(printf '{"username":"%s","password":"%s"}' "$1" "$DEMO_PASSWORD" \
+        | $COMPOSE exec -T tumultd curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d @- http://localhost:4318/api/auth/login)" || return 1
+    [ "$status" = 200 ]
+}
+
+# The people of the demo that Krönika has and that do not sign in with
+# DEMO_PASSWORD, with commas between them. One that is not there yet gets
+# DEMO_PASSWORD when lab-setup or the seed makes it.
+who_keeps_a_password() {
+    there="$(ask "$(value KRONIKA_BOOTSTRAP_TOKEN)" GET /api/users)" || return 1
+    keep=""
+    for person in admin learner reviewer second-admin bob; do
+        case "$there" in
+            *"\"username\":\"$person\""*) signs_in "$person" || keep="$keep, $person" ;;
+        esac
+    done
+    echo "${keep#, }"
+}
+
+# What the hints say about the sign-in: a password only when it works, and
+# one that is not the default only on a terminal.
+sign_in_hint() {
+    where="It is DEMO_PASSWORD in $(pwd)/$ENV_FILE."
+    if ! keep="$(who_keeps_a_password)"; then
+        echo "  Password:  not checked: Krönika does not answer. $where"
+        return 0
+    fi
+    again="$DEFAULT_PASSWORD"
+    [ "$DEMO_PASSWORD" = "$DEFAULT_PASSWORD" ] || again="DEMO_PASSWORD of $ENV_FILE"
+    case ", $keep," in
+        *", admin,"*) echo "  Password:  the one admin has in this demo" ;;
+        *)
+            if [ "$DEMO_PASSWORD" = "$DEFAULT_PASSWORD" ]; then
+                echo "  Password:  $DEFAULT_PASSWORD"
+            elif [ -t 1 ]; then
+                echo "  Password:  $DEMO_PASSWORD"
+                echo "  $where"
+            else
+                echo "  Password:  not shown: this output is not a terminal"
+                echo "  $where"
+            fi
+            ;;
+    esac
+    if [ -z "$keep" ]; then
+        echo "  learner, reviewer, second-admin and bob have the same password."
+        return 0
+    fi
+    echo "  Krönika refused DEMO_PASSWORD of $ENV_FILE for: $keep."
+    echo "  They were in this demo before, and keep the password they have. Lost it?"
+    echo "  'make demo-reset' deletes all the data of the demo, and all people sign in with $again again."
+}
+
 # After the lines of a start, a blank line comes first.
 [ "$MODE" = "--hints" ] || echo ""
 cat <<HINTS
@@ -560,19 +678,15 @@ The Tumult demo is up: the demo, Krönika, SigNoz and the learn labs, as one sta
   Krönika, the web UI of Tumult ... http://localhost:$PORT/
   Learn labs, the tour first ...... $LABS_AT
   SigNoz, traces and metrics ...... $SIGNOZ_AT
-  Demo app, an order service ...... http://localhost:$(host_port DEMO_APP_PORT 8080)/orders
-  Tumult MCP (HTTP) ............... http://localhost:$(host_port TUMULT_MCP_PORT 3100)/mcp
+  Demo app, an order service ...... http://localhost:$(setting DEMO_APP_PORT 8080)/orders
+  Tumult MCP (HTTP) ............... http://localhost:$(setting TUMULT_MCP_PORT 3100)/mcp
                                     a token for your own AI agent: make mcp-token
 
 Sign in to Krönika:
   User:      admin
-  Password:  $ADMIN_PASSWORD
-  The password is in $(pwd)/.env, as KRONIKA_BOOTSTRAP_ADMIN_PASSWORD.
-
-This password is for the first sign-in only. The UI then asks for a new one
-of 12 characters or more: keep it, it is not stored anywhere else.
-Lost it, or the sign-in says that it is not right? 'make demo-reset' deletes all the data of
-the demo and starts again with the password of .env.
+HINTS
+sign_in_hint
+cat <<HINTS
 
 The demo runs eight experiments and one GameDay now, and defines three SLOs. The pages fill within
 about a minute: docker logs -f tumult-kronika-seed
@@ -584,7 +698,7 @@ Try in Krönika:
   GameDays                           launch 'Q4 Platform Resilience Programme' again, env demo
   SLOs                               three SLOs of api-worker: one met, one with its budget nearly
                                      spent, one draft. Another person activates it: sign in
-                                     as bob, password demo-bob-permanent-pw
+                                     as bob
   Author                             pick a fault; a wizard writes the experiment file
 
 The runs of the UI happen in the container of Krönika. They reach the demo app
@@ -595,19 +709,11 @@ AI agent does. You approve it in Krönika, as admin. Then open the chaos lab,
 run its first lesson, and read the journal checks of the run. That run is
 saved in Krönika, in the environment lab: the lesson page links to it.
 
-Sign in as learner to see the runs of the learn labs only:
-  User:      learner
-  Password:  $LEARNER_PASSWORD
-  The password is in $(pwd)/.env, as LAB_LEARNER_PASSWORD.
-  The first sign-in asks for a new one, as for admin.
+Sign in as learner to see the runs of the learn labs only.
 
 In production another person approves a run. To try it, take the first lesson
 of the tour. Then ask as admin for a run of its experiment in the environment
-prod. Sign in as second-admin to approve it:
-  User:      second-admin
-  Password:  $SECOND_PASSWORD
-  The password is in $(pwd)/.env, as DEMO_SECOND_ADMIN_PASSWORD.
-  The first sign-in asks for a new one, as for admin.
+prod. Sign in as second-admin to approve it.
 
 Walk through every page: https://tumult.rs/guides/platform-walkthrough.html
 Stop:    make demo-stop    (keeps the data)

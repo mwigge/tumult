@@ -38,6 +38,15 @@ tour opens at <http://localhost:8088/tour/>.
 The **Your tour** box says whether tumult-mcp is ready and whether the runs
 are saved in Krönika.
 
+You need Krönika too, to approve your runs. Sign in there with:
+
+| User | Password |
+|---|---|
+| `admin` | `admin` |
+
+The box **Your tour** says it as well. The password is
+[the same for everyone in the demo](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+
 ## 2. Read the first lesson
 
 The tour opens on **Run your first experiment**. The lesson lists its four
@@ -73,7 +82,7 @@ experiment of the demo is tier T3, as no admin
 No step ran yet. The page says **A person approves this run**:
 
 1. Select **Open the request in Krönika**, and sign in as `admin` with the
-   password that `make demo` printed.
+   password `admin`. The page says it above the button.
 2. Read what the run does. Then select **Approve**.
 3. Go back to the tour. It follows the run, which takes up to a minute.
 

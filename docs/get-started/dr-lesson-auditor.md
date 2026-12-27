@@ -86,15 +86,8 @@ Under **Read the evidence and answer**, the pages to read open with the
 questions. Open the first page. If Krönika shows you signed in as another
 user, such as `reviewer` from the drill, select **Log out** first.
 
-Sign in with the user `learner`. Its password is in `.env`, as
-`LAB_LEARNER_PASSWORD`:
-
-```bash
-grep LAB_LEARNER_PASSWORD .env
-```
-
-The first sign-in asks for a new password of 12 characters or more. Then
-sign in again with the new one.
+Sign in as `learner` with the password `admin`. The page of the lesson says
+it too.
 
 ![The sign-in page of Krönika with the user learner filled in](../images/3.0/screenshots/dr-auditor-sign-in.png)
 

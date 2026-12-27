@@ -4,6 +4,7 @@
 // works under any path.
 
 import { $, api, node, notice } from "./shell.js";
+import { setUpSignIn } from "./sign-in.js";
 
 function labCard(lab, action) {
   const card = node("a", undefined, "scenario-card");
@@ -31,7 +32,7 @@ function kronikaCard(url) {
     node("strong", "Krönika, the web UI of Tumult"),
     node(
       "span",
-      "Every run of the tour and the labs is saved here, with its steps, its journal and its traces. Sign in as admin, with the password that make demo wrote to .env.",
+      "Every run of the tour and the labs is saved here, with its steps, its journal and its traces.",
     ),
     node("span", "Open Krönika", "scenario-number"),
   );
@@ -75,3 +76,4 @@ async function load() {
 }
 
 load();
+setUpSignIn("api/sign-in");

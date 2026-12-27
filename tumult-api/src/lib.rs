@@ -361,6 +361,10 @@ pub struct ApiState {
     own_environment: Option<String>,
     /// Whether the API is served over TLS: session cookies get `; Secure`.
     secure_cookies: bool,
+    /// What the daemon asks of the password of a person.
+    sign_in_rules: tumult_auth::SignInRules,
+    /// Whether admin still has the known password of a demo.
+    known_password: Arc<auth::KnownPassword>,
     /// Kubernetes manifests the passive risk scanner reads (`KRONIKA_MANIFESTS_DIR`).
     manifests_dir: Option<Arc<PathBuf>>,
     /// House parameters, register state, workloads and response cache of
@@ -420,6 +424,8 @@ impl ApiState {
             autopilot_policy_broken: false,
             own_environment: tumult_core::environment::of_this_process(),
             secure_cookies,
+            sign_in_rules: tumult_auth::SignInRules::default(),
+            known_password: Arc::default(),
             manifests_dir: None,
             // No org file, default parameters, no response cache: the
             // daemon passes its own runtime.
@@ -618,6 +624,14 @@ impl ApiState {
             runs.runs_in(environment.clone());
         }
         self.own_environment = environment;
+        self
+    }
+
+    /// Judge the passwords of people by `rules`. Without this call they are
+    /// the strict ones.
+    #[must_use]
+    pub fn with_sign_in_rules(mut self, rules: tumult_auth::SignInRules) -> Self {
+        self.sign_in_rules = rules;
         self
     }
 

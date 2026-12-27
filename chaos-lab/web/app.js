@@ -14,6 +14,7 @@ import {
   withLabLink,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
+import { setUpSignIn } from "./kit/sign-in.js";
 
 const state = {
   scenarios: [],
@@ -208,7 +209,7 @@ function renderKronika(run) {
     ? "Saved in Krönika"
     : "Not saved in Krönika";
   $("kronika-status").textContent = saved
-    ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Sign in there as admin, or as learner, to read its journal, its traces and the DORA rows it counts for."
+    ? "Krönika keeps this run in the environment lab, under Tumult Learning Lab. Open it to read its journal, its traces and the DORA rows it counts for."
     : kronika.reason || "The lab could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
   if (saved) $("kronika-link").href = withLabLink(link);
@@ -496,3 +497,4 @@ async function initialize() {
 
 initialize();
 setUpReset();
+setUpSignIn();

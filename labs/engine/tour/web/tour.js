@@ -14,6 +14,7 @@ import {
   withLabLink,
 } from "./kit/shell.js";
 import { setUpReset } from "./kit/reset.js";
+import { setUpSignIn } from "./kit/sign-in.js";
 
 const STEP_TITLES = {
   tumult_discover: "Discover",
@@ -318,7 +319,7 @@ function renderKronika(kronika) {
     ? "Saved in Krönika"
     : "Not saved in Krönika";
   $("kronika-status").textContent = saved
-    ? "Krönika keeps this run in the environment demo, under Demo Firm. Sign in there as admin, with the password that make demo wrote to .env, to read its steps, its journal and its traces."
+    ? "Krönika keeps this run in the environment demo, under Demo Firm. Open it to read its steps, its journal and its traces."
     : kronika.reason || "The tour could not ask Krönika for this run.";
   $("kronika-link").hidden = !saved;
   if (saved) $("kronika-link").href = withLabLink(link);
@@ -339,14 +340,13 @@ function renderSteps(steps) {
   );
 }
 
-// Who approves the run and where, while it waits for a person.
+// Where a person approves the run, while it waits for one.
 function renderApproval(request, waits) {
   $("approval-panel").hidden = !waits;
   if (!waits) return;
-  const role = request.approver_role || "admin";
   $("approval-help").textContent = request.url
-    ? `Sign in to Krönika as ${role}, open this link, and approve the run.`
-    : `Sign in to Krönika as ${role}, open the page Approvals, and approve the run.`;
+    ? "Open this link, sign in to Krönika, and approve the run."
+    : "Open the page Approvals of Krönika, sign in, and approve the run.";
   $("approval-link").hidden = !request.url;
   if (request.url) $("approval-link").href = request.url;
   const until = request.expires_at_ns
@@ -582,3 +582,4 @@ document.addEventListener("visibilitychange", () => {
 });
 load();
 setUpReset();
+setUpSignIn();

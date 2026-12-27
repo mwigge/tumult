@@ -170,6 +170,20 @@ def test_the_home_page_names_the_lab_to_start_with_and_where_krönika_is():
     assert shell["kronika"] == "http://localhost:14318"
 
 
+@pytest.mark.parametrize("password", ["admin", None])
+def test_the_shell_says_how_a_person_signs_in_to_the_krönika_of_the_stack(password):
+    app = create_shell(
+        [], kronika_url="http://localhost:14318", password=lambda: password
+    )
+    with TestClient(app, base_url="http://localhost:8088") as client:
+        assert client.get("/api/sign-in").json() == {"password": password}
+
+
+def test_a_shell_with_no_krönika_has_no_sign_in(labs):
+    client, _ = labs
+    assert client.get("/api/sign-in").status_code == 404
+
+
 def test_the_shell_has_one_lab_to_start_with_at_most():
     labs = [
         Lab(path, "Lab", "A lab.", lambda _slot: FastAPI(), start=True)

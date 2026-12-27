@@ -12,9 +12,11 @@ run an experiment safely, and daily work. The pictures show the demo data.
 ## Start the demo
 
 Start [the whole platform](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
-and sign in as `admin`. The demo runs eight experiments for real, adds three
-manual records, runs one GameDay and defines three SLOs. It also makes a second user, `bob`, who
-may approve runs (password `demo-bob-permanent-pw`, local demo only).
+and sign in as `admin` with the password `admin`. The demo runs eight
+experiments for real, adds three manual records, runs one GameDay and
+defines three SLOs. It also makes `bob`, who may approve runs. Everyone in
+the demo has
+[the same password](../get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 
 You need no second user here. The demo is not production, so `admin` may ask
 for a run and approve it. In
@@ -22,8 +24,7 @@ for a run and approve it. In
 another person approves. To see that, take the
 [first lesson of the tour](../get-started/take-the-tour.md). Then ask as
 `admin` for a run of its experiment in `prod`, and approve it as
-`second-admin`. `make demo` shows its password on a terminal,
-and `.env` has it as `DEMO_SECOND_ADMIN_PASSWORD`.
+`second-admin`.
 
 ![Login page](../images/3.0/screenshots/login.png)
 

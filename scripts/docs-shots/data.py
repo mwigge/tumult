@@ -157,6 +157,7 @@ class Stack:
         self.target_port = stack.get("target_port")
         self.token = stack["token"]
         self.ingest_token = stack["ingest_token"]
+        self.password = stack["password"]
         self.tumult = stack["tumult"]
         self.admin = Api(self.url, self.token)
         self.home = work / "home"
@@ -438,9 +439,9 @@ def webhooks(stack: Stack) -> None:
 
 
 def third_user(stack: Stack) -> None:
-    password = os.urandom(18).hex()
     stack.admin.post(
-        "/api/users", {"username": "erin", "password": password, "role": "operator"}
+        "/api/users",
+        {"username": "erin", "password": stack.password, "role": "operator"},
     )
     log("created erin, an operator")
 
@@ -692,10 +693,13 @@ def second_admin(stack: Stack) -> Api:
     """The API as second-admin, who asked for none of the runs."""
     users = [user["username"] for user in stack.admin.get("/api/users")["users"]]
     if "second-admin" not in users:
-        password = os.urandom(18).hex()
         stack.admin.post(
             "/api/users",
-            {"username": "second-admin", "password": password, "role": "admin"},
+            {
+                "username": "second-admin",
+                "password": stack.password,
+                "role": "admin",
+            },
         )
     return as_user(stack, "second-admin")
 

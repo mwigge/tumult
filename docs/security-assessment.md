@@ -38,6 +38,34 @@ Tumult trusts the files it runs. An experiment, a plugin script or an
 autopilot policy can do anything the user that runs Tumult can do. Keep
 them in a reviewed repository.
 
+## The sign-in of the demo
+
+The demo of `make demo` has a known password. Each person of it, `admin`
+too, signs in with `admin`, and nobody has to change it. This is on purpose:
+a demo is for a first look, and a random password in a file stood in the way.
+
+What keeps it safe:
+
+| Rule | Where it is kept |
+|---|---|
+| Every port of the stack is on 127.0.0.1, so no other machine reaches it | The compose files; a test checks each port |
+| Only a demo can have it: `KRONIKA_DEMO_SIGN_IN=1` and `TUMULT_ENVIRONMENT=demo` together. With another environment, or none, the daemon does not start | `tumultd/src/sign_in.rs` |
+| The daemon warns at each start, and the sign-in page says that it is a demo | `tumultd/src/sign_in.rs`, `web/src/routes/login/+page.svelte` |
+| Tokens stay random | `scripts/demo-up.sh` |
+
+A daemon in this form also takes the token of its settings when its lake has
+users already, so a second clone of Tumult works on the data of the first.
+
+What stays open: every user and every program of your machine can sign in to
+the demo as `admin`. A run of the demo reaches the containers of the demo
+only. Keep no real data in it, and put no proxy or tunnel in front of it.
+`DEMO_PASSWORD` in `.env` sets
+[another password](get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+
+Every other server asks for 12 characters or more, and for a new password at
+the first sign-in: `tumultd create-admin`, the Kubernetes and systemd files,
+and [your own server](get-started/your-own-server.md).
+
 ## How this pass was made
 
 The tools ran on a developer machine and in CI. A first round read the code
@@ -238,15 +266,15 @@ An empty cell means this pass has no note on it.
 |---|---|---|---|
 | `docker/docker-compose.demo.yml` | On 127.0.0.1 only | None. In the demo stack only the Docker proxy of `docker/docker-compose.labs.yml` has it. `tumultd` asks the proxy, on a network of the two alone | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
 | `docker/docker-compose.tumult.yml` | On 127.0.0.1, unless `TUMULT_BIND_ADDRESS` names another address | None | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
-| `docker/docker-compose.kronika.yml` | | None | Needs its passwords and tokens set. Its ports are on 127.0.0.1 only |
+| `docker/docker-compose.kronika.yml` | | None | Needs its tokens set. Its people have a [known password](#the-sign-in-of-the-demo). Its ports are on 127.0.0.1 only |
 
 - Before you set `TUMULT_BIND_ADDRESS`, set a strong `TUMULT_MCP_TOKEN`, or
   name a daemon and turn the shared token off. See
   [who can reach the ports](https://github.com/mwigge/tumult/blob/main/docker/README.md#who-can-reach-the-ports).
 - The test targets, SigNoz and the Grafana stack follow the same variable and
   are on 127.0.0.1 without it.
-- The demo and test compose files use fixed passwords: `demo`, `tumult` and
-  `tumult_test`.
+- The demo and test compose files use fixed passwords: `admin`, `demo`,
+  `tumult` and `tumult_test`.
 
 The demo has tokens of users for MCP:
 
