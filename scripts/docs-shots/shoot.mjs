@@ -35,8 +35,7 @@
 // state that `may` does not allow, when its text holds a secret, an email
 // address or a path of this machine, and when the PNG has metadata.
 
-import { readFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { readFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { hostname, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
