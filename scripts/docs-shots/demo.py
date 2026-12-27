@@ -6,7 +6,7 @@ It takes the groups of shots.json with the stack `demo`, in their order, or
 the named ones. `--reset` first DELETES ALL THE DATA of the stack with
 `make demo-reset`; the pictures of the group `reset` are the last lines of
 that. Without it, start from a stack that no one used: some lessons run in
-their order, and two walks sign in as learner and reviewer for the first time.
+their order.
 
 Every run of the Tour is approved by admin, with the token of .env. A walk
 or a picture that fails does not stop the others. Exits 1 when one failed.
@@ -82,8 +82,7 @@ class Demo:
     def reset(self) -> None:
         step("make demo-reset: all the data of the stack goes")
         self.logged("demo-reset.log", "make", "demo-reset")
-        # make demo ends with the same lines; not on a terminal, they name
-        # the file of the passwords and show none.
+        # make demo ends with the same lines.
         self.logged("demo-hints.log", "sh", "scripts/demo-up.sh", "--hints")
 
     def connect(self) -> data.Stack:
@@ -107,7 +106,7 @@ class Demo:
                     "grpc": ports.url("KRONIKA_HOST_GRPC_PORT", ""),
                     "labs_url": ports.url("LABS_PORT", ""),
                     "tumult": str(self.work / "bin/tumult"),
-                    "admin_password": env("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD"),
+                    "password": env("DEMO_PASSWORD") or "admin",
                     "token": env("KRONIKA_BOOTSTRAP_TOKEN"),
                     "ingest_token": env("KRONIKA_INGEST_TOKEN"),
                 }
@@ -128,9 +127,6 @@ class Demo:
         }
         if group == "journey":
             args = ["--theme", "light", "--width", "1440", "--shots", str(raw)]
-            # As a reader does, admin signs in for the first time. shoot.mjs
-            # signs in with the new password after it.
-            args += ["--admin", str(self.work / "admin-password.json")]
             env["LAB_SHELL_URL"] = ports.url("LABS_PORT", "")
             env["KRONIKA_URL"] = ports.url("KRONIKA_HOST_HTTP_PORT", "")
             # The walk watches a child that walks; this is that child.

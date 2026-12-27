@@ -38,7 +38,7 @@
   {
    "name": "journey",
    "stack": "demo",
-   "data": "The first hour, walked by labs/journey/walk.py as admin, who signs in for the first time: the first lesson of the Tour with its approval, and the first lesson of the chaos lab. No picture before it signs in as admin."
+   "data": "The first hour, walked by labs/journey/walk.py as admin: the first lesson of the Tour with its approval, and the first lesson of the chaos lab."
   },
   {
    "name": "tour",
@@ -53,7 +53,7 @@
   {
    "name": "dr",
    "stack": "demo",
-   "data": "The DR lab, walked by scripts/proof/dr-lab/browser.py: the five lessons, the drill by hand that the user reviewer verifies, and the plan. It needs a stack where learner and reviewer did not sign in yet."
+   "data": "The DR lab, walked by scripts/proof/dr-lab/browser.py: the five lessons, the drill by hand that the user reviewer verifies, and the plan."
   },
   {
    "name": "perf",
@@ -209,7 +209,8 @@
    "user": "none",
    "shows": [
     "h1:has-text(\"Tumult\")"
-   ]
+   ],
+   "old": "the sign-in page of a demo now says to sign in as admin with the password admin"
   },
   {
    "name": "overview",
@@ -799,7 +800,8 @@
    ],
    "shows": [
     "td:has-text(\"erin\")"
-   ]
+   ],
+   "old": "it asks for a one-time password of 12 characters, and a demo does not"
   },
   {
    "name": "webhooks",
@@ -1035,7 +1037,8 @@
    ],
    "shows": [
     "text=shown once, never stored"
-   ]
+   ],
+   "old": "it asks for a one-time password of 12 characters, and a demo does not"
   },
   {
    "name": "reports-r6",
@@ -1790,7 +1793,8 @@
    "between": [
     "The Tumult demo is up",
     "Password:"
-   ]
+   ],
+   "old": "it names .env for a random password; the last lines now say admin and admin"
   },
   {
    "name": "terminal-make-demo",
@@ -1815,7 +1819,8 @@
    "shows": [
     "h1",
     "a:has-text(\"Chaos lab\")"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "labs-chaos",
@@ -1953,7 +1958,8 @@
    "part": "tour",
    "depends": [
     "self-approval"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "light-1440-03-tour-run",
@@ -1964,7 +1970,8 @@
    "depends": [
     "self-approval",
     "words"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "light-1440-04-kronika-sign-in",
@@ -1974,17 +1981,11 @@
    "part": "kronika-sign-in",
    "shows": [
     "h1:has-text(\"Tumult\")"
-   ]
+   ],
+   "old": "the sign-in page of a demo now says to sign in as admin with the password admin"
   },
   {
-   "name": "light-1440-05-kronika-new-password",
-   "group": "journey",
-   "by": "proof",
-   "script": "labs/journey/walk.py",
-   "part": "kronika-new-password"
-  },
-  {
-   "name": "light-1440-06-kronika-run",
+   "name": "light-1440-05-kronika-run",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -1998,17 +1999,18 @@
    ]
   },
   {
-   "name": "light-1440-07-back-to-tour",
+   "name": "light-1440-06-back-to-tour",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "back-to-tour",
    "depends": [
     "words"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
-   "name": "light-1440-08-chaos",
+   "name": "light-1440-07-chaos",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -2020,14 +2022,14 @@
    ]
   },
   {
-   "name": "light-1440-09-chaos-predict",
+   "name": "light-1440-08-chaos-predict",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "chaos-predict"
   },
   {
-   "name": "light-1440-10-chaos-run",
+   "name": "light-1440-09-chaos-run",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -2041,14 +2043,15 @@
    ]
   },
   {
-   "name": "light-1440-11-chaos-verdict",
+   "name": "light-1440-10-chaos-verdict",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
-   "part": "chaos-verdict"
+   "part": "chaos-verdict",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
-   "name": "light-1440-12-chaos-kronika",
+   "name": "light-1440-11-chaos-kronika",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
@@ -2062,18 +2065,19 @@
    ]
   },
   {
-   "name": "light-1440-13-reset",
+   "name": "light-1440-12-reset",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
    "part": "reset"
   },
   {
-   "name": "light-1440-14-next",
+   "name": "light-1440-13-next",
    "group": "journey",
    "by": "proof",
    "script": "labs/journey/walk.py",
-   "part": "next"
+   "part": "next",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "starmap-spine-checkout",
@@ -2120,7 +2124,8 @@
    "depends": [
     "self-approval",
     "words"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "tour-saved",
@@ -2148,7 +2153,8 @@
    ],
    "depends": [
     "words"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "tour-analyze",
@@ -2225,7 +2231,8 @@
    ],
    "depends": [
     "words"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "tour-slo-run",
@@ -2373,7 +2380,8 @@
    ],
    "shows": [
     "#prediction-panel"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "labs-chaos-checks",
@@ -2391,7 +2399,8 @@
    "crop": "#kronika-panel",
    "shows": [
     "#kronika-link"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "chaos-http-errors-run",
@@ -2440,7 +2449,8 @@
    "shows": [
     "#prediction-result",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "chaos-cache-run",
@@ -2489,7 +2499,8 @@
    "shows": [
     "#prediction-result",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "chaos-db-timeout-run",
@@ -2538,7 +2549,8 @@
    "shows": [
     "#prediction-result",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "labs-chaos-reset",
@@ -2576,7 +2588,8 @@
    "made": [
     "Take the tour",
     "Open Krönika"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "lab-reset-terminal",
@@ -2634,13 +2647,15 @@
    "name": "dr-auditor",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "dr-auditor-done",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "dr-auditor-dora",
@@ -2701,13 +2716,15 @@
    "name": "dr-auditor-sign-in",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the sign-in page of a demo now says to sign in as admin with the password admin"
   },
   {
    "name": "dr-checks",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "dr-drill-approve",
@@ -2737,7 +2754,8 @@
    "script": "scripts/proof/dr-lab/browser.py",
    "depends": [
     "self-approval"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "dr-drill-restored",
@@ -2749,7 +2767,8 @@
    "name": "dr-drill-sign-in",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the sign-in page of a demo now says to sign in as admin with the password admin"
   },
   {
    "name": "dr-drill-verified",
@@ -2824,7 +2843,8 @@
    "name": "dr-missed-saved",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "dr-numbers",
@@ -2848,7 +2868,8 @@
    "name": "dr-rto-rpo-checks",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "dr-rto-rpo-predict",
@@ -2884,7 +2905,8 @@
    "name": "dr-saved",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py"
+   "script": "scripts/proof/dr-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "dr-steps",
@@ -3018,19 +3040,22 @@
    "name": "resilience-evidence",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "resilience-evidence-answers",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "resilience-evidence-done",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py"
+   "script": "scripts/proof/resilience-lab/browser.py",
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "resilience-fallback",
@@ -3298,7 +3323,8 @@
    "crop": "#run-panel",
    "shows": [
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-tail",
@@ -3356,7 +3382,8 @@
    "shows": [
     "#run-objectives li",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-soak",
@@ -3418,7 +3445,8 @@
    "shows": [
     "#run-objectives li",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-saturation",
@@ -3476,7 +3504,8 @@
    "shows": [
     "#windows-chart .window-bar",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-fault",
@@ -3538,7 +3567,8 @@
    "shows": [
     "#run-objectives li",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-regression",
@@ -3672,7 +3702,8 @@
    "shows": [
     "#slo-check .slo-result .tag:text-is(\"Missed\")",
     "#run-checks li.pass"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-slo-kronika",
@@ -3734,7 +3765,8 @@
    ],
    "made": [
     "Open the DORA view of Tumult Learning Lab in Krönika"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-art9-answers",
@@ -3763,7 +3795,8 @@
    "crop": "#read-detail",
    "shows": [
     "#read-lesson .question-result.fail"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "perf-art9-done",
@@ -3780,7 +3813,8 @@
    "crop": "#read-detail",
    "shows": [
     "#read-next"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   },
   {
    "name": "kronika-art9-view",
@@ -3880,7 +3914,8 @@
    "height": 900,
    "shows": [
     "h1:has-text(\"Tumult\")"
-   ]
+   ],
+   "old": "the sign-in page of a demo now says to sign in as admin with the password admin"
   },
   {
    "name": "slo-tests",
@@ -3945,7 +3980,8 @@
    ],
    "depends": [
     "words"
-   ]
+   ],
+   "old": "the page now says how to sign in to Krönika, with admin and admin"
   }
  ]
 }
