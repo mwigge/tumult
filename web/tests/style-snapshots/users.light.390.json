@@ -438,6 +438,16 @@
       "border-bottom": "1px solid rgb(197, 206, 214)",
       "padding": "8px 12px"
     },
+    "div.shell > main[main].main > div.panel #3 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"FOR\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
     "div.shell > main[main].main > div.panel #3 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"CREATED\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "11px",
@@ -499,6 +509,10 @@
       "padding": "8px 12px"
     },
     "div.shell > main[main].main > div.panel #3 > table[table].data > tr[row] > td[cell] \"admin\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > table[table].data > tr[row] > td[cell] \"the API\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
@@ -596,7 +610,27 @@
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #3 > input[spinbutton] \"Expires in days (optional)\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #3 > select[combobox] \"What the token is for\"": {
+      "color": "rgb(27, 35, 41)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "border-bottom": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #4": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #4 > input[spinbutton] \"Expires in days (optional)\"": {
       "color": "rgb(27, 35, 41)",
       "font-family": "Arial",
       "font-size": "13px",

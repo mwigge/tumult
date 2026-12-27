@@ -17,7 +17,7 @@ and the body of each write.
 | Object | Route | Key | What it is |
 |---|---|---|---|
 | user | `/api/users` | `id` | A person with one role and, maybe, environment scopes |
-| token | `/api/tokens` | `id` | A `kro_` secret that acts as its user, for the API or for MCP |
+| token | `/api/tokens` | `id` | A `kro_` secret that acts as its user, for the API or for MCP, or that only sends alerts |
 | definition | `/api/registry` | `id` | An experiment file, stored once by its `content_hash` |
 | run | `/api/runs` | `id` | One request to run a definition, with its `state` |
 | approval request | `/api/approvals` | `run_id` | Why a run waits, its `tier` and when the request expires |
@@ -247,11 +247,17 @@ new events are sent.
 | `POST /api/users/{id}/password` | admin | Set a one-time password. Ends every session and token of the user. |
 | `POST /api/users/{id}/disable` | admin | Turn a user off or on. You cannot turn off yourself. |
 | `POST /api/users/{id}/scopes` | admin | Replace the environment scopes of a user. |
-| `GET /api/tokens` | admin | The tokens, without their secret, each with its `kind`: `api` or `mcp`. |
-| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. A name has 1 to 128 characters, with no control or format character (else 400). A user holds at most 20 live tokens for MCP (else 409). At most 10 tokens for MCP are made for one user in a minute (else 429 with `Retry-After`). |
+| `GET /api/tokens` | admin | The tokens, without their secret, each with its `kind`: `api`, `mcp` or `alerts`, and the `environment` of a token for alerts. |
+| `POST /api/tokens` | viewer | Make a token. The answer holds its secret once. An admin makes any token for any user. Any other user makes only a token for MCP of their own. A token for alerts opens [one route](#a-token-for-alerts) and no other. A name has 1 to 128 characters, with no control or format character (else 400). A user holds at most 20 live tokens for MCP (else 409). At most 10 tokens for MCP are made for one user in a minute (else 429 with `Retry-After`). |
 | `GET /api/tokens/mine` | viewer | Your own tokens, without their secret. A session or a token for the API only. |
 | `POST /api/tokens/{id}/revoke` | viewer | Revoke a token. An admin revokes any token. Any other user revokes only a token for MCP of their own; one revoked before answers 200 again, as it is theirs. Any other id is the same 404 as an unknown one. |
 | `GET /api/mcp/principal` | viewer | Who a token for MCP names: `user_id`, `username`, `role` and `environments`. Only a token for MCP opens it. The MCP server asks it for each caller. See [Tokens for agents](../guides/mcp-guide.md#tokens-for-agents). |
+
+#### A token for alerts
+
+A token of the kind `alerts` opens `POST /api/alerts/alertmanager` for one
+environment, and no other route. No other token and no session opens that
+route. See [Receive alerts](../guides/receive-alerts.md).
 
 #### Routes for a token for MCP
 
@@ -421,6 +427,8 @@ flowchart LR
 | `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-recovery.md#disaster-recovery). |
 | `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
 | `POST /api/changes` | operator | Record a change of a service, such as a new version deployed. See [`tumult change`](../guides/cli-reference.md#tumult-change). |
+| `GET /api/alerts` | viewer | The [alerts](../guides/receive-alerts.md) of other tools, the one that started last first, each with the `run` it was noticed in. Query: `state` (`open` or `past`), `environment`, `service`, `source` (`alertmanager` or `grafana`), `range` (an open alert is listed whenever it started), `run`, `limit` (100, at most 1000). `sent`, what the source sent, is `null` for a viewer. `receiver` has the `state` and `last_notice_ns` of the receiver. `truncated` says more match. |
+| `POST /api/alerts/alertmanager` | viewer | Take the alerts of Alertmanager or Grafana. Only a [token for alerts](#a-token-for-alerts) opens it. Busy is a 503 with `Retry-After`. |
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
@@ -574,7 +582,7 @@ A field with `?` is optional.
 | `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more. A demo takes a shorter one |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
 | `POST /api/users/{id}/scopes` | `{"environments": ["staging"]}`. An empty list means every environment. |
-| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server. It opens [a few routes](#routes-for-a-token-for-mcp) and no other. A token for MCP expires in 30 days by default, and at most 90 days ahead. The name has 1 to 128 characters and no control or format character. |
+| `POST /api/tokens` | `{"name", "user_id"?, "expires_at_ns"?, "kind"?, "environment"?}`. By default the token is yours, does not expire, and is for the API. `"kind": "mcp"` makes a token for MCP: it names its user to the MCP server. It opens [a few routes](#routes-for-a-token-for-mcp) and no other. A token for MCP expires in 30 days by default, and at most 90 days ahead. `"kind": "alerts"` with an `environment` makes a token that only sends the alerts of that environment. The name has 1 to 128 characters and no control or format character. |
 
 Scopes are `env_scopes` or `environments`.
 
@@ -662,6 +670,7 @@ The CLI does the same with `tumult rollback retry <RUN_ID>`, and with
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
 | `POST /api/risks/{id}/recommend` | none. The answer holds the experiment and, when the daemon has an autopilot policy, the decision of the gate. A new experiment is a [draft](../concepts/suggested-experiments.md) of a fault or a load that fits the target: `experiment.draft` has its id. When nothing fits, the answer is a 422 that says why, and nothing is kept. |
 | `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
+| `POST /api/alerts/alertmanager` | The webhook message of Alertmanager (version 4) or Grafana (version 1), at most 4 MiB. The answer is `{"stored", "new", "skipped", "why", "truncated"}`: how many alerts were stored, how many of them are new, how many not and why the first of those, and how many the sender cut out. When no alert can be stored, it is a 400, or a 403 for another environment. |
 | `POST /api/slos`, `POST /api/slo/check` | The SLO file as JSON, with the keys of [the SLO file](../guides/slo-define.md#the-slo-file). Any other key is a 400. |
 | `POST /api/slos/{id}/activate`, `POST /api/slos/{id}/retire` | none. The answer is `{"id", "version", "status", "added"}`. |
 | `POST /api/reports/v2/generate` | `{"type", ...}`. The fields of each type are in [Reports](kronika-reports.md#the-six-reports). |

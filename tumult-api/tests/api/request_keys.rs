@@ -36,6 +36,7 @@ async fn token_for_mcp(srv: &TestServer, name: &str) -> String {
         revoked: false,
         expires_at_ns: None,
         kind: tumult_lake::TOKEN_FOR_MCP.into(),
+        environment: None,
     };
     exec_write(srv, move |writer| {
         writer.create_token(&row).map_err(|e| e.to_string())

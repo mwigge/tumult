@@ -189,6 +189,11 @@
 //! `experiment_drafts`, one row a version, each a definition of
 //! `run_registry` with the kind `draft`.
 //!
+//! v38 keeps the alerts that other tools sent, step 38 of
+//! `crate::migrate`: `alert_events` (`crate::alerts`), one row for one alert
+//! from its start to its end, and `tokens.environment`, the one environment
+//! of a token of the kind `alerts`, NULL for every other token.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -219,7 +224,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 37;
+pub const CURRENT_SCHEMA_VERSION: i64 = 38;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

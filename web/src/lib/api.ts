@@ -5,6 +5,8 @@ import { goto } from '$app/navigation';
 import { signInHref } from './return-path';
 import type {
     AdminUser,
+    AlertList,
+    AlertQuery,
     AllowedTest,
     AllowedTests,
     ApiToken,
@@ -91,6 +93,7 @@ import type {
     ValidateGameDayResponse,
     ValidateToonResponse,
     Webhook,
+    TokenKind,
 } from './types';
 
 // A 401 on any non-auth endpoint means the session is gone (or absent) — send
@@ -339,6 +342,15 @@ export const api = {
             `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/links?${query}`,
         );
         return (await resp.json()) as { removed: boolean };
+    },
+
+    // --- Alerts: what Alertmanager and Grafana sent -------------------------
+
+    /** The alerts of other tools. An empty filter is left out. */
+    alerts: (query: AlertQuery = {}) => {
+        const given = Object.entries(query).filter(([, value]) => value);
+        const q = new URLSearchParams(given).toString();
+        return get<AlertList>(`/api/alerts${q ? `?${q}` : ''}`);
     },
 
     // --- The DR view: due register and DR tests -----------------------------
@@ -825,8 +837,13 @@ export const api = {
 
     tokens: () => get<{ tokens: ApiToken[] }>('/api/tokens'),
 
-    createToken: (req: { name: string; user_id?: string; expires_at_ns?: number }) =>
-        send<CreateTokenResponse>('POST', '/api/tokens', req),
+    createToken: (req: {
+        name: string;
+        user_id?: string;
+        expires_at_ns?: number;
+        kind?: TokenKind;
+        environment?: string;
+    }) => send<CreateTokenResponse>('POST', '/api/tokens', req),
 
     revokeToken: (id: string) =>
         send<{ ok: boolean }>('POST', `/api/tokens/${encodeURIComponent(id)}/revoke`, {}),

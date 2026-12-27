@@ -43,6 +43,7 @@ pub async fn list_tokens(State(state): State<ApiState>) -> Result<Json<Value>, A
                 "revoked": t.revoked,
                 "expires_at_ns": t.expires_at_ns,
                 "kind": t.kind,
+                "environment": t.environment,
             }));
         }
         Ok(out)
@@ -57,9 +58,11 @@ pub struct CreateTokenRequest {
     user_id: Option<String>,
     /// Optional absolute expiry (ns since epoch); omitted = never expires.
     expires_at_ns: Option<i64>,
-    /// `api` (the default) or `mcp`: a token for MCP names its user to the
-    /// MCP server and opens no route of the API.
+    /// `api` (the default), `mcp` or `alerts`: a token for MCP names its user
+    /// to the MCP server, and a token for alerts only sends alerts.
     kind: Option<String>,
+    /// The one environment of a token for alerts, and of no other token.
+    environment: Option<String>,
 }
 
 /// The kind a request asks for, or the refusal of a kind that is not one.
@@ -68,8 +71,37 @@ fn token_kind(asked: Option<&str>) -> Result<&'static str, ApiError> {
         None => Ok(tumult_lake::TOKEN_FOR_API),
         Some(kind) if kind == tumult_lake::TOKEN_FOR_API => Ok(tumult_lake::TOKEN_FOR_API),
         Some(kind) if kind == tumult_lake::TOKEN_FOR_MCP => Ok(tumult_lake::TOKEN_FOR_MCP),
-        Some(_) => Err(bad_request("kind must be 'api' or 'mcp'")),
+        Some(kind) if kind == tumult_lake::TOKEN_FOR_ALERTS => Ok(tumult_lake::TOKEN_FOR_ALERTS),
+        Some(_) => Err(bad_request("kind must be 'api', 'mcp' or 'alerts'")),
     }
+}
+
+/// The environment of a token of `kind`: a token for alerts names one, and
+/// no other token does.
+fn token_environment(kind: &str, asked: Option<String>) -> Result<Option<String>, ApiError> {
+    let asked = asked.map(|env| env.trim().to_string());
+    if kind != tumult_lake::TOKEN_FOR_ALERTS {
+        return match asked {
+            None => Ok(None),
+            Some(_) => Err(bad_request(
+                "only a token of the kind alerts names an environment",
+            )),
+        };
+    }
+    let fits = |env: &String| (1..=NAME_AT_MOST).contains(&env.chars().count()) && !hides(env);
+    let environment = asked.filter(fits).ok_or_else(|| {
+        bad_request(format!(
+            "a token for alerts names the one environment its alerts are of, with 1 to \
+             {NAME_AT_MOST} characters"
+        ))
+    })?;
+    Ok(Some(environment))
+}
+
+/// Whether `text` has a control or format character, which nobody sees.
+fn hides(text: &str) -> bool {
+    text.chars()
+        .any(|c| c.is_control() || tumult_auth::is_format_char(c))
 }
 
 /// The longest name of a token, in characters.
@@ -146,11 +178,12 @@ fn made_too_often(retry_after_secs: u64) -> ApiError {
     response.into()
 }
 
-/// `POST /api/tokens {name, user_id?, expires_at_ns?, kind?}`: mint a
+/// `POST /api/tokens {name, user_id?, expires_at_ns?, kind?, environment?}`: mint a
 /// `kro_` token (default owner: the caller, default kind: `api`). An admin
 /// makes any token for any user. Any other user makes only a token for MCP
 /// of their own. A token for the API expires never unless asked; a token
-/// for MCP expires in 30 days, or at most 90 days ahead. The plaintext
+/// for MCP expires in 30 days, or at most 90 days ahead. A token for alerts
+/// names its one environment and expires never unless asked. The plaintext
 /// token appears only in this response; the store keeps its sha256.
 pub async fn create_token(
     State(state): State<ApiState>,
@@ -159,8 +192,7 @@ pub async fn create_token(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let name = req.name.trim().to_string();
     let length = name.chars().count();
-    let hidden = |c: char| c.is_control() || tumult_auth::is_format_char(c);
-    if length == 0 || length > NAME_AT_MOST || name.chars().any(hidden) {
+    if length == 0 || length > NAME_AT_MOST || hides(&name) {
         return Err(bad_request(format!(
             "a token name has 1 to {NAME_AT_MOST} characters and no control or format character"
         )));
@@ -178,10 +210,11 @@ pub async fn create_token(
     let is_admin = principal.role >= Role::Admin && principal.env_scopes.is_empty();
     if !is_admin && (!for_mcp || user_id != principal.user_id || principal.synthetic) {
         return Err(forbidden(
-            "only an admin makes a token for the API or for another user; \
+            "only an admin makes a token for the API, for alerts or for another user; \
              make a token for MCP of your own with kind mcp",
         ));
     }
+    let environment = token_environment(kind, req.environment)?;
     let expires_at_ns = if for_mcp {
         Some(mcp_expiry(req.expires_at_ns, now)?)
     } else {
@@ -205,9 +238,11 @@ pub async fn create_token(
         revoked: false,
         expires_at_ns,
         kind: kind.to_string(),
+        environment,
     };
     let id = row.id.clone();
     let expires_at_ns = row.expires_at_ns;
+    let environment = row.environment.clone();
     let made = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = std::sync::Arc::clone(&made);
     exec_auth_write(&state, move |w| {
@@ -230,7 +265,13 @@ pub async fn create_token(
     }
     Ok((
         StatusCode::CREATED,
-        Json(json!({"id": id, "token": token, "expires_at_ns": expires_at_ns, "kind": kind})),
+        Json(json!({
+            "id": id,
+            "token": token,
+            "expires_at_ns": expires_at_ns,
+            "kind": kind,
+            "environment": environment,
+        })),
     ))
 }
 
@@ -288,6 +329,7 @@ pub async fn my_tokens(
                     "revoked": t.revoked,
                     "expires_at_ns": t.expires_at_ns,
                     "kind": t.kind,
+                    "environment": t.environment,
                 })
             })
             .collect::<Vec<_>>())

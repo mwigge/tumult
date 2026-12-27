@@ -1,0 +1,206 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import type { Alert, AlertList } from '../src/lib/types';
+import { alertList, EVIL, noticed, NO_ALERTS, OPEN } from './alerts-data';
+import { NOW_MS } from './chart-theme-data';
+
+// The route of the alerts is mocked as the API gives it. The API tests of
+// the daemon prove the filters, the scopes and what a Viewer reads.
+
+const RUN = 'exp-1';
+
+/** Answer the API with `list`; the queries the page sent to the alerts. */
+async function serve(page: Page, list: AlertList): Promise<string[]> {
+    const asked: string[] = [];
+    await page.clock.setFixedTime(NOW_MS);
+    await page.route('**/api/**', async (route) => {
+        const url = new URL(route.request().url());
+        let body: unknown = {};
+        if (url.pathname === '/api/me')
+            body = { authenticated: true, username: 'olga', role: 'operator', auth_required: true };
+        if (url.pathname === '/api/alerts') {
+            asked.push(url.search);
+            body = list;
+        }
+        if (url.pathname === `/api/experiments/${RUN}`)
+            body = {
+                experiment: { id: RUN, name: 'pg-failover', started_ns: 1, status: 'completed' },
+                spans: [],
+                logs: [],
+                metrics: [],
+                evidence: null,
+            };
+        await route.fulfill({ status: 200, json: body });
+    });
+    return asked;
+}
+
+test('the page is in the menu after Incidents and lists the open and the past alerts', async ({
+    page,
+}) => {
+    await serve(page, alertList([OPEN, noticed(RUN, 42)]));
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Alerts' })).toBeVisible();
+    const names = await page
+        .locator('nav.nav a')
+        .evaluateAll((links) => links.map((a) => (a.lastChild?.textContent ?? '').trim()));
+    expect(names.indexOf('Alerts')).toBe(names.indexOf('Incidents') + 1);
+    await page.getByRole('link', { name: 'Alerts' }).click();
+    await expect(page.locator('.page-head h1')).toHaveText('Alerts');
+
+    const open = page.getByRole('row', { name: /CheckoutSlow/ });
+    for (const text of ['open', 'critical', 'checkout', 'staging', 'still open', 'Alertmanager'])
+        await expect(open).toContainText(text);
+    const past = page.getByRole('row', { name: /PaymentsDown/ });
+    for (const text of ['past', '5m 0s', 'Grafana', 'fired 42.0s after the fault'])
+        await expect(past).toContainText(text);
+    await expect(past.getByRole('link', { name: 'pg-failover' })).toHaveAttribute(
+        'href',
+        `/experiments/${RUN}`,
+    );
+    await expect(page.getByTestId('alert-receiver')).toContainText('up');
+    await expect(page.getByTestId('alert-receiver')).toContainText('The last alert came 2m ago.');
+});
+
+test('each filter goes into the address and into the request', async ({ page }) => {
+    const asked = await serve(page, alertList([OPEN]));
+    await page.goto('/alerts');
+    await expect.poll(() => asked.at(-1)).toBe('?range=7d');
+
+    await page.getByRole('button', { name: 'open', exact: true }).click();
+    await page.getByRole('button', { name: 'Grafana', exact: true }).click();
+    await page.getByRole('button', { name: '24h', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Service' }).fill('checkout');
+    await page.getByRole('searchbox', { name: 'Service' }).press('Enter');
+    await expect
+        .poll(() => new URLSearchParams(asked.at(-1)).toString())
+        .toBe('state=open&source=grafana&range=24h&service=checkout');
+    await expect(page).toHaveURL(/state=open&source=grafana&range=24h&service=checkout$/);
+
+    await page.getByRole('button', { name: 'Alertmanager', exact: true }).click();
+    await expect.poll(() => asked.at(-1)).toContain('source=alertmanager');
+    await page
+        .getByRole('group', { name: 'source of the alerts' })
+        .getByRole('button', { name: 'all' })
+        .click();
+    await expect(page).toHaveURL(/state=open&range=24h&service=checkout$/);
+});
+
+test('an empty page says how to connect Alertmanager, with the lines to copy', async ({ page }) => {
+    await serve(page, NO_ALERTS);
+    await page.goto('/alerts');
+
+    await expect(page.getByTestId('alert-receiver')).toContainText('No token for alerts yet');
+    const lines = page.getByTestId('alertmanager-config');
+    await expect(lines).toContainText(`url: ${new URL(page.url()).origin}/api/alerts/alertmanager`);
+    await expect(lines).toContainText('credentials_file: /etc/alertmanager/tumult-token');
+
+    // With filters, the page says that they are the reason.
+    await page.goto('/alerts?state=open');
+    await expect(page.getByTestId('connect-alerts')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Clear the filters' })).toBeVisible();
+});
+
+test('hostile text of an alert stays text and a bad address is no link', async ({ page }) => {
+    const hostile: Alert = {
+        ...OPEN,
+        name: EVIL,
+        service: EVIL,
+        severity: EVIL,
+        summary: EVIL,
+        sent: {
+            labels: { [EVIL]: EVIL },
+            description: EVIL,
+            runbook_url: 'javascript:window.owned = true',
+            source_url: OPEN.sent?.source_url ?? null,
+        },
+    };
+    await serve(page, alertList([hostile]));
+    await page.goto('/alerts');
+    await page.getByRole('button', { name: EVIL }).click();
+
+    const detail = page.getByTestId('alert-detail');
+    await expect(detail).toContainText(EVIL);
+    await expect(detail.getByRole('link')).toHaveCount(1);
+    await expect(page.locator('main img, .panel img')).toHaveCount(0);
+    expect(await page.evaluate(() => 'owned' in window)).toBe(false);
+});
+
+test('a Viewer reads no labels and is told who does', async ({ page }) => {
+    await serve(page, alertList([{ ...OPEN, sent: null }], { view: 'outline' }));
+    await page.goto('/alerts');
+    await expect(page.getByTestId('alerts-outline-note')).toContainText(
+        'An Operator also reads the labels',
+    );
+    await page.getByRole('button', { name: 'CheckoutSlow' }).click();
+    await expect(page.getByTestId('alert-detail')).toContainText('3 in all');
+    await expect(page.getByTestId('alert-detail')).not.toContainText('Description');
+});
+
+test('the page of a run says which alerts saw its fault and how fast', async ({ page }) => {
+    const asked = await serve(
+        page,
+        alertList([noticed(RUN, 75), noticed(RUN, 42, { name: 'OrdersFail' })]),
+    );
+    await page.goto(`/experiments/${RUN}`);
+    await expect(page.getByTestId('time-to-detect')).toContainText('Time to detect: 42.0s');
+    await expect(page.getByRole('row', { name: /PaymentsDown/ })).toContainText('1m 15s');
+    expect(asked).toEqual([`?run=${RUN}`]);
+});
+
+test('a run that no alert saw says so, and a Tumult without alerts says nothing', async ({
+    page,
+}) => {
+    await serve(page, alertList([]));
+    await page.goto(`/experiments/${RUN}`);
+    await expect(page.getByTestId('run-alerts')).toContainText('No alert on the service');
+
+    await page.unrouteAll();
+    await serve(page, NO_ALERTS);
+    await page.goto(`/experiments/${RUN}`);
+    await expect(page.getByTestId('no-evidence')).toBeVisible();
+    await expect(page.getByTestId('run-alerts')).toHaveCount(0);
+});
+
+test('an admin makes a token for the alerts of one environment', async ({ page }) => {
+    let sent: unknown = null;
+    const token = {
+        id: 't-1',
+        user_id: 'u-1',
+        username: 'root',
+        name: 'alertmanager',
+        created_at_ns: 1,
+        last_used_at_ns: null,
+        revoked: false,
+        expires_at_ns: null,
+        kind: 'alerts',
+        environment: 'staging',
+    };
+    await page.route('**/api/**', async (route) => {
+        const { pathname } = new URL(route.request().url());
+        let body: unknown = {};
+        if (pathname === '/api/me')
+            body = { authenticated: true, username: 'root', role: 'admin', auth_required: true };
+        if (pathname === '/api/users') body = { users: [] };
+        if (pathname === '/api/tokens') body = { tokens: [token] };
+        if (route.request().method() === 'POST') {
+            sent = route.request().postDataJSON();
+            body = { ...token, token: 'kro_shown_once' };
+        }
+        await route.fulfill({ status: 200, json: body });
+    });
+    await page.goto('/users');
+    await expect(page.getByRole('row', { name: /alertmanager/ })).toContainText(
+        'alerts of staging',
+    );
+
+    const mint = page.getByRole('button', { name: 'Mint token' });
+    await page.getByLabel('Name', { exact: true }).fill('alertmanager');
+    await page.getByLabel('What the token is for').selectOption('alerts');
+    await expect(mint).toBeDisabled();
+    await page.getByLabel('Environment of the alerts').fill('staging');
+    await mint.click();
+    await expect(page.getByText('kro_shown_once')).toBeVisible();
+    expect(sent).toEqual({ name: 'alertmanager', kind: 'alerts', environment: 'staging' });
+});

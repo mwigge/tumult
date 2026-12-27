@@ -106,6 +106,8 @@ const TABLES: &[&str] = &[
     "service_version_sightings",
     // The changes of a service that a person or a CI job recorded.
     "service_changes",
+    // The alerts that Alertmanager and Grafana sent.
+    "alert_events",
 ];
 const EXCLUDED: &[&str] = &[
     "users",

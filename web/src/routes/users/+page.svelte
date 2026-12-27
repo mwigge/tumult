@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import type { AdminUser, ApiToken, MeResponse, Role } from '#lib/types.js';
+    import type { AdminUser, ApiToken, MeResponse, Role, TokenKind } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -20,6 +20,8 @@
     let tokenName = $state('');
     let tokenUserId = $state('');
     let tokenDays = $state('');
+    let tokenKind = $state<TokenKind>('api');
+    let tokenEnvironment = $state('');
     let tokenError = $state<string | null>(null);
     // Shown once after minting — the plaintext token is never retrievable again.
     let minted = $state<{ name: string; token: string } | null>(null);
@@ -163,6 +165,16 @@
         return 'active';
     }
 
+    /** What a token opens, in words. */
+    function tokenFor(t: ApiToken): string {
+        if (t.kind === 'alerts') return `alerts of ${t.environment}`;
+        return t.kind === 'mcp' ? 'agents (MCP)' : 'the API';
+    }
+
+    const mintable = $derived(
+        tokenName.trim() !== '' && (tokenKind !== 'alerts' || tokenEnvironment.trim() !== ''),
+    );
+
     async function mint() {
         if (minting) return;
         minting = true;
@@ -172,6 +184,8 @@
             const days = Number(tokenDays);
             const r = await api.createToken({
                 name: tokenName.trim(),
+                ...(tokenKind === 'api' ? {} : { kind: tokenKind }),
+                ...(tokenKind === 'alerts' ? { environment: tokenEnvironment.trim() } : {}),
                 ...(tokenUserId ? { user_id: tokenUserId } : {}),
                 ...(tokenDays && days > 0
                     ? { expires_at_ns: (Date.now() + days * 86_400_000) * 1_000_000 }
@@ -180,6 +194,7 @@
             minted = { name: tokenName.trim(), token: r.token };
             tokenName = '';
             tokenDays = '';
+            tokenEnvironment = '';
             await refresh();
         } catch (e) {
             tokenError = String(e);
@@ -469,9 +484,8 @@
                 <table class="data" style="margin-bottom: var(--space-4)">
                     <thead>
                         <tr>
-                            <th>Name</th><th>Owner</th><th>Created</th><th>Last used</th><th>
-                                Expires
-                            </th><th>Status</th><th></th>
+                            <th>Name</th><th>Owner</th><th>For</th><th>Created</th><th>Last used</th
+                            ><th> Expires </th><th>Status</th><th></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -480,6 +494,7 @@
                             <tr>
                                 <td>{t.name}</td>
                                 <td>{t.username ?? '—'}</td>
+                                <td>{tokenFor(t)}</td>
                                 <td title={fmtTs(t.created_at_ns)}>{fmtAgo(t.created_at_ns)}</td>
                                 <td
                                     title={t.last_used_at_ns !== null
@@ -537,11 +552,41 @@
                     </select>
                 </label>
                 <label>
+                    For
+                    <select aria-label="What the token is for" bind:value={tokenKind}>
+                        <option value="api">the API</option>
+                        <option value="mcp">agents (MCP)</option>
+                        <option value="alerts">alerts</option>
+                    </select>
+                    {#if tokenKind === 'alerts'}
+                        <span class="hint">
+                            Alertmanager or Grafana sends its alerts with it. It opens nothing else.
+                        </span>
+                    {/if}
+                </label>
+                {#if tokenKind === 'alerts'}
+                    <label>
+                        Environment of the alerts
+                        <input
+                            type="text"
+                            bind:value={tokenEnvironment}
+                            placeholder="e.g. staging"
+                            autocomplete="off"
+                            required
+                        />
+                    </label>
+                {/if}
+                <label>
                     Expires in days (optional)
-                    <input type="number" min="1" bind:value={tokenDays} placeholder="never" />
+                    <input
+                        type="number"
+                        min="1"
+                        bind:value={tokenDays}
+                        placeholder={tokenKind === 'mcp' ? '30' : 'never'}
+                    />
                 </label>
                 <div>
-                    <button class="primary" type="submit" disabled={minting || !tokenName.trim()}>
+                    <button class="primary" type="submit" disabled={minting || !mintable}>
                         {minting ? 'Minting…' : 'Mint token'}
                     </button>
                 </div>

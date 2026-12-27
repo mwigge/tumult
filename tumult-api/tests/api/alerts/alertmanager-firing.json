@@ -1,0 +1,46 @@
+{
+  "receiver": "tumult",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "CheckoutSlow",
+        "job": "checkout-metrics",
+        "service": "checkout",
+        "severity": "critical"
+      },
+      "annotations": {
+        "description": "The 95th percentile is over 2 s for 5 minutes.",
+        "runbook_url": "https://runbooks.example.com/checkout-slow",
+        "summary": "Checkout answers slowly"
+      },
+      "startsAt": "2026-11-18T11:06:40.123456789Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://prometheus.example.com:9090/graph?g0.expr=up&g0.tab=1",
+      "fingerprint": "c5c1bd8d2f1f2a11"
+    },
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "TargetDown",
+        "job": "ledger",
+        "severity": "warning"
+      },
+      "annotations": {},
+      "startsAt": "2026-11-18T11:07:10Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "",
+      "fingerprint": "8f0b1c22aa03d4e5"
+    }
+  ],
+  "groupLabels": {},
+  "commonLabels": {},
+  "commonAnnotations": {},
+  "routeLabels": { "receiver": "tumult" },
+  "externalURL": "http://alertmanager.example.com:9093",
+  "version": "4",
+  "groupKey": "{}:{}",
+  "truncatedAlerts": 3,
+  "notification_reason": "new alerts"
+}

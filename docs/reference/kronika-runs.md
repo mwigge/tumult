@@ -53,6 +53,7 @@ Route `/experiments/{id}`. What happened in one run?
 |---|---|---|
 | Steady state, objectives, steps | The hypothesis before and after, each objective, each step | `GET /api/experiments/{id}`; [`experiments`, `activity_results`, `nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Recovery | The RTO and RPO the run declares, against what it measured | `GET /api/experiments/{id}`; `experiments` |
+| Detection | The [alerts](../guides/receive-alerts.md#alerts-during-a-test) that saw the fault of the run, and the time to detect. Not shown when no tool sends alerts | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
 | SLO budget | What the run cost each SLO its objectives name, and the band at its start | `GET /api/experiments/{id}`; [`run_slo_impacts`](../operate/lake-tables.md#slos) |
 | Load and probes | Load charts, probe samples with the fault window marked | `GET /api/experiments/{id}`; [`load_results`, `probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Trace, logs, metrics | The waterfall, the logs and the metric points of the run | `GET /api/experiments/{id}`; [`spans`, `logs`, `metric_sums`, `metric_gauges`](../operate/lake-tables.md#telemetry) |
@@ -66,7 +67,8 @@ Route `/experiments/{id}`. What happened in one run?
 | Kept no band at start | The SLO panel without it |
 | Is not in the lake | The reason, and the link back to the list |
 
-- **API:** `GET /api/experiments/{id}`, `GET /api/experiments/windows`.
+- **API:** `GET /api/experiments/{id}`, `GET /api/experiments/windows`,
+  `GET /api/alerts`.
 
 ### Runs
 
@@ -134,13 +136,14 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 | Blast radius | The planned [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan): the targets, and what may feel it, with a link to the Star Map. A plan, not a measure (Operator) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
 | Live trace | The trace of the run as it runs | `GET /api/experiments/{id}`, `GET /api/experiments/windows` |
 | Impact | Each probe against its forecast band. The only chart of a forecast; see [Forecasting](../guides/forecasting.md) | `GET /api/runs/{id}/impact`; [`probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), the forecast sidecar |
+| Detection | As on the [experiment](#experiment-detail) | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
 | Approval chain | Approve and reject (Approver), break-glass (Admin) | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`, `POST /api/runs/{id}/break-glass`; [`approval_requests`, `approval_decisions`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Audit timeline | Each event of the run, with its actor | `GET /api/runs/{id}`; [`run_audit`](../operate/lake-tables.md#runs-the-daemon-starts) |
 
 - **API:** `GET /api/runs/{id}`, `GET /api/runs/{id}/impact`,
   `GET /api/experiments/{id}`, `GET /api/experiments/windows`,
   `POST /api/runs/dry-run`, `GET /api/starmap/dependants`,
-  `POST /api/runs/{id}/stop`,
+  `GET /api/alerts`, `POST /api/runs/{id}/stop`,
   `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`,
   `POST /api/runs/{id}/break-glass`.
 

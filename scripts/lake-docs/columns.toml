@@ -486,7 +486,7 @@ environment = { meaning = "An environment the user may see.", example = "staging
 
 [tokens]
 page = "other"
-row = "One row per token, for the API or for MCP. The token is never stored, only its hash."
+row = "One row per token, for the API, for MCP or for alerts. The token is never stored, only its hash."
 
 [tokens.columns]
 id = { meaning = "The id of the token, a UUID. It is used to revoke the token.", example = "token-seed" }
@@ -497,7 +497,8 @@ created_at_ns = { meaning = "When the token was made, in ns since 1970 UTC.", ex
 last_used_at_ns = { meaning = "When the token was last used, in ns since 1970 UTC.", example = "NULL" }
 revoked = { meaning = "True when the token was revoked.", example = "false" }
 expires_at_ns = { meaning = "When the token stops working, in ns since 1970 UTC. NULL for never.", example = "NULL" }
-kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `api` on the rows stored before schema v35.", example = "api" }
+kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `alerts`: it only sends the alerts of one environment. `api` on the rows stored before schema v35.", example = "api" }
+environment = { meaning = "The one environment of a token for alerts. NULL for every other kind.", example = "NULL" }
 
 [sessions]
 page = "other"
@@ -663,6 +664,26 @@ reference = { meaning = "A commit, a pull request or a ticket.", example = "abc1
 substantive = { meaning = "What the recorder declares: true substantive, false not. NULL lets the house rule decide.", example = "true" }
 recorded_by = { meaning = "Who recorded the change.", example = "ci-bot" }
 recorded_at_ns = { meaning = "When it was recorded, in ns since 1970 UTC.", example = "1767225660000000000" }
+
+[alert_events]
+page = "telemetry"
+row = "One row per alert that Alertmanager or Grafana sent, from its start to its end. A repeat, or the word that it ended, changes its row. An alert that fires again is a new row."
+
+[alert_events.columns]
+id = { meaning = "The id of the alert: a hash of its source, environment, fingerprint and start.", example = "alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34" }
+source = { meaning = "The kind of tool that sent it: `alertmanager` or `grafana`.", example = "alertmanager" }
+environment = { meaning = "The environment of the token it came with.", example = "staging" }
+fingerprint = { meaning = "What the source calls the set of labels of the alert.", example = "c5c1bd8d2f1f2a11" }
+name = { meaning = "The label `alertname`.", example = "CheckoutSlow" }
+service = { meaning = "The service it is about, from the first label of the setting KRONIKA_ALERT_SERVICE_LABELS that is there. NULL when none is.", example = "checkout" }
+severity = { meaning = "The label `severity`, in small letters. NULL when there is none.", example = "critical" }
+summary = { meaning = "The annotation `summary`, at most 256 characters. Text of the source.", example = "Checkout answers slowly" }
+started_at_ns = { meaning = "When it started, by the clock of the source, in ns since 1970 UTC.", example = "1795000000000000000" }
+resolved_at_ns = { meaning = "When it ended, in ns since 1970 UTC. NULL while it is open.", example = "NULL" }
+first_seen_ns = { meaning = "When the first notice came, in ns since 1970 UTC.", example = "1795000030000000000" }
+last_seen_ns = { meaning = "When the last notice came, in ns since 1970 UTC.", example = "1795014430000000000" }
+notices = { meaning = "How many notices came.", example = "2" }
+sent_json = { meaning = "What the source sent, as JSON: at most 40 labels, the description, and the links to the runbook and the rule. Text of the source.", example = "{\"labels\":{\"service\":\"checkout\"}}" }
 
 [entity_versions]
 page = "telemetry"

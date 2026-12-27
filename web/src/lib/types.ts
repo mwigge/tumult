@@ -1201,6 +1201,62 @@ export interface CreateUserResponse {
     one_time_password?: string;
 }
 
+/** Whether an alert is open or ended. */
+export type AlertState = 'open' | 'past';
+
+/** What another tool sent of one alert, for Operator and up. */
+export interface AlertSent {
+    labels: Record<string, string>;
+    description: string | null;
+    runbook_url: string | null;
+    source_url: string | null;
+}
+
+/** An alert of another tool. Its texts come from outside. */
+export interface Alert {
+    id: string;
+    source: 'alertmanager' | 'grafana';
+    environment: string;
+    fingerprint: string;
+    name: string;
+    service: string | null;
+    severity: string | null;
+    summary: string | null;
+    started_at_ns: number;
+    resolved_at_ns: number | null;
+    first_seen_ns: number;
+    last_seen_ns: number;
+    notices: number;
+    /** The run it was noticed in, with the time from the fault to the alert. */
+    run: { id: string; name: string | null; detected_after_ns: number } | null;
+    sent: AlertSent | null;
+}
+
+/** How the receiver of alerts is: `off` with no token, `unknown` before the first alert. */
+export interface AlertReceiver {
+    state: 'off' | 'unknown' | 'degraded' | 'up';
+    last_notice_ns: number | null;
+}
+
+/** `GET /api/alerts`. */
+export interface AlertList {
+    count: number;
+    alerts: Alert[];
+    truncated: boolean;
+    view: 'full' | 'outline';
+    receiver: AlertReceiver;
+}
+
+/** The filters of `GET /api/alerts`; an empty one is left out. */
+export interface AlertQuery {
+    state?: AlertState;
+    source?: Alert['source'];
+    service?: string;
+    environment?: string;
+    range?: string;
+    run?: string;
+}
+
 /** `GET /api/tokens` row — never carries the token hash. */
 export interface ApiToken {
     id: string;
@@ -1211,7 +1267,13 @@ export interface ApiToken {
     last_used_at_ns: number | null;
     revoked: boolean;
     expires_at_ns: number | null;
+    kind: TokenKind;
+    /** The one environment of a token for alerts, `null` for every other. */
+    environment: string | null;
 }
+
+/** What a token opens: the API, MCP, or only the receiver of alerts. */
+export type TokenKind = 'api' | 'mcp' | 'alerts';
 
 /** `POST /api/tokens` 201 body — `token` is the plaintext, returned exactly once. */
 export interface CreateTokenResponse {

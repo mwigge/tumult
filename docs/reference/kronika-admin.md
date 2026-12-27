@@ -46,7 +46,7 @@ Route `/users`, for admins. Who may sign in, with which role and scopes?
 | Part | What it does | Data from |
 |---|---|---|
 | Accounts | Each user with role and environment scopes; add a user, change a role, set scopes, reset a password, disable | `GET /api/users`, `POST /api/users`, `POST /api/users/{id}/role`, `POST /api/users/{id}/scopes`, `POST /api/users/{id}/password`, `POST /api/users/{id}/disable`; [`users`, `user_env_scopes`](../operate/lake-tables.md#access-and-the-schema) |
-| API tokens | Each token, a form for a new one, and revoke | `GET /api/tokens`, `POST /api/tokens`, `POST /api/tokens/{id}/revoke`; [`tokens`](../operate/lake-tables.md#access-and-the-schema) |
+| API tokens | Each token and what it is for: the API, agents (MCP), or the [alerts](../guides/receive-alerts.md) of one environment. A form for a new one, and revoke | `GET /api/tokens`, `POST /api/tokens`, `POST /api/tokens/{id}/revoke`; [`tokens`](../operate/lake-tables.md#access-and-the-schema) |
 
 The environment scopes of a user are `env_scopes`, the name
 `GET /api/users` shows. `POST /api/users` and `POST /api/users/{id}/scopes`

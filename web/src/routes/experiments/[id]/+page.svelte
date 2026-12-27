@@ -7,6 +7,7 @@
     import type { ExperimentDetail, Span } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import EvidencePanels from '#lib/components/EvidencePanels.svelte';
+    import RunAlerts from '#lib/components/RunAlerts.svelte';
     import StatusBadge from '#lib/components/StatusBadge.svelte';
     import Waterfall from '#lib/components/Waterfall.svelte';
     import SpanDrawer from '#lib/components/SpanDrawer.svelte';
@@ -90,6 +91,8 @@
             </b>
         </Panel>
     </MetaRow>
+
+    <RunAlerts run={exp.id} />
 
     <EvidencePanels evidence={detail.evidence ?? null} />
 

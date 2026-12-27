@@ -169,6 +169,10 @@
 //!   a new version deployed, from a person or a CI job; `GET
 //!   /api/changes?service=&environment=&from=&to=&limit=` lists them,
 //!   newest first. See `handlers::changes`.
+//! * `POST /api/alerts/alertmanager` (a token for alerts, and nothing
+//!   else): the alerts of Prometheus Alertmanager or Grafana, for the
+//!   environment of the token. `GET /api/alerts` (Viewer) lists them with
+//!   the run each was noticed in. See `handlers::alerts`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -325,6 +329,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, post};
 use axum::Router;
 
+pub use handlers::alerts::AlertLabels;
 use handlers::entities::{entities, entity_history, purge_entities};
 use handlers::experiments::{dimensions, experiment_detail, experiment_windows, experiments};
 use handlers::logs::{logs, logs_volume};
@@ -385,6 +390,10 @@ pub struct ApiState {
     entity_events: bool,
     /// The tokens for MCP made in the last minute, by user.
     mcp_creations: Arc<auth::McpCreations>,
+    /// Which labels of an alert name its service and its environment.
+    alert_labels: Arc<AlertLabels>,
+    /// How many alerts the receiver takes at once.
+    alert_gate: Arc<handlers::alerts::gate::Gate>,
 }
 
 impl ApiState {
@@ -436,6 +445,8 @@ impl ApiState {
             starmap_cache: Arc::default(),
             entity_events: false,
             mcp_creations: Arc::default(),
+            alert_labels: Arc::default(),
+            alert_gate: Arc::default(),
         }
     }
 
@@ -645,6 +656,13 @@ impl ApiState {
         }
     }
 
+    /// Read the service and the environment of an alert from these labels.
+    #[must_use]
+    pub fn with_alert_labels(mut self, labels: AlertLabels) -> Self {
+        self.alert_labels = Arc::new(labels);
+        self
+    }
+
     /// Point the passive risk scanner at a directory of Kubernetes manifests.
     #[must_use]
     pub fn with_manifests_dir(mut self, dir: Option<PathBuf>) -> Self {
@@ -698,6 +716,7 @@ impl ApiState {
             secure_cookies,
         )
         .with_manifests_dir(manifests_dir.clone())
+        .with_alert_labels(AlertLabels::from_env())
         .with_score_runtime(Arc::new(
             score::ScoreRuntime::open(
                 score_org_file,
@@ -847,6 +866,12 @@ fn routes() -> Router<ApiState> {
         .route(
             "/api/changes",
             get(handlers::changes::list).post(handlers::changes::record),
+        )
+        .route("/api/alerts", get(handlers::alerts::list))
+        .route(
+            "/api/alerts/alertmanager",
+            post(handlers::alerts::receive)
+                .layer(DefaultBodyLimit::max(handlers::alerts::MESSAGE_MAX_BYTES)),
         )
         .route("/api/forecast", get(forecast::forecast))
         .route("/api/runs/{id}/impact", get(forecast::run_impact))

@@ -20,7 +20,8 @@ pub(crate) const DELETE_SESSION: &str = "DELETE FROM sessions WHERE id_hash = ?"
 pub(crate) const DELETE_USER_SESSIONS: &str = "DELETE FROM sessions WHERE user_id = ?";
 
 pub(crate) const INSERT_TOKEN: &str = "INSERT INTO tokens (id, user_id, name, token_hash, \
-     created_at_ns, last_used_at_ns, revoked, expires_at_ns, kind) VALUES (?,?,?,?,?,?,?,?,?)";
+     created_at_ns, last_used_at_ns, revoked, expires_at_ns, kind, environment) \
+     VALUES (?,?,?,?,?,?,?,?,?,?)";
 
 pub(crate) const REVOKE_TOKEN: &str = "UPDATE tokens SET revoked = true WHERE id = ?";
 
@@ -75,7 +76,7 @@ pub(crate) const SESSION_WITH_USER: &str =
 /// user.
 pub(crate) const TOKEN_WITH_USER: &str =
     "SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, \
-            t.last_used_at_ns, t.revoked, t.expires_at_ns, t.kind, \
+            t.last_used_at_ns, t.revoked, t.expires_at_ns, t.kind, t.environment, \
             u.id AS u_id, u.username AS u_username, \
             u.password_hash AS u_password_hash, u.role AS u_role, \
             u.must_change AS u_must_change, u.disabled AS u_disabled, \
@@ -83,6 +84,15 @@ pub(crate) const TOKEN_WITH_USER: &str =
      FROM tokens t JOIN users u ON u.id = t.user_id \
      WHERE t.token_hash = ? AND t.revoked = false \
        AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?)";
+
+/// How many tokens of the kind `$1` open their route at the time `$2`, for
+/// the environments `$3` (a JSON list, or NULL for every one).
+pub(crate) const COUNT_LIVE_TOKENS_FOR: &str = "SELECT count(*) AS c \
+     FROM tokens t JOIN users u ON u.id = t.user_id \
+     WHERE t.kind = $1 AND t.revoked = false AND u.disabled = false \
+       AND (t.expires_at_ns IS NULL OR t.expires_at_ns > $2) \
+       AND ($3 IS NULL OR list_contains(\
+            from_json(CAST($3 AS VARCHAR), '[\"VARCHAR\"]'), t.environment))";
 
 /// The environments of the user `?`.
 pub(crate) const ENV_SCOPES: &str =
@@ -117,6 +127,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         USER_BY_ID,
         SESSION_WITH_USER,
         TOKEN_WITH_USER,
+        COUNT_LIVE_TOKENS_FOR,
         ENV_SCOPES
     ]
 }

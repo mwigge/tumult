@@ -38,6 +38,21 @@ column agentic_runs 5 resilience_score DOUBLE NOT NULL
 column agentic_runs 6 trace_id VARCHAR NULL
 column agentic_runs 7 replay_id VARCHAR NULL
 constraint agentic_runs PRIMARY KEY(run_id)
+table alert_events
+column alert_events 1 id VARCHAR NOT NULL
+column alert_events 2 source VARCHAR NOT NULL
+column alert_events 3 environment VARCHAR NOT NULL
+column alert_events 4 fingerprint VARCHAR NOT NULL
+column alert_events 5 name VARCHAR NOT NULL
+column alert_events 6 service VARCHAR NULL
+column alert_events 7 severity VARCHAR NULL
+column alert_events 8 summary VARCHAR NULL
+column alert_events 9 started_at_ns BIGINT NOT NULL
+column alert_events 10 resolved_at_ns BIGINT NULL
+column alert_events 11 first_seen_ns BIGINT NOT NULL
+column alert_events 12 last_seen_ns BIGINT NOT NULL
+column alert_events 13 notices BIGINT NOT NULL
+column alert_events 14 sent_json VARCHAR NOT NULL
 table approval_decisions
 column approval_decisions 1 run_id VARCHAR NOT NULL
 column approval_decisions 2 approver VARCHAR NOT NULL
@@ -774,6 +789,7 @@ column tokens 6 last_used_at_ns BIGINT NULL
 column tokens 7 revoked BOOLEAN NOT NULL
 column tokens 8 expires_at_ns BIGINT NULL
 column tokens 9 kind VARCHAR NULL DEFAULT 'api'
+column tokens 10 environment VARCHAR NULL
 table user_env_scopes
 column user_env_scopes 1 user_id VARCHAR NOT NULL
 column user_env_scopes 2 environment VARCHAR NOT NULL
@@ -920,4 +936,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 37
+schema_meta version 38

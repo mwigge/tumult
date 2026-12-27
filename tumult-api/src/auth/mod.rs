@@ -32,6 +32,7 @@ use tumult_auth::Role;
 
 pub(crate) use known_password::KnownPassword;
 pub use middleware::auth_middleware;
+pub(crate) use middleware::unauthorized;
 pub(crate) use route_table::template_of;
 pub use route_table::ROUTE_TABLE;
 pub use session::{change_password, login, logout, me, ChangePasswordRequest, LoginRequest};
@@ -77,6 +78,17 @@ pub struct Principal {
     /// The request came with an API token, and not with the session of a
     /// person who signed in.
     pub by_token: bool,
+}
+
+/// Who sends alerts: the holder of a token for alerts, which stands for one
+/// environment and no person. [`auth_middleware`] puts it on a request to the
+/// receiver of alerts, and no [`Principal`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AlertSender {
+    /// The environment of the token, and of every alert it sends.
+    pub(crate) environment: String,
+    /// The sha256 of the token, to note its use.
+    pub(crate) token_hash: String,
 }
 
 /// The agent a user acts through: the request came with a token for MCP.

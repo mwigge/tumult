@@ -297,6 +297,16 @@
     "div.shell > aside.side > nav.nav > span #23": {
       "display": "block"
     },
+    "div.shell > aside.side > nav.nav > a #24": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside.side > nav.nav > span #24": {
+      "display": "block"
+    },
     "div.shell > aside.side > button.theme": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",

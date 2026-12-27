@@ -207,16 +207,6 @@
     "div.shell > aside.side > nav.nav > span #15": {
       "display": "block"
     },
-    "div.shell > aside.side > nav.nav > a.active": {
-      "display": "flex",
-      "background-color": "rgb(28, 36, 44)",
-      "border-left": "2px solid rgb(94, 177, 239)",
-      "padding": "4px 20px",
-      "gap": "8px"
-    },
-    "div.shell > aside.side > nav.nav > a.active > span": {
-      "display": "block"
-    },
     "div.shell > aside.side > nav.nav > a #16": {
       "color": "rgb(139, 152, 165)",
       "display": "flex",
@@ -225,6 +215,16 @@
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #16": {
+      "display": "block"
+    },
+    "div.shell > aside.side > nav.nav > a.active": {
+      "display": "flex",
+      "background-color": "rgb(28, 36, 44)",
+      "border-left": "2px solid rgb(94, 177, 239)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside.side > nav.nav > a.active > span": {
       "display": "block"
     },
     "div.shell > aside.side > nav.nav > a #17": {
@@ -295,6 +295,16 @@
       "gap": "8px"
     },
     "div.shell > aside.side > nav.nav > span #23": {
+      "display": "block"
+    },
+    "div.shell > aside.side > nav.nav > a #24": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside.side > nav.nav > span #24": {
       "display": "block"
     },
     "div.shell > aside.side > button.theme": {

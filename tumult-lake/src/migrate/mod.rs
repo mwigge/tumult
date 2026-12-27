@@ -114,6 +114,11 @@ pub(crate) const STEPS: &[Step] = &[
         name: "experiment drafts",
         action: Action::Sql(include_str!("../../migrations/V37__experiment_drafts.sql")),
     },
+    Step {
+        number: 38,
+        name: "alert events",
+        action: Action::Sql(include_str!("../../migrations/V38__alert_events.sql")),
+    },
 ];
 
 /// One schema step.

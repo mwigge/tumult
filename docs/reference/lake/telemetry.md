@@ -3,7 +3,7 @@ title: Telemetry
 parent: Lake column reference
 grand_parent: Reference
 nav_order: 3
-summary: "The columns of spans, logs, metrics, version sightings, recorded changes and entities"
+summary: "The columns of spans, logs, metrics, version sightings, recorded changes, entities and alerts"
 ---
 
 # Telemetry
@@ -233,6 +233,27 @@ One row per change of a service that a person or a CI job recorded. A row is nev
 | `substantive` | `BOOLEAN` | yes | What the recorder declares: true substantive, false not. NULL lets the house rule decide. | `true` |
 | `recorded_by` | `VARCHAR` | no | Who recorded the change. | `ci-bot` |
 | `recorded_at_ns` | `BIGINT` | no | When it was recorded, in ns since 1970 UTC. | `1767225660000000000` |
+
+## `alert_events`
+
+One row per alert that Alertmanager or Grafana sent, from its start to its end. A repeat, or the word that it ended, changes its row. An alert that fires again is a new row.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `id` | `VARCHAR` | no | The id of the alert: a hash of its source, environment, fingerprint and start. | `alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34` |
+| `source` | `VARCHAR` | no | The kind of tool that sent it: `alertmanager` or `grafana`. | `alertmanager` |
+| `environment` | `VARCHAR` | no | The environment of the token it came with. | `staging` |
+| `fingerprint` | `VARCHAR` | no | What the source calls the set of labels of the alert. | `c5c1bd8d2f1f2a11` |
+| `name` | `VARCHAR` | no | The label `alertname`. | `CheckoutSlow` |
+| `service` | `VARCHAR` | yes | The service it is about, from the first label of the setting KRONIKA_ALERT_SERVICE_LABELS that is there. NULL when none is. | `checkout` |
+| `severity` | `VARCHAR` | yes | The label `severity`, in small letters. NULL when there is none. | `critical` |
+| `summary` | `VARCHAR` | yes | The annotation `summary`, at most 256 characters. Text of the source. | `Checkout answers slowly` |
+| `started_at_ns` | `BIGINT` | no | When it started, by the clock of the source, in ns since 1970 UTC. | `1795000000000000000` |
+| `resolved_at_ns` | `BIGINT` | yes | When it ended, in ns since 1970 UTC. NULL while it is open. | `NULL` |
+| `first_seen_ns` | `BIGINT` | no | When the first notice came, in ns since 1970 UTC. | `1795000030000000000` |
+| `last_seen_ns` | `BIGINT` | no | When the last notice came, in ns since 1970 UTC. | `1795014430000000000` |
+| `notices` | `BIGINT` | no | How many notices came. | `2` |
+| `sent_json` | `VARCHAR` | no | What the source sent, as JSON: at most 40 labels, the description, and the links to the runbook and the rule. Text of the source. | `{"labels":{"service":"checkout"}}` |
 
 ## `entity_versions`
 

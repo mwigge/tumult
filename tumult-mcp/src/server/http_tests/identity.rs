@@ -76,6 +76,7 @@ fn token(
         revoked,
         expires_at_ns,
         kind: kind.into(),
+        environment: None,
     };
     writer.create_token(&row).unwrap();
     secret

@@ -49,10 +49,16 @@ pub const TOKEN_FOR_API: &str = "api";
 /// server and opens no route of the HTTP API.
 pub const TOKEN_FOR_MCP: &str = "mcp";
 
+/// The kind of a token for alerts (schema v38): Alertmanager or Grafana sends
+/// its alerts with it. It opens that one route, for one environment.
+pub const TOKEN_FOR_ALERTS: &str = "alerts";
+
 /// An API token record (`tokens`): the kro_-prefixed token itself is never
 /// stored, only its sha256 hex. `expires_at_ns` is optional (schema v9):
 /// `None` means the token never expires (the pre-v9 behaviour). `kind` is
-/// [`TOKEN_FOR_API`] or [`TOKEN_FOR_MCP`] (schema v35).
+/// [`TOKEN_FOR_API`], [`TOKEN_FOR_MCP`] (schema v35) or [`TOKEN_FOR_ALERTS`]
+/// (schema v38). `environment` is the one environment of a token for alerts,
+/// `None` for every other kind.
 #[derive(Debug, Clone)]
 pub struct TokenRow {
     pub id: String,
@@ -64,6 +70,7 @@ pub struct TokenRow {
     pub revoked: bool,
     pub expires_at_ns: Option<i64>,
     pub kind: String,
+    pub environment: Option<String>,
 }
 
 impl Writer {
@@ -189,7 +196,8 @@ impl Writer {
                 token.last_used_at_ns,
                 token.revoked,
                 token.expires_at_ns,
-                token.kind
+                token.kind,
+                token.environment
             ],
         )?;
         Ok(())
@@ -407,6 +415,26 @@ impl Reader {
             .map(|r| (row_to_token(r), row_to_user_joined(r))))
     }
 
+    /// How many tokens for alerts may send at `now_ns` for the environments
+    /// `envs`, or for any when it is empty: not revoked, not expired, and of
+    /// a user who is not disabled.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn live_alert_tokens(&self, envs: &[String], now_ns: i64) -> Result<u64, StoreError> {
+        let envs = if envs.is_empty() {
+            SqlParam::Null
+        } else {
+            SqlParam::text_list(envs)
+        };
+        let kind = SqlParam::Text(TOKEN_FOR_ALERTS.to_string());
+        let rows = self.query_json_rows_bound(
+            sql::auth::COUNT_LIVE_TOKENS_FOR,
+            &[kind, SqlParam::Int(now_ns), envs],
+        )?;
+        Ok(rows.first().and_then(|r| r["c"].as_u64()).unwrap_or(0))
+    }
+
     /// A user's allowed environments (one row each); empty means the user
     /// is allowed in every environment.
     ///
@@ -474,5 +502,6 @@ fn row_to_token(v: &serde_json::Value) -> TokenRow {
         expires_at_ns: v["expires_at_ns"].as_i64(),
         // A token stored without a kind is one for the API, as it was.
         kind: v["kind"].as_str().unwrap_or(TOKEN_FOR_API).to_string(),
+        environment: v["environment"].as_str().map(str::to_string),
     }
 }

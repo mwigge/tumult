@@ -579,6 +579,7 @@ async fn add_token_with_expiry(
         revoked: false,
         expires_at_ns,
         kind: tumult_lake::TOKEN_FOR_API.into(),
+        environment: None,
     };
     let hash = row.token_hash.clone();
     exec_write(srv, move |w| {

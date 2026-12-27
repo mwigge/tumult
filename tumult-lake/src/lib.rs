@@ -50,6 +50,8 @@
 //!   this is what `tumult-clickhouse` does.
 
 #[cfg(feature = "duckdb")]
+mod alerts;
+#[cfg(feature = "duckdb")]
 pub mod approvals;
 #[cfg(feature = "duckdb")]
 pub mod arrow_convert;
@@ -139,11 +141,15 @@ mod write_open;
 mod writer;
 
 #[cfg(feature = "duckdb")]
+pub use alerts::{
+    AlertFilter, AlertNotice, AlertRun, AlertSource, AlertsKept, StoredAlert, ALERT_AFTER_RUN,
+};
+#[cfg(feature = "duckdb")]
 pub use approvals::{
     approval_pin, ApprovalDecision, ApprovalRequest, BoundTo, CanonicalPin, NewBinding, Release,
 };
 #[cfg(feature = "duckdb")]
-pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_API, TOKEN_FOR_MCP};
+pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_ALERTS, TOKEN_FOR_API, TOKEN_FOR_MCP};
 pub use backend::{AnalyticsBackend, StoreStats};
 #[cfg(feature = "duckdb")]
 pub use changes::{ChangeFilter, ChangeSource, ServiceChange};

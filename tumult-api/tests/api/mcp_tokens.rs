@@ -389,6 +389,7 @@ async fn stored_tokens(srv: &TestServer, user_id: &str, count: usize) -> Vec<Str
             revoked: false,
             expires_at_ns: None,
             kind: tumult_lake::TOKEN_FOR_MCP.into(),
+            environment: None,
         };
         ids.push(row.id.clone());
         exec_write(srv, move |w| {

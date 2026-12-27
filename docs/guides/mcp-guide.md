@@ -645,8 +645,8 @@ Each user makes their own, signed in with a session or a token for the API.
 It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. Its
 name has 1 to 128 characters, with no control or format character. A user
 holds at most 20 live tokens for MCP; the 21st gets a 409. An admin may make
-one for any user, within the same 20. The form on the Users page makes
-tokens for the API only, for now.
+one for any user, within the same 20, also with the form on the Users
+page: choose **agents (MCP)** under **For**.
 
 ```bash
 curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
