@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-27
+
 An experiment now runs only the tools Tumult provides, and an agent asks for a run in place of starting one. Read [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md) before you upgrade: it has one row for each breaking change, with who it touches and what to do.
 
 ### Breaking changes
