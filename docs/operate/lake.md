@@ -54,7 +54,7 @@ Every table, what one row is, and a run traced through them:
 
 ## The schema version
 
-Tumult 3.1.3 writes schema v38.
+Tumult 3.1.4 writes schema v38.
 
 | Tumult | Schema |
 |---|---|
@@ -68,7 +68,7 @@ Tumult 3.1.3 writes schema v38.
 | 3.0.10 to 3.1.0 | v33 |
 | 3.1.1 | v34 |
 | 3.1.2 | v37 |
-| 3.1.3 | v38 |
+| 3.1.4 | v38 |
 
 `GET /readyz` shows it as `schema`, and each open logs it in
 `lake.store.opened`. Two tables keep it:
