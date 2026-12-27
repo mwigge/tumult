@@ -119,7 +119,7 @@ async fn an_answer_with_a_warning_is_a_partial_one() {
 #[tokio::test]
 async fn the_name_and_the_roles_of_a_user_are_short_and_show_every_character() {
     let role = r#"{"role":{"name":"r\u202e\u0000ole"}}"#;
-    let roles = vec![role; 12].join(",");
+    let roles = [role; 12].join(",");
     let name = r"a\u001b[31m\nb".to_string() + &"é".repeat(300);
     let me = format!(
         r#"{{"status":"success","data":{{"name":"{name}","serviceAccountRoles":[{roles}]}}}}"#

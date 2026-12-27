@@ -258,12 +258,12 @@ fn judge_status(status: StatusCode, headers: &HeaderMap) -> Result<(), Problem> 
 /// at most [`LONGEST_RETRY_AFTER`].
 fn retry_after(headers: &HeaderMap, now: DateTime<Utc>) -> Option<Duration> {
     let asked = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
-    let wait = match asked.parse() {
-        Ok(seconds) => Duration::from_secs(seconds),
-        Err(_) => {
-            let until = DateTime::parse_from_rfc2822(asked).ok()?;
-            (until.to_utc() - now).to_std().unwrap_or_default()
-        }
+    let wait = if let Ok(seconds) = asked.parse() {
+        Duration::from_secs(seconds)
+    } else {
+        let until = DateTime::parse_from_rfc2822(asked).ok()?;
+        // A date that is over asks for no wait.
+        (until.to_utc() - now).to_std().unwrap_or_default()
     };
     Some(wait.min(LONGEST_RETRY_AFTER))
 }
