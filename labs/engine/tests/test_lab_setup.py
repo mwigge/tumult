@@ -448,6 +448,8 @@ def test_the_tour_gets_a_token_for_mcp_of_an_operator_of_its_own(tmp_path, daemo
     # The least role that may start a run, in every environment, as the
     # run tool asks for. No admin and no approver.
     assert roles(daemon) == {"demo-tour": ("operator", [])}
+    # A service: it has a token, and nobody needs its password.
+    assert daemon.users["demo-tour"]["password"] == GENERATED
     row = daemon.minted[held(tmp_path)]
     assert (row["user_id"], row["kind"]) == ("id-demo-tour", "mcp")
     # Under the 90 days tumultd gives at most.
@@ -768,6 +770,7 @@ def test_main_without_a_folder_of_slos_says_it_saves_none(
     monkeypatch.setenv("KRONIKA_URL", daemon.url)
     monkeypatch.setenv("KRONIKA_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("DEMO_PASSWORD", PASSWORD)
     monkeypatch.delenv("LAB_SLO_DIR", raising=False)
     lab_setup.main()
     assert capsys.readouterr().out.splitlines()[-1] == (
