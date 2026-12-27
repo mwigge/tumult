@@ -43,8 +43,6 @@ jobs:
           # macOS
           - target: aarch64-apple-darwin
             os: macos-latest
-          - target: x86_64-apple-darwin
-            os: macos-latest
 
           # Linux (GNU — x86_64 only, ARM64 uses musl for DuckDB compat)
           - target: x86_64-unknown-linux-gnu
@@ -747,9 +745,9 @@ jobs:
 
             See assets below. One-liner install:
 
-            macOS (Intel/Apple Silicon):
+            macOS (Apple silicon):
             ```bash
-            curl -fsSL https://github.com/mwigge/tumult/releases/download/v${{ steps.version.outputs.version }}/tumult-v${{ steps.version.outputs.version }}-$(uname -m | sed 's/arm64/aarch64/')-apple-darwin.tar.gz | tar xz && sudo mkdir -p /usr/local/bin && sudo mv tumult-*/tumult tumult-*/tumult-net-proxyd /usr/local/bin/
+            curl -fsSL https://github.com/mwigge/tumult/releases/download/v${{ steps.version.outputs.version }}/tumult-v${{ steps.version.outputs.version }}-aarch64-apple-darwin.tar.gz | tar xz && sudo mkdir -p /usr/local/bin && sudo mv tumult-*/tumult tumult-*/tumult-net-proxyd /usr/local/bin/
             ```
 
             Linux (x86_64 and ARM64, any distribution):

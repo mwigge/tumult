@@ -68,7 +68,6 @@ No Rust? Each [release](https://github.com/mwigge/tumult/releases) has
 | Linux on Intel or AMD | `x86_64-unknown-linux-musl` |
 | Linux on ARM | `aarch64-unknown-linux-musl` |
 | Mac with an M chip | `aarch64-apple-darwin` |
-| Mac with an Intel chip | `x86_64-apple-darwin` |
 
 The `musl` archives start on every Linux, old or new. The
 `x86_64-unknown-linux-gnu` archive needs glibc 2.39 or newer: it starts on

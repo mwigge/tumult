@@ -12,17 +12,23 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-VERSION = "3.1.1"
+VERSION = "3.1.2"
 ASSETS = {
     "x86_64": (
         "x86_64",
-        "068eb9e2c387b19e1fb591af29366dd94c6aa801a0470962ee6f6c9ab7128ef4",
+        "812b5dfed357ea03184ad795fd16928290a48dd7f0bec74d63333da60a07405b",
     ),
     "aarch64": (
         "aarch64",
-        "0111ae3d12c8ed3400aa573a433619daa4fb26f0380d7887e3a9e9bd3af55e95",
+        "2283e5d0e85642d032d4045f5b342c52cd80ce4ca107c1cd322f28b2c6694d9e",
     ),
 }
+
+
+# The largest archive and the largest program that are taken. 3.1.2 has 76 MB
+# and 209 MB. release.yml reads each archive of a release by these limits.
+MAX_ARCHIVE = 200_000_000
+MAX_PROGRAM = 500_000_000
 
 
 def asset_name(architecture: str) -> str:
@@ -30,8 +36,33 @@ def asset_name(architecture: str) -> str:
     return f"tumult-v{VERSION}-{architecture}-unknown-linux-musl"
 
 
+def programs(data: bytes, name: str) -> dict[str, bytes]:
+    """The two programs of the archive `data`, whose folder is `name`.
+
+    Only these regular files are read; paths are never extracted.
+    """
+    if len(data) > MAX_ARCHIVE:
+        raise RuntimeError(f"The Tumult archive is over {MAX_ARCHIVE} bytes.")
+    found = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for binary in ("tumult", "tumult-net-proxyd"):
+            member = archive.getmember(f"{name}/{binary}")
+            if not member.isfile():
+                raise RuntimeError(f"{binary} in the Tumult archive is no file.")
+            if member.size > MAX_PROGRAM:
+                raise RuntimeError(
+                    f"{binary} has {member.size} bytes, over the {MAX_PROGRAM} "
+                    "that this lab takes."
+                )
+            source = archive.extractfile(member)
+            if source is None:
+                raise RuntimeError("Missing Tumult executable.")
+            found[binary] = source.read()
+    return found
+
+
 def main() -> None:
-    """Only verified executable members are copied; paths are never extracted."""
+    """Copy the programs of the verified archive to the system path."""
     machine = platform.machine()
     if machine not in ASSETS:
         raise RuntimeError("This lab supports Linux amd64 and arm64 containers.")
@@ -40,20 +71,13 @@ def main() -> None:
     url = f"https://github.com/mwigge/tumult/releases/download/v{VERSION}/{name}.tar.gz"
     # URL components above are fixed release constants; SHA256 verifies the body.
     with urllib.request.urlopen(url, timeout=120) as response:  # nosec B310
-        data = response.read(100_000_001)
-    if len(data) > 100_000_000 or hashlib.sha256(data).hexdigest() != checksum:
+        data = response.read(MAX_ARCHIVE + 1)
+    if hashlib.sha256(data).hexdigest() != checksum:
         raise RuntimeError("Tumult release checksum verification failed.")
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-        for binary in ("tumult", "tumult-net-proxyd"):
-            member = archive.getmember(f"{name}/{binary}")
-            if not member.isfile() or member.size > 150_000_000:
-                raise RuntimeError("Unexpected Tumult archive member.")
-            source = archive.extractfile(member)
-            if source is None:
-                raise RuntimeError("Missing Tumult executable.")
-            target = Path("/usr/local/bin") / binary
-            target.write_bytes(source.read())
-            target.chmod(0o755)
+    for binary, content in programs(data, name).items():
+        target = Path("/usr/local/bin") / binary
+        target.write_bytes(content)
+        target.chmod(0o755)
 
 
 if __name__ == "__main__":
