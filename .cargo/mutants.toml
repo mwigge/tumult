@@ -158,6 +158,13 @@ exclude_re = [
     "tumult-lake/src/lake_lock\\.rs.*replace < with <= in (until_done|Patience::lasts_for_a_writer)",
     # An approval that ends at the very nanosecond in which the clock is read.
     "tumult-ingest/src/runs/queue/dispatch\\.rs.*replace > with >= in RunQueue::dispatch_approved",
+    # Two hashes kept at the same instant: either may go as the oldest.
+    "tumult-mcp/src/server/hashes\\.rs.*replace < with <= in Hashes::keep_at",
+    # It keeps a rare lock-up away from the tests of this crate. No test can
+    # make the lock-up on purpose.
+    "tumult-otel/src/logging/testing\\.rs.*replace never_drop with \\(\\)",
+    # The defaults name nothing already, so an empty list is the same code.
+    "tumult-plugin/src/native\\.rs.*replace NativeExecutor::(target_ports|absent_means_all) -> .* with Vec::leak\\(Vec::new\\(\\)\\)",
     # Two different open flags again.
     "tumult-lake/src/lake_lock\\.rs.*replace \\| with \\^ in open_regular",
     # `<=` differs at one instant only, and the pause is how often a reader
