@@ -20,7 +20,7 @@ A result of **deviated** is an expected learning outcome: the objective failed d
 - History is limited to 200 saved runs. Export evidence before intentionally resetting storage when that limit is reached.
 - Cloud tutors receive the question and run context when you press **Ask tutor**. Guided experiments need no model traffic. Live paid-provider inference has not been validated with customer credentials.
 
-For each completed run, use **Export evidence** for JSON, **Experiment definition** for the generated `.toon` definition, and **Tumult journal** for native execution evidence when available. Download files before resetting storage. The native format is described in the [Tumult experiment-format guide](https://github.com/mwigge/tumult/blob/v3.1.1/docs/guides/experiment-format.md).
+For each completed run, use **Export evidence** for JSON, **Experiment definition** for the generated `.toon` definition, and **Tumult journal** for native execution evidence when available. Download files before resetting storage. The native format is described in the [Tumult experiment-format guide](https://github.com/mwigge/tumult/blob/v3.1.2/docs/guides/experiment-format.md).
 
 ## Runtime configuration
 
