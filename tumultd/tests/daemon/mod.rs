@@ -4,11 +4,12 @@
 // Each test binary uses its own part of this module.
 #![allow(dead_code)]
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -20,18 +21,37 @@ pub const WITHIN: Duration = Duration::from_secs(60);
 
 /// A loopback port for one daemon of these tests. It lies below the ports
 /// that a system gives out by itself, so no client and no other listener gets
-/// it before the daemon binds it. Each test process has a hundred ports to
-/// itself, and takes each port once.
+/// it before the daemon binds it. Two test processes can start at the same
+/// port, so each keeps the ones it took for itself: see [`claim`].
 fn free_port() -> u16 {
     static TAKEN: AtomicU32 = AtomicU32::new(0);
     let first = std::process::id() % 120 * 100;
     loop {
         let next = first + TAKEN.fetch_add(1, Ordering::Relaxed);
         let port = u16::try_from(20_000 + next % 12_000).expect("a port");
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+        if claim(port) && TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }
     }
+}
+
+/// Take `port` for this test process until it ends, with a lock on a file
+/// that every test process knows. False when it is taken. Without it a test
+/// could reach the daemon of another one, which binds the port first.
+pub fn claim(port: u16) -> bool {
+    static CLAIMED: Mutex<Vec<File>> = Mutex::new(Vec::new());
+    let path = std::env::temp_dir().join(format!("tumultd-test-port-{port}.lock"));
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .expect("the lock file of a port");
+    let free = file.try_lock().is_ok();
+    if free {
+        CLAIMED.lock().expect("the claimed ports").push(file);
+    }
+    free
 }
 
 /// Make the user `name` with the role `role` in the lake of `dir`; its
