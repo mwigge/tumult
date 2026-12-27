@@ -1,0 +1,41 @@
+[package]
+name = "tumult-connect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The one way of Tumult out to the observability and incident tools a team already uses"
+
+[dependencies]
+# The rules on the operator file, on the key file and on addresses.
+tumult-core = { path = "../tumult-core" }
+# The client that connects only to an address that was judged.
+tumult-http = { path = "../tumult-http" }
+# The characters of a text from outside that a reader can not see.
+tumult-graph = { path = "../tumult-graph" }
+reqwest = { workspace = true }
+# The reason rustls gives when a certificate is refused. The version reqwest
+# uses; it brings no provider of its own.
+rustls = { version = "0.23", default-features = false }
+url = "2"
+toml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tokio = { version = "1", features = ["time"] }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
+tumult-test-utils = { path = "../tumult-test-utils", features = ["tls"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net"] }
+tempfile = { workspace = true }
+# A server over TLS on loopback, as tumultd serves, with its provider.
+axum = { workspace = true }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
+
+[lints]
+workspace = true

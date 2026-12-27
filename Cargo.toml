@@ -28,6 +28,8 @@ members = [
     # "tumult-kafka",
     # HTTP check, send and wait, under the host rules of the tool policy
     "tumult-http",
+    # The one way out to the observability and incident tools of a team
+    "tumult-connect",
     # Phase 3
     "tumult-mcp",
     # Phase 4

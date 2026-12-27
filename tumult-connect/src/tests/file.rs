@@ -1,0 +1,229 @@
+//! The connectors file: what is taken, and what is refused with which words.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use tumult_test_utils::EnvGuard;
+
+use super::write_private;
+use crate::{home_file, named_file, Connectors, Feed, FileError, Kind, CONNECTORS_VARIABLE};
+
+const WHOLE: &str = r#"
+[[connector]]
+name = "signoz-demo"
+kind = "signoz"
+url = "http://signoz:8080"
+private_address = true
+environment = "demo"
+key_file = "/etc/tumult/keys/signoz"
+read = ["alerts", "services", "calls", "metrics"]
+write_back = true
+
+[[connector]]
+name = "signoz.cloud_2"
+kind = "signoz"
+url = "https://team.signoz.example"
+environment = "production"
+key_file = "/etc/tumult/keys/cloud"
+read = ["alerts"]
+"#;
+
+fn read(text: &str) -> Result<Connectors, FileError> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("connectors.toml");
+    write_private(&path, text);
+    Connectors::read(&path)
+}
+
+/// Why `text` is not valid.
+fn refused(text: &str) -> String {
+    match read(text) {
+        Err(FileError::NotValid { reason, .. }) => reason,
+        other => panic!("it was not refused as not valid: {other:?}"),
+    }
+}
+
+#[test]
+fn a_file_gives_each_connector_as_it_is_written_and_write_back_is_off_when_not_said() {
+    let connectors = read(WHOLE).unwrap();
+
+    let [demo, cloud] = connectors.all() else {
+        panic!("{connectors:?}");
+    };
+    assert_eq!(demo.name, "signoz-demo");
+    assert_eq!(demo.kind, Kind::Signoz);
+    assert_eq!(demo.url.as_str(), "http://signoz:8080/");
+    assert_eq!(demo.environment, "demo");
+    assert_eq!(demo.key_file, Path::new("/etc/tumult/keys/signoz"));
+    let names: Vec<&str> = demo.read.iter().map(|feed| feed.name()).collect();
+    assert_eq!(names, ["alerts", "services", "calls", "metrics"]);
+    assert!(demo.private_address && demo.write_back);
+    assert!(!cloud.private_address && !cloud.write_back);
+    assert_eq!(cloud.read, [Feed::Alerts]);
+    assert_eq!(connectors.find("signoz.cloud_2").unwrap(), cloud);
+}
+
+#[test]
+fn a_name_that_is_not_in_the_file_is_told_with_the_names_that_are() {
+    let told = read(WHOLE).unwrap().find("signoz").unwrap_err().to_string();
+    assert!(told.contains("the name 'signoz'"), "{told}");
+    assert!(
+        told.ends_with("The file has: signoz-demo, signoz.cloud_2"),
+        "{told}"
+    );
+
+    let empty = read("").unwrap().find("signoz").unwrap_err().to_string();
+    assert!(empty.ends_with("The file has no connector"), "{empty}");
+}
+
+/// [`WHOLE`] with `new` for each `old`.
+fn with(old: &str, new: &str) -> String {
+    assert!(WHOLE.contains(old), "{old}");
+    WHOLE.replace(old, new)
+}
+
+#[test]
+fn each_entry_that_is_not_valid_is_refused_with_what_to_write() {
+    let long = "n".repeat(65);
+    for (text, words) in [
+        (
+            with("signoz.cloud_2", "signoz-demo"),
+            "two connectors have the name 'signoz-demo'",
+        ),
+        (
+            with("signoz.cloud_2", "my signoz"),
+            "connector 2 has a name that is not valid",
+        ),
+        (
+            with("signoz.cloud_2", ""),
+            "connector 2 has a name that is not valid",
+        ),
+        (
+            with("signoz.cloud_2", &long),
+            "connector 2 has a name that is not valid",
+        ),
+        (with("private_address = true", ""), "Use https"),
+        (
+            with("http://signoz:8080", "ftp://signoz"),
+            "url is not valid",
+        ),
+        (
+            with("http://signoz:8080", "http:signoz"),
+            "url is not valid",
+        ),
+        (
+            with("http://signoz:8080", "http://169.254.169.254"),
+            "metadata address",
+        ),
+        (
+            with("http://signoz:8080", "http://signoz/?key=abc"),
+            "after ? or #",
+        ),
+        (
+            with("http://signoz:8080", "http://signoz/#abc"),
+            "after ? or #",
+        ),
+        (with("\"demo\"", "\"my demo\""), "environment is not valid"),
+        (with("[\"alerts\"]", "[]"), "read is empty"),
+    ] {
+        let reason = refused(&text);
+        assert!(reason.contains(words), "{words}: {reason}");
+    }
+    assert!(refused(&with("[\"alerts\"]", "[]")).starts_with("connector 'signoz.cloud_2': "));
+    let longest = "n".repeat(64);
+    assert!(read(&with("signoz.cloud_2", &longest)).is_ok());
+}
+
+#[test]
+fn a_field_that_is_not_known_or_not_there_is_refused_with_its_line() {
+    let unknown = refused(&with("write_back = true", "wirte_back = true"));
+    assert!(
+        unknown.starts_with("line 10: unknown field `wirte_back`"),
+        "{unknown}"
+    );
+    let outside = refused("hosts = []");
+    assert!(
+        outside.starts_with("line 1: unknown field `hosts`"),
+        "{outside}"
+    );
+    let missing = refused(&with("environment = \"demo\"\n", ""));
+    assert!(missing.contains("missing field `environment`"), "{missing}");
+}
+
+#[test]
+fn a_key_in_the_wrong_place_is_not_repeated() {
+    const KEY: &str = "k3y-in-the-wrong-place";
+    for (old, new) in [
+        ("\"/etc/tumult/keys/signoz\"", format!("\"{KEY}\"")),
+        ("write_back = true", format!("write_back = \"{KEY}\"")),
+        (
+            "private_address = true",
+            format!("private_address = \"{KEY}\""),
+        ),
+        (
+            "\"http://signoz:8080\"",
+            format!("\"http://u:{KEY}@signoz\""),
+        ),
+        (
+            "\"http://signoz:8080\"",
+            format!("\"http://signoz?key={KEY}\""),
+        ),
+        ("\"signoz\"", format!("\"{KEY}\"")),
+        ("\"metrics\"", format!("\"{KEY}\"")),
+        ("\"demo\"", format!("\"{KEY} \"")),
+        ("write_back = true", format!("write_back = {KEY}")),
+    ] {
+        let error = read(&with(old, &new)).unwrap_err();
+        assert!(!format!("{error} {error:?}").contains(KEY), "{error}");
+    }
+    let relative = refused(&with("/etc/tumult/keys/signoz", KEY));
+    assert!(relative.contains("full path"), "{relative}");
+    let kind = refused(&with("\"signoz\"", "\"zabbix\""));
+    assert_eq!(kind, "line 4: a value is not `signoz`");
+}
+
+#[test]
+fn a_file_that_others_may_write_or_that_is_no_file_is_not_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("connectors.toml");
+    let missing = Connectors::read(&path).unwrap_err();
+    assert_eq!(missing, FileError::Missing(path.clone()));
+    assert!(missing.to_string().contains("Make one"), "{missing}");
+
+    write_private(&path, WHOLE);
+    assert_eq!(Connectors::read(&path).unwrap().path(), path);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let open = Connectors::read(&path).unwrap_err().to_string();
+    assert!(
+        open.contains("others than its owner may write the connectors file"),
+        "{open}"
+    );
+    let folder = Connectors::read(dir.path()).unwrap_err().to_string();
+    assert!(
+        folder.contains("the connectors file is not a regular file"),
+        "{folder}"
+    );
+
+    std::fs::write(&path, [0xff, 0xfe]).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let binary = Connectors::read(&path).unwrap_err().to_string();
+    assert!(binary.contains("not UTF-8"), "{binary}");
+}
+
+#[test]
+fn a_flag_names_the_file_before_the_variable_and_an_empty_name_is_none() {
+    let mut env = EnvGuard::lock();
+    env.set(CONNECTORS_VARIABLE, "/from/the/variable");
+    assert_eq!(
+        named_file(Some(PathBuf::from("/from/the/flag"))),
+        Some(PathBuf::from("/from/the/flag"))
+    );
+    assert_eq!(named_file(None), Some(PathBuf::from("/from/the/variable")));
+    env.set(CONNECTORS_VARIABLE, "");
+    assert_eq!(named_file(None), None);
+    env.set("HOME", "/home-of-the-test");
+    assert_eq!(
+        home_file(),
+        Some(PathBuf::from("/home-of-the-test/.tumult/connectors.toml"))
+    );
+}

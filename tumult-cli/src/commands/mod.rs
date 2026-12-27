@@ -9,6 +9,7 @@ mod autopilot;
 mod change;
 mod chaosgraph;
 mod compliance;
+mod connector;
 mod daemon_client;
 mod dora;
 mod events;
@@ -92,6 +93,7 @@ pub use chaosgraph::{
     cmd_chaosgraph_coverage_gaps, cmd_chaosgraph_neighbors, cmd_chaosgraph_query,
 };
 pub use compliance::cmd_compliance;
+pub use connector::{cmd_connector_check, cmd_connector_list};
 pub use dora::{
     cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
 };

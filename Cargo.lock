@@ -7804,6 +7804,7 @@ dependencies = [
  "tumult-authoring",
  "tumult-clickhouse",
  "tumult-compliance",
+ "tumult-connect",
  "tumult-core",
  "tumult-exec",
  "tumult-ingest",
@@ -7881,6 +7882,30 @@ dependencies = [
  "typst-pdf",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "tumult-connect"
+version = "3.1.2"
+dependencies = [
+ "async-trait",
+ "axum",
+ "axum-server",
+ "chrono",
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tumult-core",
+ "tumult-graph",
+ "tumult-http",
+ "tumult-test-utils",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -8412,6 +8437,7 @@ dependencies = [
  "tumult-api",
  "tumult-auth",
  "tumult-compliance",
+ "tumult-connect",
  "tumult-core",
  "tumult-exec",
  "tumult-ingest",

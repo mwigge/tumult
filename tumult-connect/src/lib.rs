@@ -1,0 +1,35 @@
+//! The one way of Tumult out to the tools a team already uses, such as
+//! `SigNoz`.
+//!
+//! An operator writes each tool in one file ([`Connectors`]). A tool is a
+//! [`Source`]: it is checked, read, and written to when the file says so.
+//! Every request goes through one guarded client:
+//!
+//! - It reaches only the host in the file, and never a metadata address.
+//! - It follows no redirect and uses no proxy.
+//! - It bounds the time and the size of an answer.
+//! - It reads the key from its file at each request. The key is in no error
+//!   and in no answer that it returns.
+//!
+//! What a tool answers is data of others. Nothing here shows it but
+//! [`OutsideText`], which is short and has no character a reader can not
+//! see.
+
+mod client;
+mod file;
+mod key;
+mod outside;
+mod problem;
+mod signoz;
+mod source;
+
+pub use client::Limits;
+pub use file::{
+    home_file, named_file, Connector, Connectors, FileError, Kind, CONNECTORS_VARIABLE,
+};
+pub use outside::OutsideText;
+pub use problem::{Certificate, Problem};
+pub use source::{open, open_with, Access, Checked, Fact, Facts, Feed, RunMark, Source};
+
+#[cfg(all(test, unix))]
+mod tests;

@@ -11,8 +11,8 @@ use tumult_compliance::dora::oscal_catalog::ProfileKind;
 use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
-    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, DoraAction,
-    DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
+    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, ConnectorAction,
+    DoraAction, DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
     IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
     OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackAction,
     RollbackStrategy, SloAction, StoreAction, ToolsAction, TopologyAction, TrendFormat,
@@ -629,6 +629,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     limit,
                     format.as_str(),
                 )?;
+            }
+        },
+        Commands::Connector { action } => match action {
+            ConnectorAction::List { file } => commands::cmd_connector_list(file.path)?,
+            ConnectorAction::Check { name, file } => {
+                commands::cmd_connector_check(&name, file.path).await?;
             }
         },
         Commands::Org { action } => match action {
