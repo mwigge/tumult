@@ -170,6 +170,10 @@ def check_addresses(clone):
         "  User:      admin\n  Password:  admin\n" in hints,
         "the hints say to sign in as admin with the password admin",
     )
+    clone.line(
+        "  User:      admin@tumult.local\n  Password:  Tumult-local-1\n" in hints,
+        "the hints say how to sign in to SigNoz",
+    )
 
 
 def signs_in(name):
