@@ -61,6 +61,9 @@ const TABLES: &[&str] = &[
     "autopilot_change_events",
     "graph_nodes",
     "graph_edges",
+    // What each source of the declared topology declares.
+    "topology_services",
+    "topology_dependencies",
     "agentic_runs",
     "agentic_contract_outcomes",
     "agentic_fault_applications",

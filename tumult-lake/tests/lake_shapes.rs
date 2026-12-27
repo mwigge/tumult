@@ -366,7 +366,7 @@ fn assert_upgrades_to_a_fresh_lake(name: &str) {
             "35 token kind",
             "36 approval binding",
             "37 experiment drafts",
-            "38 alert events"
+            "39 topology by source"
         ],
         "the steps the open of the shape {name} ran"
     );

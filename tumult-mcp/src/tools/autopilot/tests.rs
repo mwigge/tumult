@@ -193,7 +193,7 @@ fn decision_bound(id: &str, verdict: &str, playbook: &str, policy_hash: &str) ->
 fn once_without_execute_records_decisions_and_graph_lineage() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = seed_broken_store(dir.path());
-    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let _plugins = with_plugin_catalog(dir.path());
     let policy_path = write_enabled_policy(dir.path());
 
@@ -572,7 +572,7 @@ fn export_writes_both_parquet_tables() {
 fn once_with_enactment_in_flight_vetoes_enact_verdicts() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = seed_broken_store(dir.path());
-    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let _plugins = with_plugin_catalog(dir.path());
     let policy_path = write_enabled_policy(dir.path());
 
@@ -621,7 +621,7 @@ fn once_with_enactment_in_flight_vetoes_enact_verdicts() {
 fn the_line_of_a_veto_on_another_rule_is_the_rule_alone() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = seed_broken_store(dir.path());
-    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let _plugins = with_plugin_catalog(dir.path());
     let policy_path = write_enabled_policy(dir.path());
 
@@ -993,7 +993,7 @@ fn broken_store_with_policy(
     crate::tools::test_support::PluginsGuard,
 ) {
     let db = seed_broken_store(dir);
-    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let env = crate::tools::test_support::catalog_guard(
         dir,
         &[("test-topology-plugin", &["test-inject"])],
@@ -1102,7 +1102,7 @@ fn an_approved_decision_of_another_trigger_into_a_broken_service_is_vetoed() {
     // `d-prop` is a staleness decision on svc:db, and svc:db has a break.
     let (db, policy_path) = approvable_decision(dir.path());
     seed_broken_store(dir.path());
-    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
 
     let err = autopilot_respond(
         db.to_str().unwrap(),
@@ -1205,7 +1205,7 @@ fn changed_db_with_policy(
     limits: &str,
 ) -> (std::path::PathBuf, LoadedPolicy) {
     let db = empty_store(dir);
-    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let mut exp = guarded_playbook();
     exp.regulatory = Some(RegulatoryMapping {
         frameworks: vec!["DORA".into()],
@@ -2370,7 +2370,8 @@ fn a_change_over_mcp_does_not_read_a_playbook_outside_the_workspace() {
         let name = &fenced.names()[at];
         let workspace = fenced.workspace();
         let db = empty_store(&workspace);
-        crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+        crate::tools::topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None)
+            .unwrap();
         tumult_lake::AnalyticsStore::open(&db)
             .unwrap()
             .record_change_event("db", now_ns() - HOUR_NS, "deploy", None)

@@ -70,12 +70,16 @@
 //!   compatibility view of the Star Map: nodes from `service_name` and the
 //!   target system of the naming contract (ids as on the Star Map),
 //!   edges from parent→child span joins and service→target calls.
-//! * `POST /api/topology` (Admin, unscoped): a topology TOML in the body
-//!   replaces the declared topology, as `tumult topology import` does
-//!   while the daemon is stopped. `400` names what the parser refused.
-//! * `GET /api/topology/suggest?range=` (Operator, unscoped): the
-//!   declared topology with the calls between services it does not
-//!   declare, as a topology TOML to review before `tumult topology
+//! * `POST /api/topology?source=` (Admin, unscoped): a topology TOML in the
+//!   body replaces what the source declared, `file` when none is named, as
+//!   `tumult topology import` does while the daemon is stopped. `400` names
+//!   what the parser refused.
+//! * `GET /api/topology/sources` (Viewer, unscoped): who declared what.
+//!   `DELETE /api/topology/sources/{source}` (Admin, unscoped) takes away
+//!   what one source declared.
+//! * `GET /api/topology/suggest?range=&source=` (Operator, unscoped): what
+//!   one source declares with the calls between services that no source
+//!   declares, as a topology TOML to review before `tumult topology
 //!   import`. Nothing is stored.
 //! * `GET /api/slo/suggest?service=&range=`: the SLIs the entry spans or
 //!   the request histogram of each service propose, each as an SLO to
@@ -836,6 +840,11 @@ fn routes() -> Router<ApiState> {
                 )),
         )
         .route("/api/topology/suggest", get(handlers::topology::suggest))
+        .route("/api/topology/sources", get(handlers::topology::sources))
+        .route(
+            "/api/topology/sources/{source}",
+            delete(handlers::topology::remove),
+        )
         .route("/api/slo/suggest", get(handlers::slo::suggest))
         .route(
             "/api/slos",

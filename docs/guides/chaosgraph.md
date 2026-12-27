@@ -188,10 +188,50 @@ tumult topology import topology.toml
   dependencies. A text is at most 255 characters. An empty name and a hidden
   character are refused: a line break, a mark that turns the text around, a
   character that shows nothing, and any space but the plain one. The command, the API and the MCP tool have the same rules.
-- An import replaces the whole topology. Runs and evidence stay.
+- An import replaces what its own source declared, and nothing else. See
+  [Who declared what](#who-declared-what). Runs and evidence stay.
 - `tumult topology discover-k8s` proposes a file from a cluster.
 - With `tumultd` running, see
   [Star Map from files](star-map-files.md#topology-and-coverage-gaps).
+
+### Who declared what
+
+A platform team keeps one file, and a shop team keeps another. Give each a
+source of its own:
+
+```bash
+tumult topology import platform.toml                 # the source `file`
+tumult topology import shop.toml --source team-shop
+tumult topology list
+```
+
+```text
+source     services  dependencies  imported
+---------  --------  ------------  --------------------
+file       2         1             2026-12-27T15:04:05Z
+team-shop  2         1             2026-12-27T15:06:30Z
+
+service    declared by  owner      tier
+---------  -----------  ---------  -------
+checkout   file         team-core  service
+checkout   team-shop    team-shop  -
+ledger     file         -          data
+ledger     team-shop    -          -
+
+The sources differ on checkout. The first one listed counts: file, then the others by name.
+```
+
+| You do | What happens |
+|---|---|
+| Import a file with no `--source` | It replaces what the source `file` declared |
+| Import a file with `--source team-shop` | It replaces what `team-shop` declared. The other sources stay as they are |
+| Declare one service in two sources | The graph has one node. Each source keeps its own row with its owner, tier and time |
+| Name another owner or tier in the second source | Both stay, and the Star Map flags the service. The first source that names one counts: `file`, then the others by name, whichever came last |
+| `tumult topology remove team-shop` | A service goes only when no other source declares it, and no run links to it |
+
+A source is named with 1 to 63 lower-case letters, digits, `-`, `_` and
+`.`, with a letter or a digit first. A lake of an earlier release keeps its
+topology: it becomes the source `file`, with no time.
 
 ### Suggest it from the calls
 
@@ -203,7 +243,8 @@ tumult topology suggest --output suggested.toml   # asks the daemon at TUMULT_DA
 tumult topology import suggested.toml             # after you have read it
 ```
 
-It keeps what is declared, and adds each undeclared call with a count:
+It keeps what the source `file` declares, and adds each call that no source
+declares, with a count. For another source, use `--source` with both commands:
 
 ```toml
 [[service]]
@@ -216,7 +257,7 @@ depends_on = [
 | Point | Detail |
 |---|---|
 | Stored | Nothing, until a person imports the file |
-| Left out | Calls to external peers, such as a database, and calls whose names an import refuses |
+| Left out | Calls to external peers, such as a database, calls whose names an import refuses, and what only other sources declare |
 | A file that an import refuses | A comment at the top names each limit it is over and each declared text to correct. A declared service is never left out, since an import would delete it |
 | API | `GET /api/topology/suggest` (Operator). With no daemon, a stopped lake is read |
 | `--range` | `15m`, `1h`, `6h`, `24h`, `7d` (default), `14d`, `30d` |

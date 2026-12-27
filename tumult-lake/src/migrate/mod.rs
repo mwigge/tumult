@@ -119,6 +119,11 @@ pub(crate) const STEPS: &[Step] = &[
         name: "alert events",
         action: Action::Sql(include_str!("../../migrations/V38__alert_events.sql")),
     },
+    Step {
+        number: 39,
+        name: "topology by source",
+        action: Action::Sql(include_str!("../../migrations/V39__topology_by_source.sql")),
+    },
 ];
 
 /// One schema step.

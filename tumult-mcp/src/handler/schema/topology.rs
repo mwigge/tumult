@@ -6,7 +6,7 @@ use super::default_store_path;
 tool!(
     TopologyImportTool,
     name = "tumult_topology_import",
-    description = "Replace the declared services and their dependencies with a TOML document, inline or a file. A service it leaves out is gone: ask a person first. Admin only.",
+    description = "Replace the services and dependencies one source declares with a TOML document, inline or a file. A service only it declares, left out, is gone: ask a person first. Admin only.",
     destructive_hint = true,
     read_only_hint = false,
     idempotent_hint = true,
@@ -16,7 +16,7 @@ tool!(
 /// Arguments for the `tumult_topology_import` tool.
 ///
 /// Exactly one of `toml_content`/`path` must be given; re-import replaces
-/// the previously declared topology.
+/// what the same source declared before.
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TopologyImportTool {
@@ -24,6 +24,9 @@ pub struct TopologyImportTool {
     pub toml_content: Option<String>,
     /// The file. Give this or `toml_content`.
     pub path: Option<String>,
+    /// Who declares it, such as `team-shop` (default `file`). What other
+    /// sources declare stays.
+    pub source: Option<String>,
     #[serde(default = "default_store_path")]
     pub store_path: String,
 }

@@ -27,6 +27,7 @@ tumult-agent-cli = { path = "../tumult-agent-cli" }
 tumult-agentic = { path = "../tumult-agentic" }
 tumult-intelligence = { path = "../tumult-intelligence" }
 tumult-mcp = { path = "../tumult-mcp" }
+tumult-graph = { path = "../tumult-graph" }
 tumult-tui = { path = "../tumult-tui" }
 clap = { workspace = true }
 tokio = { workspace = true }
@@ -66,6 +67,8 @@ tumult-test-utils = { path = "../tumult-test-utils", default-features = false, f
 # The k6 executor's tempfile use moved to tumult-core; the CLI now only
 # needs tempfile in tests.
 tempfile = { workspace = true }
+# Makes the lake of an older release, in tests.
+duckdb = { workspace = true }
 # Reads back the Arrow and CSV files `tumult export` writes, in tests.
 arrow = { workspace = true }
 # A real daemon API on loopback for the tests of `tumult manual`.

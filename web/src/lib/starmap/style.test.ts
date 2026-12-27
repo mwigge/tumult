@@ -10,6 +10,8 @@ import {
     RELS,
     REL_KEYS,
     caption,
+    declaredByLine,
+    edgeTooltipHtml,
     flagText,
     labelShown,
     labelText,
@@ -67,6 +69,7 @@ function node(over: Partial<StarNode> = {}): StarNode {
         flags: [],
         rollup: null,
         declared: false,
+        declared_by: [],
         liveness: null,
         details: [],
         children: 0,
@@ -629,6 +632,49 @@ describe('an SLO node', () => {
     });
 });
 
+describe('who declared a node or an edge', () => {
+    const AT = 1_798_300_800_000_000_000;
+    const day = '2026-12-26 16:00 UTC';
+    const file = { source: 'file', owner: 'team-shop', tier: 'data', imported_at_ns: AT };
+    const catalog = { source: 'catalog', owner: '<b>web</b>', tier: null, imported_at_ns: null };
+
+    it('names the source, what it says and the day of its import', () => {
+        expect(declaredByLine(file)).toBe(`file, imported ${day}: owner team-shop, tier data`);
+        expect(declaredByLine(catalog)).toBe('catalog, imported before 3.1.4: owner <b>web</b>');
+        const { source, imported_at_ns } = file;
+        expect(declaredByLine({ source, imported_at_ns })).toBe(`file, imported ${day}`);
+    });
+
+    it('is in the tooltip of the node, one escaped line for each source', () => {
+        const { html } = tooltipHtml(node({ declared_by: [file, catalog] }), ctx());
+        expect(html).toContain(`declared by file, imported ${day}: owner team-shop, tier data`);
+        expect(html).toContain('declared by catalog, imported before 3.1.4');
+        expect(html).toContain('&lt;b&gt;web&lt;/b&gt;');
+        expect(tooltipHtml(node(), ctx()).html).not.toContain('declared by');
+    });
+
+    it('is in the tooltip of a declared edge, and an observed one has none', () => {
+        const edge: StarEdge = {
+            id: 'svc:a|depends_on|svc:b',
+            from: 'svc:a',
+            to: 'svc:b',
+            rel: 'depends_on',
+            source: 'declared',
+        };
+        const by = [
+            { source: 'file', imported_at_ns: AT },
+            { source: 'catalog', imported_at_ns: null },
+        ];
+        const { html } = edgeTooltipHtml({ ...edge, declared_by: by });
+        expect(html).toContain('source: declared');
+        expect(html).toContain(`declared by file, imported ${day}`);
+        expect(html).toContain('declared by catalog, imported before 3.1.4');
+        const calls: StarEdge = { ...edge, rel: 'calls', source: 'observed', weight: 3 };
+        expect(edgeTooltipHtml(calls).html).not.toContain('declared by');
+        expect(edgeTooltipHtml(calls).html).toContain('source: observed');
+    });
+});
+
 describe('labelText', () => {
     const RICH = /\{[a-zA-Z0-9_]+\|[^}]*\}/;
 
@@ -659,6 +705,7 @@ describe('flags and roll-ups', () => {
         expect(flagText('multiple_owners')).toContain('more than one owner');
         expect(flagText('owner_conflict')).toContain('org.yaml');
         expect(flagText('owner_conflict')).toContain('function register');
+        expect(flagText('sources_differ')).toContain('the first one listed counts');
         expect(flagText('later_flag')).toBe('later_flag');
     });
 

@@ -11,9 +11,14 @@ fn the_version_of_this_build_is_the_number_of_the_last_step() {
         STEPS.last().map(|step| step.number),
         Some(crate::CURRENT_SCHEMA_VERSION)
     );
+    // Step 38 comes with another pull request. Once it is here, no number is
+    // missing.
+    let mut missing = Vec::new();
     for pair in STEPS.windows(2) {
-        assert_eq!(pair[1].number, pair[0].number + 1, "{}", pair[1].name);
+        assert!(pair[1].number > pair[0].number, "{}", pair[1].name);
+        missing.extend(pair[0].number + 1..pair[1].number);
     }
+    assert_eq!(missing, Vec::<i64>::new());
 }
 
 /// A file under `migrations/` that no step names would never run, and a
@@ -106,6 +111,10 @@ fn the_checksum_of_each_step_is_pinned() {
                 38,
                 "914a5fc4c31eaf9df0f6fb3608dd21f36688f560eeeb3716bad9d5201191ed95".to_string()
             ),
+            (
+                39,
+                "72838c80da3420ff14a9234f778cc57eb3275a372ee33da6a74e60b0c9c08822".to_string()
+            ),
         ]
     );
 }
@@ -164,7 +173,7 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .collect();
     assert_eq!(
         applied,
-        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     );
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
@@ -215,7 +224,7 @@ fn a_lake_at_v28_runs_step_29_and_its_stored_verdicts_name_no_slo() {
         .collect();
     assert_eq!(
         applied,
-        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     );
     let verdicts = reader
         .query_json_rows("SELECT nfr_id, observed, state, slo_id FROM nfr_verdicts")
@@ -270,7 +279,7 @@ fn a_lake_at_v29_runs_step_30_and_keeps_its_rows_with_no_incident() {
         .collect();
     assert_eq!(
         applied,
-        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     );
     assert_eq!(reader.ict_register_version().unwrap(), Some(1));
     let lei = "529900T8BM49AURSDO55";
@@ -371,7 +380,7 @@ fn a_lake_at_v31_runs_step_32_and_keeps_its_incidents_with_no_roi_import() {
         .collect();
     assert_eq!(
         applied,
-        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     );
     let lei = "529900T8BM49AURSDO55";
     assert_eq!(reader.incident_imports(lei).unwrap().len(), 1);
@@ -427,7 +436,7 @@ fn a_lake_at_v32_runs_step_33_and_its_kept_reports_read_as_given() {
         .collect();
     assert_eq!(
         applied,
-        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     );
     let versions = reader.incident_versions("529900T8BM49AURSDO55").unwrap();
     assert_eq!(versions.len(), 1);
@@ -466,7 +475,7 @@ fn a_lake_at_v33_runs_step_34_and_its_kept_impacts_have_no_band_at_start() {
         .collect();
     assert_eq!(
         applied,
-        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     );
     let rows = reader
         .query_json_rows("SELECT slo_id, bad_events, band_at_start FROM run_slo_impacts")
@@ -513,7 +522,7 @@ fn a_lake_at_v34_runs_step_35_and_its_kept_tokens_are_tokens_for_the_api() {
         .collect();
     assert_eq!(
         applied,
-        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39]
     );
     let rows = reader
         .query_json_rows("SELECT id, name, kind FROM tokens")

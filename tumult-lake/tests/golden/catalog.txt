@@ -790,6 +790,19 @@ column tokens 7 revoked BOOLEAN NOT NULL
 column tokens 8 expires_at_ns BIGINT NULL
 column tokens 9 kind VARCHAR NULL DEFAULT 'api'
 column tokens 10 environment VARCHAR NULL
+table topology_dependencies
+column topology_dependencies 1 source VARCHAR NOT NULL
+column topology_dependencies 2 service VARCHAR NOT NULL
+column topology_dependencies 3 depends_on VARCHAR NOT NULL
+column topology_dependencies 4 position BIGINT NOT NULL
+column topology_dependencies 5 imported_at_ns BIGINT NULL
+table topology_services
+column topology_services 1 source VARCHAR NOT NULL
+column topology_services 2 service VARCHAR NOT NULL
+column topology_services 3 owner VARCHAR NULL
+column topology_services 4 tier VARCHAR NULL
+column topology_services 5 position BIGINT NOT NULL
+column topology_services 6 imported_at_ns BIGINT NULL
 table user_env_scopes
 column user_env_scopes 1 user_id VARCHAR NOT NULL
 column user_env_scopes 2 environment VARCHAR NOT NULL
@@ -936,4 +949,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 38
+schema_meta version 39

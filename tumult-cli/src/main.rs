@@ -565,20 +565,32 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             }
         },
         Commands::Topology { action } => match action {
-            TopologyAction::Import { path, store } => {
-                commands::cmd_topology_import(store.as_deref(), &path, false)?;
+            TopologyAction::Import {
+                path,
+                source,
+                store,
+            } => {
+                commands::cmd_topology_import(store.as_deref(), &path, &source, false)?;
+            }
+            TopologyAction::List { format, store } => {
+                commands::cmd_topology_list(store.as_deref(), format.as_str())?;
+            }
+            TopologyAction::Remove { source, store } => {
+                commands::cmd_topology_remove(store.as_deref(), &source)?;
             }
             TopologyAction::DiscoverK8s { namespace, output } => {
                 commands::cmd_topology_discover_k8s(&namespace, output.as_deref()).await?;
             }
             TopologyAction::Suggest {
                 range,
+                source,
                 output,
                 daemon_url,
                 store,
             } => {
                 commands::cmd_topology_suggest(
                     range,
+                    &source,
                     output.as_deref(),
                     daemon_url.as_deref(),
                     store.as_deref(),

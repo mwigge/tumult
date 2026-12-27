@@ -491,7 +491,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v39, newer than this build supports (v38); restore it with the build that made it, or a later one
+the backup holds a lake at schema v40, newer than this build supports (v39); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -910,17 +910,19 @@ compliance lineage and the next faults to inject. Each subcommand except
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared. A key it does not know is an error that names the key, its line and the keys allowed |
+| `import <PATH>` | `--source` (`file`) | Read a topology TOML (services and `depends_on`) into the store. It replaces what this source declared: a service the file leaves out is no longer declared by it. What other sources declared stays. A key it does not know is an error that names the key, its line and the keys allowed |
+| `list` | `--format` (`text`, or `json`) | Show each source of the declared topology, and which source declares which service, with its owner and tier |
+| `remove <SOURCE>` | | Take away what one source declared. A service that another source declares stays |
 | `discover-k8s` | `--namespace` (repeat; all but `kube-system`), `--output <OUTPUT>` | Propose a topology TOML from the Services of a live cluster. Never writes the store |
-| `suggest` | `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
+| `suggest` | `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--source` (`file`), `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: what the source declares, plus each call that no source declares with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |
 | `lineage` | `--framework`, `--control`, `--service`, `--format` (`text`, or `json`) | Show which service gives evidence for which article |
 | `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons. Each names a fault that fits its service and says why; a service that no fault fits is listed apart |
 
 A suggestion is never evidence. An edge is declared only after a person
-reads the file and imports it with `topology import`, which replaces the
-whole declared topology. So the file keeps every declared service and
-edge. Calls to external peers, such as a database, are left out: an
+reads the file and imports it with `topology import`, which replaces what
+its source declared. So the file keeps every service and edge of that
+source. Calls to external peers, such as a database, are left out: an
 import would make each one a service.
 
 ```bash
@@ -1405,7 +1407,8 @@ have written their journal file by then:
 | Command | Through the daemon |
 |---|---|
 | `run` and `gameday run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. They stop before the first step | Set `TUMULT_DAEMON_URL`: each journal goes to `POST /api/import/journal` |
-| `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
+| `import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
+| `topology import`, `topology remove` | An admin sends the file to `POST /api/topology`, or takes a source away with `DELETE /api/topology/sources/{source}` |
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
 | `agentic smoke`, `run` and `replay` | None: stop the daemon first |

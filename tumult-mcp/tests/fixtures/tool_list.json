@@ -2758,11 +2758,16 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Replace the declared services and their dependencies with a TOML document, inline or a file. A service it leaves out is gone: ask a person first. Admin only.",
+    "description": "Replace the services and dependencies one source declares with a TOML document, inline or a file. A service only it declares, left out, is gone: ask a person first. Admin only.",
     "inputSchema": {
       "properties": {
         "path": {
           "description": "The file. Give this or `toml_content`.",
+          "nullable": true,
+          "type": "string"
+        },
+        "source": {
+          "description": "Who declares it, such as `team-shop` (default `file`). What other\nsources declare stays.",
           "nullable": true,
           "type": "string"
         },
@@ -2791,12 +2796,16 @@
         },
         "services": {
           "type": "integer"
+        },
+        "source": {
+          "type": "string"
         }
       },
       "required": [
         "dependencies",
         "service_ids",
-        "services"
+        "services",
+        "source"
       ],
       "type": "object"
     }
@@ -2937,6 +2946,32 @@
                     },
                     "type": "array"
                   },
+                  "declared_by": {
+                    "items": {
+                      "properties": {
+                        "imported_at_ns": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "owner": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string"
+                        },
+                        "tier": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "source"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "evidenced": {
                     "items": {
                       "type": "string"
@@ -2952,6 +2987,9 @@
                   "owner": {
                     "nullable": true,
                     "type": "string"
+                  },
+                  "sources_differ": {
+                    "type": "boolean"
                   },
                   "state": {
                     "enum": [
@@ -2975,9 +3013,11 @@
                 },
                 "required": [
                   "broken",
+                  "declared_by",
                   "evidenced",
                   "id",
                   "label",
+                  "sources_differ",
                   "state",
                   "untested"
                 ],

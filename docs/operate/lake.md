@@ -17,7 +17,7 @@ new build upgrades it, and why only one process writes it.
 | The lake | `TUMULT_LAKE_PATH`, by default `~/.tumult/lake.duckdb` |
 | The writer lock | The lake path with `.lock` added: `lake.duckdb.lock` |
 | The turn of a writer | The lake path with `.turn` added. It is there once a writer had to wait for a reader. It holds no data |
-| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v37-to-v38.bak` |
+| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v37-to-v39.bak` |
 | Files of manual records | The `attachments` folder next to the lake |
 
 Only the owner can read the folder of the lake. DuckDB does not encrypt
@@ -54,7 +54,7 @@ Every table, what one row is, and a run traced through them:
 
 ## The schema version
 
-Tumult 3.1.4 writes schema v38.
+Tumult 3.1.4 writes schema v39.
 
 | Tumult | Schema |
 |---|---|
@@ -68,7 +68,7 @@ Tumult 3.1.4 writes schema v38.
 | 3.0.10 to 3.1.0 | v33 |
 | 3.1.1 | v34 |
 | 3.1.2 and 3.1.3 | v37 |
-| 3.1.4 | v38 |
+| 3.1.4 | v39 |
 
 `GET /readyz` shows it as `schema`, and each open logs it in
 `lake.store.opened`. Two tables keep it:
@@ -110,6 +110,7 @@ each step the ledger does not list, in order.
 | 35 | token kind | Keeps whether a token is for the API or for MCP. A token stored before is a token for the API. |
 | 36 | approval binding | Keeps the tools of the plan that an approval binds, each with its digest, and how many times a change bound the request again. A run of the daemon keeps who asked for it, who approved it and who broke the glass. A row stored before has none. |
 | 37 | experiment drafts | Keeps each version of a draft of an experiment: who asked for it, through which client, for which environment and why. No row is changed or deleted. |
+| 39 | topology by source | Keeps what each source of the declared topology declares: its services, their owners and tiers, their dependencies and when it was imported. What an older lake declared goes to the source `file`, with no time. The Star Map stays as it was. |
 
 A new lake runs the same steps from 26 on, so it cannot differ from an
 upgraded one.
@@ -128,7 +129,7 @@ flowchart TD
   ledger -->|"yes"| missing{"Steps missing?"}
   missing -->|"none"| refresh["Make the views again"]
   missing -->|"yes, on a new lake"| steps
-  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v37-to-v38.bak"]
+  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v37-to-v39.bak"]
   copy --> steps["Run each step in one transaction,<br/>with its ledger row and version"]
   steps --> refresh
   refresh --> open(["Lake open"])
@@ -154,10 +155,10 @@ The daemon and the CLI log the error and exit `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
-| `lake schema v39 is newer than this build supports (v38)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
+| `lake schema v40 is newer than this build supports (v39)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
 | `lake schema step 28 (score input history) failed, and the lake stays as it was before the step` | The step met an error. Its transaction rolled back. The steps before it are kept. | Read the cause at the end of the message, fix it, and start again. To run the older build, go back to the copy. |
 | `could not copy the lake to ... before the upgrade` | No disk space, or the folder is not writable. | Free space or fix the folder, then start again. No step ran. |
-| `lake schema step 38 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |
+| `lake schema step 40 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |
 | `lake schema step 27 (break glass default) was applied from other SQL than this build holds` | The build is not a release, or the lake was changed by hand. | Start a released build. A step never changes once it shipped. |
 | `the lake at ... is in use by another Tumult process` | Another process holds the writer lock. | See [one writer per lake](#one-writer-per-lake). |
 

@@ -53,10 +53,12 @@ The main fields of a node in the answer of `GET /api/starmap`:
 | `liveness` | text or `null` | `live`, `expired` or `gone`, when entity events report the node | `live` |
 | `details` | list | On a host, a service or an external peer: what telemetry says it is, as `{key, values, more}` | `{"key": "ip", "values": ["10.0.0.4"], "more": false}` |
 | `declared` | true or false | Known only from a manifest or a topology file | `false` |
+| `declared_by` | list | On a service of the declared topology: each source with its `owner`, `tier` and `imported_at_ns` | `[{"source": "file", "owner": "team-shop", ...}]` |
 | `flags` | list | Warnings about the node, such as `owner_conflict` | `[]` |
 
 An edge has `id`, `from`, `to`, `rel` and `source`, and on a call also
-`weight` (calls), `errors` and `avg_duration_ns`:
+`weight` (calls), `errors` and `avg_duration_ns`. A `depends_on` edge has
+`declared_by`, the sources that declare it:
 
 | `rel` | Links | `source` |
 |---|---|---|
@@ -146,6 +148,7 @@ gets a flag when its owner is unclear:
 |---|---|
 | `multiple_owners` | Telemetry reports more than one owner for the entity |
 | `owner_conflict` | Telemetry and `org.yaml` disagree, or either names a unit outside the `org_unit` of the register |
+| `sources_differ` | Two sources of the declared topology name another owner or tier for the service. See [Who declared what](chaosgraph.md#who-declared-what) |
 | `malformed_id` | The id is not of the agreed form, such as `cif-0001`: lower case, words joined by `-`, at most 63 characters. It is shown as reported |
 
 ## Read the map

@@ -194,6 +194,10 @@
 //! from its start to its end, and `tokens.environment`, the one environment
 //! of a token of the kind `alerts`, NULL for every other token.
 //!
+//! v39 keeps the declared topology by source, step 39 of `crate::migrate`:
+//! `topology_services` and `topology_dependencies`, what each source
+//! declares. The declared nodes and edges of the graph are made from them.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -224,7 +228,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 38;
+pub const CURRENT_SCHEMA_VERSION: i64 = 39;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

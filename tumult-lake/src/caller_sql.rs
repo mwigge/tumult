@@ -86,6 +86,8 @@ pub const EVIDENCE_TABLES: &[&str] = &[
     "slo_daily",
     "slo_definitions",
     "spans",
+    "topology_dependencies",
+    "topology_services",
 ];
 
 /// The tables of the lake that SQL a caller wrote never reads: who may

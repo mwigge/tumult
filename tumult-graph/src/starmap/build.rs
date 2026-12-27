@@ -12,6 +12,7 @@ use super::input::{
     SloRow, StarInputs, SystemRow, WorkloadRow, ENTITY_LABEL,
 };
 use super::model::{DetailKey, EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
+use crate::topology::sources_differ;
 
 /// Id of the organisation root.
 pub(super) const ROOT: &str = "org:";
@@ -1081,6 +1082,26 @@ impl<'a> Builder<'a> {
             self.graph.ensure(&to, StarKind::Service, &row.to, true);
             self.graph
                 .link(&from, StarRel::DependsOn, &to, EdgeSource::Declared);
+        }
+        self.add_declared_by();
+    }
+
+    /// Say on each declared service and dependency who declares it.
+    fn add_declared_by(&mut self) {
+        for (name, declared_by) in self.inputs.declarations.services_by_source() {
+            let Some(node) = self.graph.nodes.get_mut(&svc_id(name)) else {
+                continue;
+            };
+            if sources_differ(&declared_by) {
+                flag(node, Flag::SourcesDiffer);
+            }
+            node.declared_by = declared_by;
+        }
+        for ((from, to), declared_by) in self.inputs.declarations.dependencies_by_source() {
+            let key = (svc_id(from), StarRel::DependsOn, svc_id(to));
+            if let Some(edge) = self.graph.edges.get_mut(&key) {
+                edge.declared_by = declared_by;
+            }
         }
     }
 

@@ -30,7 +30,7 @@ GENERATED_PATHS = {
     "chaos-lab/.env": "the file of local overrides that the user writes",
 }
 # Pages that record the past: they name paths that were true at their date.
-DATED = ("docs/releases/", "docs/blog/", "docs/security/upgrade-to-3-1-2.md")
+DATED = ("docs/releases/", "docs/blog/", "docs/security/upgrade-to-")
 HEADING = re.compile(r"^#{1,6}\s+(.+?)(?:\s+#+)?\s*$")
 HTML_ANCHOR = re.compile(r"""\b(?:id|name)=["']([^"']+)["']""")
 ANCHOR_LINK = re.compile(r"(?<!!)\[[^]]*\]\(([^)\s#]*)#([^)\s]+)\)")

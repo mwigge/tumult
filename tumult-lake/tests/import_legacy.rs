@@ -40,7 +40,11 @@ fn build_legacy_analytics(path: &Path) {
         CREATE TABLE graph_nodes (
             id VARCHAR PRIMARY KEY, kind VARCHAR NOT NULL, label VARCHAR NOT NULL
         );
-        INSERT INTO graph_nodes VALUES ('svc:legacy', 'service', 'legacy');",
+        INSERT INTO graph_nodes VALUES ('svc:legacy', 'service', 'legacy');
+        CREATE TABLE graph_edges (
+            src VARCHAR NOT NULL, rel VARCHAR NOT NULL, dst VARCHAR NOT NULL,
+            run_id VARCHAR NOT NULL, ts BIGINT NOT NULL
+        );",
     )
     .unwrap();
 }
@@ -148,4 +152,88 @@ fn missing_source_is_a_clean_error() {
         .import_legacy(&dir.path().join("nope.duckdb"))
         .unwrap_err();
     assert!(err.to_string().contains("legacy store not found"));
+}
+
+/// A store of a release before 3.1.4, where the declared topology is in the
+/// graph alone.
+const LEGACY_TOPOLOGY: &str = "\
+    CREATE TABLE graph_nodes (
+        id VARCHAR PRIMARY KEY, kind VARCHAR NOT NULL, label VARCHAR NOT NULL, attrs JSON
+    );
+    CREATE TABLE graph_edges (
+        src VARCHAR NOT NULL, rel VARCHAR NOT NULL, dst VARCHAR NOT NULL,
+        run_id VARCHAR NOT NULL, ts BIGINT NOT NULL, attrs JSON
+    );
+    INSERT INTO graph_nodes VALUES
+        ('svc:shop', 'service', 'shop', '{\"declared\": true, \"owner\": \"team-old\"}'),
+        ('svc:db', 'service', 'db', '{\"declared\": true}');
+    INSERT INTO graph_edges VALUES
+        ('svc:shop', 'depends_on', 'svc:db', '__topology__', 0, '{}');";
+
+/// Else the next import of any source would take it out of the graph.
+#[test]
+fn a_declared_topology_of_a_legacy_store_is_of_the_source_file_and_outlives_an_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let legacy = dir.path().join("legacy.duckdb");
+    Connection::open(&legacy)
+        .unwrap()
+        .execute_batch(LEGACY_TOPOLOGY)
+        .unwrap();
+    let store = AnalyticsStore::open(&dir.path().join("lake.duckdb")).unwrap();
+    let import = |source: &str, toml: &str| {
+        let doc = tumult_graph::parse_topology(toml).unwrap();
+        store
+            .import_topology(&source.parse().unwrap(), &doc)
+            .unwrap();
+    };
+    import(
+        "team-shop",
+        "[[service]]\nname = \"shop\"\nowner = \"team-shop\"\n",
+    );
+
+    store.import_legacy(&legacy).unwrap();
+    store.import_legacy(&legacy).unwrap();
+    import("team-shop", "[[service]]\nname = \"mail\"\n");
+
+    let declared = store.topology_declarations().unwrap();
+    let doc = declared.merged();
+    let names: Vec<&str> = doc.services.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["db", "mail", "shop"]);
+    assert_eq!(doc.services[2].owner.as_deref(), Some("team-old"));
+    assert_eq!(doc.services[2].depends_on, ["db"]);
+    assert_eq!(declared.services.len(), 3, "each row once: {declared:?}");
+    let edges = store
+        .query("SELECT src, dst FROM graph_edges WHERE rel = 'depends_on'")
+        .unwrap();
+    assert_eq!(edges.len(), 1);
+    assert_eq!(edges[0].join(" "), "svc:shop svc:db");
+}
+
+#[test]
+fn the_sources_of_a_newer_store_are_merged_as_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("other.duckdb");
+    let shop = |owner: &str| {
+        let toml = format!("[[service]]\nname = \"shop\"\nowner = \"{owner}\"\n");
+        tumult_graph::parse_topology(&toml).unwrap()
+    };
+    AnalyticsStore::open(&other)
+        .unwrap()
+        .import_topology(&"catalog".parse().unwrap(), &shop("team-web"))
+        .unwrap();
+    let store = AnalyticsStore::open(&dir.path().join("lake.duckdb")).unwrap();
+    store
+        .import_topology(&"team-shop".parse().unwrap(), &shop("team-shop"))
+        .unwrap();
+
+    store.import_legacy(&other).unwrap();
+
+    let sources = store.topology_declarations().unwrap().sources();
+    let names: Vec<&str> = sources.iter().map(|s| s.source.as_str()).collect();
+    assert_eq!(names, ["catalog", "team-shop"]);
+    assert!(sources[0].imported_at_ns.is_some());
+    let owner = store
+        .query("SELECT attrs->>'owner' FROM graph_nodes WHERE id = 'svc:shop'")
+        .unwrap();
+    assert_eq!(owner[0][0], "team-web", "the catalog counts first");
 }

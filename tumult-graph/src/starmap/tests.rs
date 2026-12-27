@@ -3074,3 +3074,72 @@ fn a_declared_service_with_no_dependency_is_on_the_map() {
         .iter()
         .any(|e| e.from == "svc:bastion" || e.to == "svc:bastion"));
 }
+
+#[test]
+fn a_service_and_a_dependency_say_which_sources_declare_them() {
+    let declare = |source: &str, owner: &str, at_ns: i64| {
+        let toml = format!(
+            "[[service]]\nname = \"shop\"\nowner = \"{owner}\"\ndepends_on = [\"db\"]\n\
+             [[service]]\nname = \"db\"\n"
+        );
+        let doc = crate::parse_topology(&toml).unwrap();
+        crate::topology::Declarations::of_doc(&source.parse().unwrap(), &doc, at_ns)
+    };
+    let mut declarations = declare("catalog", "team-web", 9);
+    let file = declare("file", "team-shop", 1);
+    declarations.services.extend(file.services);
+    declarations.dependencies.extend(file.dependencies);
+    let mut off_the_map = declare("catalog", "team-web", 9).services.remove(0);
+    off_the_map.service = "nowhere".to_string();
+    declarations.services.push(off_the_map);
+    let row = |from: &str, to: &str| DependsRow {
+        from: from.to_string(),
+        to: to.to_string(),
+    };
+    let inputs = StarInputs {
+        services: vec![svc("shop"), svc("db"), svc("seen")],
+        calls: vec![CallRow {
+            client: "shop".to_string(),
+            server: "db".to_string(),
+            calls: 1,
+            ..CallRow::default()
+        }],
+        declared_services: vec!["shop".to_string(), "db".to_string()],
+        depends: vec![row("shop", "db")],
+        declarations,
+        ..StarInputs::default()
+    };
+
+    let map = build(&inputs);
+
+    let shop = node(&map, "svc:shop");
+    let said: Vec<_> = shop
+        .declared_by
+        .iter()
+        .map(|by| (by.source.as_str(), by.owner.as_deref(), by.imported_at_ns))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("file", Some("team-shop"), Some(1)),
+            ("catalog", Some("team-web"), Some(9))
+        ]
+    );
+    assert_eq!(shop.flags, [Flag::SourcesDiffer]);
+    assert!(!shop.declared, "seen in telemetry too");
+    assert!(node(&map, "svc:db").flags.is_empty());
+    assert!(node(&map, "svc:seen").declared_by.is_empty());
+    assert!(!has_node(&map, "svc:nowhere"));
+    let needs = edge(&map, "svc:shop", StarRel::DependsOn, "svc:db").expect("declared edge");
+    let sources: Vec<&str> = needs
+        .declared_by
+        .iter()
+        .map(|b| b.source.as_str())
+        .collect();
+    assert_eq!(sources, ["file", "catalog"]);
+    let calls = edge(&map, "svc:shop", StarRel::Calls, "svc:db").expect("observed edge");
+    assert_eq!(calls.source, EdgeSource::Observed);
+    assert!(calls.declared_by.is_empty());
+    let calls = serde_json::to_value(calls).unwrap();
+    assert!(calls.get("declared_by").is_none(), "{calls}");
+}

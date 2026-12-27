@@ -8,7 +8,9 @@ use std::io::Read as _;
 
 use tumult_graph::lineage::{compute_lineage, ControlServiceStatus};
 use tumult_graph::render::build_view;
-use tumult_graph::topology::MAX_TOPOLOGY_BYTES;
+use tumult_graph::topology::{
+    no_such_source, BadSource, DeclaredTopology, TopologySource, MAX_TOPOLOGY_BYTES,
+};
 use tumult_graph::{topology_delta, topology_from_bytes};
 
 use crate::error::ToolError;
@@ -23,26 +25,30 @@ use inputs::{
 };
 
 /// `topology_import`: parse a declared topology TOML (inline or from a file)
-/// and replace the store's declared-topology sub-graph with it.
+/// and put it in place of what `source` declared, `file` when none is named.
+/// What the other sources declared stays.
 ///
 /// This is the one topology tool that opens the store **read-write**: the
-/// import persists `svc:` nodes and `depends_on` edges under the sentinel
-/// topology run id. The write is brief (clear + insert of a small delta),
-/// idempotent (re-import converges to the same rows), and Operator-gated at
-/// the dispatch layer.
+/// import persists the rows of the source, and the `svc:` nodes and
+/// `depends_on` edges of every source under the sentinel topology run id.
+/// The write is brief (clear + insert of a small delta), idempotent
+/// (re-import converges to the same rows, with the time of the last
+/// import), and Admin-gated at the dispatch layer.
 ///
-/// The structured object is `{services, dependencies, service_ids}`.
+/// The structured object is `{source, services, dependencies, service_ids}`.
 ///
 /// # Errors
 ///
 /// Returns a [`ToolError`] if neither or both of `toml_content`/`path` are
-/// given, the file cannot be read, the TOML is invalid, or the store does
-/// not exist or cannot be written.
+/// given, `source` is no name of a source, the file cannot be read, the TOML
+/// is invalid, or the store does not exist or cannot be written.
 pub fn topology_import(
     store_path: &str,
     toml_content: Option<&str>,
     path: Option<&str>,
+    source: Option<&str>,
 ) -> Result<StructuredReport, ToolError> {
+    let source = source.map_or_else(|| Ok(TopologySource::default()), named_source)?;
     let content = match (toml_content, path) {
         (Some(content), None) => content.as_bytes().to_vec(),
         (None, Some(path)) => read_topology_file(path)
@@ -59,7 +65,7 @@ pub fn topology_import(
 
     let store = open_store(store_path)?;
     store
-        .refresh_topology(&delta)
+        .import_topology(&source, &doc)
         .map_err(|e| ToolError::Store(e.to_string()))?;
 
     let mut service_ids: Vec<String> = delta.nodes.iter().map(|n| n.id.clone()).collect();
@@ -67,14 +73,69 @@ pub fn topology_import(
     let (services, dependencies) = (delta.nodes.len(), delta.edges.len());
 
     let mut structured = serde_json::Map::new();
+    structured.insert("source".into(), serde_json::json!(source.as_str()));
     structured.insert("services".into(), serde_json::json!(services));
     structured.insert("dependencies".into(), serde_json::json!(dependencies));
     structured.insert("service_ids".into(), serde_json::json!(service_ids));
 
     Ok(StructuredReport {
-        text: format!("imported {services} services, {dependencies} dependencies\n"),
+        text: format!(
+            "imported {services} services, {dependencies} dependencies from source {source}\n"
+        ),
         structured,
     })
+}
+
+/// The source `name`, or the refusal of a text that is no name of one.
+fn named_source(name: &str) -> Result<TopologySource, ToolError> {
+    name.parse()
+        .map_err(|e: BadSource| ToolError::InvalidInput(e.to_string()))
+}
+
+/// `tumult topology remove`: take away what `source` declared. A service
+/// that another source declares stays. The structured object is
+/// `{source, services, dependencies}`: what is gone.
+///
+/// # Errors
+///
+/// Returns a [`ToolError`] if `source` is no name of a source or declares
+/// nothing, or if the store does not exist or cannot be written.
+pub fn topology_remove(store_path: &str, source: &str) -> Result<StructuredReport, ToolError> {
+    let source = named_source(source)?;
+    if !std::path::Path::new(store_path).exists() {
+        return Err(ToolError::NotFound(format!(
+            "store not found: {store_path}"
+        )));
+    }
+    let store = open_store(store_path)?;
+    let failed = |e: tumult_lake::AnalyticsError| ToolError::Store(e.to_string());
+    let Some(removed) = store.remove_topology(&source).map_err(failed)? else {
+        let left = store.topology_declarations().map_err(failed)?.sources();
+        return Err(ToolError::NotFound(no_such_source(&source, &left)));
+    };
+    let (services, dependencies) = (removed.services, removed.dependencies);
+    let mut structured = serde_json::Map::new();
+    structured.insert("source".into(), serde_json::json!(source.as_str()));
+    structured.insert("services".into(), serde_json::json!(services));
+    structured.insert("dependencies".into(), serde_json::json!(dependencies));
+    Ok(StructuredReport {
+        text: format!(
+            "removed source {source}: {services} services, {dependencies} dependencies\n"
+        ),
+        structured,
+    })
+}
+
+/// `tumult topology list`: who declared what, read without the writer lock.
+///
+/// # Errors
+///
+/// Returns a [`ToolError`] if the store does not exist or cannot be read.
+pub fn topology_sources(store_path: &str) -> Result<DeclaredTopology, ToolError> {
+    let declared = open_store_ro(store_path)?
+        .topology_declarations()
+        .map_err(|e| ToolError::Store(e.to_string()))?;
+    Ok(declared.report())
 }
 
 /// The bytes of the topology file at `path`, and of a file that is too
@@ -122,11 +183,15 @@ pub fn topology_map(
     } else {
         Vec::new()
     };
+    let declarations = store
+        .topology_declarations()
+        .map_err(|e| ToolError::Store(e.to_string()))?;
     let view = build_view(
         &inputs.services_with_attrs,
         &inputs.depends_on,
         &lineage,
         &recs,
+        &declarations,
     );
 
     let text = match format {

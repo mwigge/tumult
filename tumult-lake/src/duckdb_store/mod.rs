@@ -108,7 +108,7 @@ pub use types::{
 };
 
 pub(crate) use ingest::{ingest_journal_with_experiment, store_own_journal};
-pub(crate) use topology::refresh_topology;
+pub(crate) use topology::{import_topology, read_declarations, remove_topology};
 
 /// Embedded `DuckDB` analytics store for experiment journals.
 ///

@@ -98,6 +98,7 @@ const node: StarNode = {
     flags: [],
     rollup: null,
     declared: false,
+    declared_by: [],
     liveness: null,
     details: [],
     children: 0,
@@ -174,6 +175,27 @@ describe('the Star Map drawer', () => {
         const body = html(render(StarDrawer, { props }).body);
         expect(body).toContain('Known from a declaration only; not seen in telemetry.');
         expect(body).toContain('<dt>evidence</dt>');
+    });
+
+    it('says who declared a node, what each source says of it, and that they differ', () => {
+        const declared: StarNode = {
+            ...node,
+            kind: 'service',
+            declared: true,
+            flags: ['sources_differ'],
+            declared_by: [
+                { source: 'file', owner: 'team-shop', tier: 'data', imported_at_ns: null },
+                { source: 'catalog', owner: '<b>web</b>', tier: null, imported_at_ns: null },
+            ],
+        };
+        const props = { node: declared, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<h3[^>]*>Declared by<\/h3>/);
+        expect(body).toContain('file, imported before 3.1.4: owner team-shop, tier data');
+        expect(body).toContain('owner &lt;b>web&lt;/b>');
+        expect(body).toContain('Check: two sources name another owner or tier');
+        const none = html(render(StarDrawer, { props: { ...props, node } }).body);
+        expect(none).not.toContain('Declared by');
     });
 
     it('has no technology line for a node that has none', () => {

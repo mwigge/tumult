@@ -361,6 +361,7 @@ pub async fn auth_middleware(
                 "/api/roi",
                 "/api/dora/export/roi",
                 "/api/topology/suggest",
+                "/api/topology/sources",
                 "/api/incidents",
             ]
             .iter()

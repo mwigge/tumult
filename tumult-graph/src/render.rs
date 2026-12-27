@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::lineage::{ControlServiceStatus, LineageCell};
 use crate::model::NodeSummary;
 use crate::recommend::Recommendation;
+use crate::topology::{sources_differ, Declarations, DeclaredBy};
 
 /// The rolled-up state of one service: the *worst* of its lineage cells
 /// (Broken > Untested > Evidenced). `Unknown` means no article was in scope
@@ -93,6 +94,13 @@ pub struct ServiceView {
     pub untested: Vec<String>,
     /// Broken controls with their causes (sorted by article id).
     pub broken: Vec<BrokenControl>,
+    /// The sources of the declared topology that declare the service, in
+    /// the order in which they count.
+    #[serde(default)]
+    pub declared_by: Vec<DeclaredBy>,
+    /// Two of them name another owner or another tier.
+    #[serde(default)]
+    pub sources_differ: bool,
 }
 
 /// The full map view: services, dependency edges, and recommendations.
@@ -108,13 +116,15 @@ pub struct TopologyMapView {
 
 /// Assemble the view. `services_with_attrs` pairs each service node with its
 /// parsed attrs (for `tier`/`owner`); lineage and recommendations come from
-/// their respective pure computations and are not re-derived here.
+/// their respective pure computations and are not re-derived here. The
+/// `declarations` say who declared each service.
 #[must_use]
 pub fn build_view(
     services_with_attrs: &[(NodeSummary, serde_json::Value)],
     depends_on: &[(String, String)],
     lineage: &[LineageCell],
     recommendations: &[Recommendation],
+    declarations: &Declarations,
 ) -> TopologyMapView {
     let mut by_service: BTreeMap<&str, Vec<&LineageCell>> = BTreeMap::new();
     for cell in lineage {
@@ -128,6 +138,12 @@ pub fn build_view(
         .iter()
         .map(|(node, attrs)| service_view(node, attrs, by_service.get(node.id.as_str())))
         .collect();
+    let mut declared = declarations.services_by_source();
+    for service in &mut services {
+        let name = service.id.strip_prefix("svc:").unwrap_or(&service.id);
+        service.declared_by = declared.remove(name).unwrap_or_default();
+        service.sources_differ = sources_differ(&service.declared_by);
+    }
     services.sort_by(|a, b| {
         (tier_rank(a.tier.as_deref()), a.id.as_str())
             .cmp(&(tier_rank(b.tier.as_deref()), b.id.as_str()))
@@ -199,7 +215,30 @@ fn service_view(
         evidenced,
         untested,
         broken,
+        declared_by: Vec::new(),
+        sources_differ: false,
     }
+}
+
+/// `file (owner a, tier b), catalog (owner c)`, and that they differ.
+fn declared_by_text(service: &ServiceView) -> String {
+    let each: Vec<String> = service.declared_by.iter().map(one_source).collect();
+    let sources = each.join(", ");
+    if service.sources_differ {
+        return format!("{sources}; they differ, and the first one that names it counts");
+    }
+    sources
+}
+
+/// A source and what it says of the service.
+fn one_source(by: &DeclaredBy) -> String {
+    let owner = by.owner.as_ref().map(|owner| format!("owner {owner}"));
+    let tier = by.tier.as_ref().map(|tier| format!("tier {tier}"));
+    let said: Vec<String> = [owner, tier].into_iter().flatten().collect();
+    if said.is_empty() {
+        return by.source.clone();
+    }
+    format!("{} ({})", by.source, said.join(", "))
 }
 
 /// Render order for tiers: traffic flows edge → service → data, and the map
@@ -232,6 +271,9 @@ impl TopologyMapView {
                 let _ = write!(out, " ({})", meta.join(", "));
             }
             out.push('\n');
+            if !service.declared_by.is_empty() {
+                let _ = writeln!(out, "  declared by {}", declared_by_text(service));
+            }
             for control in &service.broken {
                 let _ = write!(out, "  {} broken", control.article_id);
                 match &control.fault_id {

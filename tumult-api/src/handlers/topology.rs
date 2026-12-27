@@ -13,31 +13,38 @@
 //! last seven days.
 //!
 //! `GET /api/topology/suggest?range=` is the proposal of `tumult topology
-//! suggest`: the declared topology, with each call between services of
-//! the window that it does not declare, as a topology TOML for a person to
-//! review. A suggestion is never evidence: nothing is stored, and an edge
-//! is declared only once a person imports the file.
+//! suggest`: what one source declares, `?source=` or `file`, with each
+//! call between services of the window that no source declares, as a
+//! topology TOML for a person to review. A suggestion is never evidence:
+//! nothing is stored, and an edge is declared only once a person imports
+//! the file.
 //!
 //! `POST /api/topology` is `tumult topology import` for a daemon that
 //! runs: the body is a topology TOML, checked with the parser of the
-//! command, and a valid one replaces the whole declared topology through
-//! the daemon's one writer. The next Star Map shows its services and
-//! their `depends_on` edges. Nothing changes when the body is refused. It
-//! needs the Admin role and no environment scopes, since a declared
-//! service belongs to every environment.
+//! command, and a valid one replaces what its source declared, `?source=`
+//! or `file`, through the daemon's one writer. The next Star Map shows its
+//! services and their `depends_on` edges. Nothing changes when the body is
+//! refused. It needs the Admin role and no environment scopes, since a
+//! declared service belongs to every environment.
+//!
+//! `GET /api/topology/sources` says who declared what, as `tumult topology
+//! list` does, and `DELETE /api/topology/sources/{source}` takes away what
+//! one source declared, as `tumult topology remove` does. The auth
+//! middleware refuses both to a scoped principal, for the same reason.
 
 use std::sync::{Arc, Mutex};
 
-use crate::error::{bad_request, forbidden, unavailable, ApiError};
+use crate::error::{bad_request, forbidden, not_found, unavailable, ApiError};
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tumult_graph::topology::{no_such_source, BadSource, TopologySource};
 use tumult_lake::bind::Binds;
 use tumult_lake::scope;
 
@@ -54,6 +61,29 @@ use crate::ApiState;
 #[derive(Deserialize)]
 pub(crate) struct TopologyParams {
     range: Option<String>,
+}
+
+/// The source of an import or of a suggestion.
+#[derive(Deserialize)]
+pub(crate) struct SourceParams {
+    source: Option<String>,
+    /// The window of a suggestion.
+    range: Option<String>,
+}
+
+impl SourceParams {
+    /// The source asked for: `file` when the request names none.
+    fn source(&self) -> Result<TopologySource, ApiError> {
+        self.source
+            .as_deref()
+            .map_or_else(|| Ok(TopologySource::default()), named_source)
+    }
+}
+
+/// The source `name`, or the refusal of a text that is no name of one.
+fn named_source(name: &str) -> Result<TopologySource, ApiError> {
+    name.parse()
+        .map_err(|e: BadSource| bad_request(e.to_string()))
 }
 
 /// The window used when the request names none.
@@ -168,12 +198,13 @@ const TOML_TYPE: &str = "application/toml";
 /// days), as [`tumult_lake::Reader::suggest_topology`] writes it. Calls
 /// count only in the environments of the principal; the auth middleware
 /// refuses a scoped principal, because the declared topology belongs to
-/// no environment and an import replaces all of it.
+/// no environment.
 pub(crate) async fn suggest(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
-    Query(params): Query<TopologyParams>,
+    Query(params): Query<SourceParams>,
 ) -> Result<Response, ApiError> {
+    let source = params.source()?;
     let range = params.range.unwrap_or_else(|| DEFAULT_RANGE.to_string());
     let Some(((from_ns, to_ns), _)) = windows(&range) else {
         return Err(bad_request(invalid_range(&range)));
@@ -181,7 +212,7 @@ pub(crate) async fn suggest(
     let envs = principal.env_scopes;
     let text = with_reader(&state.db_path, move |reader| {
         reader
-            .suggest_topology(&range, from_ns, to_ns, &envs)
+            .suggest_topology(&source, &range, from_ns, to_ns, &envs)
             .map_err(|e| e.to_string())
     })
     .await?;
@@ -303,24 +334,11 @@ fn not_read(rejection: BytesRejection) -> ApiError {
         .into()
 }
 
-/// Check the topology TOML in the body and put it in place of the
-/// declared topology: see the module docs. Answers the counts of services
-/// and dependencies, and the ids of the services.
-pub(crate) async fn import(
-    State(state): State<ApiState>,
-    Extension(principal): Extension<Principal>,
-    body: Result<Bytes, BytesRejection>,
-) -> Result<Json<Value>, ApiError> {
-    if !principal.env_scopes.is_empty() {
-        return Err(forbidden(SCOPED));
-    }
-    let body = body.map_err(not_read)?;
-    let doc = tumult_graph::topology_from_bytes(&body).map_err(|e| bad_request(e.to_string()))?;
-    let delta = tumult_graph::topology_delta(&doc);
-    let mut service_ids: Vec<String> = delta.nodes.iter().map(|n| n.id.clone()).collect();
-    service_ids.sort();
-    let (services, dependencies) = (delta.nodes.len(), delta.edges.len());
-
+/// Run `write` on the daemon's one writer and give what it returned.
+async fn on_the_writer<T: Send + 'static>(
+    state: &ApiState,
+    write: impl FnOnce(&tumult_lake::Writer) -> Result<T, tumult_lake::StoreError> + Send + 'static,
+) -> Result<T, ApiError> {
     let Some(ingest) = state.ingest_handle() else {
         return Err(unavailable(NOT_WIRED));
     };
@@ -331,32 +349,106 @@ pub(crate) async fn import(
     ingest
         .write(tumult_ingest::Batch::Exec(Box::new(
             move |writer: &tumult_lake::Writer| {
-                *written.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some(writer.refresh_topology(&delta));
+                *written.lock().unwrap_or_else(|e| e.into_inner()) = Some(write(writer));
                 Ok(())
             },
         )))
         .await
         .map_err(|e| internal(e.to_string()))?;
-    match slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        Some(Ok(())) => {}
-        Some(Err(e)) => return Err(internal(e.to_string())),
-        None => return Err(internal("topology import did not run".into())),
+    let outcome = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    outcome
+        .ok_or_else(|| internal("the change of the topology did not run".into()))?
+        .map_err(|e| internal(e.to_string()))
+}
+
+/// Check the topology TOML in the body and put it in place of what its
+/// source declared: see the module docs. Answers the source, the counts of
+/// services and dependencies, and the ids of the services.
+pub(crate) async fn import(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Query(params): Query<SourceParams>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    if !principal.env_scopes.is_empty() {
+        return Err(forbidden(SCOPED));
     }
+    let source = params.source()?;
+    let body = body.map_err(not_read)?;
+    let doc = tumult_graph::topology_from_bytes(&body).map_err(|e| bad_request(e.to_string()))?;
+    let delta = tumult_graph::topology_delta(&doc);
+    let mut service_ids: Vec<String> = delta.nodes.iter().map(|n| n.id.clone()).collect();
+    service_ids.sort();
+    let (services, dependencies) = (delta.nodes.len(), delta.edges.len());
+
+    let of = source.clone();
+    on_the_writer(&state, move |writer| writer.import_topology(&of, &doc)).await?;
     // The declared services and edges are new on the Star Map.
     state.starmap_cache.clear();
     tracing::info!(
         name: "topology.imported",
         {
             user.name = %principal.username,
+            resilience.topology.source = %source,
             resilience.topology.services = services,
             resilience.topology.dependencies = dependencies,
         },
-        "declared topology replaced"
+        "declared topology of a source replaced"
     );
     Ok(Json(json!({
+        "source": source.as_str(),
         "services": services,
         "dependencies": dependencies,
         "service_ids": service_ids,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/topology/sources, DELETE /api/topology/sources/{source}
+
+/// Who declared what: each source, and each service and dependency with the
+/// sources that declare it.
+pub(crate) async fn sources(
+    State(state): State<ApiState>,
+) -> Result<Json<tumult_graph::topology::DeclaredTopology>, ApiError> {
+    let declared = with_reader(&state.db_path, |reader| {
+        reader.topology_declarations().map_err(|e| e.to_string())
+    })
+    .await?;
+    Ok(Json(declared.report()))
+}
+
+/// Take away what the source `name` declared. A service that another source
+/// declares stays. Answers what is gone, or 404 with the sources there are.
+pub(crate) async fn remove(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Path(name): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let source = named_source(&name)?;
+    let of = source.clone();
+    let (removed, left) = on_the_writer(&state, move |writer| {
+        let removed = writer.remove_topology(&of)?;
+        Ok((removed, writer.topology_declarations()?.sources()))
+    })
+    .await?;
+    let Some(removed) = removed else {
+        return Err(not_found(no_such_source(&source, &left)));
+    };
+    state.starmap_cache.clear();
+    tracing::info!(
+        name: "topology.removed",
+        {
+            user.name = %principal.username,
+            resilience.topology.source = %source,
+            resilience.topology.services = removed.services,
+            resilience.topology.dependencies = removed.dependencies,
+        },
+        "declared topology of a source taken away"
+    );
+    Ok(Json(json!({
+        "source": source.as_str(),
+        "services": removed.services,
+        "dependencies": removed.dependencies,
     })))
 }

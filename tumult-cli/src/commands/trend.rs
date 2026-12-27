@@ -217,7 +217,7 @@ const SHORT_ID: usize = 8;
 /// The lines of a table of `rows` under `headers`, the title last: each
 /// column as wide as its widest cell, [`GAP`] apart. The title is cut, and
 /// ends with `…`, so that a line fits [`TABLE_WIDTH`].
-fn table_lines(headers: &[&str], rows: &[Vec<String>]) -> Vec<String> {
+pub(super) fn table_lines(headers: &[&str], rows: &[Vec<String>]) -> Vec<String> {
     let header: Vec<String> = headers.iter().map(|h| (*h).to_string()).collect();
     let mut widths: Vec<usize> = header.iter().map(|h| h.chars().count()).collect();
     for row in rows {

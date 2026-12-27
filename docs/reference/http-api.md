@@ -416,7 +416,8 @@ flowchart LR
 | `GET /api/starmap` | viewer | The Star Map graph. See [Star Map data](../guides/star-map-data.md). |
 | `GET /api/starmap/dependants` | viewer | What depends on a target, by its name on the Star Map. Query: `target` (1 to 10 times), `env`, `range`. An environment outside your scopes is a `403`. See [What depends on a target](../guides/star-map.md#what-depends-on-a-target). |
 | `GET /api/topology` | viewer | The older call graph of services and targets, kept beside the Star Map. Query: `range`. |
-| `GET /api/topology/suggest` | operator | The declared topology with the calls it does not declare, as a TOML file to review. Stores nothing. |
+| `GET /api/topology/suggest` | operator | What one source declares, with the calls that no source declares, as a TOML file to review. Query: `range`, `source` (default `file`). Stores nothing. |
+| `GET /api/topology/sources` | viewer | Who declared what: each source with its counts and time, each service with its sources, owners and tiers, and each dependency with its sources. A caller with environment scopes gets `403`. |
 | `GET /api/scores` | viewer | The [compliance score](kronika-shared.md#the-scores) of each experiment and target, and `portfolio`, the company score. Query: `range`. |
 | `GET /api/scores/tree` | viewer | The compliance score of each unit of `org.yaml`. Query: `node`, `range`. |
 | `GET /api/gate/{target}` | viewer | The gate of a target: `pass`, `warn` or `fail`, with reasons. Query: `min_score`, `max_age_days`, `env`, `retest` (`off`, `warn` or `fail`, default `warn`: what an open re-test after a change does to the verdict), `version` (a new version of the target: whether it would ask for a re-test). Blocks `functions`, `dora` (the evidence status of the DORA rows of those functions) and `retest` (`setting`, `state`, `open`, `unknown`, `preview`). See [`tumult gate`](../guides/cli-reference.md#tumult-gate). |
@@ -440,7 +441,8 @@ flowchart LR
 | `GET /api/dora/export/results` | viewer | The DORA view of one legal entity as OSCAL 1.2.1 assessment results, a file to save. Query: `lei`, `profile`, `env`, `year`, as for `GET /api/dora`. |
 | `GET /api/dora/export/roi` | viewer | The same file as `GET /api/roi/b_06.01.csv`. Not for a user with environment scopes. |
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
-| `POST /api/topology` | admin | Check a topology file and put it in place of the declared topology at once. The body is the TOML file of `tumult topology import`. The answer has the counts of `services` and `dependencies`. A file over 2 MiB gets `413`. A caller with environment scopes gets `403`. |
+| `POST /api/topology` | admin | Check a topology file and put it in place of what its source declared, at once. Query: `source` (default `file`). The body is the TOML file of `tumult topology import`. The answer has the `source` and the counts of `services` and `dependencies`. A file over 2 MiB gets `413`. A caller with environment scopes gets `403`. |
+| `DELETE /api/topology/sources/{source}` | admin | Take away what one source declared. The answer has the `source` and the counts of what is gone. A source that declares nothing gets `404`. A caller with environment scopes gets `403`. |
 
 #### The test of a finding
 
