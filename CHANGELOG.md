@@ -224,6 +224,7 @@ Docs:
 ### Deprecated
 
 - macOS: 3.1.3 is the last release for it. From 3.1.4 on, Tumult is for Linux only.
+- macOS: 3.1.2 has no programs for the Mac. GitHub had no Mac machine for two of the three tries, and the third stopped on a test whose time limit was too short for that machine. On a Mac, use the images or build from source. The programs for Apple silicon come back in 3.1.3.
 - macOS: no build for a Mac with an Intel chip any more.
 - The shared MCP token over HTTP (`TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG`) only reads in this release, and goes in the next one. Give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents).
 - Some older forms of a TOON file, such as a blank line inside a list. They are still read, and `tumult validate`, the dry runs, a GameDay and Krönika say what to write now.
