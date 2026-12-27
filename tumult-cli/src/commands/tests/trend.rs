@@ -532,7 +532,9 @@ fn trend_without_data_points_reports_absence() {
     result.unwrap();
     assert_eq!(
         printed.stdout,
-        "Loaded 1 journal(s)\n\nNo data points for metric: resilience_score\n"
+        "Loaded 1 journal(s)\n\nNo data points for metric: resilience_score\n\
+         Only a run whose experiment has an estimate has a resilience_score. Add an estimate to \
+         the experiment, or take another metric: --metric duration_ms\n"
     );
 }
 

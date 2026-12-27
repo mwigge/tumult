@@ -348,17 +348,9 @@ pub fn cmd_analyze(
             |error| anyhow::anyhow!("the database does not take this query. It says: {error}");
         let columns = store.query_columns(sql).map_err(refused)?;
         let rows = store.query(sql).map_err(refused)?;
-        crate::outln!("{}", columns.join("\t"));
-        crate::outln!(
-            "{}",
-            columns
-                .iter()
-                .map(|c| "-".repeat(c.len().max(8)))
-                .collect::<Vec<_>>()
-                .join("\t")
-        );
-        for row in &rows {
-            crate::outln!("{}", row.join("\t"));
+        let on_a_terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        for line in query_lines(&columns, &rows, on_a_terminal) {
+            crate::outln!("{line}");
         }
         crate::outln!("\n{} row(s)", rows.len());
     } else if all {
@@ -367,6 +359,36 @@ pub fn cmd_analyze(
         print_experiment_summary(&store, last.unwrap_or(1))?;
     }
     Ok(())
+}
+
+/// The lines of the answer to a query: the names, a rule, and the rows. The
+/// cells are a tab apart, for a script. With `aligned`, for a person, each
+/// column is as wide as its widest cell.
+fn query_lines(columns: &[String], rows: &[Vec<String>], aligned: bool) -> Vec<String> {
+    let rule: Vec<String> = columns
+        .iter()
+        .map(|name| "-".repeat(name.len().max(8)))
+        .collect();
+    let mut lines = vec![columns.to_vec(), rule];
+    lines.extend_from_slice(rows);
+    if !aligned {
+        return lines.iter().map(|cells| cells.join("\t")).collect();
+    }
+    let mut widths = vec![0; columns.len()];
+    for cells in &lines {
+        for (width, cell) in widths.iter_mut().zip(cells) {
+            *width = (*width).max(cell.chars().count());
+        }
+    }
+    for (rule, width) in lines[1].iter_mut().zip(&widths) {
+        *rule = "-".repeat(*width);
+    }
+    let line = |cells: &Vec<String>| {
+        let cells = cells.iter().zip(&widths);
+        let cells: Vec<String> = cells.map(|(cell, w)| format!("{cell:<w$}")).collect();
+        cells.join("  ").trim_end().to_string()
+    };
+    lines.iter().map(line).collect()
 }
 
 #[cfg(test)]
@@ -439,6 +461,33 @@ mod tests {
              exp-analyze-1\tanalyze test\n\n\
              1 row(s)\n"
         );
+    }
+
+    /// A script splits the lines at the tabs. A person reads columns.
+    #[test]
+    fn the_columns_of_a_query_line_up_on_a_terminal_only() {
+        let names = ["id", "title"].map(str::to_string);
+        let rows = [["1", "short"], ["12345678901", "é"]].map(|row| row.map(str::to_string).into());
+
+        assert_eq!(
+            query_lines(&names, &rows, true),
+            [
+                "id           title",
+                "-----------  --------",
+                "1            short",
+                "12345678901  é",
+            ]
+        );
+        assert_eq!(
+            query_lines(&names, &rows, false),
+            [
+                "id\ttitle",
+                "--------\t--------",
+                "1\tshort",
+                "12345678901\té",
+            ]
+        );
+        assert_eq!(query_lines(&names, &[], true).len(), 2);
     }
 
     #[test]
