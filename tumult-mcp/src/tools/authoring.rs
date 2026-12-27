@@ -245,6 +245,38 @@ mod tests {
         assert_eq!(names, ["namespace", "name", "grace_period_seconds"]);
     }
 
+    #[test]
+    fn a_sample_step_names_each_target_the_function_requires_and_nothing_else() {
+        use tumult_core::types::Provider;
+        let _plugins = point_discovery_at_workspace_plugins();
+        let plugins = tumult_exec::policy::plugins_of(&ToolPolicy::without_file());
+        let registry = tumult_exec::native_registry();
+        for plugin in registry.plugin_names() {
+            let native = registry.get(plugin).unwrap();
+            for function in native.functions() {
+                let is_required = |name: &str| {
+                    let mut arguments = native.arguments(function).iter();
+                    arguments.any(|argument| argument.required && argument.name == name)
+                };
+                let targets = native.targets(function).iter().map(|(name, _)| *name);
+                let mut wanted: Vec<&str> = targets.filter(|name| is_required(name)).collect();
+                wanted.sort_unstable();
+                let step = sample_step(&plugins, plugin, function);
+                let Provider::Native { arguments, .. } = step else {
+                    panic!("{plugin}::{function} is native");
+                };
+                let mut named: Vec<&str> = arguments.keys().map(String::as_str).collect();
+                named.sort_unstable();
+                assert_eq!(named, wanted, "{plugin}::{function}");
+            }
+        }
+        let step = sample_step(&plugins, "tumult-kubernetes", "delete_pod");
+        let Provider::Native { arguments, .. } = step else {
+            panic!("delete_pod is native");
+        };
+        assert_eq!(arguments["namespace"], "shop");
+    }
+
     /// The verdict of a service with an empty tool policy on the sample
     /// step of `action`.
     fn on_an_empty_service(action: &serde_json::Value) -> Verdict {

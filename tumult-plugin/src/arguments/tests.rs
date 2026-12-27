@@ -407,3 +407,10 @@ fn each_setting_an_argument_rule_names_is_on_the_one_list_of_settings_of_the_ope
     }
     assert_eq!(FILES_DIR, tumult_spawn::environment::FILES_DIR);
 }
+
+#[test]
+fn the_arguments_that_only_an_operator_sets_are_the_images_of_the_tools() {
+    let names = operator_setting_names("tumult-pumba");
+    assert_eq!(names, ["pumba_image", "stress_image"]);
+    assert!(operator_setting_names("tumult-process").is_empty());
+}

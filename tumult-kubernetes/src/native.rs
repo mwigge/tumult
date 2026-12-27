@@ -469,6 +469,23 @@ mod tests {
     }
 
     #[test]
+    fn each_function_gives_its_own_arguments() {
+        let names = |function: &str| -> Vec<&str> {
+            let arguments = KubernetesExecutor.arguments(function);
+            arguments.iter().map(|argument| argument.name).collect()
+        };
+
+        for function in FUNCTIONS {
+            assert!(!names(function).is_empty(), "{function}");
+        }
+        assert_eq!(
+            names("count_pods_in_phase"),
+            ["namespace", "label_selector", "phase"]
+        );
+        assert!(names("no_such").is_empty());
+    }
+
+    #[test]
     fn the_six_read_only_functions_are_probes() {
         assert_eq!(
             KubernetesExecutor.probes(),

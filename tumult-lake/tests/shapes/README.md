@@ -1,7 +1,7 @@
 # Shipped lake shapes
 
 Each `.sql` file here makes again the lake that a release made on its first
-open. Only six schema versions shipped. The tests in `../lake_shapes.rs`
+open. These are the six schema versions that shipped up to 3.0.6. The tests in `../lake_shapes.rs`
 load each shape and the rows of `seed.sql` into a new DuckDB file, open it
 with today's `Store::open`, and require three things:
 

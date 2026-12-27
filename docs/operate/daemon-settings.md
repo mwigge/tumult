@@ -39,6 +39,7 @@ a whole number above 0 falls back to its default.
 | `TUMULT_ENVIRONMENT` | unset | Where this daemon runs, such as `demo`, `dev` or `production`. In production another person than the one who asked approves a run; so it is when this is unset, unless a line in the bindings file names the environment of the plan. A production name also stops the [install of packages](../security/install-programs.md) by a run. It goes on each [log line](../guides/logging.md) of the daemon. It does not say where a run belongs: a run is filed under the environment of its plan, else under the one it was asked for in. The daemon logs the name at the start, in `daemon.starting`, and warns with `environment.not_clear` when it does not say whether it is production. See [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). |
 | `TUMULT_PRODUCTION_ENVIRONMENTS` | unset | Names of environments that count as production although nothing in them says so, with commas between them: `customer-a,customer-b`. In any case, and exact otherwise. It counts for the risk tier, for who may approve and for package installs. A list that can not be read stops the start. |
 | `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file. When it is set, the daemon never writes the file, and nobody can allow a test in Krönika; see [Execution bindings](../guides/execution-bindings.md). |
+| `TUMULT_TOOL_POLICY` | unset | The tool policy file of the operator: what a run may start besides the tools Tumult provides. The flag `--tool-policy <FILE>` of `tumultd serve` names it too, and wins. It is read when `/etc/tumult/tools.toon` is not there. With both there, or with a named file that is missing, the daemon does not start. See [The tool policy file](../security/tool-policy-file.md). |
 | `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
 | `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |
 
@@ -254,7 +255,7 @@ of the lake file. `v2.0.0+` is a file that needs DuckDB 2.0.0 or later. A lake
 created by an older engine keeps its older format.
 
 ```json
-{"status": "ready", "schema": 28, "engine": "v2.0.0", "storage": "v2.0.0+"}
+{"status": "ready", "schema": 37, "engine": "v2.0.0", "storage": "v2.0.0+"}
 ```
 
 A failing check answers 503 with the reason. Kubernetes HTTP probes count 401

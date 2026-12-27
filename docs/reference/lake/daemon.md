@@ -15,6 +15,85 @@ The daemon keeps the experiments it may run, each run it queues and every event 
 **Null**: `yes` when the column can be empty. A time that ends in `_ns`
 is nanoseconds since 1970 in UTC.
 
+## From a draft to a run
+
+How a draft, an approval and a token hang together with a run in 3.1.2.
+The links are columns with the same value, not keys of the database.
+
+```mermaid
+erDiagram
+    accTitle: Drafts, approvals and tokens around a run
+    accDescr: A user has tokens, each of the kind api or mcp. A draft version names the user it was drafted for and the entry of run_registry with its text. A run runs one entry of run_registry. A run that needs an approval has one row in approval_requests, with the hash of the plan, the tools of the plan and the number of the binding, and one row in approval_decisions for each decision. Once the run ran, runs.experiment_id names its row in experiments, which keeps who asked for it and who approved it.
+    users ||--o{ tokens : "acts through"
+    users ||--o{ experiment_drafts : "drafted for"
+    run_registry ||--o{ experiment_drafts : "text of a version"
+    run_registry ||--o{ runs : "is run by"
+    runs ||--o| approval_requests : "waits for"
+    approval_requests ||--o{ approval_decisions : "is decided by"
+    runs ||--o| experiments : "becomes, once it ran"
+    users {
+        varchar id
+        varchar username
+        varchar role
+    }
+    tokens {
+        varchar id
+        varchar user_id
+        varchar kind "api or mcp"
+        boolean revoked
+    }
+    experiment_drafts {
+        varchar id
+        bigint version
+        varchar registry_id
+        varchar environment
+        varchar drafted_by_id
+        varchar client "the agent, as stated"
+    }
+    run_registry {
+        varchar id
+        varchar content_hash
+        varchar kind "draft, gameday or NULL"
+    }
+    runs {
+        varchar id
+        varchar registry_id
+        varchar state
+        varchar experiment_id
+    }
+    approval_requests {
+        varchar run_id
+        varchar tier
+        varchar pin_hash "hash of the plan"
+        json tools "tool and digest"
+        bigint binding
+        varchar requested_by
+    }
+    approval_decisions {
+        varchar run_id
+        varchar approver
+        varchar decision
+    }
+    experiments {
+        varchar experiment_id
+        varchar requested_by
+        varchar approved_by
+        varchar break_glass_by
+    }
+```
+
+| Link | Columns |
+|---|---|
+| A token to its user | `tokens.user_id` = `users.id` |
+| A draft to its user and its text | `experiment_drafts.drafted_by_id` = `users.id`, `experiment_drafts.registry_id` = `run_registry.id` |
+| A run to what it runs | `runs.registry_id` = `run_registry.id` |
+| An approval to its run | `approval_requests.run_id` = `approval_decisions.run_id` = `runs.id` |
+| A run to its evidence | `runs.experiment_id` = `experiments.experiment_id` |
+
+The plan an approval binds is `pin_hash` with `tools`. When the plan or a
+tool changes after an approval, `binding` goes up by one, the old decision
+becomes `voided`, and the run waits for a new one.
+
 <!-- lake-columns: start. Made by scripts/check-lake-docs.py --write from scripts/lake-docs/columns.toml. Do not edit by hand. -->
 
 ## `run_registry`

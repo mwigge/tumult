@@ -27,8 +27,9 @@ and the body of each write.
 | SLO | `/api/slos` | `slo_id`, `version` | A service level objective, kept in versions |
 | SLO impact | `evidence.slos` of an experiment | `experiment_id`, `slo_id` | What one run cost one SLO |
 
-Ids are UUIDs, except `slo_id`, which you choose. `experiment_id` is
-`null` until a run starts.
+Ids are UUIDs, with two exceptions. The `id` of a definition is `reg-` and
+the first 12 characters of its `content_hash`. You choose the `slo_id`.
+`experiment_id` is `null` until a run starts.
 
 ## Calling the API
 
@@ -70,7 +71,7 @@ curl -b jar -X POST "$TUMULT_DAEMON_URL/api/tokens" \
 ```
 
 ```json
-{"id": "5f0c...", "token": "kro_3a9e...", "expires_at_ns": null}
+{"id": "5f0c...", "token": "kro_3a9e...", "expires_at_ns": null, "kind": "api"}
 ```
 
 `201`. `token` (`kro_` and 64 hex) is shown once; the lake keeps its
@@ -124,7 +125,7 @@ process of the run may still run on the host of the daemon.
    ```
 
    ```json
-   {"valid": true, "registry_id": "c1d2...", "name": "A step breaks the state file", "registered": true}
+   {"valid": true, "registry_id": "reg-c1d2...", "name": "A step breaks the state file", "registered": true, "warnings": []}
    ```
 
    `registered` is `false` for text already held. A bad file answers
@@ -136,7 +137,7 @@ process of the run may still run on the host of the daemon.
    curl -X POST "$TUMULT_DAEMON_URL/api/runs" \
      -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
      -H 'content-type: application/json' \
-     -d '{"registry_id": "c1d2...", "vars": {}, "env": "dev"}'
+     -d '{"registry_id": "reg-c1d2...", "vars": {}, "env": "dev"}'
    ```
 
    ```json
@@ -148,11 +149,12 @@ process of the run may still run on the host of the daemon.
 
    ![A run page that waits for approval](../images/3.0/screenshots/run-pending-approval.png)
 
-3. Another admin reads `GET /api/runs/8b7e...`: `run`, `audit` and
+3. An admin reads `GET /api/runs/8b7e...`: `run`, `audit` and
    `approval`, whose `request` has a `pin_hash` and a `binding`. Then
    `POST /api/runs/8b7e.../approve` with
    `{"note": "ok", "pin": "5b1c...", "binding": 1}` gives `200`,
-   `"state": "queued"`.
+   `"state": "queued"`. Outside production the admin who asked may approve.
+   In production it has to be another person.
 
 ### Save an SLO
 
@@ -197,11 +199,16 @@ Cut short, without the blocks `functions`, `dora` and `retest`:
 (50). (3 x 100 + 50) / 4 = 87.5: over the floor of 70, but a failure keeps
 the verdict at `warn`.
 
-| `verdict` | When |
+| Answer | When |
 |---|---|
-| `pass` | The score is at the floor or above, the newest run is younger than `max_age_days`, and no experiment failed on its latest run |
-| `warn` | The evidence is stale, or an experiment failed on its latest run |
-| `fail` | The score is below `min_score`, or the target has no run |
+| `pass` | The score is at `min_score` or above, the newest run is younger than `max_age_days`, no experiment failed on its latest run, and no re-test after a change is open |
+| `warn` | The evidence is stale, or an experiment failed on its latest run, or a re-test is open and `retest` is `warn` |
+| `fail` | The score is below `min_score`, or a re-test is open and `retest` is `fail` |
+| `404` | Nothing names the target: no run that ended with a verdict and no verified manual record, in the environment of `env`, or in the ones you may see. The error is `no evidence for target <name>` |
+
+A target with no run is a `404`, never a `fail`: the gate has no score to
+judge. An aborted or interrupted run is no evidence. With `retest=off` an
+open re-test changes nothing.
 
 ### Make a webhook
 
@@ -278,7 +285,7 @@ breaks the glass.
 | `GET /api/registry/{id}` | viewer | One definition. |
 | `POST /api/runs/validate` | operator | Check a definition and register it. Answers its `registry_id`, and `warnings` when the file is in a form that a later release will not read. |
 | `POST /api/runs/dry-run` | operator | The plan of a registered definition, its tier, who approves it and each rule that refuses it, with nothing run. Secret values are masked. `plan.scope` is its [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan). |
-| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, and so does a run of an [allowed test](../guides/execution-bindings.md) outside production. Any other run waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. |
+| `POST /api/runs` | operator | Start a run. A T0 run goes in the queue, and so does a run of an [allowed test](../guides/execution-bindings.md) outside production. Any other run waits for approval. A full queue is a 429. A token for MCP may start a run too, within the role and environments of its user: its user is the requester, the trail has the event `through_agent` with the client name the caller stated, marked `(as stated)`, and the daemon logs `api.run.through_agent`. Such a run starts at once only at tier T0. Any other waits for a person, a run of an allowed test too. |
 | `GET /api/runs` | viewer | The runs, newest first. Query: `state`, `limit`, `gameday_id`, `registry_id`. |
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval, `cannot_approve` and the `draft` it is a run of. `run.approved_by_requester` is `true` when one person asked for it and approved it. `approval.note` says so in words, or that an admin used break-glass, or that it is not known; it is `null` when another person approved it. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
@@ -562,7 +569,7 @@ A field with `?` is optional.
 |---|---|
 | `POST /api/auth/login` | `{"username", "password"}` |
 | `POST /api/auth/change-password` | `{"current_password", "new_password"}` |
-| `POST /api/users` | `{"username", "password"?, "role", "env_scopes"?}`. The role is `viewer`, `operator`, `approver` or `admin`. Without a password, the answer holds a one-time password. The new user must change it at the first sign-in. |
+| `POST /api/users` | `{"username", "password"?, "role", "env_scopes"?}`. The role is `viewer`, `operator`, `approver` or `admin`. Without a password, the answer holds a one-time password. With or without, the new user must change the password at the first sign-in. |
 | `POST /api/users/{id}/role` | `{"role"}` |
 | `POST /api/users/{id}/password` | `{"password"}`, 12 characters or more |
 | `POST /api/users/{id}/disable` | `{"disabled": true}`, or `false` to turn the user on again |
@@ -585,7 +592,7 @@ Scopes are `env_scopes` or `environments`.
 | `POST /api/runs/{id}/reject` | `{"note"?}`. Any other field is a 422. |
 | `POST /api/runs/{id}/break-glass` | `{"justification", "pin", "binding"}`: 10 characters or more, and what `approve` takes |
 | `POST /api/runs/{id}/stop`, `POST /api/runs/stop-all`, `POST /api/runs/{id}/retry-rollback` | none |
-| `POST /api/schedules` | `{"name", "registry_id", "interval_s", "vars"?, "env"?, "target"?}`. `interval_s` is 60 or more. |
+| `POST /api/schedules` | `{"name", "registry_id", "interval_s", "vars"?, "env"?, "target"?}`. `interval_s` is 60 to 2592000 (30 days), else a 400. |
 | `POST /api/schedules/{id}/enable` | `{"enabled": true}` or `false` |
 | `POST /api/gamedays/validate` | `{"toon", "experiments"?}`: the GameDay as TOON text, and the TOON text of each experiment it names, by the path the GameDay uses |
 | `POST /api/gamedays/{id}/runs` | `{"env"?}`, `dev` by default |
@@ -604,7 +611,7 @@ One person approves a run. `approver_role` is `admin` for T3, else
 | Answer of `approve` | Why |
 |---|---|
 | 200, `"state": "queued"` | The run starts. |
-| 403 | You asked for the run, you lack the role or the environment, or the run has no execution binding and your access has environment scopes. Nothing is recorded. |
+| 403 | You asked for the run and it is, or may be, for production. Or the run was asked for while sign-in was off, you lack the role or the environment, or the run has no execution binding and your access has environment scopes. Nothing is recorded. |
 | 409 | The run does not wait for approval, or its request expired. |
 | 409, `reason` `changed` | The plan or a tool changed. The list `changed` names what. The request binds it as it is now: read it and approve again. |
 | 409, `reason` `read_again` | `pin` or `binding` is missing, or is not the one of now. The answer has `pin`, `binding` and `tools` as they are. |
@@ -627,7 +634,7 @@ curl -X POST "$TUMULT_DAEMON_URL/api/runs/8b7e.../retry-rollback" \
 | `200` | `{"run_id": "8b7e...", "rollback": "still pending", "reason": "the stored rollback did not run to its end; the log of the service says why"}` |
 | `200` | `{"run_id": "8b7e...", "rollback": "closed", "note": "closed by alice with its rollback not complete: a fault may still be active: ..."}`: the run is now `aborted` |
 | `404` | `{"error": "unknown run id \"8b7e...\". Check it, ..."}` |
-| `409` | `{"error": "the run has no pending rollback", "state": "completed"}` |
+| `409` | `{"error": "the run has no pending rollback", "state": "passed"}` |
 
 The body may be left out. With `{"close": true}` a run whose rollback can
 still not complete ends as it is, and the audit trail gets `rollback_closed`.

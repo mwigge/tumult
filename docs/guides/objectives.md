@@ -200,6 +200,8 @@ flowchart LR
 | Reader probe | In the steady-state hypothesis, with the tolerance `number`: prints the newest ledger time minus the newest marker. 0 when nothing is lost. When no marker is left, the newest minus the oldest ledger time. It fails when it cannot read the store |
 | `probe.<reader>.lost_s` | The number the reader printed at its last read after the method. It counts only when the method ran as written and the run recovered |
 
+The reader here is `markers-lost` of the PostgreSQL plugin:
+
 ```toon
 kind: dr
 rto_target_s: 30
@@ -210,8 +212,13 @@ steady_state_hypothesis:
     - name: data-lost
       activity_type: probe
       provider:
-        type: process
-        path: ./read-markers.sh
+        type: script
+        plugin: tumult-db-postgres
+        function: markers-lost
+        arguments:
+          pg_host: db.internal
+          pg_database: orders
+          ledger_path: orders.ledger
       tolerance:
         type: number
 nfr[1]:

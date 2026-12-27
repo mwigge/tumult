@@ -1,0 +1,61 @@
+title: checkout under a spike, slower and back in seconds
+description: Five users buy for ten seconds, then fifty for ten seconds, then five again. Checkout may slow down in the spike and answer some requests too late. It must keep answering, and be as fast as before within ten seconds.
+
+tags[2]: demo, robustness
+kind: robustness
+target:
+  system: checkout
+  technology: http
+  environment: demo
+nfr[2]:
+  - id: keeps-answering
+    kind: availability
+    metric: during.availability
+    operator: gte
+    threshold: 0.95
+    criticality: blocking
+  - id: back-after-spike
+    kind: recovery
+    metric: load.spike_recovery_s
+    operator: lte
+    threshold: 10
+    criticality: major
+
+load:
+  tool: oha
+  script: "http://127.0.0.1:${port}/"
+  vus: 5
+  duration_s: 40
+  profile:
+    type: spike
+    peak_vus: 50
+    after_s: 10
+    hold_s: 10
+    sample_interval_s: 2
+  thresholds:
+    error_rate: 0.2
+
+steady_state_hypothesis:
+  title: Checkout answers
+  probes[1]:
+    - name: health
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://127.0.0.1:${port}/ready"
+          timeout_s: 5
+
+method[1]:
+  - name: hold-for-the-spike
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: 41
+
+rollbacks[0]:

@@ -237,8 +237,8 @@
             </div>
         {/if}
         <div class="hint">
-            Payloads are signed X-Tumult-Signature (HMAC-SHA256). Deliveries are fire-and-log: a
-            down receiver misses events rather than blocking runs.
+            Payloads are signed X-Tumult-Signature (HMAC-SHA256). A receiver that is down never
+            blocks a run: Tumult tries again, then sets the event aside.
         </div>
         {#if createError}<State kind="error" style="margin-top: var(--space-3)">
                 {createError}

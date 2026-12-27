@@ -12,6 +12,18 @@ summary: "Read the test advice of the SLO, pick a test the band allows, name the
 A run that names the SLO. The run keeps the band of the SLO at its start,
 and says what it cost the error budget.
 
+```mermaid
+flowchart LR
+  accTitle: Step 3 of 6: test it
+  accDescr: Step 3 takes the SLO of step 2 with its test advice, and an experiment that names the SLO in an objective. It gives a run that keeps the band of the SLO at its start and what it cost the error budget. Step 4 reads that evidence.
+  slo["The SLO of step 2,<br/>with its test advice"] --> step["Step 3: test it<br/>run the experiment"]
+  exp["An experiment that names<br/>the SLO in an objective"] --> step
+  step --> out["A run that names the SLO:<br/>band at start, budget burned"]
+  out --> next["Step 4: read the evidence"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
 ## Before you start
 
 - The SLO is a draft or active, as in [2. Set an SLO and its budget](2-set-an-slo.md).
@@ -84,7 +96,7 @@ The step by step lesson is
 
 Below the calls, one line for each SLO says the band at the start of the
 run and what the run cost, such as `Band at start: care. Bad events: 2.
-Budget burned: 0.02 %.`
+Budget burned: 0.01 %.`
 
 The freeze breaks the promise of the SLO on purpose. So the verdict of the
 objective is breached, and the run is completed.
@@ -122,7 +134,7 @@ The SLO of the shop reads care, so the lab does not start the heavy test.
 
 ![The page of the SLO lab-checkout-availability with its test advice](../images/3.0/screenshots/kronika-budget-slo.png)
 
-![The lesson that says why the lab does not start the heavy test](../images/3.0/screenshots/resilience-budget-refused.png)
+![The lab says why it does not start the heavy test: the band is care, and the test runs only in room](../images/3.0/screenshots/resilience-budget-refused.png)
 
 ![The run with the test advice at its start](../images/3.0/screenshots/resilience-budget-run.png)
 

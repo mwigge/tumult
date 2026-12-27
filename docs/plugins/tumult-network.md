@@ -69,7 +69,8 @@ edit `/etc/hosts`.
 | `dns-latency` | The lookup time in milliseconds. A lookup that gives no time, such as one with no reply, fails the probe. | `target_host` (required), `dns_server` (optional) |
 | `host-lookup` | The first address of the name, from the resolver of the system (`getent hosts`). A name that does not resolve fails the probe. | `target_host` (required) |
 
-The probes work on Linux and macOS.
+The probes work on Linux and macOS. `host-lookup` needs `getent`, which
+macOS does not have.
 
 ## Example: send a name to the wrong address
 

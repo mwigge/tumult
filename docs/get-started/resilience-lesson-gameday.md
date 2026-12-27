@@ -160,7 +160,7 @@ lab** does. **Your lab** says the shop works alone, the primary takes
 writes, the standby streams a copy and the payment provider answers, with
 no fault.
 
-![The run of the day and the targets put back](../images/3.0/screenshots/resilience-gameday-after.png)
+![Your lab after the day: every target is put back](../images/3.0/screenshots/resilience-gameday-after.png)
 
 ## Next
 

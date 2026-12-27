@@ -73,7 +73,9 @@ the row:
 
 Each line names the run and its title, such as `lab perf baseline at 4
 users on build 1.0.0`, with **Source** `run · performance`, the date, the
-**Outcome**, and what it **Counts for**:
+**Outcome**, and what it **Counts for**. The run with a fault has the
+source `run · robustness`. Runs of the resilience lab on the shop show
+here too, once you did that lab:
 
 | Lesson | Outcome | Counts for |
 |---|---|---|

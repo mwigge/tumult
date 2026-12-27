@@ -23,7 +23,7 @@ Open <http://localhost:8088/dr/>. **Back up and restore** is selected.
 The box **Your lab** says **The primary takes writes** and **The orders
 app writes to lab-pg-primary:5432**.
 
-![The DR lab with its first lesson open and the pair ready](../images/3.0/screenshots/dr-lab.png)
+![The DR lab with the box Your lab: the primary takes writes and the orders app writes to it](../images/3.0/screenshots/dr-lab.png)
 
 ## 2. Read what the run does and promises
 

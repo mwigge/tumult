@@ -12,6 +12,18 @@ summary: "Pick a target and a window, read the error budget it gives, save the S
 An active SLO with an error budget. In the example: **Jobs are accepted**,
 99.5 % of the jobs over 28 days. Only an active SLO counts for DORA.
 
+```mermaid
+flowchart LR
+  accTitle: Step 2 of 6: set an SLO and its budget
+  accDescr: Step 2 takes the SLI of step 1, the proposal of /jobs. You set a target and a window, save a draft, and a second person activates it. It gives an active SLO with an error budget. Step 3 tests it.
+  prev["Step 1: pick an SLI"] --> input["The proposal of /jobs"]
+  input --> step["Step 2: set an SLO and its budget<br/>target, window, save as draft,<br/>a second person activates"]
+  step --> out["An active SLO<br/>with an error budget"]
+  out --> next["Step 3: test it"]
+  classDef here stroke-width:3px,font-weight:bold
+  class step here
+```
+
 ## Before you start
 
 - You picked an SLI, as in [1. Pick an SLI](1-pick-an-sli.md).
@@ -49,18 +61,18 @@ releases and fix reliability first.
 
 3. Under **4 · Alerts and DORA**, pick the criticality. Name the function
    the service supports, such as `cif-0001`, Order processing of Demo
-   Firm. Keep the two alerts **Page** and **Ticket**.
+   Firm. Tick the two alerts **Page** and **Ticket**: a proposal has none.
 4. Under **5 · Name and review**, give an **Id** and a **Name**. Select
    **Check the SLO**. The page shows the file, or the rule the SLO breaks.
 5. Select **Save as draft**. In the demo, use a new id, such as
    `my-jobs-availability`: the demo has **Jobs are accepted** already.
 
-   ![The new SLO page, with a proposal picked and the file checked](../images/3.0/screenshots/slos-new.png)
+   ![The new SLO page for `/jobs` of api-worker, with both alerts ticked and the file checked](../images/3.0/screenshots/slos-new.png)
 
 6. Ask a second person to activate it. The person who saved a draft may
    not activate it. In the demo, sign in as `bob`, with the password that
-   `make demo` printed. Open the draft **The status of a job answers** and
-   select **Activate**.
+   `make demo` printed. Open your draft and select **Activate**. The demo
+   also has a draft of its own to try, **The status of a job answers**.
 
    ![An approver on the page of a draft SLO, with the button Activate](../images/3.1.2/screenshots/slo-activate.png)
 
@@ -74,7 +86,7 @@ Open **SLOs** and select **Jobs are accepted**. Its page shows:
 - its alerts, and what each says now;
 - the file, and every version with who saved it and when.
 
-![The page of one SLO: its numbers, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
+![The page of Jobs are accepted: its numbers, its test advice, its tests, its days, its alerts and its versions](../images/3.0/screenshots/slo-detail.png)
 
 The daemon counts the events of the SLO one UTC day at a time, once an
 hour. Come back each day to follow it. The budget goes down on a bad day,

@@ -96,6 +96,7 @@ fn k6_starts_with_the_small_environment_and_the_names_the_operator_lists() {
             "K6_OTEL_EXPORTER_PROTOCOL",
             "K6_OTEL_GRPC_EXPORTER_ENDPOINT",
             "K6_OTEL_GRPC_EXPORTER_INSECURE",
+            "OTEL_EXPORTER_OTLP_TIMEOUT",
         ])]
     );
 }

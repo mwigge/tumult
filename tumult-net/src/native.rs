@@ -443,6 +443,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_function_gives_its_own_arguments() {
+        let names = |arguments: &[NativeArgument]| -> Vec<&'static str> {
+            arguments.iter().map(|argument| argument.name).collect()
+        };
+
+        for (function, declared) in ARGUMENTS {
+            let given = NetExecutor.arguments(function);
+            assert_eq!(names(given), names(declared), "{function}");
+        }
+        assert_eq!(names(NetExecutor.arguments("reachable")), ["host", "port"]);
+        assert!(NetExecutor.arguments("no_such").is_empty());
+    }
+
+    #[test]
     fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
         assert_eq!(
             NetExecutor.listed_on_a_service(),

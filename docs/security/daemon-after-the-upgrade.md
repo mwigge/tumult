@@ -182,7 +182,7 @@ this for a step whose host and target were not listed yet:
 
 ```text
 Tumult starts nothing, because 2 steps may not run:
-  step 'shop-health' calls a host that is not listed. This server calls only the hosts that an admin listed. Ask an admin, who can list it with: tumult tools allow-host <host>
+  step 'shop-health' calls a host that is not listed. This server calls only the hosts that an admin listed. Ask an admin, who can list it with: tumult tools allow-host shop.internal:8080
   step 'count-connections' names a target in pg_host that is not listed. This server reaches only the targets that an admin listed. Ask an admin, who can list it with: tumult tools allow-target <target>
 ```
 

@@ -85,10 +85,10 @@ name no version, so read their p95 on the page of each run.
 Select **Open the GameDays page in Krönika**, then `lab resilience the
 GameDay`. Its scoreboard shows your campaign: a score of 0.90 or more and
 **gold**, the source **CLI**, the environment `lab`, and its two runs.
-The parts of the score include the load impact of the shared load, about
-0.90.
+The part **Held under load** is the load impact of the shared load, about
+90 %.
 
-![The GameDay of the lab with its campaign](../images/3.0/screenshots/kronika-evidence-gameday.png)
+![The scoreboard of the GameDay of the lab: the score, gold, its four parts and its two runs](../images/3.0/screenshots/kronika-evidence-gameday.png)
 
 ## 6. Find the failovers in the DORA view
 

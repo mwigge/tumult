@@ -377,6 +377,21 @@ async fn execute_command(args: &NativeArgs) -> Result<String, NativeError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn each_function_gives_its_own_arguments() {
+        let names = |function: &str| -> Vec<&str> {
+            let arguments = SshExecutor.arguments(function).iter();
+            arguments.map(|argument| argument.name).collect()
+        };
+
+        assert!(names("execute").contains(&"command"));
+        assert!(!names("execute").contains(&"plugin"));
+        for name in ["plugin", "function", "arguments"] {
+            assert!(names(RUN_TOOL).contains(&name), "{name}");
+        }
+        assert!(names("no_such").is_empty());
+    }
+
     fn base_args() -> NativeArgs {
         NativeArgs::from([
             ("host".into(), serde_json::json!("db-primary")),

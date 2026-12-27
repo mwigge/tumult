@@ -252,6 +252,7 @@ $ tumult validate spool.toon
 Tool policy: 2 steps run under an entry of the admin:
   step 'mark-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin
   step 'count-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin
+...
 
 Validation passed.
 ```
@@ -263,7 +264,7 @@ that were there and the marker. The journal names the plugin:
 tool_policy:
   admin_steps[2]: "step 'mark-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin","step 'count-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin"
   plugins[1]{name,origin,tree_sha256}:
-    "acme-spool","admin folder /srv/tumult/plugins/acme-spool",5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f
+    acme-spool,admin folder /srv/tumult/plugins/acme-spool,5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f
 ```
 
 ## What a run refuses

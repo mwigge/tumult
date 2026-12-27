@@ -98,6 +98,10 @@ const VARS: &[(&str, &[(&str, &str)])] = &[
         &[("port", "8080")],
     ),
     (
+        "scripts/docs-shots/experiments/checkout-spike.toon",
+        &[("port", "8080")],
+    ),
+    (
         "scripts/docs-shots/experiments/mq-consumer-pause.toon",
         &[("hold_s", "30")],
     ),

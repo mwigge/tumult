@@ -31,6 +31,19 @@ after a thousand runs.
 | `fault_domain` | `domain:<plugin>` | The plugin a gap belongs to | `domain:tumult-net` |
 | `recommendation` | `rec:<decision id>` | A decision of the [autopilot](autopilot.md), with its verdict | |
 
+The same table holds seven more kinds, which the [Star Map](star-map.md)
+draws. `--kind` takes all sixteen.
+
+| Node | Id | What it is | Example |
+|---|---|---|---|
+| `org_unit` | `org:<path>` | A unit or team of the org file | `org:platform/data` |
+| `ict_entity` | `ent:<id of the register>` | A critical or important function, or an ICT asset that supports one | `ent:cif-0002` |
+| `system` | `sys:<environment>/<system>` | A system under test in one environment | `sys:demo/config-service` |
+| `component` | `cmp:<environment>/<system>/<component>` | A component of a system | |
+| `workload` | `wl:<namespace>/<kind>/<name>` | A deployed workload | `wl:shop/deployment/checkout-v1` |
+| `external` | `ext:<id>` | A peer that sends no telemetry, or a provider | |
+| `slo` | `slo:<id>` | A service level objective | |
+
 | Edge | From, to | What it says |
 |---|---|---|
 | `yielded` | experiment, journal | A run of the experiment |
@@ -90,8 +103,8 @@ ends `failed`. It also adds:
 |---|---|
 | Node `dev:<id>` | `{"status": "failed", "failing_actions": ["lose-and-restart-dependency"]}` |
 | Edge `exhibited` | `run:<id>` to `dev:<id>` |
-| Edge `caused_by` | `dev:<id>` to `fault:lose-and-restart-dependency` |
-| Service | none: its `rm` names no container, URL or host |
+| Edge `caused_by` | `dev:<id>` to `fault:tumult-rehearsal::remove` |
+| Service | none: its step names no container, URL or host |
 
 ### How a step names its service
 

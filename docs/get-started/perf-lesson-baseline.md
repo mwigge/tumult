@@ -12,13 +12,22 @@ The first lesson of [the performance lab](performance-lab.md). Four users
 buy in the shop for 30 seconds on build 1.0.0, and you read the numbers of
 one steady run. The next lessons compare with them.
 
+```mermaid
+flowchart LR
+  accTitle: The baseline run of the performance lab
+  accDescr: Four users buy in the shop on build 1.0.0 for 30 seconds. The run gives throughput, p50, p95, p99 and errors. Tumult judges three objectives on them: p95 at most 50 ms, at most 1 % failed checkouts, and at least 100 checkouts a second.
+  users["4 users<br/>30 seconds"] --> shop["The shop<br/>build 1.0.0"]
+  shop --> numbers["Throughput, p50,<br/>p95, p99, errors"]
+  numbers --> judge["Objectives<br/>p95 at most 50 ms<br/>at most 1 % failed<br/>at least 100 a second"]
+```
+
 You need the demo stack: run `make demo` (see
 [Your first hour with Tumult](first-hour.md#1-start-the-stack)).
 
 ## 1. Open the lesson
 
 Open <http://localhost:8088/perf/>. **Measure a baseline** is selected: it
-is the one lesson that is open. The other five say **Locked** and what to
+is the one lesson that is open. The other seven say **Locked** and what to
 finish first.
 
 ![The performance lab with its eight lessons, the first one open and the others locked](../images/3.0/screenshots/perf-lab.png)

@@ -36,6 +36,7 @@ flowchart TD
 | [`templates`](#tumult-templates) | List the starter templates of `new` |
 | [`import`](#tumult-import) | Read a Parquet directory into the store |
 | [`store`](#tumult-store) | Back up, restore, export and clean the store |
+| [`tools`](#tumult-tools) | Allow what an experiment may run besides the tools of Tumult |
 | [`recommend`](#tumult-recommend) | Suggest the next useful experiment |
 | [`agents`](#tumult-agents) | List the agent command lines Tumult can use |
 | [`agentic`](#tumult-agentic) | Fault scenarios for AI agents |
@@ -52,6 +53,7 @@ flowchart TD
 | [`perf`](#tumult-perf) | Performance regression verdict in CI |
 | [`manual`](#tumult-manual) | Manual records and planned exercises in the daemon |
 | [`change`](#tumult-change) | Record and list the changes of a service in the daemon |
+| [`rollback`](#tumult-rollback) | Run the pending rollback of a run of the daemon once more |
 | [`incident`](#tumult-incident) | Import and read incident reports in the daemon, and link them |
 | [`tui`](#tumult-tui) | Dashboard of the store in the terminal |
 
@@ -258,9 +260,9 @@ folder is searched: not `./plugins/`, not `~/.tumult/plugins/`, and not
 plugin has the name of a bundled plugin, the bundled plugin runs and the
 admin plugin gets a warning. An admin plugin whose tree changed is left
 out, with a warning that says how to allow the new tree. A script plugin
-with the name of a native plugin gets a warning too. The native plugins are `tumult-ssh`,
-`tumult-net`, `tumult-kubernetes`, `tumult-cloud`, `tumult-windows`,
-`tumult-http` and `tumult-hold`. `tumult discover --plugin <name>` lists the
+with the name of a native plugin gets a warning too. The native plugins are
+`tumult-agentic`, `tumult-cloud`, `tumult-hold`, `tumult-http`,
+`tumult-kubernetes`, `tumult-net`, `tumult-ssh` and `tumult-windows`. `tumult discover --plugin <name>` lists the
 arguments of each function of a native plugin that declares them.
 
 ## tumult analyze
@@ -387,18 +389,16 @@ The RTO and RPO metrics come from the objectives of each run. A margin is
 the target minus what the run measured, so a margin below zero is a
 breach.
 
-- A run that did not recover has no RTO. Its point says `not recovered`
-  and shows a bound: `at least` the time it watched, or `at most` the
-  margin. The summary leaves it out.
-- A run that saw no outage, or measured no RTO or RPO, is no point. The
-  last lines count it.
-- A run with no RTO or RPO objective is no point either, and the last
-  line counts it too. A margin needs the target, so a run without
-  `rto_target_s` or `rpo_target_s` has no margin. So, as in the pass
-  rate, every run is counted once.
+| The run | In the output | Count in the JSON |
+|---|---|---|
+| Did not recover | A point that says `not recovered`, with a bound: `at least` the time it watched, or `at most` the margin. The summary leaves it out | |
+| Saw no outage | No point. The last lines count it | `runs_without_outage` |
+| Measured no RTO or RPO | No point. The last lines count it | `runs_not_measured` |
+| Has no RTO or RPO objective | No point. The last line counts it | `runs_without_objective` |
 
-In the JSON the counts are `runs_without_outage`, `runs_not_measured` and
-`runs_without_objective`.
+A margin needs the target, so a run without `rto_target_s` or
+`rpo_target_s` has no margin. So, as in the pass rate, every run is
+counted once.
 
 ## tumult init
 
@@ -484,7 +484,7 @@ has is skipped, and each pair of files is committed only when both load.
 | `export` | `--output <OUTPUT>` (default `tumult-export`) | Write the Parquet directory that `tumult import` reads. Refuses a directory that already holds one |
 | `purge` | `--older-than-days <OLDER_THAN_DAYS>` | Delete runs older than N days, with their steps, load results, probe samples, verdicts and graph rows. Telemetry, the run registry, the audit trail, manual records, forecasts, sightings and the autopilot tables stay |
 | `path` | | Print the path of the store |
-| `migrate` | | Copy the store to ClickHouse (deprecated; Tumult 3.1 removes ClickHouse) |
+| `migrate` | | Copy the store to ClickHouse (deprecated; a later release removes it) |
 | `import-legacy` | `--analytics-db <ANALYTICS_DB>`, `--kronika-db <KRONIKA_DB>`, `--store <STORE>` | Read the databases of older installs into the store; rows already there are skipped |
 
 `restore` refuses a backup of a newer schema than this build knows, and
@@ -857,10 +857,10 @@ the service files are in [Production deployment](production-deployment.md).
 | Flag | Default | What it does |
 |---|---|---|
 | `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
-| `--host <HOST>` | `127.0.0.1` | Bind address. Another address needs `--token` or `--auth-config` |
+| `--host <HOST>` | `127.0.0.1` | Bind address. An address that other machines reach needs a token, `--auth-config` or `TUMULT_DAEMON_URL` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
-| `--token <TOKEN>` | none | Require this bearer token (the `operator` role) |
+| `--token <TOKEN>` | none | Require this bearer token. Over HTTP it only reads, over stdio it has the `operator` role |
 | `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
 | `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
 | `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call can not name a file |
@@ -874,6 +874,8 @@ build from source, not in the release archives. It offers 56 tools; the
 
 | Area | Tools |
 |---|---|
+| Facts | `tumult_risks`, `tumult_due`, `tumult_run_findings`, `tumult_compare_runs`, `tumult_evidence` |
+| Draft | `tumult_suggest_experiments`, `tumult_draft_experiment`, `tumult_draft_text`, `tumult_backlog` |
 | Ask for a run | `tumult_dry_run`, `tumult_submit_run`, `tumult_run_status` |
 | Experiments | `tumult_run_experiment`, `tumult_validate`, `tumult_discover`, `tumult_create_experiment`, `tumult_list_experiments` |
 | Journals and analytics | `tumult_read_journal`, `tumult_list_journals`, `tumult_analyze`, `tumult_analyze_store`, `tumult_store_stats`, `tumult_query_traces`, `tumult_report`, `tumult_compliance`, `tumult_trend` |
@@ -950,9 +952,16 @@ information: the CSV file `b_06.01.csv` of an EBA report package. It
 opens no lake. When the authority would reject the file, such as for a
 function with no `roi_code`, the command lists every fault, writes
 nothing and exits `1`. A rounded RTO or RPO and a function never assessed
-are warnings on stderr. See
-[DORA score](dora-register.md#export-template-b_0601).
-`tumult dora export roi` is the same command.
+are warnings on stderr. `tumult dora export roi` is the same command.
+
+The other three talk to the daemon, so they need its URL and a token:
+
+| Command | Role of the token | More on the DORA score page |
+|---|---|---|
+| `roi export` | none, no daemon | [Export template B_06.01](dora-register.md#export-template-b_0601) |
+| `roi import` | Operator | [Import the register of information](dora-register.md#import-the-register-of-information) |
+| `roi remove` | Operator | [The register in force](dora-register.md#the-register-in-force) |
+| `roi reconcile` | Viewer | [Reconcile the register](dora-register.md#reconcile-the-register-with-what-tumult-sees) |
 
 `tumult roi import <PATH>` sends the register of information you file to
 the daemon, which keeps it in the lake. `<PATH>` is the report package as
@@ -960,21 +969,16 @@ a zip, the folder it unpacks to, or one table file such as `b_06.01.csv`.
 The command packs a folder into a zip first, with the limits and rules of
 the daemon. It prints the rows of each template, the warnings, whether the
 file was imported before, and which import is the register in force. A
-refused file exits `1` with the reason. It needs the daemon URL and a token
-of the Operator role. See
-[DORA score](dora-register.md#import-the-register-of-information).
+refused file exits `1` with the reason.
 
 `tumult roi remove <IMPORT ID>` removes a wrong import from the lake of
 the daemon, with each of its rows, and prints which import is the register
-in force after it. An unknown id exits `1`. It needs the daemon URL and a
-token of the Operator role. See
-[DORA score](dora-register.md#the-register-in-force).
+in force after it. An unknown id exits `1`.
 
 `tumult roi reconcile` prints how the daemon sets the register in force of
 each legal entity against the external peers its functions reach: each
 peer with its provider, as your own, or not in the register with the id
-of its risk. It needs the daemon URL and a token of the Viewer role. See
-[DORA score](dora-register.md#reconcile-the-register-with-what-tumult-sees).
+of its risk.
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
@@ -1332,13 +1336,11 @@ tumult incident unlink 529900T8BM49AURSDO55 INC-2026-042 test=db-failover
 
 A report to an authority may need more:
 
-- `--lei` names the affected entity. A report that names several needs it
-  once for each. The report is then imported for each entity.
-- `--submitted-at` is when the report was sent, in RFC 3339. A report to FI
-  gives only the day. Without the flag it counts as sent by the last second
-  of that day, and is never called late, as its time is not given.
-- `--reference` names the incident (field 2.1), for a CSSF report of only
-  later sections.
+| Flag | What it gives |
+|---|---|
+| `--lei` | The affected entity. A report that names several needs it once for each. The report is then imported for each entity |
+| `--submitted-at` | When the report was sent, in RFC 3339. A report to FI gives only the day. Without the flag it counts as sent by the last second of that day, and is never called late, as its time is not given |
+| `--reference` | The incident (field 2.1), for a CSSF report of only later sections |
 
 A file of `tumult.incidents/v1` states all three itself, so they are
 refused with it. `--link` links each incident of the file to a function,
@@ -1355,13 +1357,18 @@ A test that no run or manual record names yet is kept, with a `warning:`
 line: the incident closes once a run of that title passes.
 
 The import and the links need the operator role. The legal entity must be
-in `legal_entities` of the org file. The same file imported again changes
-nothing and prints `duplicate`. A new report of a kept incident prints
-`updated`. The contact persons and the indicators of compromise are not
+in `legal_entities` of the org file. The contact persons and the indicators of compromise are not
 kept, and the import says so. The text of an incident is for the operator
 role and up. To a viewer, `show` prints the ids, stages, dates and links
-only. The command exits `1` when the daemon refuses a request, and shows
-what it said.
+only.
+
+| The import prints | When |
+|---|---|
+| `duplicate` | The same file was imported before. Nothing changes |
+| `updated` | The file is a new report of a kept incident |
+
+The command exits `1` when the daemon refuses a request, and shows what
+it said.
 
 ## tumult tui
 

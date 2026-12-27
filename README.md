@@ -306,7 +306,7 @@ check out its tag:
 
 ```bash
 git fetch --tags
-git checkout v3.1.1
+git checkout v3.1.2
 make demo
 ```
 

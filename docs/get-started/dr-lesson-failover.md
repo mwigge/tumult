@@ -69,7 +69,7 @@ is slow, and a crash loses that lag. The RPO target says how much loss is
 fine. **How Tumult measured it** shows the crash, the first read that
 failed, the promote and the first read that passed again.
 
-![The RTO of 2.5 s and the RPO of 4.4 s of the failover with their targets](../images/3.0/screenshots/dr-failover-numbers.png)
+![The RTO and the RPO of the failover with their targets](../images/3.0/screenshots/dr-failover-numbers.png)
 
 ## 5. Read the checks
 
@@ -91,7 +91,7 @@ takes writes and the standby streams a copy. **What an auditor reads**
 says what the run shows as evidence, and **Open the DR page** under
 **Saved in Krönika** shows the run as a DR test of the orders app.
 
-![The pair put back and what an auditor reads](../images/3.0/screenshots/dr-failover-after.png)
+![The pair put back](../images/3.0/screenshots/dr-failover-after.png)
 
 ## Next
 

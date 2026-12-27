@@ -49,9 +49,12 @@ export function node(tag, text, className) {
   return element;
 }
 
+/** Say `message` above the lessons, and move there: the button that asked may
+    be a page below. An empty message takes the notice away. */
 export function notice(message = "") {
   $("notice").textContent = message;
   $("notice").hidden = !message;
+  if (message) $("notice").scrollIntoView({ block: "center" });
 }
 
 export function formatTime(value, full = false) {

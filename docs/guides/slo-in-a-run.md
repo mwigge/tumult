@@ -39,8 +39,12 @@ nfr[1]:
 ```
 
 ```bash
-tumult run perf-lab/perflab/experiments/slo.toon --slo perf-lab/perflab/slos/checkout.slo.yaml
+tumult run perf-lab/perflab/experiments/slo.toon --var shop=http://shop:5000 \
+  --slo perf-lab/perflab/slos/checkout.slo.yaml
 ```
+
+`--var shop=` gives the address of the shop, which the file names as
+`${shop}`. In the lab it is `http://shop:5000`.
 
 | Case | What happens |
 |---|---|

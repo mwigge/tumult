@@ -834,7 +834,8 @@ def test_a_verdict_the_lesson_does_not_expect_fails_it_and_says_what_to_run(
         f"tumult perf says inconclusive, not regressed: {reason}. "
         "It compares the runs Krönika holds of build 1.0.0, from the lesson "
         '"Measure a baseline", with those of build 1.1.0, from this lesson. '
-        'Run "Measure a baseline" again, then this lesson.'
+        "Other work on this machine can hide the difference: let it end, run "
+        '"Measure a baseline" again, then this lesson.'
     )
     # The run gave a verdict, so the answer comes with it.
     assert run["prediction"]["answer"] == "Regressed: its p95 is about 30 % higher"

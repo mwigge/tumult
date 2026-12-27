@@ -48,11 +48,11 @@ target, then read the evidence and answer.
 ## 2. Read the target that was missed
 
 Under **Plan the fix of the missed target**, the lab names the run of A
-missed target, its day and what it missed, such as **RPO: the run lost
-17.0 s of orders, and the target is 10 s.** Select **Open the run in
+missed target, its day and what it missed: the RPO. It gives the seconds
+of orders the run lost, about 16, and the target of 10 s. Select **Open the run in
 Krönika** to read the run there: its steps, its RTO and its RPO.
 
-![The run of A missed target that lost 15.6 s of orders against a 10 s target, with its link to Krönika](../images/3.0/screenshots/dr-auditor-missed.png)
+![The run of A missed target, the seconds of orders it lost against a target of 10 s, and its link to Krönika](../images/3.0/screenshots/dr-auditor-missed.png)
 
 ## 3. Plan the fix
 
@@ -139,7 +139,7 @@ Select **Verify audit trail** to check that nobody changed it. Then
 select **Open the plans of the orders app in Krönika**: your plan, its
 owner and its due date.
 
-![The tab Plans in Krönika with the plan of the fix, owner learner and due date 2027-01-15](../images/3.0/screenshots/dr-auditor-plans.png)
+![The tab Plans in Krönika with the plan of the fix, owner learner and its due date](../images/3.0/screenshots/dr-auditor-plans.png)
 
 ## 8. Answer the questions
 

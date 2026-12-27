@@ -551,6 +551,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_plugin_that_says_nothing_of_its_arguments_has_no_rule_for_them() {
+        let args = NativeArgs::new();
+
+        assert!(EchoExecutor.target_ports("echo").is_empty());
+        assert!(EchoExecutor.absent_means_all("echo").is_empty());
+        assert_eq!(EchoExecutor.malformed_argument("echo", &args), None);
+    }
+
     /// A plugin with one action and one probe.
     struct ProbingExecutor;
 

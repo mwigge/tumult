@@ -44,11 +44,18 @@ A field of a report is named by its number in the template of ITS (EU)
 The demo imports one made-up incident, `DEMO-INC-1`, from
 `demo/kronika/incidents/demo-incident.json`. D-30 means 30 days before the
 day the demo starts. Its `tumult` block links the function `cif-0001`, the
-service `api-worker` and the test of the api-worker freeze.
+service `api-worker` and the test of the api-worker freeze. The file
+names its days as `@D-30@`, so fill them in first. To import it yourself,
+from a clone of the repository:
 
 ```bash
-tumult incident import reports.json --format tumult --link test=db-failover
+sh demo/kronika/incidents/seed-incidents.sh --print > demo-incident.json
+tumult incident import demo-incident.json --format tumult
 ```
+
+The legal entity of the file must be in the org file of the daemon. The
+demo uses `demo/kronika/org.yaml`. For a file with no links of its own, add
+one with `--link`, such as `--link test=db-failover`.
 
 Then open **Incidents** in Krönika. The feed line says whether the score
 reads the incidents, and when the last file came in.

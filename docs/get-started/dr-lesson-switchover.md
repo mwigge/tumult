@@ -68,7 +68,7 @@ RPO is 0. A fast stop is a planned stop: the primary sends the last of
 its changes to the standby and waits until the standby has them. So the
 standby holds every marker the primary confirmed.
 
-![The RTO of 2.7 s and the RPO of 0 s of the switchover with their targets](../images/3.0/screenshots/dr-switchover-numbers.png)
+![The RTO and the RPO of the switchover with their targets, and no order lost](../images/3.0/screenshots/dr-switchover-numbers.png)
 
 ## 5. Read which server takes the orders
 
@@ -90,7 +90,7 @@ the standby streams a copy, and the orders app writes to lab-pg-primary.
 **What an auditor reads** says what the run shows as evidence: DORA Art.
 11(6), second subparagraph, asks that a switchover is tested.
 
-![The pair put back and what an auditor reads](../images/3.0/screenshots/dr-switchover-after.png)
+![The pair put back](../images/3.0/screenshots/dr-switchover-after.png)
 
 ## Next
 

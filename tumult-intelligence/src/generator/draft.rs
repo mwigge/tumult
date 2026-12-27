@@ -987,6 +987,36 @@ pub(super) fn passes_every_check(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_draft_with_a_process_step_or_a_tool_that_is_not_there_does_not_pass() {
+        let with = |provider: Provider| Experiment {
+            title: "a draft".into(),
+            method: vec![Activity {
+                name: "fault".into(),
+                provider,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let process = with(Provider::Process {
+            path: "true".into(),
+            arguments: vec![],
+            env: HashMap::new(),
+            timeout_s: None,
+        });
+        let unknown = with(Provider::Native {
+            plugin: "tumult-nope".into(),
+            function: "execute".into(),
+            arguments: HashMap::new(),
+        });
+        let refused = |draft: &Experiment| {
+            passes_every_check(draft, &DiscoveryReport::default()).unwrap_err()
+        };
+
+        assert_eq!(refused(&process), "a draft never holds a process step");
+        assert!(refused(&unknown).contains("tumult-nope"));
+    }
+
     fn secret(required: bool) -> ArgumentSource {
         ArgumentSource {
             name: "db_password".into(),
@@ -1030,6 +1060,34 @@ mod tests {
             declared: Some(declared),
             may_set: None,
         }
+    }
+
+    #[test]
+    fn a_step_that_names_no_container_takes_the_host_also_of_a_target_in_one() {
+        let inside =
+            r#"{"name": "host", "type": "text", "target": "host", "reached_from": "container"}"#;
+        let host = argument("host", false, Some(Property::Host), inside);
+        let entry = entry(false, TargetClass::Postgres, vec![host]);
+        let target = Target::new("ext:db", "db", "ext")
+            .with(Property::Host, "db.lab", "a test")
+            .with(Property::Container, "demo-db", "a test");
+
+        assert_eq!(aim(&entry, &target).map(|set| set.len()), Ok(1));
+    }
+
+    #[test]
+    fn a_step_with_a_value_that_names_no_target_is_not_aimed() {
+        const HOST: &str = r#"{"name": "host", "type": "text"}"#;
+        let number = r#"{"name": "count", "type": "integer"}"#;
+        let host = argument("host", false, Some(Property::Host), HOST);
+        let mut count = argument("count", true, None, number);
+        count.value = Some("5".into());
+        let entry = entry(false, TargetClass::Postgres, vec![host, count]);
+        let nowhere = Target::new("ext:db", "db", "ext");
+        let there = Target::new("ext:db", "db", "ext").with(Property::Host, "db.lab", "a test");
+
+        assert!(aim(&entry, &nowhere).is_err());
+        assert_eq!(aim(&entry, &there).map(|set| set.len()), Ok(2));
     }
 
     /// A script function of the plugin `lab` with `arguments`.

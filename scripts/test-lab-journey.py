@@ -369,6 +369,41 @@ class JourneyTests(unittest.TestCase):
             ],
         )
 
+    def test_a_walk_as_admin_takes_the_password_of_the_env_file_and_asks_no_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            keep = Path(directory) / "admin.json"
+            stack = walk.Stack("http://127.0.0.1:8088", "http://127.0.0.1:9", ADMIN)
+            with self.assertRaisesRegex(walk.Unusable, "ADMIN_PASSWORD"):
+                walk.admin_account(stack, keep)
+            environ = {
+                "LAB_SHELL_URL": "http://127.0.0.1:8088",
+                "KRONIKA_URL": "http://127.0.0.1:9",
+                "LAB_ENV_FILE": env_file(
+                    directory,
+                    f"KRONIKA_BOOTSTRAP_TOKEN={ADMIN}\n"
+                    "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD=of-the-env-file\n",
+                ),
+            }
+            account = walk.admin_account(walk.Stack.from_env(environ), keep)
+            self.assertEqual(
+                (account.name, account.password, account.keep),
+                ("admin", "of-the-env-file", keep),
+            )
+            self.assertNotIn("of-the-env-file", repr(account))
+            walk.keep_password(keep, "a new one")
+            self.assertEqual(json.loads(keep.read_text()), {"password": "a new one"})
+            self.assertEqual(keep.stat().st_mode & 0o777, 0o600)
+
+    def test_a_walk_as_admin_is_one_walk(self):
+        for argv in (["--admin", "f"], ["--admin", "f", "--theme", "light"]):
+            with self.subTest(argv=argv):
+                with contextlib.redirect_stderr(io.StringIO()) as said:
+                    with self.assertRaises(SystemExit):
+                        walk.parse(argv)
+                self.assertIn("--admin walks once", said.getvalue())
+        argv = ["--admin", "f", "--theme", "light", "--width", "1440"]
+        self.assertEqual(walk.parse(argv).admin, Path("f"))
+
     def test_the_walk_stops_at_its_time_limit_names_the_step_and_disables_the_user(
         self,
     ):

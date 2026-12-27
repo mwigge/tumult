@@ -76,6 +76,9 @@ if [ -n "${TUMULT_OTEL_ENDPOINT:-}" ]; then
         *) ADDRESS="${ADDRESS}:${PORT}" ;;
     esac
     set -- "$@" --out opentelemetry
+    # k6 tries for 3 s to send its last metrics, so a collector that does not
+    # answer never holds up its end.
+    export OTEL_EXPORTER_OTLP_TIMEOUT=3000
     export K6_OTEL_EXPORTER_PROTOCOL=grpc
     export K6_OTEL_GRPC_EXPORTER_ENDPOINT="${ADDRESS}"
     if [ "${SCHEME}" = http ]; then

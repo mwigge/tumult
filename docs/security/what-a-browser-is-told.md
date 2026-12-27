@@ -11,6 +11,16 @@ Krönika shows text that others wrote: names in a journal, errors, log
 lines. The daemon tells the browser what a page may do, so such a text can
 not run as a script. There is nothing to set.
 
+```mermaid
+flowchart LR
+    accTitle: What the daemon tells a browser
+    accDescr: The browser asks the daemon. Every answer says that the browser must not guess the type of a file. A page of Krönika also gets a policy that allows only the scripts and styles of Krönika. A report also gets a policy that runs no script and loads nothing.
+    browser[Browser] --> daemon[Daemon]
+    daemon --> every["Every answer:<br/>do not guess the type"]
+    daemon --> page["A page of Krönika:<br/>only its own scripts and styles"]
+    daemon --> report["A report:<br/>no script, nothing loaded"]
+```
+
 ## The headers
 
 | Answer | Header | What it does |

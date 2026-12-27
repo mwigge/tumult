@@ -1256,6 +1256,40 @@ healthy[0]:
     }
 
     #[test]
+    fn a_script_function_that_fits_nothing_is_unplaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("lab");
+        std::fs::create_dir_all(folder.join("actions")).unwrap();
+        std::fs::write(folder.join("actions/a.sh"), "true\n").unwrap();
+        let manifest = "name: lab
+version: 0.1.0
+description: a plugin of the lab
+author: lab
+actions[2]:
+  - name: placed
+    script: actions/a.sh
+    description: fits a database
+    fits[1]: postgres
+  - name: nowhere
+    script: actions/a.sh
+    description: fits nothing
+    fits[0]:
+probes[0]:
+";
+        std::fs::write(folder.join("plugin.toon"), manifest).unwrap();
+        let digest = tumult_plugin::tree::folder_digest(&folder).unwrap();
+        let plugin = tumult_plugin::discovery::admin_plugin(&folder, &digest).unwrap();
+
+        let native = tumult_exec::native_registry();
+        let table =
+            FitTable::of_text("native[0]:\nhealthy[0]:\nnever[0]:\n", &[plugin], native).unwrap();
+
+        let entries: Vec<&str> = table.entries.iter().map(|e| e.function.as_str()).collect();
+        assert_eq!(entries, ["placed"]);
+        assert!(table.unplaced.contains(&"lab::nowhere".to_string()));
+    }
+
+    #[test]
     fn a_native_function_with_no_row_is_unplaced_and_a_reason_for_no_function_is_dropped() {
         let text = "native[1]:
   - plugin: tumult-kubernetes

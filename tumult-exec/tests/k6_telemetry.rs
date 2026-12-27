@@ -9,7 +9,7 @@ mod bench;
 use bench::Bench;
 use tumult_test_utils::until;
 
-/// A k6 that writes its arguments to `k6.args` and the `K6_OTEL_`
+/// A k6 that writes its arguments to `k6.args` and the telemetry
 /// variables of its environment to `k6.otel`, one per line, and exits.
 fn recording_k6(bench: &Bench) {
     let k6 = bench.path("bin/k6");
@@ -28,7 +28,7 @@ fn recording_k6(bench: &Bench) {
     tumult_test_utils::write_executable(
         &k6,
         &format!(
-            "#!/bin/sh\n{env} | {grep} '^K6_OTEL_' | {sort} > {otel}.part\n\
+            "#!/bin/sh\n{env} | {grep} -E '^(K6_OTEL_|OTEL_EXPORTER_)' | {sort} > {otel}.part\n\
              printf '%s\\n' \"$@\" > {args}\n{mv} {otel}.part {otel}\n",
             env = env.display(),
             grep = grep.display(),
@@ -85,6 +85,7 @@ fn k6_start_sends_the_metrics_of_k6_to_the_otel_endpoint_over_grpc() {
             "K6_OTEL_EXPORTER_PROTOCOL=grpc",
             "K6_OTEL_GRPC_EXPORTER_ENDPOINT=127.0.0.1:4317",
             "K6_OTEL_GRPC_EXPORTER_INSECURE=true",
+            "OTEL_EXPORTER_OTLP_TIMEOUT=3000",
         ]
     );
 }
@@ -100,6 +101,7 @@ fn k6_start_takes_the_port_of_the_scheme_and_checks_the_certificate_of_https() {
         [
             "K6_OTEL_EXPORTER_PROTOCOL=grpc",
             "K6_OTEL_GRPC_EXPORTER_ENDPOINT=127.0.0.1:443",
+            "OTEL_EXPORTER_OTLP_TIMEOUT=3000",
         ]
     );
 }

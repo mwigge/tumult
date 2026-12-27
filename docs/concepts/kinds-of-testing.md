@@ -50,7 +50,7 @@ A fifth kind, `security`, is not on this page.
   such as `examples/api-saturation.toon`. See
   [Robustness under load](../guides/disaster-recovery.md#robustness-under-load).
 
-![A soak run: latency, throughput and error rate for each window, the numbers a drift verdict reads](../images/3.0/screenshots/experiment-evidence.png)
+![A robustness run in Krönika: checkout got slower in a spike of users, kept answering, and was as fast as before once the spike ended](../images/3.1.2/screenshots/run-robustness.png)
 
 ## Disaster recovery
 

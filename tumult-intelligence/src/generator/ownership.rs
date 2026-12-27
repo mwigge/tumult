@@ -704,6 +704,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_address_on_this_machine_is_of_no_system_also_not_of_one_with_its_name() {
+        let target = |label: &str| Target::new("ext:a", label, "ext");
+        for url in [
+            "http://localhost:8080/",
+            "http://127.0.0.1/",
+            "http://[::1]:80/",
+        ] {
+            assert!(!is_its_address(&target("localhost"), url), "{url}");
+        }
+        assert!(is_its_address(&target("shop"), "http://shop.lab:8080/"));
+    }
+
+    #[test]
     fn a_host_ends_at_its_first_dot_and_a_container_does_not() {
         for (server, is_container, tie) in [
             ("app.lab", false, Some(Tie::Is)),
@@ -715,6 +728,7 @@ mod tests {
             ("lab.app", false, None),
             ("app-db.lab", false, None),
             ("-app", true, None),
+            ("-app-1", true, None),
             ("app-", true, None),
         ] {
             assert_eq!(named_as(server, is_container, "app"), tie, "{server}");

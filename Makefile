@@ -20,7 +20,7 @@
 #   make test            Run all Rust tests
 #   make e2e             Run e2e tests (requires up)
 #   make lint            Run fmt + clippy + pedantic warnings
-#   make demo-test       Run fmt + clippy + tests of the three demo crates
+#   make demo-test       Run fmt + clippy + tests of the demo crates
 #   make precommit       Run the checks of CI, then the mutation tests
 #   make build           Build release binary
 

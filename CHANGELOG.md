@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-27
+
 An experiment now runs only the tools Tumult provides, and an agent asks for a run in place of starting one. Read [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md) before you upgrade: it has one row for each breaking change, with who it touches and what to do.
 
 ### Breaking changes
@@ -289,6 +291,13 @@ The demo and the servers:
 - An experiment with a "/" in its name is found again when a finding asks to run it again.
 - A finding of old evidence runs the newest registered experiment of that discipline again, or drafts a test that fits. It looked for an experiment with the name of the discipline.
 - MCP: a full path that begins with the name the operator gave the workspace is taken also when the workspace is a link or lies behind one. Before, the server knew only the folder the link leads to, and refused such a path as one outside the workspace.
+- `GET /api/approvals` gives the id of a run once. Each waiting run had it a second time, as `run_id_1`.
+- `tumult validate` refuses more than 500 connections for `exhaust-connections` of PostgreSQL. It took up to 10,000, and the step then failed.
+- The help of `tumult mcp serve` says what the shared token may do and when the server needs one. The help for ClickHouse names no release that is already out, and the Webhooks page says that a failed delivery is tried again.
+- Performance lab: the lesson "Catch a regression between builds" says that other work on the machine can hide the difference.
+- A k6 load test keeps its result when nobody answers at `OTEL_EXPORTER_OTLP_ENDPOINT`. k6 tried to send its last metrics for longer than Tumult waits, so it was ended and the run failed.
+- A run whose load test gave no result says so in its line **Why**.
+- Labs: a page moves to a message it shows. The reason why a test may not start stood above the lessons, out of sight of the button.
 
 ### Security
 

@@ -128,6 +128,9 @@ class Demo:
         }
         if group == "journey":
             args = ["--theme", "light", "--width", "1440", "--shots", str(raw)]
+            # As a reader does, admin signs in for the first time. shoot.mjs
+            # signs in with the new password after it.
+            args += ["--admin", str(self.work / "admin-password.json")]
             env["LAB_SHELL_URL"] = ports.url("LABS_PORT", "")
             env["KRONIKA_URL"] = ports.url("KRONIKA_HOST_HTTP_PORT", "")
             # The walk watches a child that walks; this is that child.

@@ -91,7 +91,7 @@ labs shell and `make lab-check` read it with `load_table`:
   `reset` calls in order: `POST` to `path` under the address of the setting
   `base` of the shell, with the control token when `auth` is `control`. A
   call sends its `body` as JSON (`{}` by default) and waits `timeout_s` for
-  the answer (5 seconds by default, 120 at most). No reset runs while a lab
+  the answer (5 seconds by default, 300 at most). No reset runs while a lab
   runs an experiment. A lab with no call names the hard reset instead.
 - `make lab-check` runs the `check` lessons of each lab in order, waits for
   each run to end, and finds each run in Krönika in the `environment` of
@@ -422,13 +422,13 @@ the same names and values there (see [Journal checks](#journal-checks)).
 | `gameday.score`, `gameday.pass_rate`, `gameday.recovery`, `gameday.load_impact`, `gameday.compliance` | A number, 0 or more: the score of a GameDay and its parts | `equals`, `at_least`, `at_most` |
 | `gameday.runs` | A whole number, 0 or more: the runs of a GameDay | `equals`, `at_least`, `at_most` |
 | `gameday.stopped`, `gameday.passed` | true or false: the GameDay stopped before its last experiment; it ran every experiment and scored 0.90 or more | `equals` |
+| `exit_code` | A whole number, 0 or more: the exit code of the Tumult command, which the lab adds to the facts | `equals`, `at_least`, `at_most` |
 | `run.<n>.<fact>` | A fact of run `<n>` of a GameDay, from 1, such as `run.2.objectives.rto` | the ops of that fact |
 
-A missing fact fails its check. A check of a `step.<name>.body.<key>` may
+A check of a `step.<name>.body.<key>` may
 name a `missing` value: the fact reads as that value when the object the
 key is in is there and leaves the key out, such as `"missing": 0` for a
 count. When that object is not there, the check fails.
-| `exit_code` | A whole number, 0 or more: the exit code of the Tumult command, which the lab adds to the facts | `equals`, `at_least`, `at_most` |
 
 `in` takes a list of values. A fact that the journal does not have fails its
 check.

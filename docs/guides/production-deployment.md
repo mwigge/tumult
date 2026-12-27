@@ -54,23 +54,23 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=https://tumultd.internal:4317
 export OTEL_EXPORTER_OTLP_CERTIFICATE=/etc/tumult/ca.pem
 ```
 
-- `TUMULT_DAEMON_CA_FILE` is for the requests the CLI sends to the daemon:
-  the journal of `run`, and `gate`, `perf`, `manual` and `topology suggest`.
-  They trust this CA as well as the system store.
-- `OTEL_EXPORTER_OTLP_CERTIFICATE` is the OpenTelemetry name. It is for the
-  traces, metrics and logs of `tumult` and `tumult mcp`. As in other
-  OpenTelemetry SDKs, the exporters then trust this file in place of the
-  system store.
-- Or add the CA to the system store of the host. When `SSL_CERT_FILE` or
-  `SSL_CERT_DIR` is set, it is read in place of the system store.
-- The certificate must name the host of the URL. When a client refuses the
-  certificate, the error says why: `UnknownIssuer` is a CA the client does
-  not trust, and `not valid for name` is a host the certificate does not name.
-  `CaUsedAsEndEntity` is a server certificate marked as a CA, as
-  `openssl req -x509` makes it by default. Make it again with
-  `-addext basicConstraints=critical,CA:FALSE`.
-- `tumultd` sends its own telemetry to itself over loopback. It needs none
-  of this.
+| Setting | What it is for |
+|---|---|
+| `TUMULT_DAEMON_CA_FILE` | The requests the CLI sends to the daemon: the journal of `run`, and `gate`, `perf`, `manual` and `topology suggest`. They trust this CA as well as the system store |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | The OpenTelemetry name, for the traces, metrics and logs of `tumult` and `tumult mcp`. As in other OpenTelemetry SDKs, the exporters then trust this file in place of the system store |
+| The system store of the host | Add the CA there in place of both. When `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, it is read in place of the system store |
+
+The certificate must name the host of the URL. When a client refuses the
+certificate, the error says why:
+
+| Error | Cause |
+|---|---|
+| `UnknownIssuer` | A CA the client does not trust |
+| `not valid for name` | A host the certificate does not name |
+| `CaUsedAsEndEntity` | A server certificate marked as a CA, as `openssl req -x509` makes it by default. Make it again with `-addext basicConstraints=critical,CA:FALSE` |
+
+`tumultd` sends its own telemetry to itself over loopback. It needs none
+of this.
 
 ### Krönika behind a proxy
 
@@ -336,29 +336,17 @@ them, and no step can install a program.
 | `tumult-mcp` | `tumult`, 10001, of the `tumult` image | Its home, the journals or `/workspace`, `/tmp` | Not mounted: over HTTP it starts no step |
 | `tumultd` | `kronika`, 10001 | `/data` (the lake, the files of a step), `/tmp` | Not mounted: in the demo stack it reaches Docker through [a proxy](#the-docker-proxy-of-the-demo) |
 
-- `/tmp` is a tmpfs: each run keeps the private copy of its plugins there.
-  It may be mounted with `noexec`. A step then starts its programs through
-  links to where they are installed. A program that is a script and looks
-  for its files beside itself, such as the Kafka tools, needs a `/tmp`
-  without `noexec`, or a `TMPDIR` on such a mount.
-- The policy files in an image, such as `/etc/tumult/policies/demo.toon`,
-  belong to root with mode 0644. The service reads them and can not change
-  them, as the tool policy asks.
-- A service that holds the Docker socket joins the group of the socket
-  (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root
-  on the host. Where a tool needs Docker, put a proxy before the socket, as
-  the demo does, and never give either to the MCP server that agents talk
-  to. List only the containers of your tests under
-  [`targets`](../security/tool-policy-file.md): a step on any other container
-  of that host is refused.
-- With a read-only root, set `TUMULT_FILES_DIR` to a folder the daemon may
-  write, such as `/data/files`. A backup or a ledger of a step goes there.
-- A one-shot job, `tumult-mcp-volumes`, gives the volumes of `tumult-mcp` to
-  its user at each start. A stack from before 3.1.2 wrote them as root.
-- An image has a named policy file or the system file, never both: Tumult
-  does not start with both. Only the labs image has the system file.
-- [Which image runs which tools](../plugins/index.md#which-image-runs-which-tools)
-  lists the programs and plugins of each image.
+| Part | What to know |
+|---|---|
+| `/tmp` | A tmpfs: each run keeps the private copy of its plugins there. It may be mounted with `noexec`. A step then starts its programs through links to where they are installed. A program that is a script and looks for its files beside itself, such as the Kafka tools, needs a `/tmp` without `noexec`, or a `TMPDIR` on such a mount |
+| The policy files in an image | Such as `/etc/tumult/policies/demo.toon`. They belong to root with mode 0644. The service reads them and can not change them, as the tool policy asks |
+| The Docker socket | A service that holds it joins the group of the socket (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root on the host. Where a tool needs Docker, put a proxy before the socket, as the demo does, and never give either to the MCP server that agents talk to. List only the containers of your tests under [`targets`](../security/tool-policy-file.md): a step on any other container of that host is refused |
+| A read-only root | Set `TUMULT_FILES_DIR` to a folder the daemon may write, such as `/data/files`. A backup or a ledger of a step goes there |
+| `tumult-mcp-volumes` | A one-shot job that gives the volumes of `tumult-mcp` to its user at each start. A stack from before 3.1.2 wrote them as root |
+| The policy file | An image has a named policy file or the system file, never both: Tumult does not start with both. Only the labs image has the system file |
+
+[Which image runs which tools](../plugins/index.md#which-image-runs-which-tools)
+lists the programs and plugins of each image.
 
 ### The Docker proxy of the demo
 

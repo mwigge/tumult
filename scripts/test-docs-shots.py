@@ -191,6 +191,60 @@ class Terminal(unittest.TestCase):
         self.assertIn("ended with 3", self.run_shot(run=["exit 3"])[0])
         self.assertIsNone(self.run_shot(run=["exit 3"], exit=3)[0])
 
+    def test_a_picture_keeps_the_part_of_the_output_between_two_texts(self):
+        run = ["printf 'a\\nup\\nuser\\npassword\\nb\\n'"]
+        wrong, page = self.run_shot(run=run, between=["up", "password"], shows=["up"])
+        self.assertIsNone(wrong)
+        self.assertIn(">up\nuser\npassword</pre>", page)
+
+    def test_an_output_without_the_part_fails(self):
+        run = ["printf 'up\\nuser\\n'"]
+        wrong, _ = self.run_shot(run=run, between=["up", "password"], shows=["up"])
+        self.assertIn("does not hold", wrong)
+
+
+class Walks(unittest.TestCase):
+    """What lab.py asks of the picture of a walk, with a stand-in page."""
+
+    @classmethod
+    def setUpClass(cls):
+        # lab.py runs with a Python that has Playwright; these tests need none.
+        api = mock.Mock()
+        names = {"playwright": mock.Mock(), "playwright.sync_api": api}
+        with mock.patch.dict(sys.modules, names):
+            import lab
+        cls.lab = lab
+
+    def not_shown(self, box, part=None, whole=False, visible=True):
+        def at(place):
+            keys = ("x", "y", "width", "height")
+            return dict(zip(keys, place, strict=True))
+
+        found = mock.Mock()
+        found.is_visible.return_value = visible
+        found.bounding_box.return_value = at(box)
+        page = mock.Mock(viewport_size={"width": 1440, "height": 1000})
+        page.locator.return_value.all.return_value = [found]
+        cut = mock.Mock(**{"bounding_box.return_value": at(part)}) if part else None
+        return self.lab.not_shown(page, cut, whole, ["#notice"])
+
+    def test_what_is_in_the_window_shows(self):
+        self.assertIsNone(self.not_shown((10, 900, 50, 50)))
+
+    def test_what_is_below_or_above_the_window_or_hidden_does_not_show(self):
+        self.assertEqual(self.not_shown((10, 1000, 50, 50)), "#notice")
+        self.assertEqual(self.not_shown((10, -50, 50, 50)), "#notice")
+        self.assertEqual(self.not_shown((10, 10, 50, 50), visible=False), "#notice")
+
+    def test_a_picture_of_the_whole_page_shows_what_is_below_the_window(self):
+        self.assertIsNone(self.not_shown((10, 3000, 50, 50), whole=True))
+
+    def test_a_picture_of_a_part_shows_what_is_in_the_part(self):
+        self.assertIsNone(self.not_shown((10, 1500, 50, 50), part=(0, 1200, 900, 900)))
+        self.assertEqual(
+            self.not_shown((1000, 1500, 50, 50), part=(0, 1200, 900, 900)), "#notice"
+        )
+
 
 class Seed(unittest.TestCase):
     def test_the_seed_of_the_demo_runs_with_the_paths_of_this_checkout(self):

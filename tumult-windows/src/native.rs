@@ -234,6 +234,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_function_gives_its_own_arguments() {
+        for (function, declared) in ARGUMENTS {
+            let given = WindowsExecutor.arguments(function);
+            let names = |arguments: &[NativeArgument]| -> Vec<&str> {
+                arguments.iter().map(|argument| argument.name).collect()
+            };
+            assert_eq!(names(given), names(declared), "{function}");
+        }
+        let kill = WindowsExecutor.arguments("process_kill");
+        assert_eq!((kill[0].name, kill[1].name), ("image", "pid"));
+        assert!(WindowsExecutor.arguments("no_such").is_empty());
+    }
+
+    #[test]
     fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
         assert_eq!(
             WindowsExecutor.listed_on_a_service(),

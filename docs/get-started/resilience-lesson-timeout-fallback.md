@@ -59,7 +59,7 @@ lab** says the shop works alone and the payment provider answers, with no
 fault. **Open the run in Krönika** under **Saved in Krönika** shows the
 run in the environment `lab`.
 
-![The run on build 1.5.0 and the targets put back](../images/3.0/screenshots/resilience-fallback-after.png)
+![Your lab after the run: the shop works alone on build 1.0.0 and the payment provider has no fault](../images/3.0/screenshots/resilience-fallback-after.png)
 
 ## What to learn from it
 

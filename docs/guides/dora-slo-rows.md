@@ -103,12 +103,12 @@ keeps two facts in `run_slo_impacts`, and the testing rows of Art. 24 and
 |---|---|---|
 | The SLO | The active SLO the run named | `api-worker-jobs-availability`, Jobs are accepted |
 | Band at start | The band of the [test advice](slo-test-advice.md) when the run started: `room`, `care`, `protect` or `freeze` | `care` |
-| Budget burned | The share of one window of error budget the run burned, two decimals | `0.02 %` |
+| Budget burned | The share of one window of error budget the run burned, two decimals | `0.01 %` |
 
 In the evidence drawer the run has one more line:
 
 ```text
-SLO Jobs are accepted · band at start care · budget burned 0.02 %
+SLO Jobs are accepted · band at start care · budget burned 0.01 %
 ```
 
 `GET /api/dora/24` and `GET /api/dora/25` give the same facts in `slos` of

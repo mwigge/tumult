@@ -84,20 +84,15 @@ half way. The error names the packages too.
 
 ## What it can never do
 
-- Install a name that is not in the table below. An experiment, a call or a
-  plugin of your own adds none.
-- Add a source, skip the check of a signature, or remove a package.
-- Install what a package only recommends.
-- Install a container engine. An engine that is new holds no container of
-  yours, and runs a daemon as root. Get the Docker client by hand where the
-  table says `none`.
-- Take a package manager from the `PATH` of the caller, or give it a
-  variable of the caller. Set a proxy in the files of the package manager.
-- Install on a remote host. Before the first step of a run, Tumult looks on
-  the host of each `run_tool` step. When a program is missing there, the
-  run is refused with the command to run on that host.
-- Install in a container with a read-only root. The text then says that the
-  image does not hold the program.
+| Tumult never | Note |
+|---|---|
+| Installs a name that is not in the table below | An experiment, a call or a plugin of your own adds none |
+| Adds a source, skips the check of a signature, or removes a package | |
+| Installs what a package only recommends | |
+| Installs a container engine | An engine that is new holds no container of yours, and runs a daemon as root. Get the Docker client by hand where the table says `none` |
+| Takes a package manager from the `PATH` of the caller, or gives it a variable of the caller | Set a proxy in the files of the package manager |
+| Installs on a remote host | Before the first step of a run, Tumult looks on the host of each `run_tool` step. When a program is missing there, the run is refused with the command to run on that host |
+| Installs in a container with a read-only root | The text then says that the image does not hold the program |
 
 ## A stop, and two installs at once
 

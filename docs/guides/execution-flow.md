@@ -19,7 +19,7 @@ from the CLI, the MCP server and the daemon.
 
 | Step | What happens | If it goes wrong |
 |---|---|---|
-| 1. Check the run | Tumult reads the file and checks it, see [the same check everywhere](#the-same-check-everywhere). Then it fills in its values. The daemon also needs an [execution binding](execution-bindings.md) and any approvals first | Nothing runs |
+| 1. Check the run | Tumult reads the file and checks it, see [the same check everywhere](#the-same-check-everywhere). Then it fills in its values. On the daemon a run also waits for the approval it needs. A run of an [allowed test](execution-bindings.md) may need none | Nothing runs |
 | 2. Tell the controls | Controls hear that the run starts. They run code of their own, so treat them as part of the experiment | |
 | 3. Steady state | The probes of the steady-state hypothesis must hold | No fault runs, and the run ends as `aborted` |
 | 4. Start load | A declared load starts (k6 or oha) | The run fails before any fault |

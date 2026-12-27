@@ -41,12 +41,12 @@ flowchart LR
 | `headers` | object of text | Request headers, name to value. A name is an HTTP token: letters, digits and a few signs such as `-` and `_`. Not `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive` or a `Proxy-` header: the client sets those | `authorization: "Bearer ${secrets.api.key}"` |
 | `body` | text | The request body as text | `reset` |
 | `json` | any JSON value | The request body as JSON. It sets `content-type: application/json`. Not with `body` | `delay_ms: 300` |
-| `expect_status` | number, text or list | The status that passes. Default `"2xx"` | `[200, 404]` |
+| `expect_status` | number, text or list | The status that passes. Default `"2xx"` | `expect_status[2]: 200,404` |
 | `body_contains` | text | The body must hold this text | `ready` |
 | `body_regex` | text | The first 64 KiB of the body must match this regular expression. At most 1024 bytes, and at most 4096 bytes compiled | `"version\":\"3\\."` |
 | `json_pointer` | text | A JSON pointer into the body. Goes with `json_equals` | `/status` |
 | `json_equals` | any JSON value | The value at `json_pointer` must equal this | `up` |
-| `response_headers` | list of text | The response headers the output shows. No other header is shown | `[x-version]` |
+| `response_headers` | list of text | The response headers the output shows. No other header is shown | `response_headers[1]: x-version` |
 | `follow_redirects` | true or false | Follow up to 5 redirects. Default `false` | `true` |
 | `timeout_s` | number | Seconds for the whole request. Default 10, at most 60 | `5` |
 | `pad_path` | whole number | Adds this many digits `9` to the end of the path, to ask with a far too long URL. Default 0, at most 60000. Not for `wait_until` | `60000` |
@@ -65,8 +65,10 @@ flowchart LR
 | Requests of one `wait_until` | About 10800, with `follow_redirects` |
 
 A value out of its bounds fails the step. It is never cut or raised to
-fit. An argument the function does not take fails the step too; the
-error counts such arguments and does not name them. A placeholder such as
+fit. An argument the function does not take is refused too.
+`tumult validate` names it and lists what the function takes. A step that
+starts with one fails, and that error counts such arguments and does not
+name them. A placeholder such as
 `${secrets.api.key}` may stand in a value, never in `function` or in the
 name of an argument: the tool policy refuses such a step before the run.
 
@@ -120,7 +122,7 @@ time, and ends within 20 x (1 s + `timeout_s`). To put load on a target,
 use a `load:` block.
 
 ```json
-{"count":8,"expected":8,"host":"shop.test","last_status":200,"max_ms":31.4,"min_ms":3.1,"p50_ms":4.2,"p95_ms":31.4,"port":80}
+{"host":"shop.test","port":80,"count":8,"expected":8,"min_ms":3.1,"p50_ms":4.2,"p95_ms":31.4,"max_ms":31.4,"last_status":200}
 ```
 
 A failed step says why in fixed words, such as

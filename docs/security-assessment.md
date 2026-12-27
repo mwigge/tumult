@@ -9,7 +9,7 @@ summary: "What the source of Tumult does for security, what was scanned for 3.1.
 
 This page says what the source of Tumult does for security, what was
 scanned, what CI checks on every change, and what was not checked. It was
-checked on 2026-12-25 against the source of Tumult 3.1.2: 36 Rust crates,
+checked on 2026-12-27 against the source of Tumult 3.1.2: 36 Rust crates,
 the web UI, the Python of the labs and the services, the images, the
 compose files, the deploy files and the workflows. Every release gets this
 pass again. For what 3.1.2 changes for you, see
@@ -65,12 +65,12 @@ code.
 | cargo audit 0.22.2 | `tumult-core/fuzz/Cargo.lock` | No flaw, and 2 crates that are no longer maintained | 6 advisories, with newer versions | The fuzz target is in no release |
 | npm audit | Four locks | Nothing | hono, 1 low, in the conformance suite | |
 | pip-audit 2.10.1 | 6 requirements files | Nothing | setuptools, 3 flaws, one of high severity, in the image of forecastd | |
-| gitleaks 8.30.1 | 4318 commits, the whole history | No secret | | `.gitleaks.toml` lets one row of a test through, for that rule, commit and file only |
+| gitleaks 8.30.1 | 4546 commits, the whole history | No secret | | `.gitleaks.toml` lets one row of a test through, for that rule, commit and file only |
 | bandit 1.9.4 | The labs, forecastd, the Docker proxy | Nothing of medium or high severity in 16,426 lines | | |
 | bandit 1.9.4 | `scripts/`, `demo/`, `examples/` | 31 of medium severity | | Scripts that a developer or CI runs, on URLs they give; names that a test compares; the example, which binds inside its container |
 | trivy 0.76.2 | The locks | Nothing | pageant, 1 medium and 1 low, used on Windows only | |
 | trivy 0.76.2 | The images `tumult`, `tumultd` and `tumult-mcp` | Nothing that Debian has a fix for | libexpat: the images of 3.1.1 had 5 known flaws of high severity. The images of 3.1.2 do not hold the library. Build your own images again, or take those of 3.1.2 | Flaws in packages of Debian 13 with no fix yet: 5 critical and 40 high in `tumult` and `tumult-mcp`, 1 critical and 28 high in `tumultd`. CI scans the published images each week |
-| CodeQL | The whole source | No open alert | | 89 alerts were read and closed with a reason each: values in tests, and code that is right as it is |
+| CodeQL | The whole source | No open alert | | 98 alerts were read and closed with a reason each: values in tests, and code that is right as it is |
 | zizmor 1.33.1 | The workflows | Nothing | | One finding is let through on its line in `examples-proof.yml`, with its reason. `.github/zizmor.yml` turns one rule off |
 
 ## Pentest
@@ -168,7 +168,7 @@ alerts stay in the Security tab of the repository.
 | TLS | `tumultd` serves TLS when `KRONIKA_TLS_CERT` and `KRONIKA_TLS_KEY` are set. The MCP server has no TLS: put a TLS proxy in front of it | `tumult-ingest/src/config.rs` |
 | Logins | Passwords are hashed with argon2id, and tokens are stored as their SHA-256. After 5 failed logins, one more try is allowed every 10 seconds, per address and user name | `tumult-auth/src/lib.rs`, `tumult-api/src/auth/rate_limit.rs` |
 | MCP over HTTP | A request to a host name the server does not know is refused, and so is one from a web page of an origin that is not allowed. Where tokens are set, each request needs one. Then the MCP SDK reads it | `tumult-mcp/src/server/http.rs`, `tumult-mcp/src/server/hosts.rs` |
-| MCP roles | The role comes from the token of the request itself, and nothing of it stays on a session. A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role, and the import of a topology the admin role. A viewer reads only the lake of the server | `tumult-mcp/src/handler/dispatch.rs` |
+| MCP roles | The role comes from the token of the request itself, and nothing of it stays on a session. A read-only tool needs the viewer role. Every other tool, and any unknown tool name, needs the operator role. `tumult_autopilot_respond` needs the approver role, and the import of a topology the admin role. A viewer reads only the lake of the server | `tumult-mcp/src/handler/dispatch.rs`, `tumult-mcp/src/handler/caller.rs` |
 | MCP arguments | A tool refuses an argument it does not know | `tumult-mcp/src/handler/dispatch.rs` |
 | MCP runs | Over HTTP no tool runs a step in the server. A run goes to `tumultd` with the token of the caller, for the exact plan, environment and target the caller saw. A person approves it in Krönika, in production another person than the one who asked, unless it is tier T0, which starts at once: a plan where nothing can act (no action, no control and no load) and that an admin bound to that environment and target. No token for MCP approves, rejects or stops a run, or breaks the glass | `tumult-mcp/src/handler/caller.rs`, `tumult-mcp/src/handler/dispatch/requests.rs`, `tumult-api/src/auth/middleware.rs` |
 | MCP paths | A path that a client sends, and each file that a GameDay file or an autopilot policy names, must stay inside the workspace of the server. No tool replaces a file that is not a journal, or a file of the lake | `tumult-mcp/src/tools/validation.rs` |
@@ -177,7 +177,7 @@ alerts stay in the Security tab of the repository.
 | Process steps | The program runs without a shell. Each output stream is capped at 8 MiB | `tumult-exec/src/process.rs` |
 | Secrets | Secrets are read from environment variables or files when the run starts | `tumult-core/src/engine/config.rs` |
 | SSH | Host keys are checked against `known_hosts` by default | `tumult-ssh/src/config.rs` |
-| Web UI | Cookies are marked secure when `tumultd` listens beyond loopback. Each page has a `Content-Security-Policy` with no inline script but its own, and no other site can frame it | `tumultd/src/serve/mod.rs` |
+| Web UI | Cookies are marked secure when `tumultd` listens beyond loopback. Each page has a `Content-Security-Policy` with no inline script but its own, and no other site can frame it | `tumultd/src/serve/mod.rs`, `tumultd/src/serve/browser_policy.rs` |
 
 ## Unsafe code
 
@@ -289,8 +289,9 @@ So:
   `tumult_run_experiment`,
   `tumult_gameday_run`, `tumult_autopilot_run` with `execute` and
   `tumult_autopilot_respond` with `approve`.
-- On the server, these tools need the operator role, and an approval runs
-  the safety gate again on the current state.
+- On the server, these tools need the operator role, and
+  `tumult_autopilot_respond` the approver role. An approval runs the safety
+  gate again on the current state.
 
 ## Not assessed
 

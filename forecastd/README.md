@@ -13,8 +13,8 @@ names the model that produced it.
 
 | Route | Body | Returns |
 |---|---|---|
-| `POST /forecast` | `{"context": [..] or [[..], ..], "horizon": N, "quantile_levels": [0.1, 0.5, 0.9]?, "past_covariates": [[..]]?, "known_covariates": [[..]]?}` | `{"levels": [..], "quantiles": [[[q per level] per step] per variate], "context_points": n, "model": {"model", "model_id", "size", "version", "revision", "weights_hash"}}` |
-| `GET /healthz` | — | `{"status": "ok", "model", "model_id", "size", "version", "revision", "weights_hash", "levels", "max_context", "max_horizon", "max_variates", "max_covariates", "max_body_bytes"}` |
+| `POST /forecast` | `{"context": [..] or [[..], ..], "horizon": N, "quantile_levels": [0.1, 0.5, 0.9]?, "past_covariates": [[..]]?, "known_covariates": [[..]]?}` | `{"levels": [..], "requested_levels": [..], "horizon": N, "quantiles": [[[q per level] per step] per variate], "context_points": n, "model": {"model", "model_id", "size", "version", "revision", "weights_hash"}, "service_version"}` |
+| `GET /healthz` | none | `{"status": "ok", "service_version", "model", "model_id", "size", "version", "revision", "weights_hash", "levels", "max_context", "max_horizon", "max_variates", "max_covariates", "max_body_bytes"}` |
 
 `context` is the series contract: regular steps, `null` for gaps, at most
 32,768 steps, 8 series, a horizon of 4,096. Values are JSON numbers or
