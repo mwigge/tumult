@@ -24,3 +24,22 @@ perf-lab/
 dr-lab/
 # The resilience lab: a named build context.
 resilience-lab/
+
+# What the demo, the checks and a person write here. In a build, each change
+# of them would compile every program again, and .env holds tokens.
+.env*
+demo-out/
+docs-shots-out/
+labs/journey/shots/
+**/*.pyc
+**/*.duckdb
+**/*.duckdb.*
+/experiment.toon
+/journal.toon
+.ruff_cache/
+.pytest_cache/
+.quality-venv/
+web/build/
+web/.svelte-kit/
+web/test-results/
+web/playwright-report/

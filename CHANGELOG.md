@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `make demo` from a clone that builds its images compiles Tumult once. Before, each start compiled every program again, about half an hour, because the build took the files that the demo itself writes. `.env` with its tokens stays out of the build too.
+
 ## [3.1.2] - 2026-12-27
 
 An experiment now runs only the tools Tumult provides, and an agent asks for a run in place of starting one. Read [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md) before you upgrade: it has one row for each breaking change, with who it touches and what to do.
