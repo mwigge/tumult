@@ -204,6 +204,36 @@ async fn an_allowed_test_starts_alone_and_an_agent_waits() {
     assert_eq!(done["approval"]["note"], note, "{done}");
 }
 
+/// The page shows the tier of the run it will start, and no hold of an
+/// approval that nobody has to give. For an agent both stay.
+#[tokio::test]
+async fn an_allowed_test_that_only_waits_starts_alone_and_an_agent_waits_for_an_admin() {
+    let p = on_a_test_server().await;
+    let base = &p.srv.base;
+    let waits = "title: only waits\nmethod[1]:\n  - name: wait\n    activity_type: action\n    \
+                 provider:\n      type: native\n      plugin: tumult-hold\n      function: noop\n";
+    let id = register(base, &p.root, waits).await;
+    let test = json!({"registry_id": id, "env": "dev"});
+    let dry = "/api/runs/dry-run";
+    assert_eq!(ask(&p, &p.root, PATH, test.clone()).await.0, 201);
+
+    let (_, seen) = as_an_agent(base, Some(&p.root), dry, test.clone()).await;
+    assert_eq!(seen["tier"], "T3", "{seen}");
+    assert_eq!(seen["approver_role"], "admin", "{seen}");
+    let (_, run) = as_an_agent(base, Some(&p.root), "/api/runs", test.clone()).await;
+    assert_eq!(run["state"], "pending_approval", "{run}");
+
+    let (_, seen) = ask(&p, &p.olga, dry, test.clone()).await;
+    assert_eq!(seen["tier"], "T1", "{seen}");
+    assert_eq!(seen["execution_context"]["tier"], "T1", "{seen}");
+    assert_eq!(seen["needs_approval"], false, "{seen}");
+    assert_eq!(seen["refusals"], json!([]), "{seen}");
+    let (_, run) = ask(&p, &p.olga, "/api/runs", test).await;
+    assert_eq!(run["state"], "queued", "{run}");
+    let done = ended(base, &p.root, run["run_id"].as_str().unwrap()).await;
+    assert!(done["run"]["allowed"].is_string(), "{done}");
+}
+
 /// The runs of a schedule may start with nobody who looks at them, so an
 /// agent makes none of a fault, and turns none on.
 #[tokio::test]

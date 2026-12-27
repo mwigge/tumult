@@ -40,7 +40,7 @@ It depends on the test and on the place. The dry run says it for your plan.
 
 | The allowed test | On a test server | In production, or where the operator says nothing |
 |---|---|---|
-| It only measures | Each run starts at once | Another admin approves each run |
+| It only measures, or only waits (`tumult-hold`) | Each run starts at once | Another admin approves each run |
 | One kind of fault that the test undoes, or that ends by itself | Each run starts at once | Another admin approves each run |
 | Any other fault | A person approves each run, and the dry run says what stops it | Another admin approves each run |
 | An agent asks for a fault | A person approves each run | Another admin approves each run |
@@ -63,6 +63,37 @@ The dry run names what applies to your test, and what to change:
 | A rollback acts, and undoes no fault of the method | Move the fault to the method |
 | A control, a guard or a probe of the steady state may act | Use a probe of a tool of Tumult there. A program of your own counts as one that may act |
 | More than one kind of fault | Write one test for each |
+| More than one kind of action | Take the other action out of the method. An undo may stay there, see below |
+| The method undoes its fault, and no rollback does the same | Add the same undo under `rollbacks` too |
+| The method undoes one fault and not the other | Undo each fault in the method, or undo all of them only under `rollbacks` |
+
+### When the undo is a step of the method
+
+A test may undo its fault in its method, to see the system come back. It starts
+at once when all of this is so:
+
+- The undo comes after its fault, and acts on the same target: the same
+  container, interface or address.
+- Neither of the two runs in the `background`.
+- The same undo is under `rollbacks` too. When a run stops early, the rest of
+  the method does not run. Only the rollbacks do.
+
+`examples/container-pause-recovery.toon` shows it. Tumult knows these undos:
+
+| The fault | Its undo |
+|---|---|
+| `tumult-containers` `pause-container`, `stop-container` | `unpause-container`, `start-container` |
+| `tumult-db-postgres` `stop-primary` | `start-primary` |
+| `tumult-net`, a proxy with a fault | `stop_proxy` |
+| `tumult-network` `add-latency`, `add-packet-loss`, `add-corruption`, `delay-dns` | `reset-tc` |
+| `tumult-network` `partition-host`, `redirect-dns` | `partition-host-rollback`, `redirect-dns-rollback` |
+| `tumult-kafka` `partition-broker` | `partition-broker-rollback` |
+| `tumult-kubernetes` `cordon_node`, `apply_network_policy` | `uncordon_node`, `delete_network_policy` |
+| `tumult-cloud`, start of an experiment | Its stop or cancel |
+| `tumult-rehearsal` `fill`, `kill-worker` | `remove`, `start-worker` |
+
+Any other action in the method counts as a fault of its own, and a person
+approves each run. Production and the runs of an agent do not change.
 
 Tumult takes what a step does from the manifest of its plugin, and not from
 what the file says. You can not allow a test that calls a fault a `probe`, or
@@ -85,7 +116,7 @@ nobody gains anything by allowing a test alone. See
 ```mermaid
 flowchart TD
   accTitle: What a run waits for
-  accDescr: The daemon looks for the test, its values, its tools, the environment and the target in the list of allowed tests. When it is not there, an admin approves the run, and a user with environment scopes is refused. When it is there and the operator does not say that the server is a test server, another admin approves the run. On a test server a test that only measures starts at once, and so does one whose one kind of fault ends by itself or is undone by the test. Any other fault waits for a person.
+  accDescr: The daemon looks for the test, its values, its tools, the environment and the target in the list of allowed tests. When it is not there, an admin approves the run, and a user with environment scopes is refused. When it is there and the operator does not say that the server is a test server, another admin approves the run. On a test server a test that only measures starts at once, so does one that only waits, and so does one whose one kind of fault ends by itself or is undone by the test. Any other fault waits for a person.
   req["You ask for a run"] --> bound{"Is this test allowed in this<br/>environment, on this target?"}
   bound -->|no| t3["An admin approves it.<br/>A user with environment<br/>scopes is refused."]
   bound -->|yes| place{"Does the operator say that<br/>it is not production?"}

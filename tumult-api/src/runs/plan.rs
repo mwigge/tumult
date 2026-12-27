@@ -359,8 +359,8 @@ async fn context_of(
     let requester = principal
         .actor()
         .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
-    let tier = judged.tier;
-    let starts_alone = judged.starts_alone(principal.is_an_agent());
+    let tier = judged.waits(agent).tier;
+    let starts_alone = judged.starts_alone(agent);
     let needs_another_person = place
         .needs_another_person()
         .filter(|_| starts_alone.is_none());

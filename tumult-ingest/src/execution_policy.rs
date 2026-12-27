@@ -72,6 +72,8 @@ pub struct RunToJudge<'a> {
 /// The risk of a run, and what lets it start with no approval.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Judged {
+    /// The tier of its approval. [`Judged::waits`] has the one of a run that
+    /// starts alone.
     pub tier: Tier,
     /// Whether a line of the bindings holds for the plan as it is now.
     pub is_allowed: bool,
@@ -92,9 +94,10 @@ pub struct Waits {
     pub ends: Option<Ending>,
 }
 
-/// The binding that lets a run start with no approval of its own.
+/// The binding that lets a run start with no approval of its own, and the
+/// tier of that run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Allowed(Binding);
+struct Allowed(Binding, Tier);
 
 impl Judged {
     /// Why the run starts with no approval: who allowed its test, where and
@@ -112,9 +115,11 @@ impl Judged {
     /// What the run waits for when `by_an_agent` says who asks for it.
     #[must_use]
     pub fn waits(&self, by_an_agent: bool) -> Waits {
+        let alone = self.starts_alone(by_an_agent).is_some();
+        let alone = self.allowed.as_ref().filter(|_| alone);
         Waits {
-            tier: self.tier,
-            needs_approval: self.starts_alone(by_an_agent).is_none(),
+            tier: alone.map_or(self.tier, |Allowed(_, tier)| *tier),
+            needs_approval: alone.is_none(),
             stops: self.stops.clone(),
             ends: self.ends,
         }
@@ -123,7 +128,7 @@ impl Judged {
 
 impl Allowed {
     fn in_words(&self) -> String {
-        let Self(binding) = self;
+        let Self(binding, _) = self;
         let target = binding.target.as_ref();
         let target = target.map(|target| format!(" on the target {target}"));
         let place = format!("{}{}", binding.env, target.unwrap_or_default());
@@ -186,9 +191,12 @@ pub fn once_bound(
 ) -> Waits {
     let place = own_place(db_path, run, daemon);
     let shape = shape_of(run, false, &place, daemon, known);
+    let alone = shape
+        .alone
+        .filter(|_| !by_an_agent || shape.tier == Tier::T0);
     Waits {
-        tier: shape.tier,
-        needs_approval: !shape.alone || (by_an_agent && shape.tier != Tier::T0),
+        tier: alone.unwrap_or(shape.tier),
+        needs_approval: alone.is_none(),
         stops: shape.stops,
         ends: shape.ends,
     }
@@ -205,11 +213,11 @@ fn own_place(db_path: &std::path::Path, run: RunToJudge<'_>, daemon: Option<&str
     place_of(db_path, &asked)
 }
 
-/// What a bound plan gets: its tier, whether it starts with no approval, and
-/// what of the plan stops it.
+/// What a bound plan gets: the tier of its approval, the tier it starts with
+/// when it needs none, and what of the plan stops it.
 struct Shape {
     tier: Tier,
-    alone: bool,
+    alone: Option<Tier>,
     stops: Vec<String>,
     ends: Option<Ending>,
 }
@@ -230,20 +238,21 @@ fn shape_of(
         ..introspect(run.plan)
     };
     let not_production = *place == Place::NotProduction;
-    let tier = if by_the_operator || not_production {
+    let tier_with = |introspection| {
+        if !by_the_operator && !not_production {
+            return Tier::T3;
+        }
         classify(&TierInput {
             env: run.env.into(),
             catalog_matched: false,
             introspection,
         })
-    } else {
-        Tier::T3
     };
+    let tier = tier_with(introspection.clone());
     if measures {
-        let alone = tier == Tier::T0;
         return Shape {
             tier,
-            alone,
+            alone: (tier == Tier::T0).then_some(tier),
             stops,
             ends: None,
         };
@@ -252,12 +261,20 @@ fn shape_of(
         .how_it_ends(run.plan)
         .map_err(|found| stops.extend(found))
         .ok();
+    // An approval counts each action of the method. A start with none leaves
+    // out a step that waits, and the undo of an earlier fault.
+    let counted = introspect(&known.without_waits_and_undos(run.plan));
+    let tier_alone = tier_with(Introspection {
+        fault_count: counted.fault_count,
+        fault_kinds: counted.fault_kinds,
+        ..introspection
+    });
     // A server that nobody named counts as production here, also with a line
     // of the operator.
-    let alone = tier < Tier::T3 && daemon.is_some() && not_production && stops.is_empty();
+    let alone = tier_alone < Tier::T3 && daemon.is_some() && not_production && stops.is_empty();
     Shape {
         tier,
-        alone,
+        alone: alone.then_some(tier_alone),
         stops,
         ends,
     }
@@ -363,7 +380,7 @@ fn judge_bound(
         is_allowed: true,
         stops: shape.stops,
         ends: shape.ends,
-        allowed: shape.alone.then(|| Allowed((*binding).clone())),
+        allowed: shape.alone.map(|tier| Allowed((*binding).clone(), tier)),
     })
 }
 
@@ -421,7 +438,7 @@ mod tests {
     use tumult_core::tool_policy::Place as At;
     use tumult_core::types::{ActivityType, ExperimentTarget};
 
-    use crate::alone::{Effect, StepEffect};
+    use crate::alone::{Effect, Part, StepEffect};
 
     fn fault() -> Experiment {
         let action = tumult_core::types::Activity::default();
@@ -568,6 +585,7 @@ mod tests {
                 in_the_method: Effect::Stays,
                 undoes: false,
                 is_known: true,
+                part: Part::Counts,
             }]),
             tools: None,
         };
@@ -668,6 +686,58 @@ mod tests {
             assert_eq!(judged.starts_alone(true).is_some(), alone);
             assert_eq!(judged.waits(true).needs_approval, !alone);
             assert!(!judged.waits(false).needs_approval);
+        }
+    }
+
+    /// A start with no approval leaves the undo of the method and a wait out
+    /// of its tier. An approval counts them, so an agent, production and a
+    /// server that nobody named get the tier they had.
+    #[test]
+    fn an_undo_in_the_method_lowers_the_tier_only_of_a_run_that_starts_alone() {
+        let mut undone = fault();
+        let mut undo = undone.method[0].clone();
+        undo.provider = tumult_core::types::Provider::Process {
+            path: "undo".into(),
+            arguments: Vec::new(),
+            env: std::collections::HashMap::new(),
+            timeout_s: None,
+        };
+        undone.method.push(undo);
+        let mut waits = fault();
+        waits.rollbacks.clear();
+        let part = Part::Undoes {
+            fault: 0,
+            in_rollbacks: true,
+        };
+        for (plan, at, part) in [(undone, 1, part), (waits, 0, Part::Waits)] {
+            let mut known = known(&plan);
+            for step in known.steps.iter_mut().flatten() {
+                if step.place == At::Method(at) {
+                    (step.part, step.effect) = (part, Effect::NoFault);
+                }
+            }
+            for (daemon, by_an_agent, expected) in [
+                (Some("lab"), false, (Tier::T1, false)),
+                (Some("lab"), true, (Tier::T3, true)),
+                (Some("live"), false, (Tier::T3, true)),
+                (None, false, (Tier::T3, true)),
+            ] {
+                let seen = |waits: Waits| (waits.tier, waits.needs_approval);
+                for binding in [clicked(&plan, "dev"), line(&plan, "dev")] {
+                    let judged = judged(&plan, &[binding], daemon, &known);
+                    assert_eq!(judged.tier, Tier::T3, "{part:?} {daemon:?}");
+                    assert_eq!(seen(judged.waits(by_an_agent)), expected, "{daemon:?}");
+                }
+                let (_dir, lake) = lake(&[]);
+                let run = RunToJudge {
+                    plan: &plan,
+                    injected: &Default::default(),
+                    env: "dev",
+                    target: None,
+                };
+                let then = once_bound(&lake, run, by_an_agent, daemon, &known);
+                assert_eq!(seen(then), expected, "{part:?} {daemon:?}");
+            }
         }
     }
 
@@ -825,7 +895,7 @@ mod tests {
         click.bound_at_ns = Some(1_798_156_800_000_000_000);
         let mut said = |change: fn(&mut Binding)| {
             change(&mut click);
-            Allowed(click.clone()).in_words()
+            Allowed(click.clone(), Tier::T1).in_words()
         };
         assert_eq!(said(|_| ()), "root allowed this test in dev, on 2026-12-25");
         assert_eq!(
