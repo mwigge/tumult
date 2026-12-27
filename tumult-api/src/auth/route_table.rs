@@ -28,6 +28,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/topology", Role::Viewer),
     // A proposal to import: for those who can change what is declared.
     ("GET", "/api/topology/suggest", Role::Operator),
+    ("GET", "/api/topology/sources", Role::Viewer),
     // A read of the telemetry: it stores nothing and declares nothing.
     ("GET", "/api/slo/suggest", Role::Viewer),
     // The SLOs of the lake: a read and a check for all, a draft for those
@@ -195,8 +196,9 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("DELETE", "/api/entities", Role::Admin),
     // Admin: replacing the org file.
     ("POST", "/api/org", Role::Admin),
-    // Admin: replacing the declared topology.
+    // Admin: replacing what a source of the topology declared.
     ("POST", "/api/topology", Role::Admin),
+    ("DELETE", "/api/topology/sources/{source}", Role::Admin),
     // Admin: user and token management.
     ("POST", "/api/users", Role::Admin),
     ("POST", "/api/users/{id}/role", Role::Admin),

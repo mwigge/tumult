@@ -47,6 +47,7 @@ impl Graph {
             to: to.to_string(),
             rel,
             source,
+            declared_by: Vec::new(),
             weight: None,
             errors: None,
             avg_duration_ns: None,

@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::model::{DetailKey, Liveness, SloStanding};
+use crate::topology::Declarations;
 
 /// What telemetry reported about one thing, by field: the caller reads
 /// the values, the assembly puts them on the node. A caller that read
@@ -347,6 +348,8 @@ pub struct StarInputs {
     /// without a dependency: a service that depends on nothing, and that
     /// nothing depends on, is on the map too.
     pub declared_services: Vec<String>,
+    /// Which source declares each of the services and dependencies above.
+    pub declarations: Declarations,
     pub gaps: Vec<GapRow>,
     pub functions: Vec<FunctionRow>,
     pub slos: Vec<SloRow>,

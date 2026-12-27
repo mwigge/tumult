@@ -1,55 +1,130 @@
-//! Declared-topology persistence. Executor only — the model, SQL and
-//! derivations live in `tumult-graph`, and the edge/node readbacks that feed
-//! lineage and recommendation computation live in `tumult-query`.
+//! Declared-topology persistence. Executor only: the model, the merge of
+//! the sources and the derivations live in `tumult-graph`, and the
+//! edge/node readbacks that feed lineage and recommendation computation
+//! live in `tumult-query`.
+//!
+//! `topology_services` and `topology_dependencies` hold what each source
+//! declared, in rows of its own. The declared nodes and edges of the graph
+//! are made from all of them, so a reader finds one node for a service that
+//! two sources declare.
 
 use duckdb::{params, Connection};
-use tumult_graph::{sql, GraphDelta, Node, NodeKind, TOPOLOGY_RUN_ID};
+use tumult_graph::topology::{
+    Declarations, DependencyDeclaration, ServiceDeclaration, SourceSummary, TopologySource,
+};
+use tumult_graph::{sql, topology_delta, GraphDelta, Node, NodeKind, TopologyDoc, TOPOLOGY_RUN_ID};
 
 use crate::error::AnalyticsError;
+use crate::sql::topology as sources;
 
 use super::AnalyticsStore;
 
 impl AnalyticsStore {
-    /// Replace the declared-topology sub-graph with a freshly parsed delta,
-    /// in one transaction, as the free function `refresh_topology` of this
-    /// module does on any connection.
+    /// Put `doc` in place of what `source` declared, in one transaction, as
+    /// the free function `import_topology` of this module does on any
+    /// connection.
     ///
     /// # Errors
     ///
     /// Returns an error if a read, delete or insert fails, or the attrs of a
     /// stored service node are not JSON. Nothing is changed then.
-    pub fn refresh_topology(&self, delta: &GraphDelta) -> Result<(), AnalyticsError> {
-        refresh_topology(&self.conn, delta)
+    pub fn import_topology(
+        &self,
+        source: &TopologySource,
+        doc: &TopologyDoc,
+    ) -> Result<(), AnalyticsError> {
+        import_topology(&self.conn, source, doc, crate::lake::now_ns())
+    }
+
+    /// Take away everything `source` declared, in one transaction. Gives
+    /// what that was, or `None` when the source declares nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::import_topology`].
+    pub fn remove_topology(
+        &self,
+        source: &TopologySource,
+    ) -> Result<Option<SourceSummary>, AnalyticsError> {
+        remove_topology(&self.conn, source)
+    }
+
+    /// What each source declares.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a table cannot be read.
+    pub fn topology_declarations(&self) -> Result<Declarations, AnalyticsError> {
+        Ok(read_declarations(&self.conn)?)
     }
 }
 
-/// Replace the declared-topology sub-graph with a freshly parsed delta,
-/// in one transaction on `conn`: the connection of a store the CLI opened,
-/// or the one of the daemon's writer.
+/// Put `doc` in place of what `source` declared, in one transaction on
+/// `conn`: the connection of a store the CLI opened, or the one of the
+/// daemon's writer. What the other sources declared stays as it is.
 ///
-/// `depends_on` edges live under the sentinel [`TOPOLOGY_RUN_ID`] and are
-/// cleared before insert, so re-import is idempotent. Service nodes are
-/// upserted with full attr replacement — the topology document is the
-/// authority on `owner`/`tier`/`declared`, so import wins over whatever
-/// attrs accumulated. A service an earlier import declared and the
-/// document leaves out is no longer declared: its node is deleted when
-/// no edge links it, and else keeps its links without those attrs (a run
-/// may target it). Run-derived service nodes that no import declared are
-/// left untouched (they may carry run history).
+/// The declared part of the graph is then made again from every source.
+/// Its `depends_on` edges live under the sentinel [`TOPOLOGY_RUN_ID`] and
+/// are cleared before insert. Service nodes are upserted with full attr
+/// replacement: the declarations are the authority on `owner`, `tier` and
+/// `declared`, so they win over whatever attrs accumulated. A service that
+/// no source declares any more is taken back: its node is deleted when no
+/// edge links it, and else keeps its links without those attrs (a run may
+/// target it). Run-derived service nodes that no source declared are left
+/// untouched (they may carry run history).
 ///
 /// # Errors
 ///
 /// Returns an error if a read, delete or insert fails, or the attrs of a
 /// stored service node are not JSON. Nothing is changed then.
-pub(crate) fn refresh_topology(
+pub(crate) fn import_topology(
     conn: &Connection,
-    delta: &GraphDelta,
+    source: &TopologySource,
+    doc: &TopologyDoc,
+    now_ns: i64,
 ) -> Result<(), AnalyticsError> {
+    let declared = Declarations::of_doc(source, doc, now_ns);
+    in_transaction(conn, || {
+        delete_source(conn, source)?;
+        insert_declarations(conn, &declared)?;
+        make_graph_again(conn)
+    })
+}
+
+/// Take away everything `source` declared, in one transaction on `conn`:
+/// see [`import_topology`]. Gives what that was, or `None` when the source
+/// declares nothing.
+///
+/// # Errors
+///
+/// Returns the errors of [`import_topology`].
+pub(crate) fn remove_topology(
+    conn: &Connection,
+    source: &TopologySource,
+) -> Result<Option<SourceSummary>, AnalyticsError> {
+    in_transaction(conn, || {
+        let found = read_declarations(conn)?
+            .sources()
+            .into_iter()
+            .find(|summary| summary.source == source.as_str());
+        if found.is_some() {
+            delete_source(conn, source)?;
+            make_graph_again(conn)?;
+        }
+        Ok(found)
+    })
+}
+
+/// Run `body` in one transaction on `conn`, and roll back when it fails.
+fn in_transaction<T>(
+    conn: &Connection,
+    body: impl FnOnce() -> Result<T, AnalyticsError>,
+) -> Result<T, AnalyticsError> {
     conn.execute_batch(crate::sql::tx::BEGIN)?;
-    match replace_topology(conn, delta) {
-        Ok(()) => {
+    match body() {
+        Ok(done) => {
             conn.execute_batch(crate::sql::tx::COMMIT)?;
-            Ok(())
+            Ok(done)
         }
         Err(e) => {
             if let Err(rollback) = conn.execute_batch(crate::sql::tx::ROLLBACK) {
@@ -60,8 +135,121 @@ pub(crate) fn refresh_topology(
     }
 }
 
-/// The statements of [`refresh_topology`], inside its transaction.
-fn replace_topology(conn: &Connection, delta: &GraphDelta) -> Result<(), AnalyticsError> {
+/// What each source declares. A lake with no tables of the sources, which a
+/// release before 3.1.3 wrote and no writer has opened since, declares what
+/// its graph does, all of it by the source `file`.
+///
+/// # Errors
+///
+/// Returns an error if a table cannot be read.
+pub(crate) fn read_declarations(conn: &Connection) -> duckdb::Result<Declarations> {
+    let has_sources: bool = conn.query_row(sources::HAS_SOURCES, [], |row| row.get(0))?;
+    if !has_sources {
+        return declarations_of(
+            conn,
+            &sources::services_of_the_graph(),
+            &sources::dependencies_of_the_graph(),
+        );
+    }
+    declarations_of(conn, sources::SERVICES, sources::DEPENDENCIES)
+}
+
+/// The rows of the two statements.
+fn declarations_of(
+    conn: &Connection,
+    services: &str,
+    dependencies: &str,
+) -> duckdb::Result<Declarations> {
+    let services = conn
+        .prepare(services)?
+        .query_map([], |row| {
+            Ok(ServiceDeclaration {
+                source: row.get(0)?,
+                service: row.get(1)?,
+                owner: row.get(2)?,
+                tier: row.get(3)?,
+                imported_at_ns: row.get(4)?,
+            })
+        })?
+        .collect::<duckdb::Result<_>>()?;
+    let dependencies = conn
+        .prepare(dependencies)?
+        .query_map([], |row| {
+            Ok(DependencyDeclaration {
+                source: row.get(0)?,
+                service: row.get(1)?,
+                depends_on: row.get(2)?,
+                imported_at_ns: row.get(3)?,
+            })
+        })?
+        .collect::<duckdb::Result<_>>()?;
+    Ok(Declarations {
+        services,
+        dependencies,
+    })
+}
+
+/// Delete the rows of `source`.
+fn delete_source(conn: &Connection, source: &TopologySource) -> Result<(), AnalyticsError> {
+    conn.execute(sources::DELETE_SERVICES, params![source.as_str()])?;
+    conn.execute(sources::DELETE_DEPENDENCIES, params![source.as_str()])?;
+    Ok(())
+}
+
+/// Append the rows of `declared`, in their order.
+fn insert_declarations(conn: &Connection, declared: &Declarations) -> Result<(), AnalyticsError> {
+    let mut services = conn.appender("topology_services")?;
+    for (position, row) in (0_i64..).zip(&declared.services) {
+        services.append_row(params![
+            row.source,
+            row.service,
+            row.owner,
+            row.tier,
+            position,
+            row.imported_at_ns
+        ])?;
+    }
+    services.flush()?;
+    let mut dependencies = conn.appender("topology_dependencies")?;
+    for (position, row) in (0_i64..).zip(&declared.dependencies) {
+        dependencies.append_row(params![
+            row.source,
+            row.service,
+            row.depends_on,
+            position,
+            row.imported_at_ns
+        ])?;
+    }
+    dependencies.flush()?;
+    Ok(())
+}
+
+/// Make the declared nodes and edges of the graph again from what every
+/// source declares, inside the transaction of the caller.
+fn make_graph_again(conn: &Connection) -> Result<(), AnalyticsError> {
+    let merged = read_declarations(conn)?.merged();
+    replace_declared_graph(conn, &topology_delta(&merged))
+}
+
+/// Make the declared part of the graph again, in one transaction.
+pub(super) fn make_declared_graph(conn: &Connection) -> Result<(), AnalyticsError> {
+    in_transaction(conn, || make_graph_again(conn))
+}
+
+/// Give the topology that the graph of the attached database `legacy`
+/// declares to the source `file`, but for what that source declares
+/// already, and make the declared part of the graph again.
+pub(super) fn adopt_topology(conn: &Connection, legacy: &str) -> Result<(), AnalyticsError> {
+    let prefix = format!("{legacy}.");
+    in_transaction(conn, || {
+        conn.execute(&sources::adopt_services(&prefix), [])?;
+        conn.execute(&sources::adopt_dependencies(&prefix), [])?;
+        make_graph_again(conn)
+    })
+}
+
+/// Put `delta` in place of the declared part of the graph.
+fn replace_declared_graph(conn: &Connection, delta: &GraphDelta) -> Result<(), AnalyticsError> {
     conn.execute(sql::DELETE_EDGES_FOR_RUN, params![TOPOLOGY_RUN_ID])?;
     take_back_left_out_services(conn, delta)?;
     for node in &delta.nodes {
@@ -91,8 +279,8 @@ fn replace_topology(conn: &Connection, delta: &GraphDelta) -> Result<(), Analyti
     Ok(())
 }
 
-/// Take back the services an earlier import declared and `delta`
-/// leaves out. The declared edges are deleted by now, so an edge left
+/// Take back the services that some source declared and `delta`, what every
+/// source declares now, leaves out. The declared edges are deleted by now, so an edge left
 /// on such a node comes from a run or another source: the node stays
 /// with it, and goes when there is none.
 fn take_back_left_out_services(
@@ -197,8 +385,12 @@ mod tests {
     }
 
     fn import(store: &AnalyticsStore, toml: &str) -> Result<(), AnalyticsError> {
+        import_as(store, "file", toml)
+    }
+
+    fn import_as(store: &AnalyticsStore, source: &str, toml: &str) -> Result<(), AnalyticsError> {
         let doc = tumult_graph::parse_topology(toml).unwrap();
-        store.refresh_topology(&tumult_graph::topology_delta(&doc))
+        store.import_topology(&source.parse().unwrap(), &doc)
     }
 
     /// Each row of `sql`, its columns joined by a space.
@@ -348,5 +540,155 @@ mod tests {
         assert!(failed.is_err(), "the edge to refused is refused");
         assert_eq!(services(&store), services_before);
         assert_eq!(depends_on(&store), edges_before);
+    }
+
+    /// Each row of the two tables of the sources, without the times.
+    fn declared_rows(store: &AnalyticsStore) -> Vec<String> {
+        let mut found = rows(
+            store,
+            "SELECT source, service, coalesce(owner, '-'), coalesce(tier, '-') \
+             FROM topology_services ORDER BY source, position",
+        );
+        found.extend(rows(
+            store,
+            "SELECT source, service || ' -> ' || depends_on FROM topology_dependencies \
+             ORDER BY source, position",
+        ));
+        found
+    }
+
+    #[test]
+    fn an_import_leaves_what_another_source_declared() {
+        let (_dir, store) = lake();
+        import_as(&store, "catalog", FIRST).unwrap();
+        import(&store, FIRST).unwrap();
+
+        import(&store, "[[service]]\nname = \"d\"\n").unwrap();
+
+        assert_eq!(
+            declared_rows(&store),
+            [
+                "catalog a - -",
+                "catalog b - -",
+                "catalog c team-data data",
+                "file d - -",
+                "catalog a -> b",
+                "catalog a -> c",
+            ]
+        );
+        assert_eq!(depends_on(&store), ["svc:a -> svc:b", "svc:a -> svc:c"]);
+        let ids: Vec<String> = services(&store).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["svc:a", "svc:b", "svc:c", "svc:d"]);
+    }
+
+    /// Two sources of one dependency are one edge: a second one would count
+    /// twice in what the recommender ranks by.
+    #[test]
+    fn a_node_and_an_edge_of_two_sources_are_there_once_with_the_owner_that_counts() {
+        let (_dir, store) = lake();
+        import_as(&store, "catalog", FIRST).unwrap();
+        import(
+            &store,
+            "[[service]]\nname = \"a\"\ndepends_on = [\"c\"]\n\n\
+             [[service]]\nname = \"c\"\nowner = \"team-file\"\n",
+        )
+        .unwrap();
+
+        assert_eq!(depends_on(&store), ["svc:a -> svc:b", "svc:a -> svc:c"]);
+        assert_eq!(
+            services(&store)[2],
+            (
+                "svc:c".to_string(),
+                json!({"declared": true, "owner": "team-file", "tier": "data"})
+            )
+        );
+    }
+
+    #[test]
+    fn a_source_taken_away_takes_only_what_no_other_declares() {
+        let (_dir, store) = lake();
+        import_as(&store, "catalog", FIRST).unwrap();
+        import(&store, NEXT).unwrap();
+        let catalog = "catalog".parse().unwrap();
+
+        let removed = store.remove_topology(&catalog).unwrap().expect("a source");
+
+        assert_eq!((removed.services, removed.dependencies), (3, 2));
+        assert_eq!(depends_on(&store), ["svc:a -> svc:b"]);
+        assert_eq!(services(&store).len(), 2);
+        assert_eq!(
+            declared_rows(&store),
+            ["file a - -", "file b - -", "file a -> b"]
+        );
+        assert_eq!(store.remove_topology(&catalog).unwrap(), None);
+        assert_eq!(services(&store).len(), 2);
+    }
+
+    #[test]
+    fn a_second_import_of_one_file_changes_only_its_time() {
+        let (_dir, store) = lake();
+        import(&store, FIRST).unwrap();
+        let before = store.topology_declarations().unwrap();
+        let graph = (services(&store), depends_on(&store));
+
+        import(&store, FIRST).unwrap();
+
+        let mut after = store.topology_declarations().unwrap();
+        assert!(after.services[0].imported_at_ns > before.services[0].imported_at_ns);
+        for (new, old) in after.services.iter_mut().zip(&before.services) {
+            new.imported_at_ns = old.imported_at_ns;
+        }
+        for (new, old) in after.dependencies.iter_mut().zip(&before.dependencies) {
+            new.imported_at_ns = old.imported_at_ns;
+        }
+        assert_eq!(after, before);
+        assert_eq!((services(&store), depends_on(&store)), graph);
+    }
+
+    /// A command that only reads does not upgrade a lake, so it may meet one
+    /// of a release before 3.1.3.
+    #[test]
+    fn a_lake_with_no_tables_of_the_sources_reads_its_graph_as_the_source_file() {
+        let (_dir, store) = lake();
+        import(&store, FIRST).unwrap();
+        let mut expected = store.topology_declarations().unwrap();
+        for row in &mut expected.services {
+            row.imported_at_ns = None;
+        }
+        for row in &mut expected.dependencies {
+            row.imported_at_ns = None;
+        }
+        store
+            .conn
+            .execute_batch("DROP TABLE topology_services; DROP TABLE topology_dependencies;")
+            .unwrap();
+
+        assert_eq!(store.topology_declarations().unwrap(), expected);
+    }
+
+    #[test]
+    fn the_writer_of_the_daemon_imports_lists_and_removes_with_its_own_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::Store::open(&dir.path().join("lake.duckdb")).unwrap();
+        let mut writer = store.writer().unwrap();
+        writer.set_clock(|| 42);
+        let shop = "team-shop".parse().unwrap();
+        let doc = tumult_graph::parse_topology(FIRST).unwrap();
+
+        writer.import_topology(&shop, &doc).unwrap();
+
+        let declared = writer.topology_declarations().unwrap();
+        assert_eq!(declared.services.len(), 3);
+        assert!(declared
+            .services
+            .iter()
+            .all(|s| s.imported_at_ns == Some(42)));
+        assert_eq!(
+            store.read_only().unwrap().topology_declarations().unwrap(),
+            declared
+        );
+        let removed = writer.remove_topology(&shop).unwrap().expect("a source");
+        assert_eq!(removed.imported_at_ns, Some(42));
+        assert_eq!(writer.topology_declarations().unwrap().services, []);
     }
 }

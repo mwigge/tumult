@@ -29,6 +29,7 @@ pub(crate) mod sightings;
 pub(crate) mod slo;
 pub(crate) mod slo_suggest;
 pub(crate) mod store;
+pub(crate) mod topology;
 pub(crate) mod tx;
 pub(crate) mod webhooks;
 pub(crate) mod writer;
@@ -61,6 +62,7 @@ fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         slo::sql_corpus(),
         slo_suggest::sql_corpus(),
         store::sql_corpus(),
+        topology::sql_corpus(),
         tx::sql_corpus(),
         webhooks::sql_corpus(),
         writer::sql_corpus(),

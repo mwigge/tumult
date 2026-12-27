@@ -1,6 +1,6 @@
 //! Declared-topology readbacks: the edge/node queries that feed lineage and
 //! recommendation computation. Executor only — the model, SQL and
-//! derivations live in `tumult-graph`; the write side (`refresh_topology`)
+//! derivations live in `tumult-graph`; the write side (`import_topology`)
 //! stays on [`tumult_lake::AnalyticsStore`].
 
 use duckdb::params;
@@ -98,7 +98,7 @@ mod tests {
     fn import(store: &AnalyticsStore) {
         let doc = tumult_graph::parse_topology(DEMO_TOPOLOGY).unwrap();
         store
-            .refresh_topology(&tumult_graph::topology_delta(&doc))
+            .import_topology(&tumult_graph::topology::TopologySource::default(), &doc)
             .unwrap();
     }
 

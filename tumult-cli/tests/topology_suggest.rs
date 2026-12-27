@@ -308,7 +308,10 @@ fn a_stopped_lake_suggests_a_file_that_imports_as_it_is() {
     assert!(written.contains("suggested.toml"), "{written}");
     let file = std::fs::read_to_string(dir.path().join("suggested.toml")).expect("the file");
     assert!(file.contains("\"api\", # observed: 1 call in 7d"), "{file}");
-    assert_eq!(imported, "imported 4 services, 3 dependencies\n", "{file}");
+    assert_eq!(
+        imported, "imported 4 services, 3 dependencies from source file\n",
+        "{file}"
+    );
     let map: serde_json::Value = serde_json::from_str(&map).expect("JSON");
     let mut edges: Vec<String> = map["map"]["depends_on"]
         .as_array()
@@ -447,6 +450,94 @@ fn the_star_map_shows_what_the_next_import_declares_and_what_the_spans_show() {
         .map(|edge| format!("{} -> {}", edge["from"], edge["to"]))
         .collect();
     assert_eq!(depends_on, ["\"svc:a\" -> \"svc:b\""], "{map}");
+}
+
+/// The Star Map of the lake `lake`, without the time it was made at and the
+/// times of the imports.
+fn star_map(dir: &Path, lake: &Path) -> serde_json::Value {
+    let (base, runtime) = serve(dir, lake);
+    let mut map: serde_json::Value = runtime.block_on(async {
+        reqwest::get(format!("{base}/api/starmap"))
+            .await
+            .expect("an answer")
+            .json()
+            .await
+            .expect("JSON")
+    });
+    map["as_of_ns"] = serde_json::Value::Null;
+    for part in ["nodes", "edges"] {
+        for one in map[part].as_array_mut().expect("a list") {
+            for by in one["declared_by"].as_array_mut().into_iter().flatten() {
+                by["imported_at_ns"] = serde_json::Value::Null;
+            }
+        }
+    }
+    map
+}
+
+/// What the import of [`FIRST`] by a release up to 3.1.2 left in its lake.
+const FIRST_IN_AN_OLD_LAKE: &str = "\
+    INSERT INTO graph_nodes (id, kind, label, attrs) VALUES
+        ('svc:a', 'service', 'a', '{\"declared\": true}'),
+        ('svc:b', 'service', 'b', '{\"declared\": true}'),
+        ('svc:c', 'service', 'c',
+            '{\"declared\": true, \"owner\": \"team-data\", \"tier\": \"data\"}'),
+        ('svc:d', 'service', 'd', '{\"declared\": true}');
+    INSERT INTO graph_edges (src, rel, dst, run_id, ts, attrs) VALUES
+        ('svc:a', 'depends_on', 'svc:b', '__topology__', 0, '{}'),
+        ('svc:a', 'depends_on', 'svc:c', '__topology__', 0, '{}'),
+        ('svc:a', 'depends_on', 'svc:d', '__topology__', 0, '{}');";
+
+#[test]
+fn an_older_lake_upgrades_to_the_star_map_it_had() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let shape =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tumult-lake/tests/shapes/v26-3.0.4.sql");
+    let old = dir.path().join("old.duckdb");
+    let conn = duckdb::Connection::open(&old).expect("a file");
+    conn.execute_batch(&std::fs::read_to_string(shape).expect("a shape"))
+        .expect("the lake of 3.0.4");
+    conn.execute_batch(FIRST_IN_AN_OLD_LAKE)
+        .expect("its topology");
+    drop(conn);
+    drop(Store::open(&old).expect("the upgrade"));
+    let new = dir.path().join("new.duckdb");
+    std::fs::write(dir.path().join("first.toml"), FIRST).expect("a topology");
+    ok(
+        &tumult(dir.path(), &new, &["topology", "import", "first.toml"])
+            .output()
+            .expect("run tumult"),
+    );
+
+    let map = star_map(dir.path(), &old);
+
+    let ids = |part: &str| -> Vec<&str> {
+        let all = map[part].as_array().expect("a list").iter();
+        all.filter_map(|one| one["id"].as_str())
+            .filter(|id| id.starts_with("svc:"))
+            .collect()
+    };
+    assert_eq!(ids("nodes"), ["svc:a", "svc:b", "svc:c", "svc:d"], "{map}");
+    assert_eq!(
+        ids("edges"),
+        [
+            "svc:a|depends_on|svc:b",
+            "svc:a|depends_on|svc:c",
+            "svc:a|depends_on|svc:d"
+        ]
+    );
+    assert_eq!(map, star_map(dir.path(), &new), "as a new import draws it");
+
+    ok(
+        &tumult(dir.path(), &old, &["topology", "import", "first.toml"])
+            .output()
+            .expect("run tumult"),
+    );
+    assert_eq!(
+        map,
+        star_map(dir.path(), &old),
+        "the same file adds nothing"
+    );
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use tumult_graph::lineage::{BreakCause, ControlServiceStatus, LineageCell};
 use tumult_graph::recommend::Recommendation;
 use tumult_graph::render::{build_view, ServiceState, TopologyMapView};
+use tumult_graph::topology::{Declarations, ServiceDeclaration};
 use tumult_graph::NodeSummary;
 
 const DORA: &str = "compliance:DORA/Art.25";
@@ -72,7 +73,13 @@ fn fixture_view() -> TopologyMapView {
         score: 0.875,
         reasons: vec!["NIS2 untested on svc:gateway".to_string()],
     }];
-    build_view(&services, &depends_on, &lineage, &recommendations)
+    build_view(
+        &services,
+        &depends_on,
+        &lineage,
+        &recommendations,
+        &Declarations::default(),
+    )
 }
 
 #[test]
@@ -171,4 +178,45 @@ fn json_round_trips_the_view_shape() {
     );
     assert_eq!(json["recommendations"][0]["action"], "drop_packets");
     assert_eq!(json["depends_on"].as_array().map(Vec::len), Some(3));
+}
+
+#[test]
+fn a_service_names_the_sources_that_declare_it_and_that_they_differ() {
+    let services = [
+        svc("svc:db", "db", serde_json::json!({"owner": "team-db"})),
+        svc("svc:seen", "seen", serde_json::json!({})),
+        svc("svc:web", "web", serde_json::json!({})),
+    ];
+    let row =
+        |source: &str, service: &str, owner: Option<&str>, tier: Option<&str>| ServiceDeclaration {
+            source: source.into(),
+            service: service.into(),
+            owner: owner.map(str::to_string),
+            tier: tier.map(str::to_string),
+            imported_at_ns: Some(1),
+        };
+    let declarations = Declarations {
+        services: vec![
+            row("catalog", "db", Some("team-web"), None),
+            row("file", "db", Some("team-db"), Some("data")),
+            row("file", "web", None, None),
+        ],
+        dependencies: Vec::new(),
+    };
+
+    let view = build_view(&services, &[], &[], &[], &declarations);
+
+    let text = view.to_text();
+    assert!(
+        text.contains(
+            "svc:db (team-db)\n  declared by file (owner team-db, tier data), catalog \
+             (owner team-web); they differ, and the first one that names it counts\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("svc:web\n  declared by file\n"), "{text}");
+    assert_eq!(text.matches("declared by").count(), 2, "{text}");
+    let json = view.to_json();
+    assert_eq!(json["services"][0]["sources_differ"], true, "{json}");
+    assert_eq!(json["services"][0]["declared_by"][1]["source"], "catalog");
 }

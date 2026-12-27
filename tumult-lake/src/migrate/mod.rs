@@ -114,6 +114,13 @@ pub(crate) const STEPS: &[Step] = &[
         name: "experiment drafts",
         action: Action::Sql(include_str!("../../migrations/V37__experiment_drafts.sql")),
     },
+    // Step 38, the alerts from outside, comes with a pull request of its own.
+    // An open runs each step that the ledger lacks, so either may come first.
+    Step {
+        number: 39,
+        name: "topology by source",
+        action: Action::Sql(include_str!("../../migrations/V39__topology_by_source.sql")),
+    },
 ];
 
 /// One schema step.

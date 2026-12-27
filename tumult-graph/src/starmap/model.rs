@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::topology::{DeclaredBy, DependencyDeclaredBy};
 use crate::{EdgeRel, NodeKind};
 
 /// Node kinds the Star Map exposes. Each but a host and a cluster maps
@@ -244,6 +245,9 @@ pub enum Flag {
     /// the entity, or either names a unit outside the one the function
     /// register names.
     OwnerConflict,
+    /// Two sources of the declared topology name another owner or another
+    /// tier for the service.
+    SourcesDiffer,
 }
 
 /// What hangs below an entity or an org unit, counted. The `gap` of an
@@ -438,6 +442,10 @@ pub struct StarNode {
     pub rollup: Option<Rollup>,
     /// Known only from a declaration (manifest or topology file).
     pub declared: bool,
+    /// The sources of the declared topology that declare the service, what
+    /// each says of it and when, in the order in which they count. Empty on
+    /// every node that no topology declares.
+    pub declared_by: Vec<DeclaredBy>,
     /// How recently entity events reported this workload or host; `None`
     /// when none did, and always while entity events are off.
     pub liveness: Option<Liveness>,
@@ -509,6 +517,7 @@ impl StarNode {
             flags: Vec::new(),
             rollup: None,
             declared: false,
+            declared_by: Vec::new(),
             liveness: None,
             details: Vec::new(),
             children: 0,
@@ -525,6 +534,9 @@ pub struct StarEdge {
     pub to: String,
     pub rel: StarRel,
     pub source: EdgeSource,
+    /// The sources that declare a `depends_on` edge, and when.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub declared_by: Vec<DependencyDeclaredBy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]

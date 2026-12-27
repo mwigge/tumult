@@ -26,6 +26,12 @@ SELECT DISTINCT src, dst FROM graph_edges WHERE rel = 'depends_on';
 -- tumult-api/src/sql.rs:DECLARED_SERVICES
 SELECT id FROM graph_nodes WHERE kind = 'service' AND json_extract_string(attrs, '$.declared') = 'true';
 
+-- tumult-api/src/sql.rs:SERVICE_DECLARATIONS
+SELECT service, source, owner, tier, imported_at_ns FROM topology_services;
+
+-- tumult-api/src/sql.rs:DEPENDENCY_DECLARATIONS
+SELECT service, depends_on, source, imported_at_ns FROM topology_dependencies;
+
 -- tumult-api/src/approvals.rs:runs_since_sql(1_774_900_000_000_000_000)
 SELECT COUNT(*) AS n FROM runs WHERE started_at_ns > 1774900000000000000;
 

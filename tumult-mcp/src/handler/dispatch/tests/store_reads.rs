@@ -125,7 +125,8 @@ async fn no_viewer_tool_opens_another_store_than_the_one_of_the_server() {
     ] {
         drop(tumult_lake::AnalyticsStore::open(&store).unwrap());
         let topology = format!("[[service]]\nname = \"{service}\"\n");
-        crate::tools::topology_import(store.to_str().unwrap(), Some(&topology), None).unwrap();
+        crate::tools::topology_import(store.to_str().unwrap(), Some(&topology), None, None)
+            .unwrap();
     }
     // A file that no tool can open as a store.
     std::fs::write(workspace.join("broken.duckdb"), "not a store").unwrap();

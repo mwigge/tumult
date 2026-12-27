@@ -48,6 +48,7 @@ use tumult_graph::starmap::{
     SloRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
     DEFAULT_BUDGET, DETAIL_VALUES, MAX_BUDGET, MAX_DEPTH,
 };
+use tumult_graph::topology::{Declarations, DependencyDeclaration, ServiceDeclaration};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, IctRegister, Reader, RunVerdict, SloStatus};
 use tumult_risk::rules::PEER_RULE;
@@ -549,6 +550,9 @@ struct Caps {
     covers: usize,
     articles: usize,
     depends: usize,
+    /// Rows of who declared what: one for each source of a service, and one
+    /// for each source of a dependency.
+    declarations: usize,
     gaps: usize,
     peers: usize,
     hosts: usize,
@@ -564,6 +568,7 @@ impl Caps {
             covers: limit,
             articles: limit,
             depends: limit,
+            declarations: limit,
             gaps: limit,
             peers: limit,
             hosts: limit,
@@ -1495,6 +1500,49 @@ fn declared_services(reader: &Reader, limit: usize) -> Result<Capped<String>, St
     Ok((names, cut))
 }
 
+/// Which source declares each service and each dependency, and when.
+fn declarations(reader: &Reader, limit: usize) -> Result<(Declarations, bool), String> {
+    let at = |row: &Value| row["imported_at_ns"].as_i64();
+    let (services, cut_services) = capped_rows(
+        reader,
+        "topology_services",
+        crate::sql::SERVICE_DECLARATIONS,
+        limit,
+    )?;
+    let (dependencies, cut_dependencies) = capped_rows(
+        reader,
+        "topology_dependencies",
+        crate::sql::DEPENDENCY_DECLARATIONS,
+        limit,
+    )?;
+    let declared = Declarations {
+        services: services
+            .iter()
+            .filter_map(|row| {
+                Some(ServiceDeclaration {
+                    source: text(row, "source")?,
+                    service: text(row, "service")?,
+                    owner: text(row, "owner"),
+                    tier: text(row, "tier"),
+                    imported_at_ns: at(row),
+                })
+            })
+            .collect(),
+        dependencies: dependencies
+            .iter()
+            .filter_map(|row| {
+                Some(DependencyDeclaration {
+                    source: text(row, "source")?,
+                    service: text(row, "service")?,
+                    depends_on: text(row, "depends_on")?,
+                    imported_at_ns: at(row),
+                })
+            })
+            .collect(),
+    };
+    Ok((declared, cut_services || cut_dependencies))
+}
+
 /// The SLOs in use, a draft or active: the newest version of each SLO that
 /// is not retired, with how it stands over its window at `now_ns`.
 fn slos(reader: &Reader, now_ns: i64) -> Result<Vec<SloRow>, String> {
@@ -1540,6 +1588,7 @@ fn load(
     let (articles, cut_articles) = articles(reader, caps.articles)?;
     let (depends, cut_depends) = depends(reader, caps.depends)?;
     let (declared_services, cut_declared) = declared_services(reader, caps.depends)?;
+    let (declarations, cut_declarations) = declarations(reader, caps.declarations)?;
     let (gaps, cut_gaps) = gaps(reader, caps.gaps)?;
     let (peers, cut_peers) = peers(reader, window, caps.peers)?;
     let (hosts, cut_hosts) = hosts(reader, window, caps.hosts, entity_events)?;
@@ -1565,12 +1614,14 @@ fn load(
         articles,
         depends,
         declared_services,
+        declarations,
         gaps,
         slos: slos(reader, window.to_ns)?,
         truncated: cut_covers
             || cut_articles
             || cut_depends
             || cut_declared
+            || cut_declarations
             || cut_gaps
             || cut_peers
             || cut_hosts
@@ -1851,10 +1902,12 @@ mod tests {
                 caps.covers,
                 caps.articles,
                 caps.depends,
+                caps.declarations,
                 caps.gaps,
                 caps.host_links
             ),
             (
+                GRAPH_ROW_LIMIT,
                 GRAPH_ROW_LIMIT,
                 GRAPH_ROW_LIMIT,
                 GRAPH_ROW_LIMIT,
@@ -2049,7 +2102,11 @@ mod tests {
              ('svc:a', 'depends_on', 'svc:b', 'topology', 1), \
              ('svc:b', 'depends_on', 'svc:c', 'topology', 1); \
              INSERT INTO graph_nodes (id, kind, label) VALUES \
-             ('gap:one', 'coverage_gap', 'one'), ('gap:two', 'coverage_gap', 'two');";
+             ('gap:one', 'coverage_gap', 'one'), ('gap:two', 'coverage_gap', 'two'); \
+             INSERT INTO topology_services (source, service, position) VALUES \
+             ('file', 'a', 0), ('file', 'b', 1); \
+             INSERT INTO topology_dependencies (source, service, depends_on, position) \
+             VALUES ('file', 'a', 'b', 0);";
         for statement in seed.split(';').filter(|s| !s.trim().is_empty()) {
             writer.execute(statement, ()).expect("seed");
         }
@@ -2185,6 +2242,13 @@ mod tests {
                 "depends",
                 Caps {
                     depends: 1,
+                    ..whole
+                },
+            ),
+            (
+                "declarations",
+                Caps {
+                    declarations: 1,
                     ..whole
                 },
             ),

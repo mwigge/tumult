@@ -54,6 +54,11 @@ const LEGACY_TABLES: &[(&str, &[&str])] = &[
     ("manual_experiment_audit", &["id"]),
     ("evidence_attachments", &["id"]),
     ("import_batches", &["id"]),
+    ("topology_services", &["source", "service"]),
+    (
+        "topology_dependencies",
+        &["source", "service", "depends_on"],
+    ),
 ];
 
 /// Attach alias for the legacy source being merged.
@@ -78,7 +83,9 @@ impl AnalyticsStore {
         }
         self.conn
             .execute(&attach_sql(), [source.display().to_string()])?;
-        let result = self.merge_legacy_tables();
+        let result = self
+            .merge_legacy_tables()
+            .and_then(|report| self.adopt_legacy_topology().map(|()| report));
         let _ = self.conn.execute_batch(&detach_sql());
         result
     }
@@ -106,6 +113,23 @@ impl AnalyticsStore {
             report.push(((*table).to_string(), inserted));
         }
         Ok(report)
+    }
+
+    /// Give the declared topology of a legacy store to the source `file`. A
+    /// store before 3.1.3 holds it in its graph alone. One before the
+    /// declared topology has no `attrs` on its nodes, and declares nothing.
+    fn adopt_legacy_topology(&self) -> Result<(), AnalyticsError> {
+        let has = |table: &str, column: &str| -> Result<bool, AnalyticsError> {
+            let columns = self.table_columns(LEGACY_ALIAS, table)?;
+            Ok(columns.iter().any(|found| found == column))
+        };
+        if has("topology_services", "source")? {
+            return super::topology::make_declared_graph(&self.conn);
+        }
+        if !has("graph_nodes", "attrs")? || !has("graph_edges", "run_id")? {
+            return Ok(());
+        }
+        super::topology::adopt_topology(&self.conn, LEGACY_ALIAS)
     }
 
     /// Column names of `table` in `catalog`, in declaration order.

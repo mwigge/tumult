@@ -17,12 +17,19 @@ use crate::hidden::is_hidden;
 use crate::model::{Edge, EdgeRel, GraphDelta, Node, NodeKind};
 use crate::service::normalize_service;
 
+mod sources;
 mod suggest;
 
-pub use suggest::{declared_topology, suggest_topology};
+pub use sources::{
+    no_such_source, sources_differ, BadSource, Declarations, DeclaredBy, DeclaredDependency,
+    DeclaredService, DeclaredTopology, DependencyDeclaration, DependencyDeclaredBy,
+    ServiceDeclaration, SourceSummary, TopologySource, DEFAULT_SOURCE,
+};
+pub use suggest::suggest_topology;
 
 /// Sentinel `run_id` under which declared-topology edges are stored, so the
-/// whole topology sub-graph can be cleared and re-imported on demand.
+/// whole topology sub-graph can be cleared and made again from the
+/// [`Declarations`] of every source.
 pub const TOPOLOGY_RUN_ID: &str = "__topology__";
 
 /// The largest topology file, in bytes. It is the largest body the API
@@ -344,8 +351,8 @@ pub fn topology_delta(doc: &TopologyDoc) -> GraphDelta {
 /// The attrs that [`topology_delta`] gives a service node.
 const DECLARED_ATTRS: [&str; 3] = ["declared", "owner", "tier"];
 
-/// The service nodes of `stored` that an earlier import declared and
-/// `next`, the delta of the next import, leaves out. Each comes back
+/// The service nodes of `stored` that a source declared and `next`, the
+/// delta of what every source declares now, leaves out. Each comes back
 /// without the attrs an import gave it. The caller deletes such a node
 /// when no edge links it any more, and else writes it back as returned.
 #[must_use]

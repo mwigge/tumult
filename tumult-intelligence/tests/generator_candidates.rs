@@ -127,7 +127,10 @@ fn lake(dir: &Path) -> std::path::PathBuf {
     .expect("the topology parses");
     AnalyticsStore::open(&path)
         .expect("the lake opens")
-        .refresh_topology(&tumult_graph::topology_delta(&topology))
+        .import_topology(
+            &tumult_graph::topology::TopologySource::default(),
+            &topology,
+        )
         .expect("the topology is stored");
     let slo = SloDefinition::from_yaml(
         "id: cache-up\nname: cache-up\nservice: cache\nsli:\n  kind: availability\n  \
