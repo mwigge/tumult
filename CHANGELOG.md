@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Connect Tumult to a tool your team already uses. You name the tool in one file, `connectors.toml`, and `tumult connector check <name>` reaches it, signs in and says what the key may read. `tumult connector list` shows them all. The first kind is SigNoz. This version checks a connector and does not copy data yet. See [Connect Tumult to your tools](docs/operate/connect-your-tools.md).
+- A connector sends its key only to the address in the file: no redirect, no proxy and never a metadata address. The key stays in a file of its own that only its owner may read, and it is in no log, error or output.
+
 ## [3.1.2] - 2026-12-27
 
 An experiment now runs only the tools Tumult provides, and an agent asks for a run in place of starting one. Read [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md) before you upgrade: it has one row for each breaking change, with who it touches and what to do.
