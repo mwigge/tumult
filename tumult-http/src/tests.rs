@@ -1,9 +1,9 @@
 //! Tests of `tumult-http` on a real HTTP server on 127.0.0.1, with a
 //! resolver the test controls: no test reaches another host.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use tumult_core::tool_policy::{HttpRule, HttpRules, Seat, CARRIES_SERVER_VALUE};
@@ -17,7 +17,7 @@ use crate::sample::nearest_rank;
 #[derive(Default)]
 struct Names {
     answers: HashMap<String, Vec<IpAddr>>,
-    lookups: Cell<usize>,
+    lookups: AtomicUsize,
 }
 
 impl Names {
@@ -30,15 +30,15 @@ impl Names {
                     ((*name).to_string(), addresses)
                 })
                 .collect(),
-            lookups: Cell::new(0),
+            lookups: AtomicUsize::new(0),
         }
     }
 }
 
-#[async_trait::async_trait(?Send)]
+#[async_trait::async_trait]
 impl Resolve for Names {
     async fn lookup(&self, host: &str, _port: u16) -> std::io::Result<Vec<IpAddr>> {
-        self.lookups.set(self.lookups.get() + 1);
+        self.lookups.fetch_add(1, Ordering::SeqCst);
         self.answers
             .get(host)
             .cloned()
@@ -757,7 +757,7 @@ async fn a_name_is_looked_up_once_and_the_request_goes_to_its_judged_address() {
         .unwrap();
 
     assert_eq!(output["host"], "shop.test");
-    assert_eq!(names.lookups.get(), 1);
+    assert_eq!(names.lookups.load(Ordering::SeqCst), 1);
     assert!(
         server.requests()[0].contains("host: shop.test"),
         "{:?}",

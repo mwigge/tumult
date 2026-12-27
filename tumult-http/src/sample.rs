@@ -11,7 +11,8 @@ use std::time::Instant;
 use tumult_core::tool_policy::HttpRules;
 
 use crate::arguments::Call;
-use crate::request::{self, Failure, Resolve};
+use crate::guard::Resolve;
+use crate::request::{self, Failure};
 
 /// What one request of a sample gave: its time, and its status when it
 /// had an answer.
