@@ -41,8 +41,8 @@ RUN=${1:-1}
 BASE=${PROOF_WORK:-$(mktemp -d)}
 [[ "$BASE" == /* ]] || { echo "PROOF_WORK must be an absolute path, got '$BASE'" >&2; exit 2; }
 WORK=$BASE/run-$RUN; rm -rf -- "$WORK"; mkdir -p "$WORK"
-# otel/opentelemetry-collector-contrib:0.157.0
-COLLECTOR_IMAGE=${COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib@sha256:f2f01157055a9b2aab9df7118e1f1c9abf345e99b23bc7a2bc791db374a7d0f6}
+# otel/opentelemetry-collector-contrib:0.167.0
+COLLECTOR_IMAGE=${COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0}
 AS_LIMIT=${PROOF_AS_LIMIT:-4294967296}
 FUZZ_CASES=${PROOF_FUZZ_CASES:-2000}
 # free_ports <n>: n distinct loopback ports nothing listens on.
