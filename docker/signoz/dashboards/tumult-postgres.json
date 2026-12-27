@@ -1,803 +1,928 @@
 {
-  "description": "PostgreSQL chaos target — active backends, row throughput, locks, commits/rollbacks, database size, and connection ceiling utilisation.",
-  "layout": [
-    {
-      "h": 1,
-      "i": "row-pg-stats",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 0
+  "name": "tumult-postgres",
+  "schemaVersion": "v6",
+  "spec": {
+    "display": {
+      "name": "Tumult — PostgreSQL",
+      "description": "PostgreSQL chaos target — active backends, row throughput, locks, commits/rollbacks, database size, and connection ceiling utilisation."
     },
-    {
-      "h": 4,
-      "i": "stat-pg-backends",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 0,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-pg-locks",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 3,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-pg-db-size",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 6,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-pg-conn-max",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 9,
-      "y": 1
-    },
-    {
-      "h": 1,
-      "i": "row-pg-throughput",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 5
-    },
-    {
-      "h": 6,
-      "i": "graph-pg-commits",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 6
-    },
-    {
-      "h": 6,
-      "i": "graph-pg-rollbacks",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 6
-    },
-    {
-      "h": 6,
-      "i": "graph-pg-rows",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 12
-    },
-    {
-      "h": 6,
-      "i": "graph-pg-backends-trend",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 12
-    },
-    {
-      "h": 1,
-      "i": "row-pg-locks-detail",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 18
-    },
-    {
-      "h": 6,
-      "i": "graph-pg-locks-trend",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 19
-    },
-    {
-      "h": 6,
-      "i": "graph-pg-conn-util",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 19
-    }
-  ],
-  "panelMap": {
-    "row-pg-stats": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 4, "i": "stat-pg-backends", "moved": false, "static": false, "w": 3, "x": 0, "y": 1 },
-        { "h": 4, "i": "stat-pg-locks", "moved": false, "static": false, "w": 3, "x": 3, "y": 1 },
-        { "h": 4, "i": "stat-pg-db-size", "moved": false, "static": false, "w": 3, "x": 6, "y": 1 },
-        { "h": 4, "i": "stat-pg-conn-max", "moved": false, "static": false, "w": 3, "x": 9, "y": 1 }
-      ]
-    },
-    "row-pg-throughput": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-pg-commits", "moved": false, "static": false, "w": 6, "x": 0, "y": 6 },
-        { "h": 6, "i": "graph-pg-rollbacks", "moved": false, "static": false, "w": 6, "x": 6, "y": 6 },
-        { "h": 6, "i": "graph-pg-rows", "moved": false, "static": false, "w": 6, "x": 0, "y": 12 },
-        { "h": 6, "i": "graph-pg-backends-trend", "moved": false, "static": false, "w": 6, "x": 6, "y": 12 }
-      ]
-    },
-    "row-pg-locks-detail": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-pg-locks-trend", "moved": false, "static": false, "w": 6, "x": 0, "y": 19 },
-        { "h": 6, "i": "graph-pg-conn-util", "moved": false, "static": false, "w": 6, "x": 6, "y": 19 }
-      ]
-    }
-  },
-  "tags": ["tumult", "postgresql", "database", "infrastructure"],
-  "title": "Tumult — PostgreSQL",
-  "uploadedGrafana": false,
-  "uuid": "tumult-postgres-v1",
-  "variables": {},
-  "version": "v4",
-  "widgets": [
-    {
-      "description": "",
-      "id": "row-pg-stats",
-      "panelTypes": "row",
-      "title": "PostgreSQL Health"
-    },
-    {
-      "description": "Current active backend connections",
-      "id": "stat-pg-backends",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.backends--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.backends",
-                "type": "Gauge"
+    "variables": [],
+    "panels": {
+      "graph-pg-backends-trend": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Active Backends Trend",
+            "description": "Active backend connections over time"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "avg",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Backends",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-pg-backends",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Active Backends",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "Current lock count (high values indicate contention)",
-      "id": "stat-pg-locks",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.locks--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.locks",
-                "type": "Gauge"
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
               },
-              "aggregateOperator": "sum",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Locks",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-pg-locks",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [
-        { "color": "#e15241", "index": 0, "moveThreshold": false, "type": "above", "value": 50 }
-      ],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Lock Count",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "Total database size in bytes",
-      "id": "stat-pg-db-size",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.db_size--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.db_size",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "sum",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "DB Size",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-pg-db-size",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "DB Size",
-      "yAxisUnit": "bytes"
-    },
-    {
-      "description": "Maximum allowed connections (postgresql.conf max_connections)",
-      "id": "stat-pg-conn-max",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.connection.max--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.connection.max",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "avg",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Max Connections",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "avg",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-pg-conn-max",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Max Connections",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "",
-      "id": "row-pg-throughput",
-      "panelTypes": "row",
-      "title": "Transaction Throughput"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Transaction commits per second",
-      "fillSpans": false,
-      "id": "graph-pg-commits",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.commits--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.commits",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "postgresql.database.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "postgresql.database.name",
-                  "type": "tag"
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
                 }
-              ],
-              "having": [],
-              "legend": "{{postgresql.database.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-pg-commits",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Commits/sec by Database",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Transaction rollbacks per second — spikes indicate errors or chaos injection",
-      "fillSpans": false,
-      "id": "graph-pg-rollbacks",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.rollbacks--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.rollbacks",
-                "type": "Sum"
               },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "postgresql.database.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "postgresql.database.name",
-                  "type": "tag"
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.backends",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "postgresql.database.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{postgresql.database.name}}"
+                  }
                 }
-              ],
-              "having": [],
-              "legend": "{{postgresql.database.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-pg-rollbacks",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Rollbacks/sec by Database",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Row operations (inserted, updated, deleted, fetched) per second",
-      "fillSpans": false,
-      "id": "graph-pg-rows",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.rows--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.rows",
-                "type": "Sum"
+      "graph-pg-commits": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Commits/sec by Database",
+            "description": "Transaction commits per second"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "state--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "state",
-                  "type": "tag"
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
                 }
-              ],
-              "having": [],
-              "legend": "{{state}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-pg-rows",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Row Operations/sec by State",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Active backend connections over time",
-      "fillSpans": false,
-      "id": "graph-pg-backends-trend",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.backends--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.backends",
-                "type": "Gauge"
               },
-              "aggregateOperator": "avg",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "postgresql.database.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "postgresql.database.name",
-                  "type": "tag"
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.commits",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "postgresql.database.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{postgresql.database.name}}"
+                  }
                 }
-              ],
-              "having": [],
-              "legend": "{{postgresql.database.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-pg-backends-trend",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Active Backends Trend",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "",
-      "id": "row-pg-locks-detail",
-      "panelTypes": "row",
-      "title": "Locks & Connection Utilisation"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Lock count over time — spikes during chaos lock-injection experiments",
-      "fillSpans": false,
-      "id": "graph-pg-locks-trend",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.locks--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.locks",
-                "type": "Gauge"
+      "graph-pg-conn-util": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Connection Utilisation vs Ceiling",
+            "description": "Backend count vs max_connections ceiling — shows connection saturation during chaos"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "sum",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "lock_type--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "lock_type",
-                  "type": "tag"
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
                 }
-              ],
-              "having": [],
-              "legend": "{{lock_type}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "plugin": {
+                  "kind": "signoz/CompositeQuery",
+                  "spec": {
+                    "queries": [
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "A",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "postgresql.backends",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "sum",
+                              "reduceTo": "avg"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "Active Backends"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "B",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "postgresql.connection.max",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "avg",
+                              "reduceTo": "avg"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "Max Connections"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-pg-locks-trend",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Lock Count by Type",
-      "yAxisUnit": "short"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Backend count vs max_connections ceiling — shows connection saturation during chaos",
-      "fillSpans": false,
-      "id": "graph-pg-conn-util",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.backends--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.backends",
-                "type": "Gauge"
+      "graph-pg-locks-trend": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Lock Count by Type",
+            "description": "Lock count over time — spikes during chaos lock-injection experiments"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "sum",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Active Backends",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.locks",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "lock_type",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{lock_type}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-pg-rollbacks": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Rollbacks/sec by Database",
+            "description": "Transaction rollbacks per second — spikes indicate errors or chaos injection"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.rollbacks",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "postgresql.database.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{postgresql.database.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-pg-rows": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Row Operations/sec by State",
+            "description": "Row operations (inserted, updated, deleted, fetched) per second"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.rows",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "state",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{state}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-pg-backends": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Active Backends",
+            "description": "Current active backend connections"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.backends",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Backends"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-pg-conn-max": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Max Connections",
+            "description": "Maximum allowed connections (postgresql.conf max_connections)"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.connection.max",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "avg",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Max Connections"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-pg-db-size": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "DB Size",
+            "description": "Total database size in bytes"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "bytes",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.db_size",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "DB Size"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-pg-locks": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Lock Count",
+            "description": "Current lock count (high values indicate contention)"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "postgresql.locks",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Locks"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "PostgreSQL Health",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-pg-backends"
+              }
             },
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "postgresql.connection.max--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "postgresql.connection.max",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "avg",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "B",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Max Connections",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "B",
-              "reduceTo": "avg",
-              "spaceAggregation": "avg",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              "x": 3,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-pg-locks"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-pg-db-size"
+              }
+            },
+            {
+              "x": 9,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-pg-conn-max"
+              }
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-pg-conn-util",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          ]
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Connection Utilisation vs Ceiling",
-      "yAxisUnit": "short"
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Transaction Throughput",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-pg-commits"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-pg-rollbacks"
+              }
+            },
+            {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-pg-rows"
+              }
+            },
+            {
+              "x": 6,
+              "y": 6,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-pg-backends-trend"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Locks & Connection Utilisation",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-pg-locks-trend"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-pg-conn-util"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "",
+    "refreshInterval": "",
+    "links": []
+  },
+  "tags": [
+    {
+      "key": "tag",
+      "value": "tumult"
+    },
+    {
+      "key": "tag",
+      "value": "postgresql"
+    },
+    {
+      "key": "tag",
+      "value": "database"
+    },
+    {
+      "key": "tag",
+      "value": "infrastructure"
     }
   ]
 }

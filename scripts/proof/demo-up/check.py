@@ -51,7 +51,7 @@ ADDRESSES = {
 EXPERIMENT = "/demo/experiments/demo-agentic.toon"
 VIA_DAEMON = "via daemon (http://tumultd:4318)"
 # Volumes that hold the data of Krönika and of SigNoz.
-DATA_VOLUMES = ("tumult-demo_tumult-kronika-data", "tumult-demo_signoz-data")
+DATA_VOLUMES = ("tumult-demo_tumult-kronika-data", "tumult-demo_signoz-telemetry")
 SECRETS = (
     "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
     "KRONIKA_BOOTSTRAP_TOKEN",

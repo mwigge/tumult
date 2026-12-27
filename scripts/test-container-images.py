@@ -15,9 +15,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / "docker/image-programs.toml"
@@ -41,9 +39,6 @@ TUMULT = ROOT / "docker/docker-compose.tumult.yml"
 LAUNCHER = ROOT / "scripts/demo-up.sh"
 TARGETS = ROOT / "docker/docker-compose.yml"
 MAKEFILE = ROOT / "Makefile"
-DASHBOARDS = ROOT / "docker/signoz/dashboards"
-# A password the stand-in SigNoz takes. No output may show it.
-PASSWORD = "pw-of-the-test-9f3c"
 # The user of the tumult image, and of the tumult-mcp image built on it.
 USER = "10001"
 # The services of the images of Tumult in the compose files, and the paths
@@ -839,9 +834,6 @@ class ComposeHardeningTests(unittest.TestCase):
                 )
 
     def test_each_service_of_the_stack_gains_no_right_it_does_not_need(self):
-        # One stays as its image is: signoz is an image of others that runs
-        # several servers.
-        kept = {"signoz"}
         # Each right a service gets back, and why it needs it.
         rights = {
             # The entry point of the image gives the data folder to the user
@@ -858,8 +850,6 @@ class ComposeHardeningTests(unittest.TestCase):
         }
         for path in (DEMO, KRONIKA, LABS):
             for name in whole_services(path):
-                if name in kept:
-                    continue
                 lines = service(path, name)
                 with self.subTest(file=path.name, service=name):
                     self.assertRegex(
@@ -906,6 +896,21 @@ class ComposeHardeningTests(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertIn("\n    read_only: true\n", service(DEMO, name))
 
+    def test_signoz_writes_its_volumes_only_and_publishes_its_ui_only(self):
+        volumes = {
+            "signoz": "signoz-settings:/var/lib/signoz",
+            "signoz-clickhouse": "signoz-telemetry:/var/lib/clickhouse",
+            "signoz-ingester": None,
+        }
+        for name, volume in volumes.items():
+            lines = service(DEMO, name)
+            with self.subTest(service=name):
+                self.assertIn("\n    read_only: true\n", lines)
+                mounts = re.findall(r"^      - (\S+:/\S+)$", lines, re.M)
+                written = [mount for mount in mounts if not mount.endswith(":ro")]
+                self.assertEqual(written, [volume] if volume else [])
+                self.assertEqual("\n    ports:\n" in lines, name == "signoz")
+
     def test_the_debug_pages_of_the_collector_stay_in_its_container(self):
         # They show the traces that pass, and nothing in the stacks reads
         # them.
@@ -936,89 +941,9 @@ class ComposeHardeningTests(unittest.TestCase):
         self.assertLess(build, launcher.index("\nset_value DOCKER_SOCKET_GID"))
 
 
-class StandInSignoz(BaseHTTPRequestHandler):
-    """A SigNoz with an account or none: it logs each request, takes the
-    sign-in with PASSWORD, and takes a dashboard only with the token."""
-
-    calls = []
-    account = False
-
-    def do_POST(self):  # noqa: N802 - the name http.server calls
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        self.calls.append(self.path)
-        if self.path == "/api/v1/login":
-            ok = self.account and json.loads(body).get("password") == PASSWORD
-            refused = {"status": "error", "error": "invalid credentials"}
-            self.answer(
-                200 if ok else 401, {"data": {"accessJwt": "jwt"}} if ok else refused
-            )
-            return
-        signed = self.headers.get("Authorization") == "Bearer jwt"
-        self.answer(200 if signed else 401, {"status": "ok" if signed else "error"})
-
-    def answer(self, code, body):
-        data = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, *args):
-        pass
-
-
 class SignozDashboardTests(unittest.TestCase):
-    """The import of the SigNoz dashboards on a fresh SigNoz, which has no
-    account yet, stops at the first refusal with one line that says what
-    to do. With an account it imports each dashboard. No password shows."""
-
-    def run_import(self, account, env):
-        StandInSignoz.calls = []
-        StandInSignoz.account = account
-        server = HTTPServer(("127.0.0.1", 0), StandInSignoz)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        url = f"http://127.0.0.1:{server.server_port}"
-        clean = {"PATH": "/usr/local/bin:/usr/bin:/bin"}
-        done = subprocess.run(
-            ["bash", str(DASHBOARDS / "import-dashboards.sh"), url],
-            capture_output=True,
-            text=True,
-            env={**clean, **env},
-            timeout=120,
-            check=False,
-        )
-        return done, url
-
-    def test_a_signoz_with_no_account_stops_at_the_first_dashboard(self):
-        done, url = self.run_import(False, {})
-        output = done.stdout + done.stderr
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual(StandInSignoz.calls, ["/api/v1/dashboards"])
-        self.assertEqual(output.count("FAILED"), 0, output)
-        fix = [line for line in output.splitlines() if "SIGNOZ_EMAIL" in line]
-        self.assertEqual(len(fix), 1, output)
-        self.assertIn(url, fix[0])
-        self.assertIn("make dashboards", fix[0])
-
-    def test_a_signoz_with_an_account_takes_every_dashboard(self):
-        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
-        done, _ = self.run_import(True, env)
-        output = done.stdout + done.stderr
-        files = len(list(DASHBOARDS.glob("*.json")))
-        self.assertEqual(done.returncode, 0, output)
-        self.assertEqual(StandInSignoz.calls.count("/api/v1/dashboards"), files)
-        self.assertIn(f"Done: {files} imported, 0 failed.", output)
-        self.assertNotIn(PASSWORD, output)
-
-    def test_a_wrong_password_is_not_shown(self):
-        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
-        done, _ = self.run_import(False, env)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertNotIn(PASSWORD, done.stdout + done.stderr)
-        self.assertNotIn("/api/v1/dashboards", StandInSignoz.calls)
+    """The account that the import of the SigNoz dashboards signs in with.
+    scripts/test-distribution.py runs the import itself."""
 
     def test_the_start_passes_the_account_of_env_to_the_import(self):
         launcher = LAUNCHER.read_text()

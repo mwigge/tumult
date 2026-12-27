@@ -38,6 +38,8 @@ HEALTHY = {
     "demo-app",
     "demo-sshd",
     "signoz",
+    "signoz-clickhouse",
+    "signoz-ingester",
     "tumult-mcp",
     "tumultd",
     "docker-proxy",
@@ -59,7 +61,9 @@ PORTS = {
     "tumultd": {14317, 14318},
 }
 # The exporters of the collector that reach SigNoz (docker/tumult-collector).
-SIGNOZ_EXPORTERS = ("otlp/signoz", "clickhouse")
+SIGNOZ_EXPORTERS = ("otlp_grpc/signoz", "clickhouse")
+# The services that SIGNOZ=0 leaves out.
+SIGNOZ_SERVICES = ("signoz", "signoz-clickhouse", "signoz-ingester")
 # A demo experiment that needs no outside service: a fake adapter.
 EXPERIMENT = "/demo/experiments/demo-agentic.toon"
 VIA_DAEMON = "via daemon (http://tumultd:4318)"
@@ -471,7 +475,7 @@ def in_signoz_store(stack, trace_id, wait=120):
             "-sf",
             "-m",
             "10",
-            "http://signoz:8123/",
+            "http://signoz-clickhouse:8123/",
             "--data-binary",
             "@-",
             stdin=query,
@@ -512,17 +516,21 @@ def check_without_signoz(stack, wait):
     label = "SIGNOZ=0: "
     stack.set_value("TUMULT_MCP_DAEMON_TOKEN", "")
     stack.run("--profile", "forecast", "down", "-v", "--remove-orphans")
-    up = stack.run("up", "-d", "--scale", "signoz=0", env={"SIGNOZ": "0"}, timeout=1800)
+    left_out = [word for name in SIGNOZ_SERVICES for word in ("--scale", f"{name}=0")]
+    up = stack.run("up", "-d", *left_out, env={"SIGNOZ": "0"}, timeout=1800)
     tail = (up.stdout + up.stderr).strip().splitlines()[-3:]
     stack.line(
         up.returncode == 0,
-        f"{label}the stack starts from nothing with --scale signoz=0"
+        f"{label}the stack starts from nothing without the services of SigNoz"
         + ("" if up.returncode == 0 else f": {tail}"),
     )
-    check_services(stack, wait, without={"signoz"}, label=label)
+    check_services(stack, wait, without=set(SIGNOZ_SERVICES), label=label)
     rows = stack.services()
     stack.line(
-        "signoz" not in rows and inspect("{{.Name}}", "demo-signoz") is None,
+        not set(SIGNOZ_SERVICES) & set(rows)
+        and all(
+            inspect("{{.Name}}", f"demo-{name}") is None for name in SIGNOZ_SERVICES
+        ),
         f"{label}no SigNoz container",
     )
     check_the_collector(stack, "signoz-0.yaml", label)

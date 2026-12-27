@@ -182,7 +182,7 @@ MCP_URL="${MCP_URL:-http://127.0.0.1:$(host_port TUMULT_MCP_PORT 3100)}"
 HEALTH_CONTAINERS=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-mcp demo-docker-proxy)
 # SigNoz runs unless SIGNOZ=0 left it out of the stack.
 SIGNOZ="${SIGNOZ:-$(env_value SIGNOZ)}"
-[[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz)
+[[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz demo-signoz-clickhouse demo-signoz-ingester)
 
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-240}"
 COLLECTOR_METRICS_URL="${COLLECTOR_METRICS_URL:-http://localhost:$(host_port COLLECTOR_METRICS_PORT 18888)/metrics}"
@@ -631,7 +631,7 @@ assert_signoz() {
   [[ "${SIGNOZ:-1}" != 0 ]] || return 0
   local spans="" deadline=$((SECONDS + SIGNOZ_WAIT))
   while :; do
-    spans="$($COMPOSE exec -T signoz clickhouse client -q \
+    spans="$($COMPOSE exec -T signoz-clickhouse clickhouse client -q \
       "SELECT count() FROM signoz_traces.distributed_signoz_index_v3 WHERE serviceName = 'demo-app'" \
       </dev/null 2>/dev/null)" || spans=""
     if [[ "$spans" =~ ^[1-9][0-9]*$ ]]; then
@@ -641,7 +641,7 @@ assert_signoz() {
     [[ $SECONDS -lt $deadline ]] || break
     sleep 2
   done
-  fail "telemetry — SigNoz holds no span of demo-app. See: docker logs demo-signoz"
+  fail "telemetry — SigNoz holds no span of demo-app. See: docker logs demo-signoz-ingester"
   return 1
 }
 

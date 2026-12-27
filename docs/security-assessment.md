@@ -212,10 +212,10 @@ and `tumult-test-utils`. No crate forbids unsafe code.
 
 | Pin | Images |
 |---|---|
-| By digest | `python:3.13-slim` of the labs and their targets, `alpine:3.25.1` of the SSH test server, `postgres:16-alpine` of the DR lab, `python:3.12-slim-trixie` of forecastd |
-| To a version | `rust:1.92.0-trixie`, the OpenTelemetry Collector, Jaeger, Grafana, Tempo, Mimir, Loki, Prometheus, Kafka, curl |
+| By digest | `python:3.13-slim` of the labs and their targets, `alpine:3.25.1` of the SSH test server, `postgres:16-alpine` of the DR lab, `python:3.12-slim-trixie` of forecastd, the OpenTelemetry Collector, SigNoz and its ClickHouse, Jaeger, Grafana, Tempo, Mimir, Loki |
+| To a version | `rust:1.92.0-trixie`, Kafka, curl |
 | A tag that moves | `debian:trixie-slim`, `node:22-trixie-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.4`, `python:3.13-slim` of the OTel example |
-| `latest` | SigNoz in `docker/docker-compose.demo.yml` and `docker/docker-compose.observability.yml`, the Collector in `docker/docker-compose.kronika-collector.yml`, `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
+| `latest` | `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
 
 ### Who the images run as
 
@@ -228,6 +228,8 @@ An empty cell means this pass has no note on it.
 | `tumultd` | Not root | Read-only in the compose files | Writes only its volumes and `/tmp` |
 | forecastd, the Chaos Lab, the demo app, the demo traffic | Not root | | |
 | The SSH test server, the OTel example app | Root | | |
+| SigNoz: its database and its collector | Not root | Read-only | Every capability dropped, no new privileges |
+| SigNoz: its UI | Root, as the image has it | Read-only | Every capability dropped, no new privileges. It writes its volume and `/tmp` |
 | Every service of the learn labs (`docker/docker-compose.labs.yml`) | 10001. The three setup jobs run as root, to write the folders of the tokens | Read-only | Every capability dropped, no new privileges. The labs shell listens on 127.0.0.1 only |
 | The pods of `deploy/k8s/` | Not root | Read-only | Every capability dropped |
 | The units of `deploy/systemd/` | `DynamicUser` | `ProtectSystem=strict` | `NoNewPrivileges` |
@@ -246,7 +248,9 @@ An empty cell means this pass has no note on it.
 - The test targets, SigNoz and the Grafana stack follow the same variable and
   are on 127.0.0.1 without it.
 - The demo and test compose files use fixed passwords: `demo`, `tumult` and
-  `tumult_test`.
+  `tumult_test`. `make demo` writes a password of its own for SigNoz to
+  `.env`. The observe bundle has a fixed one, `Tumult-local-1`, unless
+  `SIGNOZ_PASSWORD` names another.
 
 The demo has tokens of users for MCP:
 

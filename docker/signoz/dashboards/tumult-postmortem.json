@@ -1,864 +1,929 @@
 {
-  "description": "Post-mortem skeleton dashboard for Phase 8 — resilience scoring, MTTR/MTTD trends, worst experiments by impact, activity phase timing breakdown, and rollback success tracking. Panels will populate once the Phase 8 post-mortem engine emits resilience.* and tumult.postmortem.* metrics.",
-  "layout": [
-    {
-      "h": 1,
-      "i": "row-pm-summary",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 0
+  "name": "tumult-postmortem",
+  "schemaVersion": "v6",
+  "spec": {
+    "display": {
+      "name": "Tumult — Post-Mortem & Resilience Score",
+      "description": "Post-mortem skeleton dashboard for Phase 8 — resilience scoring, MTTR/MTTD trends, worst experiments by impact, activity phase timing breakdown, and rollback success tracking. Panels will populate once the Phase 8 post-mortem engine emits resilience.* and tumult.postmortem.* metrics."
     },
-    {
-      "h": 4,
-      "i": "stat-resilience-score",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 0,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-mttr",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 3,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-mttd",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 6,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-rollback-success",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 9,
-      "y": 1
-    },
-    {
-      "h": 1,
-      "i": "row-pm-trends",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 5
-    },
-    {
-      "h": 6,
-      "i": "graph-resilience-score-trend",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 6
-    },
-    {
-      "h": 6,
-      "i": "graph-mttr-trend",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 6
-    },
-    {
-      "h": 1,
-      "i": "row-pm-phases",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 12
-    },
-    {
-      "h": 6,
-      "i": "graph-phase-duration-by-phase",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 13
-    },
-    {
-      "h": 6,
-      "i": "graph-rollback-rate",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 13
-    },
-    {
-      "h": 1,
-      "i": "row-pm-impact",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 19
-    },
-    {
-      "h": 6,
-      "i": "graph-worst-experiments",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 20
-    },
-    {
-      "h": 6,
-      "i": "graph-deviation-by-plugin",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 20
-    }
-  ],
-  "panelMap": {
-    "row-pm-summary": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 4, "i": "stat-resilience-score", "moved": false, "static": false, "w": 3, "x": 0, "y": 1 },
-        { "h": 4, "i": "stat-mttr", "moved": false, "static": false, "w": 3, "x": 3, "y": 1 },
-        { "h": 4, "i": "stat-mttd", "moved": false, "static": false, "w": 3, "x": 6, "y": 1 },
-        { "h": 4, "i": "stat-rollback-success", "moved": false, "static": false, "w": 3, "x": 9, "y": 1 }
-      ]
-    },
-    "row-pm-trends": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-resilience-score-trend", "moved": false, "static": false, "w": 6, "x": 0, "y": 6 },
-        { "h": 6, "i": "graph-mttr-trend", "moved": false, "static": false, "w": 6, "x": 6, "y": 6 }
-      ]
-    },
-    "row-pm-phases": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-phase-duration-by-phase", "moved": false, "static": false, "w": 6, "x": 0, "y": 13 },
-        { "h": 6, "i": "graph-rollback-rate", "moved": false, "static": false, "w": 6, "x": 6, "y": 13 }
-      ]
-    },
-    "row-pm-impact": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-worst-experiments", "moved": false, "static": false, "w": 6, "x": 0, "y": 20 },
-        { "h": 6, "i": "graph-deviation-by-plugin", "moved": false, "static": false, "w": 6, "x": 6, "y": 20 }
-      ]
-    }
-  },
-  "tags": ["tumult", "chaos", "postmortem", "phase8", "resilience-score"],
-  "title": "Tumult — Post-Mortem & Resilience Score",
-  "uploadedGrafana": false,
-  "uuid": "tumult-postmortem-v1",
-  "variables": {},
-  "version": "v4",
-  "widgets": [
-    {
-      "description": "",
-      "id": "row-pm-summary",
-      "panelTypes": "row",
-      "title": "Resilience Summary (Phase 8)"
-    },
-    {
-      "description": "Current composite resilience score (0–100). Emitted as resilience.score gauge by the Phase 8 post-mortem engine.",
-      "id": "stat-resilience-score",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.score--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.score",
-                "type": "Gauge"
+    "variables": [],
+    "panels": {
+      "graph-deviation-by-plugin": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Deviations by Plugin (stacked)",
+            "description": "Hypothesis deviation count grouped by plugin — reveals which chaos plugins cause the most system stress"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Resilience Score",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "avg",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-resilience-score",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [
-        { "color": "#e15241", "index": 0, "moveThreshold": false, "type": "below", "value": 60 },
-        { "color": "#f5a623", "index": 1, "moveThreshold": false, "type": "below", "value": 80 },
-        { "color": "#56c063", "index": 2, "moveThreshold": false, "type": "above", "value": 80 }
-      ],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Resilience Score",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "Mean Time To Recovery — average duration (ns) from fault injection to hypothesis restoration. Emitted as tumult.postmortem.mttr_ns histogram.",
-      "id": "stat-mttr",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.postmortem.mttr_ns--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.postmortem.mttr_ns",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "p50",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "MTTR p50",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "p50",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-mttr",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "MTTR (p50, ns)",
-      "yAxisUnit": "ns"
-    },
-    {
-      "description": "Mean Time To Detect — average duration (ns) from fault start to first deviation detection. Emitted as tumult.postmortem.mttd_ns histogram.",
-      "id": "stat-mttd",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.postmortem.mttd_ns--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.postmortem.mttd_ns",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "p50",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "MTTD p50",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "p50",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-mttd",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "MTTD (p50, ns)",
-      "yAxisUnit": "ns"
-    },
-    {
-      "description": "Rollback operations that completed successfully (resilience.activity.phase = rollback, status = success)",
-      "id": "stat-rollback-success",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-rb-phase",
-                    "key": {
-                      "dataType": "string",
-                      "id": "resilience.activity.phase--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "resilience.activity.phase",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "tumult.hypothesis.deviations.total",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "resilience.plugin.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
                     },
-                    "op": "=",
-                    "value": "rollback"
+                    "functions": [],
+                    "legend": "{{resilience.plugin.name}}"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Rollback Spans",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "sum",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "increase"
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-rollback-success",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Rollback Spans",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "",
-      "id": "row-pm-trends",
-      "panelTypes": "row",
-      "title": "Score & Recovery Trends"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Resilience score over time — track improvement or degradation across experiment campaigns",
-      "fillSpans": false,
-      "id": "graph-resilience-score-trend",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.score--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.score",
-                "type": "Gauge"
+      "graph-mttr-trend": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "MTTR Trend (ns)",
+            "description": "MTTR trend — p50/p99 recovery time in nanoseconds over the campaign window"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "resilience score",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "avg",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "plugin": {
+                  "kind": "signoz/CompositeQuery",
+                  "spec": {
+                    "queries": [
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "A",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "tumult.postmortem.mttr_ns",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "p99",
+                              "reduceTo": "avg"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "MTTR p99"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "B",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "tumult.postmortem.mttr_ns",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "p50",
+                              "reduceTo": "avg"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "MTTR p50"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-resilience-score-trend",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 100,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [
-        { "color": "#e15241", "index": 0, "moveThreshold": false, "type": "below", "value": 60 },
-        { "color": "#f5a623", "index": 1, "moveThreshold": false, "type": "below", "value": 80 }
-      ],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Resilience Score Over Time",
-      "yAxisUnit": "short"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "MTTR trend — p50/p99 recovery time in nanoseconds over the campaign window",
-      "fillSpans": false,
-      "id": "graph-mttr-trend",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.postmortem.mttr_ns--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.postmortem.mttr_ns",
-                "type": "Histogram"
+      "graph-phase-duration-by-phase": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Phase Duration p99 by Phase (ns)",
+            "description": "Average span duration per experiment activity phase (estimate/baseline/during/post/analysis/rollback)"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "p99",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "MTTR p99",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "p99",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "p99(durationNano)"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "resilience.activity.phase EXISTS resilience.activity.phase EXISTS"
+                    },
+                    "groupBy": [
+                      {
+                        "name": "resilience.activity.phase",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{resilience.activity.phase}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-resilience-score-trend": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Resilience Score Over Time",
+            "description": "Resilience score over time — track improvement or degradation across experiment campaigns"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 100,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "resilience.score",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "avg",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "resilience score"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-rollback-rate": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Rollback Rate / min",
+            "description": "Rollback operation rate over time — elevated rates indicate chronic instability"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "resilience.activity.phase = 'rollback'"
+                    },
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "rollbacks/min"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-worst-experiments": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Top 10 Experiments by Deviation Count",
+            "description": "Experiments with the most hypothesis deviations — sorted by cumulative deviation count to identify highest-impact scenarios"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "tumult.hypothesis.deviations.total",
+                        "temporality": "",
+                        "timeAggregation": "increase",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "sum"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "resilience.experiment.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "limit": 10,
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{resilience.experiment.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-mttd": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "MTTD (p50, ns)",
+            "description": "Mean Time To Detect — average duration (ns) from fault start to first deviation detection. Emitted as tumult.postmortem.mttd_ns histogram."
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "tumult.postmortem.mttd_ns",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "p50",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "MTTD p50"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-mttr": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "MTTR (p50, ns)",
+            "description": "Mean Time To Recovery — average duration (ns) from fault injection to hypothesis restoration. Emitted as tumult.postmortem.mttr_ns histogram."
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "tumult.postmortem.mttr_ns",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "p50",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "MTTR p50"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-resilience-score": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Resilience Score",
+            "description": "Current composite resilience score (0–100). Emitted as resilience.score gauge by the Phase 8 post-mortem engine."
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "resilience.score",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "avg",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Resilience Score"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-rollback-success": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Rollback Spans",
+            "description": "Rollback operations that completed successfully (resilience.activity.phase = rollback, status = success)"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "resilience.activity.phase = 'rollback'"
+                    },
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Rollback Spans"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Resilience Summary (Phase 8)",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-resilience-score"
+              }
             },
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.postmortem.mttr_ns--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.postmortem.mttr_ns",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "p50",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "B",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "MTTR p50",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "B",
-              "reduceTo": "avg",
-              "spaceAggregation": "p50",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-mttr-trend",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "MTTR Trend (ns)",
-      "yAxisUnit": "ns"
-    },
-    {
-      "description": "",
-      "id": "row-pm-phases",
-      "panelTypes": "row",
-      "title": "Phase Timing & Rollback"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Average span duration per experiment activity phase (estimate/baseline/during/post/analysis/rollback)",
-      "fillSpans": false,
-      "id": "graph-phase-duration-by-phase",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+              "x": 3,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-mttr"
+              }
+            },
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "p99",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-phase-exists",
-                    "key": {
-                      "dataType": "string",
-                      "id": "resilience.activity.phase--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "resilience.activity.phase",
-                      "type": "tag"
-                    },
-                    "op": "exists",
-                    "value": ""
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "resilience.activity.phase--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "resilience.activity.phase",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{resilience.activity.phase}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "p99",
-              "stepInterval": 60,
-              "timeAggregation": ""
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-phase-duration-by-phase",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Phase Duration p99 by Phase (ns)",
-      "yAxisUnit": "ns"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Rollback operation rate over time — elevated rates indicate chronic instability",
-      "fillSpans": false,
-      "id": "graph-rollback-rate",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+              "x": 6,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-mttd"
+              }
+            },
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-rb-rate-phase",
-                    "key": {
-                      "dataType": "string",
-                      "id": "resilience.activity.phase--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "resilience.activity.phase",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "rollback"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "rollbacks/min",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              "x": 9,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-rollback-success"
+              }
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-rollback-rate",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          ]
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Rollback Rate / min",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "description": "",
-      "id": "row-pm-impact",
-      "panelTypes": "row",
-      "title": "Impact Analysis"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Experiments with the most hypothesis deviations — sorted by cumulative deviation count to identify highest-impact scenarios",
-      "fillSpans": false,
-      "id": "graph-worst-experiments",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Score & Recovery Trends",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.hypothesis.deviations.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.hypothesis.deviations.total",
-                "type": "Sum"
-              },
-              "aggregateOperator": "sum",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "resilience.experiment.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "resilience.experiment.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{resilience.experiment.name}}",
-              "limit": 10,
-              "orderBy": [{ "columnName": "A", "order": "desc" }],
-              "queryName": "A",
-              "reduceTo": "sum",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "increase"
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-resilience-score-trend"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-mttr-trend"
+              }
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-worst-experiments",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          ]
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Top 10 Experiments by Deviation Count",
-      "yAxisUnit": "short"
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Phase Timing & Rollback",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-phase-duration-by-phase"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-rollback-rate"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Impact Analysis",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-worst-experiments"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-deviation-by-plugin"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "",
+    "refreshInterval": "",
+    "links": []
+  },
+  "tags": [
+    {
+      "key": "tag",
+      "value": "tumult"
     },
     {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Hypothesis deviation count grouped by plugin — reveals which chaos plugins cause the most system stress",
-      "fillSpans": false,
-      "id": "graph-deviation-by-plugin",
-      "isStacked": true,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.hypothesis.deviations.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.hypothesis.deviations.total",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "resilience.plugin.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "resilience.plugin.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{resilience.plugin.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-deviation-by-plugin",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": true,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Deviations by Plugin (stacked)",
-      "yAxisUnit": "reqps"
+      "key": "tag",
+      "value": "chaos"
+    },
+    {
+      "key": "tag",
+      "value": "postmortem"
+    },
+    {
+      "key": "tag",
+      "value": "phase8"
+    },
+    {
+      "key": "tag",
+      "value": "resilience-score"
     }
   ]
 }

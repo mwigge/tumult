@@ -1,0 +1,97 @@
+# The ClickHouse of SigNoz in the demo and in the observe bundle: one server
+# that holds the traces, metrics and logs. It follows the settings that
+# SigNoz ships for its own install (github.com/SigNoz/foundry), with two
+# changes for one small machine: the Keeper runs inside this server, so it
+# needs no container of its own, and the caches are small.
+# It also writes no log tables about itself, which would fill the volume.
+#
+# LOCAL TESTING ONLY: the user default has no password. The compose files
+# publish no port of this server, so only the services beside it reach it.
+
+listen_host: 0.0.0.0
+http_port: 8123
+tcp_port: 9000
+interserver_http_port: 9009
+display_name: signoz
+
+path: /var/lib/clickhouse/
+tmp_path: /var/lib/clickhouse/tmp/
+user_files_path: /var/lib/clickhouse/user_files/
+format_schema_path: /var/lib/clickhouse/format_schemas/
+
+logger:
+  console: 1
+  level: warning
+
+# ── Memory ────────────────────────────────────────────────────────
+# The limit of the container is 2 GB. A query that needs more than this
+# fails with a message, and the server goes on.
+max_server_memory_usage: 1610612736
+mark_cache_size: 67108864
+uncompressed_cache_size: 0
+index_mark_cache_size: 16777216
+index_uncompressed_cache_size: 0
+mmap_cache_size: 0
+compiled_expression_cache_size: 16777216
+background_schedule_pool_size: 16
+background_common_pool_size: 2
+background_fetches_pool_size: 1
+background_move_pool_size: 1
+background_distributed_schedule_pool_size: 4
+
+# ── One node that calls itself a cluster ──────────────────────────
+# The tables of SigNoz are made for a cluster of this name.
+macros:
+  shard: "00"
+  replica: "00"
+remote_servers:
+  cluster:
+    shard:
+      replica:
+        host: 127.0.0.1
+        port: 9000
+distributed_ddl:
+  path: /clickhouse/task_queue/ddl
+keeper_server:
+  tcp_port: 9181
+  server_id: 1
+  log_storage_path: /var/lib/clickhouse/coordination/log
+  snapshot_storage_path: /var/lib/clickhouse/coordination/snapshots
+  coordination_settings:
+    operation_timeout_ms: 10000
+    session_timeout_ms: 30000
+    raft_logs_level: warning
+    force_sync: false
+  raft_configuration:
+    server:
+      id: 1
+      hostname: 127.0.0.1
+      port: 9234
+zookeeper:
+  node:
+    host: 127.0.0.1
+    port: 9181
+
+# ── The function for p50, p95 and p99 of histograms ───────────────
+# The program is in the image (docker/signoz/Dockerfile).
+user_scripts_path: /opt/signoz/user_scripts/
+user_defined_executable_functions_config: /etc/clickhouse-server/signoz-functions.yaml
+
+profiles:
+  default:
+    load_balancing: random
+    log_queries: 0
+    max_threads: 2
+quotas:
+  default: {}
+users:
+  default:
+    password: ""
+    networks:
+      ip: "::/0"
+    profile: default
+    quota: default
+    access_management: 1
+user_directories:
+  users_xml:
+    path: /etc/clickhouse-server/signoz.yaml

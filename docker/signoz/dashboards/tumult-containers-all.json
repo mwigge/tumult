@@ -1,653 +1,747 @@
 {
-  "description": "All Docker containers — CPU usage, memory, network I/O, and block I/O side-by-side. Group by container.name for per-container drill-down.",
-  "layout": [
-    {
-      "h": 1,
-      "i": "row-cpu",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 0
+  "name": "tumult-containers-all",
+  "schemaVersion": "v6",
+  "spec": {
+    "display": {
+      "name": "Tumult — All Containers",
+      "description": "All Docker containers — CPU usage, memory, network I/O, and block I/O side-by-side. Group by container.name for per-container drill-down."
     },
-    {
-      "h": 6,
-      "i": "graph-cpu-total",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 1
+    "variables": [],
+    "panels": {
+      "graph-blockio": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Block I/O (bytes/sec) by Container",
+            "description": "Block I/O service bytes per second per container"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "Bps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.blockio.io_service_bytes_recursive",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-cpu-top10": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "CPU Usage Top 10 Containers (stacked)",
+            "description": "CPU nanoseconds consumed — top 10 containers by total usage"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.cpu.usage.total",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "limit": 10,
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-cpu-total": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "CPU Usage by Container",
+            "description": "Total CPU nanoseconds consumed per container per second"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.cpu.usage.total",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-mem-limit": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Memory Limit by Container",
+            "description": "Memory limit bytes per container (flat line = no OOM risk if usage stays below)"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "bytes",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.memory.usage.limit",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "avg",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}} limit"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-mem-usage": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Memory Usage by Container",
+            "description": "RSS memory bytes in use per container"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "bytes",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.memory.usage.total",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "avg",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-net-rx": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Network RX (bytes/sec) by Container",
+            "description": "Bytes received per second per container"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "Bps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.network.io.usage.rx_bytes",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-net-tx": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Network TX (bytes/sec) by Container",
+            "description": "Bytes transmitted per second per container"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "Bps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.network.io.usage.tx_bytes",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      }
     },
-    {
-      "h": 6,
-      "i": "graph-cpu-top10",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 1
-    },
-    {
-      "h": 1,
-      "i": "row-memory",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 7
-    },
-    {
-      "h": 6,
-      "i": "graph-mem-usage",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 8
-    },
-    {
-      "h": 6,
-      "i": "graph-mem-limit",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 8
-    },
-    {
-      "h": 1,
-      "i": "row-network",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 14
-    },
-    {
-      "h": 6,
-      "i": "graph-net-rx",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 15
-    },
-    {
-      "h": 6,
-      "i": "graph-net-tx",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 15
-    },
-    {
-      "h": 1,
-      "i": "row-blockio",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 21
-    },
-    {
-      "h": 6,
-      "i": "graph-blockio",
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 22
-    }
-  ],
-  "panelMap": {
-    "row-cpu": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-cpu-total", "moved": false, "static": false, "w": 6, "x": 0, "y": 1 },
-        { "h": 6, "i": "graph-cpu-top10", "moved": false, "static": false, "w": 6, "x": 6, "y": 1 }
-      ]
-    },
-    "row-memory": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-mem-usage", "moved": false, "static": false, "w": 6, "x": 0, "y": 8 },
-        { "h": 6, "i": "graph-mem-limit", "moved": false, "static": false, "w": 6, "x": 6, "y": 8 }
-      ]
-    },
-    "row-network": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-net-rx", "moved": false, "static": false, "w": 6, "x": 0, "y": 15 },
-        { "h": 6, "i": "graph-net-tx", "moved": false, "static": false, "w": 6, "x": 6, "y": 15 }
-      ]
-    },
-    "row-blockio": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-blockio", "moved": false, "static": false, "w": 12, "x": 0, "y": 22 }
-      ]
-    }
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "CPU Usage",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-cpu-total"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-cpu-top10"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Memory Usage",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-mem-usage"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-mem-limit"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Network I/O",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-net-rx"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-net-tx"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Block I/O",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-blockio"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "",
+    "refreshInterval": "",
+    "links": []
   },
-  "tags": ["tumult", "containers", "docker", "infrastructure"],
-  "title": "Tumult — All Containers",
-  "uploadedGrafana": false,
-  "uuid": "tumult-containers-all-v1",
-  "variables": {},
-  "version": "v4",
-  "widgets": [
+  "tags": [
     {
-      "description": "",
-      "id": "row-cpu",
-      "panelTypes": "row",
-      "title": "CPU Usage"
+      "key": "tag",
+      "value": "tumult"
     },
     {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Total CPU nanoseconds consumed per container per second",
-      "fillSpans": false,
-      "id": "graph-cpu-total",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.cpu.usage.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.cpu.usage.total",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-cpu-total",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "CPU Usage by Container",
-      "yAxisUnit": "ns"
+      "key": "tag",
+      "value": "containers"
     },
     {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "CPU nanoseconds consumed — top 10 containers by total usage",
-      "fillSpans": false,
-      "id": "graph-cpu-top10",
-      "isStacked": true,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.cpu.usage.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.cpu.usage.total",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": 10,
-              "orderBy": [{ "columnName": "cpu_rate", "order": "desc" }],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-cpu-top10",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": true,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "CPU Usage Top 10 Containers (stacked)",
-      "yAxisUnit": "ns"
+      "key": "tag",
+      "value": "docker"
     },
     {
-      "description": "",
-      "id": "row-memory",
-      "panelTypes": "row",
-      "title": "Memory Usage"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "RSS memory bytes in use per container",
-      "fillSpans": false,
-      "id": "graph-mem-usage",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.memory.usage.total--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.memory.usage.total",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "avg",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "avg",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-mem-usage",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Memory Usage by Container",
-      "yAxisUnit": "bytes"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Memory limit bytes per container (flat line = no OOM risk if usage stays below)",
-      "fillSpans": false,
-      "id": "graph-mem-limit",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.memory.usage.limit--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.memory.usage.limit",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "avg",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{container.name}} limit",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "avg",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-mem-limit",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Memory Limit by Container",
-      "yAxisUnit": "bytes"
-    },
-    {
-      "description": "",
-      "id": "row-network",
-      "panelTypes": "row",
-      "title": "Network I/O"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Bytes received per second per container",
-      "fillSpans": false,
-      "id": "graph-net-rx",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.network.io.usage.rx_bytes--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.network.io.usage.rx_bytes",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-net-rx",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Network RX (bytes/sec) by Container",
-      "yAxisUnit": "Bps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Bytes transmitted per second per container",
-      "fillSpans": false,
-      "id": "graph-net-tx",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.network.io.usage.tx_bytes--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.network.io.usage.tx_bytes",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-net-tx",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Network TX (bytes/sec) by Container",
-      "yAxisUnit": "Bps"
-    },
-    {
-      "description": "",
-      "id": "row-blockio",
-      "panelTypes": "row",
-      "title": "Block I/O"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Block I/O service bytes per second per container",
-      "fillSpans": false,
-      "id": "graph-blockio",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.blockio.io_service_bytes_recursive--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.blockio.io_service_bytes_recursive",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-blockio",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Block I/O (bytes/sec) by Container",
-      "yAxisUnit": "Bps"
+      "key": "tag",
+      "value": "infrastructure"
     }
   ]
 }

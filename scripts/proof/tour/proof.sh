@@ -61,7 +61,7 @@ clone="$work/clone-run$run"
 checklog="$work/check-run$run.log"
 # The names of the stack, and the name of the old panel: a container of it
 # left by an older stack would make the check of its absence meaningless.
-names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-signoz-clickhouse demo-signoz-ingester demo-collector
     demo-mcp demo-control-panel demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 

@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Breaking changes
+
+- The SigNoz of the demo and of the observe bundle starts new. It moves from version 0.87, in an image of a third party, to the official images of version 0.157.2, and the new version can not read the old data. Krönika keeps all its data. `make demo` says so and names the old volumes, which stay until you delete them. See [Upgrade from Tumult 3.1.2](docker/signoz/README.md#upgrade-from-tumult-312).
+- The profile `classic` of `docker/docker-compose.observability.yml` and `make up-classic` are gone: Jaeger 1, Prometheus 2.51 and Grafana 10 get no fixes any more. Use `docker/docker-compose.grafana-full.yml`.
+- The dashboards in `docker/signoz/dashboards` need SigNoz 0.157 or newer.
+
+### Changed
+
+- SigNoz makes its first account by itself. `make demo` writes `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` to `.env`, shows them on a terminal, and imports the dashboards of Tumult. A second import adds no copies.
+- SigNoz is three services now, with read-only roots and no capabilities, and needs 3 GB at most in place of 4 GB. Its first start takes a few minutes longer.
+- The Grafana stack runs Grafana 13.4, Tempo 3.1, Mimir 3.2 and Loki 3.7, and every collector is 0.167.0. Each image is pinned by digest.
+- `scripts/check-distributions.py` checks ClickHouse and Grafana for security fixes, and stops a release when a tool of the observability stacks is more than 30 days behind.
+
+### Fixed
+
+- The service map of the Grafana stack shows the services and their calls. Tempo now counts them, and a dashboard shows them.
+- The collectors for Grafana and SigNoz in `collector/` no longer rename every service to `tumult`. Only data without a service name gets that name.
+- The panels with p50, p90, p95 and p99 of the SigNoz dashboards show data: they asked for a metric name that SigNoz does not have.
+- The request history that the demo makes up for its SLOs says so, with `tumult.synthetic=true`, and never reaches SigNoz: the collector drops such spans, and `scripts/signoz-bulk-import.sh` leaves them out.
+- `scripts/signoz-bulk-import.sh` works with a new ClickHouse, which refused the events of the spans.
+
 ## [3.1.2] - 2026-12-27
 
 An experiment now runs only the tools Tumult provides, and an agent asks for a run in place of starting one. Read [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md) before you upgrade: it has one row for each breaking change, with who it touches and what to do.

@@ -1,133 +1,140 @@
 #!/usr/bin/env bash
 # import-dashboards.sh
 #
-# Imports all Tumult SigNoz dashboards via the SigNoz HTTP API.
+# Imports the Tumult dashboards into SigNoz over its HTTP API.
 #
 # Usage:
-#   SIGNOZ_EMAIL=you@example.com SIGNOZ_PASSWORD=yourpassword \
-#     ./import-dashboards.sh [SIGNOZ_URL]
+#   ./import-dashboards.sh [SIGNOZ_URL]
 #
-# SIGNOZ_URL defaults to http://localhost:3301 (the Tumult observability
-# stack port). SigNoz has no file-based provisioning, so run this once after
-# the stack is up and you made your SigNoz account.
+# SIGNOZ_URL defaults to http://localhost:3301, the port of the observe
+# bundle and of the demo. SigNoz reads no dashboard from a file by itself,
+# so this runs once after the start.
 #
-# With SIGNOZ_EMAIL and SIGNOZ_PASSWORD set, the script signs in first and
-# sends the session token. The SigNoz of the lab (0.87) needs this. It signs
-# in with POST /api/v1/login, and uses POST /api/v2/sessions/email_password
-# of newer SigNoz builds only when /api/v1/login is not there. SIGNOZ_ORG_ID
-# is for SigNoz builds that ask for it at sign-in. Without the two variables
-# it sends no credentials. Nothing is stored.
+# It signs in with SIGNOZ_EMAIL and SIGNOZ_PASSWORD. Without the two it uses
+# the account that docker/docker-compose.observability.yml gives a new
+# SigNoz. `make demo` passes the account it wrote to .env. SIGNOZ_ORG_ID is
+# only for a SigNoz with more than one organisation. The script stores
+# nothing and never prints the password.
+#
+# It uses the API of SigNoz from version 0.157 on: /api/v2/sessions to sign
+# in and /api/v2/dashboards. SigNoz knows a dashboard by its name, so a
+# second run adds no copy: a dashboard that is there stays as it is, with
+# your changes. Delete it in SigNoz to import it again.
 #
 # Requirements: curl, python3.
 
 set -euo pipefail
 
 SIGNOZ_URL="${1:-http://localhost:3301}"
-API_URL="${SIGNOZ_URL}/api/v1/dashboards"
 DASHBOARD_DIR="$(cd "$(dirname "$0")" && pwd)"
+# LOCAL TESTING ONLY: the account of the observe bundle, not a secret.
+export SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-admin@tumult.local}"
+export SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-Tumult-local-1}"
 RESPONSE="$(mktemp)"
 trap 'rm -f "$RESPONSE"' EXIT
 
-# Asks one sign-in endpoint and prints the token. Returns 0 with a token,
-# 1 when SigNoz refused the sign-in, and 2 when the endpoint is not there:
-# SigNoz answers a path it does not have with 404 or with its web page.
-try_sign_in() {
-  local path="$1" org_key="$2" token_key="$3" payload code
-  payload=$(ORG_KEY="$org_key" python3 -c '
-import json, os
-body = {"email": os.environ["SIGNOZ_EMAIL"], "password": os.environ["SIGNOZ_PASSWORD"]}
-if os.environ.get("SIGNOZ_ORG_ID"):
-    body[os.environ["ORG_KEY"]] = os.environ["SIGNOZ_ORG_ID"]
-print(json.dumps(body))')
-  code=$(curl --silent --output "$RESPONSE" --write-out "%{http_code}" \
-    --request POST "${SIGNOZ_URL}${path}" \
-    --header "Content-Type: application/json" --data "$payload") || true
-  CODE="$code" TOKEN_KEY="$token_key" python3 - "$RESPONSE" <<'PY'
-import json, os, sys
+# One request: ask METHOD PATH [curl option...]. Leaves the answer in
+# $RESPONSE and prints the HTTP status, 000 when nothing answered.
+ask() {
+  local method="$1" path="$2"
+  shift 2
+  curl --silent --output "$RESPONSE" --write-out "%{http_code}" \
+    --request "$method" "$@" "${SIGNOZ_URL}${path}" || true
+}
 
-body = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-if os.environ["CODE"] == "404" or body.lstrip().startswith("<"):
-    sys.exit(2)
-try:
-    print(json.loads(body)["data"][os.environ["TOKEN_KEY"]])
-except (ValueError, KeyError, TypeError):
-    print(body[:300] or f"no answer (HTTP {os.environ['CODE']})", file=sys.stderr)
+# The value at a path of the JSON answer, such as `value data accessToken`.
+# Fails when the answer is no JSON or has no such value: SigNoz answers a
+# route it does not have with its web page and HTTP 200.
+value() {
+  python3 - "$RESPONSE" "$@" 2>/dev/null <<'PY'
+import json, sys
+
+found = json.load(open(sys.argv[1], encoding="utf-8"))
+for key in sys.argv[2:]:
+    found = found[int(key) if key.isdigit() else key]
+if not isinstance(found, str) or not found:
     sys.exit(1)
+print(found)
 PY
 }
 
-sign_in() {
-  local path status
-  for path in /api/v1/login /api/v2/sessions/email_password; do
-    status=0
-    if [[ "$path" == /api/v1/login ]]; then
-      try_sign_in "$path" orgId accessJwt || status=$?
-    else
-      try_sign_in "$path" orgID accessToken || status=$?
-    fi
-    case "$status" in
-      0) return 0 ;;
-      2) continue ;;
-      *)
-        echo "Sign-in to SigNoz at ${SIGNOZ_URL}${path} failed (see the answer above)." >&2
-        echo "Check SIGNOZ_EMAIL and SIGNOZ_PASSWORD; if it asks for an org id, set SIGNOZ_ORG_ID." >&2
-        return 1
-        ;;
-    esac
-  done
-  echo "SigNoz at ${SIGNOZ_URL} has no sign-in endpoint this script knows:" >&2
-  echo "/api/v1/login and /api/v2/sessions/email_password answer 404 or the web page." >&2
-  return 1
+# What SigNoz said, in one short line, for a message to a person.
+answer() {
+  python3 - "$RESPONSE" <<'PY'
+import json, sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+if text.lstrip().startswith("<"):
+    print("it answered with a web page")
+    sys.exit()
+try:
+    text = json.loads(text)["error"]["message"]
+except (ValueError, KeyError, TypeError):
+    pass
+print(" ".join(str(text).split())[:300] or "it gave no answer")
+PY
 }
 
-AUTH=()
-if [[ -n "${SIGNOZ_EMAIL:-}" && -n "${SIGNOZ_PASSWORD:-}" ]]; then
-  TOKEN="$(sign_in)"
-  AUTH=(--header "Authorization: Bearer ${TOKEN}")
+# SigNoz names the organisation of an email address, and signs in to it.
+sign_in() {
+  local code email org="${SIGNOZ_ORG_ID:-}"
+  if [[ -z "$org" ]]; then
+    email="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["SIGNOZ_EMAIL"], safe=""))')"
+    code="$(ask GET "/api/v2/sessions/context?email=${email}&ref=${SIGNOZ_URL}")"
+    if [[ "$code" == 000 ]]; then
+      echo "Nothing answers at ${SIGNOZ_URL}: SigNoz is not running there, or it is not ready yet." >&2
+      return 1
+    fi
+    if ! org="$(value data orgs 0 id)"; then
+      echo "SigNoz at ${SIGNOZ_URL} has no account ${SIGNOZ_EMAIL} (HTTP ${code}: $(answer))." >&2
+      return 1
+    fi
+  fi
+  code="$(SIGNOZ_ORG_ID="$org" python3 -c '
+import json, os
+print(json.dumps({"email": os.environ["SIGNOZ_EMAIL"], "password": os.environ["SIGNOZ_PASSWORD"], "orgId": os.environ["SIGNOZ_ORG_ID"]}))' \
+    | ask POST /api/v2/sessions/email_password --header "Content-Type: application/json" --data-binary @-)"
+  if ! value data accessToken; then
+    echo "SigNoz at ${SIGNOZ_URL} refused the sign-in of ${SIGNOZ_EMAIL} (HTTP ${code}: $(answer))." >&2
+    return 1
+  fi
+}
+
+if ! TOKEN="$(sign_in)"; then
+  echo "No dashboard was imported. Set SIGNOZ_EMAIL and SIGNOZ_PASSWORD to your account of this SigNoz (make demo keeps its account in .env), then run: make dashboards" >&2
+  exit 1
 fi
 
 echo "Importing Tumult dashboards to SigNoz at: ${SIGNOZ_URL}"
 echo ""
 
-success=0
+imported=0
+kept=0
 failed=0
 
 for f in "${DASHBOARD_DIR}"/*.json; do
-  name="$(basename "$f")"
-  printf "  Importing %-55s ... " "$name"
-
-  http_code=$(curl \
-    --silent \
-    --output "$RESPONSE" \
-    --write-out "%{http_code}" \
-    --request POST \
-    --header "Content-Type: application/json" \
-    ${AUTH[@]+"${AUTH[@]}"} \
-    --data "@${f}" \
-    "${API_URL}") || true
-
-  if [[ "$http_code" == "200" || "$http_code" == "201" ]]; then
-    echo "OK (HTTP ${http_code})"
-    success=$((success + 1))
-  elif [[ "$http_code" == "401" || "$http_code" == "403" ]]; then
-    # A new SigNoz has no account, so it refuses every dashboard: stop at
-    # the first with what to do, not once per dashboard.
-    echo "refused (HTTP ${http_code})"
-    echo "SigNoz at ${SIGNOZ_URL} asks for a sign-in, so no dashboard was imported: make your account at ${SIGNOZ_URL}, then run SIGNOZ_EMAIL=<email> SIGNOZ_PASSWORD=<password> make dashboards (or put both in .env for make demo)." >&2
-    exit 1
+  name="$(basename "$f" .json)"
+  printf "  Importing %-40s ... " "$name"
+  # The token goes on stdin, so no argument list of a process holds it.
+  code="$(printf 'Authorization: Bearer %s\n' "$TOKEN" \
+    | ask POST /api/v2/dashboards --header @- --header "Content-Type: application/json" --data-binary "@${f}")"
+  if [[ "$code" == 409 ]]; then
+    echo "there already, kept"
+    kept=$((kept + 1))
+  elif [[ "$code" == 20[01] ]] && value data id >/dev/null; then
+    echo "OK"
+    imported=$((imported + 1))
   else
-    echo "FAILED (HTTP ${http_code})"
-    head -c 300 "$RESPONSE" 2>/dev/null && echo
+    echo "FAILED (HTTP ${code}: $(answer))"
     failed=$((failed + 1))
   fi
 done
 
 echo ""
-echo "Done: ${success} imported, ${failed} failed."
+echo "Done: ${imported} imported, ${kept} there already, ${failed} failed."
 
 if [[ $failed -gt 0 ]]; then
   echo ""
   echo "Tip: if SigNoz is not ready yet, wait 30 s and run it again."
-  echo "     On HTTP 401 or 403, set SIGNOZ_EMAIL and SIGNOZ_PASSWORD of your SigNoz account."
   exit 1
 fi

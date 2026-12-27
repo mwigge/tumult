@@ -1,595 +1,674 @@
 {
-  "description": "Health and capacity of the Tumult analytics store (DuckDB) and ClickHouse store — experiment/activity counts, storage size, ingest rate, and export activity.",
-  "layout": [
-    {
-      "h": 1,
-      "i": "row-store-stats",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 0
+  "name": "tumult-store-health",
+  "schemaVersion": "v6",
+  "spec": {
+    "display": {
+      "name": "Tumult — Store Health",
+      "description": "Health and capacity of the Tumult analytics store (DuckDB) and ClickHouse store — experiment/activity counts, storage size, ingest rate, and export activity."
     },
-    {
-      "h": 4,
-      "i": "stat-store-experiments",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 0,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-store-activities",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 3,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-store-size",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 6,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-ch-experiments",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 9,
-      "y": 1
-    },
-    {
-      "h": 1,
-      "i": "row-store-trends",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 5
-    },
-    {
-      "h": 6,
-      "i": "graph-store-size",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 6
-    },
-    {
-      "h": 6,
-      "i": "graph-ingest-rate",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 6
-    },
-    {
-      "h": 6,
-      "i": "graph-store-counts",
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 12
-    }
-  ],
-  "panelMap": {
-    "row-store-stats": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 4, "i": "stat-store-experiments", "moved": false, "static": false, "w": 3, "x": 0, "y": 1 },
-        { "h": 4, "i": "stat-store-activities", "moved": false, "static": false, "w": 3, "x": 3, "y": 1 },
-        { "h": 4, "i": "stat-store-size", "moved": false, "static": false, "w": 3, "x": 6, "y": 1 },
-        { "h": 4, "i": "stat-ch-experiments", "moved": false, "static": false, "w": 3, "x": 9, "y": 1 }
-      ]
-    },
-    "row-store-trends": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-store-size", "moved": false, "static": false, "w": 6, "x": 0, "y": 6 },
-        { "h": 6, "i": "graph-ingest-rate", "moved": false, "static": false, "w": 6, "x": 6, "y": 6 },
-        { "h": 6, "i": "graph-store-counts", "moved": false, "static": false, "w": 12, "x": 0, "y": 12 }
-      ]
-    }
-  },
-  "tags": ["tumult", "chaos", "analytics", "store", "health"],
-  "title": "Tumult — Store Health",
-  "uploadedGrafana": false,
-  "uuid": "tumult-store-health-v1",
-  "variables": {},
-  "version": "v4",
-  "widgets": [
-    {
-      "description": "",
-      "id": "row-store-stats",
-      "panelTypes": "row",
-      "title": "Current Store Metrics"
-    },
-    {
-      "description": "Current number of experiments recorded in the analytics store (DuckDB)",
-      "id": "stat-store-experiments",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.store.experiments--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.store.experiments",
-                "type": "Gauge"
+    "variables": [],
+    "panels": {
+      "graph-ingest-rate": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Analytics Ingest Rate",
+            "description": "Rate of analytics ingest operations per minute (spans: resilience.analytics.ingest)"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Experiments (DuckDB)",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-store-experiments",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Experiments in Store (DuckDB)",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "Current number of activities recorded in the analytics store (DuckDB)",
-      "id": "stat-store-activities",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.store.activities--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.store.activities",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Activities (DuckDB)",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-store-activities",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Activities in Store (DuckDB)",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "Current size of the analytics store on disk in bytes",
-      "id": "stat-store-size",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.store.size_bytes--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.store.size_bytes",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Store Size",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-store-size",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Store Size (bytes)",
-      "yAxisUnit": "bytes"
-    },
-    {
-      "description": "Current number of experiments in ClickHouse store",
-      "id": "stat-ch-experiments",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "clickhouse.store.experiments--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "clickhouse.store.experiments",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Experiments (ClickHouse)",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-ch-experiments",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Experiments in Store (ClickHouse)",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "",
-      "id": "row-store-trends",
-      "panelTypes": "row",
-      "title": "Store Trends"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Store size in bytes over time",
-      "fillSpans": false,
-      "id": "graph-store-size",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.store.size_bytes--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.store.size_bytes",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "bytes",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-store-size",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Analytics Store Size",
-      "yAxisUnit": "bytes"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Rate of analytics ingest operations per minute (spans: resilience.analytics.ingest)",
-      "fillSpans": false,
-      "id": "graph-ingest-rate",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-ingest",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name = 'resilience.analytics.ingest'"
                     },
-                    "op": "=",
-                    "value": "resilience.analytics.ingest"
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "ingest ops/min"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "ingest ops/min",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ingest-rate",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Analytics Ingest Rate",
-      "yAxisUnit": "reqps"
+      "graph-store-counts": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Store Experiment & Activity Counts",
+            "description": "Experiment and activity counts in DuckDB and ClickHouse stores over time"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "plugin": {
+                  "kind": "signoz/CompositeQuery",
+                  "spec": {
+                    "queries": [
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "A",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "resilience.store.experiments",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "sum",
+                              "reduceTo": "last"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "DuckDB experiments"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "B",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "resilience.store.activities",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "sum",
+                              "reduceTo": "last"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "DuckDB activities"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "C",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "clickhouse.store.experiments",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "sum",
+                              "reduceTo": "last"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "ClickHouse experiments"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "D",
+                          "stepInterval": 60,
+                          "signal": "metrics",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "metricName": "clickhouse.store.activities",
+                              "temporality": "",
+                              "timeAggregation": "latest",
+                              "spaceAggregation": "sum",
+                              "reduceTo": "last"
+                            }
+                          ],
+                          "disabled": false,
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "ClickHouse activities"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-store-size": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Analytics Store Size",
+            "description": "Store size in bytes over time"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "bytes",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "resilience.store.size_bytes",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "bytes"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-ch-experiments": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Experiments in Store (ClickHouse)",
+            "description": "Current number of experiments in ClickHouse store"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "clickhouse.store.experiments",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Experiments (ClickHouse)"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-store-activities": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Activities in Store (DuckDB)",
+            "description": "Current number of activities recorded in the analytics store (DuckDB)"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "resilience.store.activities",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Activities (DuckDB)"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-store-experiments": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Experiments in Store (DuckDB)",
+            "description": "Current number of experiments recorded in the analytics store (DuckDB)"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "resilience.store.experiments",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Experiments (DuckDB)"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-store-size": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Store Size (bytes)",
+            "description": "Current size of the analytics store on disk in bytes"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "bytes",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "resilience.store.size_bytes",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "last"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Store Size"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Current Store Metrics",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-store-experiments"
+              }
+            },
+            {
+              "x": 3,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-store-activities"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-store-size"
+              }
+            },
+            {
+              "x": 9,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-ch-experiments"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Store Trends",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-store-size"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ingest-rate"
+              }
+            },
+            {
+              "x": 0,
+              "y": 6,
+              "width": 12,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-store-counts"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "",
+    "refreshInterval": "",
+    "links": []
+  },
+  "tags": [
+    {
+      "key": "tag",
+      "value": "tumult"
     },
     {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Experiment and activity counts in DuckDB and ClickHouse stores over time",
-      "fillSpans": false,
-      "id": "graph-store-counts",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.store.experiments--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.store.experiments",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "DuckDB experiments",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            },
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "resilience.store.activities--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "resilience.store.activities",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "B",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "DuckDB activities",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "B",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            },
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "clickhouse.store.experiments--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "clickhouse.store.experiments",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "C",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "ClickHouse experiments",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "C",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            },
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "clickhouse.store.activities--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "clickhouse.store.activities",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "latest",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "D",
-              "filters": { "items": [], "op": "AND" },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "ClickHouse activities",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "D",
-              "reduceTo": "last",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-store-counts",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Store Experiment & Activity Counts",
-      "yAxisUnit": "short"
+      "key": "tag",
+      "value": "chaos"
+    },
+    {
+      "key": "tag",
+      "value": "analytics"
+    },
+    {
+      "key": "tag",
+      "value": "store"
+    },
+    {
+      "key": "tag",
+      "value": "health"
     }
   ]
 }

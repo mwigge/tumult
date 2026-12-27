@@ -56,7 +56,7 @@ work="${PROOF_WORK:-$(mktemp -d)}"
 mkdir -p "$work"
 clone="$work/clone-run$run"
 checklog="$work/check-run$run.log"
-names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-signoz-clickhouse demo-signoz-ingester demo-collector
     demo-mcp demo-control-panel demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 

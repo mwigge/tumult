@@ -1,8 +1,8 @@
 # Tumult OTel Collector — Production Configuration
 #
 # Receives telemetry from Tumult CLI and infrastructure, exports to:
+#   - SigNoz
 #   - ClickHouse (persistent trace storage, standard otel_traces schema)
-#   - File (JSONL for DuckDB ingestion)
 #   - Prometheus (host metrics + APM span-derived RED metrics)
 #
 # Signals: traces, metrics, logs
@@ -94,11 +94,21 @@ processors:
         statements:
           - set(attributes["tumult.client"], "unknown") where attributes["tumult.client"] == nil
 
+  # Made-up spans, such as the request history that the demo seeds for its
+  # SLOs, carry tumult.synthetic=true. They are not what the system did, so
+  # they never reach SigNoz.
+  filter/made_up:
+    error_mode: ignore
+    traces:
+      span:
+        - resource.attributes["tumult.synthetic"] == true
+        - resource.attributes["tumult.synthetic"] == "true"
+
 exporters:
   # ClickHouse — standard OTel schema (otel_traces table)
   # Coexists with SigNoz's signoz_index_v3 in the same database
   clickhouse:
-    endpoint: ${env:CLICKHOUSE_ENDPOINT:-tcp://signoz:9000}
+    endpoint: ${env:CLICKHOUSE_ENDPOINT:-tcp://signoz-clickhouse:9000}
     database: signoz_traces
     timeout: 10s
     retry_on_failure:
@@ -112,12 +122,12 @@ exporters:
   # Prometheus — host + APM metrics for scraping
   prometheus:
     endpoint: 0.0.0.0:8889
-    resource_to_telemetry_conversion:
-      enabled: true
+    resource_constant_labels:
+      included: ["*"]
 
   # OTLP forward — send to SigNoz OTel Collector for signoz_index_v3
-  otlp/signoz:
-    endpoint: ${env:SIGNOZ_ENDPOINT:-signoz:4317}
+  otlp_grpc/signoz:
+    endpoint: ${env:SIGNOZ_ENDPOINT:-signoz-ingester:4317}
     tls:
       insecure: true
 
@@ -152,14 +162,14 @@ service:
     # Traces: OTLP/Arrow -> ClickHouse + SigNoz + APM metrics
     traces:
       receivers: [otlp, otelarrow]
-      processors: [memory_limiter, resourcedetection, attributes/tumult, transform/normalize, batch]
-      exporters: [clickhouse, otlp/signoz, debug, spanmetrics]
+      processors: [memory_limiter, resourcedetection, attributes/tumult, transform/normalize, filter/made_up, batch]
+      exporters: [clickhouse, otlp_grpc/signoz, debug, spanmetrics]
 
     # Metrics: OTLP/Arrow + host metrics -> SigNoz + Prometheus
     metrics:
       receivers: [otlp, otelarrow, hostmetrics]
       processors: [memory_limiter, resourcedetection, attributes/tumult, transform/normalize, deltatocumulative, batch]
-      exporters: [otlp/signoz, prometheus]
+      exporters: [otlp_grpc/signoz, prometheus]
 
     # APM: Span-derived RED metrics -> Prometheus
     metrics/spanmetrics:
@@ -171,10 +181,16 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, resourcedetection, attributes/tumult, transform/normalize, batch]
-      exporters: [otlp/signoz, debug]
+      exporters: [otlp_grpc/signoz, debug]
 
   telemetry:
     logs:
       level: info
     metrics:
-      address: 0.0.0.0:8888
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

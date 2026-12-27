@@ -6,8 +6,8 @@
 service:
   pipelines:
     traces:
-      exporters: [clickhouse, otlp/signoz, debug, spanmetrics]
+      exporters: [clickhouse, otlp_grpc/signoz, debug, spanmetrics]
     metrics:
-      exporters: [otlp/signoz, prometheus]
+      exporters: [otlp_grpc/signoz, prometheus]
     logs:
-      exporters: [otlp/signoz, debug]
+      exporters: [otlp_grpc/signoz, debug]
