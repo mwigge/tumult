@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 - `make demo` in a second clone, on a machine with the data of an earlier demo, no longer waits for a Krönika that never gets healthy. The daemon of the demo takes the token of the new `.env`, and `make demo` says at its start that it goes on with that data.
 - When Krönika still refuses the token of `.env`, `make demo` says why and names `make demo-reset`. It deletes nothing by itself.
+- `make demo` from a clone that builds its images compiles Tumult once. Before, each start compiled every program again, about half an hour, because the build took the files that the demo itself writes. `.env` with its tokens stays out of the build too.
 
 ## [3.1.2] - 2026-12-27
 
