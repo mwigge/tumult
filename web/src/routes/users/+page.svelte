@@ -484,8 +484,9 @@
                 <table class="data" style="margin-bottom: var(--space-4)">
                     <thead>
                         <tr>
-                            <th>Name</th><th>Owner</th><th>For</th><th>Created</th><th>Last used</th
-                            ><th> Expires </th><th>Status</th><th></th>
+                            <th>Name</th><th>Owner</th><th>For</th><th>Created</th><th>
+                                Last used
+                            </th><th> Expires </th><th>Status</th><th></th>
                         </tr>
                     </thead>
                     <tbody>

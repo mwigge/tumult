@@ -45,10 +45,9 @@
         </p>
         <table class="data" aria-label="Alerts during this run">
             <thead>
-                <tr
-                    ><th>Alert</th><th>Severity</th><th>Started</th><th>Detection</th><th>From</th
-                    ></tr
-                >
+                <tr>
+                    <th>Alert</th><th>Severity</th><th>Started</th><th>Detection</th><th>From</th>
+                </tr>
             </thead>
             <tbody>
                 {#each alerts as alert (alert.id)}
