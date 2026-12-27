@@ -6,9 +6,10 @@ nav_order: 7
 summary: "Take the alerts of Alertmanager or Grafana, and see how fast your monitoring saw a test"
 ---
 
-# Receive alerts from Alertmanager or Grafana
+# Receive alerts
 
-Your alerts say what is unwell now. Send them to Tumult too, and it tells you
+Your alerts say what is unwell now. Send those of Alertmanager or Grafana to
+Tumult too, and it tells you
 which of them a test caused, and how many seconds after the fault they fired.
 
 ```mermaid
