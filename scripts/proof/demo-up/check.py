@@ -53,7 +53,7 @@ VIA_DAEMON = "via daemon (http://tumultd:4318)"
 # The people of the demo. Each signs in with DEMO_PASSWORD of .env.
 PEOPLE = ("admin", "learner", "reviewer", "second-admin", "bob")
 # Volumes that hold the data of Krönika and of SigNoz.
-DATA_VOLUMES = ("tumult-demo_tumult-kronika-data", "tumult-demo_signoz-data")
+DATA_VOLUMES = ("tumult-demo_tumult-kronika-data", "tumult-demo_signoz-telemetry")
 SECRETS = (
     "KRONIKA_BOOTSTRAP_TOKEN",
     "KRONIKA_INGEST_TOKEN",

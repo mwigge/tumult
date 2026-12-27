@@ -7,6 +7,9 @@
 #                                                         ▲
 #                                                        Grafana
 #
+# Tempo also counts the calls between services from the traces and writes
+# them to Mimir. The service map of Grafana reads them there.
+#
 # This is a REFERENCE stack for local exploration, not a production
 # deployment: single-node everything, no auth, no TLS, filesystem
 # storage with short retention. See docs/guides/grafana-stack.md.
@@ -29,7 +32,7 @@
 
 services:
   otelcol:
-    image: otel/opentelemetry-collector-contrib:0.157.0
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
       - ../collector/otel-collector-grafana.yaml:/etc/otelcol-contrib/config.yaml:ro
@@ -50,7 +53,7 @@ services:
       - grafana-full
 
   tempo:
-    image: grafana/tempo:2.9.4
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes:
       - ./grafana-full/tempo.yaml:/etc/tempo/tempo.yaml:ro
@@ -63,7 +66,7 @@ services:
       - grafana-full
 
   mimir:
-    image: grafana/mimir:3.1.4
+    image: grafana/mimir:3.2.7@sha256:f040b3af6573f8f84403888ff121b45f0d981369622a5f93740d157367346fa6
     command: ["-config.file=/etc/mimir/mimir.yaml"]
     volumes:
       - ./grafana-full/mimir.yaml:/etc/mimir/mimir.yaml:ro
@@ -76,7 +79,7 @@ services:
       - grafana-full
 
   loki:
-    image: grafana/loki:3.6.2
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
       - ./grafana-full/loki.yaml:/etc/loki/loki.yaml:ro
@@ -89,7 +92,7 @@ services:
       - grafana-full
 
   grafana:
-    image: grafana/grafana:12.4.6
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     ports:
       - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13001:3000"
     environment:

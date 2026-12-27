@@ -15,7 +15,7 @@ processors:
   batch:
 
 exporters:
-  otlp:
+  otlp_grpc:
     endpoint: tumultd.host:4317
     tls:
       insecure: true
@@ -27,12 +27,12 @@ service:
     traces:
       receivers: [otlp]
       processors: [batch]
-      exporters: [otlp, file]
+      exporters: [otlp_grpc, file]
     metrics:
       receivers: [otlp]
       processors: [batch]
-      exporters: [otlp, file]
+      exporters: [otlp_grpc, file]
     logs:
       receivers: [otlp]
       processors: [batch]
-      exporters: [otlp, file]
+      exporters: [otlp_grpc, file]

@@ -5,7 +5,7 @@
 #   - Mimir  (metrics, via Prometheus remote write)
 #   - Loki   (logs,    via OTLP HTTP — Loki 3.x native OTLP ingestion)
 #
-# Tested against otel/opentelemetry-collector-contrib:0.157.0, which
+# Tested against otel/opentelemetry-collector-contrib:0.167.0. Version 0.157
 # renamed exporter kinds (otlp→otlp_grpc, otlphttp→otlp_http,
 # prometheusremotewrite→prometheus_remote_write). The old names still
 # work as deprecated aliases; on contrib < 0.154 use those instead.
@@ -47,11 +47,13 @@ processors:
     limit_mib: 512
     spike_limit_mib: 128
 
+  # Data that names no service is of Tumult. A service that names itself
+  # keeps its name.
   resource:
     attributes:
       - key: service.name
         value: tumult
-        action: upsert
+        action: insert
 
 exporters:
   otlp_grpc/tempo:

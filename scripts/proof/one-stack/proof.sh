@@ -20,7 +20,7 @@
 #     with no failure, and the ClickHouse of SigNoz holds the trace;
 #   - with a wrong TUMULT_MCP_DAEMON_TOKEN, tumultd refuses the journal of a
 #     run; with the token of a new operator user, the run lands;
-#   - SIGNOZ=0: the stack starts again from nothing with --scale signoz=0,
+#   - SIGNOZ=0: the stack starts again from nothing without the services of SigNoz,
 #     as `SIGNOZ=0 make demo` starts it; no SigNoz container, the collector
 #     runs with signoz-0.yaml, a trace still reaches tumultd and a run lands.
 # Then it removes the project with its volumes (down -v, every profile) and
@@ -76,7 +76,7 @@ secret() { python3 -c 'import secrets; print(secrets.token_hex(16))'; }
 compose=(docker compose --env-file "$envfile" -p "$project"
     -f "$repo/docker/docker-compose.demo.yml" -f "$repo/docker/docker-compose.kronika.yml"
     -f "$repo/docker/docker-compose.labs.yml")
-names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-collector
+names=(demo-docker-proxy demo-postgres demo-postgres-standby demo-app demo-sshd demo-signoz demo-signoz-clickhouse demo-signoz-ingester demo-collector
     demo-mcp demo-control-panel demo-traffic tumult-kronika-tumultd tumult-kronika-seed
     tumult-kronika-report tumult-kronika-forecastd)
 

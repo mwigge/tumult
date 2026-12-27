@@ -26,7 +26,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:14317 tumult run experiment.toon
 
 Open SigNoz at `http://localhost:3301`, then **Services**, then `tumult`.
 The Collector listens on `localhost:14317` (gRPC) and `localhost:14318`
-(HTTP). Add `--profile classic` for Jaeger at `http://localhost:16686`.
+(HTTP). The first start takes a few minutes, as SigNoz makes its tables.
+Sign in as `admin@tumult.local` with the password `Tumult-local-1`, or set
+`SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` before the first start. For Grafana,
+use the [Grafana stack](grafana-stack.md).
 
 Tumult only speaks OTLP. The Collector sends it on to the backend you
 use, so you never change Tumult when you change backends:

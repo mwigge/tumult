@@ -131,6 +131,8 @@ class DemoSloTests(unittest.TestCase):
         for ago, (resource, spans) in self.days.items():
             self.assertEqual(resource["service.name"], "api-worker")
             self.assertEqual(resource["deployment.environment.name"], "demo")
+            # Made up, so nothing sends them on to SigNoz. 1 is protobuf's true.
+            self.assertEqual(resource["tumult.synthetic"], 1)
             first = (NOW_S // 86400 - ago) * 86400 * 10**9
             for span in spans:
                 self.assertEqual(span["kind"], 2, "a server span")

@@ -176,6 +176,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /docker
+      - /docker/signoz
       - /chaos-lab/agent
       - /chaos-lab/targets/api
       - /dr-lab/targets/orders

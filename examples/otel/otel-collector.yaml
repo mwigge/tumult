@@ -13,7 +13,7 @@
 #     columnar, zstd-compressed batches on one long-lived gRPC stream per
 #     signal, decoded straight into the Arrow-native lake. The plain OTLP
 #     exporter below it is the fallback for Collector builds without the
-#     otelarrow exporter (contrib only; 0.157.0 is what this example and
+#     otelarrow exporter (contrib only; 0.167.0 is what this example and
 #     scripts/proof/otap are verified against).
 receivers:
   otlp:

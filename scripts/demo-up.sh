@@ -39,7 +39,8 @@
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
 # again when tumultd no longer knows the token of .env. .env also keeps
-# SIGNOZ (1, the default, or 0: no SigNoz) and COMPOSE_PROFILES. A value of
+# SIGNOZ (1, the default, or 0: no SigNoz), the account of SigNoz
+# (SIGNOZ_EMAIL and SIGNOZ_PASSWORD) and COMPOSE_PROFILES. A value of
 # the command line goes into .env, so the next start and docker compose by
 # hand use it too. These are credentials for a local demo only.
 #
@@ -58,9 +59,15 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=11776
-SIGNOZ_MIB=4096
+LIMITS_MIB=11264
+SIGNOZ_MIB=3584
 FORECAST_MIB=2048
+# The services of SigNoz, which SIGNOZ=0 leaves out: the UI, its database
+# and its collector.
+SIGNOZ_SERVICES="signoz signoz-clickhouse signoz-ingester"
+# The volumes of the SigNoz of Tumult 3.1.2 and before. The one of today can
+# not read them, so it starts with volumes of its own.
+OLD_SIGNOZ_VOLUMES="tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data"
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
 DAEMON_TRIES=60
 # Where each release publishes the images of tumult, tumultd and
@@ -174,8 +181,8 @@ docker buildx version >/dev/null 2>&1 || {
 }
 
 secret() { head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
-# Set KEY to VALUE in .env. The values are hex, letters, commas and dashes
-# only, so they are safe in the sed expression. .env holds the password of
+# Set KEY to VALUE in .env. The values are hex, letters, commas, dashes
+# and an email address only, so they are safe in the sed expression. .env holds the password of
 # admin and the tokens, so only its owner may read it, and a rewrite keeps
 # it so.
 set_value() {
@@ -230,6 +237,40 @@ stop_old_kronika() {
     volumes="${volumes% }"
     [ -n "$volumes" ] || return 0
     echo "Its data stays in its volumes. To delete it: docker volume rm $volumes"
+}
+
+# The old volumes of SigNoz that are still on this machine, on one line.
+old_signoz_volumes() {
+    for volume in $OLD_SIGNOZ_VOLUMES; do
+        docker volume ls -q --filter "name=$volume" | grep -Fx "$volume" || true
+    done | tr '\n' ' '
+}
+
+# Say that SigNoz starts with no data after the move to its new version, and
+# that the old data is kept.
+say_signoz_is_new() {
+    volumes="$(old_signoz_volumes)"
+    volumes="${volumes% }"
+    [ -n "$volumes" ] || return 0
+    echo "SigNoz has a new version here, and it can not read the data of the old one. So its traces, metrics and account start new. Krönika keeps all its data."
+    echo "The old data of SigNoz stays in its volumes, and nothing reads it. To delete it: docker volume rm $volumes"
+}
+
+# SigNoz takes a password of 12 characters or more, with an upper case
+# letter, a lower case letter, a digit and a sign, and does not start with
+# another one.
+check_signoz_password() {
+    [ "$SIGNOZ" = 1 ] || return 0
+    password="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}"
+    strong=1
+    [ "${#password}" -ge 12 ] || strong=0
+    case "$password" in *[A-Z]*) ;; *) strong=0 ;; esac
+    case "$password" in *[a-z]*) ;; *) strong=0 ;; esac
+    case "$password" in *[0-9]*) ;; *) strong=0 ;; esac
+    case "$password" in *[!A-Za-z0-9]*) ;; *) strong=0 ;; esac
+    [ "$strong" = 0 ] || return 0
+    echo "SigNoz does not start with the SIGNOZ_PASSWORD of $ENV_FILE. It needs 12 characters or more, with an upper case letter, a lower case letter, a digit and a sign such as a dash. Correct it, or delete the line and make demo writes a new one." >&2
+    exit 2
 }
 
 # What each host port of the stack is for, and the setting of .env that
@@ -547,9 +588,12 @@ fi
 chmod 600 "$ENV_FILE"
 set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
+set_if_empty SIGNOZ_EMAIL "admin@tumult.local"
+set_if_empty SIGNOZ_PASSWORD "Sz1-$(secret)"
 read_settings
 read_password
 check_sign_in_rules
+check_signoz_password
 say_old_keys
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
@@ -578,16 +622,26 @@ warn_memory
 if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     echo "Deleting all the data of the demo stack: Krönika, SigNoz and the demo..."
     $COMPOSE --profile forecast down -v --remove-orphans
+    for volume in $(old_signoz_volumes); do
+        docker volume rm "$volume" >/dev/null
+    done
 elif [ "$FIRST_START" = 1 ]; then
     say_other_data
 fi
+[ "$SIGNOZ" = 0 ] || say_signoz_is_new
 
 build_images
 set_value DOCKER_SOCKET_GID "$(socket_group)"
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
-    start_stack --scale signoz=0
+    without=""
+    for service in $SIGNOZ_SERVICES; do
+        without="$without --scale $service=0"
+    done
+    # shellcheck disable=SC2086 # one word for each option
+    start_stack $without
 else
+    echo "The first start of SigNoz takes a few minutes: it makes its tables."
     start_stack
 fi
 
@@ -600,7 +654,7 @@ COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate
 if [ "$SIGNOZ" = 1 ]; then
     echo "Importing the SigNoz dashboards..."
     SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}" SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}" bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(setting SIGNOZ_PORT 3301)" \
-        || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
+        || echo "  (some dashboards are not imported: the lines above say why. Then run 'make dashboards')"
 fi
 
 fi
@@ -670,6 +724,19 @@ sign_in_hint() {
     echo "  'make demo-reset' deletes all the data of the demo, and all people sign in with $again again."
 }
 
+# How to sign in to SigNoz. A log or a pipe may be kept or shared, so there
+# the hints only name the file and the key.
+signoz_hint() {
+    [ "$SIGNOZ" = 1 ] || return 0
+    shown="not shown: this output is not a terminal"
+    [ ! -t 1 ] || shown="$(value SIGNOZ_PASSWORD)"
+    echo ""
+    echo "Sign in to SigNoz, to see the traces and the dashboards of Tumult:"
+    echo "  User:      $(value SIGNOZ_EMAIL)"
+    echo "  Password:  $shown"
+    echo "  It is SIGNOZ_PASSWORD in $(pwd)/$ENV_FILE."
+}
+
 # After the lines of a start, a blank line comes first.
 [ "$MODE" = "--hints" ] || echo ""
 cat <<HINTS
@@ -686,6 +753,7 @@ Sign in to Krönika:
   User:      admin
 HINTS
 sign_in_hint
+signoz_hint
 cat <<HINTS
 
 The demo runs eight experiments and one GameDay now, and defines three SLOs. The pages fill within

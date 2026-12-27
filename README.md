@@ -211,20 +211,20 @@ cannot reach it.
 |---|---|
 | <http://localhost:14318/> | Krönika. Sign in as `admin` with the password `admin` |
 | <http://localhost:8088/> | The learn labs |
-| <http://localhost:3301/> | SigNoz |
+| <http://localhost:3301/> | SigNoz, with the dashboards of Tumult. Sign in with `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` of `.env` |
 
 The other people of the demo have the same password. `DEMO_PASSWORD` in
 `.env` sets another one for a new demo: see
 [the people of the demo](docs/get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 
-The memory limits add up to 11.5 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+The memory limits add up to 11 GB, 3.5 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.5 GB. These are limits, not what the stack uses. `make
 demo` warns when Docker has less memory than the limits. **Measured use**
 is the most each service used after a settled `make demo`, with SigNoz:
 `scripts/proof/memory/measure.sh` reads it from `docker stats` for each
 release.
 
-Measured use in all: 3.2 GB.
+Measured use in all: measured at release.
 
 <details>
 <summary>Every service of the stack, its address and its memory</summary>
@@ -237,7 +237,9 @@ Measured use in all: 3.2 GB.
 | `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 48 MB | stops when done |
 | `report-folder` | Opens `demo-out/` for `report`, then stops | none | 16 MB | stops when done |
 | `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | not started |
-| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 2.5 GB |
+| `signoz` | SigNoz: the page with the traces, metrics and dashboards | `127.0.0.1:3301` | 512 MB | measured at release |
+| `signoz-clickhouse` | The database of SigNoz | none | 2.5 GB | measured at release |
+| `signoz-ingester` | The collector of SigNoz: makes the tables, then writes what it gets to the database | none | 512 MB | measured at release |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 98 MB |
 | `tumult-mcp` | The MCP server of Tumult. The tour and your agent ask it for a run, and it asks `tumultd` | `127.0.0.1:3100` | 1 GB | 10 MB |
 | `tumult-mcp-volumes` | Gives the volumes of `tumult-mcp` to its user, then stops | none | 64 MB | stops when done |
@@ -278,7 +280,7 @@ The install also starts test targets for `tumult run examples/...`
 
 Leave parts out:
 
-- `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 4 GB less.
+- `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 3.5 GB less.
 - `TUMULT_SKIP_DEMO=1`: the install starts no container: no demo stack
   and no targets, and it needs no Docker
   (`curl ... | TUMULT_SKIP_DEMO=1 sh`).

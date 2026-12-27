@@ -21,7 +21,7 @@ The Collector talks to tumultd over OTel-Arrow (OTAP): columnar,
 zstd-compressed batches on one long-lived gRPC stream per signal, on the
 same port and with the same ingest token as OTLP/gRPC. That needs the
 contrib distribution (`otel/opentelemetry-collector-contrib`, verified with
-0.157.0); on a Collector without the `otelarrow` exporter, swap in the
+0.167.0); on a Collector without the `otelarrow` exporter, swap in the
 commented `otlp/tumultd` exporter. The whole path, with a real Collector
 container, is exercised by `scripts/proof/otap/proof.sh`; the carrier is
 described in `docs/guides/observability-setup.md` ("OTel-Arrow carrier").

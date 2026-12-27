@@ -1,891 +1,834 @@
 {
-  "description": "ClickHouse (SigNoz backend) — container resource usage plus Tumult clickhouse.connect span latency and error rate from the tumult-clickhouse crate.",
-  "layout": [
-    {
-      "h": 1,
-      "i": "row-ch-container",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 0
+  "name": "tumult-clickhouse",
+  "schemaVersion": "v6",
+  "spec": {
+    "display": {
+      "name": "Tumult — ClickHouse",
+      "description": "ClickHouse (SigNoz backend) — container resource usage plus Tumult clickhouse.connect span latency and error rate from the tumult-clickhouse crate."
     },
-    {
-      "h": 6,
-      "i": "graph-ch-cpu",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 1
-    },
-    {
-      "h": 6,
-      "i": "graph-ch-mem",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 1
-    },
-    {
-      "h": 6,
-      "i": "graph-ch-net-rx",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 7
-    },
-    {
-      "h": 6,
-      "i": "graph-ch-net-tx",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 7
-    },
-    {
-      "h": 1,
-      "i": "row-ch-spans",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 13
-    },
-    {
-      "h": 4,
-      "i": "stat-ch-connect-rate",
-      "moved": false,
-      "static": false,
-      "w": 4,
-      "x": 0,
-      "y": 14
-    },
-    {
-      "h": 4,
-      "i": "stat-ch-connect-error-rate",
-      "moved": false,
-      "static": false,
-      "w": 4,
-      "x": 4,
-      "y": 14
-    },
-    {
-      "h": 4,
-      "i": "stat-ch-connect-p99",
-      "moved": false,
-      "static": false,
-      "w": 4,
-      "x": 8,
-      "y": 14
-    },
-    {
-      "h": 6,
-      "i": "graph-ch-connect-latency",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 18
-    },
-    {
-      "h": 6,
-      "i": "graph-ch-connect-errors",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 18
-    }
-  ],
-  "panelMap": {
-    "row-ch-container": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-ch-cpu", "moved": false, "static": false, "w": 6, "x": 0, "y": 1 },
-        { "h": 6, "i": "graph-ch-mem", "moved": false, "static": false, "w": 6, "x": 6, "y": 1 },
-        { "h": 6, "i": "graph-ch-net-rx", "moved": false, "static": false, "w": 6, "x": 0, "y": 7 },
-        { "h": 6, "i": "graph-ch-net-tx", "moved": false, "static": false, "w": 6, "x": 6, "y": 7 }
-      ]
-    },
-    "row-ch-spans": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 4, "i": "stat-ch-connect-rate", "moved": false, "static": false, "w": 4, "x": 0, "y": 14 },
-        { "h": 4, "i": "stat-ch-connect-error-rate", "moved": false, "static": false, "w": 4, "x": 4, "y": 14 },
-        { "h": 4, "i": "stat-ch-connect-p99", "moved": false, "static": false, "w": 4, "x": 8, "y": 14 },
-        { "h": 6, "i": "graph-ch-connect-latency", "moved": false, "static": false, "w": 6, "x": 0, "y": 18 },
-        { "h": 6, "i": "graph-ch-connect-errors", "moved": false, "static": false, "w": 6, "x": 6, "y": 18 }
-      ]
-    }
-  },
-  "tags": ["tumult", "clickhouse", "observability", "infrastructure"],
-  "title": "Tumult — ClickHouse",
-  "uploadedGrafana": false,
-  "uuid": "tumult-clickhouse-v1",
-  "variables": {},
-  "version": "v4",
-  "widgets": [
-    {
-      "description": "",
-      "id": "row-ch-container",
-      "panelTypes": "row",
-      "title": "ClickHouse Container Resources"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "CPU nanoseconds consumed by the signoz-clickhouse container per second",
-      "fillSpans": false,
-      "id": "graph-ch-cpu",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.cpu.usage.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.cpu.usage.total",
-                "type": "Sum"
+    "variables": [],
+    "panels": {
+      "graph-ch-connect-errors": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Connect Errors/sec",
+            "description": "clickhouse.connect error rate over time"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "container.name--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "container.name",
-                      "type": "tag"
-                    },
-                    "op": "contains",
-                    "value": "clickhouse"
-                  }
-                ],
-                "op": "AND"
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
               },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
                 }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ch-cpu",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "ClickHouse CPU Usage",
-      "yAxisUnit": "ns"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Memory used by the signoz-clickhouse container",
-      "fillSpans": false,
-      "id": "graph-ch-mem",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.memory.usage.total--float64--Gauge--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.memory.usage.total",
-                "type": "Gauge"
-              },
-              "aggregateOperator": "avg",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "container.name--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "container.name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "(name = 'clickhouse.connect' AND statusCode = 'Error')"
                     },
-                    "op": "contains",
-                    "value": "clickhouse"
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "errors/sec"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "container.name--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "container.name",
-                  "type": "tag"
                 }
-              ],
-              "having": [],
-              "legend": "{{container.name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "avg",
-              "stepInterval": 60,
-              "timeAggregation": "latest"
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ch-mem",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "ClickHouse Memory Usage",
-      "yAxisUnit": "bytes"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Network bytes received by ClickHouse container",
-      "fillSpans": false,
-      "id": "graph-ch-net-rx",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+      "graph-ch-connect-latency": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Connect Latency (p50/p99)",
+            "description": "clickhouse.connect span latency percentiles over time"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.network.io.usage.rx_bytes--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.network.io.usage.rx_bytes",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "container.name--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "container.name",
-                      "type": "tag"
-                    },
-                    "op": "contains",
-                    "value": "clickhouse"
+              "kind": "time_series",
+              "spec": {
+                "plugin": {
+                  "kind": "signoz/CompositeQuery",
+                  "spec": {
+                    "queries": [
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "A",
+                          "stepInterval": 60,
+                          "signal": "traces",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "expression": "p50(durationNano)"
+                            }
+                          ],
+                          "disabled": false,
+                          "filter": {
+                            "expression": "name = 'clickhouse.connect'"
+                          },
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "p50"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "B",
+                          "stepInterval": 60,
+                          "signal": "traces",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "expression": "p99(durationNano)"
+                            }
+                          ],
+                          "disabled": false,
+                          "filter": {
+                            "expression": "name = 'clickhouse.connect'"
+                          },
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "p99"
+                        }
+                      }
+                    ]
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "RX bytes/sec",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ch-net-rx",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "ClickHouse Network RX",
-      "yAxisUnit": "Bps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Network bytes transmitted by ClickHouse container",
-      "fillSpans": false,
-      "id": "graph-ch-net-tx",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+      "graph-ch-cpu": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "ClickHouse CPU Usage",
+            "description": "CPU nanoseconds consumed by the signoz-clickhouse container per second"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "container.network.io.usage.tx_bytes--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "container.network.io.usage.tx_bytes",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "container.name--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "container.name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.cpu.usage.total",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "container.name CONTAINS 'clickhouse'"
                     },
-                    "op": "contains",
-                    "value": "clickhouse"
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "TX bytes/sec",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ch-net-tx",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "ClickHouse Network TX",
-      "yAxisUnit": "Bps"
-    },
-    {
-      "description": "",
-      "id": "row-ch-spans",
-      "panelTypes": "row",
-      "title": "Tumult ClickHouse Client Spans"
-    },
-    {
-      "description": "Rate of clickhouse.connect spans from tumult-clickhouse crate",
-      "id": "stat-ch-connect-rate",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
+      "graph-ch-mem": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "ClickHouse Memory Usage",
+            "description": "Memory used by the signoz-clickhouse container"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "bytes",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.memory.usage.total",
+                        "temporality": "",
+                        "timeAggregation": "latest",
+                        "spaceAggregation": "avg",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "container.name CONTAINS 'clickhouse'"
                     },
-                    "op": "=",
-                    "value": "clickhouse.connect"
+                    "groupBy": [
+                      {
+                        "name": "container.name",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{container.name}}"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "connects",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "sum",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-ch-connect-rate",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Connect Rate",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "description": "Rate of failed clickhouse.connect spans",
-      "id": "stat-ch-connect-error-rate",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
+      "graph-ch-net-rx": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "ClickHouse Network RX",
+            "description": "Network bytes received by ClickHouse container"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "Bps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.network.io.usage.rx_bytes",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "container.name CONTAINS 'clickhouse'"
                     },
-                    "op": "=",
-                    "value": "clickhouse.connect"
-                  },
-                  {
-                    "id": "f2",
-                    "key": {
-                      "dataType": "string",
-                      "id": "statusCode--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "statusCode",
-                      "type": "tag"
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
                     },
-                    "op": "=",
-                    "value": "Error"
+                    "functions": [],
+                    "legend": "RX bytes/sec"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "errors",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "sum",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-ch-connect-error-rate",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [
-        { "color": "#e15241", "index": 0, "moveThreshold": false, "type": "above", "value": 0 }
-      ],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Connect Errors/sec",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "description": "P99 latency of clickhouse.connect spans",
-      "id": "stat-ch-connect-p99",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
+      "graph-ch-net-tx": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "ClickHouse Network TX",
+            "description": "Network bytes transmitted by ClickHouse container"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "Bps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "p99",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "container.network.io.usage.tx_bytes",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "container.name CONTAINS 'clickhouse'"
                     },
-                    "op": "=",
-                    "value": "clickhouse.connect"
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "TX bytes/sec"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "p99 latency",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "p99",
-              "stepInterval": 60,
-              "timeAggregation": "p99"
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-stat-ch-connect-p99",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Connect P99 Latency",
-      "yAxisUnit": "ns"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "clickhouse.connect span latency percentiles over time",
-      "fillSpans": false,
-      "id": "graph-ch-connect-latency",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+      "stat-ch-connect-error-rate": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Connect Errors/sec",
+            "description": "Rate of failed clickhouse.connect spans"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "p50",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "(name = 'clickhouse.connect' AND statusCode = 'Error')"
                     },
-                    "op": "=",
-                    "value": "clickhouse.connect"
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "errors"
                   }
-                ],
-                "op": "AND"
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-ch-connect-p99": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Connect P99 Latency",
+            "description": "P99 latency of clickhouse.connect spans"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
               },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "p50",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "p50",
-              "stepInterval": 60,
-              "timeAggregation": "p50"
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "p99(durationNano)"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name = 'clickhouse.connect'"
+                    },
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "p99 latency"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-ch-connect-rate": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Connect Rate",
+            "description": "Rate of clickhouse.connect spans from tumult-clickhouse crate"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name = 'clickhouse.connect'"
+                    },
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "connects"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "ClickHouse Container Resources",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ch-cpu"
+              }
             },
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "p99",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "B",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "clickhouse.connect"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "p99",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "B",
-              "reduceTo": "avg",
-              "spaceAggregation": "p99",
-              "stepInterval": 60,
-              "timeAggregation": "p99"
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ch-mem"
+              }
+            },
+            {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ch-net-rx"
+              }
+            },
+            {
+              "x": 6,
+              "y": 6,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ch-net-tx"
+              }
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ch-connect-latency",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          ]
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Connect Latency (p50/p99)",
-      "yAxisUnit": "ns"
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Tumult ClickHouse Client Spans",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 4,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-ch-connect-rate"
+              }
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "width": 4,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-ch-connect-error-rate"
+              }
+            },
+            {
+              "x": 8,
+              "y": 0,
+              "width": 4,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-ch-connect-p99"
+              }
+            },
+            {
+              "x": 0,
+              "y": 4,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ch-connect-latency"
+              }
+            },
+            {
+              "x": 6,
+              "y": 4,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ch-connect-errors"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "",
+    "refreshInterval": "",
+    "links": []
+  },
+  "tags": [
+    {
+      "key": "tag",
+      "value": "tumult"
     },
     {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "clickhouse.connect error rate over time",
-      "fillSpans": false,
-      "id": "graph-ch-connect-errors",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--Histogram--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "Histogram"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f1",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "clickhouse.connect"
-                  },
-                  {
-                    "id": "f2",
-                    "key": {
-                      "dataType": "string",
-                      "id": "statusCode--string--tag--false",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "statusCode",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "Error"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "errors/sec",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ch-connect-errors",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Connect Errors/sec",
-      "yAxisUnit": "reqps"
+      "key": "tag",
+      "value": "clickhouse"
+    },
+    {
+      "key": "tag",
+      "value": "observability"
+    },
+    {
+      "key": "tag",
+      "value": "infrastructure"
     }
   ]
 }

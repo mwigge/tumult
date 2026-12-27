@@ -4,7 +4,6 @@
 #   make up              Start chaos targets + SigNoz observability
 #   make up-targets      Start chaos targets only (PostgreSQL, Redis, Kafka, SSH)
 #   make up-observe      Start observability only (SigNoz + OTel Collector)
-#   make up-classic      Start chaos targets + Jaeger/Prometheus/Grafana
 #   make demo            Start the demo, the web UI, SigNoz and the learn labs as one stack and print the addresses (SIGNOZ=0 leaves SigNoz out)
 #   make demo-stop       Stop the demo stack and keep its data
 #   make demo-reset      Delete all the data of the demo stack and start it again (lost password)
@@ -32,12 +31,11 @@ COMPOSE_TARGETS = docker compose -f docker/docker-compose.yml
 COMPOSE_OBSERVE = docker compose -p tumult-targets -f docker/docker-compose.observability.yml
 OLD_TARGETS = docker compose -p docker -f docker/docker-compose.yml
 COMPOSE_FULL    = $(COMPOSE_TARGETS) -f docker/docker-compose.observability.yml
-COMPOSE_CLASSIC = $(COMPOSE_FULL) --profile classic
 # The demo, Krönika (the web UI) and the learn labs are one compose project
 # on one network, with the values of .env.
 COMPOSE_DEMO    = docker compose --env-file .env -p tumult-demo -f docker/docker-compose.demo.yml -f docker/docker-compose.kronika.yml -f docker/docker-compose.labs.yml
 
-.PHONY: up up-targets up-observe up-classic down wipe status reset logs \
+.PHONY: up up-targets up-observe down wipe status reset logs \
         ssh-key test e2e mutants lint demo-test precommit build clean \
         demo demo-stop demo-reset demo-down demo-check mcp-token lab-reset \
         lab-check \
@@ -53,9 +51,9 @@ up:
 	$(COMPOSE_FULL) ps
 	@echo ""
 	@echo "Importing SigNoz dashboards..."
-	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
+	@bash docker/signoz/dashboards/import-dashboards.sh http://localhost:3301 || echo "  (some dashboards are not imported: the lines above say why. Then run 'make dashboards')"
 	@echo ""
-	@echo "SigNoz UI:      http://localhost:3301"
+	@echo "SigNoz UI:      http://localhost:3301  (admin@tumult.local, Tumult-local-1)"
 	@echo "OTLP endpoint:  http://localhost:14317"
 
 up-targets:
@@ -68,23 +66,17 @@ up-observe:
 	@sleep 5
 	$(COMPOSE_OBSERVE) ps
 	@echo ""
-	@echo "SigNoz UI:      http://localhost:3301"
+	@echo "SigNoz UI:      http://localhost:3301  (admin@tumult.local, Tumult-local-1)"
 	@echo "OTLP endpoint:  http://localhost:14317"
 
-up-classic:
-	$(COMPOSE_CLASSIC) up -d
-	@sleep 5
-	$(COMPOSE_CLASSIC) ps
-	@echo ""
-	@echo "Jaeger:     http://localhost:16686"
-	@echo "Grafana:    http://localhost:13000  (admin/tumult)"
-	@echo "Prometheus: http://localhost:19090"
-
 # The SigNoz of the demo, on the port of SIGNOZ_PORT of .env (3301 by
-# default, the port of the observability bundle too).
+# default, the port of the observability bundle too). It signs in with the
+# account of the shell, then the one of .env, then the one of the bundle.
 dashboards:
 	@echo "Importing SigNoz dashboards..."
-	@bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$$(python3 scripts/proof/ports.py SIGNOZ_PORT)"
+	@SIGNOZ_EMAIL="$${SIGNOZ_EMAIL:-$$(sed -n 's/^SIGNOZ_EMAIL=//p' .env 2>/dev/null | tail -1)}" \
+	  SIGNOZ_PASSWORD="$${SIGNOZ_PASSWORD:-$$(sed -n 's/^SIGNOZ_PASSWORD=//p' .env 2>/dev/null | tail -1)}" \
+	  bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$$(python3 scripts/proof/ports.py SIGNOZ_PORT)"
 	@echo ""
 	@echo "Open SigNoz: http://localhost:$$(python3 scripts/proof/ports.py SIGNOZ_PORT) → Dashboards"
 
@@ -156,12 +148,12 @@ demo-down:
 	$(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
 
 down:
-	$(COMPOSE_FULL) --profile classic down 2>/dev/null || true
+	$(COMPOSE_FULL) down 2>/dev/null || true
 
 # Deletes the volumes too: the SigNoz account, dashboards and traces, and
 # the data of the targets.
 wipe:
-	$(COMPOSE_FULL) --profile classic down -v 2>/dev/null || true
+	$(COMPOSE_FULL) down -v 2>/dev/null || true
 
 status:
 	$(COMPOSE_FULL) ps 2>/dev/null || $(COMPOSE_TARGETS) ps
@@ -269,7 +261,7 @@ build:
 
 clean:
 	cargo clean
-	$(COMPOSE_FULL) --profile classic down -v 2>/dev/null || true
+	$(COMPOSE_FULL) down -v 2>/dev/null || true
 
 # ── topology / compliance-lineage demo proofs (single demo env) ──
 demo-topology: ## Run all 5 topology/compliance proof runs against the demo stack

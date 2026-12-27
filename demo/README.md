@@ -27,13 +27,15 @@ start as `install.sh`. It ends with the addresses: Krönika at
 <http://localhost:14318/>, the learn labs at **http://localhost:8088**, with
 the tour at <http://localhost:8088/tour/>, and SigNoz at
 <http://localhost:3301/>. Sign in to Krönika as `admin` with the password
-`admin`. It writes its tokens to `.env` when they are missing, the token
-tumult-mcp sends its journals with too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
+`admin`. The start also shows how to sign in to SigNoz. The first start takes
+a few minutes longer: SigNoz makes its tables. It writes its tokens to `.env`
+when they are missing, the token tumult-mcp sends its journals with too, and
+keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
-The limits of memory of the stack add up to 11.5 GB, 4 GB of them for
-SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 4 GB. `make demo`
+The limits of memory of the stack add up to 11 GB, 3.5 GB of them for
+SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 3.5 GB. `make demo`
 warns when Docker has less memory than the limits. The
 [README](../README.md#what-the-install-starts) lists every service with its
 limit.

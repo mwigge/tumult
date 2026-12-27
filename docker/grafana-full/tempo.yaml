@@ -1,4 +1,4 @@
-# Tempo — single-binary, local filesystem storage.
+# Tempo 3.x — single-binary, local filesystem storage.
 # Reference config for docker-compose.grafana-full.yml; not for production.
 
 server:
@@ -13,10 +13,32 @@ distributor:
         http:
           endpoint: 0.0.0.0:4318
 
-ingester:
-  max_block_duration: 5m
+# Counts the calls between services, and the calls, errors and durations of
+# each service, from the traces, and writes them to Mimir. The service map
+# of Grafana reads the first.
+metrics_generator:
+  registry:
+    external_labels:
+      source: tempo
+  storage:
+    path: /var/tempo/generator/wal
+    remote_write:
+      - url: http://mimir:9009/api/v1/push
+        send_exemplars: true
 
-compactor:
+overrides:
+  defaults:
+    metrics_generator:
+      processors: [service-graphs, span-metrics]
+
+# Traces are kept for one day. The scheduler plans the clean-up and the
+# worker does it, so both name the time.
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 24h
+backend_worker:
   compaction:
     block_retention: 24h
 

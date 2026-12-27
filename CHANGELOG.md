@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumult topology suggest` writes what one source declares, `file` by default, and no longer what other sources declare.
 - The MCP server does not start over HTTP with a shared token: `TUMULT_MCP_TOKEN`, `--token`, `TUMULT_MCP_AUTH_CONFIG`, `--auth-config` or the file `~/.tumult/mcp-auth.toml`. The message says which one is set and what to do: set `TUMULT_DAEMON_URL`, and give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents). Over stdio nothing changes. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
 - `./start.sh tumult` needs `TUMULT_MCP_DAEMON_URL`, and `./start.sh all` leaves the MCP server out without it. The fixed token `tumult-dev` is gone.
+- The SigNoz of the demo and of the observe bundle starts new. It moves from version 0.87, in an image of a third party, to the official images of version 0.157.2, and the new version can not read the old data. Krönika keeps all its data. `make demo` says so and names the old volumes, which stay until you delete them. See [Upgrade from Tumult 3.1.2](docker/signoz/README.md#upgrade-from-tumult-312).
+- The profile `classic` of `docker/docker-compose.observability.yml` and `make up-classic` are gone: Jaeger 1, Prometheus 2.51 and Grafana 10 get no fixes any more. Use `docker/docker-compose.grafana-full.yml`.
+- The dashboards in `docker/signoz/dashboards` need SigNoz 0.157 or newer.
 
 ### Added
 
@@ -37,6 +40,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumultd` told to stop names the runs it waits for. A second Ctrl+C or SIGTERM ends them, and each rolls back its fault.
 - The `linux-musl` programs ship without their symbols: `tumult` for x86_64 goes from 209 MB to about 174 MB.
 - The site is published with a release, and no more with each change of the docs.
+- SigNoz makes its first account by itself. `make demo` writes `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` to `.env`, shows them on a terminal, and imports the dashboards of Tumult. A second import adds no copies.
+- SigNoz is three services now, with read-only roots and no capabilities, and needs 3.5 GB at most in place of 4 GB. Its first start takes a few minutes longer.
+- The Grafana stack runs Grafana 13.4, Tempo 3.1, Mimir 3.2 and Loki 3.7, and every collector is 0.167.0. Each image is pinned by digest.
+- `scripts/check-distributions.py` checks ClickHouse and Grafana for security fixes, and stops a release when a tool of the observability stacks is more than 30 days behind.
 
 ### Fixed
 
@@ -46,6 +53,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A suggestion says "1 service depends on", and the fields of the author form keep their distance.
 - The images hold no test certificate of Debian (`ssl-cert-snakeoil`).
 - A release starts the chaos lab of its bundle before it is published.
+- The service map of the Grafana stack shows the services and their calls. Tempo now counts them, and a dashboard shows them.
+- The collectors for Grafana and SigNoz in `collector/` no longer rename every service to `tumult`. Only data without a service name gets that name.
+- The panels with p50, p90, p95 and p99 of the SigNoz dashboards show data: they asked for a metric name that SigNoz does not have.
+- The request history that the demo makes up for its SLOs says so, with `tumult.synthetic=true`, and never reaches SigNoz: the collector drops such spans, and `scripts/signoz-bulk-import.sh` leaves them out.
+- `scripts/signoz-bulk-import.sh` works with a new ClickHouse, which refused the events of the spans.
 
 ## [3.1.3] - 2026-12-28
 

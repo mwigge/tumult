@@ -38,7 +38,7 @@ processors:
         action: insert
 
 exporters:
-  otlphttp/tumultd:
+  otlp_http/tumultd:
     endpoint: ${env:TUMULTD_OTLP_ENDPOINT}
     headers:
       authorization: "Bearer ${env:TUMULTD_INGEST_TOKEN}"
@@ -48,8 +48,8 @@ service:
     traces/tumultd:
       receivers: [otlp, otelarrow]
       processors: [memory_limiter, resourcedetection/host, batch]
-      exporters: [otlphttp/tumultd]
+      exporters: [otlp_http/tumultd]
     logs/entity_events:
       receivers: [hostmetrics/entities]
       processors: [memory_limiter, resourcedetection/host, resource/demo, batch]
-      exporters: [otlphttp/tumultd]
+      exporters: [otlp_http/tumultd]

@@ -28,14 +28,16 @@ processors:
     limit_mib: 512
     spike_limit_mib: 128
 
+  # Data that names no service is of Tumult. A service that names itself
+  # keeps its name.
   resource:
     attributes:
       - key: service.name
         value: tumult
-        action: upsert
+        action: insert
 
 exporters:
-  otlp/signoz:
+  otlp_grpc/signoz:
     endpoint: signoz-otel-collector:4317
     tls:
       insecure: true
@@ -45,15 +47,15 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [otlp/signoz]
+      exporters: [otlp_grpc/signoz]
     metrics:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [otlp/signoz]
+      exporters: [otlp_grpc/signoz]
     logs:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [otlp/signoz]
+      exporters: [otlp_grpc/signoz]
 
   telemetry:
     logs:
