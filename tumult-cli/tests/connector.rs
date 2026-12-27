@@ -110,6 +110,8 @@ fn a_check_names_each_thing_the_key_may_not_read_and_fails() {
     assert!(text.contains("  services    the key may read them, but the tool warned"));
     assert!(text.contains("can not read all that the file asks for: alerts."));
     assert!(!text.contains("one store is off"), "{text}");
+    // Write back is off in this file, so there is nothing to say of it.
+    assert!(!text.contains("can not write"), "{text}");
 }
 
 #[test]
