@@ -13,6 +13,9 @@
 # day, 3 days ago. Then admin saves the SLOs and bob activates two of them
 # (the person who saves a draft may not activate it).
 #
+# The spans say that they are made up: their resource has the attribute
+# tumult.synthetic=true. Nothing sends such spans on to SigNoz.
+#
 # The OTLP/HTTP endpoint takes protobuf only, and this image has no Python,
 # so the request is encoded here: the shell writes each byte as an octal
 # escape into a text file, and one printf turns the file into the bytes.
@@ -83,6 +86,11 @@ kv_string() {
 kv_int() {
   field 1 "$(esc "$1")"
   field 2 "\\030$(varint "$2")"
+}
+# KeyValue with the value true.
+kv_true() {
+  field 1 "$(esc "$1")"
+  field 2 "\\020\\001"
 }
 
 # ── One day of requests ───────────────────────────────────────────────────
@@ -167,6 +175,7 @@ RESOURCE=$(field 1 "$(
   field 1 "$(kv_string service.name "$SERVICE")"
   field 1 "$(kv_string service.version 1.4.2)"
   field 1 "$(kv_string deployment.environment.name "$ENVIRONMENT")"
+  field 1 "$(kv_true tumult.synthetic)"
 )")
 
 if [ "${1:-}" = "--print-day" ]; then

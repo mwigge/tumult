@@ -11,10 +11,15 @@
 # Older snapshots stay next to the current one and are not read: each
 # snapshot holds every span.
 #
+# Made-up spans stay out: a span whose resource or attributes say
+# tumult.synthetic=true, such as the request history that the demo seeds for
+# its SLOs. They are not what a system did. The script says how many it left
+# out.
+#
 # Two transport modes:
 #   docker  SIGNOZ_DOCKER_CONTAINER=<name> — SQL runs via `docker exec` and
-#           each parquet file is staged into the container's user_files dir
-#           with `docker cp`. Works with the stock SigNoz containers, no
+#           the parquet file is written into the container's user_files dir.
+#           Works with the stock SigNoz containers, no
 #           extra mounts needed. This is the recommended mode.
 #   local   clickhouse-client on this machine — the parquet files must be
 #           readable by the ClickHouse *server* under its user_files
@@ -116,8 +121,8 @@ ch_query() {
 }
 
 # Stage one local parquet file where the server can read it; prints the
-# path to use inside file(). Docker mode: docker cp into user_files under
-# a flat name (snapshots__spans__<fingerprint>.parquet), in a folder of
+# path to use inside file(). Docker mode: a copy in user_files under a
+# flat name (snapshots__spans__<fingerprint>.parquet), in a folder of
 # this run. Local mode: SERVER_DIR/<relative-path> (must sit under
 # user_files).
 STAGE_DIR="signoz-bulk-import-$$"
@@ -126,7 +131,10 @@ stage_file() {
   flat="${rel//\//__}"
   if [[ -n "$DOCKER_CTR" ]]; then
     docker exec "$DOCKER_CTR" mkdir -p "/var/lib/clickhouse/user_files/${STAGE_DIR}" >/dev/null
-    docker cp "$src" "$DOCKER_CTR:/var/lib/clickhouse/user_files/${STAGE_DIR}/${flat}" >/dev/null
+    # Written inside the container, so the server may read it: the export is
+    # a file that only its owner reads, and `docker cp` keeps that.
+    # shellcheck disable=SC2016 # the shell of the container fills in $1
+    docker exec -i "$DOCKER_CTR" sh -c 'cat > "$1"' sh "/var/lib/clickhouse/user_files/${STAGE_DIR}/${flat}" <"$src" >/dev/null
     printf '%s/%s' "$STAGE_DIR" "$flat"
   else
     [[ -n "$SERVER_DIR" ]] || die "local mode needs PARQUET_SERVER_DIR (server-side path under user_files that maps to $LAKE_DIR)" 2
@@ -141,6 +149,15 @@ unstage_all() {
 trap unstage_all EXIT
 
 # ── SQL fragments ─────────────────────────────────────────────────
+# The columns of the snapshot that the queries read, with their types. A
+# newer ClickHouse would read `events` as an object of its JSON type, and
+# then refuse the list of events that it holds.
+COLUMNS="ts_ns Int64, trace_id String, span_id String, parent_span_id Nullable(String), span_name String, span_kind String, duration_ns Int64, status_code String, status_message String, service_name String, service_version Nullable(String), experiment_id Nullable(String), experiment_name Nullable(String), outcome_status Nullable(String), fault_type Nullable(String), fault_subtype Nullable(String), fault_severity Nullable(String), blast_radius Nullable(String), target_system Nullable(String), target_technology Nullable(String), target_environment Nullable(String), plugin_name Nullable(String), hypothesis_met Nullable(Bool), recovery_time_s Nullable(Float64), span_attrs Map(String, String), resource_attrs Map(String, String), events Nullable(String)"
+
+# Whether a row of the snapshot is a made-up span. Every query below that
+# imports or counts reads the snapshot through it.
+MADE_UP="('true' IN (CAST(resource_attrs AS Map(String, String))['tumult.synthetic'], CAST(span_attrs AS Map(String, String))['tumult.synthetic']))"
+
 # One SELECT mapped onto signoz_index_v3's insert columns (positional, so
 # the SELECT aliases only need to be unique — output aliases that would
 # shadow source columns get an _o suffix to avoid cyclic-alias errors).
@@ -204,7 +221,8 @@ SELECT
     JSONExtractArrayRaw(coalesce(events, '"''"'))) AS events_o,
   status_v = 2 AS has_error,
   '"'"'no'"'"' AS is_remote
-FROM file('"'"'__REF__'"'"', Parquet)
+FROM file('"'"'__REF__'"'"', Parquet, '"'"'__COLUMNS__'"'"')
+WHERE NOT __MADE_UP__
 '
 
 INDEX_COLS="(ts_bucket_start, resource_fingerprint, timestamp, trace_id, span_id, parent_span_id, name, kind, kind_string, duration_nano, status_code, status_message, status_code_string, attributes_string, attributes_number, attributes_bool, resources_string, events, has_error, is_remote)"
@@ -226,7 +244,8 @@ SELECT DISTINCT
          '"'"';host.name='"'"', if(res['"'"'host.name'"'"'] = '"''"', '"'"'unknown'"'"', res['"'"'host.name'"'"']),
          '"'"';hash='"'"', toString(cityHash64(labels))) AS fingerprint,
   toInt64(intDiv(coalesce(ts_ns, 0), 1800000000000) * 1800) AS seen_at_ts_bucket_start
-FROM file('"'"'__REF__'"'"', Parquet)
+FROM file('"'"'__REF__'"'"', Parquet, '"'"'__COLUMNS__'"'"')
+WHERE NOT __MADE_UP__
 '
 
 # ── Preflight ─────────────────────────────────────────────────────
@@ -286,6 +305,18 @@ snapshot_state() {
 }
 STATE="$(snapshot_state)"
 
+# "<spans to import> <made-up spans>" of the staged snapshot.
+count_spans() {
+  ch_query "SELECT countIf(NOT ${MADE_UP}), countIf(${MADE_UP}) FROM file('$1', Parquet, '${COLUMNS}')" | tr '\t' ' '
+}
+
+# Import the staged snapshot $2 with the INSERT line $1 and its SELECT $3.
+insert_spans() {
+  local select="${3//__REF__/$2}"
+  select="${select//__COLUMNS__/$COLUMNS}"
+  ch_query "INSERT INTO $1 ${select//__MADE_UP__/$MADE_UP}"
+}
+
 echo "=================================================================="
 echo " SigNoz bulk import — $([[ $DRY_RUN -eq 1 ]] && echo 'DRY RUN' || echo 'IMPORT')"
 echo " source:  $SNAPSHOT"
@@ -296,8 +327,9 @@ echo "=================================================================="
 # ── Dry run ───────────────────────────────────────────────────────
 if [[ $DRY_RUN -eq 1 ]]; then
   ref="$(stage_file "$SNAPSHOT" "$SNAPSHOT_REL")"
-  rows="$(ch_query "SELECT count() FROM file('${ref}', Parquet)")"
-  info "${SNAPSHOT_REL}: ${rows} rows, ${STATE} (ledger ${STATE_FILE})"
+  counted="$(count_spans "$ref")"
+  info "${SNAPSHOT_REL}: ${counted% *} rows, ${STATE} (ledger ${STATE_FILE})"
+  info "${counted#* } made-up spans (tumult.synthetic=true) stay out"
   if [[ $FORCE -eq 1 ]]; then warn "--force: ledger ignored, re-import duplicates rows"; fi
   exit 0
 fi
@@ -311,12 +343,14 @@ if [[ "$STATE" == refused ]]; then
   die "the ledger ${STATE_FILE} names an earlier import, and ${SNAPSHOT_REL} holds those spans too: importing it would store them twice. Use --force only into a SigNoz without the earlier import." 1
 fi
 ref="$(stage_file "$SNAPSHOT" "$SNAPSHOT_REL")"
-rows="$(ch_query "SELECT count() FROM file('${ref}', Parquet)")"
-ch_query "INSERT INTO ${CH_DB}.${INDEX_TABLE} ${INDEX_COLS} ${MAPPED_SELECT//__REF__/$ref}"
-ch_query "INSERT INTO ${CH_DB}.${RESOURCE_TABLE} (labels, fingerprint, seen_at_ts_bucket_start) ${RESOURCE_INSERT_SUFFIX//__REF__/$ref}"
+counted="$(count_spans "$ref")"
+rows="${counted% *}"
+insert_spans "${CH_DB}.${INDEX_TABLE} ${INDEX_COLS}" "$ref" "$MAPPED_SELECT"
+insert_spans "${CH_DB}.${RESOURCE_TABLE} (labels, fingerprint, seen_at_ts_bucket_start)" "$ref" "$RESOURCE_INSERT_SUFFIX"
 printf '%s\t%s\t%s\n' "$SNAPSHOT_REL" "$rows" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$STATE_FILE"
 
 echo ""
 echo "------------------------------------------------------------------"
 pass "imported $rows rows from ${SNAPSHOT_REL}"
+info "${counted#* } made-up spans (tumult.synthetic=true) stayed out"
 echo "------------------------------------------------------------------"
