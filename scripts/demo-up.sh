@@ -730,7 +730,8 @@ sign_in_hint() {
     echo "  'make demo-reset' deletes all the data of the demo, and all people sign in with $again again."
 }
 
-# How to sign in to SigNoz. It gives its account the password of each start.
+# How to sign in to SigNoz. At each start SigNoz gives its account the
+# password it is started with, so what this prints is the one it takes.
 signoz_hint() {
     [ "$SIGNOZ" = 1 ] || return 0
     where="It is SIGNOZ_PASSWORD in $(pwd)/$ENV_FILE."
