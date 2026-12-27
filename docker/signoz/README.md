@@ -96,9 +96,9 @@ as a dash. SigNoz does not start with another one. It takes a new
 `SIGNOZ_PASSWORD` at its next start. `make demo` shows the password of the
 table anywhere, and one of your own on a terminal only.
 
-## Upgrade from Tumult 3.1.2
+## Upgrade from Tumult 3.1.3
 
-Until 3.1.2 one image of a third party held SigNoz 0.87. The new version can
+Until 3.1.3 one image of a third party held SigNoz 0.87. The new version can
 not read its data, so **SigNoz starts new**: the old traces, metrics,
 dashboards and account do not show. Krönika keeps all its data.
 

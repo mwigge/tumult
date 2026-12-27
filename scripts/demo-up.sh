@@ -66,7 +66,7 @@ FORECAST_MIB=2048
 # The services of SigNoz, which SIGNOZ=0 leaves out: the UI, its database
 # and its collector.
 SIGNOZ_SERVICES="signoz signoz-clickhouse signoz-ingester"
-# The volumes of the SigNoz of Tumult 3.1.2 and before. The one of today can
+# The volumes of the SigNoz of Tumult 3.1.3 and before. The one of today can
 # not read them, so it starts with volumes of its own.
 OLD_SIGNOZ_VOLUMES="tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data"
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.

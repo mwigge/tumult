@@ -1362,7 +1362,7 @@ def env_value(text, key):
 # The services of SigNoz, which SIGNOZ=0 leaves out.
 SIGNOZ_SERVICES = ("signoz", "signoz-clickhouse", "signoz-ingester")
 WITHOUT_SIGNOZ = "".join(f" --scale {name}=0" for name in SIGNOZ_SERVICES)
-# The volumes of the SigNoz of Tumult 3.1.2 and before.
+# The volumes of the SigNoz of Tumult 3.1.3 and before.
 OLD_SIGNOZ = "tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data"
 MIB = 1 << 20
 GIB = 1 << 30

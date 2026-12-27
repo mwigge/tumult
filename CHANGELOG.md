@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumult topology suggest` writes what one source declares, `file` by default, and no longer what other sources declare.
 - The MCP server does not start over HTTP with a shared token: `TUMULT_MCP_TOKEN`, `--token`, `TUMULT_MCP_AUTH_CONFIG`, `--auth-config` or the file `~/.tumult/mcp-auth.toml`. The message says which one is set and what to do: set `TUMULT_DAEMON_URL`, and give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents). Over stdio nothing changes. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
 - `./start.sh tumult` needs `TUMULT_MCP_DAEMON_URL`, and `./start.sh all` leaves the MCP server out without it. The fixed token `tumult-dev` is gone.
-- The SigNoz of the demo and of the observe bundle starts new. It moves from version 0.87, in an image of a third party, to the official images of version 0.157.2, and the new version can not read the old data. Krönika keeps all its data. `make demo` says so and names the old volumes, which stay until you delete them. See [Upgrade from Tumult 3.1.2](docker/signoz/README.md#upgrade-from-tumult-312).
+- The SigNoz of the demo and of the observe bundle starts new. It moves from version 0.87, in an image of a third party, to the official images of version 0.157.2, and the new version can not read the old data. Krönika keeps all its data. `make demo` says so and names the old volumes, which stay until you delete them. See [Upgrade from Tumult 3.1.3](docker/signoz/README.md#upgrade-from-tumult-313).
 - The profile `classic` of `docker/docker-compose.observability.yml` and `make up-classic` are gone: Jaeger 1, Prometheus 2.51 and Grafana 10 get no fixes any more. Use `docker/docker-compose.grafana-full.yml`.
 - The dashboards in `docker/signoz/dashboards` need SigNoz 0.157 or newer.
 
@@ -34,8 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- The lake gets schema step 39. It gives the declared topology of an older lake to the source `file`, and changes nothing on the map.
-- The lake moves to schema v38: a new table `alert_events`, and the column `environment` on `tokens`. A stored token keeps working as it did. Back up the lake first: a 3.1.2 build refuses a v38 lake.
+- The lake moves from schema v37 to v39: a new table `alert_events`, the column `environment` on `tokens`, and two tables that keep the declared topology by source. The first open copies the lake, then upgrades it. A stored token keeps working as it did, and the topology you have goes to the source `file`, with no change on the map. Back up the lake first: a 3.1.3 build refuses a v39 lake. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
 - Outside production a test that an admin allowed also starts by itself when its method undoes its own fault and its rollbacks do the same, or when its steps only wait (`tumult-hold`). A test that was allowed before and waited until now starts at once. Production, a run that an agent asks for, and a test that nobody allowed stay as they were. See [When the undo is a step of the method](docs/guides/execution-bindings.md#when-the-undo-is-a-step-of-the-method).
 - `tumultd` told to stop names the runs it waits for. A second Ctrl+C or SIGTERM ends them, and each rolls back its fault.
 - The `linux-musl` programs ship without their symbols: `tumult` for x86_64 goes from 209 MB to about 174 MB.

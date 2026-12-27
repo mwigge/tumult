@@ -7,8 +7,19 @@ summary: "Every change of 3.1.4 that asks something of you: what changes, who it
 
 # Upgrade from 3.1.3 to 3.1.4
 
-Each row is one change. From 3.1.1 or older, read
+The lake moves from schema v37 to v39 when the new build opens it. Each row
+below is one change that asks something of you. From 3.1.1 or older, read
 [Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md) first.
+
+## Do it
+
+1. Do what your rows below say.
+2. Wait until no run is active. Stop `tumultd` and the MCP server.
+3. Back up the lake: `tumult store backup --output <dir>`. The first open also
+   copies the lake to `lake.duckdb.v37-to-v39.bak` beside it, so keep as much
+   disk free as the lake takes.
+4. Replace the services or their images, and start them.
+5. Check `GET /readyz` of the daemon: `"schema": 39`.
 
 ## The MCP server
 
@@ -29,3 +40,36 @@ another name and give it to the stdio server alone, with
 
 Production, a run that an agent asks for, and a test that nobody allowed stay
 as they were.
+
+## The declared topology
+
+The topology you have belongs to the source `file` after the upgrade.
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| An import replaces what its own source declared, no longer the whole declared topology | Who imports the files of several teams or tools | Nothing, while no import names a source: each replaces the last, as before. To keep the teams apart, name each: `tumult topology import <file> --source <name>`. See [Declare your topology](../guides/chaosgraph.md#declare-your-topology) |
+| `tumult topology import` ends its line with the source | Scripts that read that line | Read the new end of the line |
+| `tumult topology suggest` writes what one source declares, `file` by default | Who writes the whole declared topology to a file with it | Run it once for each source, with `--source` |
+
+## Images and compose files
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| SigNoz moves from 0.87 to 0.157.2, and starts new: it can not read its old data. Krönika keeps all its data | The demo, and the observe bundle | Nothing. `make demo` names the old volumes. See [how to delete them](https://github.com/mwigge/tumult/blob/main/docker/signoz/README.md#upgrade-from-tumult-313) |
+| SigNoz has an account from the start: `admin@tumult.local` with the password `Tumult-local-1` | Who made an account of their own in SigNoz | Sign in with that one, or set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` in `.env`. Values that are there stay |
+| `make demo` stops when `SIGNOZ_PASSWORD` of `.env` is one that SigNoz refuses | A password under 12 characters, or without an upper case letter, a lower case letter, a digit or a sign | Correct it, or delete the line |
+| The profile `classic` and `make up-classic` are gone | Who runs Jaeger, Prometheus and Grafana from `docker/docker-compose.observability.yml` | Use `docker/docker-compose.grafana-full.yml`. See [the Grafana stack](../guides/grafana-stack.md) |
+| The dashboards of `docker/signoz/dashboards` need SigNoz 0.157 or newer | Who imports them into a SigNoz of their own | Upgrade that SigNoz first |
+
+## Go back
+
+A 3.1.3 build refuses a lake of schema v39. Stop Tumult, copy
+`lake.duckdb.v37-to-v39.bak` to a new name and point `TUMULT_LAKE_PATH` at it.
+Then put the old binaries or images and the old settings back. Runs made after
+the upgrade are not in that copy.
+
+3.1.2 and 3.1.3 also refuse a bindings file that holds `vars`, and then no run
+starts. 3.1.4 writes `vars` for a test that you allow with values.
+Before you go back, take each `vars` out of
+[the bindings file](../guides/execution-bindings.md), such as
+`lake.execution-bindings.json`.
