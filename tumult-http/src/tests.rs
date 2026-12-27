@@ -1218,19 +1218,23 @@ async fn sample_sends_its_requests_one_after_another_and_gives_the_nearest_rank_
 }
 
 #[tokio::test]
-async fn a_sample_of_one_request_waits_for_no_gap() {
+async fn a_sample_waits_for_no_gap_before_its_first_request() {
     let server = HttpStub::start(|_| Reply::text(200, "work"));
-    let started = Instant::now();
+    let two = serde_json::json!({"url": server.url("/"), "count": 2, "gap_ms": 1000});
 
-    call(
-        "sample",
-        serde_json::json!({"url": server.url("/"), "count": 2, "gap_ms": 1000}),
-    )
-    .await
-    .unwrap();
+    // One gap between the two, and none before the first: a gap before the
+    // first too takes 2 s each time. A slow machine is only late now and then.
+    let mut shortest = Duration::MAX;
+    for _ in 0..5 {
+        let started = Instant::now();
+        call("sample", two.clone()).await.unwrap();
+        shortest = shortest.min(started.elapsed());
+        if shortest < Duration::from_secs(2) {
+            break;
+        }
+    }
 
-    // One gap between the two, and none before the first.
-    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(shortest < Duration::from_secs(2), "{shortest:?}");
 }
 
 #[tokio::test]
