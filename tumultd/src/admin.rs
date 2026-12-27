@@ -822,7 +822,8 @@ mod tests {
             bind_guard_of_a_demo(&writer, &store).unwrap();
 
             assert_eq!(token_count(&store), 0, "{name} {role} {disabled}");
-            let ignored = capture.snapshot().named("auth.bootstrap.token.ignored");
+            let logs = capture.snapshot();
+            let ignored = logs.named("auth.bootstrap.token.ignored");
             assert_eq!(ignored.len(), 1);
             assert_eq!(ignored[0]["reason"], "no_admin");
         }
@@ -871,7 +872,8 @@ mod tests {
             env.set("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD", "admin-password-1");
             let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
             super::enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318"), rules).unwrap();
-            let created = capture.snapshot().named("auth.bootstrap.admin.created");
+            let logs = capture.snapshot();
+            let created = logs.named("auth.bootstrap.admin.created");
             assert_eq!(created.len(), 1);
             let message = created[0]["message"].as_str().unwrap();
             assert!(message.contains(said), "{message}");
