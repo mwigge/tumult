@@ -76,7 +76,7 @@ impl SourceParams {
     fn source(&self) -> Result<TopologySource, ApiError> {
         self.source
             .as_deref()
-            .map_or_else(|| Ok(TopologySource::default()), |name| named_source(name))
+            .map_or_else(|| Ok(TopologySource::default()), named_source)
     }
 }
 
