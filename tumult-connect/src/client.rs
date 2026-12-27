@@ -97,33 +97,42 @@ impl Client {
         path: &str,
         fill: impl Fn(RequestBuilder) -> RequestBuilder + Send + Sync,
     ) -> Result<Value, Problem> {
-        let mut tried = 1;
-        loop {
-            let once = self.once(method, path, &fill);
-            let answer = tokio::time::timeout(self.limits.time, once)
-                .await
-                .unwrap_or(Err(Problem::TooSlow(self.limits.time)));
-            let problem = match answer {
-                Ok(value) => return Ok(value),
+        let mut pause = self.limits.pause;
+        for _ in 1..self.limits.tries {
+            let problem = match self.in_time(method, path, &fill).await {
+                Ok(answer) => return Ok(answer),
                 Err(problem) => problem,
             };
-            let Some(pause) = self.pause_after(&problem, tried) else {
+            let Some(wait) = self.wait_after(&problem, pause) else {
                 return Err(problem);
             };
-            tokio::time::sleep(pause).await;
-            tried += 1;
+            tokio::time::sleep(wait).await;
+            pause *= 2;
         }
+        self.in_time(method, path, &fill).await
     }
 
-    /// The pause before the next try, or `None` when there is none.
-    fn pause_after(&self, problem: &Problem, tried: u32) -> Option<Duration> {
-        if tried >= self.limits.tries || !problem.may_pass() {
+    /// How long to wait before the next try: as long as the server asks for,
+    /// else `pause`. `None` when another try is of no use, or is too far
+    /// away.
+    fn wait_after(&self, problem: &Problem, pause: Duration) -> Option<Duration> {
+        if !problem.may_pass() {
             return None;
         }
-        let pause = problem
-            .retry_after()
-            .unwrap_or_else(|| self.limits.pause * 2_u32.saturating_pow(tried - 1));
-        (pause <= self.limits.longest_pause).then_some(pause)
+        let wait = problem.retry_after().unwrap_or(pause);
+        (wait <= self.limits.longest_pause).then_some(wait)
+    }
+
+    /// One try, within the time of the limits.
+    async fn in_time(
+        &self,
+        method: &Method,
+        path: &str,
+        fill: &(impl Fn(RequestBuilder) -> RequestBuilder + Send + Sync),
+    ) -> Result<Value, Problem> {
+        tokio::time::timeout(self.limits.time, self.once(method, path, fill))
+            .await
+            .unwrap_or(Err(Problem::TooSlow(self.limits.time)))
     }
 
     /// One try. The key is read here, so a new key needs no restart.

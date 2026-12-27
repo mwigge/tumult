@@ -52,6 +52,7 @@ fn a_file_gives_each_connector_as_it_is_written_and_write_back_is_off_when_not_s
     };
     assert_eq!(demo.name, "signoz-demo");
     assert_eq!(demo.kind, Kind::Signoz);
+    assert_eq!(demo.kind.title(), "SigNoz");
     assert_eq!(demo.url.as_str(), "http://signoz:8080/");
     assert_eq!(demo.environment, "demo");
     assert_eq!(demo.key_file, Path::new("/etc/tumult/keys/signoz"));

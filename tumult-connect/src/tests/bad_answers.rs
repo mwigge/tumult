@@ -71,6 +71,7 @@ async fn each_bad_answer_has_its_own_problem_and_repeats_no_word_of_the_server()
             } else {
                 quick().time
             },
+            tries: 1,
             ..quick()
         };
         let server = signs_in_with([reply]);
@@ -128,9 +129,14 @@ async fn a_server_that_asks_to_wait_is_asked_again_after_that_wait() {
     let busy = Reply::json(429, "{}").with_header("retry-after", "1");
     let good = Reply::json(200, r#"{"status":"success","data":{"name":"x"}}"#);
     let server = signs_in_with([busy, good]);
+    // The longest pause is still a pause to wait for.
+    let limits = Limits {
+        longest_pause: Duration::from_secs(1),
+        ..quick()
+    };
     let started = Instant::now();
 
-    let checked = Operator::new().source(&server, quick()).check().await;
+    let checked = Operator::new().source(&server, limits).check().await;
 
     assert_eq!(checked.unwrap().signed_in_as.as_str(), "x");
     assert!(started.elapsed() >= Duration::from_secs(1));
