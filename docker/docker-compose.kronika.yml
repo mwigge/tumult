@@ -258,8 +258,8 @@ services:
         CT='content-type: application/json'
         # The declared topology: every system the demo experiments test, as
         # a service with its dependencies (demo/kronika/topology.toml). The
-        # daemon replaces the whole declared topology, so a second seed
-        # changes nothing.
+        # daemon replaces what the source `file` declared, so a second seed
+        # adds nothing.
         if curl -sf -X POST "$$API/topology" -H "$$AUTH" -H 'content-type: application/toml' --data-binary @/topology.toml > /dev/null; then
           echo "=== seed: declared topology loaded"
         else

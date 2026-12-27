@@ -162,6 +162,31 @@ One row per edge of the ChaosGraph: a link from one node to another, written by 
 | `ts` | `BIGINT` | no | When the run that wrote the edge started, in ns since 1970 UTC. 0 for coverage gap edges. | `1797611217688391000` |
 | `attrs` | `JSON` | yes | More facts about the edge, as JSON, such as the strength of an evidences edge. | `{}` |
 
+## `topology_services`
+
+One row per service that one source of the declared topology declares. A service of two sources has two rows, and one node in graph_nodes.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `source` | `VARCHAR` | no | Who declares it: file for an import that names no source, else the name the import gave. | `team-shop` |
+| `service` | `VARCHAR` | no | The name of the service. Its node is `svc:` and this name. | `checkout` |
+| `owner` | `VARCHAR` | yes | The owner this source names. NULL when it names none. | `team-shop` |
+| `tier` | `VARCHAR` | yes | The tier this source names. NULL when it names none. | `service` |
+| `position` | `BIGINT` | no | The place of the service in the file of the source. | `0` |
+| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.3. | `1798383845000000000` |
+
+## `topology_dependencies`
+
+One row per dependency that one source of the declared topology declares. It is one depends_on edge in graph_edges, whatever the number of its sources.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `source` | `VARCHAR` | no | Who declares it, as in topology_services. | `team-shop` |
+| `service` | `VARCHAR` | no | The service that needs the other one. | `checkout` |
+| `depends_on` | `VARCHAR` | no | The service it needs. | `ledger` |
+| `position` | `BIGINT` | no | The place of the dependency in the file of the source. | `0` |
+| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.3. | `1798383845000000000` |
+
 ## `agentic_runs`
 
 One row per run of an AI agent test.

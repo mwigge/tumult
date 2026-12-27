@@ -406,6 +406,7 @@ class LakeVersion(RepoTest):
             '{"sublabel": "v28-to-v32.bak"}\n{"sublabel": "schema v32"}\n',
         )
         self.write("docs/releases/3.0.7.md", "Writes `lake.duckdb.v26-to-v28.bak`.\n")
+        self.write("docs/security/upgrade-to-3-0-7.md", "See `v26-to-v28.bak`.\n")
         self.assertEqual(self.errors(), [])
 
     def test_an_upgrade_or_a_picture_of_an_older_schema_fails(self):

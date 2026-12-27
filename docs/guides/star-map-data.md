@@ -60,13 +60,14 @@ empty.
 | `risks` | object | `open`, `suppressed`, `worst`, the suppression and `recommended` | `{"open": 1}` |
 | `rollup` | object | Of an entity or an org unit: the systems below, the untested ones, failed runs, risks, gaps | `{"systems": 1, "untested_systems": 1}` |
 | `declared` | bool | Known only from a declaration: a manifest, the topology or the register | `false` |
+| `declared_by` | list | Of a service in the declared topology: each source, what it says and when it was imported. `imported_at_ns` is `null` for an import before 3.1.3 | `[{"source": "file", "owner": "team-shop", "tier": null, "imported_at_ns": 1798383845000000000}]` |
 | `last_seen_ns` | int | The last span of a service or a system | |
 | `liveness` | text | Of a workload or a host that entity events report: `live`, `expired`, `gone` | `live` |
 | `technology` | text | What an external peer is | `postgresql` |
 | `details` | list | What telemetry says a host, a service or a peer is | see [details](star-map-telemetry.md#what-a-host-a-service-and-a-peer-say-about-themselves) |
 | `slo`, `slo_count` | object, int | How an SLO node stands; the SLOs of a service | |
 | `dora` | object | Of an external peer: the critical or important functions that reach it | `{"critical_functions": 1}` |
-| `flags` | list | `malformed_id`, `multiple_owners`, `owner_conflict` | `["malformed_id"]` |
+| `flags` | list | `malformed_id`, `multiple_owners`, `owner_conflict`, `sources_differ` | `["malformed_id"]` |
 | `conflict` | bool | Two entity ids were reported for this service | `false` |
 
 ## What an edge holds
@@ -77,6 +78,7 @@ empty.
 | `from`, `to` | text | Node ids | `svc:checkout`, `svc:ledger` |
 | `rel` | text | `owns`, `implements`, `calls`, `runs_on`, `depends_on`, `tested_by`, `broke`, `covers`, `measures` | `calls` |
 | `source` | text | Where it was learned, see below | `observed` |
+| `declared_by` | list | Of `depends_on` only: each source that declares it, and when | `[{"source": "file", "imported_at_ns": 1798383845000000000}]` |
 | `weight`, `errors`, `avg_duration_ns` | numbers | Of `calls` only: the calls, the errors and the mean time | `1`, `0` |
 
 When two sources give the same edge, the first one in this table wins:
@@ -88,7 +90,8 @@ When two sources give the same edge, the first one in this table wins:
 | `evidence` | runs and manual records |
 | `declared` | `org.yaml` (units, assignments and functions), manifests or a topology file |
 
-In the page, the tooltip of an edge ends with its source. The drawer of a
+In the page, the tooltip of an edge ends with its source, and for a
+`depends_on` edge with who declared it. The drawer of a
 node only a declaration names says "Known from a declaration only; not
 seen in telemetry."
 

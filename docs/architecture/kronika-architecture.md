@@ -80,8 +80,8 @@ The size limits of the gRPC port are in
 | Who may write? | One process at a time. It holds the lock `lake.duckdb.lock`, and a running daemon holds it all the time |
 | What if the daemon runs? | A CLI command that writes stops with an error. One that only reads works. Import through `TUMULT_DAEMON_URL`, and get a report from `GET /report` |
 | Who can read the file? | Its owner only. DuckDB does not encrypt it, so keep it on an encrypted disk |
-| Which schema? | v37 since 3.1.2. `GET /readyz` shows it |
-| What does an upgrade do? | It copies the lake file first, such as `lake.duckdb.v34-to-v37.bak`, then runs each missing step in one transaction. A build does not write a lake that a newer build made |
+| Which schema? | v39 since 3.1.3. `GET /readyz` shows it |
+| What does an upgrade do? | It copies the lake file first, such as `lake.duckdb.v37-to-v39.bak`, then runs each missing step in one transaction. A build does not write a lake that a newer build made |
 | Is there an export? | Every 24 hours (`KRONIKA_LAKE_INTERVAL`), to Parquet files without users, sessions and tokens. Nothing is deleted by itself |
 
 Take `tumult store backup` before an upgrade too: the copy is on the same
@@ -105,7 +105,7 @@ disk. More: [the lake and its upgrades](../operate/lake.md) and
 | Service changes | `service_changes`, recorded by a person or a CI job through `POST /api/changes` |
 | Register of information | `roi_imports`, `roi_functions`, `roi_providers`, `roi_service_links`, `roi_assessments` |
 | Entities and versions | `entity_versions`, written only with `KRONIKA_ENTITY_EVENTS` set; `service_version_sightings`, `sightings_backfill` |
-| Graph | `graph_nodes`, `graph_edges` |
+| Graph | `graph_nodes`, `graph_edges`, `topology_services`, `topology_dependencies` |
 | Autopilot | `autopilot_decisions`, `autopilot_events`, `autopilot_change_events` |
 | Agentic runs | `agentic_runs`, `agentic_contract_outcomes`, `agentic_fault_applications`, `agentic_replay_outcomes` |
 | Webhooks | `webhooks`, `webhook_cursors`, `webhook_dead_letters` |

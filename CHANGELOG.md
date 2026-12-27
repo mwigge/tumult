@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Breaking changes
+
+- An import of a topology replaces what its own source declared, no longer the whole declared topology. An import that names no source is the source `file`, so a setup with one file works as before. `tumult topology import` now ends its line with the source.
+- `tumult topology suggest` writes what one source declares, `file` by default, and no longer what other sources declare.
+
+### Added
+
+- `tumult topology import --source <name>` keeps the declared topology of each team or tool apart. `tumult topology list` shows who declared what, and `tumult topology remove <source>` takes one source away.
+- `POST /api/topology?source=`, `GET /api/topology/sources` and `DELETE /api/topology/sources/{source}` do the same through the daemon.
+- The Star Map says who declared a service and a dependency, and when. When two sources name another owner or tier for a service, it shows both and flags it. `tumult_topology_import` and `tumult_topology_map` name the sources too.
+
+### Changed
+
+- The lake gets schema step 39. It gives the declared topology of an older lake to the source `file`, and changes nothing on the map.
+
 ## [3.1.2] - 2026-12-27
 
 An experiment now runs only the tools Tumult provides, and an agent asks for a run in place of starting one. Read [Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md) before you upgrade: it has one row for each breaking change, with who it touches and what to do.

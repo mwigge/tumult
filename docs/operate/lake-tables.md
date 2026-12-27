@@ -142,6 +142,7 @@ only. See [Data portability](../guides/data-portability.md).
 | `run_slo_impacts` | SLO a run named: bad events, budget burned, band at start | `experiment_id`, `slo_id` | yes |
 | `evidence_attachments` | File or link added to a run or a manual record | `experiment_id` | yes |
 | `graph_nodes`, `graph_edges` | Node and edge of the ChaosGraph. A run is the node `run:<experiment_id>` | `id`, `src`, `dst`, `run_id` | yes |
+| `topology_services`, `topology_dependencies` | Service, or dependency, that one source declares. The declared nodes and edges of the graph are made from them | `source`, `service` | yes |
 | `agentic_runs` and three `agentic_*` tables | Run of an AI agent test, its contracts, faults and replays | `run_id`, `experiment_id` | yes |
 
 Every column, its type and an example: [Lake column reference](../reference/lake/index.md).

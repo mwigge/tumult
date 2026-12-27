@@ -21,7 +21,7 @@ What one row of each table is, and a run traced through them:
 
 | Page | Tables and views |
 |---|---|
-| [A run and its evidence](runs.md) | `experiments`, `activity_results`, `probe_samples`, `nfr_verdicts`, `load_results`, `graph_nodes`, `graph_edges`, the four `agentic_*` tables |
+| [A run and its evidence](runs.md) | `experiments`, `activity_results`, `probe_samples`, `nfr_verdicts`, `load_results`, `graph_nodes`, `graph_edges`, `topology_services`, `topology_dependencies`, the four `agentic_*` tables |
 | [Runs the daemon starts](daemon.md) | `run_registry`, `experiment_drafts`, `runs`, `run_audit`, `approval_requests`, `approval_decisions`, `run_schedules`, `run_recovery_plans`, `run_execution_pins`, the three `webhook*` tables |
 | [Telemetry](telemetry.md) | `spans`, `logs`, the three `metric_*` tables, `service_version_sightings`, `sightings_backfill`, `service_changes`, `entity_versions` |
 | [SLOs](slos.md) | `slo_definitions`, `slo_daily`, `run_slo_impacts` |

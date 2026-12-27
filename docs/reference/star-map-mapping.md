@@ -57,7 +57,7 @@ A suggestion is never evidence. How each kind gets on the map is on
 | `implements` | service or component to entity; entity to system | telemetry, declared | none | none | none | none; [B_02.02](https://eur-lex.europa.eu/eli/reg_impl/2024/2956/oj) links a contracted ICT service to a function, not a system |
 | `calls` | service to service or ext node | observed | a parent span and its child in two services; a `CLIENT` span for an ext node | none | [`calls`](https://docs.dynatrace.com/docs/semantic-dictionary/model/smartscape) | none |
 | `runs_on` | service, component or system to workload; service to host | telemetry, declared | the [`k8s.*`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/k8s/) resource attributes of the service; for a host, the `host.id` on the resource of its spans | none | [`runs_on`](https://docs.dynatrace.com/docs/semantic-dictionary/model/smartscape) | none |
-| `depends_on` | service to service | declared: the topology file | none | [`dependsOn`](https://backstage.io/docs/features/software-catalog/well-known-relations) | none | none; [Art. 8(1)](https://eur-lex.europa.eu/eli/reg/2022/2554/oj) asks you to document dependencies |
+| `depends_on` | service to service | declared: the topology files, by source | none | [`dependsOn`](https://backstage.io/docs/features/software-catalog/well-known-relations) | none | none; [Art. 8(1)](https://eur-lex.europa.eu/eli/reg/2022/2554/oj) asks you to document dependencies |
 | `tested_by` | system to definition or run; run to definition | evidence | none | none | none | none |
 | `broke` | definition or run to system | evidence | none | none | none | none |
 | `covers` | definition or manual record to article | evidence, declared | none | none | none | none |

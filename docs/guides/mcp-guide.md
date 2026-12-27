@@ -918,7 +918,7 @@ each of them, by name:
 | `tumult_gameday_run` | always: it runs faults |
 | `tumult_autopilot_run` | `execute=true` |
 | `tumult_autopilot_respond` | `approve=true` |
-| `tumult_topology_import` | always: it replaces the declared topology |
+| `tumult_topology_import` | always: it replaces what its `source` declared, `file` when none is named |
 
 | Tool | What keeps it safe |
 |---|---|
