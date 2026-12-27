@@ -4,6 +4,7 @@
 import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pty
@@ -3447,6 +3448,21 @@ class ChaosLabLiveJobTests(unittest.TestCase):
 BUNDLE = "tumult-chaos-lab-v9.9.9"
 
 
+def write_archive(folder, machine, size=None):
+    """The archive of tumult v9.9.9 for machine, with programs that hold its
+    name. With a size, tumult claims that many bytes."""
+    name = f"tumult-v9.9.9-{machine}-unknown-linux-musl"
+    with tarfile.open(folder / f"{name}.tar.gz", "w:gz") as archive:
+        for program in ("tumult-net-proxyd", "tumult"):
+            member = tarfile.TarInfo(f"{name}/{program}")
+            member.size = len(machine)
+            if size and program == "tumult":
+                member.size = size
+                archive.addfile(member)
+                continue
+            archive.addfile(member, io.BytesIO(machine.encode()))
+
+
 def build_bundle(folder):
     """Run the bundle step of release.yml in folder, as for a tag v9.9.9."""
     git_dir = subprocess.run(
@@ -3457,8 +3473,7 @@ def build_bundle(folder):
     ).stdout.strip()
     (folder / "release").mkdir()
     for machine in ("x86_64", "aarch64"):
-        name = f"tumult-v9.9.9-{machine}-unknown-linux-musl.tar.gz"
-        (folder / "release" / name).write_text(machine)
+        write_archive(folder / "release", machine)
     (folder / "scripts").mkdir()
     shutil.copy(ROOT / "scripts/pin-lab.py", folder / "scripts")
     env = dict(os.environ, GITHUB_REF="refs/tags/v9.9.9", GIT_DIR=git_dir)
@@ -3490,12 +3505,37 @@ class ChaosLabBundleTests(unittest.TestCase):
         text = (Path(self.folder.name) / "unpacked" / path).read_text()
         self.assertIn('VERSION = "9.9.9"\n', text)
         for machine in ("x86_64", "aarch64"):
-            checksum = hashlib.sha256(machine.encode()).hexdigest()
+            name = f"tumult-v9.9.9-{machine}-unknown-linux-musl.tar.gz"
+            data = (Path(self.folder.name) / "release" / name).read_bytes()
+            checksum = hashlib.sha256(data).hexdigest()
             self.assertRegex(text, rf'"{machine}",\s+"{checksum}"')
         with zipfile.ZipFile(
             Path(self.folder.name) / "release" / f"{BUNDLE}.zip"
         ) as archive:
             self.assertEqual(archive.read(path).decode(), text)
+
+    def test_a_release_whose_lab_can_not_take_its_tumult_stops(self):
+        """The lab of 3.1.2 refused its own Tumult: it had grown past a limit."""
+        for size, passes in ((209_134_312, True), (500_000_001, False)):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as folder:
+                folder = Path(folder)
+                write_archive(folder, "x86_64", size)
+                write_archive(folder, "aarch64")
+                installer = folder / "install_tumult.py"
+                shutil.copy(ROOT / "chaos-lab/scripts/install_tumult.py", installer)
+                done = subprocess.run(
+                    [sys.executable, "-B", str(ROOT / "scripts/pin-lab.py")]
+                    + ["9.9.9", str(folder), str(installer)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if passes:
+                    # The archive only claims the size, so its end is missing.
+                    self.assertNotIn("over the", done.stderr)
+                else:
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertIn("over the 500000000", done.stderr)
 
     def test_a_release_has_the_chaos_lab_as_a_zip_and_a_tar_gz(self):
         self.assertEqual(self.files, [f"{BUNDLE}.tar.gz", f"{BUNDLE}.zip"])
