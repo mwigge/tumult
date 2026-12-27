@@ -464,4 +464,5 @@ jobs:
       - run: python3 scripts/test-check-doc-density.py
       - run: python3 scripts/test-check-kronika-pages.py
       - run: python3 scripts/test-check-pr-body.py
+      - run: python3 scripts/test-coverage-parts.py
       - run: python3 scripts/test-quality-gates.py
