@@ -1,0 +1,87 @@
+// The Alerts page and the alerts of a run: how the receiver reads, how an
+// alert reads, and the lines that connect Alertmanager. The texts of an
+// alert come from another tool. The page shows them as text, and never
+// makes a link of an address that is not on the web.
+
+import { fmtAgo, fmtDuration } from './api';
+import type { Alert, AlertReceiver, AlertState } from './types';
+
+/** The guide that connects Alertmanager and Grafana. */
+export const ALERTS_GUIDE_URL = 'https://tumult.rs/guides/receive-alerts.html';
+
+/** What a Viewer is told about the text it does not see. */
+export const ALERTS_OUTLINE_NOTE =
+    'Your role reads the names, services and times. An Operator also reads the labels and the description.';
+
+/** What the page lists: the open alerts, the ones that ended, or both. */
+export const ALERT_STATES: readonly { value: AlertState | 'all'; label: string }[] = [
+    { value: 'all', label: 'all' },
+    { value: 'open', label: 'open' },
+    { value: 'past', label: 'past' },
+];
+
+/** The kinds of tool that send alerts. */
+export const ALERT_SOURCES = [
+    { value: 'all', label: 'all' },
+    { value: 'alertmanager', label: 'Alertmanager' },
+    { value: 'grafana', label: 'Grafana' },
+] as const;
+
+/** The name of the tool `source`. */
+export const sourceLabel = (source: Alert['source']): string =>
+    source === 'grafana' ? 'Grafana' : 'Alertmanager';
+
+/** What the state of the receiver means, and what to do. */
+export function receiverText(receiver: AlertReceiver): string {
+    const last = receiver.last_notice_ns;
+    const heard = last === null ? '' : ` The last alert came ${fmtAgo(last)}.`;
+    switch (receiver.state) {
+        case 'off':
+            return `No token for alerts yet, so no tool can send any.${heard}`;
+        case 'unknown':
+            return 'There is a token for alerts, and no alert came yet.';
+        case 'degraded':
+            return `The last message could not be stored. The sender tries again.${heard}`;
+        default:
+            return heard.trim();
+    }
+}
+
+/** Whether an alert is open or ended. */
+export const alertState = (alert: Alert): AlertState =>
+    alert.resolved_at_ns === null ? 'open' : 'past';
+
+/** How long an alert was open, or `null` while it is. */
+export const alertLasted = (alert: Alert): string | null =>
+    alert.resolved_at_ns === null ? null : fmtDuration(alert.resolved_at_ns - alert.started_at_ns);
+
+/** The time to detect, in words: "fired 42.0s after the fault". */
+export const detectedText = (afterNs: number): string =>
+    `fired ${fmtDuration(afterNs)} after the fault`;
+
+/** The alert that saw the fault of a run first. */
+export function firstAlert(alerts: readonly Alert[]): Alert | null {
+    const after = (alert: Alert) => alert.run?.detected_after_ns ?? Infinity;
+    return alerts.reduce<Alert | null>(
+        (first, alert) => (first === null || after(alert) < after(first) ? alert : first),
+        null,
+    );
+}
+
+/** The lines of `alertmanager.yml` that send every alert to the Tumult at `origin`. */
+export const alertmanagerConfig = (origin: string): string => `route:
+  routes:
+    - receiver: tumult
+      continue: true
+
+receivers:
+  - name: tumult
+    webhook_configs:
+      - url: ${origin}/api/alerts/alertmanager
+        send_resolved: true
+        max_alerts: 1000
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/tumult-token
+`;

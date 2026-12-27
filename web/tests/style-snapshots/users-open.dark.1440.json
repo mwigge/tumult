@@ -127,6 +127,16 @@
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚑ Incidents\" > span": {
       "display": "block"
     },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\" > span": {
+      "display": "block"
+    },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◴ SLOs\"": {
       "color": "rgb(139, 152, 165)",
       "display": "flex",
@@ -863,6 +873,16 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
+    "div.shell > main[main].main > div.panel #3 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"FOR\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
     "div.shell > main[main].main > div.panel #3 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"CREATED\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
@@ -924,6 +944,10 @@
       "padding": "8px 12px"
     },
     "div.shell > main[main].main > div.panel #3 > table[table].data > tr[row] > td[cell] \"admin\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #3 > table[table].data > tr[row] > td[cell] \"the API\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
@@ -1021,7 +1045,27 @@
       "display": "flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #3 > input[spinbutton] \"Expires in days (optional)\"": {
+    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #3 > select[combobox] \"What the token is for\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #4": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.panel #3 > form[form].create > label[LabelText] #4 > input[spinbutton] \"Expires in days (optional)\"": {
       "color": "rgb(216, 222, 228)",
       "font-family": "Arial",
       "font-size": "13px",

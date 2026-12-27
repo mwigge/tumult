@@ -2,6 +2,8 @@
 // and the end of a run also for the chart bands.
 
 import type {
+    AlertReceiver,
+    AlertState,
     ApprovalTier,
     DrState,
     DrVerdict,
@@ -187,6 +189,24 @@ export const TONES = {
     level: { spine: 'ok', target: 'warn', none: 'fail' },
     /** The band of a posture score. */
     band: { good: 'ok', fair: 'warn', poor: 'fail' },
+    /** Whether an alert of another tool is open. */
+    alert: { open: 'warn', past: 'neutral' } satisfies Record<AlertState, Tone>,
+    /** The severity a team gave an alert, by the words teams use. */
+    alertlevel: {
+        critical: 'fail',
+        page: 'fail',
+        high: 'fail',
+        error: 'fail',
+        warning: 'warn',
+        medium: 'warn',
+    },
+    /** How the receiver of alerts is. */
+    receiver: {
+        up: 'ok',
+        degraded: 'warn',
+        unknown: 'neutral',
+        off: 'neutral',
+    } satisfies Record<AlertReceiver['state'], Tone>,
     /** The state of an API token. */
     token: { active: 'ok', expired: 'warn', revoked: 'fail' },
     /** What a step of the catalogue does: an action changes the target, a probe reads it. */

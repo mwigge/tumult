@@ -243,6 +243,24 @@ const EXPECTED: Record<ToneKind, [string, Tone][]> = {
         ['protect', 'fail'],
         ['freeze', 'fail'],
     ],
+    alert: [
+        ['open', 'warn'],
+        ['past', 'neutral'],
+    ],
+    alertlevel: [
+        ['critical', 'fail'],
+        ['page', 'fail'],
+        ['high', 'fail'],
+        ['error', 'fail'],
+        ['warning', 'warn'],
+        ['medium', 'warn'],
+    ],
+    receiver: [
+        ['up', 'ok'],
+        ['degraded', 'warn'],
+        ['unknown', 'neutral'],
+        ['off', 'neutral'],
+    ],
     medal: [
         ['gold', 'ok'],
         ['silver', 'warn'],

@@ -14,6 +14,7 @@
     import ApprovalActions from '#lib/components/ApprovalActions.svelte';
     import AuditTimeline from '#lib/components/AuditTimeline.svelte';
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
+    import RunAlerts from '#lib/components/RunAlerts.svelte';
     import RunImpactPanel from '#lib/components/RunImpactPanel.svelte';
     import RunWhy from '#lib/components/RunWhy.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
@@ -264,6 +265,7 @@
     </Panel>
 
     {#if run.experiment_id && !active}
+        <RunAlerts run={run.experiment_id} />
         <RunImpactPanel runId={id} />
     {/if}
 

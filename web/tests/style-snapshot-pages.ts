@@ -23,6 +23,7 @@ import type {
     Webhook,
 } from '../src/lib/types';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
+import { alertList, noticed, NO_ALERTS, OPEN } from './alerts-data';
 import { answerOf, fullLake } from './dr-data';
 import { article24SloCost, dora, maturity, tree } from './dora-data';
 import {
@@ -553,6 +554,8 @@ const tokens: ApiToken[] = [
         last_used_at_ns: NOW_NS - HOUR_NS,
         revoked: false,
         expires_at_ns: null,
+        kind: 'api',
+        environment: null,
     },
 ];
 
@@ -746,6 +749,12 @@ export const PAGES: SnapshotPage[] = [
                 error: 'no SLO demo-app-demo-get-orders-availability',
             }),
         },
+    },
+    {
+        name: 'alerts',
+        path: '/alerts',
+        heading: 'Alerts',
+        api: { '/api/alerts': alertList([OPEN, noticed('exp-1', 42)]) },
     },
     {
         name: 'incidents',
@@ -1029,6 +1038,14 @@ const failed = new Refusal(500, { error: 'lake query failed' });
  * own.
  */
 export const STATES: SnapshotPage[] = [
+    {
+        name: 'alerts-connect',
+        path: '/alerts',
+        shows: 'no alert yet',
+        phoneToo: true,
+        heading: 'Alerts',
+        api: { '/api/alerts': NO_ALERTS },
+    },
     stateOf('manual', {
         name: 'manual-plans-open',
         path: '/manual?tab=plans',
@@ -1298,7 +1315,8 @@ export async function serve(
     page: SnapshotPage,
 ): Promise<string[]> {
     const missing: string[] = [];
-    const table: Record<string, Answer> = { '/api/me': me, ...page.api };
+    // The page of a run asks for its alerts: no tool sends any here.
+    const table: Record<string, Answer> = { '/api/me': me, '/api/alerts': NO_ALERTS, ...page.api };
     await browser.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
         const answer = table[url.pathname];
