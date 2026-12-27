@@ -275,9 +275,11 @@ An empty cell means this pass has no note on it.
 - The test targets, SigNoz and the Grafana stack follow the same variable and
   are on 127.0.0.1 without it.
 - The demo and test compose files use fixed passwords: `admin`, `demo`,
-  `tumult` and `tumult_test`. `make demo` writes a password of its own for
-  SigNoz to `.env`. The observe bundle has a fixed one, `Tumult-local-1`,
-  unless `SIGNOZ_PASSWORD` names another.
+  `tumult` and `tumult_test`.
+- SigNoz has a known password too, in the demo and in the observe bundle:
+  `Tumult-local-1` of `admin@tumult.local`, unless `SIGNOZ_PASSWORD` names
+  another. In the demo its port is on 127.0.0.1 only. In the observe bundle,
+  set your own password before you open the port with `TUMULT_BIND_ADDRESS`.
 
 The demo has tokens of users for MCP:
 

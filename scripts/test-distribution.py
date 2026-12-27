@@ -251,6 +251,7 @@ def run_on_a_pipe(command, **options):
 # What the launcher and the installer print for the password of a new demo,
 # and for one that a person chose when their output is not a terminal.
 SHOWN = "  User:      admin\n  Password:  admin\n"
+SIGNOZ_SHOWN = "  User:      admin@tumult.local\n  Password:  Tumult-local-1\n"
 NOT_SHOWN = "Password:  not shown: this output is not a terminal\n"
 
 
@@ -1108,8 +1109,8 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("Demo stack started", before)
         # The password of a new demo is no secret: a pipe gets it too.
         self.assertEqual(after.count(SHOWN), 1)
-        # The one of SigNoz is no fixed one, so a pipe does not get it.
-        self.assertEqual(after.count(NOT_SHOWN), 1)
+        self.assertEqual(after.count(SIGNOZ_SHOWN), 1)
+        self.assertNotIn("not shown", after)
         self.assertIn("Sign in to Krönika", after)
 
     def test_installer_leaves_the_web_ui_credentials_for_their_owner_only(self):
@@ -1766,23 +1767,66 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn("demo-check --mode populate SIGNOZ=0\n", calls)
         self.assertNotIn("import-dashboards", calls)
         self.assertNotIn("http://localhost:3301/", result.stdout)
+        self.assertNotIn("Sign in to SigNoz", result.stdout)
         self.assertIn("SIGNOZ=1 make demo", result.stdout)
 
-    def test_a_start_gives_signoz_an_account_once_and_keeps_it(self):
-        # SigNoz makes the account at its start, so no one signs up in the
-        # browser. It does not start with a password it finds weak.
-        result, env, _ = run_demo_up(SET_ENV)
+    def test_every_new_demo_has_the_one_known_password_of_signoz(self):
+        # The .env of a new demo names it, and compose takes the same one for
+        # an older .env that names none.
+        _, env, _ = run_demo_up()
+        signoz = stack_services()["signoz"]
+        for key, known in (
+            ("SIGNOZ_EMAIL", "admin@tumult.local"),
+            ("SIGNOZ_PASSWORD", "Tumult-local-1"),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(env_value(env, key), known)
+                self.assertIn(f"${{{key}:-{known}}}", signoz)
+        older, kept, _ = run_demo_up(SET_ENV)
+        self.assertEqual(older.returncode, 0, older.stderr)
+        self.assertIn(SIGNOZ_SHOWN, older.stdout)
+        self.assertNotIn("SIGNOZ_PASSWORD", kept)
+
+    def test_an_older_env_keeps_the_password_that_was_made_for_signoz(self):
+        made = "Sz1-0123456789abcdef0123456789abcdef"
+        text = f"{SET_ENV}SIGNOZ_EMAIL=me@example.test\nSIGNOZ_PASSWORD={made}\n"
+        for run in (run_on_a_terminal, run_on_a_pipe):
+            with self.subTest(run=run.__name__):
+                result, env, _ = run_demo_up(text, run=run)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(env_value(env, "SIGNOZ_PASSWORD"), made)
+                self.assertEqual(env_value(env, "SIGNOZ_EMAIL"), "me@example.test")
+                self.assertNotIn("Tumult-local-1", result.stdout)
+
+    def test_the_hints_show_the_password_that_signoz_takes_from_the_shell(self):
+        # Compose takes the one of the shell before the one of .env.
+        result, _, _ = run_demo_up(
+            SET_ENV + "SIGNOZ_PASSWORD=Of-the-env-file-1\n",
+            ["--hints"],
+            env={"SIGNOZ_PASSWORD": "Of-the-shell-1"},
+            run=run_on_a_terminal,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
-        password = env_value(env, "SIGNOZ_PASSWORD")
-        for kind in (r".{12,}", r"[A-Z]", r"[a-z]", r"[0-9]", r"-"):
-            with self.subTest(kind=kind):
-                self.assertRegex(password, kind)
-        self.assertRegex(env_value(env, "SIGNOZ_EMAIL"), r"^\S+@\S+\.\S+$")
-        again, kept, _ = run_demo_up(env)
-        self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual(env_value(kept, "SIGNOZ_PASSWORD"), password)
-        other, second, _ = run_demo_up(SET_ENV)
-        self.assertNotEqual(env_value(second, "SIGNOZ_PASSWORD"), password)
+        self.assertIn("  Password:  Of-the-shell-1\n", result.stdout)
+        self.assertIn("  It is SIGNOZ_PASSWORD of your shell.\n", result.stdout)
+        self.assertNotIn("Of-the-env-file-1", result.stdout)
+
+    def test_each_page_that_opens_signoz_says_how_to_sign_in(self):
+        for name in (
+            "README.md",
+            "Makefile",
+            "start.sh",
+            "demo/README.md",
+            "docker/README.md",
+            "docker/signoz/README.md",
+            "docs/get-started/other-ways-to-run.md",
+            "docs/guides/observability-setup.md",
+            "docs/security-assessment.md",
+        ):
+            with self.subTest(page=name):
+                text = (ROOT / name).read_text()
+                self.assertIn("admin@tumult.local", text)
+                self.assertIn("Tumult-local-1", text)
 
     def test_a_password_that_signoz_refuses_stops_the_start_before_anything(self):
         for weak in (
@@ -2000,8 +2044,9 @@ class DemoSignInTests(unittest.TestCase):
                     "password.\n",
                     result.stdout,
                 )
-                # The one of Krönika, and the one of SigNoz.
+                self.assertIn(SIGNOZ_SHOWN, result.stdout)
                 self.assertEqual(result.stdout.count("Password:"), 2)
+                self.assertNotIn("not shown", result.stdout)
                 for key in OLD_KEYS:
                     self.assertNotIn(key, env)
 

@@ -87,7 +87,8 @@ every page.
 
 An order service under load, SigNoz at <http://localhost:3301>, the web UI
 at <http://localhost:14318/> and the learn labs at <http://localhost:8088>,
-which start with the tour: see [Take the tour](take-the-tour.md). One fault
+which start with the tour: see [Take the tour](take-the-tour.md). Sign in to
+SigNoz as `admin@tumult.local` with the password `Tumult-local-1`. One fault
 per domain has already run when it opens. Its memory limits add up to
 11 GB; `SIGNOZ=0 make demo` leaves SigNoz out and needs 3.5 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).

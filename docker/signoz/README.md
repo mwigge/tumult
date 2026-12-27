@@ -82,17 +82,19 @@ more. We run 26.8, which gets them until August 2027.
 ## The account
 
 SigNoz makes its first account at the start, so nobody signs up in the
-browser:
+browser. The demo and the observe bundle have the same one, for this machine
+only:
 
-| Stack | Email | Password |
-|---|---|---|
-| The demo | `SIGNOZ_EMAIL` of `.env` | `SIGNOZ_PASSWORD` of `.env`. `make demo` writes one of its own, and shows it on a terminal |
-| The observe bundle | `admin@tumult.local` | `Tumult-local-1`, for local tests only |
+| Email | Password |
+|---|---|
+| `admin@tumult.local` | `Tumult-local-1` |
 
-Set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` to choose your own. A password has 12
-characters or more, with an upper case letter, a lower case letter, a digit
-and a sign such as a dash. SigNoz does not start with another one. It takes
-a new `SIGNOZ_PASSWORD` at its next start.
+Set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` to choose your own: in `.env` for the
+demo, in your shell for the observe bundle. A password has 12 characters or
+more, with an upper case letter, a lower case letter, a digit and a sign such
+as a dash. SigNoz does not start with another one. It takes a new
+`SIGNOZ_PASSWORD` at its next start. `make demo` shows the password of the
+table anywhere, and one of your own on a terminal only.
 
 ## Upgrade from Tumult 3.1.2
 

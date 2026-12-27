@@ -295,8 +295,8 @@ services:
       SIGNOZ_SQLSTORE_SQLITE_PATH: /var/lib/signoz/signoz.db
       # The first account, so SigNoz asks for no sign-up in the browser.
       # Its password has 12 characters or more, with an upper case letter, a
-      # lower case letter, a digit and a sign. The one given here is for
-      # LOCAL TESTING ONLY; make demo writes one of its own to .env.
+      # lower case letter, a digit and a sign. The one given here is known
+      # to everyone, for LOCAL TESTING ONLY, and .env can name another.
       SIGNOZ_USER_ROOT_ENABLED: "true"
       SIGNOZ_USER_ROOT_EMAIL: ${SIGNOZ_EMAIL:-admin@tumult.local}
       SIGNOZ_USER_ROOT_PASSWORD: ${SIGNOZ_PASSWORD:-Tumult-local-1}

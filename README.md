@@ -211,11 +211,12 @@ cannot reach it.
 |---|---|
 | <http://localhost:14318/> | Krönika. Sign in as `admin` with the password `admin` |
 | <http://localhost:8088/> | The learn labs |
-| <http://localhost:3301/> | SigNoz, with the dashboards of Tumult. Sign in with `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` of `.env` |
+| <http://localhost:3301/> | SigNoz, with the dashboards of Tumult. Sign in as `admin@tumult.local` with the password `Tumult-local-1` |
 
 The other people of the demo have the same password. `DEMO_PASSWORD` in
 `.env` sets another one for a new demo: see
 [the people of the demo](docs/get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+`SIGNOZ_PASSWORD` in `.env` sets another one for SigNoz.
 
 The memory limits add up to 11 GB, 3.5 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.5 GB. These are limits, not what the stack uses. `make

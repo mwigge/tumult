@@ -89,7 +89,7 @@ if [ $# -eq 0 ]; then
     echo ""
     echo "Stack ready:"
     echo "  Chaos targets:  PG :15432  Redis :16379  Kafka :19092  SSH :12222"
-    echo "  SigNoz UI:      http://localhost:3301"
+    echo "  SigNoz UI:      http://localhost:3301  (admin@tumult.local, Tumult-local-1)"
     echo "  OTLP endpoint:  http://localhost:14317"
 elif [ "$1" = "all" ]; then
     start_bundle infra
@@ -111,7 +111,7 @@ elif [ "$1" = "all" ]; then
     echo ""
     echo "Full stack ready:"
     echo "  Chaos targets:  PG :15432  Redis :16379  Kafka :19092  SSH :12222"
-    echo "  SigNoz UI:      http://localhost:3301"
+    echo "  SigNoz UI:      http://localhost:3301  (admin@tumult.local, Tumult-local-1)"
     echo "  OTLP endpoint:  http://localhost:14317"
     [ -z "${MCP}" ] || echo "  Tumult MCP:     ${MCP}"
 elif [ "$1" = "down" ]; then

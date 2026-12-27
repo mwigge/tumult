@@ -80,7 +80,7 @@ failure and leaves the stack up.
 | `demo-postgres-standby` | A streaming standby of demo-postgres, the target of `examples/postgres-failover.toon` | none |
 | `demo-app` | Purpose-built axum order service, OTel-instrumented | 8080:8080 |
 | `demo-sshd` | sshd container as the ssh fault target (reuse `docker/Dockerfile.sshd`) | 2222:22 |
-| `signoz` | Observability UI (traces, metrics, dashboards), on by default, not with `SIGNOZ=0`. The official community image, with its first account from `.env` | 3301:8080 |
+| `signoz` | Observability UI (traces, metrics, dashboards), on by default, not with `SIGNOZ=0`. The official community image, with its first account from `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` of `.env` | 3301:8080 |
 | `signoz-clickhouse` | The ClickHouse of SigNoz, with the Keeper inside (`docker/signoz/Dockerfile`) | none |
 | `signoz-ingester` | The collector of SigNoz. It makes the tables at the first start, which takes a few minutes | none |
 | `tumult-collector` | OTel collector. It reads `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-1.yaml` (SigNoz kept in the pipelines, the default) or `signoz-0.yaml` (`SIGNOZ=0`). By default the traces go to both SigNoz and tumultd | No OTLP host port; 18888:8888, its self-telemetry |
@@ -242,11 +242,13 @@ What `make demo-check` runs:
 
 On by default; `SIGNOZ=0` leaves it out. Reuse
 `docker/signoz/dashboards/*.json` + `import-dashboards.sh` (import against
-http://localhost:3301). `make demo` writes the account to `.env` as
-`SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD`, SigNoz makes it at its start, and the
-import signs in with it. Made-up spans (`tumult.synthetic=true`), such as the
-request history of `demo/kronika/slos/seed-slos.sh`, never reach SigNoz. The headline dashboards are experiment-phases,
-experiments-overview, postgres and resilience-score.
+http://localhost:3301). Its account is `admin@tumult.local` with the password
+`Tumult-local-1`, unless `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` of `.env` name
+another. SigNoz makes it at its start, the import signs in with it, and the
+hints of `make demo` show it. Made-up spans (`tumult.synthetic=true`), such as
+the request history of `demo/kronika/slos/seed-slos.sh`, never reach SigNoz.
+The headline dashboards are experiment-phases, experiments-overview, postgres
+and resilience-score.
 
 ## Ports summary (host, all on 127.0.0.1)
 

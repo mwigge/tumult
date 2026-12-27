@@ -14,9 +14,9 @@
 # install.sh runs it in two parts, so the addresses are in its last lines:
 #   sh scripts/demo-up.sh --start-only   write .env and start the stack
 #   sh scripts/demo-up.sh --hints        print the addresses and what to try
-# The hints show the password admin of a new demo anywhere: it is no secret.
-# They show a DEMO_PASSWORD of your own on a terminal only, and never a
-# password that Krönika refuses.
+# The hints show the passwords of a new demo anywhere: they are no secret.
+# They show a DEMO_PASSWORD or a SIGNOZ_PASSWORD of your own on a terminal
+# only, and never a password that Krönika refuses.
 # make demo-check runs `sh scripts/demo-up.sh --check`: delete all the data,
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
@@ -39,10 +39,11 @@
 # is the token tumult-mcp sends the journals of its runs to Krönika with:
 # once tumultd is up, this script asks it for an operator token, and asks
 # again when tumultd no longer knows the token of .env. .env also keeps
-# SIGNOZ (1, the default, or 0: no SigNoz), the account of SigNoz
-# (SIGNOZ_EMAIL and SIGNOZ_PASSWORD) and COMPOSE_PROFILES. A value of
+# SIGNOZ (1, the default, or 0: no SigNoz) and COMPOSE_PROFILES. A value of
 # the command line goes into .env, so the next start and docker compose by
-# hand use it too. These are credentials for a local demo only.
+# hand use it too. SIGNOZ_EMAIL and SIGNOZ_PASSWORD are the account of SigNoz:
+# admin@tumult.local and Tumult-local-1, unless .env names others. These are
+# credentials for a local demo only.
 #
 # Each host port of the stack is a setting of .env, such as
 # DEMO_POSTGRES_PORT (.env.example names them all). Before it deletes or
@@ -84,6 +85,9 @@ esac
 KRONIKA_DATA="--filter label=com.docker.compose.project=tumult-demo --filter label=com.docker.compose.volume=tumult-kronika-data"
 # The password of every person of a new demo, unless .env has another one.
 DEFAULT_PASSWORD=admin
+# The account of SigNoz, as compose has it. SigNoz refuses a short password.
+DEFAULT_SIGNOZ_EMAIL=admin@tumult.local
+DEFAULT_SIGNOZ_PASSWORD=Tumult-local-1
 
 # tumult-mcp gets the token of .env, and the people the password of .env.
 # Compose would take one of the caller's shell first.
@@ -181,8 +185,8 @@ docker buildx version >/dev/null 2>&1 || {
 }
 
 secret() { head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
-# Set KEY to VALUE in .env. The values are hex, letters, commas, dashes
-# and an email address only, so they are safe in the sed expression. .env holds the password of
+# Set KEY to VALUE in .env. The values are hex, letters, commas and dashes
+# only, so they are safe in the sed expression. .env holds the password of
 # admin and the tokens, so only its owner may read it, and a rewrite keeps
 # it so.
 set_value() {
@@ -261,7 +265,7 @@ say_signoz_is_new() {
 # another one.
 check_signoz_password() {
     [ "$SIGNOZ" = 1 ] || return 0
-    password="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}"
+    password="$(setting SIGNOZ_PASSWORD "$DEFAULT_SIGNOZ_PASSWORD")"
     strong=1
     [ "${#password}" -ge 12 ] || strong=0
     case "$password" in *[A-Z]*) ;; *) strong=0 ;; esac
@@ -269,7 +273,7 @@ check_signoz_password() {
     case "$password" in *[0-9]*) ;; *) strong=0 ;; esac
     case "$password" in *[!A-Za-z0-9]*) ;; *) strong=0 ;; esac
     [ "$strong" = 0 ] || return 0
-    echo "SigNoz does not start with the SIGNOZ_PASSWORD of $ENV_FILE. It needs 12 characters or more, with an upper case letter, a lower case letter, a digit and a sign such as a dash. Correct it, or delete the line and make demo writes a new one." >&2
+    echo "SigNoz does not start with the SIGNOZ_PASSWORD of $ENV_FILE. It needs 12 characters or more, with an upper case letter, a lower case letter, a digit and a sign such as a dash. Correct it, or delete the line: the password is then $DEFAULT_SIGNOZ_PASSWORD." >&2
     exit 2
 }
 
@@ -588,8 +592,6 @@ fi
 chmod 600 "$ENV_FILE"
 set_if_empty KRONIKA_BOOTSTRAP_TOKEN "kro_demo_seed_$(secret)"
 set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
-set_if_empty SIGNOZ_EMAIL "admin@tumult.local"
-set_if_empty SIGNOZ_PASSWORD "Sz1-$(secret)"
 read_settings
 read_password
 check_sign_in_rules
@@ -691,8 +693,22 @@ who_keeps_a_password() {
     echo "${keep#, }"
 }
 
-# What the hints say about the sign-in: a password only when it works, and
-# one that is not the default only on a terminal.
+# Print the password $1. One that is not the default $2 goes to a terminal
+# only, as a log or a pipe may be kept or shared, and $3 says where it is.
+show_password() {
+    if [ "$1" = "$2" ]; then
+        echo "  Password:  $1"
+        return 0
+    fi
+    if [ -t 1 ]; then
+        echo "  Password:  $1"
+    else
+        echo "  Password:  not shown: this output is not a terminal"
+    fi
+    echo "  $3"
+}
+
+# What the hints say about the sign-in: a password only when it works.
 sign_in_hint() {
     where="It is DEMO_PASSWORD in $(pwd)/$ENV_FILE."
     if ! keep="$(who_keeps_a_password)"; then
@@ -703,17 +719,7 @@ sign_in_hint() {
     [ "$DEMO_PASSWORD" = "$DEFAULT_PASSWORD" ] || again="DEMO_PASSWORD of $ENV_FILE"
     case ", $keep," in
         *", admin,"*) echo "  Password:  the one admin has in this demo" ;;
-        *)
-            if [ "$DEMO_PASSWORD" = "$DEFAULT_PASSWORD" ]; then
-                echo "  Password:  $DEFAULT_PASSWORD"
-            elif [ -t 1 ]; then
-                echo "  Password:  $DEMO_PASSWORD"
-                echo "  $where"
-            else
-                echo "  Password:  not shown: this output is not a terminal"
-                echo "  $where"
-            fi
-            ;;
+        *) show_password "$DEMO_PASSWORD" "$DEFAULT_PASSWORD" "$where" ;;
     esac
     if [ -z "$keep" ]; then
         echo "  learner, reviewer, second-admin and bob have the same password."
@@ -724,17 +730,15 @@ sign_in_hint() {
     echo "  'make demo-reset' deletes all the data of the demo, and all people sign in with $again again."
 }
 
-# How to sign in to SigNoz. A log or a pipe may be kept or shared, so there
-# the hints only name the file and the key.
+# How to sign in to SigNoz. It gives its account the password of each start.
 signoz_hint() {
     [ "$SIGNOZ" = 1 ] || return 0
-    shown="not shown: this output is not a terminal"
-    [ ! -t 1 ] || shown="$(value SIGNOZ_PASSWORD)"
+    where="It is SIGNOZ_PASSWORD in $(pwd)/$ENV_FILE."
+    [ -z "${SIGNOZ_PASSWORD:-}" ] || where="It is SIGNOZ_PASSWORD of your shell."
     echo ""
     echo "Sign in to SigNoz, to see the traces and the dashboards of Tumult:"
-    echo "  User:      $(value SIGNOZ_EMAIL)"
-    echo "  Password:  $shown"
-    echo "  It is SIGNOZ_PASSWORD in $(pwd)/$ENV_FILE."
+    echo "  User:      $(setting SIGNOZ_EMAIL "$DEFAULT_SIGNOZ_EMAIL")"
+    show_password "$(setting SIGNOZ_PASSWORD "$DEFAULT_SIGNOZ_PASSWORD")" "$DEFAULT_SIGNOZ_PASSWORD" "$where"
 }
 
 # After the lines of a start, a blank line comes first.

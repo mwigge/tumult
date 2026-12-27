@@ -40,7 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumultd` told to stop names the runs it waits for. A second Ctrl+C or SIGTERM ends them, and each rolls back its fault.
 - The `linux-musl` programs ship without their symbols: `tumult` for x86_64 goes from 209 MB to about 174 MB.
 - The site is published with a release, and no more with each change of the docs.
-- SigNoz makes its first account by itself. `make demo` writes `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` to `.env`, shows them on a terminal, and imports the dashboards of Tumult. A second import adds no copies.
+- SigNoz makes its first account by itself: `admin@tumult.local` with the password `Tumult-local-1`, in the demo and in the observe bundle. `make demo` shows it and imports the dashboards of Tumult. A second import adds no copies. `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` in `.env` set another account, and one that is there stays.
 - SigNoz is three services now, with read-only roots and no capabilities, and needs 3.5 GB at most in place of 4 GB. Its first start takes a few minutes longer.
 - The Grafana stack runs Grafana 13.4, Tempo 3.1, Mimir 3.2 and Loki 3.7, and every collector is 0.167.0. Each image is pinned by digest.
 - `scripts/check-distributions.py` checks ClickHouse and Grafana for security fixes, and stops a release when a tool of the observability stacks is more than 30 days behind.

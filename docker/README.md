@@ -70,6 +70,8 @@ tumult run examples/redis-chaos.toon
 open http://localhost:3301                     # the traces in SigNoz
 ```
 
+Sign in to SigNoz as `admin@tumult.local` with the password `Tumult-local-1`.
+
 The PostgreSQL failover and restore examples need the demo stack, not the
 lab: see [the demo](../demo/README.md#the-dr-examples-and-the-demo-gameday).
 

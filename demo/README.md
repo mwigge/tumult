@@ -27,10 +27,11 @@ start as `install.sh`. It ends with the addresses: Krönika at
 <http://localhost:14318/>, the learn labs at **http://localhost:8088**, with
 the tour at <http://localhost:8088/tour/>, and SigNoz at
 <http://localhost:3301/>. Sign in to Krönika as `admin` with the password
-`admin`. The start also shows how to sign in to SigNoz. The first start takes
-a few minutes longer: SigNoz makes its tables. It writes its tokens to `.env`
-when they are missing, the token tumult-mcp sends its journals with too, and
-keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `make ui`,
+`admin`, and to SigNoz as `admin@tumult.local` with the password
+`Tumult-local-1`. The first start takes a few minutes longer: SigNoz makes its
+tables. It writes its tokens to `.env` when they are missing, the token
+tumult-mcp sends its journals with too, and keeps `SIGNOZ` and
+`COMPOSE_PROFILES` there. `make ui`,
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
