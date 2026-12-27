@@ -408,3 +408,29 @@ test('the page Approvals lists the allowed tests, and Remove asks first', async 
     await expect(panel).toContainText('No test is allowed yet.');
     expect(seen.removed).toEqual(['b-0']);
 });
+
+test('one test with two values is two lines that tell which is which', async ({ page }) => {
+    const line = (id: string, vars: Json) => ({
+        id,
+        name: 'a test',
+        registry_id: 'reg-a',
+        env: 'dev',
+        target: null,
+        bound_by: 'sam',
+        bound_at_ns: 1,
+        vars,
+    });
+    const bindings = [line('b-1', { for_s: '3', host: 'db' }), line('b-2', { for_s: '30' })];
+    await daemon(page, { then: {} });
+    await page.route('**/api/bindings', (route) =>
+        route.fulfill({ json: { count: 2, bindings, you_may_change: true } }),
+    );
+    await page.goto('/approvals#allowed-tests');
+
+    const panel = page.getByTestId('allowed-tests');
+    await expect(panel.getByRole('row').nth(1)).toContainText('with for_s=3, host=db');
+    await expect(panel.getByRole('row').nth(2)).toContainText('with for_s=30');
+    await expect(
+        panel.getByRole('button', { name: 'Remove a test in dev with for_s=30' }),
+    ).toBeVisible();
+});

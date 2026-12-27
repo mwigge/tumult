@@ -3,7 +3,7 @@
     // when, and Remove for an admin. It is a part of the page Approvals.
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import { allowedBy } from '#lib/allowed.js';
+    import { allowedBy, withValues } from '#lib/allowed.js';
     import type { AllowedTest, AllowedTests } from '#lib/types.js';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -86,6 +86,10 @@
                 </thead>
                 <tbody>
                     {#each list.bindings as test, i (i)}
+                        {@const values = withValues(test)}
+                        {@const which = [test.name, 'in', test.env, values]
+                            .filter(Boolean)
+                            .join(' ')}
                         <tr>
                             <td>
                                 {#if test.name && test.registry_id}
@@ -95,6 +99,7 @@
                                 {:else}
                                     not named in the file
                                 {/if}
+                                {#if values}<div class="hint values">{values}</div>{/if}
                             </td>
                             <td>{test.env}</td>
                             <td>{test.target ?? '—'}</td>
@@ -108,8 +113,8 @@
                                         <button
                                             class="btn danger"
                                             aria-label={asksId === test.id
-                                                ? `Confirm: remove ${test.name} in ${test.env}`
-                                                : `Remove ${test.name} in ${test.env}`}
+                                                ? `Confirm: remove ${which}`
+                                                : `Remove ${which}`}
                                             disabled={busy}
                                             onclick={() => remove(test)}
                                         >
@@ -126,3 +131,10 @@
         {#if rowError}<State kind="error">{rowError}</State>{/if}
     </Panel>
 </div>
+
+<style>
+    .values {
+        /* A value is as long as its author made it. */
+        overflow-wrap: anywhere;
+    }
+</style>

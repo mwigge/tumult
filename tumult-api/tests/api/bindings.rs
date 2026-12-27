@@ -232,6 +232,33 @@ async fn an_allowed_test_that_only_waits_starts_alone_and_an_agent_waits_for_an_
     assert_eq!(run["state"], "queued", "{run}");
     let done = ended(base, &p.root, run["run_id"].as_str().unwrap()).await;
     assert!(done["run"]["allowed"].is_string(), "{done}");
+
+    // The list names who asked, as the page of each run does: with an
+    // approval request and without one.
+    let (_, list) = get_auth(base, "/api/runs", &p.root).await;
+    let asked = |run: &Value| run["requested_by"].clone();
+    let listed: Vec<Value> = list["runs"].as_array().unwrap().iter().map(asked).collect();
+    assert_eq!(listed, ["olga", "root"], "{list}");
+    assert_eq!(done["run"]["requested_by"], "olga", "{done}");
+}
+
+/// One test with two values is two lines, and each says which one it is.
+#[tokio::test]
+async fn an_allowed_test_says_with_which_values() {
+    let p = on_a_test_server().await;
+    let toon = "title: a wait\nconfiguration: {}\nmethod[1]:\n  - name: \"wait ${for_s}\"\n    \
+                activity_type: probe\n    provider:\n      type: native\n      plugin: \
+                tumult-hold\n      function: noop\n";
+    let id = register(&p.srv.base, &p.root, toon).await;
+    for seconds in ["3", "30"] {
+        let test = json!({"registry_id": id, "env": "dev", "vars": {"for_s": seconds}});
+        let (status, made) = ask(&p, &p.root, PATH, test).await;
+        assert_eq!(status, 201, "{made}");
+        assert_eq!(made["binding"]["vars"], json!({"for_s": seconds}), "{made}");
+    }
+    let vars = |one: &Value| one["vars"]["for_s"].clone();
+    let listed: Vec<Value> = clicked(&p, &p.root).await.iter().map(vars).collect();
+    assert_eq!(listed, ["3", "30"]);
 }
 
 /// The runs of a schedule may start with nobody who looks at them, so an
