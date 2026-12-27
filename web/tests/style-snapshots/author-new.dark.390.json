@@ -199,6 +199,7 @@
     "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #2": {
       "display": "grid",
       "grid-template-columns": "1fr",
+      "margin": "16px 0px 0px",
       "gap": "16px"
     },
     "div.shell > main[main].main > div.panel #2 > div.grid.cols-2 #2 > label[LabelText]": {

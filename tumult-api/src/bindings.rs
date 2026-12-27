@@ -106,6 +106,7 @@ fn shown(binding: &Binding) -> Value {
         "bound_by": binding.bound_by,
         "bound_at_ns": binding.bound_at_ns,
         "with_token": binding.with_token,
+        "vars": binding.vars,
     })
 }
 
@@ -153,6 +154,7 @@ pub async fn create(
         version: Some(def.content_hash),
         tools: Some(tools),
         with_token: principal.by_token,
+        vars: req.vars.into_iter().collect(),
     };
     let db_path = std::sync::Arc::clone(&state.db_path);
     let (binding, changed) = on_the_file(move || bindings::add(&db_path, new))

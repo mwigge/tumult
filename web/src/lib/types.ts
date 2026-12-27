@@ -1831,6 +1831,8 @@ export interface AllowedTest {
     bound_at_ns: number | null;
     /** It was allowed with an API token, and not by a person who signed in. */
     with_token: boolean;
+    /** The values that fill the test. None for a line of 3.1.2 or of the operator. */
+    vars?: Record<string, string>;
 }
 
 /** `GET /api/bindings`. */

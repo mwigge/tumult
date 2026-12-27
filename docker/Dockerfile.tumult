@@ -75,6 +75,9 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
 # operator who wants the check mounts a file of their own over tumult.cnf.
 # apt-get upgrade takes the Debian security updates of the build day: the
 # release scans the image and stops on a flaw that has a fix.
+# postgresql-common brings ssl-cert, which makes a test key with its
+# certificate. Nothing uses them, and each copy of the image would have the
+# same key, so they go, with the link that names the certificate by its hash.
 FROM debian:trixie-slim AS runtime
 
 COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
@@ -90,6 +93,8 @@ RUN --mount=type=bind,from=stress-ng,source=/deb,target=/deb \
     docker-cli openssh-client curl psmisc procps tini postgresql-client-16 \
     bind9-dnsutils bind9-host default-mysql-client iproute2 iptables \
     iputils-ping openssl redis-tools /deb/stress-ng_*.deb && \
+    rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem && \
+    find /etc/ssl/certs -xtype l -delete && \
     rm -rf /var/lib/apt/lists/* && \
     printf '%s\n' '[client]' 'ssl-verify-server-cert=0' > /etc/mysql/conf.d/tumult.cnf && \
     useradd --create-home --user-group --uid 10001 tumult && \

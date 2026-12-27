@@ -35,7 +35,7 @@ flowchart TD
   them unset, bind to `127.0.0.1` and end TLS at a proxy (gRPC needs HTTP/2).
 - **Give the MCP server a daemon.** With `TUMULT_DAEMON_URL` it asks the daemon
   who each token names. It binds `127.0.0.1` by default and will not serve
-  HTTP on another address without a daemon or a shared token. Never expose
+  HTTP on another address without a daemon. Never expose
   `:3100` to the internet; put a TLS proxy in front, and name the hosts your
   clients use in [`TUMULT_MCP_ALLOWED_HOSTS`](mcp-guide.md#host-names).
 - **Verify SSH host keys** with the default `verify` policy; `accept-any` is
@@ -86,8 +86,11 @@ Over HTTP, set `TUMULT_DAEMON_URL` and let each user give their agent a
 [token for MCP](mcp-guide.md#tokens-for-agents). The daemon keeps the tokens;
 the server keeps none.
 
-The older way is a shared token. Over HTTP it only reads in this release,
-whatever its role, and it goes in the next. The server reads a TOML file from
+Over HTTP the server does not start with a shared token, because such a token
+does not say who calls. Take `TUMULT_MCP_TOKEN` and `TUMULT_MCP_AUTH_CONFIG`
+out of its settings, and `~/.tumult/mcp-auth.toml` out of its home.
+
+Over stdio a token is optional. The server reads a TOML file from
 `--auth-config`, `TUMULT_MCP_AUTH_CONFIG` or `~/.tumult/mcp-auth.toml` (mode
 `600`). Without a file, `TUMULT_MCP_TOKEN` is one token with the operator
 role.
@@ -273,6 +276,17 @@ first run.
 
 Create the first admin with `tumultd create-admin` while the service is stopped.
 
+### Stop the daemon
+
+Stop `tumultd` with SIGTERM or Ctrl+C. A run may have a fault to undo, so the
+daemon waits until its runs end, and logs `daemon.stop.waits_for_runs` with
+their ids. To end them now, send the signal once more: each run stops and rolls
+back its fault, then the daemon ends.
+
+systemd and Kubernetes kill a service that takes too long to stop. The next
+start of the daemon then rolls back what was left. To give the runs more time,
+raise `TimeoutStopSec` or `terminationGracePeriodSeconds`.
+
 ### MCP server
 
 Deploy the daemon first. Both files point the server at it, and hold no
@@ -315,8 +329,8 @@ Kubernetes. When you upgrade:
    Over HTTP, give the agent a [token for MCP](mcp-guide.md#tokens-for-agents)
    of an admin user.
 4. Set `TUMULT_DAEMON_URL`, and give each caller that asks for runs a token
-   for MCP. A shared token only reads. On Kubernetes, `tumult-mcp-token` is no
-   longer read.
+   for MCP. The server does not start with a shared token. On Kubernetes,
+   `tumult-mcp-token` is no longer read.
 5. Give the daemon what the runs need: the programs, the network and the
    entries of its [tool policy](../security/tool-policy-file.md). No run starts
    on the host of a server over HTTP any more.

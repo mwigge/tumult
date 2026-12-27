@@ -393,17 +393,14 @@ class DistributionTests(unittest.TestCase):
         address = re.search(r"^Environment=KRONIKA_OTLP_HTTP_ADDR=(.+)$", host, re.M)[1]
         self.assertIn(f"\nEnvironment=TUMULT_DAEMON_URL=http://{address}\n", unit)
 
-    def test_a_file_with_no_daemon_beside_it_says_that_its_server_only_reads(self):
+    def test_a_file_with_no_daemon_beside_it_says_that_its_server_needs_one(self):
         path = ROOT / "docker/docker-compose.tumult.yml"
         words = " ".join(path.read_text().replace("#", " ").split())
         self.assertNotIn("\n  tumultd:\n", path.read_text())
-        self.assertIn("This file starts no daemon. Such a server only reads", words)
-        # A user names a daemon of their own, and can turn the shared token off.
+        self.assertIn("This file starts no daemon, and the server needs one", words)
+        # A user names a daemon of their own.
         service = self.compose_service(path, "tumult-mcp")
         self.assertIn("      TUMULT_DAEMON_URL: ${TUMULT_MCP_DAEMON_URL:-}\n", service)
-        self.assertIn(
-            "      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}\n", service
-        )
         # Every caller sees the public link, and the URL of the daemon may hold
         # a login or a name that only this network knows.
         self.assertIn(
@@ -411,14 +408,13 @@ class DistributionTests(unittest.TestCase):
         )
 
     def test_no_shipped_stack_calls_tumult_mcp_with_a_shared_token(self):
-        # A shared token only reads, so a stack that sends one can not start a
-        # run. These files name the setting: the stack with no daemon, and
-        # its reader, and the header of the image that says it only reads.
-        reads_only = {
-            "docker/docker-compose.tumult.yml",
-            "docker/docker-compose.aqe.yml",
-            "docker/Dockerfile.tumult-mcp",
-        }
+        # A server over HTTP does not start with a shared token. Agentic QE
+        # reads its own token from a setting of this name: the token for MCP
+        # of a user, and nothing without one.
+        client = "docker/docker-compose.aqe.yml"
+        self.assertIn(
+            "      TUMULT_MCP_TOKEN: ${AQE_MCP_TOKEN:-}\n", (ROOT / client).read_text()
+        )
         folders = ("docker", "deploy", "demo", "labs", "scripts", ".github", "examples")
         folders += ("chaos-lab", "perf-lab", "dr-lab", "resilience-lab", "gamedays")
         listed = subprocess.run(
@@ -440,7 +436,7 @@ class DistributionTests(unittest.TestCase):
         # The proof of the tour and of make demo look for the setting, to
         # say that tumult-mcp has none.
         checks = {"scripts/proof/tour/check.py", "scripts/proof/demo-up/check.py"}
-        self.assertEqual(named, reads_only | checks)
+        self.assertEqual(named, {client} | checks)
 
     def test_each_caller_that_starts_a_run_over_mcp_has_the_token_of_a_user(self):
         # Each file that asks tumult-mcp for a run, and where its token comes
@@ -3169,9 +3165,9 @@ class McpTokenTests(unittest.TestCase):
 DEFAULT_NETWORK = "  default:\n    name: tumult-demo\n"
 
 
-def run_start(*args, with_aqe=False):
-    """Run start.sh from a copy of the repository root with a docker that
-    only logs its calls."""
+def run_start(*args, with_aqe=False, daemon="https://tumultd.example.test:4318"):
+    """Run start.sh from a copy of the repository root with a docker that logs
+    its calls, and that reads the URL of the `daemon` as Compose does."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = root / "repo"
@@ -3182,7 +3178,11 @@ def run_start(*args, with_aqe=False):
         stub = root / "bin"
         stub.mkdir()
         docker = stub / "docker"
-        docker.write_text('#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n')
+        docker.write_text(
+            '#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n'
+            'case "$*" in *tumult.yml\\ config)\n'
+            '  echo "      TUMULT_DAEMON_URL: \\"$TUMULT_MCP_DAEMON_URL\\"" ;;\nesac\n'
+        )
         docker.chmod(0o755)
         log = root / "calls.log"
         log.write_text("")
@@ -3192,6 +3192,7 @@ def run_start(*args, with_aqe=False):
                 **os.environ,
                 "PATH": f"{stub}:{os.environ['PATH']}",
                 "STUB_LOG": str(log),
+                "TUMULT_MCP_DAEMON_URL": daemon,
             },
             capture_output=True,
             text=True,
@@ -3201,6 +3202,26 @@ def run_start(*args, with_aqe=False):
 
 
 class LabTests(unittest.TestCase):
+    def test_the_mcp_server_starts_only_with_a_daemon_that_says_who_calls(self):
+        result, calls = run_start("tumult", daemon="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" up -d", calls)
+        for words in ("TUMULT_MCP_DAEMON_URL=", "docs/guides/mcp-guide.md"):
+            self.assertIn(words, result.stdout)
+        result, calls = run_start("tumult")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.tumult.yml up -d", calls)
+
+    def test_start_all_without_a_daemon_starts_the_rest_and_says_what_it_left_out(self):
+        result, calls = run_start("all", with_aqe=True, daemon="")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.observability.yml up -d", calls)
+        # Agentic QE calls the MCP server, so it has nothing to call.
+        for name in ("tumult", "aqe"):
+            self.assertNotIn(f"docker-compose.{name}.yml up -d", calls)
+        self.assertIn("Skipping the MCP server", result.stdout)
+        self.assertNotIn("Tumult MCP:", result.stdout)
+
     def test_start_all_without_agentic_qe_starts_the_rest_and_says_it_is_ready(self):
         result, calls = run_start("all")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -3795,6 +3816,132 @@ class ChaosLabBundleTests(unittest.TestCase):
         )
         release = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertIn("            release/*.zip\n", release)
+
+
+# A stand-in for docker: it logs its calls with the files Compose is given,
+# runs `version` as STUB_TUMULT says, and fails the call that STUB_FAILS names.
+STUB_LAB = """#!/bin/sh
+echo "$COMPOSE_FILE|$*" >> "$STUB_LOG"
+case "$*" in
+  *"$STUB_FAILS"*) exit 1 ;;
+  *"tumult --version"*) echo "tumult $STUB_TUMULT" ;;
+esac
+"""
+
+
+class ChaosLabBundleStartTests(unittest.TestCase):
+    """The lab of 3.1.2 could not take its own Tumult, and nobody knew before
+    the release was out. So the release starts its bundle first."""
+
+    STEP = "Start the chaos lab of the bundle"
+
+    def run_step(self, tumult="9.9.9", fails="no such call"):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            build_bundle(folder)
+            shutil.copy(ROOT / "scripts/start-lab-bundle.py", folder / "scripts")
+            (folder / "stub").mkdir()
+            docker = folder / "stub/docker"
+            docker.write_text(STUB_LAB)
+            docker.chmod(0o755)
+            env = dict(
+                os.environ,
+                PATH=f"{folder / 'stub'}:{os.environ['PATH']}",
+                STUB_LOG=str(folder / "docker.log"),
+                STUB_TUMULT=tumult,
+                STUB_FAILS=fails,
+                GITHUB_REF="refs/tags/v9.9.9",
+            )
+            done = run_bash(workflow_step("release.yml", self.STEP), folder, env)
+            log = folder / "docker.log"
+            calls = log.read_text().splitlines() if log.exists() else []
+        return done, calls
+
+    def test_it_starts_the_lab_as_a_user_does_with_the_programs_of_the_release(self):
+        done, calls = self.run_step()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        started = [call for call in calls if "|compose up -d --build" in call]
+        self.assertEqual(len(started), 1, calls)
+        self.assertTrue(started[0].startswith("docker-compose.yml:"), started)
+        self.assertIn("The chaos lab of the bundle runs Tumult 9.9.9.", done.stdout)
+        # Nothing of it stays, so the job goes on as before.
+        self.assertIn("|compose down -v", calls[-1])
+
+    def test_a_lab_that_does_not_start_stops_the_release_and_shows_its_log(self):
+        done, calls = self.run_step(fails="compose up")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertTrue(any("|compose logs" in call for call in calls), calls)
+        self.assertIn("|compose down -v", calls[-1])
+
+    def test_a_lab_with_another_tumult_stops_the_release(self):
+        done, _ = self.run_step(tumult="3.1.1")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("runs tumult 3.1.1, not tumult 9.9.9", done.stderr)
+
+    def test_the_release_starts_its_bundle_before_it_is_published(self):
+        names = step_names("release.yml", "release")
+        start = names.index(self.STEP)
+        self.assertLess(names.index("Bundle the chaos lab"), start)
+        self.assertLess(start, names.index("Create GitHub Release"))
+
+
+class SiteTests(unittest.TestCase):
+    """The site tells of the newest release, so it comes with the release and
+    not with each change of the docs on main."""
+
+    def test_the_site_is_published_by_a_release_or_on_demand_only(self):
+        pages = (WORKFLOWS / "pages.yml").read_text()
+        trigger = re.search(r"^on:\n(.*?)\n\S", pages, re.M | re.S)[1]
+        self.assertEqual(re.findall(r"^  (\w+):", trigger, re.M), ["workflow_dispatch"])
+        # The release names its tag. Without one it is the branch of the call.
+        self.assertIn("          ref: ${{ inputs.ref }}\n", pages)
+
+    def test_the_release_asks_for_the_site_of_its_tag_once_it_is_out(self):
+        job = workflow_job("release.yml", "site")
+        self.assertIn("    needs: release\n", job)
+        self.assertIn("needs.release.result == 'success'", job)
+        # A release candidate is no release for a reader.
+        self.assertIn("!contains(github.ref_name, '-')", job)
+        self.assertIn("      actions: write\n", job)
+        calls = self.run_site_step()
+        # Only main may deploy the site: the environment of Pages says so.
+        self.assertEqual(
+            calls, ["workflow run pages.yml --repo o/r --ref main -f ref=v9.9.9"]
+        )
+
+    def run_site_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            gh = folder / "gh"
+            gh.write_text('#!/bin/sh\necho "$*" >> "$STUB_LOG"\n')
+            gh.chmod(0o755)
+            log = folder / "gh.log"
+            env = dict(
+                os.environ,
+                PATH=f"{folder}:{os.environ['PATH']}",
+                STUB_LOG=str(log),
+                GITHUB_REPOSITORY="o/r",
+                TAG="v9.9.9",
+            )
+            done = run_bash(
+                workflow_step("release.yml", "Publish the site of this release"),
+                folder,
+                env,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return log.read_text().splitlines()
+
+
+class StrippedProgramTests(unittest.TestCase):
+    def test_every_linux_program_of_a_release_ships_without_its_symbols(self):
+        """The native build has a step for it. The linker of a cross build does
+        it, as the strip of the runner reads no program of another machine."""
+        steps = steps_of(workflow_job("release.yml", "build"))
+        cross = [run_of(step) for step in steps if "cross build" in run_of(step)]
+        self.assertEqual(len(cross), 1)
+        self.assertIn(" --config profile.release.strip=true ", cross[0])
+        native = [step for step in steps if "name: Strip binaries (Linux)" in step]
+        self.assertIn("strip target/", run_of(native[0]))
 
 
 def dockerfile_stages(path):

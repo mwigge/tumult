@@ -3,9 +3,7 @@
 //! Over HTTP the caller is the user that a token for MCP names: the daemon
 //! that made the token says who it is, with the role and the environments of
 //! that user and no more. An agent that holds the token acts as that user.
-//! The old shared tokens of the auth config file still work over HTTP for
-//! this one release, for the tools that only read. Over stdio the caller is
-//! the person at the terminal, as before.
+//! Over stdio the caller is the person at the terminal.
 
 use super::Role;
 use crate::facts::places::Place;
@@ -27,9 +25,6 @@ pub(crate) enum Caller {
     Open,
     /// Over stdio, a token of the auth config file: its role.
     Terminal(Role),
-    /// Over HTTP, an old shared token of the auth config file: the tools
-    /// that only read, for this one release.
-    Shared(Role),
     /// Over HTTP, a token for MCP: the user it names.
     User(User),
 }
@@ -234,7 +229,7 @@ impl Caller {
     pub(crate) fn role(&self) -> Option<Role> {
         match self {
             Self::Open => None,
-            Self::Terminal(role) | Self::Shared(role) => Some(*role),
+            Self::Terminal(role) => Some(*role),
             Self::User(user) => Some(user.role),
         }
     }
@@ -269,13 +264,6 @@ impl Caller {
         };
         match self {
             Self::Terminal(held) => (*held < rule.least).then(|| short(*held)),
-            // The shared token only reads: a tool a viewer may call.
-            Self::Shared(_) if rule.least > Role::Viewer => Some(format!(
-                "{tool} is refused to the shared token of the server, which \
-                 only reads in this release. Ask an admin of the daemon for a token for MCP of \
-                 your own user (POST /api/tokens with \"kind\": \"mcp\"), and send it as the \
-                 bearer token"
-            )),
             Self::User(user) if user.role < rule.least => Some(short(user.role)),
             Self::User(user)
                 if rule.reach == Reach::EveryEnvironment && !user.environments.is_empty() =>
@@ -287,7 +275,7 @@ impl Caller {
                     user.environments.join(", ")
                 ))
             }
-            Self::Open | Self::Shared(_) | Self::User(_) => None,
+            Self::Open | Self::User(_) => None,
         }
     }
 }

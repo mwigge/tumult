@@ -342,6 +342,12 @@ fn print_column_trend(
 
     if rows.is_empty() {
         crate::outln!("No data points for metric: {metric}");
+        if ["resilience_score", "estimate_accuracy"].contains(&metric) {
+            crate::outln!(
+                "Only a run whose experiment has an estimate has a {metric}. Add an estimate to \
+                 the experiment, or take another metric: --metric duration_ms"
+            );
+        }
         return Ok(());
     }
 

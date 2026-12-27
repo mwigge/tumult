@@ -239,6 +239,32 @@ impl Daemon {
         self.process.wait().expect("reap the daemon");
     }
 
+    /// Send `signal` to the daemon.
+    pub fn signal(&self, signal: i32) {
+        let pid = i32::try_from(self.process.id()).expect("a pid");
+        // SAFETY: the daemon this test started, not reaped yet.
+        unsafe { libc::kill(pid, signal) };
+    }
+
+    /// Whether the daemon ended.
+    pub fn has_ended(&mut self) -> bool {
+        let status = self.process.try_wait().expect("the daemon process");
+        status.is_some()
+    }
+
+    /// Whether the daemon ends within `limit`.
+    pub fn ends_within(&mut self, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        while !self.has_ended() {
+            if Instant::now() > deadline {
+                return false;
+            }
+            // sleep: poll interval of a bounded wait for the end of the daemon.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        true
+    }
+
     /// End the daemon with SIGTERM: it stops cleanly and sends its last
     /// events to its lake.
     pub fn terminate(mut self) {
@@ -286,6 +312,7 @@ impl Daemon {
             .post("/api/runs/validate", operator, &json!({"toon": toon}))
             .await;
         assert_eq!(status, 200, "{registered}");
+        assert!(registered["registry_id"].is_string(), "{registered}");
         let request = json!({"registry_id": registered["registry_id"], "env": "dev"});
         let (status, asked) = self.post("/api/runs", operator, &request).await;
         assert_eq!(status, 202, "{asked}");

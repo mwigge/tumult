@@ -13,6 +13,10 @@ exclude_globs = [
 
 # Mutants no test can catch, each with its reason.
 exclude_re = [
+    # The twins of Signals::listen and Signals::next for other systems than
+    # Unix are not compiled on Linux. The lines pin them, so the Unix ones are
+    # still mutated.
+    "tumultd/src/serve/runs_at_stop\\.rs:(130|134):9: replace Signals::(listen|next)",
     # The Windows twins of the script executor are not compiled on Linux,
     # so a change to them cannot fail a test there. The POSIX functions of
     # the same name return a type with no default: the same change does not

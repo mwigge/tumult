@@ -50,6 +50,10 @@ pub struct Binding {
     /// It was made with an API token, and not by a person who signed in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub with_token: bool,
+    /// The values that fill the test, so a person can tell two lines of one
+    /// test apart. The fingerprint holds them; these are for the list only.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub vars: std::collections::BTreeMap<String, String>,
 }
 
 impl Binding {

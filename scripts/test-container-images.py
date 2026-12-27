@@ -810,6 +810,27 @@ class ComposeHardeningTests(unittest.TestCase):
                 copy = f"docker/policies/{Path(named).name} {named}\n"
                 self.assertIn(copy, image.read_text())
 
+    def test_no_image_holds_the_test_certificate_of_debian(self):
+        """postgresql-common brings ssl-cert, which makes a key and a
+        certificate at the build: every copy of the image has the same key."""
+        for path in (CLI_IMAGE, DAEMON_IMAGE):
+            text = re.sub(r"\\\n\s*", " ", path.read_text())
+            makes = [
+                line
+                for line in text.splitlines()
+                if line.startswith("RUN") and "postgresql-common" in line
+            ]
+            with self.subTest(file=path.name):
+                self.assertEqual(len(makes), 1)
+                # In the same layer, after the last package that apt puts in.
+                last = makes[0].rsplit("apt-get install", 1)[1]
+                for file in (
+                    "/etc/ssl/private/ssl-cert-snakeoil.key",
+                    "/etc/ssl/certs/ssl-cert-snakeoil.pem",
+                ):
+                    self.assertIn(file, last.split("rm -f ", 1)[-1])
+                self.assertIn("find /etc/ssl/certs -xtype l -delete", last)
+
     def test_the_volumes_of_tumult_mcp_go_to_its_user_before_it_starts(self):
         # A volume of a stack from before kept files that root owns.
         for path in (DEMO, TUMULT):

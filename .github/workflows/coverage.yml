@@ -1,8 +1,8 @@
 name: Coverage
 
 on:
-  # The project mandates >= 90% workspace coverage. Tarpaulin takes ~2h, which
-  # made it the pipeline bottleneck when it ran per PR — a stack of small PRs
+  # The project mandates >= 90% workspace coverage. Tarpaulin takes hours, which
+  # made it the pipeline bottleneck when it ran per PR: a stack of small PRs
   # (each ADDING tests) serialized behind days of instrumented runs. The gate
   # therefore lives on main: every merge and the nightly run verify the floor,
   # and a regression is closed by a targeted test backfill (proven when main
@@ -27,20 +27,26 @@ env:
   CXXFLAGS: -g0
 
 jobs:
-  coverage:
-    name: Coverage
+  # The tests of the whole workspace under coverage outlived every runner: in
+  # 60 runs the job had no success. Each part of scripts/coverage-parts.py has
+  # a runner of its own.
+  measure:
+    name: Coverage of ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # The instrumented full-workspace build + test run takes ~120 min with the
-    # current test count; 120 exactly cancelled the job at the wire (run
-    # 30809935772 died at 120m16s), so leave real headroom.
+    # The longest part, the API, ran its tests for 41 minutes on a busy
+    # machine, after its build.
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [api, mcp, cli, daemon, lake, intelligence, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      # The instrumented workspace build (duckdb/parquet/arrow + the typst/pdf
-      # stack) overfills the runner disk and ld dies with SIGBUS mid-link;
-      # reclaim everything the job provably does not use (~25 GB).
+      # The instrumented build (duckdb/parquet/arrow + the typst/pdf stack)
+      # overfills the runner disk and ld dies with SIGBUS mid-link; reclaim
+      # everything the job provably does not use (~25 GB).
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
@@ -50,7 +56,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
         with:
           toolchain: 1.92.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      # No build cache: tarpaulin cleans the target folder before it builds.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 22
@@ -67,19 +73,20 @@ jobs:
       - name: Install tarpaulin
         run: cargo install cargo-tarpaulin --version 0.37.6 --locked
       - name: Run tarpaulin
-        # The exclusion is platform-honest, not coverage gaming:
-        # tumult-windows only runs on Windows, so it cannot be executed on
-        # this runner.
+        env:
+          PART: ${{ matrix.part }}
         # Tarpaulin builds every crate with full debug info: its own
         # -Cdebuginfo=2 wins over the profile. That debug info was over 80 %
         # of each test binary, and the test binaries filled the runner disk.
         # The llvm engine reads only its own coverage sections, never the
         # debug info, so the linker drops the debug info from each binary.
         # The llvm engine runs the tests of a binary one at a time, and its
-        # --timeout is the time the whole binary may take, not one test.
-        # The api tests of tumult-api take 8 to 11 minutes like that, so
-        # each binary gets 20 minutes. A hung test still fails the run.
-        run: cargo tarpaulin --workspace --exclude tumult-windows --engine llvm --rustflags=-Clink-arg=-Wl,--strip-debug --out xml --timeout 1200 --fail-under 90
+        # --timeout is the time the whole binary may take, not one test. The
+        # api tests of tumult-api went over 20 minutes like that, so each
+        # binary gets an hour. A hung test still fails the run.
+        run: |
+          read -ra crates <<< "$(python3 scripts/coverage-parts.py packages "$PART")"
+          cargo tarpaulin "${crates[@]}" --engine llvm --rustflags=-Clink-arg=-Wl,--strip-debug --out xml --timeout 3600
       - name: Report build resource usage
         if: always()
         run: |
@@ -88,9 +95,34 @@ jobs:
           if [ -d target ]; then
             du -h --max-depth=2 target | sort -h | tail -n 20
           fi
-      - name: Upload coverage report
-        if: always()
+      - name: Upload the report of this part
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: coverage-report
+          name: coverage-${{ matrix.part }}
           path: cobertura.xml
+          if-no-files-found: error
+
+  # The floor of 90 %. It fails when a part has no report: a rule that nobody
+  # checked is not a rule that held.
+  coverage:
+    name: Coverage
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: artifacts/
+          pattern: coverage-*
+      - name: Merge the reports and check the floor
+        run: |
+          mkdir reports
+          for folder in artifacts/coverage-*; do
+            mv "$folder" "reports/${folder#artifacts/coverage-}"
+          done
+          python3 scripts/coverage-parts.py merge reports --fail-under 90

@@ -75,6 +75,12 @@ export function pageToSend(origin: string, run: PlannedRun): string {
     return `${origin}/runs/new?${query}`;
 }
 
+/** The values an allowed test is allowed with, such as `with hold_s=30`, or nothing. */
+export function withValues(test: AllowedTest): string {
+    const values = Object.entries(test.vars ?? {}).map(([name, value]) => `${name}=${value}`);
+    return values.length > 0 ? `with ${values.join(', ')}` : '';
+}
+
 /** Who asks and allows while sign-in is off, as the daemon keeps it. */
 const SIGN_IN_WAS_OFF = 'synthetic';
 

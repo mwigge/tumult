@@ -56,7 +56,6 @@ callouts:
 
 # Exclude from build
 exclude:
-  - "*.drawio"
   - "plans/"
 
 # Plugins. jekyll-redirect-from keeps the old address of a page that moved

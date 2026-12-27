@@ -313,6 +313,9 @@ once, also from a schedule or a GameDay, when `TUMULT_ENVIRONMENT` of the daemon
 is set, nothing says [production](#who-may-approve-a-run), and its fault ends by
 itself or the test undoes it. The dry run names
 [what stops it](../guides/execution-bindings.md#what-stops-a-start-without-an-approval).
+For such a start a step of `tumult-hold` is no fault, and
+[an undo in the method](../guides/execution-bindings.md#when-the-undo-is-a-step-of-the-method)
+is no other kind of fault. The tier of an approval still counts both.
 When an agent asks for it, a person approves it. A plan that no admin allowed is
 tier T3, also when it only measures.
 

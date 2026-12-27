@@ -119,6 +119,10 @@ fn ranks_broken_central_service_first_with_reasons() {
         recs[1].score
     );
 
+    // api depends on db, and nothing depends on gateway.
+    let says = |place: usize, words: &str| recs[place].reasons.iter().any(|r| r == words);
+    assert!(says(0, "1 service depends on svc:db"), "{:?}", recs[0]);
+    assert!(says(1, "0 services depend on svc:gateway"), "{:?}", recs[1]);
     for rec in &recs {
         assert!(!rec.reasons.is_empty());
         assert!(rec.reasons.iter().all(|r| !r.is_empty()));

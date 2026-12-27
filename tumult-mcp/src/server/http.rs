@@ -14,9 +14,8 @@
 //! 3. The token check, when tokens are configured. A request without a
 //!    valid `Authorization: Bearer` token gets 401, with the same answer
 //!    for a token that is unknown, expired, revoked or of another kind. A
-//!    token for MCP names its user: the daemon says who it is. An old
-//!    shared token of the auth config file has its role. The caller goes
-//!    on the request, for the handler.
+//!    token for MCP names its user: the daemon says who it is. The caller
+//!    goes on the request, for the handler.
 //!    Each request with a token for MCP asks the daemon who it names; no
 //!    answer is kept, so a revoked token stops at once. The question takes
 //!    one of two lanes into a shared pool:
@@ -70,9 +69,7 @@ use super::identity::{DaemonUsers, Named};
 use super::lanes::{PerKey, Slot};
 use super::sessions::{of_caller, Full, Sessions, IDLE_SESSION};
 use super::sources::{Held, Sources};
-use crate::handler::{
-    bearer_token, AtOnce, Caller, Held as Open, McpAuth, RateLimiter, TumultHandler,
-};
+use crate::handler::{bearer_token, AtOnce, Caller, Held as Open, RateLimiter, TumultHandler};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// The setting that names more origins a browser page may call from.
@@ -261,17 +258,16 @@ fn lookups_from(value: Option<&str>) -> usize {
     super::settings::bound_from(value, LOOKUPS_AT_ONCE)
 }
 
-/// Who may call: the old shared tokens and the daemon that checks the
-/// tokens for MCP. A server with neither is open.
+/// Who may call: the users of the daemon that checks the tokens for MCP. A
+/// server without one is open.
 pub(super) struct Callers {
-    pub(super) shared: McpAuth,
     pub(super) daemon: Option<DaemonUsers>,
 }
 
 impl Callers {
     /// Whether a request must carry a token.
     pub(super) fn required(&self) -> bool {
-        self.shared.is_configured() || self.daemon.is_some()
+        self.daemon.is_some()
     }
 }
 
@@ -317,7 +313,7 @@ async fn checked(State(gate): State<Gate>, request: Request, next: Next) -> Resp
 fn limit_key(caller: &Caller) -> String {
     match caller {
         Caller::User(user) => format!("user {}", user.id),
-        Caller::Shared(role) | Caller::Terminal(role) => format!("shared {}", role.as_str()),
+        Caller::Terminal(role) => format!("terminal {}", role.as_str()),
         Caller::Open => "open".to_string(),
     }
 }
@@ -501,14 +497,8 @@ impl Gate {
                 }
             };
         }
-        match self
-            .callers
-            .shared
-            .authenticate(Some(&format!("Bearer {token}")))
-        {
-            Ok(Some(role)) => Ok((Caller::Shared(role), None)),
-            _ => Err(unauthorized(NAMES_NO_ONE)),
-        }
+        // A token of another form is none of the daemon, so it asks nothing.
+        Err(unauthorized(NAMES_NO_ONE))
     }
 
     /// The places of a question about a token the daemon accepted before
@@ -764,10 +754,7 @@ mod gate_tests {
     async fn tokens_not_known_hold_at_most_half_of_the_pool() {
         let mut env = tumult_test_utils::EnvGuard::lock();
         env.set("TUMULT_MCP_LOOKUPS_AT_ONCE", "4");
-        let callers = super::Callers {
-            shared: crate::handler::McpAuth::default(),
-            daemon: None,
-        };
+        let callers = super::Callers { daemon: None };
         let gate = super::Gate::new("127.0.0.1", Vec::new(), callers).unwrap();
         let soon = || tokio::time::Instant::now() + Duration::from_millis(100);
         let address = |n| std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, n));

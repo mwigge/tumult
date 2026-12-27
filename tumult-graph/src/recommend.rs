@@ -193,8 +193,12 @@ pub fn recommend_report(input: &RecommendationInput<'_>, limit: usize) -> Recomm
             }
         }
         reasons.push(format!(
-            "{degree} service{} depend on {service}",
-            if degree == 1 { "" } else { "s" }
+            "{degree} {} on {service}",
+            if degree == 1 {
+                "service depends"
+            } else {
+                "services depend"
+            }
         ));
 
         let d = if broken_services.is_empty() {

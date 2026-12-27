@@ -4,6 +4,7 @@
 //! in [`browser_policy`], tests in `tests`.
 
 mod browser_policy;
+mod runs_at_stop;
 #[cfg(test)]
 mod tests;
 mod tls;
@@ -714,6 +715,11 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         tumult_ingest::retention::retention_days_from_env(),
         background_shutdown.clone(),
     );
+    // Says which runs a stop waits for, and ends them at a second signal.
+    let runs_task = tokio::spawn(runs_at_stop::wait_for_the_runs(
+        run_queue.clone(),
+        background_shutdown.clone(),
+    ));
     let ops_db_path = config.db_path.clone();
     let ops_ingest = ingest.clone();
     let http_server = tokio::spawn(async move {
@@ -796,6 +802,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         ("version backfill", backfill_task),
         ("score jobs", score_task),
         ("slo days", slo_task),
+        ("runs at the stop", runs_task),
     ];
     tasks.extend(lake_task.map(|task| ("lake scheduler", task)));
     let workers = Workers {

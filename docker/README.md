@@ -88,20 +88,16 @@ login only) to `/tmp/tumult-test-key`.
 ### The MCP server
 
 ```bash
+export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318
 ./start.sh tumult                              # then http://localhost:3100/mcp
 ```
 
-This bundle starts no daemon, so its server only reads. It takes the shared
-token `TUMULT_MCP_TOKEN`, `tumult-dev` when you set none. An agent asks for a
-run through it when you name a `tumultd` it reaches. That daemon runs it, on
-its own host, so this container has no Docker socket. Turn the shared token off:
+This bundle starts no daemon, and its server needs one: a `tumultd` that says
+who the token of each caller names. Without one the server does not start. That
+daemon runs what an agent asks for, on its own host, so this container has no
+Docker socket.
 
-```bash
-export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318
-TUMULT_MCP_TOKEN= ./start.sh tumult
-```
-
-Each user then gives their agent a
+Each user gives their agent a
 [token for MCP](../docs/guides/mcp-guide.md#tokens-for-agents) of that
 daemon. Agentic QE takes it from `AQE_MCP_TOKEN`. A daemon with no TLS on a
 network you trust needs `TUMULT_MCP_DAEMON_INSECURE=1`. The demo stack has a
@@ -165,7 +161,7 @@ Before you set it:
 
 | Stack | What to do first |
 |---|---|
-| The MCP server | Set a strong `TUMULT_MCP_TOKEN`, such as the output of `openssl rand -hex 32`. Or name a daemon and turn the shared token off |
+| The MCP server | Nothing more: each caller needs a token of your `tumultd`. Put a TLS proxy in front on a network you do not trust |
 | The test targets | They have fixed passwords. Open them only on a network you trust |
 | SigNoz, the collectors, Grafana | The collectors take data from anyone who reaches them. Open them only on a network you trust |
 

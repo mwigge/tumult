@@ -9,11 +9,10 @@
 #   # or via start.sh:
 #   ./start.sh tumult
 #
-# This file starts no daemon. Such a server only reads: it takes the shared
-# token TUMULT_MCP_TOKEN, which can not start a run. To run experiments, name
-# a tumultd that this container reaches, and turn the shared token off:
-#   TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318 TUMULT_MCP_TOKEN= \
-#     ./start.sh tumult
+# This file starts no daemon, and the server needs one: it asks the daemon who
+# the token of each caller names, and does not start without it. Name a
+# tumultd that this container reaches:
+#   TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318 ./start.sh tumult
 # Each user then makes a token for MCP in that daemon and gives it to their
 # agent: see "Tokens for agents" in docs/guides/mcp-guide.md.
 
@@ -48,18 +47,16 @@ services:
       # The other containers call the server by this name; localhost always
       # works. To call it from another machine, name the address or the host
       # of this machine in TUMULT_MCP_ALLOWED_HOSTS, and publish the port
-      # there with TUMULT_BIND_ADDRESS. Set a strong TUMULT_MCP_TOKEN first.
+      # there with TUMULT_BIND_ADDRESS.
       TUMULT_MCP_ALLOWED_HOSTS: tumult-mcp,${TUMULT_MCP_ALLOWED_HOSTS:-}
-      # The daemon that says who each token names. Empty: the server only
-      # reads. It must be https, or on a network you trust with
-      # TUMULT_MCP_DAEMON_INSECURE=1.
+      # The daemon that says who each token names. Empty: the server does not
+      # start, and its log says what to set. It must be https, or on a network
+      # you trust with TUMULT_MCP_DAEMON_INSECURE=1.
       TUMULT_DAEMON_URL: ${TUMULT_MCP_DAEMON_URL:-}
       TUMULT_DAEMON_INSECURE: ${TUMULT_MCP_DAEMON_INSECURE:-}
       # That daemon as a browser reaches it, with no login: every caller sees
       # it in the link to a run. Empty: the link is the path alone.
       TUMULT_MCP_KRONIKA_URL: ${TUMULT_MCP_KRONIKA_URL:-}
-      # The shared token. It only reads. Set it to nothing to turn it off.
-      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tumult-collector:4317}
       TUMULT_OTEL_ENABLED: "true"
     networks:

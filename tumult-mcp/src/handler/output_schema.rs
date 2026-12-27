@@ -332,7 +332,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                 },
                 "user": {
                     "type": "string",
-                    "description": "The user a token for MCP names. Absent for a shared token, over stdio and in open mode.",
+                    "description": "The user a token for MCP names. Absent over stdio and in open mode.",
                 },
                 "environments": {
                     "type": "array",

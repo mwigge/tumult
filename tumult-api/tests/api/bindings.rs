@@ -204,6 +204,74 @@ async fn an_allowed_test_starts_alone_and_an_agent_waits() {
     assert_eq!(done["approval"]["note"], note, "{done}");
 }
 
+/// The page shows the tier of the run it will start, and no hold of an
+/// approval that nobody has to give. For an agent both stay.
+#[tokio::test]
+async fn an_allowed_test_that_only_waits_starts_alone_and_an_agent_waits_for_an_admin() {
+    let p = on_a_test_server().await;
+    let base = &p.srv.base;
+    let waits = "title: only waits\nmethod[1]:\n  - name: wait\n    activity_type: action\n    \
+                 provider:\n      type: native\n      plugin: tumult-hold\n      function: noop\n";
+    let id = register(base, &p.root, waits).await;
+    let test = json!({"registry_id": id, "env": "dev"});
+    let dry = "/api/runs/dry-run";
+    assert_eq!(ask(&p, &p.root, PATH, test.clone()).await.0, 201);
+
+    let (_, seen) = as_an_agent(base, Some(&p.root), dry, test.clone()).await;
+    assert_eq!(seen["tier"], "T3", "{seen}");
+    assert_eq!(seen["approver_role"], "admin", "{seen}");
+    let (_, run) = as_an_agent(base, Some(&p.root), "/api/runs", test.clone()).await;
+    assert_eq!(run["state"], "pending_approval", "{run}");
+
+    let (_, seen) = ask(&p, &p.olga, dry, test.clone()).await;
+    assert_eq!(seen["tier"], "T1", "{seen}");
+    assert_eq!(seen["execution_context"]["tier"], "T1", "{seen}");
+    assert_eq!(seen["needs_approval"], false, "{seen}");
+    assert_eq!(seen["refusals"], json!([]), "{seen}");
+    let (_, run) = ask(&p, &p.olga, "/api/runs", test).await;
+    assert_eq!(run["state"], "queued", "{run}");
+    let done = ended(base, &p.root, run["run_id"].as_str().unwrap()).await;
+    assert!(done["run"]["allowed"].is_string(), "{done}");
+
+    // The list names who asked, as the page of each run does: with an
+    // approval request and without one.
+    let (_, list) = get_auth(base, "/api/runs", &p.root).await;
+    let asked = |run: &Value| run["requested_by"].clone();
+    let listed: Vec<Value> = list["runs"].as_array().unwrap().iter().map(asked).collect();
+    assert_eq!(listed, ["olga", "root"], "{list}");
+    assert_eq!(done["run"]["requested_by"], "olga", "{done}");
+}
+
+/// One test with two values is two lines, and each says which one it is.
+#[tokio::test]
+async fn an_allowed_test_says_with_which_values() {
+    let p = on_a_test_server().await;
+    let toon = "
+title: a wait
+method[1]:
+  - name: wait
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: \"${for_s}\"
+";
+    let plan = json!({"toon": toon, "vars": {"for_s": "3"}});
+    let (_, made) = ask(&p, &p.root, "/api/runs/validate", plan).await;
+    let id = made["registry_id"].as_str().unwrap().to_string();
+    for seconds in ["3", "30"] {
+        let test = json!({"registry_id": id, "env": "dev", "vars": {"for_s": seconds}});
+        let (status, made) = ask(&p, &p.root, PATH, test).await;
+        assert_eq!(status, 201, "{made}");
+        assert_eq!(made["binding"]["vars"], json!({"for_s": seconds}), "{made}");
+    }
+    let vars = |one: &Value| one["vars"]["for_s"].clone();
+    let listed: Vec<Value> = clicked(&p, &p.root).await.iter().map(vars).collect();
+    assert_eq!(listed, ["3", "30"]);
+}
+
 /// The runs of a schedule may start with nobody who looks at them, so an
 /// agent makes none of a fault, and turns none on.
 #[tokio::test]
