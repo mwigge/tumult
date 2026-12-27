@@ -834,7 +834,8 @@ mod tests {
         let mut env = env_lock();
         let (_dir, store, writer) = temp_store();
         insert_user(&writer, "admin", "admin", "admin", SignInRules::Demo).unwrap();
-        env.set("KRONIKA_BOOTSTRAP_TOKEN", "kro_dev_token");
+        // One character less than the 20 after the prefix.
+        env.set("KRONIKA_BOOTSTRAP_TOKEN", "kro_0123456789abcdefghi");
 
         let refused = bind_guard_of_a_demo(&writer, &store).unwrap_err();
 

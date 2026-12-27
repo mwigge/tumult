@@ -294,6 +294,44 @@ async fn a_server_that_is_no_demo_gives_no_token_to_a_lake_with_users() {
     assert_eq!(me["authenticated"], false, "{me}");
 }
 
+/// What `tumultd create-admin` prints on a new lake with `settings`.
+fn create_admin(settings: &[(&str, &str)]) -> String {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let done = Command::new(env!("CARGO_BIN_EXE_tumultd"))
+        .arg("create-admin")
+        .env_clear()
+        .env("HOME", dir.path())
+        .env("TUMULT_LAKE_PATH", dir.path().join("lake.duckdb"))
+        .envs(settings.iter().copied())
+        .output()
+        .expect("tumultd runs");
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    String::from_utf8(done.stdout).expect("text")
+}
+
+#[test]
+fn create_admin_prints_a_one_time_password_everywhere_but_in_a_demo() {
+    for (settings, one_time) in [
+        (&[][..], true),
+        (&[DEMO][..], true),
+        (&[SETTING, DEMO][..], false),
+    ] {
+        let said = create_admin(settings);
+        assert!(said.contains("created admin user: admin"), "{said}");
+        assert!(said.contains("password: "), "{said}");
+        assert_eq!(said.contains("one-time password: "), one_time, "{said}");
+        assert_eq!(
+            said.contains("this password must be changed on first login"),
+            one_time,
+            "{said}"
+        );
+    }
+}
+
 /// The page a person opens before the sign-in asks `GET /api/me`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_demo_tells_the_sign_in_page_of_the_known_password_until_admin_changes_it() {
