@@ -15,11 +15,12 @@ laptop, not a production setup: one node each, no auth, no TLS.
 ```mermaid
 flowchart LR
     accTitle: The Grafana reference stack
-    accDescr: tumult and tumultd send OTLP to the Collector. The Collector sends traces to Tempo, metrics to Mimir and logs to Loki. Grafana reads all three.
+    accDescr: tumult and tumultd send OTLP to the Collector. The Collector sends traces to Tempo, metrics to Mimir and logs to Loki. Tempo counts the calls between services and writes them to Mimir. Grafana reads all three.
     T["tumult, tumultd"] -- "OTLP, port 4317" --> C["otelcol-contrib"]
     C -- traces --> Te[Tempo]
     C -- metrics --> M[Mimir]
     C -- logs --> L[Loki]
+    Te -- calls between services --> M
     G[Grafana] --> Te
     G --> M
     G --> L
@@ -51,7 +52,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 tumult run examples/cpu-stress
 
 Open Grafana at `http://localhost:13001` (anonymous Viewer; the admin
 login is `admin` / `tumult`). The dashboard **Grafana Full Stack
-(reference)** shows runs by status, action p95, recent traces and logs.
+(reference)** shows runs by status, action p95, recent traces and logs,
+and a map of the services that send traces with the calls between them.
 **Explore** queries Tempo, Mimir and Loki.
 
 This stack takes host ports `4317` and `4318`, so do not run it next to
@@ -130,8 +132,10 @@ Tempo to its log lines.
 
 - No auth and no TLS. Do not expose these ports.
 - Single node, files on disk: Loki keeps 7 days, Tempo 24 hours.
-- Versions are pinned and tested together: otelcol 0.157.0, Tempo 2.9.4,
-  Mimir 3.1.4, Loki 3.6.2, Grafana 12.4.6.
+- Versions are pinned and tested together: otelcol 0.167.0, Tempo 3.1.2,
+  Mimir 3.2.7, Loki 3.7.11, Grafana 13.4.1.
+- A service that names itself keeps its name. Data with no `service.name`
+  gets the name `tumult`.
 
 For production, use the vendors' Helm charts with object storage and
 auth, and keep `collector/otel-collector-grafana.yaml` as the routing
