@@ -433,6 +433,16 @@ fn an_undo_in_the_method_counts_only_after_its_own_fault_and_with_a_rollback() {
             }],
             Some("no rollback undoes it".into()),
         ),
+        // Also next to a rollback that undoes something else.
+        (
+            vec![on(KILL, "a"), on(UNDO, "a")],
+            vec![on(UNDO, "b"), {
+                let mut probe = on(UNDO, "a");
+                probe["activity_type"] = "probe".into();
+                probe
+            }],
+            Some("no rollback does the same".into()),
+        ),
         // The undo of another plugin is another kind, as before.
         (
             vec![on(KILL, "a"), step("action", "tumult-network::reset-tc")],
