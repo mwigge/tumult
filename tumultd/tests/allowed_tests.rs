@@ -34,6 +34,23 @@ rollbacks[1]:
         text: done
 ";
 
+/// A fault that stays until something undoes it, and nothing does. It slows a
+/// port of this machine that nobody uses.
+const STAYS: &str = "
+title: one fault with no undo
+method[1]:
+  - name: slow
+    activity_type: action
+    provider:
+      type: native
+      plugin: tumult-net
+      function: inject_latency
+      arguments:
+        listen: \"127.0.0.1:1\"
+        upstream: \"127.0.0.1:1\"
+        delay_ms: 1
+";
+
 /// The head of [`FAULT`] with what the daemon wants of a fault that an agent
 /// asks for.
 const WHOLE: &str = "title: a whole fault with an undo
@@ -361,9 +378,17 @@ async fn a_line_of_the_operator_starts_no_fault_alone_on_a_server_that_nobody_na
 /// A fault that stays, or an environment that is production, waits as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fault_that_can_not_be_undone_waits_for_an_admin_also_when_it_is_allowed() {
-    let (place, ()) = Place::with(&[DEV], |_| ()).await;
-    let (stays, _) = FAULT.split_once("rollbacks").expect("an undo");
-    let id = place.register(stays).await;
+    // The operator lists the function: a service runs it only then.
+    let listed = |dir: &Path| {
+        let policy = PolicyFile {
+            service_functions: vec!["tumult-net/inject_latency".into()],
+            targets: vec!["127.0.0.1:1".into()],
+            ..PolicyFile::default()
+        };
+        write_policy(dir, &policy);
+    };
+    let (place, ()) = Place::with(&[DEV], listed).await;
+    let id = place.register(STAYS).await;
     place.allow(&id, "dev").await;
     let (status, run) = place.ask(&place.root, &id, "dev").await;
     assert_eq!(status, 202, "{run}");

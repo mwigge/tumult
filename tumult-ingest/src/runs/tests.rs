@@ -475,7 +475,7 @@ async fn stop_queued_run_cancels_before_start() {
         .unwrap();
     assert_eq!(queue.unfinished().unwrap(), [r1.clone(), r2.clone()]);
     queue.stop(&r2, None).await.unwrap();
-    assert_eq!(queue.unfinished().unwrap(), [r1.clone()]);
+    assert_eq!(queue.unfinished().unwrap(), std::slice::from_ref(&r1));
     gate.release();
 
     assert_eq!(await_terminal(&fx, &r2).await, run_state::ABORTED);

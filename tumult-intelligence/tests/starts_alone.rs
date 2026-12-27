@@ -427,9 +427,9 @@ fn an_undo_in_the_method_counts_only_after_its_own_fault_and_with_a_rollback() {
         (
             vec![on(KILL, "a"), on(UNDO, "a")],
             vec![{
-                let mut says = on(UNDO, "a");
-                says["activity_type"] = "probe".into();
-                says
+                let mut probe = on(UNDO, "a");
+                probe["activity_type"] = "probe".into();
+                probe
             }],
             Some("no rollback undoes it".into()),
         ),

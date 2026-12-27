@@ -246,10 +246,21 @@ async fn an_allowed_test_that_only_waits_starts_alone_and_an_agent_waits_for_an_
 #[tokio::test]
 async fn an_allowed_test_says_with_which_values() {
     let p = on_a_test_server().await;
-    let toon = "title: a wait\nconfiguration: {}\nmethod[1]:\n  - name: \"wait ${for_s}\"\n    \
-                activity_type: probe\n    provider:\n      type: native\n      plugin: \
-                tumult-hold\n      function: noop\n";
-    let id = register(&p.srv.base, &p.root, toon).await;
+    let toon = "
+title: a wait
+method[1]:
+  - name: wait
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-hold
+      function: hold
+      arguments:
+        seconds: \"${for_s}\"
+";
+    let plan = json!({"toon": toon, "vars": {"for_s": "3"}});
+    let (_, made) = ask(&p, &p.root, "/api/runs/validate", plan).await;
+    let id = made["registry_id"].as_str().unwrap().to_string();
     for seconds in ["3", "30"] {
         let test = json!({"registry_id": id, "env": "dev", "vars": {"for_s": seconds}});
         let (status, made) = ask(&p, &p.root, PATH, test).await;
