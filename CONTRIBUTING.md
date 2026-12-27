@@ -59,7 +59,8 @@ each lab package, ESLint and Prettier on the lab pages, and the tests of the
 lab scripts. The Chaos Lab workflow starts the standalone chaos lab, checks
 that it runs the pinned Tumult, and runs it in a browser and through a crash.
 Coverage runs on `main` and every night, with a floor
-of 90 %.
+of 90 %. Each part of the crates has a runner of its own, and
+`scripts/coverage-parts.py` merges their reports.
 
 `make precommit` runs the checks of Format, Test, Demo crates, Cargo Deny and
 Documentation checks and the SQL lint, then the mutation tests of the
@@ -253,7 +254,13 @@ that can stop a release runs before the tag, and a tag is never moved.
    reads the whole history, and its image scan reads the published images.
 5. Write the security pass of the release in `docs/security-assessment.md`.
 6. Only then tag the commit: `git tag v<version>` and push the tag. The
-   release workflow scans each image again before it tags the image.
+   release workflow scans each image again before it tags the image. It
+   also starts the chaos lab of its bundle, and publishes nothing when that lab
+   does not start.
+
+The release publishes the site with the docs of its tag. A merge of docs to
+`main` does not. To publish them before the next release, run the workflow
+`Deploy GitHub Pages` by hand on `main`.
 
 ## What the checks do not prove
 

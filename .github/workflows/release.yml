@@ -132,9 +132,11 @@ jobs:
         if: ${{ !matrix.cross }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
 
+      # The linker leaves the names of the functions out, a sixth of the
+      # program: the strip of this runner can not read an ARM64 program.
       - name: Build (cross)
         if: matrix.cross
-        run: cross build --release --locked --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
+        run: cross build --release --locked --config profile.release.strip=true --target ${{ matrix.target }} -p tumult-cli -p tumultd -p tumult-net
 
       - name: Verify host-compatible release binaries
         timeout-minutes: 5
@@ -583,7 +585,8 @@ jobs:
     needs: [linux-builds, docker-merge, docker-mcp]
     if: ${{ !cancelled() && needs.linux-builds.result == 'success' && needs.docker-merge.result == 'success' && needs.docker-mcp.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Starting the chaos lab builds its two images.
+    timeout-minutes: 30
     permissions:
       # The release is made with its files.
       contents: write
@@ -629,6 +632,12 @@ jobs:
               --output="release/tumult-chaos-lab-${TAG}.${format}" "$tree" chaos-lab labs/kit
           done
           ls -lh release/tumult-chaos-lab-*
+
+      # Nothing is published yet: a lab that does not start stops the release.
+      - name: Start the chaos lab of the bundle
+        run: |
+          TAG=${GITHUB_REF#refs/tags/}
+          python3 scripts/start-lab-bundle.py "${TAG#v}" release
 
       # The SBOM of each image, as its build wrote it.
       - name: Download the SBOMs of the images
@@ -777,3 +786,22 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-beta') || contains(github.ref, '-alpha') }}
+
+  # The site tells of the newest release. Only main may deploy it, so this
+  # asks for a run of pages.yml there, with the docs of the tag.
+  site:
+    name: Publish the site
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # It starts the workflow of the site.
+      actions: write
+    steps:
+      - name: Publish the site of this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f ref="$TAG"
