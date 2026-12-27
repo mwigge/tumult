@@ -13,14 +13,14 @@ function line(names, password) {
   );
   if (password)
     return [
-      "Sign in as ",
+      "Sign in to Krönika as ",
       ...people,
       " with the password ",
       node("code", password),
       ".",
     ];
   return [
-    "Sign in as ",
+    "Sign in to Krönika as ",
     ...people,
     ". The password is the value of DEMO_PASSWORD in the file .env of Tumult, unless you changed it in Krönika.",
   ];

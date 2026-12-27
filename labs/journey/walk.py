@@ -343,6 +343,9 @@ def step_tour(state: State) -> None:
     ).to_be_visible()
     expect(page.locator("#mcp-status")).to_contain_text("tumult-mcp ready")
     expect(page.locator("#kronika-status-line")).to_contain_text("saved in Krönika")
+    expect(page.locator("[data-sign-in]").first).to_have_text(
+        re.compile(f"^Sign in to Krönika as {USER}")
+    )
 
 
 def step_tour_run(state: State) -> None:
