@@ -354,3 +354,12 @@ async fn a_demo_tells_the_sign_in_page_of_the_known_password_until_admin_changes
     let me = daemon.get("/api/me", OWN).await;
     assert_eq!(me["authenticated"], true, "{me}");
 }
+
+/// Two test processes that chose one port would talk to one daemon, and the
+/// other one would read "you are not signed in".
+#[test]
+fn a_port_that_one_test_took_is_not_taken_again() {
+    let port = 19_999;
+    assert!(daemon::claim(port));
+    assert!(!daemon::claim(port));
+}
