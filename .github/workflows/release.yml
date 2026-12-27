@@ -114,7 +114,7 @@ jobs:
 
       # Why: the runner forbids user namespaces, and the tests of whom Tumult may signal need one.
       - name: Let a test make its own pid space
-        if: ${{ runner.os == 'Linux' && !matrix.cross && steps.gate.outputs.full == 'true' }}
+        if: ${{ runner.os == 'Linux' && !matrix.cross }}
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Full test gate (minor/major/prerelease)
@@ -752,9 +752,9 @@ jobs:
             curl -fsSL https://github.com/mwigge/tumult/releases/download/v${{ steps.version.outputs.version }}/tumult-v${{ steps.version.outputs.version }}-$(uname -m | sed 's/arm64/aarch64/')-apple-darwin.tar.gz | tar xz && sudo mkdir -p /usr/local/bin && sudo mv tumult-*/tumult tumult-*/tumult-net-proxyd /usr/local/bin/
             ```
 
-            Linux (x86_64):
+            Linux (x86_64 and ARM64, any distribution):
             ```bash
-            curl -fsSL https://github.com/mwigge/tumult/releases/download/v${{ steps.version.outputs.version }}/tumult-v${{ steps.version.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz | tar xz && sudo mkdir -p /usr/local/bin && sudo mv tumult-*/tumult tumult-*/tumult-net-proxyd /usr/local/bin/
+            curl -fsSL https://github.com/mwigge/tumult/releases/download/v${{ steps.version.outputs.version }}/tumult-v${{ steps.version.outputs.version }}-$(uname -m)-unknown-linux-musl.tar.gz | tar xz && sudo mkdir -p /usr/local/bin && sudo mv tumult-*/tumult tumult-*/tumult-net-proxyd /usr/local/bin/
             ```
 
             ## Chaos lab
