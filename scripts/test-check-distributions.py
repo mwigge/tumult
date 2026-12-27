@@ -3,6 +3,7 @@
 
 import datetime
 import importlib.util
+import re
 import unittest
 from pathlib import Path
 
@@ -28,13 +29,40 @@ CYCLES = {
     ],
     "nodejs": [{"cycle": "20", "eol": "2026-04-30", "releaseDate": "2023-04-18"}],
     "redis": [{"cycle": "7.4", "eol": False, "releaseDate": "2024-07-29"}],
+    "clickhouse": [
+        {"cycle": "26.8", "eol": "2027-08-27", "releaseDate": "2026-08-27"},
+        {"cycle": "25.12", "eol": "2026-05-21", "releaseDate": "2025-12-18"},
+    ],
+    "grafana": [
+        {"cycle": "13.4", "eol": "2028-03-08", "releaseDate": "2026-12-08"},
+        {"cycle": "10.4", "eol": "2025-06-05", "releaseDate": "2024-03-06"},
+    ],
+}
+# The tags of an image, each with the day it came out.
+TAGS = {
+    "grafana/tempo": {
+        "3.1.0": "2026-09-29",
+        "3.1.1": "2026-10-21",
+        "3.1.2": "2026-12-10",
+        "3.2.0-rc.1": "2026-10-01",
+        "main-9152011": "2026-10-01",
+        "latest": "2026-12-10",
+    },
+    "signoz/signoz-community": {"v0.99.9": "2026-01-01", "v0.157.2": "2026-12-23"},
+    "grafana/grafana": {"13.4.1": "2026-12-22"},
 }
 
 
 class Rules(unittest.TestCase):
     def setUp(self):
         day = datetime.date(2026, 12, 25)
-        self.check = distributions.Check(CYCLES.get, lambda name, tag: NEW, day)
+        self.check = distributions.Check(
+            CYCLES.get,
+            lambda name, tag: NEW,
+            day,
+            lambda name: list(TAGS[name]),
+            lambda name, tag: TAGS[name][tag],
+        )
 
     def test_the_newest_versions_have_no_fault(self):
         for ref in (
@@ -47,6 +75,10 @@ class Rules(unittest.TestCase):
             "redis:7-alpine",
             "python:3.13.18",
             "ghcr.io/mwigge/tumult:latest",
+            "clickhouse/clickhouse-server:26.8.78.4",
+            "grafana/grafana:13.4.1",
+            f"grafana/tempo:3.1.2@{NEW}",
+            "signoz/signoz-community:v0.157.2",
         ):
             with self.subTest(ref=ref):
                 self.assertEqual(self.check.faults(ref), [])
@@ -68,6 +100,41 @@ class Rules(unittest.TestCase):
         self.assertEqual(
             self.check.faults("python:3.99"), ["endoflife.date knows no python 3.99"]
         )
+        for ref in ("clickhouse/clickhouse-server:25.12.11", "grafana/grafana:10.4.0"):
+            with self.subTest(ref=ref):
+                said = " ".join(self.check.faults(ref))
+                self.assertIn("gets no security fixes", said)
+
+    def test_a_tool_that_is_behind_for_more_than_30_days_is_a_fault(self):
+        # 3.1.1 came out 65 days before the day of the check. The fault names
+        # the newest version, and no version that is not stable.
+        self.assertEqual(
+            self.check.faults("grafana/tempo:3.1.0"),
+            ["behind for more than 30 days: the newest is 3.1.2"],
+        )
+
+    def test_a_tool_may_wait_30_days_before_it_moves(self):
+        # 3.1.2 is 15 days old: the image of 3.1.1 is behind, not too long.
+        self.assertEqual(self.check.faults("grafana/tempo:3.1.1"), [])
+        self.check.today = datetime.date(2027, 1, 9)
+        self.assertEqual(self.check.faults("grafana/tempo:3.1.1"), [])
+        self.check.today = datetime.date(2027, 1, 10)
+        self.assertEqual(len(self.check.faults("grafana/tempo:3.1.1")), 1)
+
+    def test_versions_are_compared_by_number_and_not_as_text(self):
+        # As text v0.99.9 comes after v0.157.2.
+        self.assertEqual(self.check.faults("signoz/signoz-community:v0.157.2"), [])
+        said = self.check.faults("signoz/signoz-community:v0.99.9")
+        self.assertEqual(said, [])  # v0.157.2 is two days old
+        self.check.today = datetime.date(2027, 3, 1)
+        said = self.check.faults("signoz/signoz-community:v0.99.9")
+        self.assertIn("the newest is v0.157.2", said[0])
+
+    def test_a_tool_without_a_version_is_a_fault(self):
+        for tag in ("", ":latest", ":main-9152011"):
+            with self.subTest(tag=tag):
+                said = self.check.faults(f"grafana/tempo{tag}")
+                self.assertIn("name a stable version", " ".join(said))
 
     def test_a_digest_that_its_tag_left_behind_is_a_fault(self):
         found = self.check.faults(f"python:3.13-slim@{OLD}")
@@ -103,6 +170,31 @@ class Files(unittest.TestCase):
         self.assertGreater(len(named), 20)
         for ref in named:
             self.assertIsNotNone(distributions.REF.fullmatch(ref), ref)
+
+    def test_each_tool_of_the_observability_stacks_is_followed(self):
+        # Such an image that no rule covers grows old without a word.
+        stacks = [
+            path
+            for path in distributions.files()
+            if re.search("grafana-full|observability|collector", str(path))
+            or path.parent.name == "signoz"
+        ]
+        self.assertGreaterEqual(len(stacks), 5, stacks)
+        covered = distributions.FOLLOWED | set(distributions.PRODUCTS)
+        for path in stacks:
+            for ref in distributions.images(path.read_text()):
+                name = distributions.REF.fullmatch(ref)["name"]
+                with self.subTest(file=path.name, image=name):
+                    self.assertIn(name, covered)
+        self.assertLessEqual(distributions.FOLLOWED, self.names())
+
+    def names(self):
+        """The name of every image of the repository."""
+        return {
+            distributions.REF.fullmatch(ref)["name"]
+            for path in distributions.files()
+            for ref in distributions.images(path.read_text())
+        }
 
     def test_the_release_and_the_weekly_scan_run_the_check(self):
         flows = SCRIPT.parents[1] / ".github/workflows"
