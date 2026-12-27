@@ -209,13 +209,13 @@ cannot reach it.
 
 | Open | What it is |
 |---|---|
-| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password that `make demo` shows on a terminal. It is `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD` in `.env` |
+| <http://localhost:14318/> | Krönika. Sign in as `admin` with the password `admin` |
 | <http://localhost:8088/> | The learn labs |
 | <http://localhost:3301/> | SigNoz |
 
-The password is in `.env` too, as `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`. The
-other users of the demo are in
-[See your lab runs in Krönika](docs/get-started/see-lab-runs-in-kronika.md).
+The other people of the demo have the same password. `DEMO_PASSWORD` in
+`.env` sets another one for a new demo: see
+[the people of the demo](docs/get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 
 The memory limits add up to 11.5 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.5 GB. These are limits, not what the stack uses. `make

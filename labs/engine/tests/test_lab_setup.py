@@ -31,11 +31,8 @@ INGEST = "kro_demo_ingest_token_for_the_tests"
 # 2026-12-10T10:00:00Z: the traffic of each day is of the days before it.
 NOW_S = 1796896800
 DAY_S = 86400
-PASSWORDS = {
-    "learner": "learner-first-password",
-    "reviewer": "reviewer-first-pw",
-    "second-admin": "second-admin-first-pw",
-}
+# The password of every person of a new demo, DEMO_PASSWORD.
+PASSWORD = "admin"
 OWNER = (os.getuid(), os.getgid())
 USER_PATH = re.compile(r"^/api/users/([^/]+)/(role|scopes)$")
 SLO_PATH = re.compile(r"^/api/slos/([^/]+)(/activate)?$")
@@ -46,6 +43,8 @@ DAY_NS = 86_400 * 1_000_000_000
 MCP_TOKENS_AT_MOST = 20
 MCP_DAYS_AT_MOST = 90
 ROLES = ("viewer", "operator", "approver", "admin")
+# What the daemon makes up for a user with no password in the request.
+GENERATED = "generated-by-the-daemon"
 # The first admin of the daemon, whose bootstrap token setup gets.
 ADMIN_USER = {"id": "id-admin", "username": "admin", "role": "admin", "env_scopes": []}
 REPO = Path(__file__).resolve().parents[3]
@@ -216,9 +215,7 @@ class Daemon:
             name = body["username"]
             if name in self.users:
                 return 409, {"error": "username exists"}
-            password = body.get("password") or "generated-one-time"
-            if len(password) < 12:
-                return 400, {"error": "password must be at least 12 characters"}
+            password = body.get("password") or GENERATED
             self.add_user(name, body["role"], body.get("env_scopes") or [], password)
             return 201, {"id": self.users[name]["id"], "username": name}
         if (method, path) == ("GET", "/api/tokens"):
@@ -326,12 +323,12 @@ def daemon():
     stand_in.close()
 
 
-def provide(daemon: Daemon, folder: Path, passwords=PASSWORDS) -> list[str]:
+def provide(daemon: Daemon, folder: Path, password=PASSWORD) -> list[str]:
     return lab_setup.provide(
         daemon.url,
         ADMIN,
         folder,
-        passwords,
+        password,
         owner=OWNER,
         dir_owner=OWNER,
     )
@@ -354,9 +351,14 @@ def test_a_first_start_makes_the_lab_users_and_the_token_of_lab_runner(
         # No scope: it approves a T3 run that admin asked for anywhere.
         "second-admin": ("admin", []),
     }
-    assert daemon.users["second-admin"]["password"] == PASSWORDS["second-admin"]
-    assert daemon.users["learner"]["password"] == PASSWORDS["learner"]
-    assert daemon.users["reviewer"]["password"] == PASSWORDS["reviewer"]
+    # A person signs in with the password of the demo. lab-runner is a
+    # service: it has a token, and nobody needs its password.
+    assert {name: user["password"] for name, user in daemon.users.items()} == {
+        "lab-runner": GENERATED,
+        "learner": PASSWORD,
+        "reviewer": PASSWORD,
+        "second-admin": PASSWORD,
+    }
     token = (tmp_path / "lab-runner.token").read_text().strip()
     assert daemon.tokens[token] == daemon.users["lab-runner"]["id"]
     assert (tmp_path / "lab-runner.token").stat().st_mode & 0o777 == 0o640
@@ -395,12 +397,12 @@ def test_a_second_start_keeps_the_token_and_the_passwords(tmp_path, daemon):
     token = (tmp_path / "lab-runner.token").read_text()
     learner = (tmp_path / "learner.token").read_text()
     daemon.calls.clear()
-    said = provide(daemon, tmp_path, {"learner": "another-password-1"})
+    said = provide(daemon, tmp_path, "another-password")
     assert (tmp_path / "lab-runner.token").read_text() == token
     assert (tmp_path / "learner.token").read_text() == learner
     assert ("POST", "/api/tokens") not in daemon.calls
     assert len(daemon.tokens) == 2
-    assert daemon.users["learner"]["password"] == PASSWORDS["learner"]
+    assert daemon.users["learner"]["password"] == PASSWORD
     assert said[-2:] == ["kept the token of lab-runner", "kept the token of learner"]
 
 
@@ -572,29 +574,6 @@ def test_a_token_the_daemon_no_longer_knows_is_replaced(tmp_path, daemon):
     assert token in daemon.tokens
 
 
-def test_a_sign_in_user_with_no_password_is_not_made_and_setup_says_so(
-    tmp_path, daemon
-):
-    said = provide(daemon, tmp_path, {"learner": PASSWORDS["learner"]})
-    assert set(daemon.users) == {"lab-runner", "learner"}
-    assert (
-        "did not make the user reviewer: LAB_REVIEWER_PASSWORD is empty "
-        "(make demo writes it to .env)" in said
-    )
-    assert (
-        "did not make the user second-admin: DEMO_SECOND_ADMIN_PASSWORD is empty "
-        "(make demo writes it to .env)" in said
-    )
-    assert (tmp_path / "lab-runner.token").is_file()
-
-
-def test_with_no_user_learner_setup_writes_no_token_of_learner(tmp_path, daemon):
-    said = provide(daemon, tmp_path, {"reviewer": PASSWORDS["reviewer"]})
-    assert set(daemon.users) == {"lab-runner", "reviewer"}
-    assert not (tmp_path / "learner.token").exists()
-    assert said[-1] == "made the token of lab-runner for the labs"
-
-
 @pytest.mark.parametrize(
     "call,status,step",
     [
@@ -648,11 +627,10 @@ def test_main_reads_its_settings_and_exits_1_on_a_refusal(
     monkeypatch.setenv("KRONIKA_URL", daemon.url + "/")
     monkeypatch.setenv("KRONIKA_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path))
-    monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
-    monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
-    monkeypatch.setenv("DEMO_SECOND_ADMIN_PASSWORD", PASSWORDS["second-admin"])
+    monkeypatch.setenv("DEMO_PASSWORD", PASSWORD)
     lab_setup.main()
     out = capsys.readouterr().out
+    assert daemon.users["learner"]["password"] == PASSWORD
     assert "lab-setup: made the token of lab-runner for the labs" in out
     assert "lab-setup: made the token for MCP of demo-tour, for the tour" in out
     assert held(tmp_path) not in out
@@ -757,9 +735,7 @@ def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_acti
     monkeypatch.setenv("KRONIKA_URL", daemon.url)
     monkeypatch.setenv("KRONIKA_ADMIN_TOKEN", ADMIN)
     monkeypatch.setenv("LAB_TOKEN_DIR", str(tmp_path / "tokens"))
-    monkeypatch.setenv("LAB_LEARNER_PASSWORD", PASSWORDS["learner"])
-    monkeypatch.setenv("LAB_REVIEWER_PASSWORD", PASSWORDS["reviewer"])
-    monkeypatch.setenv("DEMO_SECOND_ADMIN_PASSWORD", PASSWORDS["second-admin"])
+    monkeypatch.setenv("DEMO_PASSWORD", PASSWORD)
     monkeypatch.setenv("KRONIKA_INGEST_TOKEN", INGEST)
     (tmp_path / "tokens").mkdir()
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))
@@ -800,7 +776,7 @@ def test_main_without_a_folder_of_slos_says_it_saves_none(
     assert daemon.slos == {}
 
 
-def set_up(daemon: Daemon, tmp_path: Path, passwords=PASSWORDS) -> list[str]:
+def set_up(daemon: Daemon, tmp_path: Path) -> list[str]:
     """What setup does at a start: the users and tokens, then the made-up
     traffic of each lab SLO, then the SLOs saved and activated."""
     tokens = tmp_path / "tokens"
@@ -808,7 +784,7 @@ def set_up(daemon: Daemon, tmp_path: Path, passwords=PASSWORDS) -> list[str]:
     folder = tmp_path / "slos"
     if not folder.exists():
         slo_folder(folder)
-    said = provide(daemon, tokens, passwords)
+    said = provide(daemon, tokens)
     said += lab_setup.send_traffic(daemon.url, ADMIN, INGEST, folder, NOW_S)
     said += lab_setup.save_slos(daemon.url, ADMIN, folder)
     return said + lab_setup.activate_slos(daemon.url, ADMIN, folder)
@@ -886,12 +862,14 @@ def test_a_changed_slo_file_is_a_new_draft_that_the_reviewer_activates(
 
 
 def test_without_a_user_reviewer_setup_activates_nothing_and_says_so(tmp_path, daemon):
-    said = set_up(daemon, tmp_path, {"learner": PASSWORDS["learner"]})
+    folder = slo_folder(tmp_path / "slos")
+    lab_setup.save_slos(daemon.url, ADMIN, folder)
+    said = lab_setup.activate_slos(daemon.url, ADMIN, folder)
     assert {state["status"] for state in daemon.states.values()} == {"draft"}
     assert said[-1] == (
         "did not activate the SLOs lab-checkout-availability, "
         "lab-orders-availability, lab-teaching-api-availability: there is no "
-        "user reviewer (make demo writes LAB_REVIEWER_PASSWORD to .env)"
+        "user reviewer"
     )
 
 

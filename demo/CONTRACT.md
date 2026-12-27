@@ -27,7 +27,7 @@ steps, in order:
 
 | Step | What `scripts/demo-up.sh` does |
 |---|---|
-| 1 | Writes the secrets to `.env` when they are missing |
+| 1 | Writes the tokens to `.env` when they are missing. Stops when `DEMO_PASSWORD` has a sign that compose or JSON reads in another way, or `TUMULT_ENVIRONMENT` is not `demo` |
 | 2 | Checks that each host port of the stack is free, or held by the stack itself. When one is not, it stops with one message, before anything is deleted or built |
 | 3 | Stops an old `tumult-kronika` project from before 3.1.0. Its data stays |
 | 4 | Warns when Docker has less memory than the limits |
@@ -35,7 +35,7 @@ steps, in order:
 | 6 | Makes the operator token `tumult-mcp` sends its journals with |
 | 7 | Runs a per-domain fault-injection sweep once, so the dashboards and Krönika have data |
 | 8 | Imports the SigNoz dashboards |
-| 9 | Prints the addresses and the password of `admin` |
+| 9 | Tries the sign-in of each person, then prints the addresses and how to sign in. It prints no password that Krönika refuses |
 
 The other commands:
 
@@ -148,7 +148,9 @@ The rules of the tokens:
 |---|---|
 | Token of `demo-tour` | `lab-setup` makes it for 89 days. Each start keeps it while it has more than 30 days left; else it revokes it and makes a new one |
 | Token of `lab-runner` | `lab-setup` makes it with `KRONIKA_BOOTSTRAP_TOKEN`, which `labs` never gets |
-| `learner` (operator), `reviewer` (approver) | `lab-setup` makes them, both scoped to the environment `lab`, with the passwords of `.env`. Each lab run names the environment `lab` |
+| `learner` (operator), `reviewer` (approver) | `lab-setup` makes them, both scoped to the environment `lab`, with the password of the demo. Each lab run names the environment `lab` |
+| `admin`, `learner`, `reviewer`, `second-admin`, `bob` | The people. Each signs in with `DEMO_PASSWORD`, which is `admin`, and is not asked to change it. `demo-mcp`, `demo-tour` and `lab-runner` are services: each has a token, and a random password that nobody needs |
+| `KRONIKA_BOOTSTRAP_TOKEN` | The token of `admin` for the health check, the seed and `lab-setup`. Krönika takes the one of `.env` at each start, also on the data of another clone |
 | `TUMULT_MCP_DAEMON_TOKEN` | `scripts/demo-up.sh` asks tumultd for the token of the user `demo-mcp` once tumultd is up, and again when tumultd no longer knows it. When it is empty, tumultd rejects the journals of the CLI in `tumult-mcp` |
 | Shared token of `tumult-mcp` | There is none. It asks tumultd who each token names |
 | A run over MCP | The daemon judges the run, a person approves it, and the daemon runs it. `tumultd` has `TUMULT_ENVIRONMENT=demo`, so that person may be the one who asked |
@@ -157,7 +159,7 @@ Other settings:
 
 | Setting | Value |
 |---|---|
-| `.env` (mode 0600) | Holds `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`, `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN`, `TUMULT_MCP_DAEMON_TOKEN`, `LAB_LEARNER_PASSWORD`, `LAB_REVIEWER_PASSWORD` and `DEMO_SECOND_ADMIN_PASSWORD`, with `SIGNOZ` and `COMPOSE_PROFILES`. `scripts/demo-up.sh` writes the ones that are missing, and keeps a `SIGNOZ` or `COMPOSE_PROFILES` of the command line |
+| `.env` (mode 0600) | Holds `DEMO_PASSWORD`, `KRONIKA_BOOTSTRAP_TOKEN`, `KRONIKA_INGEST_TOKEN` and `TUMULT_MCP_DAEMON_TOKEN`, with `SIGNOZ` and `COMPOSE_PROFILES`. `scripts/demo-up.sh` writes the ones that are missing, and keeps a `SIGNOZ` or `COMPOSE_PROFILES` of the command line |
 | App environment | `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=demo` |
 | App service name | `demo-app` |
 | Postgres | db `orders`, user `demo`, password `demo` (dev-only) |

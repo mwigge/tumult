@@ -94,8 +94,8 @@ dashboards:
 
 # The one command. The script writes .env, builds and starts the whole
 # stack, makes the token of tumult-mcp, runs the fault sweep once, imports
-# the SigNoz dashboards and prints the addresses. The password of admin shows
-# on a terminal only; it is in .env.
+# the SigNoz dashboards and prints the addresses. Everybody signs in to
+# Krönika with the password admin; DEMO_PASSWORD in .env sets another one.
 # SigNoz is on by default; SIGNOZ=0 leaves it out on a small machine, and
 # .env keeps that choice. A clean clone at the tag of a release pulls the
 # images of tumult, tumultd and tumult-mcp of that release instead of
@@ -114,7 +114,7 @@ demo-stop:
 	$(COMPOSE_DEMO) --profile forecast down
 
 # Delete all the data of the stack and start it again. The way back in when
-# the password of admin is lost: admin signs in with the password of .env.
+# a password is lost: everybody signs in with the password of the demo again.
 demo-reset:
 	@sh scripts/demo-up.sh --reset
 

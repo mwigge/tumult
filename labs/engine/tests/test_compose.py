@@ -141,9 +141,8 @@ def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
         "KRONIKA_URL": "http://tumultd:4318",
         "KRONIKA_ADMIN_TOKEN": "${KRONIKA_BOOTSTRAP_TOKEN:?required - run make demo, which writes .env}",
         "LAB_TOKEN_DIR": "/lab-daemon",
-        "LAB_LEARNER_PASSWORD": "${LAB_LEARNER_PASSWORD:-}",
-        "LAB_REVIEWER_PASSWORD": "${LAB_REVIEWER_PASSWORD:-}",
-        "DEMO_SECOND_ADMIN_PASSWORD": "${DEMO_SECOND_ADMIN_PASSWORD:-}",
+        # The one password of every person of a new demo.
+        "DEMO_PASSWORD": "${DEMO_PASSWORD:-admin}",
         "LAB_SLO_DIR": "/lab-slos",
         # The made-up traffic of the lab SLOs goes to the OTLP route.
         "KRONIKA_INGEST_TOKEN": "${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}",

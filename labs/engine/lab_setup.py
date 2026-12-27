@@ -32,9 +32,9 @@ MCP_TOKEN_RENEW_DAYS days more. Else the start revokes what setup made
 before and makes a new one, so the user has one live token of setup.
 
 A user that is there keeps its password, and gets its role and environments
-again. learner, reviewer and second-admin sign in with the passwords of
-LAB_LEARNER_PASSWORD, LAB_REVIEWER_PASSWORD and DEMO_SECOND_ADMIN_PASSWORD, which make demo writes to
-.env. Without one, that user is not made, and setup says so.
+again. learner, reviewer and second-admin are people: a new one signs in
+with DEMO_PASSWORD, as admin does. lab-runner and demo-tour are services: each
+has a token, and a random password that nobody needs.
 
 The lab targets send no telemetry, and an SLO counts only the complete UTC
 days of its window. So for each lab SLO that Krönika does not hold yet,
@@ -66,8 +66,7 @@ minted, so a second start changes nothing.
 
 Settings: KRONIKA_URL (the daemon), KRONIKA_ADMIN_TOKEN (its bootstrap
 token), KRONIKA_INGEST_TOKEN (the token of its OTLP routes), LAB_TOKEN_DIR
-(the token volume), LAB_LEARNER_PASSWORD, LAB_REVIEWER_PASSWORD,
-DEMO_SECOND_ADMIN_PASSWORD and
+(the token volume), DEMO_PASSWORD (the password of each person it makes) and
 LAB_SLO_DIR (the SLO files of the labs).
 
     python lab_setup.py
@@ -117,21 +116,22 @@ TIMEOUT_S = 10
 
 
 class LabUser(NamedTuple):
-    """A user of the labs in Krönika, with the setting that holds its password."""
+    """A user of the labs in Krönika: a person who signs in with the password
+    of the demo, or a service with a token."""
 
     name: str
     role: str
     environments: list[str]
-    password_setting: str | None
+    person: bool
 
 
 USERS = (
-    LabUser(TOKEN_USER, "operator", [], None),
-    LabUser(LEARNER, "operator", ["lab"], "LAB_LEARNER_PASSWORD"),
-    LabUser(REVIEWER, "approver", ["lab"], "LAB_REVIEWER_PASSWORD"),
-    LabUser(SECOND_ADMIN, "admin", [], "DEMO_SECOND_ADMIN_PASSWORD"),
+    LabUser(TOKEN_USER, "operator", [], person=False),
+    LabUser(LEARNER, "operator", ["lab"], person=True),
+    LabUser(REVIEWER, "approver", ["lab"], person=True),
+    LabUser(SECOND_ADMIN, "admin", [], person=True),
 )
-TOUR_USER = LabUser("demo-tour", "operator", [], None)
+TOUR_USER = LabUser("demo-tour", "operator", [], person=False)
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -154,11 +154,7 @@ def main(args: Sequence[str] = ()) -> None:
             raise SystemExit(2)
         write_traffic(Path(args[1]), Path(args[2]), int(args[3]))
         return
-    passwords = {
-        user.name: os.environ.get(user.password_setting, "")
-        for user in USERS
-        if user.password_setting
-    }
+    password = os.environ["DEMO_PASSWORD"]
     url = os.environ["KRONIKA_URL"].rstrip("/")
     admin_token = os.environ["KRONIKA_ADMIN_TOKEN"]
     ingest_token = os.environ.get("KRONIKA_INGEST_TOKEN", "")
@@ -169,7 +165,7 @@ def main(args: Sequence[str] = ()) -> None:
             url,
             admin_token,
             token_dir,
-            passwords,
+            password,
             owner=LAB_OWNER,
             dir_owner=DIRECTORY_OWNER,
         )
@@ -193,7 +189,7 @@ def provide(
     url: str,
     admin_token: str,
     directory: Path,
-    passwords: dict[str, str],
+    password: str,
     *,
     owner: tuple[int, int],
     dir_owner: tuple[int, int],
@@ -205,25 +201,13 @@ def provide(
     client = _Client(url, admin_token)
     listed = client.users()
     said: list[str] = []
-    ids: dict[str, str] = {}
-    for user in USERS:
-        password = passwords.get(user.name, "") if user.password_setting else ""
-        if user.name not in listed and user.password_setting and not password:
-            said.append(
-                f"did not make the user {user.name}: {user.password_setting} is "
-                "empty (make demo writes it to .env)"
-            )
-            continue
-        ids[user.name] = _user(client, user, password, listed, said)
+    ids = {user.name: _user(client, user, password, listed, said) for user in USERS}
     said.append(
         _token(client, directory / TOKEN_NAME, USERS[0], ids[TOKEN_USER], owner)
     )
-    if LEARNER in ids:
-        said.append(
-            _token(
-                client, directory / LEARNER_TOKEN_NAME, USERS[1], ids[LEARNER], owner
-            )
-        )
+    said.append(
+        _token(client, directory / LEARNER_TOKEN_NAME, USERS[1], ids[LEARNER], owner)
+    )
     return said
 
 
@@ -676,7 +660,7 @@ def activate_slos(url: str, admin_token: str, folder: Path) -> list[str]:
     if reviewer is None:
         return kept + [
             f"did not activate the SLOs {', '.join(drafts)}: there is no user "
-            f"{REVIEWER} (make demo writes LAB_REVIEWER_PASSWORD to .env)"
+            f"{REVIEWER}"
         ]
     token_id, token = client.short_token(reviewer, ACTIVATION_TOKEN_S)
     try:
@@ -720,7 +704,7 @@ class _Client:
             "role": user.role,
             "env_scopes": user.environments,
         }
-        if password:
+        if user.person:
             payload["password"] = password
         status, answer = self.request("/api/users", payload)
         if status == 409:

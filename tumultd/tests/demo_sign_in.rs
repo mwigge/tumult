@@ -7,7 +7,8 @@
 
 mod daemon;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use daemon::{add_user, Daemon};
 use serde_json::{json, Value};
@@ -134,6 +135,99 @@ async fn in_a_demo_a_password_that_an_admin_resets_is_not_changed_again() {
     let (status, body) = sign_in(&daemon, "bob", "admin").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["must_change"], false, "{body}");
+}
+
+/// The users of the demo that are no people: each has a token, and a random
+/// password that nobody needs.
+const SERVICES: [&str; 3] = ["demo-mcp", "demo-tour", "lab-runner"];
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+/// The body of each request in `file` that makes a user, with the password
+/// of a new demo filled in.
+fn users_made_in(file: &str) -> Vec<Value> {
+    let text = std::fs::read_to_string(repo().join(file)).expect("a file of the demo");
+    text.lines()
+        .filter(|line| line.contains("POST") && line.contains("username"))
+        .map(|line| {
+            let line = line
+                .replace("\\\"", "\"")
+                .replace("$$DEMO_PASSWORD", "admin");
+            let body = line.split_once("{\"username").expect("a body").1;
+            let body = body.split_once('}').expect("the end of the body").0;
+            serde_json::from_str(&format!("{{\"username{body}}}")).expect("a JSON body")
+        })
+        .collect()
+}
+
+/// `lab-setup` of the demo: the real script against `daemon`. The folder of
+/// the tokens stays with this user, who may not give it away.
+fn run_lab_setup(daemon: &Daemon, dir: &Path) {
+    const AS_THIS_USER: &str = "import os, sys; sys.path.insert(0, sys.argv[1]); \
+         import lab_setup; \
+         lab_setup.LAB_OWNER = lab_setup.DIRECTORY_OWNER = (os.getuid(), os.getgid()); \
+         os.environ.update(KRONIKA_URL=sys.argv[2], KRONIKA_ADMIN_TOKEN=sys.argv[3]); \
+         lab_setup.main()";
+    let tokens = dir.join("tokens");
+    std::fs::create_dir(&tokens).expect("a folder for the tokens");
+    let done = Command::new("python3")
+        .args(["-B", "-c", AS_THIS_USER])
+        .arg(repo().join("labs/engine"))
+        .args([daemon.address(), OWN])
+        .env("LAB_TOKEN_DIR", &tokens)
+        .env("DEMO_PASSWORD", "admin")
+        .env_remove("LAB_SLO_DIR")
+        .output()
+        .expect("python3 runs lab_setup.py");
+    let said = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "{said}");
+}
+
+/// The people come from the files that make them: the settings of the
+/// daemon, `demo-up.sh`, the seed and `lab-setup`. A person who is added to
+/// one of them without the password of the demo can not sign in here.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_person_the_demo_makes_signs_in_with_admin_and_changes_nothing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let daemon = demo(dir.path(), OWN).await;
+    for file in ["scripts/demo-up.sh", "docker/docker-compose.kronika.yml"] {
+        let users = users_made_in(file);
+        assert!(!users.is_empty(), "{file} makes no user any more");
+        for user in users {
+            let (status, body) = daemon.post("/api/users", OWN, &user).await;
+            assert_eq!(status, 201, "{user}: {body}");
+        }
+    }
+    run_lab_setup(&daemon, dir.path());
+
+    let listed = daemon.get("/api/users", OWN).await;
+    let names: Vec<&str> = listed["users"]
+        .as_array()
+        .expect("the users")
+        .iter()
+        .filter_map(|user| user["username"].as_str())
+        .collect();
+
+    for service in SERVICES {
+        assert!(names.contains(&service), "{service} is not in {names:?}");
+        let (status, _) = sign_in(&daemon, service, "admin").await;
+        assert_eq!(status, 401, "{service} is a service, and has a token");
+    }
+    let people: Vec<&str> = names
+        .into_iter()
+        .filter(|name| !SERVICES.contains(name))
+        .collect();
+    for person in &people {
+        let (status, body) = sign_in(&daemon, person, "admin").await;
+        assert_eq!(status, 200, "{person}: {body}");
+        assert_eq!(body["must_change"], false, "{person}: {body}");
+    }
+    assert_eq!(
+        people,
+        ["admin", "bob", "learner", "reviewer", "second-admin"]
+    );
 }
 
 /// The environment name alone changes nothing: 12 characters, and a change

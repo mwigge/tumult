@@ -246,7 +246,7 @@ if [ "$DEMO_UP" -eq 1 ]; then
     sh "$TUMULT_DIR/scripts/demo-up.sh" --hints
 else
     info "The demo stack, with the web UI Krönika and demo data:"
-    echo "  make demo                                    # build and start it; it prints the addresses and where the password is"
+    echo "  make demo                                    # build and start it; it prints the addresses and how to sign in"
 fi
 echo ""
 if [ -n "$SKIP_FLAG" ]; then
