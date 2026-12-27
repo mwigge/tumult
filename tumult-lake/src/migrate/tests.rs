@@ -576,11 +576,11 @@ fn a_lake_at_v35_runs_step_36_and_its_waiting_request_binds_no_tool_yet() {
     assert_eq!(catalog(&old), catalog(&fresh));
 }
 
-/// A lake that the build of step 37 made, as 3.1.2 did, runs step 38 alone
+/// A lake that the build of step 37 made, as 3.1.3 did, runs steps 38 and 39
 /// on its next open. It has no alert, the tokens it kept name no environment
 /// and do what they did, and its catalog is the catalog of a new lake.
 #[test]
-fn a_lake_at_v37_runs_step_38_and_keeps_its_tokens_with_no_alert() {
+fn a_lake_at_v37_runs_steps_38_and_39_and_keeps_its_tokens_with_no_alert() {
     let v37_rows = "
         INSERT INTO tokens (id, user_id, name, token_hash, created_at_ns,
             last_used_at_ns, revoked, expires_at_ns, kind)
@@ -600,7 +600,8 @@ fn a_lake_at_v37_runs_step_38_and_keeps_its_tokens_with_no_alert() {
 
     let reader = store.read_only().unwrap();
     let applied = super::applied(&reader.conn).unwrap();
-    assert_eq!(applied.last().map(|row| row.step), Some(38));
+    let since: Vec<i64> = applied[12..].iter().map(|row| row.step).collect();
+    assert_eq!(since, [38, 39]);
     let tokens = reader.list_tokens().unwrap();
     assert_eq!(tokens.len(), 1);
     assert_eq!(

@@ -10,7 +10,7 @@ use tumult_lake::duckdb_store::AnalyticsStore;
 use tumult_lake::{AnalyticsError, MigrationError, Store, StoreError, CURRENT_SCHEMA_VERSION};
 
 /// The steps of this build, by number and name.
-const STEPS: [(i64, &str); 13] = [
+const STEPS: [(i64, &str); 14] = [
     (26, "converge to v26"),
     (27, "break glass default"),
     (28, "score input history"),
@@ -23,6 +23,7 @@ const STEPS: [(i64, &str); 13] = [
     (35, "token kind"),
     (36, "approval binding"),
     (37, "experiment drafts"),
+    (38, "alert events"),
     (39, "topology by source"),
 ];
 
@@ -105,7 +106,7 @@ fn tables(path: &Path) -> Vec<String> {
 fn a_fresh_lake_lists_every_step_in_its_ledger() {
     let (_dir, path) = fresh_lake();
 
-    assert_eq!(ledger(&path), steps(13));
+    assert_eq!(ledger(&path), steps(14));
     assert_eq!(version(&path), 39);
     assert_eq!(CURRENT_SCHEMA_VERSION, 39);
     let checksums = texts(&path, "SELECT checksum FROM schema_ledger ORDER BY step");
@@ -156,7 +157,7 @@ fn an_open_runs_only_the_steps_the_ledger_lacks() {
 
     Store::open(&path).unwrap();
 
-    assert_eq!(ledger(&path), steps(13));
+    assert_eq!(ledger(&path), steps(14));
     assert_eq!(ledger_rows(&path)[0], step_26);
     assert_eq!(version(&path), 39);
     assert!(!tables(&path).contains(&"risk_suppressions".to_string()));
@@ -226,7 +227,7 @@ fn a_step_unknown_to_this_build_fails_the_open() {
         ),
         "{message}"
     );
-    assert_eq!(ledger(&path).len(), 14);
+    assert_eq!(ledger(&path).len(), 15);
 }
 
 /// A later build moves the version too: the refusal by `schema_meta`
@@ -347,6 +348,6 @@ fn a_v26_lake_without_a_ledger_runs_every_step() {
 
     Store::open(&path).unwrap();
 
-    assert_eq!(ledger(&path), steps(13));
+    assert_eq!(ledger(&path), steps(14));
     assert_eq!(version(&path), 39);
 }
