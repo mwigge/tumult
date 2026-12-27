@@ -92,7 +92,9 @@ def main(argv: list[str]) -> int:
             check(lab, version)
         except (RuntimeError, subprocess.CalledProcessError) as error:
             compose(lab, "logs", "--no-color", "--tail=100", check=False)
-            print(f"The chaos lab of the bundle did not start: {error}.", file=sys.stderr)
+            print(
+                f"The chaos lab of the bundle did not start: {error}.", file=sys.stderr
+            )
             return 1
         finally:
             compose(lab, "down", "-v", check=False)

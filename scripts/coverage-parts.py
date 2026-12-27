@@ -80,7 +80,9 @@ def merge(folder: Path, floor: float) -> int:
     for (name, _), ran in lines.items():
         missed[name] = missed.get(name, 0) + (not ran)
     print("The files with the most lines that no test runs:")
-    for name, count in sorted(missed.items(), key=lambda one: (-one[1], one[0]))[:SHOWN]:
+    for name, count in sorted(missed.items(), key=lambda one: (-one[1], one[0]))[
+        :SHOWN
+    ]:
         print(f"  {count:5} {name}")
     print(f"{percent:.2f} % coverage, {covered} of {len(lines)} lines")
     if percent < floor:

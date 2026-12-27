@@ -81,7 +81,9 @@ class MergeTests(unittest.TestCase):
             return run("merge", folder, "--fail-under", floor)
 
     def test_a_line_is_covered_when_one_part_runs_it(self):
-        done = self.merged({"a.rs": {1: 1, 2: 0}}, {"a.rs": {1: 0, 2: 7}, "b.rs": {1: 1}})
+        done = self.merged(
+            {"a.rs": {1: 1, 2: 0}}, {"a.rs": {1: 0, 2: 7}, "b.rs": {1: 1}}
+        )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("100.00 % coverage, 3 of 3 lines", done.stdout)
 
@@ -123,7 +125,9 @@ class WorkflowTests(unittest.TestCase):
     def test_the_floor_is_ninety_percent_of_all_parts(self):
         self.assertIn("coverage-parts.py merge reports --fail-under 90\n", self.TEXT)
         # A floor on one part would say nothing: another part runs its lines.
-        tarpaulin = [line for line in self.TEXT.splitlines() if "cargo tarpaulin " in line]
+        tarpaulin = [
+            line for line in self.TEXT.splitlines() if "cargo tarpaulin " in line
+        ]
         self.assertEqual(len(tarpaulin), 1)
         self.assertNotIn("--fail-under", tarpaulin[0])
 

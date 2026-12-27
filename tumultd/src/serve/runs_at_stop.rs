@@ -65,12 +65,15 @@ async fn unfinished(queue: &RunQueue) -> Vec<String> {
 }
 
 fn say_what_it_waits_for(runs: &[String]) {
-    let pid = std::process::id();
     tracing::warn!(
         name: "daemon.stop.waits_for_runs",
-        { resilience.run.ids = runs.join(", ").as_str(), resilience.run.count = runs.len() },
+        {
+            resilience.run.ids = runs.join(", ").as_str(),
+            resilience.run.count = runs.len(),
+            process.pid = std::process::id(),
+        },
         "tumultd is told to stop, and waits until its runs end. To end them now, tell it once \
-         more: press Ctrl+C again, or send the same signal to process {pid}. The runs then roll \
+         more: press Ctrl+C again, or send the same signal to its process. The runs then roll \
          back their faults"
     );
 }
