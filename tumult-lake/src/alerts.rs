@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use duckdb::params;
+use duckdb::{params, Statement};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -212,9 +212,11 @@ impl Writer {
         now_ns: i64,
     ) -> Result<AlertsKept, StoreError> {
         crate::with_tx(&self.conn, || {
+            let mut note = self.conn.prepare(sql::alerts::NOTE_ALERT)?;
+            let mut insert = self.conn.prepare(sql::alerts::INSERT_ALERT)?;
             let mut kept = AlertsKept::default();
             for notice in notices {
-                if self.keep_alert(notice, now_ns)? {
+                if keep_alert(&mut note, &mut insert, notice, now_ns)? {
                     kept.new += 1;
                 } else {
                     kept.known += 1;
@@ -223,44 +225,44 @@ impl Writer {
             Ok(kept)
         })
     }
+}
 
-    /// Keep one notice; whether its alert is new.
-    fn keep_alert(&self, notice: &AlertNotice, now_ns: i64) -> Result<bool, StoreError> {
-        let id = notice.id();
-        let noted = self.conn.execute(
-            sql::alerts::NOTE_ALERT,
-            params![
-                notice.resolved_at_ns,
-                now_ns,
-                notice.summary,
-                notice.sent_json,
-                notice.started_at_ns,
-                id,
-            ],
-        )?;
-        if noted > 0 {
-            return Ok(false);
-        }
-        self.conn.execute(
-            sql::alerts::INSERT_ALERT,
-            params![
-                id,
-                notice.source.as_str(),
-                notice.environment,
-                notice.fingerprint,
-                notice.name,
-                notice.service,
-                notice.severity,
-                notice.summary,
-                notice.started_at_ns,
-                notice.resolved_at_ns,
-                now_ns,
-                now_ns,
-                notice.sent_json,
-            ],
-        )?;
-        Ok(true)
+/// Keep one notice with the statements `note` ([`sql::alerts::NOTE_ALERT`])
+/// and `insert` ([`sql::alerts::INSERT_ALERT`]); whether its alert is new.
+fn keep_alert(
+    note: &mut Statement<'_>,
+    insert: &mut Statement<'_>,
+    notice: &AlertNotice,
+    now_ns: i64,
+) -> Result<bool, StoreError> {
+    let id = notice.id();
+    let noted = note.execute(params![
+        notice.resolved_at_ns,
+        now_ns,
+        notice.summary,
+        notice.sent_json,
+        notice.started_at_ns,
+        id,
+    ])?;
+    if noted > 0 {
+        return Ok(false);
     }
+    insert.execute(params![
+        id,
+        notice.source.as_str(),
+        notice.environment,
+        notice.fingerprint,
+        notice.name,
+        notice.service,
+        notice.severity,
+        notice.summary,
+        notice.started_at_ns,
+        notice.resolved_at_ns,
+        now_ns,
+        now_ns,
+        notice.sent_json,
+    ])?;
+    Ok(true)
 }
 
 impl Reader {

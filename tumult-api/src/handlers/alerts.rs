@@ -51,7 +51,7 @@ pub use settings::AlertLabels;
 pub(crate) const MESSAGE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 /// How long a message waits for the store.
-const STORE_WAIT: Duration = Duration::from_secs(5);
+const STORE_WAIT: Duration = Duration::from_secs(10);
 
 /// The seconds in `Retry-After` when a message can not be kept now.
 const RETRY_AFTER_S: u64 = 30;
