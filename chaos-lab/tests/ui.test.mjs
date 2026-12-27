@@ -1808,9 +1808,9 @@ test("learner reads why Reset is not there, and a lab alone shows no Reset", asy
   }
 });
 
-const KNOWN = "Sign in as admin with the password admin.";
+const KNOWN = "Sign in to Krönika as admin with the password admin.";
 const OF_ENV =
-  "Sign in as admin. The password is the value of DEMO_PASSWORD in the file .env of Tumult, unless you changed it in Krönika.";
+  "Sign in to Krönika as admin. The password is the value of DEMO_PASSWORD in the file .env of Tumult, unless you changed it in Krönika.";
 
 test("learner reads how to sign in to Krönika next to each button that opens it", async () => {
   // What the shell says of the sign-in: a status and its body.
@@ -1911,7 +1911,7 @@ test("learner reads how to sign in to Krönika next to each button that opens it
       );
     // The runs of a lab are there for learner and for admin.
     assert.deepEqual(await places("/chaos/"), [
-      "Sign in as learner or admin with the password admin.",
+      "Sign in to Krönika as learner or admin with the password admin.",
     ]);
     // A password a person chose is never on the page: it says where it is. So
     // it does when the shell can not say.
