@@ -12,6 +12,7 @@ Short notes for each release: what is new and what to do before you upgrade.
 
 | Version | Date | In one line |
 |---|---|---|
+| [3.1.3](3.1.3.md) | 2026-12-28 | The demo has one sign-in, `admin` and `admin`, shown in the Tour and the labs; it starts beside the data of an older demo, and a second start compiles nothing; the last release for the Mac |
 | [3.1.2](3.1.2.md) | 2026-12-27 | Experiments run only the tools Tumult provides; an AI agent asks for a run and a person starts it; suggestions for what to test next from your own data; the blast radius of a run on the Star Map; and messages in simple words |
 | [3.1.1](3.1.1.md) | 2026-12-16 | The learn labs: the tour and the chaos, performance, DR and resilience labs in one shell of the demo stack, their runs as evidence of Tumult Learning Lab; test advice from the error budget of an SLO, cited in the DORA evidence; and a security pass |
 | [3.1.0](3.1.0.md) | 2026-12-14 | A Star Map of real things: what a host, a service and a database are, every entity of entity events, and a declared topology loaded while the daemon runs; GameDays with a plan, a score and a team leaderboard; and the demo, SigNoz and Krönika in one command |

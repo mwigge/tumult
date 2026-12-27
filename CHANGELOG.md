@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.1.3] - 2026-12-28
+
+A small release: the demo has one simple sign-in, and it starts faster and in more cases. It is the last one with programs for the Mac.
+
 ### Changed
 
 - The demo has one password: `admin`, `learner`, `reviewer`, `second-admin` and `bob` each sign in to Krönika with `admin`, and nobody has to change it. `DEMO_PASSWORD` in `.env` sets another one for a new demo. `make demo` tries the sign-in before it prints a password, and says who has another one. See [the people of the demo and their password](docs/get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
@@ -23,6 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `make demo` in a second clone, on a machine with the data of an earlier demo, no longer waits for a Krönika that never gets healthy. The daemon of the demo takes the token of the new `.env`, and `make demo` says at its start that it goes on with that data.
 - When Krönika still refuses the token of `.env`, `make demo` says why and names `make demo-reset`. It deletes nothing by itself.
 - `make demo` from a clone that builds its images compiles Tumult once. Before, each start compiled every program again, about half an hour, because the build took the files that the demo itself writes. `.env` with its tokens stays out of the build too.
+
+### Going away
+
+- macOS: this is the last release for it. From 3.1.4 on, Tumult is for Linux only. There is no program for a Mac with an Intel chip.
+- The shared MCP token over HTTP still only reads, and goes in 3.1.4.
 
 ## [3.1.2] - 2026-12-27
 
