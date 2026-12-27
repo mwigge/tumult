@@ -145,6 +145,7 @@ impl Daemon {
             "KRONIKA_REPORT_INTERVAL",
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
             "KRONIKA_BOOTSTRAP_TOKEN",
+            "KRONIKA_DEMO_SIGN_IN",
             "TUMULTD_EXECUTION_BINDINGS",
             "TUMULT_ENVIRONMENT",
             "OTEL_RESOURCE_ATTRIBUTES",
@@ -198,6 +199,11 @@ impl Daemon {
             // sleep: poll interval of a bounded wait for the daemon to serve.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+    }
+
+    /// The address of the API, as a client reaches it.
+    pub fn address(&self) -> &str {
+        &self.base
     }
 
     async fn answers(&self) -> bool {

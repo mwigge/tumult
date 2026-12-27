@@ -48,6 +48,7 @@ For labs and tests only, never in production:
 | Setting | Default | What it does |
 |---|---|---|
 | `TUMULTD_WEBHOOK_ALLOW_INSECURE` | off | `1` or `true` allows `http://` webhook URLs. |
+| `KRONIKA_DEMO_SIGN_IN` | off | `1` gives the sign-in of the demo: a password may be short, and nobody has to change it. It works with `TUMULT_ENVIRONMENT=demo` only; with another name, or none, the daemon does not start. The daemon warns with `auth.demo_sign_in` at the start. See [the sign-in of the demo](../security-assessment.md#the-sign-in-of-the-demo). |
 | `TUMULTD_WEBHOOK_ALLOW_LOCAL` | off | `1` or `true` turns off the [webhook address rule](#webhook-addresses): loopback, private and link-local addresses are allowed, cloud metadata too. |
 
 The first start of an empty database can take `KRONIKA_BOOTSTRAP_ADMIN_PASSWORD`

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use tumult_auth::SignInRules;
 use tumult_ingest::{Config, ManualImporter};
 use tumult_lake::{Hold, Store, TokenRow, UserRow};
 
@@ -35,14 +36,14 @@ fn now_ns() -> i64 {
         .map_or(0, |d| d.as_nanos() as i64)
 }
 
-/// Insert a user row with `password` hashed via argon2id. `must_change`
-/// marks a one-time bootstrap password that has to be rotated on first login.
+/// Insert a user row with `password` hashed via argon2id. By the strict
+/// `rules` it is a one-time password that has to be rotated on first login.
 fn insert_user(
     writer: &tumult_lake::Writer,
     username: &str,
     password: &str,
     role: &str,
-    must_change: bool,
+    rules: SignInRules,
 ) -> Result<UserRow> {
     let user = UserRow {
         id: uuid::Uuid::new_v4().to_string(),
@@ -50,7 +51,7 @@ fn insert_user(
         password_hash: tumult_auth::hash_password(password)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?,
         role: role.to_string(),
-        must_change,
+        must_change: rules.must_change(),
         disabled: false,
         created_at_ns: now_ns(),
     };
@@ -63,6 +64,7 @@ fn insert_user(
 /// do not turn these prints into log events, which are exported and retained.
 #[allow(clippy::print_stdout)] // the one-time password must reach the operator and never the logs
 pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
+    let rules = crate::sign_in::rules_of_this_process()?;
     let config = Config::from_env().map_err(anyhow::Error::msg)?;
     let db_path = db.unwrap_or(config.db_path);
     let (store, writer) = Store::open_to_write(&db_path, Hold::OneWrite).context(
@@ -79,8 +81,12 @@ pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
         anyhow::bail!("user {username:?} already exists");
     }
     let password = tumult_auth::new_password();
-    insert_user(&writer, username, &password, "admin", true)?;
+    insert_user(&writer, username, &password, "admin", rules)?;
     println!("created admin user: {username}");
+    if !rules.must_change() {
+        println!("password: {password}");
+        return Ok(());
+    }
     println!("one-time password: {password}");
     println!("this password must be changed on first login");
     Ok(())
@@ -100,6 +106,7 @@ pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
 ///   `admin` user with that exact password (`must_change = true`: the admin
 ///   changes it at the first sign in). The password must be at least 12 characters (the same
 ///   floor as every other user password); anything shorter refuses startup.
+///   A demo ([`SignInRules::Demo`]) takes any password and asks for no change.
 ///   Ignored (logged) when users already exist.
 /// * `KRONIKA_BOOTSTRAP_TOKEN` set in that same zero-users bootstrap →
 ///   provision a `kro_`-prefixed API token for the bootstrap admin. The
@@ -111,12 +118,18 @@ pub(crate) fn create_admin(username: &str, db: Option<PathBuf>) -> Result<()> {
 ///   and need no salt. Anything weaker refuses startup before any write.
 ///   When no bootstrap admin is created (no password set), the token env
 ///   var is ignored with a warning: there is no user to own it.
+/// * `KRONIKA_BOOTSTRAP_TOKEN` set when users exist → ignored, but in a
+///   demo: there `admin` gets the token when the lake does not know it. The
+///   lake may be of another clone of the repository, whose settings had
+///   another token, and the health check and the seed of the demo use this
+///   one.
 /// * Loopback bind with zero users → start unauthenticated (dev mode), with
 ///   a warning.
 pub(crate) fn enforce_bind_guard(
     writer: &tumult_lake::Writer,
     store: &Store,
     config: &Config,
+    rules: SignInRules,
 ) -> Result<()> {
     let http_loopback = tumult_auth::host_is_loopback(&config.otlp_http_addr.ip().to_string());
     let bootstrap_password = std::env::var("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
@@ -139,57 +152,43 @@ pub(crate) fn enforce_bind_guard(
                 "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD ignored: users already exist"
             );
         }
-        if bootstrap_token.is_some() {
-            tracing::info!(
-                name: "auth.bootstrap.token.ignored",
-                { config.key = "KRONIKA_BOOTSTRAP_TOKEN", reason = "users_exist" },
-                "KRONIKA_BOOTSTRAP_TOKEN ignored: users already exist"
-            );
+        let Some(token) = bootstrap_token else {
+            return Ok(());
+        };
+        if rules == SignInRules::Demo {
+            return give_admin_the_token(writer, store, &token);
         }
+        tracing::info!(
+            name: "auth.bootstrap.token.ignored",
+            { config.key = "KRONIKA_BOOTSTRAP_TOKEN", reason = "users_exist" },
+            "KRONIKA_BOOTSTRAP_TOKEN ignored: users already exist"
+        );
         return Ok(());
     }
 
     if let Some(password) = bootstrap_password {
         // Validate both secrets before writing anything: a weak value must
         // not leave a half-provisioned bootstrap behind.
-        if password.chars().count() < 12 {
-            anyhow::bail!(
-                "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters; refusing to start"
-            );
+        if let Err(wrong) = rules.check(&password) {
+            anyhow::bail!("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD {wrong}; refusing to start");
         }
         if let Some(token) = bootstrap_token.as_deref() {
-            if !token.starts_with("kro_") || token.len() - "kro_".len() < 20 {
-                anyhow::bail!(
-                    "KRONIKA_BOOTSTRAP_TOKEN must start with \"kro_\" and carry at least \
-                     20 characters after the prefix (it is stored as an unsalted sha256, so \
-                     a low-entropy token would be brute-forceable); refusing to start"
-                );
-            }
+            check_token(token)?;
         }
-        let admin = insert_user(writer, "admin", &password, "admin", true)?;
+        let admin = insert_user(writer, "admin", &password, "admin", rules)?;
+        let next = if rules.must_change() {
+            "it must change the password at the first sign in. Remove the setting once you have \
+             your own users"
+        } else {
+            "it is the admin of a demo, and keeps the password"
+        };
         tracing::warn!(
             name: "auth.bootstrap.admin.created",
             { user.name = admin.username.as_str() },
-            "created bootstrap admin from KRONIKA_BOOTSTRAP_ADMIN_PASSWORD; it must change \
-             the password at the first sign in. Remove the setting once you have your own users"
+            "created bootstrap admin from KRONIKA_BOOTSTRAP_ADMIN_PASSWORD; {next}"
         );
         if let Some(token) = bootstrap_token {
-            writer.create_token(&TokenRow {
-                id: uuid::Uuid::new_v4().to_string(),
-                user_id: admin.id.clone(),
-                name: "bootstrap".into(),
-                token_hash: tumult_auth::sha256_hex(&token),
-                created_at_ns: now_ns(),
-                last_used_at_ns: None,
-                revoked: false,
-                expires_at_ns: None,
-                kind: tumult_lake::TOKEN_FOR_API.into(),
-            })?;
-            tracing::warn!(
-                name: "auth.bootstrap.token.provisioned",
-                { user.name = admin.username.as_str() },
-                "provisioned bootstrap API token for the bootstrap admin"
-            );
+            provision_token(writer, &admin, &token)?;
         }
         return Ok(());
     }
@@ -217,6 +216,67 @@ pub(crate) fn enforce_bind_guard(
          run `tumultd create-admin` to enable authentication"
     );
     Ok(())
+}
+
+/// Refuse a bootstrap token that is too weak to store as a plain sha256.
+fn check_token(token: &str) -> Result<()> {
+    if token.starts_with("kro_") && token.len() - "kro_".len() >= 20 {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "KRONIKA_BOOTSTRAP_TOKEN must start with \"kro_\" and carry at least \
+         20 characters after the prefix (it is stored as an unsalted sha256, so \
+         a low-entropy token would be brute-forceable); refusing to start"
+    )
+}
+
+/// Store the bootstrap `token` as an API token of `admin`.
+fn provision_token(writer: &tumult_lake::Writer, admin: &UserRow, token: &str) -> Result<()> {
+    writer.create_token(&TokenRow {
+        id: uuid::Uuid::new_v4().to_string(),
+        user_id: admin.id.clone(),
+        name: "bootstrap".into(),
+        token_hash: tumult_auth::sha256_hex(token),
+        created_at_ns: now_ns(),
+        last_used_at_ns: None,
+        revoked: false,
+        expires_at_ns: None,
+        kind: tumult_lake::TOKEN_FOR_API.into(),
+    })?;
+    tracing::warn!(
+        name: "auth.bootstrap.token.provisioned",
+        { user.name = admin.username.as_str() },
+        "provisioned bootstrap API token for the bootstrap admin"
+    );
+    Ok(())
+}
+
+/// Make `token` one of `admin` in the lake of a demo that has users and does
+/// not know it. A token that an admin revoked stays revoked, and a user
+/// `admin` who is disabled or has another role gets none.
+fn give_admin_the_token(writer: &tumult_lake::Writer, store: &Store, token: &str) -> Result<()> {
+    let reader = store.read_only().context("open store read-only")?;
+    let hash = tumult_auth::sha256_hex(token);
+    let tokens = reader.list_tokens().context("list the tokens")?;
+    if tokens.iter().any(|known| known.token_hash == hash) {
+        return Ok(());
+    }
+    let admin = reader
+        .user_by_username("admin")
+        .context("look up the user admin")?
+        .filter(|user| user.role == "admin" && !user.disabled);
+    let Some(admin) = admin else {
+        tracing::warn!(
+            name: "auth.bootstrap.token.ignored",
+            { config.key = "KRONIKA_BOOTSTRAP_TOKEN", reason = "no_admin" },
+            "KRONIKA_BOOTSTRAP_TOKEN ignored: this demo has no user admin with the role admin \
+             who can sign in"
+        );
+        return Ok(());
+    };
+    drop(reader);
+    check_token(token)?;
+    provision_token(writer, &admin, token)
 }
 
 // ---------------------------------------------------------------------------
@@ -457,7 +517,13 @@ mod tests {
     fn bind_guard_allows_unauthenticated_loopback_dev_mode() {
         let _env = env_lock();
         let (_dir, store, writer) = temp_store();
-        enforce_bind_guard(&writer, &store, &config("127.0.0.1:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("127.0.0.1:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
         assert!(!store.read_only().unwrap().real_users_exist().unwrap());
     }
 
@@ -465,7 +531,13 @@ mod tests {
     fn bind_guard_refuses_an_unauthenticated_network_bind() {
         let _env = env_lock();
         let (_dir, store, writer) = temp_store();
-        let err = enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap_err();
+        let err = enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap_err();
         assert!(
             format!("{err:#}").contains("refusing to serve the API"),
             "{err:#}"
@@ -480,7 +552,13 @@ mod tests {
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
             "s3cret-bootstrap-password",
         );
-        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
 
         let user = store
             .read_only()
@@ -507,7 +585,13 @@ mod tests {
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
             "s3cret-bootstrap-password",
         );
-        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
         let admin = store
             .read_only()
             .unwrap()
@@ -517,7 +601,13 @@ mod tests {
         let chosen = tumult_auth::hash_password("the-password-the-admin-chose").unwrap();
         writer.set_user_password(&admin.id, &chosen).unwrap();
 
-        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
 
         let after = store
             .read_only()
@@ -542,7 +632,13 @@ mod tests {
             "s3cret-bootstrap-password",
         );
         env.set("KRONIKA_BOOTSTRAP_TOKEN", "not-a-kro-token");
-        let err = enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap_err();
+        let err = enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap_err();
         assert!(format!("{err:#}").contains("kro_"), "{err:#}");
         assert_eq!(
             user_count(&store),
@@ -556,7 +652,13 @@ mod tests {
         let mut env = env_lock();
         let (_dir, store, writer) = temp_store();
         env.set("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD", "short");
-        let err = enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap_err();
+        let err = enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap_err();
         assert!(format!("{err:#}").contains("at least 12"), "{err:#}");
         assert_eq!(user_count(&store), 0);
     }
@@ -572,7 +674,13 @@ mod tests {
         // Valid prefix but fewer than 20 characters after it — stored
         // unsalted, this would be offline-brute-forceable.
         env.set("KRONIKA_BOOTSTRAP_TOKEN", "kro_dev_token");
-        let err = enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap_err();
+        let err = enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap_err();
         assert!(format!("{err:#}").contains("20 characters"), "{err:#}");
         assert_eq!(
             user_count(&store),
@@ -590,7 +698,13 @@ mod tests {
             "s3cret-bootstrap-password",
         );
         env.set("KRONIKA_BOOTSTRAP_TOKEN", "kro_dev_token_0123456789abcdef");
-        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
 
         let admin = store
             .read_only()
@@ -620,9 +734,21 @@ mod tests {
         env.set("KRONIKA_BOOTSTRAP_TOKEN", "kro_dev_token_0123456789abcdef");
 
         // The network bind is still refused: a token alone authenticates no one.
-        assert!(enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).is_err());
+        assert!(enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict
+        )
+        .is_err());
         // Loopback dev mode starts, but no token is provisioned.
-        enforce_bind_guard(&writer, &store, &config("127.0.0.1:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("127.0.0.1:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
 
         let tokens = store
             .read_only()
@@ -636,13 +762,26 @@ mod tests {
     fn bind_guard_ignores_the_bootstrap_env_when_users_already_exist() {
         let mut env = env_lock();
         let (_dir, store, writer) = temp_store();
-        insert_user(&writer, "admin", "existing-pw", "admin", true).unwrap();
+        insert_user(
+            &writer,
+            "admin",
+            "existing-pw",
+            "admin",
+            SignInRules::Strict,
+        )
+        .unwrap();
         env.set(
             "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD",
             "s3cret-bootstrap-password",
         );
         env.set("KRONIKA_BOOTSTRAP_TOKEN", "kro_dev_token_0123456789abcdef");
-        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
 
         assert_eq!(user_count(&store), 1, "no second admin may be created");
         let tokens = store
@@ -665,7 +804,13 @@ mod tests {
         )
         .set("KRONIKA_BOOTSTRAP_TOKEN", "kro_0123456789abcdefghij");
         let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
-        enforce_bind_guard(&writer, &store, &config("0.0.0.0:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("0.0.0.0:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
         let logs = capture.snapshot();
 
         let created = logs.named("auth.bootstrap.admin.created");
@@ -684,7 +829,13 @@ mod tests {
         env.remove("KRONIKA_BOOTSTRAP_ADMIN_PASSWORD")
             .set("KRONIKA_BOOTSTRAP_TOKEN", "kro_0123456789abcdefghij");
         let capture = tumult_otel::logging::testing::LogCapture::start(tracing::Level::INFO);
-        enforce_bind_guard(&writer, &store, &config("127.0.0.1:4318")).unwrap();
+        enforce_bind_guard(
+            &writer,
+            &store,
+            &config("127.0.0.1:4318"),
+            SignInRules::Strict,
+        )
+        .unwrap();
         let logs = capture.snapshot();
 
         let ignored = logs.named("auth.bootstrap.token.ignored");
