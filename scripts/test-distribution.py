@@ -3450,15 +3450,17 @@ BUNDLE = "tumult-chaos-lab-v9.9.9"
 
 def write_archive(folder, machine, size=None):
     """The archive of tumult v9.9.9 for machine, with programs that hold its
-    name. With a size, tumult claims that many bytes."""
+    name. With a size, tumult has that many bytes."""
     name = f"tumult-v9.9.9-{machine}-unknown-linux-musl"
-    with tarfile.open(folder / f"{name}.tar.gz", "w:gz") as archive:
+    path = folder / f"{name}.tar.gz"
+    with tarfile.open(path, "w:gz", compresslevel=1) as archive:
         for program in ("tumult-net-proxyd", "tumult"):
             member = tarfile.TarInfo(f"{name}/{program}")
             member.size = len(machine)
             if size and program == "tumult":
                 member.size = size
-                archive.addfile(member)
+                with open("/dev/zero", "rb") as zeros:
+                    archive.addfile(member, zeros)
                 continue
             archive.addfile(member, io.BytesIO(machine.encode()))
 
@@ -3530,11 +3532,8 @@ class ChaosLabBundleTests(unittest.TestCase):
                     text=True,
                     check=False,
                 )
-                if passes:
-                    # The archive only claims the size, so its end is missing.
-                    self.assertNotIn("over the", done.stderr)
-                else:
-                    self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(done.returncode == 0, passes, done.stderr)
+                if not passes:
                     self.assertIn("over the 500000000", done.stderr)
 
     def test_a_release_has_the_chaos_lab_as_a_zip_and_a_tar_gz(self):
