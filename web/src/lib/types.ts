@@ -444,7 +444,7 @@ export interface StarDeclaredBy {
     /** Only on a node; null when the source names none. */
     owner?: string | null;
     tier?: string | null;
-    /** Null for an import before 3.1.3, which kept no time. */
+    /** Null for an import before 3.1.4, which kept no time. */
     imported_at_ns: number | null;
 }
 

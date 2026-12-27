@@ -116,7 +116,7 @@ impl AnalyticsStore {
     }
 
     /// Give the declared topology of a legacy store to the source `file`. A
-    /// store before 3.1.3 holds it in its graph alone. One before the
+    /// store before 3.1.4 holds it in its graph alone. One before the
     /// declared topology has no `attrs` on its nodes, and declares nothing.
     fn adopt_legacy_topology(&self) -> Result<(), AnalyticsError> {
         let has = |table: &str, column: &str| -> Result<bool, AnalyticsError> {

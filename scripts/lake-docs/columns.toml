@@ -157,7 +157,7 @@ service = { meaning = "The name of the service. Its node is `svc:` and this name
 owner = { meaning = "The owner this source names. NULL when it names none.", example = "team-shop" }
 tier = { meaning = "The tier this source names. NULL when it names none.", example = "service" }
 position = { meaning = "The place of the service in the file of the source.", example = "0" }
-imported_at_ns = { meaning = "When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.3.", example = "1798383845000000000" }
+imported_at_ns = { meaning = "When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4.", example = "1798383845000000000" }
 
 [topology_dependencies]
 page = "runs"
@@ -168,7 +168,7 @@ source = { meaning = "Who declares it, as in topology_services.", example = "tea
 service = { meaning = "The service that needs the other one.", example = "checkout" }
 depends_on = { meaning = "The service it needs.", example = "ledger" }
 position = { meaning = "The place of the dependency in the file of the source.", example = "0" }
-imported_at_ns = { meaning = "When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.3.", example = "1798383845000000000" }
+imported_at_ns = { meaning = "When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4.", example = "1798383845000000000" }
 
 [agentic_runs]
 page = "runs"

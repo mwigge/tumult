@@ -154,7 +154,7 @@ fn missing_source_is_a_clean_error() {
     assert!(err.to_string().contains("legacy store not found"));
 }
 
-/// A store of a release before 3.1.3, where the declared topology is in the
+/// A store of a release before 3.1.4, where the declared topology is in the
 /// graph alone.
 const LEGACY_TOPOLOGY: &str = "\
     CREATE TABLE graph_nodes (

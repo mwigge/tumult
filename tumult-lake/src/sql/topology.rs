@@ -10,7 +10,7 @@ pub(crate) const DEPENDENCIES: &str = "SELECT source, service, depends_on, impor
     FROM topology_dependencies ORDER BY source, position";
 
 /// Whether the lake has the tables of the sources. A lake that only a
-/// release before 3.1.3 opened for writing has none.
+/// release before 3.1.4 opened for writing has none.
 pub(crate) const HAS_SOURCES: &str = "SELECT count(*) > 0 FROM duckdb_tables() \
     WHERE database_name = current_database() AND schema_name = 'main' \
         AND table_name = 'topology_services'";

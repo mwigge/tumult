@@ -60,7 +60,7 @@ empty.
 | `risks` | object | `open`, `suppressed`, `worst`, the suppression and `recommended` | `{"open": 1}` |
 | `rollup` | object | Of an entity or an org unit: the systems below, the untested ones, failed runs, risks, gaps | `{"systems": 1, "untested_systems": 1}` |
 | `declared` | bool | Known only from a declaration: a manifest, the topology or the register | `false` |
-| `declared_by` | list | Of a service in the declared topology: each source, what it says and when it was imported. `imported_at_ns` is `null` for an import before 3.1.3 | `[{"source": "file", "owner": "team-shop", "tier": null, "imported_at_ns": 1798383845000000000}]` |
+| `declared_by` | list | Of a service in the declared topology: each source, what it says and when it was imported. `imported_at_ns` is `null` for an import before 3.1.4 | `[{"source": "file", "owner": "team-shop", "tier": null, "imported_at_ns": 1798383845000000000}]` |
 | `last_seen_ns` | int | The last span of a service or a system | |
 | `liveness` | text | Of a workload or a host that entity events report: `live`, `expired`, `gone` | `live` |
 | `technology` | text | What an external peer is | `postgresql` |

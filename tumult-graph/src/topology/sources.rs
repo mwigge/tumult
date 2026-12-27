@@ -82,7 +82,7 @@ pub struct ServiceDeclaration {
     pub service: String,
     pub owner: Option<String>,
     pub tier: Option<String>,
-    /// `None` for a declaration of a release before 3.1.3, which kept no
+    /// `None` for a declaration of a release before 3.1.4, which kept no
     /// time.
     pub imported_at_ns: Option<i64>,
 }

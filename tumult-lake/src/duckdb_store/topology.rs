@@ -136,7 +136,7 @@ fn in_transaction<T>(
 }
 
 /// What each source declares. A lake with no tables of the sources, which a
-/// release before 3.1.3 wrote and no writer has opened since, declares what
+/// release before 3.1.4 wrote and no writer has opened since, declares what
 /// its graph does, all of it by the source `file`.
 ///
 /// # Errors
@@ -646,7 +646,7 @@ mod tests {
     }
 
     /// A command that only reads does not upgrade a lake, so it may meet one
-    /// of a release before 3.1.3.
+    /// of a release before 3.1.4.
     #[test]
     fn a_lake_with_no_tables_of_the_sources_reads_its_graph_as_the_source_file() {
         let (_dir, store) = lake();

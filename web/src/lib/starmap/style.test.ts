@@ -640,7 +640,7 @@ describe('who declared a node or an edge', () => {
 
     it('names the source, what it says and the day of its import', () => {
         expect(declaredByLine(file)).toBe(`file, imported ${day}: owner team-shop, tier data`);
-        expect(declaredByLine(catalog)).toBe('catalog, imported before 3.1.3: owner <b>web</b>');
+        expect(declaredByLine(catalog)).toBe('catalog, imported before 3.1.4: owner <b>web</b>');
         const { source, imported_at_ns } = file;
         expect(declaredByLine({ source, imported_at_ns })).toBe(`file, imported ${day}`);
     });
@@ -648,7 +648,7 @@ describe('who declared a node or an edge', () => {
     it('is in the tooltip of the node, one escaped line for each source', () => {
         const { html } = tooltipHtml(node({ declared_by: [file, catalog] }), ctx());
         expect(html).toContain(`declared by file, imported ${day}: owner team-shop, tier data`);
-        expect(html).toContain('declared by catalog, imported before 3.1.3');
+        expect(html).toContain('declared by catalog, imported before 3.1.4');
         expect(html).toContain('&lt;b&gt;web&lt;/b&gt;');
         expect(tooltipHtml(node(), ctx()).html).not.toContain('declared by');
     });
@@ -668,7 +668,7 @@ describe('who declared a node or an edge', () => {
         const { html } = edgeTooltipHtml({ ...edge, declared_by: by });
         expect(html).toContain('source: declared');
         expect(html).toContain(`declared by file, imported ${day}`);
-        expect(html).toContain('declared by catalog, imported before 3.1.3');
+        expect(html).toContain('declared by catalog, imported before 3.1.4');
         const calls: StarEdge = { ...edge, rel: 'calls', source: 'observed', weight: 3 };
         expect(edgeTooltipHtml(calls).html).not.toContain('declared by');
         expect(edgeTooltipHtml(calls).html).toContain('source: observed');

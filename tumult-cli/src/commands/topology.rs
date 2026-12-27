@@ -183,7 +183,7 @@ fn list_text(declared: &DeclaredTopology) -> String {
 /// The row of one source.
 fn source_row(source: &SourceSummary) -> Vec<String> {
     let imported = source.imported_at_ns.map_or_else(
-        || "before 3.1.3".to_string(),
+        || "before 3.1.4".to_string(),
         |ns| DateTime::from_timestamp_nanos(ns).to_rfc3339_opts(SecondsFormat::Secs, true),
     );
     vec![

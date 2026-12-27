@@ -173,7 +173,7 @@ One row per service that one source of the declared topology declares. A service
 | `owner` | `VARCHAR` | yes | The owner this source names. NULL when it names none. | `team-shop` |
 | `tier` | `VARCHAR` | yes | The tier this source names. NULL when it names none. | `service` |
 | `position` | `BIGINT` | no | The place of the service in the file of the source. | `0` |
-| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.3. | `1798383845000000000` |
+| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4. | `1798383845000000000` |
 
 ## `topology_dependencies`
 
@@ -185,7 +185,7 @@ One row per dependency that one source of the declared topology declares. It is 
 | `service` | `VARCHAR` | no | The service that needs the other one. | `checkout` |
 | `depends_on` | `VARCHAR` | no | The service it needs. | `ledger` |
 | `position` | `BIGINT` | no | The place of the dependency in the file of the source. | `0` |
-| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.3. | `1798383845000000000` |
+| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4. | `1798383845000000000` |
 
 ## `agentic_runs`
 

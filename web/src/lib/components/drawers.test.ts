@@ -191,7 +191,7 @@ describe('the Star Map drawer', () => {
         const props = { node: declared, range: '7d', onclose: close, onfocus: close };
         const body = html(render(StarDrawer, { props }).body);
         expect(body).toMatch(/<h3[^>]*>Declared by<\/h3>/);
-        expect(body).toContain('file, imported before 3.1.3: owner team-shop, tier data');
+        expect(body).toContain('file, imported before 3.1.4: owner team-shop, tier data');
         expect(body).toContain('owner &lt;b>web&lt;/b>');
         expect(body).toContain('Check: two sources name another owner or tier');
         const none = html(render(StarDrawer, { props: { ...props, node } }).body);

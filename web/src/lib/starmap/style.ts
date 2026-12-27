@@ -464,7 +464,7 @@ export function flagText(flag: string): string {
 export function declaredByLine(by: StarDeclaredBy): string {
     const at =
         by.imported_at_ns === null
-            ? 'before 3.1.3'
+            ? 'before 3.1.4'
             : `${new Date(by.imported_at_ns / 1_000_000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
     const said = [by.owner && `owner ${by.owner}`, by.tier && `tier ${by.tier}`].filter(Boolean);
     return `${by.source}, imported ${at}${said.length > 0 ? `: ${said.join(', ')}` : ''}`;
