@@ -1373,7 +1373,7 @@ SET_ENV = (
     f"KRONIKA_BOOTSTRAP_TOKEN={BOOTSTRAP}\n"
     "KRONIKA_INGEST_TOKEN=kro_my_ingest_token_0123456789\n"
 )
-# The keys an .env of a demo before 3.1.3 has for the passwords of its
+# The keys the .env of an older demo has for the passwords of its
 # people. The demo reads none of them any more.
 OLD_KEYS = {
     "KRONIKA_BOOTSTRAP_ADMIN_PASSWORD": "admin-of-the-old-demo",

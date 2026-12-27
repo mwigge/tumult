@@ -137,7 +137,7 @@ check_sign_in_rules() {
     exit 2
 }
 
-# One line for an .env of a demo before 3.1.3: the keys it has for the
+# One line for the .env of an older demo: the keys it has for the
 # passwords of the people, which nothing reads any more.
 say_old_keys() {
     old=""

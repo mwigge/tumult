@@ -683,7 +683,7 @@ def check_wrong_claims(
 
 
 # Every person of the demo signs in with DEMO_PASSWORD, which is admin. The
-# passwords it had before 3.1.3, by their key in .env or by value.
+# passwords of an older demo, by their key in .env or by value.
 OLD_DEMO_PASSWORD = re.compile(
     r"LAB_LEARNER_PASSWORD|LAB_REVIEWER_PASSWORD|DEMO_SECOND_ADMIN_PASSWORD"
     r"|demo-bob-[a-z-]+"
