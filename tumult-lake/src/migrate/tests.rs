@@ -11,8 +11,7 @@ fn the_version_of_this_build_is_the_number_of_the_last_step() {
         STEPS.last().map(|step| step.number),
         Some(crate::CURRENT_SCHEMA_VERSION)
     );
-    // Step 38 comes with another pull request. Once it is here, no number is
-    // missing.
+    // No number is missing.
     let mut missing = Vec::new();
     for pair in STEPS.windows(2) {
         assert!(pair[1].number > pair[0].number, "{}", pair[1].name);

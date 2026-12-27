@@ -29,6 +29,8 @@ tumult-intelligence = { path = "../tumult-intelligence" }
 tumult-mcp = { path = "../tumult-mcp" }
 tumult-graph = { path = "../tumult-graph" }
 tumult-tui = { path = "../tumult-tui" }
+# The tools a team already uses, for `tumult connector`.
+tumult-connect = { path = "../tumult-connect" }
 clap = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

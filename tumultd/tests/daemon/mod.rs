@@ -152,6 +152,7 @@ impl Daemon {
             "OTEL_RESOURCE_ATTRIBUTES",
             "TUMULT_PRODUCTION_ENVIRONMENTS",
             "TUMULT_TOOL_POLICY",
+            "TUMULT_CONNECTORS_FILE",
             "TUMULT_OTEL_ENDPOINT",
             "OTEL_EXPORTER_OTLP_ENDPOINT",
             "RUST_LOG",

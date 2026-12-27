@@ -19,6 +19,7 @@ flowchart TD
   R --> A["Read the results<br/>analyze, report, trend, compliance, slo, tui"]
   S --> G["Ask the daemon<br/>gate, perf, manual, change, incident, slo"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
+  A --> C["Connect your tools<br/>connector"]
 ```
 
 | Command | What it does |
@@ -44,6 +45,7 @@ flowchart TD
 | [`mcp`](#tumult-mcp-serve) | Start the MCP server |
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
+| [`connector`](#tumult-connector) | List and check the tools Tumult connects to, such as SigNoz |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, import the register you file, or reconcile it with the peers the functions reach |
 | [`slo`](#tumult-slo) | Check an SLO against the samples of a run, propose SLIs from the telemetry of the daemon, or export and import OpenSLO |
@@ -930,6 +932,17 @@ export TUMULT_DAEMON_URL=http://localhost:4318
 export TUMULT_DAEMON_TOKEN=kro_...   # an operator token
 tumult topology suggest --range 7d --output suggested.toml
 ```
+
+## tumult connector
+
+`tumult connector` lists and checks the tools of the connectors file, such as
+a SigNoz. [Connect Tumult to your tools](../operate/connect-your-tools.md)
+describes the file and how to keep the key.
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `list` | `--file <FILE>` (the file `TUMULT_CONNECTORS_FILE` names, else `~/.tumult/connectors.toml`) | Show each connector: its address, its environment, what it reads and whether it may write back. Sends nothing |
+| `check <NAME>` | `--file <FILE>` (as `list`) | Reach the tool, sign in, and say what the key may read. Changes nothing in the tool. Exits `1` when the tool can not be used as the file says |
 
 ## tumult org
 

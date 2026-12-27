@@ -3,40 +3,16 @@
 //! judged the same way.
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
 use std::time::Instant;
 
 use reqwest::header::{HeaderMap, AUTHORIZATION, COOKIE, LOCATION, PROXY_AUTHORIZATION};
 use reqwest::{Method, StatusCode};
 use tumult_core::tool_policy::{HttpRule, HttpRules, SERVICE_ONLY};
 use tumult_core::types::shown_text;
-use url::{Host, Url};
+use url::Url;
 
 use crate::arguments::{Body, Call, BODY_READ_CAP, CONNECT_TIMEOUT, MAX_REDIRECTS};
-
-/// Looks a name up. A test gives its own, so no test reaches a real name
-/// server.
-#[async_trait::async_trait(?Send)]
-pub trait Resolve {
-    /// The addresses of `host`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error of the lookup.
-    async fn lookup(&self, host: &str, port: u16) -> std::io::Result<Vec<IpAddr>>;
-}
-
-/// The resolver of the system.
-pub struct SystemResolver;
-
-#[async_trait::async_trait(?Send)]
-impl Resolve for SystemResolver {
-    async fn lookup(&self, host: &str, port: u16) -> std::io::Result<Vec<IpAddr>> {
-        let found = tokio::net::lookup_host((host, port)).await?;
-        Ok(found.map(|address| address.ip()).collect())
-    }
-}
+use crate::guard::{client_at_judged, read_at_most, NoClient, Resolve};
 
 /// Why a request did not give an answer.
 #[derive(Debug)]
@@ -176,64 +152,30 @@ async fn send(
     request.send().await.map_err(|error| failed(&error))
 }
 
-/// A client that connects to the host of `url` only at the addresses the
-/// rules judged: the host is looked up once here, every address is
-/// judged, and the client looks up no name itself. It uses no proxy and
-/// follows no redirect.
+/// A client for `url` that connects only to an address the rules judged.
 async fn client_for(
     url: &Url,
     rules: &HttpRules,
     resolver: &dyn Resolve,
     call: &Call,
 ) -> Result<reqwest::Client, Failure> {
-    let port = url
-        .port_or_known_default()
-        .ok_or(Failure::Refused(HttpRule::UrlNotValid))?;
-    let mut builder = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
+    let builder = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT.min(call.timeout))
-        .timeout(call.timeout)
-        .dns_resolver(Arc::new(NoLookup));
-    match url.host() {
-        Some(Host::Domain(name)) => {
-            let addresses = judged_addresses(url, name, port, rules, resolver).await?;
-            builder = builder.resolve_to_addrs(name, &addresses);
-        }
-        Some(Host::Ipv4(v4)) => rules.judge_address(url, IpAddr::V4(v4))?,
-        Some(Host::Ipv6(v6)) => rules.judge_address(url, IpAddr::V6(v6))?,
-        None => return Err(Failure::Refused(HttpRule::UrlNotValid)),
-    }
-    builder
-        .build()
-        .map_err(|_| Failure::Failed("the HTTP client could not be made".into()))
-}
-
-/// The addresses of `name`, looked up once, each judged by the rules. One
-/// refused address refuses the request.
-async fn judged_addresses(
-    url: &Url,
-    name: &str,
-    port: u16,
-    rules: &HttpRules,
-    resolver: &dyn Resolve,
-) -> Result<Vec<SocketAddr>, Failure> {
-    let found = resolver
-        .lookup(name, port)
+        .timeout(call.timeout);
+    let judge = |address| rules.judge_address(url, address);
+    client_at_judged(url, builder, resolver, judge)
         .await
-        .map_err(|_| Failure::Failed("the host of the request could not be resolved".into()))?;
-    if found.is_empty() {
-        return Err(Failure::Failed(
-            "the host of the request resolves to no address".into(),
-        ));
-    }
-    for address in &found {
-        rules.judge_address(url, *address)?;
-    }
-    Ok(found
-        .into_iter()
-        .map(|address| SocketAddr::new(address, port))
-        .collect())
+        .map_err(|why| match why {
+            NoClient::Refused(rule) => Failure::Refused(rule),
+            NoClient::UrlNotValid => Failure::Refused(HttpRule::UrlNotValid),
+            NoClient::NameNotFound => {
+                Failure::Failed("the host of the request could not be resolved".into())
+            }
+            NoClient::NoAddress => {
+                Failure::Failed("the host of the request resolves to no address".into())
+            }
+            NoClient::NotMade => Failure::Failed("the HTTP client could not be made".into()),
+        })
 }
 
 /// Read the answer: at most [`BODY_READ_CAP`] bytes of the body, and the
@@ -260,14 +202,9 @@ async fn read(
     // The output shows at most BODY_SHOWN_CAP bytes and says when it cut
     // the body, so a body cut here, at the larger BODY_READ_CAP, shows as
     // cut too.
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| failed(&error))? {
-        let room = BODY_READ_CAP - body.len();
-        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        if body.len() == BODY_READ_CAP {
-            break;
-        }
-    }
+    let body = read_at_most(&mut response, BODY_READ_CAP)
+        .await
+        .map_err(|error| failed(&error))?;
     let host = url.host_str().unwrap_or_default().to_string();
     let port = url.port_or_known_default().unwrap_or_default();
     // The host may come from a configuration value: the log of the
@@ -307,18 +244,6 @@ fn failed(error: &reqwest::Error) -> Failure {
         "the request failed"
     };
     Failure::Failed(reason.into())
-}
-
-/// The resolver of the client: it looks up nothing, so the client
-/// connects only to the addresses it was given.
-struct NoLookup;
-
-impl reqwest::dns::Resolve for NoLookup {
-    fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        Box::pin(async {
-            Err::<reqwest::dns::Addrs, _>("a name is looked up once, before the request".into())
-        })
-    }
 }
 
 #[cfg(test)]

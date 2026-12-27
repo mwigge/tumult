@@ -34,6 +34,12 @@ impl Reply {
         }
     }
 
+    /// An answer with `status` and the JSON `body`.
+    #[must_use]
+    pub fn json(status: u16, body: &str) -> Self {
+        Self::text(status, body).with_header("content-type", "application/json")
+    }
+
     /// The same answer with the header `name: value`.
     #[must_use]
     pub fn with_header(mut self, name: &str, value: &str) -> Self {
@@ -75,6 +81,17 @@ impl HttpStub {
     /// Panics when no port can be bound on `127.0.0.1`.
     #[must_use]
     pub fn start(route: impl Fn(&str) -> Reply + Send + Sync + 'static) -> Self {
+        Self::start_on_requests(move |request| route(request.lines().next().unwrap_or_default()))
+    }
+
+    /// Start a server that answers each request with `route`, given the
+    /// whole request: its head and its body.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no port can be bound on `127.0.0.1`.
+    #[must_use]
+    pub fn start_on_requests(route: impl Fn(&str) -> Reply + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind 127.0.0.1 on port 0");
         let address = listener.local_addr().expect("the address of the server");
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -134,9 +151,8 @@ fn answer(mut stream: TcpStream, route: &Route, seen: &Mutex<Vec<String>>) {
     let Some(request) = read_request(&mut stream) else {
         return;
     };
-    let line = request.lines().next().unwrap_or_default().to_string();
-    seen.lock().expect("the requests").push(request);
-    let reply = route(&line);
+    seen.lock().expect("the requests").push(request.clone());
+    let reply = route(&request);
     std::thread::sleep(reply.delay);
     let mut head = format!(
         "HTTP/1.1 {} Stub\r\ncontent-length: {}\r\nconnection: close\r\n",

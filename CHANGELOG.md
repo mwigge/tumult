@@ -16,10 +16,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumult topology import --source <name>` keeps the declared topology of each team or tool apart. `tumult topology list` shows who declared what, and `tumult topology remove <source>` takes one source away.
 - `POST /api/topology?source=`, `GET /api/topology/sources` and `DELETE /api/topology/sources/{source}` do the same through the daemon.
 - The Star Map says who declared a service and a dependency, and when. When two sources name another owner or tier for a service, it shows both and flags it. `tumult_topology_import` and `tumult_topology_map` name the sources too.
+- Connect Tumult to a tool your team already uses. You name the tool in one file, `connectors.toml`, and `tumult connector check <name>` reaches it, signs in and says what the key may read. `tumult connector list` shows them all. The first kind is SigNoz. This version checks a connector and does not copy data yet. See [Connect Tumult to your tools](docs/operate/connect-your-tools.md).
+- A connector sends its key only to the address in the file: no redirect, no proxy and never a metadata address. The key stays in a file of its own that only its owner may read, and it is in no log, error or output.
+- Tumult receives alerts from Prometheus Alertmanager and from Grafana, at `POST /api/alerts/alertmanager`. One alert is one row from its start to its end, whatever the number of repeats. See [Receive alerts](docs/guides/receive-alerts.md).
+- A token can be made for alerts. It sends the alerts of one environment and opens no other route. An admin makes it on the page Users, or with `POST /api/tokens` and `"kind": "alerts"`.
+- An alert on the service of a run, after its fault, is marked as noticed in that run. The page of the run shows the time to detect. Such an alert is no finding.
+- The page Alerts in Krönika lists open and past alerts with the run each belongs to. While there are none, it shows the lines to copy into `alertmanager.yml`. `GET /api/alerts` gives the same list.
+- `KRONIKA_ALERT_SERVICE_LABELS` and `KRONIKA_ALERT_ENVIRONMENT_LABELS` say which labels name the service and the environment of an alert.
+- The metrics `tumultd_alert_messages_total` and `tumultd_alerts_not_kept_total` say how the receiver does.
 
 ### Changed
 
 - The lake gets schema step 39. It gives the declared topology of an older lake to the source `file`, and changes nothing on the map.
+- The lake moves to schema v38: a new table `alert_events`, and the column `environment` on `tokens`. A stored token keeps working as it did. Back up the lake first: a 3.1.2 build refuses a v38 lake.
 
 ## [3.1.3] - 2026-12-28
 

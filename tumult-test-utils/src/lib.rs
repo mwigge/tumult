@@ -9,6 +9,7 @@
 //! | [`EnvGuard`] | always | change environment variables under a process-wide lock, restored on drop |
 //! | [`assert_kept`] | always | compare a text with the file kept in the repository; `TUMULT_BLESS=1` keeps the new text |
 //! | [`HttpStub`], [`Reply`] | always | an HTTP server on `127.0.0.1` and a port of the system, that keeps each request it got |
+//! | [`StandIn`] | always | a stand-in for a tool of another vendor, that a test teaches good and bad answers |
 //! | [`fake_bin`], [`write_executable`] | always, Unix | an executable file that can be spawned at once, without the "Text file busy" race |
 //! | [`PackageSystem`] | always, Unix | a system with a stand-in package manager, so no test starts a real one |
 //! | [`take_interrupts`] | always, Unix | a stand-in script can trap `SIGINT`, also when the tests run as a background job |
@@ -55,6 +56,7 @@ mod pipe;
 pub mod recorded;
 #[cfg(feature = "sql-corpus")]
 pub mod sql_corpus;
+mod stand_in;
 #[cfg(feature = "tls")]
 mod tls;
 #[cfg(feature = "builders")]
@@ -86,6 +88,7 @@ pub use otel::{
 pub use package_system::PackageSystem;
 #[cfg(unix)]
 pub use pipe::end_reads_of;
+pub use stand_in::StandIn;
 #[cfg(feature = "tls")]
 pub use tls::{TestCa, TestCaFiles};
 #[cfg(feature = "builders")]

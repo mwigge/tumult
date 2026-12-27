@@ -356,6 +356,33 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
     }
 }
 
+/// Say at the start which tools of others the daemon knows, from the file
+/// that `TUMULT_CONNECTORS_FILE` names. A file that can not be taken gives
+/// none; the daemon still serves.
+fn announce_connectors() {
+    let Some(path) = tumult_connect::named_file(None) else {
+        return;
+    };
+    match tumult_connect::Connectors::read(&path) {
+        Ok(connectors) => {
+            let names: Vec<&str> = connectors.all().iter().map(|c| c.name.as_str()).collect();
+            tracing::info!(
+                name: "connectors.loaded",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { file.path = %path.display(), connector.names = %names.join(", ") },
+                "the daemon knows these connectors"
+            );
+        }
+        Err(error) => tracing::error!(
+            name: "connectors.not_taken",
+            target: tumult_core::tool_policy::SERVICE_ONLY,
+            { error.message = %error, file.path = %path.display() },
+            "the connectors file was not taken; the daemon runs with no connector until it is \
+             fixed and the daemon starts again"
+        ),
+    }
+}
+
 /// [`serve`], on the listeners in `bound`, with the tool policy file of
 /// `TUMULT_TOOL_POLICY`.
 #[cfg(test)]
@@ -482,6 +509,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
     // under the tool policy, read again for each run.
     announce_tool_policy(&tool_policy);
+    announce_connectors();
     // The build an approval binds a native plugin to, read while the file
     // of this process is the one that started.
     std::thread::spawn(tumult_exec::of_this_build);
