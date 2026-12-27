@@ -1063,6 +1063,19 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_names_no_container_takes_the_host_also_of_a_target_in_one() {
+        let inside =
+            r#"{"name": "host", "type": "text", "target": "host", "reached_from": "container"}"#;
+        let host = argument("host", false, Some(Property::Host), inside);
+        let entry = entry(false, TargetClass::Postgres, vec![host]);
+        let target = Target::new("ext:db", "db", "ext")
+            .with(Property::Host, "db.lab", "a test")
+            .with(Property::Container, "demo-db", "a test");
+
+        assert_eq!(aim(&entry, &target).map(|set| set.len()), Ok(1));
+    }
+
+    #[test]
     fn a_step_with_a_value_that_names_no_target_is_not_aimed() {
         const HOST: &str = r#"{"name": "host", "type": "text"}"#;
         let number = r#"{"name": "count", "type": "integer"}"#;

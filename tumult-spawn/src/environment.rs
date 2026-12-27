@@ -630,6 +630,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_folder_of_a_run_goes_with_the_run() {
+        let run = RunFolder::make(&[], None).unwrap();
+        let folder = run.path().to_path_buf();
+        std::fs::write(folder.join("home/left"), "by a step").unwrap();
+
+        drop(run);
+
+        assert!(!folder.exists(), "{}", folder.display());
+    }
+
+    #[test]
     fn the_loader_variables_and_their_prefixes_are_refused() {
         for name in [
             "LD_PRELOAD",
