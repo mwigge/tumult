@@ -21,6 +21,7 @@
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
     import {
         concentrationNote,
+        declaredByLine,
         detailLabel,
         detailText,
         flagText,
@@ -295,6 +296,17 @@
             {/if}
         </div>
     </section>
+
+    {#if node.declared_by.length > 0}
+        <section>
+            <h3>Declared by</h3>
+            <ul class="rows">
+                {#each node.declared_by as by (by.source)}
+                    <li>{declaredByLine(by)}</li>
+                {/each}
+            </ul>
+        </section>
+    {/if}
 
     {#if same.length > 0}
         <section>

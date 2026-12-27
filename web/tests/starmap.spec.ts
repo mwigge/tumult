@@ -53,6 +53,7 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         flags: [],
         rollup: null,
         declared: false,
+        declared_by: [],
         liveness: null,
         details: [],
         children: 0,

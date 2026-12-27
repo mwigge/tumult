@@ -438,6 +438,16 @@ export type StarDetailKey =
     | 'phase'
     | 'image';
 
+/** A source of the declared topology, and what it says of a service. */
+export interface StarDeclaredBy {
+    source: string;
+    /** Only on a node; null when the source names none. */
+    owner?: string | null;
+    tier?: string | null;
+    /** Null for an import before 3.1.3, which kept no time. */
+    imported_at_ns: number | null;
+}
+
 /** One fact telemetry reported about a node, as the senders said it. */
 export interface StarDetail {
     key: StarDetailKey;
@@ -473,11 +483,13 @@ export interface StarNode {
     /** Reserved for the maturity source; null until it exists. */
     maturity: unknown;
     conflict: boolean;
-    /** `malformed_id`, `multiple_owners`, `owner_conflict`; sorted. */
+    /** `malformed_id`, `multiple_owners`, `owner_conflict`, `sources_differ`; sorted. */
     flags: string[];
     /** Counted below an entity or an org unit; null on every other kind. */
     rollup: StarRollup | null;
     declared: boolean;
+    /** The sources of the declared topology that declare a service, the one that counts first. */
+    declared_by: StarDeclaredBy[];
     /** How recently entity events reported a workload or a host; null when none did. */
     liveness: StarLiveness | null;
     /** Addresses, versions and identifiers of a host, a service or an external peer. */
@@ -526,6 +538,8 @@ export interface StarEdge {
     to: string;
     rel: StarRel;
     source: 'telemetry' | 'observed' | 'evidence' | 'declared';
+    /** The sources that declare a `depends_on` edge; left out on every other edge. */
+    declared_by?: StarDeclaredBy[];
     weight?: number;
     errors?: number;
     avg_duration_ns?: number;
