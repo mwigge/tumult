@@ -24,9 +24,9 @@ logger:
   level: warning
 
 # ── Memory ────────────────────────────────────────────────────────
-# The limit of the container is 2 GB. A query that needs more than this
+# The limit of the container is 2.5 GB. A query that needs more than this
 # fails with a message, and the server goes on.
-max_server_memory_usage: 1610612736
+max_server_memory_usage: 2147483648
 mark_cache_size: 67108864
 uncompressed_cache_size: 0
 index_mark_cache_size: 16777216

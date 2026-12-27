@@ -33,8 +33,8 @@ sends its journals with too, and keeps `SIGNOZ` and `COMPOSE_PROFILES` there. `m
 `make ui-down` and `make ui-reset` are other names of `make demo`,
 `make demo-stop` and `make demo-reset`.
 
-The limits of memory of the stack add up to 10.5 GB, 3 GB of them for
-SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 3 GB. `make demo`
+The limits of memory of the stack add up to 11 GB, 3.5 GB of them for
+SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 3.5 GB. `make demo`
 warns when Docker has less memory than the limits. The
 [README](../README.md#what-the-install-starts) lists every service with its
 limit.

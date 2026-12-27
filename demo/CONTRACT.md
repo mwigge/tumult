@@ -116,7 +116,7 @@ failure and leaves the stack up.
 | report | 48M | 0.25 |
 | report-folder | 16M | 0.25 |
 | signoz | 512M | 2 |
-| signoz-clickhouse | 2G | 4 |
+| signoz-clickhouse | 2560M | 4 |
 | signoz-ingester | 512M | 2 |
 | forecastd (profile) | 2G | 4 |
 | labs | 768M | 2 |
@@ -127,7 +127,7 @@ failure and leaves the stack up.
 | docker-proxy | 64M | 0.5 |
 | chaos-setup, lab-setup, dr-setup | 64M each | 0.25 each |
 
-By default the limits add up to about 11 GB of memory (10.5 GiB), SigNoz 3
+By default the limits add up to about 12 GB of memory (11 GiB), SigNoz 3.5
 of them; `SIGNOZ=0` leaves about 7.5 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 

@@ -237,7 +237,7 @@ services:
       resources:
         limits:
           cpus: "4"
-          memory: 2G
+          memory: 2560M
     restart: unless-stopped
 
   signoz-ingester:
@@ -257,6 +257,9 @@ services:
     environment:
       SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN: tcp://signoz-clickhouse:9000
       SIGNOZ_OTEL_COLLECTOR_TIMEOUT: 10m
+      # It cleans up before it reaches the limit of the container, and then
+      # refuses data for a moment (memory_limiter in ingester.yaml).
+      GOMEMLIMIT: 400MiB
     volumes:
       - ./signoz/ingester.yaml:/etc/signoz/ingester.yaml:ro
     # The image runs as user 10001, and writes no file.

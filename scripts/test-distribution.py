@@ -1861,8 +1861,10 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, calls = run_demo_up(SET_ENV, env={"STUB_MEM": str(8 * GIB)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Docker has 8.0 GB", result.stderr)
-        # The same number as the README gives.
-        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
+        # The number of the README, always with one decimal.
+        self.assertIn(
+            f"up to {default_limits() / 1024:.1f} GB of memory", result.stderr
+        )
         self.assertIn("SIGNOZ=0 make demo", result.stderr)
         # A warning: the stack still starts.
         self.assertIn(UP, calls)
@@ -1877,14 +1879,16 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough, "SIGNOZ": "0"})
         self.assertNotIn("Warning", result.stderr)
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough})
-        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
+        self.assertIn(
+            f"up to {default_limits() / 1024:.1f} GB of memory", result.stderr
+        )
 
     def test_the_forecast_profile_adds_its_memory(self):
         result, _, _ = run_demo_up(
             SET_ENV, env={"STUB_MEM": str(10 * GIB), "COMPOSE_PROFILES": "forecast"}
         )
         forecast = default_limits() + stack_limits()["forecastd"][0]
-        self.assertIn(f"up to {gb(forecast)} GB of memory", result.stderr)
+        self.assertIn(f"up to {forecast / 1024:.1f} GB of memory", result.stderr)
 
     def test_the_memory_limits_of_the_launcher_are_those_of_the_compose_files(self):
         script = LAUNCHER.read_text()

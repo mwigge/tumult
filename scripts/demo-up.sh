@@ -57,8 +57,8 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=10752
-SIGNOZ_MIB=3072
+LIMITS_MIB=11264
+SIGNOZ_MIB=3584
 FORECAST_MIB=2048
 # The services of SigNoz, which SIGNOZ=0 leaves out: the UI, its database
 # and its collector.

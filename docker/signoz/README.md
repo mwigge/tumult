@@ -62,7 +62,7 @@ the official images, each at one version and pinned by digest:
 | Service | Image | What it is for | Memory limit |
 |---|---|---|---|
 | `signoz` | `signoz/signoz-community` 0.157.2 | The UI and its API. It keeps the account, the dashboards and the alert rules in a small file | 512 MB |
-| `signoz-clickhouse` | `clickhouse/clickhouse-server` 26.8, with one program added (`Dockerfile`) | The database with the traces, metrics and logs | 2 GB |
+| `signoz-clickhouse` | `clickhouse/clickhouse-server` 26.8, with one program added (`Dockerfile`) | The database with the traces, metrics and logs | 2.5 GB |
 | `signoz-ingester` | `signoz/signoz-otel-collector` 0.166.1 | Makes the tables of the database, then takes OTLP and writes to it | 512 MB |
 
 The install that SigNoz ships has more containers: a Keeper beside the

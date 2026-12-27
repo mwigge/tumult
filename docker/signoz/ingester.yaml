@@ -17,11 +17,11 @@ receivers:
 processors:
   memory_limiter:
     check_interval: 1s
-    limit_mib: 400
+    limit_mib: 320
     spike_limit_mib: 100
   batch:
-    send_batch_size: 10000
-    send_batch_max_size: 11000
+    send_batch_size: 5000
+    send_batch_max_size: 6000
     timeout: 5s
   signozlogsnormalizer: {}
   # Calls, errors and durations of each service, counted from the spans: the
