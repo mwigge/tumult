@@ -38,6 +38,15 @@ tour opens at <http://localhost:8088/tour/>.
 The **Your tour** box says whether tumult-mcp is ready and whether the runs
 are saved in Krönika.
 
+You need Krönika too, to approve your runs. Sign in there with:
+
+| User | Password |
+|---|---|
+| `admin` | `admin` |
+
+The box **Your tour** says it as well. The password is
+[the same for everyone in the demo](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+
 ## 2. Read the first lesson
 
 The tour opens on **Run your first experiment**. The lesson lists its four
