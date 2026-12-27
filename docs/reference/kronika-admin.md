@@ -97,7 +97,7 @@ sign in.
 
 | Part | What it does | Data from |
 |---|---|---|
-| Sign in | Starts a session. It needs no session of its own. In a new demo it says the name and the password | `POST /api/auth/login`, `GET /api/me`; [`users`, `sessions`](../operate/lake-tables.md#access-and-the-schema) |
+| Sign in | Starts a session. It needs no session of its own. In a new demo it says the name and the password | `POST /api/auth/login`; [`users`, `sessions`](../operate/lake-tables.md#access-and-the-schema) |
 | Change password | At the first sign in, or when asked | `POST /api/auth/change-password`; `users`, `sessions`, `tokens` |
 
 Where you go after you sign in:
@@ -112,5 +112,4 @@ revokes the API tokens of the user. So the page shows the sign-in form
 again with a note. Sign in with the new password, and you go on to the
 page you came from.
 
-- **API:** `POST /api/auth/login`, `POST /api/auth/change-password`,
-  `GET /api/me`.
+- **API:** `POST /api/auth/login`, `POST /api/auth/change-password`.

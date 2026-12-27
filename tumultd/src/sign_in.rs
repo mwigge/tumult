@@ -86,6 +86,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_demo_warns_at_its_start() {
+        use tumult_otel::logging::testing::capture_json;
+        let quiet = capture_json(tracing::Level::INFO, || {
+            warn_of_the_demo(SignInRules::Strict);
+        });
+        assert!(quiet.events.is_empty(), "{}", quiet.raw);
+
+        let warned = capture_json(tracing::Level::INFO, || warn_of_the_demo(SignInRules::Demo));
+
+        let events = warned.named("auth.demo_sign_in");
+        assert_eq!(events.len(), 1, "{}", warned.raw);
+        assert_eq!(events[0]["level"], "WARN");
+        assert_eq!(events[0]["config.key"], SETTING);
+    }
+
+    #[test]
     fn a_refusal_names_the_setting_the_environment_and_the_way_out() {
         let why = |setting, environment| rules(setting, environment).unwrap_err().to_string();
 
