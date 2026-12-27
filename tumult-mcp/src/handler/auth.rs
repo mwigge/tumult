@@ -37,8 +37,7 @@ enum AuthMode {
 /// [`McpAuth::from_env`] (infallible, fail-closed on error). The legacy
 /// single-token deployment (`TUMULT_MCP_TOKEN`) maps to a single `operator`
 /// token. These shared tokens are for stdio. A server over HTTP does not
-/// start with one ([`McpAuth::shared_tokens_set`]); a caller there brings a
-/// token for MCP of its own user.
+/// start with one; a caller there brings a token for MCP of its own user.
 #[derive(Clone)]
 pub struct McpAuth {
     mode: AuthMode,
