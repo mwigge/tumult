@@ -41,6 +41,7 @@ acts as an admin.
 | `/dr` | Which target needs its next DR test, and did the last one meet its RTO and RPO? | Viewer | [Disaster recovery](kronika-recovery.md#disaster-recovery) |
 | `/incidents` | Which major incidents did a legal entity report? | Viewer | [Incidents](kronika-recovery.md#incidents) |
 | `/incidents/{lei}/{ref}` | What happened in one incident, and is its loop closed? | Viewer (Operator links it) | [Incident](kronika-recovery.md#incident) |
+| `/alerts` | Which alerts did my monitoring send, and which did a test cause? | Viewer (Operator reads the labels) | [Alerts](kronika-recovery.md#alerts) |
 | `/slos` | Which SLO is met, and how much error budget is left? | Viewer | [SLOs](kronika-recovery.md#slos) |
 | `/slos/{id}` | How does one SLO stand, and which runs tested it? | Viewer (Operator edits, Approver decides) | [SLO detail](kronika-recovery.md#slo-detail) |
 | `/slos/new` | How do I write a new SLO? | Viewer (Operator saves) | [New SLO](kronika-recovery.md#new-slo) |
@@ -77,7 +78,7 @@ to an operator and up. It hides no other page.
 |---|---|
 | <a id="colours-of-a-run"></a><a id="the-scores"></a><a id="time-ranges"></a><a id="errors-of-the-api"></a><a id="not-on-a-page-yet"></a><a id="theme-and-small-screens"></a>[What every page shares](kronika-shared.md) | The colours of a run, the scores, the time ranges, the errors of the API, the theme |
 | <a id="evidence-and-intelligence"></a><a id="overview"></a><a id="resilience"></a><a id="findings-about-recovery"></a><a id="performance"></a><a id="scores"></a><a id="dora"></a><a id="star-map"></a>[Evidence pages](kronika-evidence.md) | Overview, Resilience, Performance, Scores, DORA, Star Map |
-| <a id="disaster-recovery"></a><a id="incidents"></a><a id="slos"></a><a id="slo-detail"></a><a id="new-slo"></a>[Recovery, incidents and SLOs](kronika-recovery.md) | Disaster recovery, Incidents, SLOs |
+| <a id="disaster-recovery"></a><a id="incidents"></a><a id="alerts"></a><a id="slos"></a><a id="slo-detail"></a><a id="new-slo"></a>[Recovery, incidents and SLOs](kronika-recovery.md) | Disaster recovery, Incidents, Alerts, SLOs |
 | <a id="experiments-and-runs"></a><a id="experiments"></a><a id="experiment-detail"></a><a id="runs"></a><a id="new-run"></a><a id="run-detail"></a><a id="author"></a><a id="gamedays"></a><a id="approvals"></a><a id="schedules"></a>[Experiments and runs](kronika-runs.md) | Experiments, Runs, Author, GameDays, Approvals, Schedules |
 | <a id="manual"></a><a id="record-a-dr-exercise"></a><a id="cite-a-requirement"></a><a id="record-a-tlpt"></a><a id="plan-an-exercise"></a><a id="when-a-plan-is-overdue"></a><a id="when-a-dr-test-is-overdue"></a><a id="sign-off-a-record"></a><a id="attach-a-file"></a><a id="verify-the-audit-trail"></a><a id="from-the-command-line"></a>[Manual evidence](kronika-manual.md) | Record, plan, sign off and verify tests run by hand |
 | <a id="telemetry-explorers"></a><a id="logs"></a><a id="traces"></a><a id="metrics"></a><a id="ask"></a>[Telemetry explorers](kronika-telemetry.md) | Logs, Traces, Metrics, Ask |

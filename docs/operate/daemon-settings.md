@@ -89,6 +89,13 @@ The `KRONIKA_ENTITY_*` settings are on
 | `KRONIKA_MANIFESTS_DIR` | unset | A folder of Kubernetes manifests for the [Star Map](../guides/star-map-files.md#workloads) and the score. |
 | `KRONIKA_AUTOPILOT_POLICY` | unset | The [autopilot](../guides/autopilot.md) policy file. Its limits also hold the approval of a tier T3 run. When it is unset, one admin approves a T3 run. When the file does not load, no approval can release a T3 run. See [Runs and approvals](../architecture/runs-and-approvals.md#what-can-still-hold-a-t3-approval). |
 
+### Alerts of other tools
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_ALERT_SERVICE_LABELS` | `service_name,service,deployment,container,job` | The labels that name the service of an alert, the first one that is there counts. See [Receive alerts](../guides/receive-alerts.md#set-the-labels). |
+| `KRONIKA_ALERT_ENVIRONMENT_LABELS` | `environment,env,deployment_environment,deployment_environment_name` | The labels that name its environment. An alert of another environment than its token is left out. Empty turns this check off. |
+
 ### Reports and questions
 
 | Setting | Default | What it does |
@@ -255,7 +262,7 @@ of the lake file. `v2.0.0+` is a file that needs DuckDB 2.0.0 or later. A lake
 created by an older engine keeps its older format.
 
 ```json
-{"status": "ready", "schema": 37, "engine": "v2.0.0", "storage": "v2.0.0+"}
+{"status": "ready", "schema": 38, "engine": "v2.0.0", "storage": "v2.0.0+"}
 ```
 
 A failing check answers 503 with the reason. Kubernetes HTTP probes count 401
@@ -276,6 +283,8 @@ as a failure, so use an exec probe that sends the token, as
 | `tumultd_schedule_fires_total` | counter | Schedule fires. |
 | `tumultd_malformed_entity_ids_total` | counter | Resources that came in with a malformed `ict.entity.id`. |
 | `tumultd_score_snapshots_skipped_total` | counter | Daily score snapshots not stored because the org file was refused. |
+| `tumultd_alert_messages_total` | counter | Messages of [alerts](../guides/receive-alerts.md#watch-the-receiver) from other tools, by `result`: `stored`, `refused`, `busy` or `failed`. |
+| `tumultd_alerts_not_kept_total` | counter | Alerts left out of a message by Tumult or by the sender. |
 | `tumultd_active_campaigns` | gauge | GameDay campaigns in progress. |
 | `tumultd_supervisor_last_tick_ns` | gauge | The last supervisor heartbeat, in epoch nanoseconds. |
 

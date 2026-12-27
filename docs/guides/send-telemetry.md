@@ -28,4 +28,5 @@ flowchart TD
 | Track hosts and pods as they come and go | [Entity events](entity-events.md) |
 | Run Tempo, Mimir, Loki and Grafana on a laptop | [Grafana stack](grafana-stack.md) |
 | Copy spans the lake holds into SigNoz | [SigNoz bulk import](signoz-bulk-import.md) |
+| Take the alerts of Alertmanager or Grafana | [Receive alerts](receive-alerts.md) |
 | Look up a span, attribute, metric or ingest limit | [Telemetry reference](telemetry-reference.md) |

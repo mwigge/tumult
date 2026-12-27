@@ -17,7 +17,7 @@ new build upgrades it, and why only one process writes it.
 | The lake | `TUMULT_LAKE_PATH`, by default `~/.tumult/lake.duckdb` |
 | The writer lock | The lake path with `.lock` added: `lake.duckdb.lock` |
 | The turn of a writer | The lake path with `.turn` added. It is there once a writer had to wait for a reader. It holds no data |
-| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v34-to-v37.bak` |
+| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v37-to-v38.bak` |
 | Files of manual records | The `attachments` folder next to the lake |
 
 Only the owner can read the folder of the lake. DuckDB does not encrypt
@@ -44,6 +44,7 @@ Every table, what one row is, and a run traced through them:
 | In: incidents | `tumult incident import <file>`, `POST /api/incidents/import` | `incident_imports`, `incident_versions`, `incident_links` | [Incident rows](../guides/dora-incidents.md#incident-rows) |
 | In: register of information | `tumult roi import <path>`, `POST /api/roi/imports` | `roi_imports` and the four `roi_*` tables | [Import the register of information](../guides/dora-register.md#import-the-register-of-information) |
 | In: manual records | `tumult manual create`, `POST /api/manual/import` | `manual_experiments` and its child tables | [DR exercise by hand](../guides/dr-exercise-by-hand.md) |
+| In: alerts | [Alertmanager or Grafana](../guides/receive-alerts.md) | `alert_events` | [Receive alerts](../guides/receive-alerts.md) |
 | In: changes | `tumult change record` | `service_changes` | [Record each deploy](../guides/retest-after-change.md#2-record-each-deploy) |
 | Out: query | `tumult analyze --query "<SELECT>"`, read-only | Any table or view | [SQL analytics](../guides/analytics-guide.md) |
 | Out: full backup | `tumult store backup --output <dir>`, then `tumult store restore` | The whole lake, with credentials and attachment files | [Full backup and restore](../guides/data-portability.md#full-backup-and-restore) |
@@ -53,7 +54,7 @@ Every table, what one row is, and a run traced through them:
 
 ## The schema version
 
-Tumult 3.1.2 writes schema v37.
+Tumult 3.1.3 writes schema v38.
 
 | Tumult | Schema |
 |---|---|
@@ -67,6 +68,7 @@ Tumult 3.1.2 writes schema v37.
 | 3.0.10 to 3.1.0 | v33 |
 | 3.1.1 | v34 |
 | 3.1.2 | v37 |
+| 3.1.3 | v38 |
 
 `GET /readyz` shows it as `schema`, and each open logs it in
 `lake.store.opened`. Two tables keep it:
@@ -126,7 +128,7 @@ flowchart TD
   ledger -->|"yes"| missing{"Steps missing?"}
   missing -->|"none"| refresh["Make the views again"]
   missing -->|"yes, on a new lake"| steps
-  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v34-to-v37.bak"]
+  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v37-to-v38.bak"]
   copy --> steps["Run each step in one transaction,<br/>with its ledger row and version"]
   steps --> refresh
   refresh --> open(["Lake open"])
@@ -144,7 +146,7 @@ Before you start a new build on a lake you keep:
 2. Back up: `tumult store backup --output <dir>`. The copy is on the same
    disk, so it is no backup.
 3. Start the new build. Its first open copies the lake, then upgrades it.
-4. Check `GET /readyz`: `"schema": 37`.
+4. Check `GET /readyz`: `"schema": 38`.
 
 ## When an upgrade fails
 
@@ -152,7 +154,7 @@ The daemon and the CLI log the error and exit `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
-| `lake schema v38 is newer than this build supports (v37)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
+| `lake schema v39 is newer than this build supports (v38)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
 | `lake schema step 28 (score input history) failed, and the lake stays as it was before the step` | The step met an error. Its transaction rolled back. The steps before it are kept. | Read the cause at the end of the message, fix it, and start again. To run the older build, go back to the copy. |
 | `could not copy the lake to ... before the upgrade` | No disk space, or the folder is not writable. | Free space or fix the folder, then start again. No step ran. |
 | `lake schema step 38 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |

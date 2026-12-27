@@ -155,7 +155,7 @@ One row per environment a user may see. A user with no rows may see every enviro
 
 ## `tokens`
 
-One row per token, for the API or for MCP. The token is never stored, only its hash.
+One row per token, for the API, for MCP or for alerts. The token is never stored, only its hash.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
@@ -167,7 +167,8 @@ One row per token, for the API or for MCP. The token is never stored, only its h
 | `last_used_at_ns` | `BIGINT` | yes | When the token was last used, in ns since 1970 UTC. | `NULL` |
 | `revoked` | `BOOLEAN` | no | True when the token was revoked. | `false` |
 | `expires_at_ns` | `BIGINT` | yes | When the token stops working, in ns since 1970 UTC. NULL for never. | `NULL` |
-| `kind` | `VARCHAR` | yes | `api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `api` on the rows stored before schema v35. Default `'api'`. | `api` |
+| `kind` | `VARCHAR` | yes | `api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `alerts`: it only sends the alerts of one environment. `api` on the rows stored before schema v35. Default `'api'`. | `api` |
+| `environment` | `VARCHAR` | yes | The one environment of a token for alerts. NULL for every other kind. | `NULL` |
 
 ## `sessions`
 

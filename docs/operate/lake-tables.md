@@ -171,6 +171,7 @@ How a draft, an approval and a token link to a run:
 | `metric_sums`, `metric_gauges`, `metric_histograms` | Point of a metric | `metric_name`, `experiment_name` | yes |
 | `service_version_sightings` | Version of a service seen in an environment | `service_name`, `environment` | yes |
 | `service_changes` | Change of a service that a person or a CI job recorded | `service_name` | yes |
+| `alert_events` | Alert that Alertmanager or Grafana sent, from its start to its end. See [Receive alerts](../guides/receive-alerts.md) | `service`, `environment` | yes |
 | `entity_versions` | Version of an entity the OTel Collector reported. See [Entity events](../guides/entity-events.md) | `entity_key`, `environment` | yes |
 
 ### The register, the score and DORA
