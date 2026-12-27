@@ -1,0 +1,136 @@
+//! The statements of the alerts other tools sent (`alerts.rs`).
+
+/// Note one more notice of the alert that started at `$5` and has the id
+/// `$6`: its end (NULL while it fires), when the notice came, and what the
+/// source says of it now.
+pub(crate) const NOTE_ALERT: &str = "
+UPDATE alert_events SET
+    resolved_at_ns = $1,
+    last_seen_ns = greatest(last_seen_ns, $2),
+    notices = notices + 1,
+    summary = $3,
+    sent_json = $4
+WHERE started_at_ns = $5 AND id = $6
+";
+
+pub(crate) const INSERT_ALERT: &str = "
+INSERT INTO alert_events (
+    id, source, environment, fingerprint, name, service, severity, summary,
+    started_at_ns, resolved_at_ns, first_seen_ns, last_seen_ns, notices,
+    sent_json
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+";
+
+/// When the last notice came in the environments `$1`, a JSON list, or NULL
+/// for every one.
+pub(crate) const LAST_NOTICE: &str = "
+SELECT max(last_seen_ns) AS last_ns FROM alert_events
+WHERE
+    $1 IS NULL
+    OR list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), environment)
+";
+
+/// The alerts, the one that started last first, at most `$8` of them, each
+/// with the run it was noticed in. A NULL parameter keeps every alert: the
+/// environments `$1` (a JSON list), whether it is open `$2`, the source
+/// `$3`, the service `$4`, the time `$5` it started at or after unless it
+/// is open, and the run `$6`.
+///
+/// An alert was noticed in a run on its service, in its environment, when
+/// it started after the fault of the run and no more than `$7` ns after the
+/// end of the run. Of two such runs it is the one whose fault came last.
+/// The fault is the first action of the method, by the journal of the run
+/// or else by its trace, and the start of the run when neither says.
+pub(crate) const ALERTS: &str = "
+WITH kept AS (
+    SELECT * FROM alert_events
+    WHERE
+        (
+            $1 IS NULL
+            OR list_contains(
+                from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), environment
+            )
+        )
+        AND (
+            CAST($2 AS BOOLEAN) IS NULL
+            OR (resolved_at_ns IS NULL) = CAST($2 AS BOOLEAN)
+        )
+        AND (CAST($3 AS VARCHAR) IS NULL OR source = CAST($3 AS VARCHAR))
+        AND (CAST($4 AS VARCHAR) IS NULL OR service = CAST($4 AS VARCHAR))
+        AND (
+            CAST($5 AS BIGINT) IS NULL
+            OR started_at_ns >= CAST($5 AS BIGINT)
+            OR resolved_at_ns IS NULL
+        )
+),
+
+journal_faults AS (
+    SELECT
+        experiment_id,
+        min(started_at_ns) AS at_ns
+    FROM activity_results
+    WHERE phase = 'method' AND activity_type = 'action'
+    GROUP BY experiment_id
+),
+
+trace_faults AS (
+    SELECT
+        trace_id,
+        min(ts_ns) AS at_ns
+    FROM spans
+    WHERE span_name = 'resilience.action'
+    GROUP BY trace_id
+),
+
+tests AS (
+    SELECT
+        r.experiment_id,
+        r.experiment_name,
+        r.target_system,
+        r.target_environment,
+        coalesce(j.at_ns, t.at_ns, r.ts_ns) AS fault_at_ns,
+        r.ts_ns + r.duration_ns AS ended_at_ns
+    FROM run_roots AS r
+    LEFT JOIN journal_faults AS j ON r.experiment_id = j.experiment_id
+    LEFT JOIN trace_faults AS t ON r.trace_id = t.trace_id
+    WHERE r.experiment_id IS NOT NULL AND r.target_system IS NOT NULL
+),
+
+noticed AS (
+    SELECT
+        k.id,
+        t.experiment_id AS run_id,
+        t.experiment_name AS run_name,
+        k.started_at_ns - t.fault_at_ns AS detected_after_ns
+    FROM kept AS k
+    INNER JOIN tests AS t
+        ON
+            k.service = t.target_system
+            AND k.environment = t.target_environment
+            AND k.started_at_ns >= t.fault_at_ns
+            AND k.started_at_ns <= t.ended_at_ns + CAST($7 AS BIGINT)
+    QUALIFY
+        row_number() OVER (
+            PARTITION BY k.id
+            ORDER BY t.fault_at_ns DESC, t.experiment_id ASC
+        ) = 1
+)
+
+SELECT
+    k.*,
+    n.run_id,
+    n.run_name,
+    n.detected_after_ns
+FROM kept AS k
+LEFT JOIN noticed AS n ON k.id = n.id
+WHERE CAST($6 AS VARCHAR) IS NULL OR n.run_id = CAST($6 AS VARCHAR)
+ORDER BY k.started_at_ns DESC, k.id ASC
+LIMIT $8
+";
+
+/// The statements of this module, for the SQL corpus.
+#[cfg(test)]
+pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
+    tumult_test_utils::sql_statements![NOTE_ALERT, INSERT_ALERT, LAST_NOTICE, ALERTS]
+}

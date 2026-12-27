@@ -251,6 +251,7 @@ fn a_viewer_is_refused_by_the_daemon() {
                 revoked: false,
                 expires_at_ns: None,
                 kind: tumult_lake::TOKEN_FOR_API.into(),
+                environment: None,
             })
             .expect("a token");
     }

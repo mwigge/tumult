@@ -8,6 +8,7 @@
 //! tables, the views and the rebuilds are in `schema`; the ledger of the
 //! schema steps and the SQL of each step are in `migrate`.
 
+pub(crate) mod alerts;
 pub(crate) mod analytics;
 pub(crate) mod approvals;
 pub(crate) mod auth;
@@ -40,6 +41,7 @@ mod tests;
 #[cfg(test)]
 fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     [
+        alerts::sql_corpus(),
         analytics::sql_corpus(),
         approvals::sql_corpus(),
         auth::sql_corpus(),

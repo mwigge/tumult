@@ -15,6 +15,10 @@ static RUNS_FAILED: AtomicU64 = AtomicU64::new(0);
 static WEBHOOK_DELIVERED: AtomicU64 = AtomicU64::new(0);
 static WEBHOOK_FAILED: AtomicU64 = AtomicU64::new(0);
 static WEBHOOK_DEAD_LETTERED: AtomicU64 = AtomicU64::new(0);
+/// The messages of alerts, by the place of their result in
+/// [`AlertMessage::ALL`].
+static ALERT_MESSAGES: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static ALERTS_NOT_KEPT: AtomicU64 = AtomicU64::new(0);
 static SCHEDULE_FIRES: AtomicU64 = AtomicU64::new(0);
 static SCORE_SNAPSHOTS_SKIPPED: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_CAMPAIGNS: AtomicU64 = AtomicU64::new(0);
@@ -54,6 +58,68 @@ pub fn webhook_failed() {
 /// recorded in `webhook_dead_letters`).
 pub fn webhook_dead_lettered(n: u64) {
     WEBHOOK_DEAD_LETTERED.fetch_add(n, Ordering::Relaxed);
+}
+
+/// What became of one message of alerts that another tool sent. The share of
+/// `stored` among all but `refused` is the SLI of the receiver: a refused
+/// message is a fault of the sender.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlertMessage {
+    /// Its alerts are in the lake.
+    Stored,
+    /// It could not be read, or names another environment than its token.
+    Refused,
+    /// The daemon was busy: the sender sends it again.
+    Busy,
+    /// The store failed: the sender sends it again.
+    Failed,
+}
+
+impl AlertMessage {
+    const ALL: [Self; 4] = [Self::Stored, Self::Refused, Self::Busy, Self::Failed];
+
+    /// The value of the label `result`.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Stored => "stored",
+            Self::Refused => "refused",
+            Self::Busy => "busy",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// One message of alerts ended as `result`.
+pub fn alert_message(result: AlertMessage) {
+    inc(&ALERT_MESSAGES[result as usize]);
+}
+
+/// `n` alerts did not reach the lake: Tumult left them out of a message, or
+/// the sender cut them out itself.
+pub fn alerts_not_kept(n: u64) {
+    ALERTS_NOT_KEPT.fetch_add(n, Ordering::Relaxed);
+}
+
+/// Append the counters of the receiver of alerts.
+fn push_alerts(out: &mut String) {
+    let name = "tumultd_alert_messages_total";
+    out.push_str(&format!(
+        "# HELP {name} Messages of alerts from other tools, by what became of them.\n\
+         # TYPE {name} counter\n"
+    ));
+    for result in AlertMessage::ALL {
+        let count = ALERT_MESSAGES[result as usize].load(Ordering::Relaxed);
+        out.push_str(&format!(
+            "{name}{{result=\"{}\"}} {count}\n",
+            result.as_str()
+        ));
+    }
+    push_counter(
+        out,
+        "tumultd_alerts_not_kept_total",
+        "Alerts left out of a message by Tumult or by the sender.",
+        ALERTS_NOT_KEPT.load(Ordering::Relaxed),
+    );
 }
 
 /// A schedule fired a run.
@@ -162,6 +228,7 @@ pub fn render_prometheus() -> String {
         "Daily score snapshots not stored while defaults stood in for a refused org file.",
         load(&SCORE_SNAPSHOTS_SKIPPED),
     );
+    push_alerts(&mut out);
     crate::entity_events::render_prometheus(&mut out);
     push_gauge(
         &mut out,
@@ -196,6 +263,32 @@ mod tests {
             text.contains("# TYPE tumultd_score_snapshots_skipped_total counter"),
             "{text}"
         );
+    }
+
+    /// Nothing else in this test binary receives alerts: the counts are
+    /// exact.
+    #[test]
+    fn each_message_of_alerts_is_counted_by_what_became_of_it() {
+        for (result, times) in [
+            (AlertMessage::Stored, 4),
+            (AlertMessage::Refused, 3),
+            (AlertMessage::Busy, 2),
+            (AlertMessage::Failed, 1),
+        ] {
+            (0..times).for_each(|_| alert_message(result));
+        }
+        alerts_not_kept(5);
+        let text = render_prometheus();
+        for line in [
+            "# TYPE tumultd_alert_messages_total counter",
+            "tumultd_alert_messages_total{result=\"stored\"} 4",
+            "tumultd_alert_messages_total{result=\"refused\"} 3",
+            "tumultd_alert_messages_total{result=\"busy\"} 2",
+            "tumultd_alert_messages_total{result=\"failed\"} 1",
+            "tumultd_alerts_not_kept_total 5",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line}: {text}");
+        }
     }
 
     #[test]

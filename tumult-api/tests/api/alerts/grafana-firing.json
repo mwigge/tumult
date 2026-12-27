@@ -1,0 +1,36 @@
+{
+  "receiver": "tumult",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "High error rate",
+        "grafana_folder": "Shop",
+        "service_name": "checkout",
+        "severity": "Warning"
+      },
+      "annotations": { "summary": "One request in ten fails" },
+      "startsAt": "2026-11-18T12:06:40+01:00",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://grafana.example.com/alerting/grafana/abc/view?orgId=1",
+      "fingerprint": "57c6d9296de2ad39",
+      "silenceURL": "https://grafana.example.com/alerting/silence/new",
+      "dashboardURL": "",
+      "panelURL": "",
+      "values": { "A": 0.1, "C": 1 },
+      "valueString": "[ var='A' labels={} value=0.1 ]"
+    }
+  ],
+  "groupLabels": { "alertname": "High error rate" },
+  "commonLabels": { "service_name": "checkout" },
+  "commonAnnotations": {},
+  "externalURL": "https://grafana.example.com/",
+  "version": "1",
+  "groupKey": "{}:{alertname=\"High error rate\"}",
+  "truncatedAlerts": 0,
+  "orgId": 1,
+  "title": "[FIRING:1] High error rate",
+  "state": "alerting",
+  "message": "**Firing**"
+}

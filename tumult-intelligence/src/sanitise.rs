@@ -130,19 +130,25 @@ fn sanitise(input: &str, max_chars: usize) -> String {
     capped(stripped, max_chars)
 }
 
-/// Clean one value read from the lake or the graph before it goes into
-/// any output: escape sequences and every hidden character (see
-/// `is_hidden`: new lines and tabs too, bidi marks, zero width, tags)
-/// removed, cut to
-/// [`LAKE_TEXT_MAX_CHARS`] with a marker. The flag says whether the value
-/// changed.
+/// Clean a text that another system sent, before it is kept or shown:
+/// escape sequences and every hidden character (see `is_hidden`: new lines
+/// and tabs too, bidi marks, zero width, tags) removed, cut to `max_chars`
+/// with a marker.
 #[must_use]
-pub fn lake_text(input: &str) -> (String, bool) {
+pub fn outside_text(input: &str, max_chars: usize) -> String {
     let stripped: String = without_escapes(input)
         .chars()
         .filter(|c| !is_hidden(*c))
         .collect();
-    let cleaned = capped(stripped, LAKE_TEXT_MAX_CHARS);
+    capped(stripped, max_chars)
+}
+
+/// Clean one value read from the lake or the graph before it goes into
+/// any output, as [`outside_text`] does, cut to [`LAKE_TEXT_MAX_CHARS`]. The
+/// flag says whether the value changed.
+#[must_use]
+pub fn lake_text(input: &str) -> (String, bool) {
+    let cleaned = outside_text(input, LAKE_TEXT_MAX_CHARS);
     let changed = cleaned != input;
     (cleaned, changed)
 }

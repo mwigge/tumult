@@ -184,6 +184,7 @@ pub(crate) fn enforce_bind_guard(
                 revoked: false,
                 expires_at_ns: None,
                 kind: tumult_lake::TOKEN_FOR_API.into(),
+                environment: None,
             })?;
             tracing::warn!(
                 name: "auth.bootstrap.token.provisioned",

@@ -134,6 +134,7 @@ impl Daemon {
             revoked: false,
             expires_at_ns: None,
             kind: tumult_lake::TOKEN_FOR_API.into(),
+            environment: None,
         };
         self.write(move |w| {
             w.create_user(&user).map_err(|e| e.to_string())?;

@@ -78,6 +78,7 @@ fn add_viewer(db: &std::path::Path, username: &str, scopes: &[&str]) -> String {
             revoked: false,
             expires_at_ns: None,
             kind: tumult_lake::TOKEN_FOR_API.into(),
+            environment: None,
         })
         .unwrap();
     token

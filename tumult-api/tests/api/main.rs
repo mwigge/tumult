@@ -7,6 +7,7 @@
 
 #[cfg(unix)]
 mod agent_policy;
+mod alerts;
 mod approval_binding;
 mod approval_hints;
 #[cfg(unix)]

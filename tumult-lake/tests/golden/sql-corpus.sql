@@ -2073,6 +2073,146 @@ CREATE TABLE IF NOT EXISTS experiment_drafts (
     drafted_at_ns BIGINT NOT NULL
 );
 
+-- tumult-lake/migrations/V38__alert_events.sql
+-- Step 38: the alerts that other tools sent, such as Alertmanager and
+-- Grafana, and the one environment of a token that may send them. One row
+-- is one alert from its start to its end: a repeat, or the word that it
+-- ended, moves last_seen_ns and notices of its row, and an alert that fires
+-- again has another start and so another row. id is a hash of the source,
+-- the environment, the fingerprint and the start, which is the key. These
+-- rows are no report to an authority: the incident_* tables hold those.
+-- summary and sent_json are text of others, kept short and without control
+-- characters. The run an alert was noticed in is not stored: a read works
+-- it out, since a run can reach the lake after its alert. No key and no
+-- index, like the other tables that receive writes. The statements are IF
+-- NOT EXISTS, like the DDL of step 26.
+CREATE TABLE IF NOT EXISTS alert_events (
+    id VARCHAR NOT NULL,
+    source VARCHAR NOT NULL,
+    environment VARCHAR NOT NULL,
+    fingerprint VARCHAR NOT NULL,
+    name VARCHAR NOT NULL,
+    service VARCHAR,
+    severity VARCHAR,
+    summary VARCHAR,
+    started_at_ns BIGINT NOT NULL,
+    resolved_at_ns BIGINT,
+    first_seen_ns BIGINT NOT NULL,
+    last_seen_ns BIGINT NOT NULL,
+    notices BIGINT NOT NULL,
+    sent_json VARCHAR NOT NULL
+);
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS environment VARCHAR;
+
+-- tumult-lake/src/sql/alerts.rs:NOTE_ALERT
+UPDATE alert_events SET
+    resolved_at_ns = $1,
+    last_seen_ns = greatest(last_seen_ns, $2),
+    notices = notices + 1,
+    summary = $3,
+    sent_json = $4
+WHERE started_at_ns = $5 AND id = $6;
+
+-- tumult-lake/src/sql/alerts.rs:INSERT_ALERT
+INSERT INTO alert_events (
+    id, source, environment, fingerprint, name, service, severity, summary,
+    started_at_ns, resolved_at_ns, first_seen_ns, last_seen_ns, notices,
+    sent_json
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?);
+
+-- tumult-lake/src/sql/alerts.rs:LAST_NOTICE
+SELECT max(last_seen_ns) AS last_ns FROM alert_events
+WHERE
+    $1 IS NULL
+    OR list_contains(from_json(CAST($1 AS VARCHAR), '["VARCHAR"]'), environment);
+
+-- tumult-lake/src/sql/alerts.rs:ALERTS
+WITH kept AS (
+    SELECT * FROM alert_events
+    WHERE
+        (
+            $1 IS NULL
+            OR list_contains(
+                from_json(CAST($1 AS VARCHAR), '["VARCHAR"]'), environment
+            )
+        )
+        AND (
+            CAST($2 AS BOOLEAN) IS NULL
+            OR (resolved_at_ns IS NULL) = CAST($2 AS BOOLEAN)
+        )
+        AND (CAST($3 AS VARCHAR) IS NULL OR source = CAST($3 AS VARCHAR))
+        AND (CAST($4 AS VARCHAR) IS NULL OR service = CAST($4 AS VARCHAR))
+        AND (
+            CAST($5 AS BIGINT) IS NULL
+            OR started_at_ns >= CAST($5 AS BIGINT)
+            OR resolved_at_ns IS NULL
+        )
+),
+
+journal_faults AS (
+    SELECT
+        experiment_id,
+        min(started_at_ns) AS at_ns
+    FROM activity_results
+    WHERE phase = 'method' AND activity_type = 'action'
+    GROUP BY experiment_id
+),
+
+trace_faults AS (
+    SELECT
+        trace_id,
+        min(ts_ns) AS at_ns
+    FROM spans
+    WHERE span_name = 'resilience.action'
+    GROUP BY trace_id
+),
+
+tests AS (
+    SELECT
+        r.experiment_id,
+        r.experiment_name,
+        r.target_system,
+        r.target_environment,
+        coalesce(j.at_ns, t.at_ns, r.ts_ns) AS fault_at_ns,
+        r.ts_ns + r.duration_ns AS ended_at_ns
+    FROM run_roots AS r
+    LEFT JOIN journal_faults AS j ON r.experiment_id = j.experiment_id
+    LEFT JOIN trace_faults AS t ON r.trace_id = t.trace_id
+    WHERE r.experiment_id IS NOT NULL AND r.target_system IS NOT NULL
+),
+
+noticed AS (
+    SELECT
+        k.id,
+        t.experiment_id AS run_id,
+        t.experiment_name AS run_name,
+        k.started_at_ns - t.fault_at_ns AS detected_after_ns
+    FROM kept AS k
+    INNER JOIN tests AS t
+        ON
+            k.service = t.target_system
+            AND k.environment = t.target_environment
+            AND k.started_at_ns >= t.fault_at_ns
+            AND k.started_at_ns <= t.ended_at_ns + CAST($7 AS BIGINT)
+    QUALIFY
+        row_number() OVER (
+            PARTITION BY k.id
+            ORDER BY t.fault_at_ns DESC, t.experiment_id ASC
+        ) = 1
+)
+
+SELECT
+    k.*,
+    n.run_id,
+    n.run_name,
+    n.detected_after_ns
+FROM kept AS k
+LEFT JOIN noticed AS n ON k.id = n.id
+WHERE CAST($6 AS VARCHAR) IS NULL OR n.run_id = CAST($6 AS VARCHAR)
+ORDER BY k.started_at_ns DESC, k.id ASC
+LIMIT $8;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 
@@ -2254,7 +2394,7 @@ DELETE FROM sessions WHERE id_hash = ?;
 DELETE FROM sessions WHERE user_id = ?;
 
 -- tumult-lake/src/sql/auth.rs:INSERT_TOKEN
-INSERT INTO tokens (id, user_id, name, token_hash, created_at_ns, last_used_at_ns, revoked, expires_at_ns, kind) VALUES (?,?,?,?,?,?,?,?,?);
+INSERT INTO tokens (id, user_id, name, token_hash, created_at_ns, last_used_at_ns, revoked, expires_at_ns, kind, environment) VALUES (?,?,?,?,?,?,?,?,?,?);
 
 -- tumult-lake/src/sql/auth.rs:REVOKE_TOKEN
 UPDATE tokens SET revoked = true WHERE id = ?;
@@ -2302,7 +2442,10 @@ SELECT * FROM users WHERE id = ?;
 SELECT s.id_hash, s.user_id, s.created_at_ns, s.expires_at_ns, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at_ns > ?;
 
 -- tumult-lake/src/sql/auth.rs:TOKEN_WITH_USER
-SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, t.kind, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?);
+SELECT t.id, t.user_id, t.name, t.token_hash, t.created_at_ns, t.last_used_at_ns, t.revoked, t.expires_at_ns, t.kind, t.environment, u.id AS u_id, u.username AS u_username, u.password_hash AS u_password_hash, u.role AS u_role, u.must_change AS u_must_change, u.disabled AS u_disabled, u.created_at_ns AS u_created_at_ns FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > ?);
+
+-- tumult-lake/src/sql/auth.rs:COUNT_LIVE_TOKENS_FOR
+SELECT count(*) AS c FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.kind = $1 AND t.revoked = false AND u.disabled = false AND (t.expires_at_ns IS NULL OR t.expires_at_ns > $2) AND ($3 IS NULL OR list_contains(from_json(CAST($3 AS VARCHAR), '["VARCHAR"]'), t.environment));
 
 -- tumult-lake/src/sql/auth.rs:ENV_SCOPES
 SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;
@@ -5114,6 +5257,9 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(service_changes)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'service_changes') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM service_changes t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(alert_events)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'alert_events') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM alert_events t);
 
 -- tumult-lake/src/lake.rs:count_sql("runs")
 SELECT count(*) AS n FROM runs;

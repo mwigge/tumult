@@ -783,6 +783,7 @@ fn an_operator(writer: &tumult_lake::Writer) -> String {
         revoked: false,
         expires_at_ns: None,
         kind: tumult_lake::TOKEN_FOR_API.into(),
+        environment: None,
     };
     writer.create_user(&user).expect("an operator");
     writer.create_token(&row).expect("a token");
