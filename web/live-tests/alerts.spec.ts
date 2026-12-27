@@ -39,6 +39,8 @@ async function signIn(page: Page) {
     await post('/api/auth/login', { username: 'admin', password: ONE_TIME });
     const change = { current_password: ONE_TIME, new_password: PASSWORD };
     await post('/api/auth/change-password', change);
+    // The change ended the session.
+    await post('/api/auth/login', { username: 'admin', password: PASSWORD });
 }
 
 test.beforeAll(async () => {
