@@ -71,6 +71,11 @@ async fn a_daemon_told_to_stop_names_the_run_it_waits_for_and_a_second_signal_en
     for words in ["until its runs end", "Ctrl+C", "once more", "roll back"] {
         assert!(said.contains(words), "{words}: {said}");
     }
+    // sleep: several looks at the runs, of which only a new list is told.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
+    let said = log.matches("daemon.stop.waits_for_runs").count();
+    assert_eq!(said, 1, "it says it once: {log}");
     assert!(!daemon.has_ended(), "it waits for the run");
 
     daemon.signal(libc::SIGTERM);
