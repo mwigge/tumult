@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import { api } from '#lib/api.js';
@@ -23,6 +24,15 @@
     // A password change ends every session of the user, this one too: the
     // sign-in form comes back with a note, for a sign in with the new one.
     let changed = $state(false);
+
+    // A new demo has a known password, and the server says so. When it does
+    // not answer, the page says nothing: the sign-in itself shows the error.
+    let demo = $state(false);
+    onMount(() => {
+        api.me()
+            .then((me) => (demo = me.demo_sign_in === true))
+            .catch(() => (demo = false));
+    });
 
     async function submitLogin() {
         if (submitting) return;
@@ -75,6 +85,9 @@
         </div>
 
         {#if !mustChange}
+            {#if demo}
+                <p class="hint">This is the demo. Sign in as admin with the password admin.</p>
+            {/if}
             <form
                 onsubmit={(e) => {
                     e.preventDefault();
