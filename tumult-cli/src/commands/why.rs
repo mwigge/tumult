@@ -88,7 +88,11 @@ fn failed(experiment: &Experiment, journal: &Journal, see: &str) -> String {
         .chain(&journal.rollback_results)
         .filter(|result| did_not_succeed(result))
         .collect();
-    let why = if steps.is_empty() {
+    let no_load_result = experiment.load.is_some() && journal.load_result.is_none();
+    let why = if steps.is_empty() && no_load_result {
+        "\nWhy: the load test gave no result, so Tumult could not judge it. The error line above says why.\n"
+            .to_string()
+    } else if steps.is_empty() {
         "\nWhy: the run did not end as the experiment expects. The lines above say what it \
          measured.\n"
             .to_string()
@@ -212,6 +216,14 @@ mod tests {
     /// The lines about a run that ended with `status` after the steps of
     /// `change`.
     fn told(status: ExperimentStatus, change: impl FnOnce(&mut Journal)) -> String {
+        told_of(&Experiment::default(), status, change)
+    }
+
+    fn told_of(
+        experiment: &Experiment,
+        status: ExperimentStatus,
+        change: impl FnOnce(&mut Journal),
+    ) -> String {
         let mut journal = super::super::tests::helpers::journal_with_failure();
         journal.steady_state_before = None;
         journal.steady_state_after = None;
@@ -219,7 +231,7 @@ mod tests {
         journal.rollback_results = Vec::new();
         journal.status = status;
         change(&mut journal);
-        of_run(&Experiment::default(), &journal, Path::new("j.toon"))
+        of_run(experiment, &journal, Path::new("j.toon"))
     }
 
     #[test]
@@ -261,6 +273,28 @@ mod tests {
             "{said}"
         );
         assert!(said.ends_with("run: tumult analyze j.toon\n"), "{said}");
+    }
+
+    #[test]
+    fn a_load_test_with_no_result_is_named_as_the_reason() {
+        let load = serde_json::json!({"tool": "k6", "script": "s.js", "vus": 1, "duration_s": 1.0});
+        let experiment = Experiment {
+            load: Some(serde_json::from_value(load).unwrap()),
+            ..Default::default()
+        };
+        let no_load = |journal: &mut Journal| journal.load_result = None;
+
+        let said = told_of(&experiment, ExperimentStatus::Failed, no_load);
+        assert!(
+            said.starts_with("\nWhy: the load test gave no result, so Tumult could not judge it. "),
+            "{said}"
+        );
+        assert!(!told(ExperimentStatus::Failed, no_load).contains("load test"));
+        let with_a_step = told_of(&experiment, ExperimentStatus::Failed, |journal| {
+            no_load(journal);
+            journal.method_results = vec![failed_step("a")];
+        });
+        assert!(with_a_step.contains("step 'a': no"), "{with_a_step}");
     }
 
     #[test]

@@ -237,6 +237,7 @@ collector Tumult sends its own to.
 |---|---|
 | Address | The host and port of the URL, with no TLS for `http` |
 | Token | k6 gets no header, so a collector that wants a token does not take its metrics |
+| Nobody answers | k6 tries for 3 seconds at its end, then goes on. The test keeps its result |
 | Version | k6 1.4.0 or newer. An older k6 refuses to start while the variable is set |
 
 To start k6 as a step of the method instead, see the

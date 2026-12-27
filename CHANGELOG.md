@@ -293,6 +293,8 @@ The demo and the servers:
 - `tumult validate` refuses more than 500 connections for `exhaust-connections` of PostgreSQL. It took up to 10,000, and the step then failed.
 - The help of `tumult mcp serve` says what the shared token may do and when the server needs one. The help for ClickHouse names no release that is already out, and the Webhooks page says that a failed delivery is tried again.
 - Performance lab: the lesson "Catch a regression between builds" says that other work on the machine can hide the difference.
+- A k6 load test keeps its result when nobody answers at `OTEL_EXPORTER_OTLP_ENDPOINT`. k6 tried to send its last metrics for longer than Tumult waits, so it was ended and the run failed.
+- A run whose load test gave no result says so in its line **Why**.
 - Labs: a page moves to a message it shows. The reason why a test may not start stood above the lessons, out of sight of the button.
 
 ### Security

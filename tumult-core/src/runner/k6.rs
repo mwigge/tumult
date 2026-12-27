@@ -60,6 +60,11 @@ const K6_TREND_STATS: &str = "avg,min,med,max,p(90),p(95),p(99)";
 /// a hung k6 must not hang the whole run forever.
 const K6_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long k6 tries to send its last metrics, in milliseconds. With no limit
+/// of its own it tries for longer than [`K6_STOP_TIMEOUT`] when nobody
+/// answers at the endpoint, and is killed before it can end.
+const K6_OTEL_TIMEOUT_MS: &str = "3000";
+
 /// Wait for `child` to exit, collecting its piped output, but give up after
 /// `timeout`: the child is killed and reaped, and an error is returned.
 ///
@@ -199,6 +204,7 @@ impl LoadExecutor for K6LoadExecutor {
         // tell it where.
         if otel.is_some() {
             cmd.arg("--out").arg("opentelemetry");
+            cmd.env("OTEL_EXPORTER_OTLP_TIMEOUT", K6_OTEL_TIMEOUT_MS);
         }
         cmd.arg("--summary-trend-stats")
             .arg(K6_TREND_STATS)

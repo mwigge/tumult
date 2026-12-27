@@ -382,6 +382,7 @@ fn k6_is_asked_for_the_percentiles_the_result_carries() {
 const FAKE_K6_KEEPS_ITS_OTEL_SETTINGS: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$0.args"
 env | grep '^K6_OTEL_' | sort > "$0.otel"
+printf '%s' "$OTEL_EXPORTER_OTLP_TIMEOUT" > "$0.timeout"
 exit 0
 "#;
 
@@ -395,6 +396,7 @@ fn otel_settings_of_a_start(endpoint: Option<&str>) -> (Vec<String>, Vec<String>
         Some(endpoint) => env.set("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint),
         None => env.remove("OTEL_EXPORTER_OTLP_ENDPOINT"),
     };
+    let sends = endpoint.is_some();
 
     let executor = K6LoadExecutor::default();
     let handle = executor.start(&config()).expect("fake k6 starts");
@@ -407,6 +409,14 @@ fn otel_settings_of_a_start(endpoint: Option<&str>) -> (Vec<String>, Vec<String>
             .map(str::to_string)
             .collect()
     };
+    // k6 tries for this long to send its last metrics. With no limit it goes
+    // on past the time Tumult gives it to end, and its result is lost.
+    let limit = if sends {
+        vec!["3000".to_string()]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(read("fake-k6.timeout"), limit);
     (read("fake-k6.args"), read("fake-k6.otel"))
 }
 
