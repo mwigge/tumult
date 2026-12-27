@@ -348,6 +348,7 @@ pub fn cmd_analyze(
             |error| anyhow::anyhow!("the database does not take this query. It says: {error}");
         let columns = store.query_columns(sql).map_err(refused)?;
         let rows = store.query(sql).map_err(refused)?;
+        let rows: Vec<Vec<String>> = rows.iter().map(|row| row.to_vec()).collect();
         let on_a_terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
         for line in query_lines(&columns, &rows, on_a_terminal) {
             crate::outln!("{line}");
