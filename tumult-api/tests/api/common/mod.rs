@@ -606,6 +606,15 @@ pub async fn spawn_server_in(environment: Option<&str>) -> TestServer {
     .await
 }
 
+/// The test server of a demo: people sign in with a short password.
+pub async fn spawn_server_of_a_demo() -> TestServer {
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    spawn(factory, ORG_YAML, &[], |state| {
+        state.with_sign_in_rules(tumult_auth::SignInRules::Demo)
+    })
+    .await
+}
+
 /// The test server without an autopilot policy. `definitions` are the
 /// experiments its bindings let run.
 pub async fn spawn_server_with_definitions(definitions: &[&str]) -> TestServer {

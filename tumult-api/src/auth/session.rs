@@ -16,6 +16,7 @@ use tumult_lake::SessionRow;
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
 
+use super::known_password;
 use super::middleware::{
     bad_request, exec_auth_write, session_cookie, session_set_cookie, too_many_requests,
     unauthorized, unavailable,
@@ -165,7 +166,9 @@ pub struct ChangePasswordRequest {
 /// user is invalidated: a rotated credential must not leave older
 /// credentials live. The change of a one-time password (`must_change`)
 /// keeps the API tokens: that password was never the user's own, and the
-/// bootstrap token of the first admin must outlive its first sign in.
+/// bootstrap token of the first admin must outlive its first sign in. In a
+/// demo every change keeps them: its health check and its seed use that
+/// token, and no password there is marked as one-time.
 pub async fn change_password(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -174,9 +177,10 @@ pub async fn change_password(
     if principal.synthetic {
         return Err(bad_request("authentication is not enabled"));
     }
-    if req.new_password.chars().count() < 12 {
-        return Err(bad_request("new_password must be at least 12 characters"));
-    }
+    let rules = state.sign_in_rules;
+    rules
+        .check(&req.new_password)
+        .map_err(|wrong| bad_request(format!("new_password {wrong}")))?;
     let user_id = principal.user_id.clone();
     let lookup = user_id.clone();
     let user = with_reader(&state.db_path, move |reader| {
@@ -197,7 +201,7 @@ pub async fn change_password(
             .await
             .map_err(|e| internal(format!("hash task failed: {e}")))?
             .map_err(|e| internal(e.to_string()))?;
-    let keep_tokens = user.must_change;
+    let keep_tokens = user.must_change || !rules.must_change();
     exec_auth_write(&state, move |w| {
         w.set_user_password(&user_id, &new_hash)
             .map_err(|e| e.to_string())?;
@@ -214,21 +218,29 @@ pub async fn change_password(
 }
 
 /// `GET /api/me` — always 200: whether auth is required, and the caller's
-/// identity when a valid credential rode along.
-pub async fn me(principal: Option<Extension<Principal>>) -> Json<Value> {
-    match principal {
+/// identity when a valid credential rode along. A demo adds `demo_sign_in`:
+/// whether admin has the known password. No other server has the key.
+pub async fn me(
+    State(state): State<ApiState>,
+    principal: Option<Extension<Principal>>,
+) -> Result<Json<Value>, ApiError> {
+    let mut body = match principal {
         // The synthetic principal only exists while auth is open.
-        None => Json(json!({"auth_required": true, "authenticated": false})),
+        None => json!({"auth_required": true, "authenticated": false}),
         Some(Extension(p)) if p.synthetic => {
-            Json(json!({"auth_required": false, "authenticated": false}))
+            json!({"auth_required": false, "authenticated": false})
         }
-        Some(Extension(p)) => Json(json!({
+        Some(Extension(p)) => json!({
             "auth_required": true,
             "authenticated": true,
             "username": p.username,
             "role": p.role.as_str(),
             "must_change": p.must_change,
             "env_scopes": p.env_scopes,
-        })),
+        }),
+    };
+    if let Some(known) = known_password::of_the_demo(&state).await? {
+        body["demo_sign_in"] = json!(known);
     }
+    Ok(Json(body))
 }
