@@ -42,7 +42,11 @@ async function signIn(page: Page) {
 }
 
 test.beforeAll(async () => {
-    daemon = await startDaemon(undefined, { KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: ONE_TIME });
+    daemon = await startDaemon(undefined, {
+        KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: ONE_TIME,
+        // The setting names the service: without it, the label `service` does.
+        KRONIKA_ALERT_SERVICE_LABELS: 'job',
+    });
 });
 
 test.afterAll(() => {
@@ -81,7 +85,7 @@ test('the alerts of a team reach the page, with a token made in Krönika', async
 
     await page.goto(`${daemon.base}/alerts`);
     const slow = page.getByRole('row', { name: /CheckoutSlow/ });
-    for (const text of ['open', 'critical', 'checkout', 'staging'])
+    for (const text of ['open', 'critical', 'checkout-metrics', 'staging'])
         await expect(slow).toContainText(text);
     await expect(page.getByRole('button', { name: HOSTILE })).toBeVisible();
     await slow.getByRole('button').click();
