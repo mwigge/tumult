@@ -41,7 +41,8 @@
 # again when tumultd no longer knows the token of .env. .env also keeps
 # SIGNOZ (1, the default, or 0: no SigNoz) and COMPOSE_PROFILES. A value of
 # the command line goes into .env, so the next start and docker compose by
-# hand use it too. SIGNOZ_EMAIL and SIGNOZ_PASSWORD are the account of SigNoz:
+# hand use it too. COMPOSE_PROFILES= make demo switches every profile off, and
+# takes its container away. SIGNOZ_EMAIL and SIGNOZ_PASSWORD are the account of SigNoz:
 # admin@tumult.local and Tumult-local-1, unless .env names others. These are
 # credentials for a local demo only.
 #
@@ -66,6 +67,9 @@ FORECAST_MIB=2048
 # The services of SigNoz, which SIGNOZ=0 leaves out: the UI, its database
 # and its collector.
 SIGNOZ_SERVICES="signoz signoz-clickhouse signoz-ingester"
+# The service of each profile that starts one, as profile:service. A test
+# keeps it equal to the compose files.
+PROFILE_SERVICES="forecast:forecastd dynatrace-stand-in:dynatrace-stand-in"
 # The volumes of the SigNoz of Tumult 3.1.3 and before. The one of today can
 # not read them, so it starts with volumes of its own.
 OLD_SIGNOZ_VOLUMES="tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data"
@@ -241,6 +245,21 @@ stop_old_kronika() {
     volumes="${volumes% }"
     [ -n "$volumes" ] || return 0
     echo "Its data stays in its volumes. To delete it: docker volume rm $volumes"
+}
+
+# Take away the container of each profile that is not chosen now. Compose
+# leaves it running: to `up` it is a service that is not asked for. Its
+# volumes stay.
+stop_unchosen_profiles() {
+    for entry in $PROFILE_SERVICES; do
+        profile="${entry%%:*}"
+        service="${entry#*:}"
+        case ",$COMPOSE_PROFILES," in *",$profile,"*) continue ;; esac
+        there="$(docker ps -aq --filter label=com.docker.compose.project=tumult-demo --filter "label=com.docker.compose.service=$service")"
+        [ -n "$there" ] || continue
+        echo "Taking $service away: the profile $profile is off now. Its data stays."
+        $COMPOSE --profile "$profile" rm --stop --force "$service"
+    done
 }
 
 # The old volumes of SigNoz that are still on this machine, on one line.
@@ -656,6 +675,7 @@ fi
 
 build_images
 set_value DOCKER_SOCKET_GID "$(socket_group)"
+stop_unchosen_profiles
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
     without=""

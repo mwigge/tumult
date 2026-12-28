@@ -49,7 +49,8 @@ MADE_TOKEN = "kro_made_for_u-new_0123456789abcdef"
 # A stand-in for docker. It logs each call on one line to STUB_LOG, and the
 # environment each compose call sees to STUB_ENV_LOG. It answers the calls
 # whose output the scripts read: the memory of Docker (STUB_MEM), the holder
-# of 14318 (STUB_PS), an old Krönika project (STUB_OLD, STUB_OLD_VOLUMES),
+# of 14318 (STUB_PS), the services of the stack that have a container
+# (STUB_THERE), an old Krönika project (STUB_OLD, STUB_OLD_VOLUMES),
 # the running containers with their ports (STUB_CONTAINERS), the compose
 # config of the stack (STUB_CONFIG, with each ${NAME:-port} filled in as
 # compose does) and the API of tumultd, asked with curl inside its
@@ -171,6 +172,11 @@ if ARGS[:1] == ["info"]:
 if ARGS[:1] == ["ps"]:
     if "label=com.docker.compose.project=tumult-kronika" in TEXT:
         print(ENV.get("STUB_OLD", ""))
+    elif "label=com.docker.compose.service=" in TEXT:
+        service = TEXT.split("com.docker.compose.service=")[1].split()[0]
+        ours = "label=com.docker.compose.project=tumult-demo " in TEXT
+        there = ours and service in ENV.get("STUB_THERE", "").split()
+        print(f"id-of-{service}" if there else "")
     elif "publish=14318" in TEXT:
         print(ENV.get("STUB_PS", ""))
     elif "{{.Ports}}" in TEXT:
@@ -1959,6 +1965,73 @@ class DemoLauncherTests(unittest.TestCase):
         for line in result.compose_env:
             with self.subTest(call=line):
                 self.assertIn(" COMPOSE_PROFILES=forecast ", line)
+
+    def removals(self, calls):
+        """The calls that take something away, in their order."""
+        words = (" rm ", " down", " stop ", " kill ", " prune")
+        return [
+            line for line in calls.splitlines() if any(word in line for word in words)
+        ]
+
+    def test_a_profile_that_is_no_longer_chosen_loses_its_container_and_no_data(self):
+        off = {
+            "forecast": "forecastd",
+            "dynatrace-stand-in": "dynatrace-stand-in",
+        }
+        there = " ".join(["tumultd", "signoz", *off.values()])
+        for chosen in ("", "forecast", "dynatrace-stand-in", ",".join(off)):
+            with self.subTest(chosen=chosen):
+                result, env, calls = run_demo_up(
+                    SET_ENV + "COMPOSE_PROFILES=forecast,dynatrace-stand-in\n",
+                    env={"COMPOSE_PROFILES": chosen, "STUB_THERE": there},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                gone = [
+                    (profile, service)
+                    for profile, service in off.items()
+                    if profile not in chosen.split(",")
+                ]
+                # One service by its name each, with no -v: its volumes stay.
+                self.assertEqual(
+                    self.removals(calls),
+                    [
+                        f"{ONE_STACK} --profile {profile} rm --stop --force {service}"
+                        for profile, service in gone
+                    ],
+                )
+                for profile, service in off.items():
+                    said = f"Taking {service} away: the profile {profile} is off now. Its data stays."
+                    check = (
+                        self.assertIn
+                        if (profile, service) in gone
+                        else self.assertNotIn
+                    )
+                    check(said, result.stdout)
+                for line in self.removals(calls):
+                    self.assertLess(self.at(calls, line), self.at(calls, UP))
+                self.assertEqual(env_value(env, "COMPOSE_PROFILES"), chosen)
+
+    def test_a_plain_start_keeps_the_profiles_of_env_and_takes_nothing_away(self):
+        kept = SET_ENV + "COMPOSE_PROFILES=dynatrace-stand-in\n"
+        result, env, calls = run_demo_up(kept, env={"STUB_THERE": "dynatrace-stand-in"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.removals(calls), [])
+        self.assertEqual(env_value(env, "COMPOSE_PROFILES"), "dynatrace-stand-in")
+        # With no profile and no container of one, there is nothing to say.
+        result, _, calls = run_demo_up(SET_ENV, env={"STUB_THERE": "tumultd"})
+        self.assertEqual(self.removals(calls), [])
+        self.assertNotIn("is off now", result.stdout)
+
+    def test_the_launcher_knows_the_service_of_each_profile_of_the_stack(self):
+        listed = re.search(r'(?m)^PROFILE_SERVICES="([^"]+)"$', LAUNCHER.read_text())
+        self.assertIsNotNone(listed, "PROFILE_SERVICES is not in the launcher")
+        named = {
+            f"{profile}:{name}"
+            for profile in stack_profiles()
+            for name, block in stack_services().items()
+            if f'    profiles: ["{profile}"]' in block
+        }
+        self.assertEqual(set(listed[1].split()), named)
 
     def test_a_setting_that_is_not_valid_stops_it_before_docker_starts_anything(self):
         for name, value in (("SIGNOZ", "no"), ("COMPOSE_PROFILES", "forecast;rm")):

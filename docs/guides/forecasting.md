@@ -93,6 +93,12 @@ TUMULTD_FORECAST_URL=http://forecastd:8700 \
   docker compose -f docker/docker-compose.kronika.yml --profile forecast up
 ```
 
+In the demo, write `TUMULTD_FORECAST_URL=http://forecastd:8700` into `.env` and
+run `COMPOSE_PROFILES=forecast make demo`. `.env` keeps the profile too, so a
+plain `make demo` starts the sidecar again. To switch it off, take the address
+out of `.env` and run `COMPOSE_PROFILES= make demo`. The container goes, and the
+weights stay in their volume.
+
 On Kubernetes, apply `deploy/k8s/tumult-forecastd.yaml` and set
 `TUMULTD_FORECAST_URL=http://tumult-forecastd:8700` on `tumultd`.
 
