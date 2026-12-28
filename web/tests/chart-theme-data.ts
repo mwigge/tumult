@@ -42,24 +42,36 @@ const unit = {
     children: [],
 };
 
-// One target of the Resilience page, tested for chaos and not for
-// performance.
+// One target of the Resilience page in each state: tested for chaos, not
+// for performance, and too long ago for robustness.
 const coverage = {
-    kinds: ['chaos', 'performance'],
+    kinds: ['chaos', 'performance', 'robustness'],
     targets: [
         {
             target: 'database',
             environment: 'demo',
             criticality: null,
             cells: [
-                { kind: 'chaos', status: 'covered', runs: 2, last_run_ns: 1 },
+                {
+                    kind: 'chaos',
+                    status: 'covered',
+                    runs: 2,
+                    last_run_ns: NOW_NS - 3 * 24 * HOUR_NS,
+                },
                 { kind: 'performance', status: 'missing', runs: 0, last_run_ns: null },
+                {
+                    kind: 'robustness',
+                    status: 'stale',
+                    runs: 1,
+                    last_run_ns: NOW_NS - 45 * 24 * HOUR_NS,
+                },
             ],
         },
     ],
     portfolio: [
         { kind: 'chaos', covered: 1, stale: 0, missing: 0, ratio: 1 },
         { kind: 'performance', covered: 0, stale: 0, missing: 1, ratio: 0 },
+        { kind: 'robustness', covered: 0, stale: 1, missing: 0, ratio: 0 },
     ],
 };
 
