@@ -19,11 +19,12 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use tokio_util::sync::CancellationToken;
-use tumult_api::{AlertLabels, ConnectorsFile, FoundAlert, KnownConnector};
-use tumult_api::{MAX_ALERTS, RUNNER_SERVICES};
+use tumult_api::{
+    AlertLabels, ConnectorsFile, FoundAlert, KnownConnector, MAX_ALERTS, RUNNER_SERVICES,
+};
 use tumult_connect::{
-    Answer, Connector, Facts, Feed, Kind, Numbers, OpenAlert, OutsideText, Problem, RunMark,
-    Source, Window,
+    Answer, Connector, Facts, Feed, HourOfSeries, Kind, Numbers, OpenAlert, OutsideText, Problem,
+    RunMark, SeenCall, SeenService, Source, Window,
 };
 use tumult_ingest::{daemon_metrics, Batch, IngestWriter};
 use tumult_lake::{
@@ -332,52 +333,17 @@ impl ConnectorJob {
         answer: Answer,
         now: i64,
     ) -> (OutsideFacts, usize) {
-        let ours = |name: &OutsideText| RUNNER_SERVICES.contains(&name.as_str());
         match answer.facts {
             Facts::Services(mut seen) => {
-                seen.retain(|service| !ours(&service.name));
-                let left_out = seen.len().saturating_sub(OUTSIDE_SERVICES);
-                seen.truncate(OUTSIDE_SERVICES);
-                let services = seen.into_iter().map(|service| {
-                    let Numbers {
-                        calls_per_s,
-                        error_share,
-                        p99_ns,
-                    } = service.numbers;
-                    OutsideService {
-                        service: service.name.to_string(),
-                        remote_id: service.remote_id.map(|id| id.to_string()),
-                        calls_per_s,
-                        error_share,
-                        p99_ns,
-                    }
-                });
+                seen.retain(|service| !is_ours(&service.name));
+                let left_out = cut(&mut seen, OUTSIDE_SERVICES);
+                let services = seen.into_iter().map(service_for_the_lake);
                 (OutsideFacts::Services(services.collect()), left_out)
             }
             Facts::Calls(mut seen) => {
-                seen.retain(|call| !ours(&call.client) && !ours(&call.server));
-                let left_out = seen.len().saturating_sub(OUTSIDE_CALLS);
-                seen.truncate(OUTSIDE_CALLS);
-                let calls = seen.into_iter().map(|call| {
-                    let Numbers {
-                        calls_per_s,
-                        error_share,
-                        p99_ns,
-                    } = call.numbers;
-                    OutsideCall {
-                        client: call.client.to_string(),
-                        server: call.server.to_string(),
-                        server_kind: call.server_is_service.map(|service| {
-                            if service {
-                                return ServerKind::Service;
-                            }
-                            ServerKind::Peer
-                        }),
-                        calls_per_s,
-                        error_share,
-                        p99_ns,
-                    }
-                });
+                seen.retain(|call| !is_ours(&call.client) && !is_ours(&call.server));
+                let left_out = cut(&mut seen, OUTSIDE_CALLS);
+                let calls = seen.into_iter().map(call_for_the_lake);
                 (OutsideFacts::Calls(calls.collect()), left_out)
             }
             Facts::Alerts(found) => {
@@ -393,15 +359,7 @@ impl ConnectorJob {
                 (OutsideFacts::Alerts { open, complete }, left_out)
             }
             Facts::Metrics(hours) => {
-                let hours = hours.into_iter().map(|hour| OutsideHour {
-                    service: hour.service,
-                    series: hour.series.to_owned(),
-                    hour_ns: hour.hour.timestamp_nanos_opt().unwrap_or_default(),
-                    low: hour.low,
-                    mean: hour.mean,
-                    high: hour.high,
-                    points: hour.points,
-                });
+                let hours = hours.into_iter().map(hour_for_the_lake);
                 (OutsideFacts::Hours(hours.collect()), 0)
             }
         }
@@ -546,6 +504,66 @@ fn failed(before: &ConnectorFeed, problem: &Problem, now: i64, every: i64) -> Co
         failures: before.failures + 1,
         problem: Some(problem.to_string()),
         ..before.clone()
+    }
+}
+
+/// Whether `name` is one that Tumult itself reports as.
+fn is_ours(name: &OutsideText) -> bool {
+    RUNNER_SERVICES.contains(&name.as_str())
+}
+
+/// Leave the first `most` of `facts`, and say how many went.
+fn cut<T>(facts: &mut Vec<T>, most: usize) -> usize {
+    let left_out = facts.len().saturating_sub(most);
+    facts.truncate(most);
+    left_out
+}
+
+fn service_for_the_lake(seen: SeenService) -> OutsideService {
+    let Numbers {
+        calls_per_s,
+        error_share,
+        p99_ns,
+    } = seen.numbers;
+    OutsideService {
+        service: seen.name.to_string(),
+        remote_id: seen.remote_id.map(|id| id.to_string()),
+        calls_per_s,
+        error_share,
+        p99_ns,
+    }
+}
+
+fn call_for_the_lake(seen: SeenCall) -> OutsideCall {
+    let Numbers {
+        calls_per_s,
+        error_share,
+        p99_ns,
+    } = seen.numbers;
+    OutsideCall {
+        client: seen.client.to_string(),
+        server: seen.server.to_string(),
+        server_kind: seen.server_is_service.map(|service| {
+            if service {
+                return ServerKind::Service;
+            }
+            ServerKind::Peer
+        }),
+        calls_per_s,
+        error_share,
+        p99_ns,
+    }
+}
+
+fn hour_for_the_lake(hour: HourOfSeries) -> OutsideHour {
+    OutsideHour {
+        service: hour.service,
+        series: hour.series.to_owned(),
+        hour_ns: hour.hour.timestamp_nanos_opt().unwrap_or_default(),
+        low: hour.low,
+        mean: hour.mean,
+        high: hour.high,
+        points: hour.points,
     }
 }
 
