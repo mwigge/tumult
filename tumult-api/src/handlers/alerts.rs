@@ -16,8 +16,11 @@
 //!   for Operator and up (`"view": "full"`). `receiver` says how the
 //!   receiver is.
 //!
-//! An alert is never fetched from, never answered and never a finding: the
-//! text of it is data of others.
+//! An alert that a connector found in its tool is in the same list: it has
+//! the source of the tool, such as `signoz`, and the name of the connector.
+//!
+//! A link in an alert is never followed, and an alert is never answered and
+//! never a finding: the text of it is data of others.
 
 use std::time::{Duration, Instant};
 
@@ -44,6 +47,7 @@ pub(crate) mod gate;
 mod message;
 mod settings;
 
+pub use message::{found_alerts, FoundAlert, MAX_ALERTS};
 use message::{Message, Skipped};
 pub use settings::AlertLabels;
 
@@ -197,7 +201,12 @@ impl AlertsQuery {
             None => None,
             Some("alertmanager") => Some(AlertSource::Alertmanager),
             Some("grafana") => Some(AlertSource::Grafana),
-            Some(_) => return Err(bad_request("source must be 'alertmanager' or 'grafana'")),
+            Some("signoz") => Some(AlertSource::Signoz),
+            Some(_) => {
+                return Err(bad_request(
+                    "source must be 'alertmanager', 'grafana' or 'signoz'",
+                ))
+            }
         };
         let from_ns = match self.range.as_deref() {
             None => None,
@@ -239,6 +248,8 @@ fn shown(alert: StoredAlert, full: bool) -> Value {
         "first_seen_ns": alert.first_seen_ns,
         "last_seen_ns": alert.last_seen_ns,
         "notices": alert.notices,
+        "connector": alert.connector,
+        "confirmed_ns": alert.confirmed_ns,
         "run": alert.run,
         "sent": sent,
     })

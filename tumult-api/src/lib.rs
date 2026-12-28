@@ -177,6 +177,8 @@
 //!   else): the alerts of Prometheus Alertmanager or Grafana, for the
 //!   environment of the token. `GET /api/alerts` (Viewer) lists them with
 //!   the run each was noticed in. See `handlers::alerts`.
+//! * `GET /api/connectors` (Viewer): how far each connector is with the tool
+//!   it reads, such as `SigNoz`. See `handlers::connectors`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -333,7 +335,8 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, post};
 use axum::Router;
 
-pub use handlers::alerts::AlertLabels;
+pub use handlers::alerts::{found_alerts, AlertLabels, FoundAlert, MAX_ALERTS};
+pub use handlers::connectors::{ConnectorsFile, KnownConnector};
 use handlers::entities::{entities, entity_history, purge_entities};
 use handlers::experiments::{dimensions, experiment_detail, experiment_windows, experiments};
 use handlers::logs::{logs, logs_volume};
@@ -343,6 +346,7 @@ use handlers::reports::{
     generate_report, generate_report_v2, get_report, get_report_v2_html, get_report_v2_pdf,
     list_reports, list_reports_v2, scores, scores_tree,
 };
+pub use handlers::starmap::RUNNER_SERVICES;
 use handlers::topology::topology;
 use handlers::traces::{trace_detail, trace_durations, traces};
 
@@ -398,6 +402,8 @@ pub struct ApiState {
     alert_labels: Arc<AlertLabels>,
     /// How many alerts the receiver takes at once.
     alert_gate: Arc<handlers::alerts::gate::Gate>,
+    /// The tools of others that this daemon reads.
+    connectors: Arc<ConnectorsFile>,
 }
 
 impl ApiState {
@@ -451,7 +457,15 @@ impl ApiState {
             mcp_creations: Arc::default(),
             alert_labels: Arc::default(),
             alert_gate: Arc::default(),
+            connectors: Arc::default(),
         }
+    }
+
+    /// Say how the connectors of `connectors` are on `GET /api/connectors`.
+    #[must_use]
+    pub fn with_connectors(mut self, connectors: ConnectorsFile) -> Self {
+        self.connectors = Arc::new(connectors);
+        self
     }
 
     /// Score with this runtime (org file, manifests, response cache).
@@ -877,6 +891,7 @@ fn routes() -> Router<ApiState> {
             get(handlers::changes::list).post(handlers::changes::record),
         )
         .route("/api/alerts", get(handlers::alerts::list))
+        .route("/api/connectors", get(handlers::connectors::list))
         .route(
             "/api/alerts/alertmanager",
             post(handlers::alerts::receive)

@@ -31,13 +31,14 @@ pub use dependants::{
 };
 pub use input::{
     ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow, Details,
-    ExperimentRow, FunctionRow, GapRow, HostRow, ObjectRow, OrgUnitRow, PeerRow, PostureRow,
-    RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarQuery,
-    SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
+    ExperimentRow, FunctionRow, GapRow, HostRow, ObjectRow, OrgUnitRow, OutsideCallRow,
+    OutsideServiceRow, PeerRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceHostRow,
+    ServiceRow, SloRow, StarInputs, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
+    DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
     ClusterWorst, Counts, Detail, DetailKey, DoraSummary, EdgeSource, Evidence, Flag, Gap,
-    Liveness, PossiblySame, Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal,
+    Liveness, PossiblySame, Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal, SeenBy,
     SloStanding, StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel, DETAIL_VALUES,
 };
 

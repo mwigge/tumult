@@ -615,6 +615,12 @@ pub async fn spawn_server_of_a_demo() -> TestServer {
     .await
 }
 
+/// The test server of a daemon that read the connectors file `file`.
+pub async fn spawn_server_with_connectors(file: tumult_api::ConnectorsFile) -> TestServer {
+    let factory: tumult_ingest::runs::ExecutorFactory = Arc::new(|_env| Arc::new(SlowNoopExecutor));
+    spawn(factory, ORG_YAML, &[], |state| state.with_connectors(file)).await
+}
+
 /// The test server without an autopilot policy. `definitions` are the
 /// experiments its bindings let run.
 pub async fn spawn_server_with_definitions(definitions: &[&str]) -> TestServer {

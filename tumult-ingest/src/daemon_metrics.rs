@@ -7,7 +7,9 @@
 //! dispatcher, schedule scheduler, GameDay supervisor); tumultd's ops
 //! router only renders.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 static RUNS_STARTED: AtomicU64 = AtomicU64::new(0);
 static RUNS_COMPLETED: AtomicU64 = AtomicU64::new(0);
@@ -19,6 +21,10 @@ static WEBHOOK_DEAD_LETTERED: AtomicU64 = AtomicU64::new(0);
 /// [`AlertMessage::ALL`].
 static ALERT_MESSAGES: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static ALERTS_NOT_KEPT: AtomicU64 = AtomicU64::new(0);
+/// What became of the tries of each connector with each feed. Only the file
+/// of the operator names them, so the map stays small.
+static CONNECTOR_TRIES: Mutex<BTreeMap<(String, String), ConnectorTries>> =
+    Mutex::new(BTreeMap::new());
 static SCHEDULE_FIRES: AtomicU64 = AtomicU64::new(0);
 static SCORE_SNAPSHOTS_SKIPPED: AtomicU64 = AtomicU64::new(0);
 static ACTIVE_CAMPAIGNS: AtomicU64 = AtomicU64::new(0);
@@ -120,6 +126,64 @@ fn push_alerts(out: &mut String) {
         "Alerts left out of a message by Tumult or by the sender.",
         ALERTS_NOT_KEPT.load(Ordering::Relaxed),
     );
+}
+
+/// The tries of one connector with one feed.
+#[derive(Debug, Clone, Copy, Default)]
+struct ConnectorTries {
+    good: u64,
+    failed: u64,
+    last_good_ns: u64,
+}
+
+/// A connector tried one feed of its tool, or to send it runs, at `now_ns`.
+/// The share of good tries is the SLI of the connector.
+pub fn connector_tried(connector: &str, feed: &str, good: bool, now_ns: i64) {
+    let mut all = CONNECTOR_TRIES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let tries = all
+        .entry((connector.to_owned(), feed.to_owned()))
+        .or_default();
+    if good {
+        tries.good += 1;
+        tries.last_good_ns = u64::try_from(now_ns).unwrap_or_default();
+    } else {
+        tries.failed += 1;
+    }
+}
+
+/// Append the counters of the connectors: nothing with no connector.
+fn push_connectors(out: &mut String) {
+    let all = CONNECTOR_TRIES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if all.is_empty() {
+        return;
+    }
+    let name = "tumultd_connector_tries_total";
+    out.push_str(&format!(
+        "# HELP {name} Tries of a connector to read one feed of its tool, by what became of them.\n\
+         # TYPE {name} counter\n"
+    ));
+    for ((connector, feed), tries) in all.iter() {
+        for (result, count) in [("good", tries.good), ("failed", tries.failed)] {
+            out.push_str(&format!(
+                "{name}{{connector=\"{connector}\",feed=\"{feed}\",result=\"{result}\"}} {count}\n"
+            ));
+        }
+    }
+    let name = "tumultd_connector_last_good_ns";
+    out.push_str(&format!(
+        "# HELP {name} Last good try since the start, epoch nanoseconds, 0 before the first.\n\
+         # TYPE {name} gauge\n"
+    ));
+    for ((connector, feed), tries) in all.iter() {
+        out.push_str(&format!(
+            "{name}{{connector=\"{connector}\",feed=\"{feed}\"}} {}\n",
+            tries.last_good_ns
+        ));
+    }
 }
 
 /// A schedule fired a run.
@@ -229,6 +293,7 @@ pub fn render_prometheus() -> String {
         load(&SCORE_SNAPSHOTS_SKIPPED),
     );
     push_alerts(&mut out);
+    push_connectors(&mut out);
     crate::entity_events::render_prometheus(&mut out);
     push_gauge(
         &mut out,
@@ -286,6 +351,28 @@ mod tests {
             "tumultd_alert_messages_total{result=\"busy\"} 2",
             "tumultd_alert_messages_total{result=\"failed\"} 1",
             "tumultd_alerts_not_kept_total 5",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line}: {text}");
+        }
+    }
+
+    /// Nothing else in this test binary has a connector: the counts are
+    /// exact.
+    #[test]
+    fn each_try_of_a_connector_is_counted_and_the_last_good_one_has_its_time() {
+        connector_tried("lab", "calls", false, 5);
+        connector_tried("lab", "alerts", true, 7);
+        connector_tried("lab", "alerts", true, 9);
+        connector_tried("lab", "alerts", false, 11);
+        let text = render_prometheus();
+        for line in [
+            "# TYPE tumultd_connector_tries_total counter",
+            "tumultd_connector_tries_total{connector=\"lab\",feed=\"alerts\",result=\"good\"} 2",
+            "tumultd_connector_tries_total{connector=\"lab\",feed=\"alerts\",result=\"failed\"} 1",
+            "tumultd_connector_tries_total{connector=\"lab\",feed=\"calls\",result=\"good\"} 0",
+            "# TYPE tumultd_connector_last_good_ns gauge",
+            "tumultd_connector_last_good_ns{connector=\"lab\",feed=\"alerts\"} 9",
+            "tumultd_connector_last_good_ns{connector=\"lab\",feed=\"calls\"} 0",
         ] {
             assert!(text.lines().any(|l| l == line), "{line}: {text}");
         }

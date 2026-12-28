@@ -6,8 +6,9 @@
 //! and the calls to external peers from spans, runs and manual records
 //! in the window, the risk scan (which brings coverage, posture and the
 //! manifests), the `ChaosGraph` tables, the function register,
-//! `org.yaml` and, while entity events are on, the deployments and hosts
-//! they reported with the hosts the spans name.
+//! `org.yaml`, what the connectors read from other tools and, while entity
+//! events are on, the deployments and hosts they reported with the hosts
+//! the spans name.
 //! [`tumult_graph::starmap::assemble`] turns them into the response.
 //! Nothing is persisted.
 //!
@@ -44,9 +45,9 @@ use tumult_compliance::OrgTree;
 use tumult_graph::starmap::{
     assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
     DetailKey, Details, ExperimentRow, FunctionRow, GapRow, HostRow, Liveness, ObjectRow,
-    OrgUnitRow, PeerRow, PostureRow, RiskRow, RiskSubject, RunRow, ServiceHostRow, ServiceRow,
-    SloRow, StarInputs, StarKind, StarMap, StarQuery, SuppressionRow, SystemRow, WorkloadRow,
-    DEFAULT_BUDGET, DETAIL_VALUES, MAX_BUDGET, MAX_DEPTH,
+    OrgUnitRow, OutsideCallRow, OutsideServiceRow, PeerRow, PostureRow, RiskRow, RiskSubject,
+    RunRow, SeenBy, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarKind, StarMap, StarQuery,
+    SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DETAIL_VALUES, MAX_BUDGET, MAX_DEPTH,
 };
 use tumult_graph::topology::{Declarations, DependencyDeclaration, ServiceDeclaration};
 use tumult_lake::bind::{Binds, Bound};
@@ -104,8 +105,9 @@ const PEER_ROW_LIMIT: usize = MAX_BUDGET;
 /// The service names a runner reports as: `tumult` for the CLI, `tumultd`
 /// for a run of the daemon, and `tumult-mcp` for the MCP server and the CLI
 /// in its container. Their client spans are probes of the systems they test, not
-/// calls the system makes, so they name no peer.
-const RUNNER_SERVICES: &[&str] = &["tumult", "tumult-mcp", "tumultd"];
+/// calls the system makes, so they name no peer. A tool that gets their
+/// telemetry lists them too, and they are no service of the team there.
+pub const RUNNER_SERVICES: &[&str] = &["tumult", "tumult-mcp", "tumultd"];
 
 #[derive(Deserialize)]
 pub(crate) struct StarMapParams {
@@ -553,6 +555,8 @@ struct Caps {
     /// Rows of who declared what: one for each source of a service, and one
     /// for each source of a dependency.
     declarations: usize,
+    /// Services that other tools saw, one row for each tool, and calls.
+    outside: usize,
     gaps: usize,
     peers: usize,
     hosts: usize,
@@ -569,6 +573,7 @@ impl Caps {
             articles: limit,
             depends: limit,
             declarations: limit,
+            outside: limit,
             gaps: limit,
             peers: limit,
             hosts: limit,
@@ -1543,6 +1548,90 @@ fn declarations(reader: &Reader, limit: usize) -> Result<(Declarations, bool), S
     Ok((declared, cut_services || cut_dependencies))
 }
 
+/// What the connectors read of the services since the window opened: one
+/// row for each source and environment of a service.
+fn outside_services_sql(window: &Window) -> Bound {
+    outside_sql("service", "outside_services", window)
+}
+
+/// [`outside_services_sql`] for the calls between services.
+fn outside_calls_sql(window: &Window) -> Bound {
+    outside_sql("client, server, server_kind", "outside_calls", window)
+}
+
+/// The columns `what` of `table` with who saw it and when. Both are fixed
+/// text of this module, never a request.
+fn outside_sql(what: &str, table: &str, window: &Window) -> Bound {
+    let mut binds = Binds::new();
+    let from = binds.text(&window.from_ns.to_string());
+    let scope = scope::and(scope::in_list("environment", &window.envs, &mut binds));
+    let sql = format!(
+        "SELECT {what}, environment, source, first_seen_ns, last_seen_ns, confirmed_ns, \
+         calls_per_s, error_share, p99_ns \
+         FROM {table} WHERE last_seen_ns >= CAST({from} AS BIGINT){scope}"
+    );
+    Bound { sql, binds }
+}
+
+/// Who saw the service or the call of `row`, when, and with which numbers.
+fn seen_by(row: &Value) -> Option<SeenBy> {
+    let number = |name: &str| row.get(name).and_then(Value::as_f64);
+    let time = |name: &str| row.get(name).and_then(Value::as_i64);
+    Some(SeenBy {
+        source: text(row, "source")?,
+        first_seen_ns: time("first_seen_ns")?,
+        last_seen_ns: time("last_seen_ns")?,
+        confirmed_ns: time("confirmed_ns")?,
+        calls_per_s: number("calls_per_s"),
+        error_share: number("error_share"),
+        p99_ns: number("p99_ns"),
+    })
+}
+
+/// The services that other tools saw, at most `limit` rows.
+fn outside_services(
+    reader: &Reader,
+    window: &Window,
+    limit: usize,
+) -> Result<Capped<OutsideServiceRow>, String> {
+    let stmt = outside_services_sql(window);
+    let (found, cut) = capped_bound_rows(reader, "outside_services", &stmt, limit)?;
+    let rows = found
+        .iter()
+        .filter_map(|row| {
+            Some(OutsideServiceRow {
+                service: text(row, "service")?,
+                environment: text(row, "environment")?,
+                seen: seen_by(row)?,
+            })
+        })
+        .collect();
+    Ok((rows, cut))
+}
+
+/// The calls that other tools saw, at most `limit` rows.
+fn outside_calls(
+    reader: &Reader,
+    window: &Window,
+    limit: usize,
+) -> Result<Capped<OutsideCallRow>, String> {
+    let stmt = outside_calls_sql(window);
+    let (found, cut) = capped_bound_rows(reader, "outside_calls", &stmt, limit)?;
+    let rows = found
+        .iter()
+        .filter_map(|row| {
+            Some(OutsideCallRow {
+                client: text(row, "client")?,
+                server: text(row, "server")?,
+                server_is_service: text(row, "server_kind").map(|kind| kind == "service"),
+                environment: text(row, "environment")?,
+                seen: seen_by(row)?,
+            })
+        })
+        .collect();
+    Ok((rows, cut))
+}
+
 /// The SLOs in use, a draft or active: the newest version of each SLO that
 /// is not retired, with how it stands over its window at `now_ns`.
 fn slos(reader: &Reader, now_ns: i64) -> Result<Vec<SloRow>, String> {
@@ -1589,6 +1678,8 @@ fn load(
     let (depends, cut_depends) = depends(reader, caps.depends)?;
     let (declared_services, cut_declared) = declared_services(reader, caps.depends)?;
     let (declarations, cut_declarations) = declarations(reader, caps.declarations)?;
+    let (outside_services, cut_outside) = outside_services(reader, window, caps.outside)?;
+    let (outside_calls, cut_outside_calls) = outside_calls(reader, window, caps.outside)?;
     let (gaps, cut_gaps) = gaps(reader, caps.gaps)?;
     let (peers, cut_peers) = peers(reader, window, caps.peers)?;
     let (hosts, cut_hosts) = hosts(reader, window, caps.hosts, entity_events)?;
@@ -1615,6 +1706,8 @@ fn load(
         depends,
         declared_services,
         declarations,
+        outside_services,
+        outside_calls,
         gaps,
         slos: slos(reader, window.to_ns)?,
         truncated: cut_covers
@@ -1622,6 +1715,8 @@ fn load(
             || cut_depends
             || cut_declared
             || cut_declarations
+            || cut_outside
+            || cut_outside_calls
             || cut_gaps
             || cut_peers
             || cut_hosts
@@ -1865,6 +1960,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         capped_sql(&objects_sql(&prod).sql, 5_000),
         capped_sql(&service_hosts_sql(&open).sql, 5_000),
         capped_sql(&service_hosts_sql(&prod).sql, 5_000),
+        capped_sql(&outside_services_sql(&prod).sql, 5_000),
+        capped_sql(&outside_calls_sql(&prod).sql, 5_000),
     ]
 }
 

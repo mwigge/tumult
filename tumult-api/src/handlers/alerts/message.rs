@@ -1,6 +1,7 @@
-//! The message that Alertmanager and Grafana send, read into the alerts the
-//! lake keeps. Every text of it comes from outside: it is cut to a length,
-//! loses its hidden characters and is never more than text.
+//! The message that Alertmanager and Grafana send, and the alerts that a
+//! connector finds in its tool, read into the alerts the lake keeps. Every
+//! text of them comes from outside: it is cut to a length, loses its hidden
+//! characters and is never more than text.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +14,7 @@ use tumult_lake::{AlertNotice, AlertSource, CLOCK_SKEW, EARLIEST_SIGHT_NS};
 use super::settings::AlertLabels;
 
 /// The most alerts of one message that are kept.
-pub(super) const MAX_ALERTS: usize = 1000;
+pub const MAX_ALERTS: usize = 1000;
 
 /// The most labels of one alert that are kept.
 const MAX_LABELS: usize = 40;
@@ -70,6 +71,49 @@ struct Alert {
     #[serde(default, rename = "generatorURL")]
     generator_url: Option<String>,
     fingerprint: String,
+}
+
+/// An alert that a connector found open in its tool, as the tool gave it.
+#[derive(Debug, Clone, Default)]
+pub struct FoundAlert {
+    /// What the tool calls the set of labels of the alert.
+    pub fingerprint: String,
+    /// The labels.
+    pub labels: Option<BTreeMap<String, String>>,
+    /// The texts for a person.
+    pub annotations: Option<BTreeMap<String, String>>,
+    /// When it started, as RFC 3339.
+    pub starts_at: String,
+    /// The page of its rule.
+    pub link: Option<String>,
+}
+
+/// The alerts of `found` as the lake keeps them, by the rules of a message:
+/// those that name another environment than `environment` or that can not be
+/// read are left out, and so are all past the first [`MAX_ALERTS`]. The
+/// second value is how many were left out.
+#[must_use]
+pub fn found_alerts(
+    found: Vec<FoundAlert>,
+    source: AlertSource,
+    environment: &str,
+    labels: &AlertLabels,
+    now_ns: i64,
+) -> (Vec<AlertNotice>, usize) {
+    let alerts: Vec<Alert> = found
+        .into_iter()
+        .map(|alert| Alert {
+            status: "firing".to_owned(),
+            labels: alert.labels,
+            annotations: alert.annotations,
+            starts_at: alert.starts_at,
+            ends_at: None,
+            generator_url: alert.link,
+            fingerprint: alert.fingerprint,
+        })
+        .collect();
+    let message = kept(&alerts, source, environment, labels, now_ns);
+    (message.notices, message.skipped)
 }
 
 /// Why an alert is not kept, in words for the person who set up the sender.
@@ -138,12 +182,23 @@ pub(super) fn read(
             ));
         }
     };
-    let mut message = Message {
+    Ok(Message {
         truncated: body.truncated,
-        ..Message::default()
-    };
-    let over = body.alerts.len().saturating_sub(MAX_ALERTS);
-    for alert in body.alerts.iter().take(MAX_ALERTS) {
+        ..kept(&body.alerts, source, environment, labels, now_ns)
+    })
+}
+
+/// The alerts of `alerts` to keep, and how many are not.
+fn kept(
+    alerts: &[Alert],
+    source: AlertSource,
+    environment: &str,
+    labels: &AlertLabels,
+    now_ns: i64,
+) -> Message {
+    let mut message = Message::default();
+    let over = alerts.len().saturating_sub(MAX_ALERTS);
+    for alert in alerts.iter().take(MAX_ALERTS) {
         match alert.notice(source, environment, labels, now_ns) {
             Ok(notice) => message.notices.push(notice),
             Err(why) => message.skip(1, why),
@@ -156,7 +211,7 @@ pub(super) fn read(
         );
         message.skip(over, Skipped::Unreadable(reason));
     }
-    Ok(message)
+    message
 }
 
 impl Alert {

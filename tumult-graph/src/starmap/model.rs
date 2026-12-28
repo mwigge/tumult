@@ -188,6 +188,8 @@ pub enum EdgeSource {
     Observed,
     /// Runs and their outcomes.
     Evidence,
+    /// Another tool that Tumult reads, such as `SigNoz`.
+    Reported,
     /// `org.yaml`, manifests or a topology file.
     Declared,
 }
@@ -402,6 +404,27 @@ pub struct SloStanding {
     pub budget_left: Option<f64>,
 }
 
+/// One tool of others that saw a service or a call, when, and what it
+/// measured in its last window. The numbers of two tools are never added
+/// up: one call can reach both.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SeenBy {
+    /// The name of the connector.
+    pub source: String,
+    /// When the tool saw it first, as far as Tumult knows.
+    pub first_seen_ns: i64,
+    /// When the tool saw it last.
+    pub last_seen_ns: i64,
+    /// When Tumult last asked the tool, and it was there.
+    pub confirmed_ns: i64,
+    /// Requests a second.
+    pub calls_per_s: Option<f64>,
+    /// The share of them that failed, from 0 to 1.
+    pub error_share: Option<f64>,
+    /// The time that 99 of 100 stay under, in nanoseconds.
+    pub p99_ns: Option<f64>,
+}
+
 /// One node. Every field is always present so the shape is stable; the
 /// `maturity` block is reserved for the score document's source and stays
 /// `null` until it exists.
@@ -446,6 +469,9 @@ pub struct StarNode {
     /// each says of it and when, in the order in which they count. Empty on
     /// every node that no topology declares.
     pub declared_by: Vec<DeclaredBy>,
+    /// The tools of others that saw the service, by name. Empty on every
+    /// node that none did.
+    pub seen_by: Vec<SeenBy>,
     /// How recently entity events reported this workload or host; `None`
     /// when none did, and always while entity events are off.
     pub liveness: Option<Liveness>,
@@ -518,6 +544,7 @@ impl StarNode {
             rollup: None,
             declared: false,
             declared_by: Vec::new(),
+            seen_by: Vec::new(),
             liveness: None,
             details: Vec::new(),
             children: 0,
@@ -537,6 +564,10 @@ pub struct StarEdge {
     /// The sources that declare a `depends_on` edge, and when.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub declared_by: Vec<DependencyDeclaredBy>,
+    /// The tools of others that saw a `calls` edge. The numbers beside this
+    /// list are those of the telemetry Tumult has itself.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seen_by: Vec<SeenBy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -3,6 +3,7 @@
 pub(crate) mod alerts;
 pub(crate) mod changes;
 pub mod conformance;
+pub(crate) mod connectors;
 pub mod dora;
 pub mod dr;
 pub mod entities;

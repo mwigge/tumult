@@ -22,6 +22,7 @@ mod bound_values;
 mod changes;
 mod common;
 mod compliance_score;
+mod connectors;
 mod demo_sign_in;
 mod dora;
 mod dora_export;

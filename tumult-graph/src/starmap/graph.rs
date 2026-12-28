@@ -48,6 +48,7 @@ impl Graph {
             rel,
             source,
             declared_by: Vec::new(),
+            seen_by: Vec::new(),
             weight: None,
             errors: None,
             avg_duration_ns: None,

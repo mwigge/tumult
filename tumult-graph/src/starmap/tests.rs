@@ -3143,3 +3143,159 @@ fn a_service_and_a_dependency_say_which_sources_declare_them() {
     let calls = serde_json::to_value(calls).unwrap();
     assert!(calls.get("declared_by").is_none(), "{calls}");
 }
+
+/// What the tool `source` measured, last seen at `last_seen_ns`.
+fn seen(source: &str, last_seen_ns: i64) -> SeenBy {
+    SeenBy {
+        source: source.to_string(),
+        last_seen_ns,
+        calls_per_s: Some(2.0),
+        ..SeenBy::default()
+    }
+}
+
+fn outside_service(service: &str, environment: &str, seen: SeenBy) -> OutsideServiceRow {
+    OutsideServiceRow {
+        service: service.to_string(),
+        environment: environment.to_string(),
+        seen,
+    }
+}
+
+fn outside_call(client: &str, server: &str, server_is_service: Option<bool>) -> OutsideCallRow {
+    OutsideCallRow {
+        client: client.to_string(),
+        server: server.to_string(),
+        server_is_service,
+        environment: "demo".to_string(),
+        seen: seen("signoz", 5),
+    }
+}
+
+fn sources(list: &[SeenBy]) -> Vec<(&str, i64)> {
+    list.iter()
+        .map(|by| (by.source.as_str(), by.last_seen_ns))
+        .collect()
+}
+
+#[test]
+fn a_service_and_a_call_say_which_tools_saw_them_and_keep_the_numbers_of_telemetry() {
+    let inputs = StarInputs {
+        services: vec![svc("shop"), svc("mail")],
+        calls: vec![CallRow {
+            client: "shop".to_string(),
+            server: "mail".to_string(),
+            calls: 7,
+            ..CallRow::default()
+        }],
+        declared_services: vec!["shop".to_string(), "ledger".to_string()],
+        outside_services: vec![
+            outside_service("shop", "demo", seen("signoz", 5)),
+            outside_service("shop", "demo", seen("grafana", 6)),
+            outside_service("shop", "test", seen("signoz", 9)),
+            outside_service("ledger", "demo", seen("signoz", 5)),
+            outside_service("only-there", "demo", seen("signoz", 5)),
+        ],
+        outside_calls: vec![outside_call("shop", "mail", None)],
+        ..StarInputs::default()
+    };
+
+    let map = build(&inputs);
+
+    let shop = node(&map, "svc:shop");
+    assert_eq!(sources(&shop.seen_by), [("grafana", 6), ("signoz", 9)]);
+    assert!(node(&map, "svc:mail").seen_by.is_empty());
+    let new = node(&map, "svc:only-there");
+    assert_eq!(new.env.as_deref(), Some("demo"));
+    assert_eq!(new.last_seen_ns, Some(5));
+    assert!(!new.declared, "a tool saw it");
+    assert!(new.declared_by.is_empty(), "nobody declared it");
+    assert!(!node(&map, "svc:ledger").declared);
+    let call = edge(&map, "svc:shop", StarRel::Calls, "svc:mail").expect("one edge");
+    assert_eq!(call.source, EdgeSource::Observed);
+    assert_eq!(call.weight, Some(7), "the counts are not added up");
+    assert_eq!(sources(&call.seen_by), [("signoz", 5)]);
+}
+
+#[test]
+fn a_call_that_only_another_tool_saw_leads_to_a_service_it_or_the_map_knows_else_to_a_peer() {
+    let inputs = StarInputs {
+        outside_services: vec![outside_service("mail", "demo", seen("signoz", 5))],
+        outside_calls: vec![
+            outside_call("shop", "redis", None),
+            outside_call("shop", "mail", None),
+            outside_call("shop", "stock", Some(true)),
+            outside_call("cart", "stock", None),
+            outside_call("shop", "mail-queue", Some(false)),
+        ],
+        ..StarInputs::default()
+    };
+
+    let map = build(&inputs);
+
+    for to in ["svc:mail", "svc:stock", "ext:redis", "ext:mail-queue"] {
+        let call = edge(&map, "svc:shop", StarRel::Calls, to).expect(to);
+        assert_eq!(call.source, EdgeSource::Reported);
+        assert_eq!((call.weight, call.errors), (None, None));
+    }
+    assert!(edge(&map, "svc:cart", StarRel::Calls, "svc:stock").is_some());
+    let peer = node(&map, "ext:redis");
+    assert_eq!(peer.parent.as_deref(), Some("svc:shop"));
+    assert_eq!(peer.env.as_deref(), Some("demo"));
+}
+
+#[test]
+fn a_database_that_a_tool_names_by_its_kind_is_the_one_peer_of_that_kind() {
+    let database = |client: &str, name: &str| PeerRow {
+        technology: Some("postgresql".to_string()),
+        ..peer(client, name, 1)
+    };
+    let inputs = StarInputs {
+        services: vec![svc("one"), svc("two")],
+        peers: vec![
+            database("one", "orders"),
+            peer("one", "cache", 1),
+            database("two", "orders"),
+            database("two", "stock"),
+        ],
+        outside_calls: vec![
+            outside_call("one", "postgresql", None),
+            outside_call("two", "postgresql", None),
+        ],
+        ..StarInputs::default()
+    };
+
+    let map = build(&inputs);
+
+    let orders = edge(&map, "svc:one", StarRel::Calls, "ext:orders").expect("the call");
+    assert_eq!(sources(&orders.seen_by), [("signoz", 5)]);
+    assert!(edge(&map, "svc:one", StarRel::Calls, "ext:postgresql").is_none());
+    assert!(edge(&map, "svc:two", StarRel::Calls, "ext:postgresql").is_some());
+}
+
+#[test]
+fn a_caller_sees_only_what_other_tools_saw_in_its_environments() {
+    let elsewhere = OutsideCallRow {
+        environment: "production".to_string(),
+        ..outside_call("hidden", "db", None)
+    };
+    let inputs = StarInputs {
+        outside_services: vec![
+            outside_service("shop", "demo", seen("signoz", 5)),
+            outside_service("secret", "production", seen("signoz", 5)),
+        ],
+        outside_calls: vec![outside_call("shop", "db", None), elsewhere],
+        ..StarInputs::default()
+    };
+
+    let map = assemble(
+        &inputs,
+        &StarQuery {
+            scope: Some(vec!["demo".to_string()]),
+            ..StarQuery::default()
+        },
+    );
+
+    assert!(has_node(&map, "svc:shop") && has_node(&map, "ext:db"));
+    assert!(!has_node(&map, "svc:secret") && !has_node(&map, "svc:hidden"));
+}
