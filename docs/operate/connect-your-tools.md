@@ -2,33 +2,36 @@
 title: Connect Tumult to your tools
 parent: Operate
 nav_order: 3.5
-summary: "Let Tumult read the services, calls and alerts of your SigNoz or Grafana, tell it of finished runs, and keep the keys safe"
+summary: "Let Tumult read the services, calls and alerts of your SigNoz or Grafana and the incidents of your PagerDuty or incident.io, and keep the keys safe"
 ---
 
 # Connect Tumult to your tools
 
-Your team already has a tool that sees alerts, services and metrics. This
+Your team already has a tool that sees alerts, services, metrics or incidents. This
 page says how to connect Tumult to it, what comes in, and what goes back.
 
-A connector reads what the tool knows, and the Star Map and the page Alerts show
-it with its source. When you turn it on, a connector also tells the tool of each
+A connector reads what the tool knows, and the Star Map and the pages Alerts and
+Incidents show it with its source. When you turn it on, a connector also tells the tool of each
 finished run.
 
 | Your tool | Connect it | What a finished run is there |
 |---|---|---|
 | SigNoz, your own or its cloud | [Connect SigNoz](#connect-signoz) | A span |
 | Grafana, your own or Grafana Cloud | [Connect Grafana](#connect-grafana) | A mark on your dashboards, from start to end |
+| PagerDuty | [Connect PagerDuty](#connect-pagerduty) | Nothing: Tumult only reads |
+| incident.io | [Connect incident.io](#connect-incidentio) | Nothing: Tumult only reads |
 
 ```mermaid
 flowchart LR
   accTitle: What goes between Tumult and a tool of yours
-  accDescr: The connectors file names the tool, and a key file of its own holds the key. tumultd reads services, calls, open alerts and a few hourly series from the tool with that key, through one guarded client, and keeps them in its lake. The Star Map and the page Alerts show them with their source. When write back is on, tumultd sends each finished run to the tool, as a span or a mark.
+  accDescr: The connectors file names the tool, and a key file of its own holds the key. tumultd reads services, calls, open alerts, a few hourly series or incidents from the tool with that key, through one guarded client, and keeps them in its lake. The Star Map and the pages Alerts and Incidents show them with their source. When write back is on, tumultd sends each finished run to the tool, as a span or a mark.
   file["Connectors file<br/>and key file"] --> daemon["tumultd"]
-  tool["Your tool:<br/>SigNoz or Grafana"] -->|"services, calls,<br/>open alerts, hourly series"| daemon
+  tool["Your tool"] -->|"services, calls,<br/>open alerts, hourly series,<br/>incidents"| daemon
   daemon -->|"finished runs,<br/>only with write_back"| tool
   daemon --> lake[("Lake")]
   lake --> map["Star Map"]
   lake --> alerts["Page Alerts"]
+  lake --> incidents["Page Incidents"]
 ```
 
 ## Connect SigNoz
@@ -170,6 +173,107 @@ million units, 5 % of the
 Tumult was tested with Grafana 13.4.1, Tempo 2.9.4 and Prometheus 2.51, and not
 with Grafana Cloud.
 
+## Connect PagerDuty
+
+Tumult was tested against a stand-in that we wrote from the public API documents,
+and not against the service.
+
+1. In PagerDuty, open **Integrations**, **Developer Tools**, **API Access Keys**.
+   Make a key and tick **Read-only API Key**. It can then change nothing. See
+   [API access keys](https://support.pagerduty.com/main/docs/api-access-keys).
+2. Put the key in a file of its own, as in [step 2 of SigNoz](#connect-signoz).
+3. Add this to `~/.tumult/connectors.toml`. In the EU the address is
+   `https://api.eu.pagerduty.com`. `browser_url` is where your team opens
+   PagerDuty, for the link from an incident to its page.
+
+   ```toml
+   [[connector]]
+   name = "pagerduty-team"
+   kind = "pagerduty"
+   url = "https://api.pagerduty.com"
+   browser_url = "https://your-team.pagerduty.com"
+   environment = "production"
+   key_file = "/home/you/.tumult/keys/pagerduty"
+   read = ["incidents"]
+   ```
+
+4. Run `tumult connector check pagerduty-team`, and give the file to `tumultd` as in
+   step 5 of SigNoz.
+
+The service of an incident is the one that PagerDuty names, and its post-mortem is
+the Post-Incident Review.
+
+## Connect incident.io
+
+Tumult was tested against a stand-in that we wrote from the public API documents,
+and not against the service.
+
+1. In incident.io, open **Settings**, **API keys**. Make a key with only the rights to
+   view. See [API keys](https://docs.incident.io/admin/api-keys).
+2. Put the key in a file of its own, as in [step 2 of SigNoz](#connect-signoz).
+3. Add this to `~/.tumult/connectors.toml`.
+
+   ```toml
+   [[connector]]
+   name = "incident-io-team"
+   kind = "incident_io"
+   url = "https://api.incident.io"
+   browser_url = "https://app.incident.io"
+   environment = "production"
+   key_file = "/home/you/.tumult/keys/incident-io"
+   read = ["incidents"]
+   ```
+
+4. Run `tumult connector check incident-io-team`, and give the file to `tumultd` as in
+   step 5 of SigNoz.
+
+The service of an incident comes from a custom field with the name **Service**,
+**Services**, **Affected services** or **Impacted services**. Private incidents are
+not kept.
+
+## Try them with no account
+
+The demo has a small server of our own in the place of PagerDuty and incident.io.
+It is off by default and its incidents are made up. Its connectors are
+`pagerduty-stand-in` and `incident-io-stand-in` on every page:
+
+```bash
+COMPOSE_PROFILES=incident-stand-ins make demo
+```
+
+Its page, <http://localhost:3303/>, lists the incidents.
+
+## From an incident to a test
+
+The page **Incidents** shows the incidents of your tools under **From your tools**.
+Each has the test it leads to, or why there is none.
+
+- **The service has the same name** in the tool and in a registered experiment? Then
+  Tumult suggests the test, by [the table for alerts](../guides/alert-to-test.md).
+- **It has another name?** Open the incident and add a link to the service as Tumult
+  knows it. Your links stay when the tool changes the incident.
+- **An alert told of the same trouble?** That is one suggestion, which counts both.
+
+An incident of a tool is no report to an authority. The
+[DORA score](../guides/dora-score.md) does not read it, and Tumult never says how
+grave it is for DORA.
+
+### What is kept of an incident
+
+| Kept | Not kept |
+|---|---|
+| Its id, title, state, severity, service and times | Who opened it, who took it, who acknowledged it, and every role |
+| The post-mortem of one that is over, 32,000 characters at most | Notes, messages, calls and follow-ups |
+| | Names that the tool gives for the incident, and e-mail addresses: they are taken out of the title and the post-mortem |
+
+**A name that only stands in the text stays**, such as "Kim restarted it". Tumult can
+not know that it is a person. Write roles in a post-mortem, not names.
+
+On the pages and in `GET /api/incidents` the title and the post-mortem are for an
+Operator and up. A Viewer reads the ids, times, services and links there. SQL that a
+user may write on the lake reads the text too, as it does for the reports of a legal
+entity.
+
 ## What Tumult reads
 
 Each only when `read` names it.
@@ -179,6 +283,7 @@ Each only when `read` names it.
 | `services` | Each service the tool saw: requests a second, share of errors, p99 | Star Map, under **Seen by** | The numbers of the last window. 5,000 services at most, each for 90 days after it was seen last |
 | `calls` | Which service calls which service or database, with the same numbers | Star Map, on the arrow | The same, 20,000 calls at most |
 | `alerts` | The alerts that are open now, 1,000 at most | Page **Alerts**, and the panel Detection of a run | One row for each alert, from its start to its end |
+| `incidents` | The open incidents and those of the last 30 days, with their post-mortems, 1,000 at a time. For incident.io: what changed in the last 30 days | Page **Incidents** | One row for each incident. An update in the tool changes it |
 | `metrics` | Two series: spans a second and p99, as the lowest, the mean and the highest value of each hour | In the lake: `outside_series_hourly` | 50 services and 2,400 rows a day at most, for 400 days |
 
 Traces, logs and single values stay in the tool. The largest set, 5,000 services
@@ -186,8 +291,10 @@ with 20,000 calls read every 5 minutes, made the lake 4 MB larger in a day.
 
 - **How often.** Every 5 minutes, one question at a time, and the metrics once an
   hour. `every_minutes` changes it.
+- **When does a post-mortem come?** Tumult asks for 20 of them at a time, and for the
+  same one again after an hour, for 30 days.
 - **After a stop.** Tumult goes on where it was, for a day at most. What a tool
-  saw before that is not read.
+  saw before that is not read. The incidents are read for the whole time.
 - **After a failure.** It waits longer each time, 15 minutes at most, or as long
   as the tool asks. What it knew stays, with its age.
 - **Nothing is declared.** What a tool saw never changes or removes what a person
@@ -283,15 +390,15 @@ A tool that is away does not make `tumultd` unready, and it stops no run.
 | Field | Needed | What it says |
 |---|---|---|
 | `name` | Yes | The name in commands and logs: letters, digits, dots, `-` and `_`, at most 64 |
-| `kind` | Yes | The kind of tool: `signoz` or `grafana` |
+| `kind` | Yes | The kind of tool: `signoz`, `grafana`, `pagerduty` or `incident_io` |
 | `url` | Yes | The address of the tool, and the only one Tumult reads from. No user, no password, and nothing after `?` or `#` |
 | `environment` | Yes | The environment its facts belong to, such as `staging` |
 | `key_file` | Yes | The full path of the file that holds the key |
-| `read` | Yes | What Tumult reads: `alerts`, `services`, `calls`, `metrics` |
+| `read` | Yes | What Tumult reads: `alerts`, `services`, `calls`, `metrics`, and only `incidents` for PagerDuty and incident.io |
 | `private_address` | No, `false` | `true` when the tool is on this machine or in your own network |
-| `browser_url` | No, `url` | The tool as a browser reaches it, for the link from an alert to its rule |
+| `browser_url` | No, `url` | The tool as a browser reaches it, for the link from an alert to its rule or from an incident to its page |
 | `every_minutes` | No, `5` | The minutes between two reads, 1 to 60 |
-| `write_back` | No, `false` | `true` sends each finished run of the environment to the tool |
+| `write_back` | No, `false` | `true` sends each finished run of the environment to the tool. Not for PagerDuty and incident.io |
 | `otlp_url` | SigNoz, with `write_back` | Where the tool takes OTLP over HTTP, without `/v1/traces` |
 | `otlp_key_file` | No, SigNoz only | The full path of the file with the key to send with. SigNoz Cloud asks for one, which goes out as `signoz-ingestion-key` |
 | `write_key_file` | No, Grafana only | The full path of the file with the key that marks runs. Without it, `key_file` is used for both |

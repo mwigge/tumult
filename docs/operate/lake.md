@@ -17,7 +17,7 @@ new build upgrades it, and why only one process writes it.
 | The lake | `TUMULT_LAKE_PATH`, by default `~/.tumult/lake.duckdb` |
 | The writer lock | The lake path with `.lock` added: `lake.duckdb.lock` |
 | The turn of a writer | The lake path with `.turn` added. It is there once a writer had to wait for a reader. It holds no data |
-| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v37-to-v40.bak` |
+| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v37-to-v42.bak` |
 | Files of manual records | The `attachments` folder next to the lake |
 
 Only the owner can read the folder of the lake. DuckDB does not encrypt
@@ -45,7 +45,7 @@ Every table, what one row is, and a run traced through them:
 | In: register of information | `tumult roi import <path>`, `POST /api/roi/imports` | `roi_imports` and the four `roi_*` tables | [Import the register of information](../guides/dora-register.md#import-the-register-of-information) |
 | In: manual records | `tumult manual create`, `POST /api/manual/import` | `manual_experiments` and its child tables | [DR exercise by hand](../guides/dr-exercise-by-hand.md) |
 | In: alerts | [Alertmanager or Grafana](../guides/receive-alerts.md) | `alert_events` | [Receive alerts](../guides/receive-alerts.md) |
-| In: connectors | [SigNoz and Grafana](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events` | [What Tumult reads](connect-your-tools.md#what-tumult-reads) |
+| In: connectors | [SigNoz, Grafana, PagerDuty and incident.io](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events`, and the three `incident_*` tables | [What Tumult reads](connect-your-tools.md#what-tumult-reads) |
 | In: changes | `tumult change record` | `service_changes` | [Record each deploy](../guides/retest-after-change.md#2-record-each-deploy) |
 | Out: query | `tumult analyze --query "<SELECT>"`, read-only | Any table or view | [SQL analytics](../guides/analytics-guide.md) |
 | Out: full backup | `tumult store backup --output <dir>`, then `tumult store restore` | The whole lake, with credentials and attachment files | [Full backup and restore](../guides/data-portability.md#full-backup-and-restore) |
@@ -55,7 +55,7 @@ Every table, what one row is, and a run traced through them:
 
 ## The schema version
 
-Tumult 3.1.4 writes schema v40.
+Tumult 3.1.4 writes schema v42.
 
 | Tumult | Schema |
 |---|---|
@@ -69,7 +69,7 @@ Tumult 3.1.4 writes schema v40.
 | 3.0.10 to 3.1.0 | v33 |
 | 3.1.1 | v34 |
 | 3.1.2 and 3.1.3 | v37 |
-| 3.1.4 | v40 |
+| 3.1.4 | v42 |
 
 `GET /readyz` shows it as `schema`, and each open logs it in
 `lake.store.opened`. Two tables keep it:
@@ -113,6 +113,7 @@ each step the ledger does not list, in order.
 | 37 | experiment drafts | Keeps each version of a draft of an experiment: who asked for it, through which client, for which environment and why. No row is changed or deleted. |
 | 39 | topology by source | Keeps what each source of the declared topology declares: its services, their owners and tiers, their dependencies and when it was imported. What an older lake declared goes to the source `file`, with no time. The Star Map stays as it was. |
 | 40 | outside facts | Adds the tables of what a [connector](connect-your-tools.md) reads from a tool of yours: `outside_services`, `outside_calls`, `outside_series_hourly`, `connector_feeds` and `connector_runs`. `alert_events` gets the columns `connector` and `confirmed_ns`, NULL on the alerts of before. |
+| 42 | tool incidents | Keeps the incidents of a [connected incident tool](connect-your-tools.md#from-an-incident-to-a-test) in `incident_versions` too, with the columns `environment`, `tool_json` and `text_asked_ns`, NULL on a report to an authority. The view `incident_latest` reads the reports only. |
 
 A new lake runs the same steps from 26 on, so it cannot differ from an
 upgraded one.
@@ -131,7 +132,7 @@ flowchart TD
   ledger -->|"yes"| missing{"Steps missing?"}
   missing -->|"none"| refresh["Make the views again"]
   missing -->|"yes, on a new lake"| steps
-  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v37-to-v40.bak"]
+  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v37-to-v42.bak"]
   copy --> steps["Run each step in one transaction,<br/>with its ledger row and version"]
   steps --> refresh
   refresh --> open(["Lake open"])
@@ -157,7 +158,7 @@ The daemon and the CLI log the error and exit `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
-| `lake schema v41 is newer than this build supports (v40)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
+| `lake schema v43 is newer than this build supports (v42)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
 | `lake schema step 28 (score input history) failed, and the lake stays as it was before the step` | The step met an error. Its transaction rolled back. The steps before it are kept. | Read the cause at the end of the message, fix it, and start again. To run the older build, go back to the copy. |
 | `could not copy the lake to ... before the upgrade` | No disk space, or the folder is not writable. | Free space or fix the folder, then start again. No step ran. |
 | `lake schema step 40 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |

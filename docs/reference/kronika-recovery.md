@@ -73,8 +73,8 @@ selects the tests; the register shows the targets as they are now.
 
 ### Incidents
 
-Route `/incidents`. Which major ICT-related incidents did a legal entity
-report to its authority? `?lei=` picks the legal entity; with none, the
+Route `/incidents`. Which incidents did your tools and a legal entity have,
+and which test is missing? `?lei=` picks the legal entity; with none, the
 page shows the first one of the register. Read
 [Read the incidents](../guides/dora-incidents.md#read-the-incidents) and
 the [incident file format](../schemas/incidents.md).
@@ -83,6 +83,7 @@ the [incident file format](../schemas/incidents.md).
 
 | Part | What it shows | Data from |
 |---|---|---|
+| From your tools | One row per incident that a [connector](../operate/connect-your-tools.md#from-an-incident-to-a-test) read: its state, service, start, how long it lasted and the test it leads to | `GET /api/incidents`, `from_tools` |
 | Feed | Whether the DORA score reads the incidents, and the last import | `GET /api/incidents`; [`incident_imports`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Incident list | One row per incident: reference, stage, when it occurred, when its last report was sent, its loop (`closed`, `open` or `not scored`), late reports and links | `GET /api/incidents`; the view [`incident_latest`](../operate/lake-tables.md#the-views), [`incident_versions`, `incident_links`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Empty list | Whether no file was imported yet, or the last import said there was no incident in its period | `GET /api/incidents` |
@@ -108,6 +109,10 @@ loop closed?
 |---|---|
 | Viewer | The ids, stages, dates and links. The page says the rest is hidden |
 | Operator and up | Also the text of the reports and the records of activities, and adds or removes links |
+
+An incident of a tool has the route `/incidents/tool:<connector>/{ref}`. It shows
+the test it leads to, or why there is none, its links and its post-mortem. The
+post-mortem is text of the tool, for an Operator and up.
 
 - **API:** `GET /api/incidents/{lei}/{ref}`,
   `POST /api/incidents/{lei}/{ref}/links`,
