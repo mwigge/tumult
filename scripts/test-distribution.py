@@ -180,6 +180,13 @@ if ARGS[:2] == ["volume", "ls"]:
     ours = "label=com.docker.compose.project=tumult-demo" in TEXT
     print(ENV.get("STUB_DATA" if ours else "STUB_OLD_VOLUMES", ""))
     sys.exit(0)
+KEY_FILE = "/data/keys/signoz"
+if "exec" in ARGS and KEY_FILE in TEXT:
+    if "cat" in ARGS:
+        print(ENV.get("STUB_KEY", ""))
+    else:
+        log("STUB_KEY_LOG", sys.stdin.read().strip())
+    sys.exit(0)
 if "exec" in ARGS and "curl" in ARGS:
     given = sys.stdin.read()
     token = given.split("Bearer ", 1)[1].strip() if "Bearer " in given else ""
@@ -208,6 +215,13 @@ def stub_checkout(repo, stub):
     dashboards.mkdir(parents=True, exist_ok=True)
     (dashboards / "import-dashboards.sh").write_text(
         logged.format(name="import-dashboards")
+    )
+    # A SigNoz that takes the key GOOD-KEY and makes the key NEW-KEY.
+    (repo / "docker/signoz/read-key.sh").write_text(
+        'if [ "$1" = --check ]; then read -r key; [ "$key" = GOOD-KEY ]; exit; fi\n'
+        'echo "read-key $* $SIGNOZ_EMAIL" >> "$STUB_LOG"\n'
+        '[ -z "${STUB_NO_KEY:-}" ] || { echo "it has no role" >&2; exit 1; }\n'
+        "echo NEW-KEY\n"
     )
     stub.mkdir(parents=True, exist_ok=True)
     docker = stub / "docker"
@@ -1297,7 +1311,8 @@ def run_demo_up(
     halfway does. The result also carries the mode of .env at the end
     (`env_mode`), the mode of each file that mv moved (`moved`), the
     environment of each compose call (`compose_env`), each request to
-    tumultd with its token (`asked`) and the folder of the copy (`repo`).
+    tumultd with its token (`asked`), each key to read SigNoz that went into
+    the volume of Krönika (`keys`) and the folder of the copy (`repo`).
     `tree` makes more of the copy before the run, such as release_clone.
     `run` gives the script its output: a pipe, or a terminal."""
     with tempfile.TemporaryDirectory() as directory:
@@ -1321,7 +1336,8 @@ def run_demo_up(
         )
         mv.chmod(0o755)
         logs = {
-            name: root / f"{name}.log" for name in ("calls", "moves", "env", "auth")
+            name: root / f"{name}.log"
+            for name in ("calls", "moves", "env", "auth", "keys")
         }
         for path in logs.values():
             path.write_text("")
@@ -1338,6 +1354,7 @@ def run_demo_up(
                 "STUB_MOVES": str(logs["moves"]),
                 "STUB_ENV_LOG": str(logs["env"]),
                 "STUB_AUTH_LOG": str(logs["auth"]),
+                "STUB_KEY_LOG": str(logs["keys"]),
                 **(env or {}),
             },
             timeout=20,
@@ -1348,6 +1365,7 @@ def run_demo_up(
         result.moved = logs["moves"].read_text().split()
         result.compose_env = logs["env"].read_text().splitlines()
         result.asked = logs["auth"].read_text().splitlines()
+        result.keys = logs["keys"].read_text().split()
         result.repo = repo
         text = dotenv.read_text() if dotenv.exists() else ""
         return result, text, logs["calls"].read_text()
@@ -1755,6 +1773,35 @@ class DemoLauncherTests(unittest.TestCase):
         )
         self.assertLess(sweep, dashboards)
 
+    def test_a_start_gives_kronika_a_key_to_read_signoz_and_shows_it_nowhere(self):
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                result, env, calls = run_demo_up(SET_ENV, args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.keys, ["NEW-KEY"])
+                asked = "read-key http://localhost:3301 admin@tumult.local\n"
+                self.assertLess(self.at(calls, UP), self.at(calls, asked))
+                self.assertIn("Krönika got a key to read SigNoz", result.stdout)
+                for text in (result.stdout, result.stderr, env, calls):
+                    self.assertNotIn("NEW-KEY", text)
+
+    def test_a_key_that_signoz_takes_is_kept_and_another_one_is_replaced(self):
+        result, _, calls = run_demo_up(SET_ENV, env={"STUB_KEY": "GOOD-KEY"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.keys, [])
+        self.assertNotIn("read-key", calls)
+        # SigNoz started new, so it does not know the key of before.
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_KEY": "OLD-KEY"})
+        self.assertEqual(result.keys, ["NEW-KEY"])
+
+    def test_a_demo_whose_signoz_gives_no_key_starts_and_says_why(self):
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_NO_KEY": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.keys, [])
+        self.assertIn("it has no role", result.stderr)
+        self.assertIn("Krönika does not read SigNoz yet", result.stderr)
+        self.assertIn("The Tumult demo is up", result.stdout)
+
     def test_signoz_0_leaves_signoz_out_and_is_kept_in_env(self):
         result, env, calls = run_demo_up(SET_ENV, env={"SIGNOZ": "0"})
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1766,6 +1813,8 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn(" SIGNOZ=0 ", up)
         self.assertIn("demo-check --mode populate SIGNOZ=0\n", calls)
         self.assertNotIn("import-dashboards", calls)
+        self.assertNotIn("read-key", calls)
+        self.assertEqual(result.keys, [])
         self.assertNotIn("http://localhost:3301/", result.stdout)
         self.assertNotIn("Sign in to SigNoz", result.stdout)
         self.assertIn("SIGNOZ=1 make demo", result.stdout)
@@ -3570,6 +3619,94 @@ class LabTests(unittest.TestCase):
                         asked += 1
         self.assertGreater(asked, 5)
 
+    def test_a_read_key_belongs_to_a_viewer_and_is_all_that_goes_to_stdout(self):
+        result, asked = read_key()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "the-new-key\n")
+        self.assertEqual(
+            [(method, path) for method, path, _ in asked if "sessions" not in path],
+            [
+                ("GET", "/api/v1/roles"),
+                ("GET", "/api/v1/service_accounts?limit=100"),
+                ("POST", "/api/v1/service_accounts"),
+                ("POST", "/api/v1/service_account_roles"),
+                ("POST", "/api/v1/service_accounts/sa-1/keys"),
+            ],
+        )
+        bodies = [
+            body for method, path, body in asked if "service_acc" in path and body
+        ]
+        self.assertEqual(bodies[0], {"name": "tumult-reader"})
+        self.assertEqual(bodies[1], {"serviceAccountId": "sa-1", "roleId": "r-viewer"})
+        self.assertEqual(bodies[2]["expiresAt"], 0)
+
+    def test_a_second_read_key_is_of_the_account_that_is_there(self):
+        result, asked = read_key(account=True)
+        self.assertEqual(result.stdout, "the-new-key\n", result.stderr)
+        self.assertNotIn(
+            ("POST", "/api/v1/service_accounts"), [(m, p) for m, p, _ in asked]
+        )
+
+    def test_no_read_key_says_why_and_prints_nothing_on_stdout(self):
+        for options, words in (
+            ({"password": "wrong"}, "the sign-in did not work"),
+            ({"roles": ["signoz-admin"]}, "it has no role signoz-viewer"),
+            ({"refuses": "/keys"}, "it made no key (HTTP 403: no right)"),
+            ({"refuses": "account_roles"}, "the account got no role"),
+        ):
+            with self.subTest(words=words):
+                result, _ = read_key(**options)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(words, result.stderr)
+                self.assertNotIn(GOOD, result.stderr)
+
+    def test_a_check_of_a_read_key_asks_signoz_who_it_is(self):
+        for key, code in (("the-new-key", 0), ("an-old-key", 1), ("", 1)):
+            with self.subTest(key=key):
+                result, asked = read_key(args=["--check"], given=key + "\n")
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, "")
+                paths = [path for _, path, _ in asked]
+                self.assertEqual(paths, ["/api/v1/service_accounts/me"])
+
+    def test_the_connectors_file_of_the_demo_follows_signoz_and_its_ports(self):
+        import tomllib
+
+        script = (ROOT / "docker/signoz/with-connectors.sh").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "connectors.toml"
+            copy = Path(directory) / "with-connectors.sh"
+            copy.write_text(script.replace("/data/connectors.toml", str(file)))
+
+            def start(**env):
+                shown = 'echo "$TUMULT_CONNECTORS_FILE"'
+                done = subprocess.run(
+                    ["sh", str(copy), "sh", "-c", shown],
+                    env={"PATH": os.environ["PATH"], **env},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(done.stdout, f"{file}\n")
+                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+                return tomllib.loads(file.read_text()).get("connector", [])
+
+            [plain] = start()
+            self.assertEqual(plain["url"], "http://signoz:8080")
+            self.assertEqual(plain["browser_url"], "http://localhost:3301")
+            self.assertTrue(plain["write_back"])
+            [moved] = start(SIGNOZ_PORT="9301", KRONIKA_HOST_HTTP_PORT="24318")
+            self.assertEqual(moved["browser_url"], "http://localhost:9301")
+            self.assertEqual(moved["kronika_url"], "http://localhost:24318")
+            self.assertEqual(start(SIGNOZ="0"), [])
+        # The launcher writes the key where the file says it is.
+        self.assertIn(plain["key_file"], LAUNCHER.read_text())
+        labs = service(LABS.read_text(), "tumultd")
+        self.assertIn('command: ["sh", "/signoz/with-connectors.sh", "tumultd"]', labs)
+        for name in ("SIGNOZ", "SIGNOZ_PORT", "KRONIKA_HOST_HTTP_PORT"):
+            self.assertRegex(labs, rf"\n      {name}: \$\{{{name}:-")
+
     def test_every_dashboard_has_the_schema_and_a_name_of_its_own(self):
         for path in DASHBOARDS:
             with self.subTest(dashboard=path.stem):
@@ -3584,6 +3721,99 @@ class LabTests(unittest.TestCase):
                     for item in layout["spec"]["items"]
                 }
                 self.assertEqual(placed, panels)
+
+
+def read_key(
+    account=False,
+    password=None,
+    roles=("signoz-admin", "signoz-viewer"),
+    refuses=None,
+    args=(),
+    given="",
+):
+    """Run docker/signoz/read-key.sh against a stand-in SigNoz on 127.0.0.1.
+    `account` says that it has the service account already, and it answers
+    403 to a route that ends in or holds `refuses`. Returns the result, and
+    each request as its method, path and body."""
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.answered("GET", None)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            self.answered("POST", json.loads(self.rfile.read(length)))
+
+        def answered(self, method, body):
+            asked.append((method, self.path, body))
+            code, data = self.reply(method, body)
+            status = "success" if code < 300 else "error"
+            answer = {"status": status, "data": data}
+            if code >= 300:
+                answer = {"status": status, "error": {"message": data}}
+            text = json.dumps(answer).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(text)))
+            self.end_headers()
+            self.wfile.write(text)
+
+        def reply(self, method, body):
+            path = self.path.split("?")[0]
+            if path == "/api/v2/sessions/context":
+                return 200, {"orgs": [{"id": "org-1"}]}
+            if path == SIGN_IN:
+                if body["password"] != GOOD:
+                    return 401, "invalid email or password"
+                return 200, {"accessToken": "token-v2"}
+            if path == "/api/v1/service_accounts/me":
+                known = self.headers.get("SIGNOZ-API-KEY") == "the-new-key"
+                return (200, {"name": "tumult-reader"}) if known else (401, "no")
+            if self.headers.get("Authorization") != "Bearer token-v2":
+                return 401, "unauthenticated"
+            if refuses and refuses in path:
+                return 403, "no right"
+            if (method, path) == ("GET", "/api/v1/roles"):
+                return 200, [
+                    {"id": f"r-{role.split('-')[1]}", "name": role} for role in roles
+                ]
+            if (method, path) == ("GET", "/api/v1/service_accounts"):
+                held = [{"id": "sa-1", "name": "tumult-reader"}] if account else []
+                return 200, {"serviceAccounts": held, "total": len(held)}
+            if path == "/api/v1/service_accounts":
+                return 201, {"id": "sa-1"}
+            if path == "/api/v1/service_account_roles":
+                return (409, "it has the role") if account else (201, {"id": "x"})
+            if path == "/api/v1/service_accounts/sa-1/keys":
+                return 201, {"id": "k-1", "key": "the-new-key"}
+            return 404, "no such route"
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        script = str(ROOT / "docker/signoz/read-key.sh")
+        result = subprocess.run(
+            ["bash", script, *args, f"http://127.0.0.1:{server.server_port}"],
+            env={
+                **os.environ,
+                "NO_PROXY": "127.0.0.1",
+                "no_proxy": "127.0.0.1",
+                "SIGNOZ_EMAIL": "you+1@example.com",
+                "SIGNOZ_PASSWORD": password or GOOD,
+            },
+            input=given,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    return result, asked
 
 
 def dashboard_aggregations(board):

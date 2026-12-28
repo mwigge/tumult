@@ -113,6 +113,26 @@ docker volume rm tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data
 of the observe bundle have the same names after the name of its project:
 `tumult-targets_` with `make up`, `docker_` with `./start.sh observe`.
 
+## Krönika reads this SigNoz
+
+In the demo Krönika is connected to this SigNoz, both ways:
+
+| File | What it does |
+|---|---|
+| `with-connectors.sh` | Writes the connectors file when `tumultd` starts, with the ports of `.env`. With `SIGNOZ=0` it names no tool |
+| `read-key.sh` | Makes a service account `tumult-reader` with the role `signoz-viewer`, and a key. `make demo` runs it and puts the key into the volume of Krönika, for its user only |
+| `signoz-api.sh` | What `read-key.sh` and the import of the dashboards share |
+
+- The Star Map shows the services and the calls that SigNoz saw, with
+  `signoz-demo` as their source.
+- Each finished run of the environment `demo` is a span `tumult.run` of the
+  service `tumult` in SigNoz, with the address of the run in Krönika.
+- The page Alerts of Krönika says how the connector is.
+
+A key that SigNoz takes is kept at the next `make demo`. How it works, and how
+to connect a SigNoz of your own:
+[Connect Tumult to your tools](https://tumult.rs/operate/connect-your-tools.html).
+
 ## Import
 
 `make up` and `make demo` import the dashboards. To do it by hand, run this

@@ -140,6 +140,7 @@ DR_WAIT="${DR_WAIT:-30}"
 INCIDENT_CHECK="${REPO_ROOT}/scripts/incident-check.py"
 INCIDENT_FILE="${REPO_ROOT}/demo/kronika/incidents/demo-incident.json"
 INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
+CONNECTOR_WAIT="${CONNECTOR_WAIT:-240}"
 # The GameDay campaign the seed ran, which must have ended.
 SEED_CHECK="${REPO_ROOT}/scripts/seed-check.py"
 SEED_WAIT="${SEED_WAIT:-30}"
@@ -645,6 +646,31 @@ assert_signoz() {
   return 1
 }
 
+# Krönika reads SigNoz with the key that make demo made, shows what it saw on
+# the Star Map, and tells it of each finished run.
+assert_connector() {
+  [[ "${SIGNOZ:-1}" != 0 ]] || return 0
+  local rc=0 out runs
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" python3 "${REPO_ROOT}/scripts/connector-check.py" \
+    "$KRONIKA_URL" --name signoz-demo --service demo-app --wait "$CONNECTOR_WAIT" 2>&1)" || rc=1
+  if [[ -z "$out" ]]; then
+    fail "connector: the check printed nothing"
+    rc=1
+  elif ! report_lines <<<"$out"; then
+    rc=1
+  fi
+  runs="$($COMPOSE exec -T signoz-clickhouse clickhouse client -q \
+    "SELECT count() FROM signoz_traces.distributed_signoz_index_v3 WHERE name = 'tumult.run'" \
+    </dev/null 2>/dev/null)" || runs=""
+  if [[ "$runs" =~ ^[1-9][0-9]*$ ]]; then
+    pass "connector: SigNoz holds ${runs} runs that Krönika told it of"
+  else
+    fail "connector: SigNoz holds no run that Krönika told it of. See: docker logs demo-signoz-ingester"
+    rc=1
+  fi
+  return $rc
+}
+
 # ── Krönika assertions ────────────────────────────────────────────
 # Print each line of a check script as a PASS, a FAIL or a skipped line of
 # this script. Fails if any line is not an `ok` or a `skip`.
@@ -866,6 +892,9 @@ echo ""
 echo "Asserting telemetry landed..."
 assert_telemetry || record_fail
 assert_signoz || record_fail
+echo ""
+echo "Asking Krönika what it reads from SigNoz..."
+assert_connector || record_fail
 echo ""
 echo "Asking the Docker proxy for its health and its SLO..."
 assert_docker_proxy || record_fail

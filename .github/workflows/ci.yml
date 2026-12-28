@@ -441,6 +441,7 @@ jobs:
       - run: python3 scripts/test-run-examples-proof.py
       - run: python3 scripts/test-dr-check.py
       - run: python3 scripts/test-incident-check.py
+      - run: python3 scripts/test-connector-check.py
       - run: python3 scripts/test-slo-dora-check.py
       - run: python3 scripts/test-stack-run.py
       # Nothing calls a tool over HTTP that the MCP server refuses there.

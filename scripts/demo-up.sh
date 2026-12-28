@@ -260,6 +260,27 @@ say_signoz_is_new() {
     echo "The old data of SigNoz stays in its volumes, and nothing reads it. To delete it: docker volume rm $volumes"
 }
 
+# Give Krönika a key to read SigNoz with (docker/signoz/read-key.sh), unless
+# it has one that SigNoz takes. The key goes from pipe to pipe into the
+# volume of Krönika, for its user only: it is in no argument list, no log
+# and not in .env. The daemon reads the file each time, so it needs no
+# restart.
+connect_signoz() {
+    [ "$SIGNOZ" = 1 ] || return 0
+    at="http://localhost:$(setting SIGNOZ_PORT 3301)"
+    held="$($COMPOSE exec -T tumultd cat /data/keys/signoz </dev/null 2>/dev/null)" || held=""
+    if [ -n "$held" ] && printf '%s\n' "$held" | bash docker/signoz/read-key.sh --check "$at"; then
+        echo "Krönika has its key to read SigNoz."
+        return 0
+    fi
+    key="$(SIGNOZ_EMAIL="$(setting SIGNOZ_EMAIL "$DEFAULT_SIGNOZ_EMAIL")" SIGNOZ_PASSWORD="$(setting SIGNOZ_PASSWORD "$DEFAULT_SIGNOZ_PASSWORD")" bash docker/signoz/read-key.sh "$at")" || return 1
+    printf '%s\n' "$key" | $COMPOSE exec -T tumultd sh -c 'umask 077 && mkdir -p /data/keys && cat > /data/keys/signoz.new && mv /data/keys/signoz.new /data/keys/signoz' || {
+        echo "The key to read SigNoz could not be written into the volume of Krönika." >&2
+        return 1
+    }
+    echo "Krönika got a key to read SigNoz, with the role signoz-viewer."
+}
+
 # SigNoz takes a password of 12 characters or more, with an upper case
 # letter, a lower case letter, a digit and a sign, and does not start with
 # another one.
@@ -649,6 +670,7 @@ fi
 
 wait_for_daemon
 mcp_token
+connect_signoz || echo "  Krönika does not read SigNoz yet: the line above says why. Everything else of the demo works. Run make demo again when SigNoz answers." >&2
 [ "$MODE" != "--check" ] || exit 0
 
 echo "Running one fault per domain once, so the dashboards and Krönika have data..."

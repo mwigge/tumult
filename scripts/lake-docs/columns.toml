@@ -690,12 +690,12 @@ recorded_at_ns = { meaning = "When it was recorded, in ns since 1970 UTC.", exam
 
 [alert_events]
 page = "telemetry"
-row = "One row per alert that Alertmanager or Grafana sent, from its start to its end. A repeat, or the word that it ended, changes its row. An alert that fires again is a new row."
+row = "One row per alert that Alertmanager or Grafana sent or that a connector found in its tool, from its start to its end. A repeat, or the word that it ended, changes its row. An alert that fires again is a new row."
 
 [alert_events.columns]
-id = { meaning = "The id of the alert: a hash of its source, environment, fingerprint and start.", example = "alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34" }
-source = { meaning = "The kind of tool that sent it: `alertmanager` or `grafana`.", example = "alertmanager" }
-environment = { meaning = "The environment of the token it came with.", example = "staging" }
+id = { meaning = "The id of the alert: a hash of the source that told of it first, its environment, fingerprint and start.", example = "alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34" }
+source = { meaning = "The kind of tool it is from: `alertmanager`, `grafana`, or `signoz` when a connector found it there.", example = "alertmanager" }
+environment = { meaning = "The environment of the token it came with, or of the connector.", example = "staging" }
 fingerprint = { meaning = "What the source calls the set of labels of the alert.", example = "c5c1bd8d2f1f2a11" }
 name = { meaning = "The label `alertname`.", example = "CheckoutSlow" }
 service = { meaning = "The service it is about, from the first label of the setting KRONIKA_ALERT_SERVICE_LABELS that is there. NULL when none is.", example = "checkout" }
@@ -705,8 +705,85 @@ started_at_ns = { meaning = "When it started, by the clock of the source, in ns 
 resolved_at_ns = { meaning = "When it ended, in ns since 1970 UTC. NULL while it is open.", example = "NULL" }
 first_seen_ns = { meaning = "When the first notice came, in ns since 1970 UTC.", example = "1795000030000000000" }
 last_seen_ns = { meaning = "When the last notice came, in ns since 1970 UTC.", example = "1795014430000000000" }
-notices = { meaning = "How many notices came.", example = "2" }
+notices = { meaning = "How many notices came. 0 when only a connector found it.", example = "2" }
 sent_json = { meaning = "What the source sent, as JSON: at most 40 labels, the description, and the links to the runbook and the rule. Text of the source.", example = "{\"labels\":{\"service\":\"checkout\"}}" }
+connector = { meaning = "The connector that found it in its tool. NULL when only messages told of it.", example = "signoz-team" }
+confirmed_ns = { meaning = "When that connector last found it there, in ns since 1970 UTC.", example = "1795014430000000000" }
+
+[outside_services]
+page = "telemetry"
+row = "One row per service that a connector saw in its tool, for each connector and environment. Nothing here is declared, and the numbers of two connectors are never added up. See [Connect Tumult to your tools](../../operate/connect-your-tools.md)."
+
+[outside_services.columns]
+source = { meaning = "The name of the connector in the connectors file.", example = "signoz-team" }
+environment = { meaning = "The environment that file gives the connector.", example = "staging" }
+service = { meaning = "The name of the service, as the tool writes it.", example = "checkout" }
+remote_id = { meaning = "The id the tool has for it, when that is not its name.", example = "NULL" }
+calls_per_s = { meaning = "Requests a second in the last window. NULL when the tool gives none.", example = "1.5" }
+error_share = { meaning = "The share of them that failed, from 0 to 1.", example = "0.006" }
+p99_ns = { meaning = "The time that 99 of 100 stay under, in ns.", example = "134904709.2" }
+first_seen_ns = { meaning = "When the tool saw it first, as far as Tumult knows, in ns since 1970 UTC.", example = "1795000000000000000" }
+last_seen_ns = { meaning = "The end of the last window in which the tool saw it, in ns since 1970 UTC.", example = "1795014430000000000" }
+confirmed_ns = { meaning = "When Tumult last asked and it was there, in ns since 1970 UTC.", example = "1795014430000000000" }
+
+[outside_calls]
+page = "telemetry"
+row = "One row per pair of services that a connector saw call each other, for each connector and environment."
+
+[outside_calls.columns]
+source = { meaning = "The name of the connector in the connectors file.", example = "signoz-team" }
+environment = { meaning = "The environment that file gives the connector.", example = "staging" }
+client = { meaning = "The service that calls.", example = "checkout" }
+server = { meaning = "What it calls. SigNoz names a database by its kind.", example = "postgresql" }
+server_kind = { meaning = "What the called end is: `service` or `peer`. NULL when the tool does not say, as SigNoz.", example = "NULL" }
+calls_per_s = { meaning = "Calls a second in the last window. NULL when the tool gives none.", example = "1.5" }
+error_share = { meaning = "The share of them that failed, from 0 to 1.", example = "0.006" }
+p99_ns = { meaning = "The time that 99 of 100 stay under, in ns.", example = "134904709.2" }
+first_seen_ns = { meaning = "When the tool saw it first, as far as Tumult knows, in ns since 1970 UTC.", example = "1795000000000000000" }
+last_seen_ns = { meaning = "The end of the last window in which the tool saw it, in ns since 1970 UTC.", example = "1795014430000000000" }
+confirmed_ns = { meaning = "When Tumult last asked and it was there, in ns since 1970 UTC.", example = "1795014430000000000" }
+
+[outside_series_hourly]
+page = "telemetry"
+row = "One row per complete UTC hour of one series of a service that Tumult knows. A connector adds at most 2,400 rows for one day, and a row goes after 400 days."
+
+[outside_series_hourly.columns]
+source = { meaning = "The name of the connector in the connectors file.", example = "signoz-team" }
+environment = { meaning = "The environment that file gives the connector.", example = "staging" }
+service = { meaning = "The service.", example = "checkout" }
+series = { meaning = "What was measured: `spans_per_s` or `p99_ns`.", example = "p99_ns" }
+hour_ns = { meaning = "The start of the hour, in ns since 1970 UTC.", example = "1794999600000000000" }
+low = { meaning = "The smallest value of the hour.", example = "98000000.0" }
+mean = { meaning = "The mean of the values.", example = "120000000.0" }
+high = { meaning = "The largest value.", example = "310000000.0" }
+points = { meaning = "How many values the tool gave: 12 for a whole hour of SigNoz.", example = "12" }
+confirmed_ns = { meaning = "When Tumult read the hour, in ns since 1970 UTC.", example = "1795003500000000000" }
+
+[connector_feeds]
+page = "telemetry"
+row = "One row per thing that a connector does: how far it is, and why the last try failed. A restart goes on from here."
+
+[connector_feeds.columns]
+connector = { meaning = "The name of the connector.", example = "signoz-team" }
+environment = { meaning = "The environment of the connector.", example = "staging" }
+feed = { meaning = "What it does: `services`, `calls`, `alerts`, `metrics`, or `runs` for the runs that go back.", example = "services" }
+read_to_ns = { meaning = "The end of the last window that was read, in ns since 1970 UTC. For `runs`, the time from which finished runs are looked for.", example = "1795014430000000000" }
+last_try_ns = { meaning = "When it last tried, in ns since 1970 UTC.", example = "1795014430000000000" }
+last_good_ns = { meaning = "When a try last went well, in ns since 1970 UTC. NULL before the first.", example = "1795014430000000000" }
+next_try_ns = { meaning = "When it tries again, in ns since 1970 UTC.", example = "1795014730000000000" }
+failures = { meaning = "How many tries in a row failed.", example = "0" }
+problem = { meaning = "Why the last try failed, in plain words. NULL when it went well.", example = "NULL" }
+note = { meaning = "What to know of a good try, such as that the answer was only a part.", example = "NULL" }
+facts = { meaning = "How many facts the last good try brought. For `runs`, all runs that were sent.", example = "42" }
+
+[connector_runs]
+page = "telemetry"
+row = "One row per finished run that a connector told its tool of, so that none goes out twice."
+
+[connector_runs.columns]
+connector = { meaning = "The name of the connector.", example = "signoz-team" }
+run_id = { meaning = "The id of the run, `experiments.experiment_id`.", example = "7d0c1b52-2f0e-4c1c-9a53-6a4c2a9c3f10" }
+sent_at_ns = { meaning = "When the tool took it, in ns since 1970 UTC.", example = "1795014430000000000" }
 
 [entity_versions]
 page = "telemetry"
