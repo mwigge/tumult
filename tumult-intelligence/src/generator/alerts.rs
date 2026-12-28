@@ -1,15 +1,16 @@
-//! From an alert to a test: which kind of alert leads to which fault. The
-//! table is `symptoms.toon` of this module, and nothing else decides. A
-//! suggestion repeats the symptom of the alert. It never says what caused it.
+//! From an alert or an incident to a test: which kind of alert leads to
+//! which fault. The table is `symptoms.toon` of this module, and nothing else
+//! decides. A suggestion repeats the symptom. It never says what caused it.
+//! The same trouble as an alert and as an incident is one suggestion.
 //!
-//! The text of an alert is text of others. It picks a row of the table by
+//! The text of an alert, or the title of an incident, is text of others. It picks a row of the table by
 //! the words in its name, it is counted, and it is never part of a sentence
 //! that Tumult writes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use tumult_lake::AlertsOfAName;
+use tumult_lake::{AlertsOfAName, IncidentOnService};
 
 use super::fit::{FitTable, FunctionKind, TableError, TargetClass};
 use super::generate::Candidate;
@@ -22,6 +23,9 @@ const TABLE: &str = include_str!("symptoms.toon");
 
 /// The most names of alerts a suggestion shows.
 const NAMES_SHOWN: usize = 3;
+
+/// The most incidents a suggestion names.
+const INCIDENTS_NAMED: usize = 3;
 
 /// The start of the id of a suggestion from alerts.
 const ID_PREFIX: &str = "sug-";
@@ -167,13 +171,29 @@ pub struct PutAway {
     pub at_ns: i64,
 }
 
-/// The alerts of one symptom on one service.
+/// Which incident of an incident tool showed a symptom.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentNamed {
+    /// Its owner in the lake, the connector that read it.
+    pub owner: String,
+    /// What its tool calls it.
+    pub reference: String,
+}
+
+/// The alerts and the incidents of one symptom on one service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Alerted {
     /// How many alerts came: each start is one.
     pub alerts: i64,
     /// How many of them are open.
     pub open: i64,
+    /// How many incidents of incident tools there were.
+    pub incidents: i64,
+    /// How many of them are open.
+    pub open_incidents: i64,
+    /// The incidents, the newest first, at most three. Their titles are not
+    /// here: not everybody may read them.
+    pub incidents_named: Vec<IncidentNamed>,
     pub first_started_at_ns: i64,
     pub last_started_at_ns: i64,
     /// The names of the alerts, the newest first, at most three. This is
@@ -185,7 +205,8 @@ pub struct Alerted {
     newest_seen_ns: i64,
 }
 
-/// What the alerts say of one service: one symptom, and the alerts of it.
+/// What the alerts and the incidents say of one service: one symptom, and
+/// those that show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Seen<'t> {
     pub(super) symptom: &'t Symptom,
@@ -226,10 +247,28 @@ fn suggestion_id(service: &str, environment: &str, symptom: &str) -> String {
     format!("{ID_PREFIX}{}", &tumult_lake::definition_hash(&named)[..16])
 }
 
-/// The symptoms that the alerts of `knowledge` show, the one whose alert
-/// started last first. An alert of no known kind is in none of them.
+/// What showed one symptom on one service.
+struct Showed<'t, 'k> {
+    symptom: &'t Symptom,
+    alerts: Vec<&'k AlertsOfAName>,
+    incidents: Vec<&'k IncidentOnService>,
+}
+
+impl<'t> Showed<'t, '_> {
+    fn new(symptom: &'t Symptom) -> Self {
+        Self {
+            symptom,
+            alerts: Vec::new(),
+            incidents: Vec::new(),
+        }
+    }
+}
+
+/// The symptoms that the alerts and the incidents of `knowledge` show, the
+/// one that was seen last first. An alert or an incident of no known kind is
+/// in none of them.
 pub(super) fn seen_in<'t>(table: &'t FitTable, knowledge: &Knowledge) -> Vec<Seen<'t>> {
-    let mut found: BTreeMap<(&str, &str, &str), (&Symptom, Vec<&AlertsOfAName>)> = BTreeMap::new();
+    let mut found: BTreeMap<(&str, &str, &str), Showed<'_, '_>> = BTreeMap::new();
     for alerts in &knowledge.alerts {
         let told = alerts.symptom.as_deref();
         let Some(symptom) = symptom_of(&table.symptoms, &alerts.name, told) else {
@@ -238,13 +277,26 @@ pub(super) fn seen_in<'t>(table: &'t FitTable, knowledge: &Knowledge) -> Vec<See
         let key = (&*alerts.service, &*alerts.environment, &*symptom.id);
         found
             .entry(key)
-            .or_insert((symptom, Vec::new()))
-            .1
+            .or_insert_with(|| Showed::new(symptom))
+            .alerts
             .push(alerts);
+    }
+    for incident in &knowledge.incidents {
+        let title = incident.title.as_deref().unwrap_or_default();
+        let Some(symptom) = symptom_of(&table.symptoms, title, None) else {
+            continue;
+        };
+        let key = (&*incident.service, &*incident.environment, &*symptom.id);
+        found
+            .entry(key)
+            .or_insert_with(|| Showed::new(symptom))
+            .incidents
+            .push(incident);
     }
     let mut seen: Vec<Seen<'_>> = found
         .into_iter()
-        .map(|((service, environment, id), (symptom, alerts))| {
+        .map(|((service, environment, id), showed)| {
+            let symptom = showed.symptom;
             let id = suggestion_id(service, environment, id);
             let its_own = knowledge
                 .put_away
@@ -254,7 +306,7 @@ pub(super) fn seen_in<'t>(table: &'t FitTable, knowledge: &Knowledge) -> Vec<See
                 symptom,
                 service: service.to_string(),
                 environment: environment.to_string(),
-                alerted: Alerted::of(&alerts),
+                alerted: Alerted::of(&showed.alerts, &showed.incidents),
                 put_away: its_own.max_by_key(|away| away.at_ns).cloned(),
                 tested_at_ns: tested_at_ns(knowledge, symptom, service, environment),
             }
@@ -280,8 +332,15 @@ fn tested_at_ns(
 }
 
 impl Alerted {
-    /// The sum of `alerts`.
-    fn of(alerts: &[&AlertsOfAName]) -> Self {
+    /// The sum of `alerts` and `incidents`.
+    fn of(alerts: &[&AlertsOfAName], incidents: &[&IncidentOnService]) -> Self {
+        let mut newest = incidents.to_vec();
+        newest.sort_by_key(|one| std::cmp::Reverse(one.started_at_ns));
+        let named = newest.iter().take(INCIDENTS_NAMED);
+        let incidents_named = named.map(|one| IncidentNamed {
+            owner: one.owner.clone(),
+            reference: one.reference.clone(),
+        });
         let mut newest_first = alerts.to_vec();
         newest_first.sort_by_key(|one| std::cmp::Reverse(one.last_started_at_ns));
         let mut names: Vec<String> = Vec::new();
@@ -292,16 +351,48 @@ impl Alerted {
         }
         let more_names = names.len().saturating_sub(NAMES_SHOWN);
         names.truncate(NAMES_SHOWN);
+        let count = |many: usize| i64::try_from(many).unwrap_or(i64::MAX);
+        let started = || incidents.iter().map(|one| one.started_at_ns);
         let of_each = |time: fn(&AlertsOfAName) -> i64| alerts.iter().map(move |one| time(one));
         Self {
             alerts: of_each(|one| one.alerts).sum(),
             open: of_each(|one| one.open).sum(),
-            first_started_at_ns: of_each(|one| one.first_started_at_ns).min().unwrap_or(0),
-            last_started_at_ns: of_each(|one| one.last_started_at_ns).max().unwrap_or(0),
+            incidents: count(incidents.len()),
+            open_incidents: count(incidents.iter().filter(|one| one.open).count()),
+            incidents_named: incidents_named.collect(),
+            first_started_at_ns: of_each(|one| one.first_started_at_ns)
+                .chain(started())
+                .min()
+                .unwrap_or(0),
+            last_started_at_ns: of_each(|one| one.last_started_at_ns)
+                .chain(started())
+                .max()
+                .unwrap_or(0),
             names,
             more_names,
-            newest_seen_ns: of_each(|one| one.newest_seen_ns).max().unwrap_or(0),
+            newest_seen_ns: of_each(|one| one.newest_seen_ns)
+                .chain(incidents.iter().map(|one| one.first_seen_ns))
+                .max()
+                .unwrap_or(0),
         }
+    }
+
+    /// What it was, in words: an alert, an incident, or both.
+    pub(super) fn noun(&self) -> &'static str {
+        match (self.alerts > 0, self.incidents > 0) {
+            (true, true) => "alert or incident",
+            (false, true) => "incident",
+            _ => "alert",
+        }
+    }
+
+    /// That it happens again, in words.
+    #[must_use]
+    pub fn again(&self) -> &'static str {
+        if self.incidents == 0 {
+            return "the alert fires again";
+        }
+        "it happens again"
     }
 }
 
@@ -415,19 +506,48 @@ impl AlertSuggestions {
                  the list.",
             ));
         };
-        self.all
-            .iter()
-            .find(|one| {
-                one.service == service
-                    && one.environment == environment
-                    && one.symptom == symptom.id
-            })
-            .ok_or_else(|| {
-                NoTest::new(
-                    "This alert is more than 30 days older than the newest one.",
-                    "Nothing. When it fires again, Tumult looks at it again.",
-                )
-            })
+        self.on(service, environment, symptom).ok_or_else(|| {
+            NoTest::new(
+                "This alert is more than 30 days older than the newest one.",
+                "Nothing. When it fires again, Tumult looks at it again.",
+            )
+        })
+    }
+
+    /// The suggestion for an incident with the title `title` that is linked
+    /// to `service` in `environment`.
+    ///
+    /// # Errors
+    ///
+    /// Returns why no suggestion is about it.
+    pub fn of_incident(
+        &self,
+        title: &str,
+        service: &str,
+        environment: &str,
+    ) -> Result<&AlertSuggestion, NoTest> {
+        // As the generator read them from the lake.
+        let clean = crate::sanitise::lake_value;
+        let (title, service) = (&clean(title), &clean(service));
+        let Some(symptom) = self.symptom_of(title, None) else {
+            return Err(NoTest::new(
+                "Tumult does not know from the title what went wrong with the service.",
+                "Write the test yourself. The page Author shows what fits the service.",
+            ));
+        };
+        self.on(service, environment, symptom).ok_or_else(|| {
+            NoTest::new(
+                "This incident started during a run of Tumult on the service, or more than 30 days \
+                 before the newest one.",
+                "Nothing. When it happens again, Tumult looks at it again.",
+            )
+        })
+    }
+
+    fn on(&self, service: &str, environment: &str, symptom: &Symptom) -> Option<&AlertSuggestion> {
+        self.all.iter().find(|one| {
+            one.service == service && one.environment == environment && one.symptom == symptom.id
+        })
     }
 }
 
@@ -460,11 +580,14 @@ pub(super) fn not_known() -> NoTest {
     )
 }
 
-/// That a run since the last alert shows how the service copes.
-pub(super) fn tested_since() -> NoTest {
+/// That a run since the last alert or incident shows how the service copes.
+pub(super) fn tested_since(alerted: &Alerted) -> NoTest {
     NoTest::new(
-        "A run since the last alert did this test.",
-        "Nothing. When the alert fires again, Tumult suggests the test again.",
+        format!("A run since the last {} did this test.", alerted.noun()),
+        format!(
+            "Nothing. When {}, Tumult suggests the test again.",
+            alerted.again()
+        ),
     )
 }
 

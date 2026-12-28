@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use tumult_lake::{AlertsOfAName, AnalyticsError, AnalyticsStore, QueryRow};
+use tumult_lake::{AlertsOfAName, AnalyticsError, AnalyticsStore, IncidentOnService, QueryRow};
 
 use super::alerts::PutAway;
 
@@ -230,6 +230,9 @@ pub struct Knowledge {
     /// The alerts of other tools that no run was near. [`Self::read_in`]
     /// leaves them out: [`super::Lake::read`] adds them.
     pub alerts: Vec<AlertsOfAName>,
+    /// The incidents of incident tools that no run was near, for each service
+    /// they are linked to. [`super::Lake::read`] adds them too.
+    pub incidents: Vec<IncidentOnService>,
     /// The suggestions from alerts that a person put away.
     pub put_away: Vec<PutAway>,
 }
@@ -270,6 +273,12 @@ impl Knowledge {
             clean(&mut alerts.environment);
         }
         self.alerts.sort();
+        for incident in &mut self.incidents {
+            incident.title.iter_mut().for_each(clean);
+            clean(&mut incident.service);
+            clean(&mut incident.environment);
+        }
+        self.incidents.sort();
         // Two services that read the same once they are clean: the busiest.
         self.peaks.sort_by(|a, b| {
             (&a.service, &a.environment, b.requests, a.at_ns).cmp(&(
@@ -368,6 +377,7 @@ impl Knowledge {
             peaks,
             loaded,
             alerts: Vec::new(),
+            incidents: Vec::new(),
             put_away: Vec::new(),
         }
         .sorted())
