@@ -95,7 +95,7 @@ async fn a_key_of_a_viewer_may_read_every_feed_and_a_check_writes_nothing() {
     let all = [Feed::Alerts, Feed::Services, Feed::Calls, Feed::Metrics];
     assert_eq!(checked.feeds, all.map(|feed| (feed, Access::Yes)));
     assert_eq!(checked.write_back, None);
-    // A minute is too short for a rate, so a check asks for five.
+    // A rate needs some values, so a check asks for five minutes.
     let queries = sent(&server, "query");
     assert!(queries.iter().all(|q| q.contains("[300s]")), "{queries:?}");
     let writes = |r: &String| r.starts_with("POST") && !r.contains("/api/v1/query ");
@@ -499,7 +499,21 @@ async fn a_warning_of_any_query_makes_the_answer_a_part() {
             server.teach_for(last, "POST", QUERY, [reply]);
             let answer = read(&server, feed, &[]).await.unwrap();
             assert_eq!(answer.partial, partial, "{last} {warnings}");
+            let operator = Operator::new();
+            let checked = source_of(&operator, &server, EVERY_FEED).check().await;
+            let feeds = checked.unwrap().feeds;
+            let access = &feeds.iter().find(|(name, _)| *name == feed).unwrap().1;
+            assert_eq!(*access == Access::Partial, partial, "{access:?}");
         }
+        // The answer to the second question has no warning.
+        let server = StandIn::grafana(KEY);
+        let body = json!({"status": "success", "warnings": warnings,
+            "data": {"resultType": "matrix", "result": []}});
+        let first = Reply::json(200, &body.to_string());
+        let series = json!([{"metric": {"service": "shop"}, "values": [[1_798_430_700, "1"]]}]);
+        server.teach("POST", RANGE, [first, result_of("matrix", &series)]);
+        let answer = read(&server, Feed::Metrics, &["shop"]).await.unwrap();
+        assert_eq!(answer.partial, partial, "{warnings}");
     }
 }
 

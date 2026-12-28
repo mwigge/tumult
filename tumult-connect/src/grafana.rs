@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{Duration, Utc};
+use chrono::Utc;
 use reqwest::header::AUTHORIZATION;
 use serde::Deserialize;
 use serde_json::Value;
@@ -101,14 +101,15 @@ impl Grafana {
     /// series come from the counters of the services, so a check asks for
     /// those and for no service of the team.
     async fn may_read(&self, feed: Feed) -> Access {
-        let to = Utc::now();
-        let from = to - Duration::minutes(1);
+        let now = Utc::now();
+        // Every question looks back for a time of its own at least.
+        let window = Window { from: now, to: now };
         let asked = if feed == Feed::Metrics {
             Feed::Services
         } else {
             feed
         };
-        match self.read(asked, Window { from, to }, &[]).await {
+        match self.read(asked, window, &[]).await {
             Ok(Answer {
                 facts: Facts::Nothing(_, why),
                 ..

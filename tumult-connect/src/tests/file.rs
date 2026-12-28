@@ -303,6 +303,9 @@ fn a_grafana_takes_its_runs_at_its_own_address_with_a_key_of_their_own() {
     let grafana = &connectors.all()[0];
     assert_eq!(grafana.kind, Kind::Grafana);
     assert_eq!(grafana.kind.title(), "Grafana");
+    let role = Kind::Grafana.least_role();
+    assert!(role.starts_with("Viewer to read, Editor to write back"));
+    assert_eq!(Kind::Signoz.least_role(), "signoz-viewer to read");
     assert_eq!(grafana.metrics_source.as_deref(), Some("prom-1_A"));
     let back = grafana.write_back.as_ref().unwrap();
     assert_eq!(back.url, grafana.url);
