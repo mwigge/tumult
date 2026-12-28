@@ -111,17 +111,18 @@ for last. Who drafted this experiment, why, and what comes next?
 | Part | What it shows | Data from |
 |---|---|---|
 | Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
-| What comes next | What a person has to do, and a link to New run with the draft picked | The same |
+| What comes next | What a person has to do. **Start this test** asks for the run once the dry run says that it may start (Operator), and a link opens New run with the draft picked | The same; `POST /api/runs` |
 | What came of it | One sentence, each run of each version, and the open risks that rest on them | The same; `runs` |
 | Why this test | Each rule that fired, and what the run would prove | The same |
 | Planned blast radius | What the plan hits. A viewer reads the words of the draft | `POST /api/runs/dry-run` (Operator) |
 | What it sets | Each argument, its value and where it came from | `GET /api/drafts/{id}` |
 | The experiment, Versions | The text, and the hash of each version. An approval of one is none of the next | The same |
 
-Only those who see the environment of a draft open its page. The page
-decides nothing: it has no button.
+Only those who see the environment of a draft open its page. The page approves
+nothing: a run that it asks for waits for its approval, as one of New run does.
 
-- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`, `GET /api/starmap/dependants`.
+- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`, `POST /api/runs`,
+  `GET /api/starmap/dependants`.
 
 ### Run detail
 

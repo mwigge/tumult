@@ -474,11 +474,11 @@ detail = { meaning = "More about the change.", example = "v2 rollout" }
 
 [risk_suppressions]
 page = "other"
-row = "One row per time an operator accepted a finding of the passive scan, for a while or for good. Rows are only added, and each holds the hash of the row before it for the same finding."
+row = "One row per time an operator accepted a finding of the passive scan, for a while or for good, or put a suggested test from alerts away. Rows are only added, and each holds the hash of the row before it for the same finding."
 
 [risk_suppressions.columns]
 id = { meaning = "The id of the row.", example = "s1" }
-risk_id = { meaning = "The id the scanner gives the finding.", example = "r_abc" }
+risk_id = { meaning = "The id the scanner gives the finding, or the one of a suggestion, which starts with `sug-`.", example = "r_abc" }
 reason = { meaning = "Why the operator accepted it.", example = "accepted until Q1" }
 actor = { meaning = "The user who accepted it.", example = "op" }
 at_ns = { meaning = "When, in ns since 1970 UTC.", example = "1767225600000000000" }

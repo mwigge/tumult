@@ -16,16 +16,17 @@ fired.
 ```mermaid
 flowchart TD
     accTitle: What Tumult does with an alert
-    accDescr: Alertmanager or Grafana sends an alert with a token for alerts. Tumult keeps one row for it. When it is on the service of a run and after its fault, it counts as noticed in that run, and the run shows the time to detect. Otherwise it is an alert of its own.
+    accDescr: Alertmanager or Grafana sends an alert with a token for alerts. Tumult keeps one row for it. When it is on the service of a run and after its fault, it counts as noticed in that run, and the run shows the time to detect. Otherwise it is an alert of its own, and can lead to a suggested test.
     A[Alertmanager or Grafana] -->|token for alerts| R[tumultd]
     R --> T[(alert_events)]
     T --> Q{On the service of a run,<br/>after its fault?}
     Q -->|yes| D[Time to detect,<br/>on the page of the run]
-    Q -->|no| P[An alert of its own,<br/>on the page Alerts]
+    Q -->|no| P[An alert of its own:<br/>a suggested test]
 ```
 
 Tumult only listens. It never calls your Alertmanager or Grafana, never opens
-a link in an alert, never writes a silence and never starts a test.
+a link in an alert, never writes a silence and never starts a test. What it does is
+[suggest a test](alert-to-test.md) that repeats the alert.
 
 ## 1. Make a token for alerts
 
@@ -166,8 +167,9 @@ The text of an alert is data of another tool. Tumult cuts it to a length, takes
 out hidden characters, and shows it as text. The value of a label whose name
 holds `password`, `secret`, `token` or `apikey` is not kept. A Viewer reads the
 name, the service, the summary and the times; the labels and the description
-are for an Operator and up. No agent reads alerts over MCP, and the page
-**Ask** does not either.
+are for an Operator and up. An agent reads over MCP only the names of the alerts
+that led to a suggested test, in a field for text from outside. The page **Ask**
+reads none.
 
 ## Alerts during a test
 
