@@ -1,28 +1,40 @@
 <script lang="ts">
     // What went wrong in an incident, and which test is missing. An Operator
-    // pastes the post-mortem, and the words of a fixed table propose what it
-    // may say. Nothing counts before a person confirms it, and the text is
-    // not kept. The sentences come from that text and stay text.
+    // has the post-mortem read, the one that Tumult keeps or a pasted one, and
+    // the words of a fixed table propose what it may say. Nothing counts
+    // before a person confirms it, and a pasted text is not kept. The
+    // sentences come from that text and stay text. Until a person confirms
+    // something, the title of an incident of a tool says which test is missing.
     import { api, fmtTs } from '#lib/api.js';
     import { CAUSES_GUIDE_URL, foundText, proposedNote } from '#lib/causes.js';
     import { testHref } from '#lib/drafts.js';
     import { when } from '#lib/incidents.js';
-    import type { CauseProposal, CausesRead, IncidentCauses, IncidentLink } from '#lib/types.js';
+    import type {
+        CauseProposal,
+        CausesRead,
+        IncidentCauses,
+        IncidentLink,
+        ToolIncident,
+    } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
     import State from './State.svelte';
+    import ToolIncidentTest from './ToolIncidentTest.svelte';
 
     let {
         lei,
         reference,
         links,
         canChange,
+        ofATool,
     }: {
         lei: string;
         reference: string;
         /** The links of the incident: a service that is added has its own tests. */
         links: readonly IncidentLink[];
         canChange: boolean;
+        /** The incident, when a connector read it from a tool. */
+        ofATool?: ToolIncident;
     } = $props();
 
     let known = $state<IncidentCauses | null>(null);
@@ -60,9 +72,9 @@
         }
     }
 
-    const readText = () =>
+    const readText = (pasted?: string) =>
         act(async () => {
-            read = await api.readCauses(lei, reference, text);
+            read = await api.readCauses(lei, reference, pasted);
             text = '';
         });
 
@@ -86,6 +98,10 @@
 
     const confirmed = $derived(new Set(known?.causes.map((cause) => cause.symptom)));
     const open = $derived(read?.proposals.filter((one) => !confirmed.has(one.symptom)) ?? []);
+    const takenBack = $derived(ofATool?.status === 'withdrawn');
+    const byItsTitle = $derived(
+        ofATool && (known?.no_test || known?.causes.length === 0) ? ofATool.test : null,
+    );
     const nameable = $derived(known?.symptoms.filter((one) => !confirmed.has(one.symptom)) ?? []);
 </script>
 
@@ -116,13 +132,22 @@
                 <li class="dim">Nobody confirmed a cause yet.</li>
             {/each}
         </ul>
-        {#if known.causes.length > 0 && known.services.length === 0}
+        {#if known.causes.length > 0 && known.services.length === 0 && !known.no_test}
             <p data-testid="no-service">
                 Link the service of this incident above, and Tumult says which test is missing.
             </p>
         {/if}
+        {#if byItsTitle}
+            <h3>{byItsTitle.can_make ? 'The missing test, by the title' : 'No test'}</h3>
+            <ToolIncidentTest test={byItsTitle} />
+        {/if}
         {#if known.tests.length > 0}
             <h3>Tests</h3>
+            {#if ofATool?.status === 'open'}
+                <p class="dim" data-testid="not-over">
+                    The incident is still open. A test counts when it runs after the end.
+                </p>
+            {/if}
             <ul>
                 {#each known.tests as test (`${test.service} ${test.symptom}`)}
                     <li data-testid="cause-test">
@@ -163,7 +188,7 @@
                 {/each}
             </ul>
         {/if}
-        {#if canChange}
+        {#if canChange && !takenBack}
             {#if read}
                 <h3>{foundText(read, open.length)}</h3>
                 <ul>
@@ -185,27 +210,44 @@
                     {/each}
                 </ul>
             {/if}
-            <form
-                onsubmit={(e) => {
-                    e.preventDefault();
-                    readText();
-                }}
-            >
-                <label>
-                    Post-mortem
-                    <textarea
-                        rows="5"
-                        bind:value={text}
-                        placeholder="Paste the text that says what went wrong"></textarea>
-                </label>
-                <p class="dim">
-                    Tumult looks for words it knows and asks you. The text is not kept, and no
-                    language model reads it. <a href={CAUSES_GUIDE_URL}>How it works</a>
-                </p>
-                <button class="primary" type="submit" disabled={busy || !text.trim()}>
-                    Read the text
-                </button>
-            </form>
+            {#if !ofATool?.post_mortem}
+                <form
+                    onsubmit={(e) => {
+                        e.preventDefault();
+                        readText(text);
+                    }}
+                >
+                    <label>
+                        Post-mortem
+                        <textarea
+                            rows="5"
+                            bind:value={text}
+                            placeholder="Paste the text that says what went wrong"></textarea>
+                    </label>
+                    <p class="dim">
+                        Tumult looks for words it knows and asks you. The text is not kept, and no
+                        language model reads it. <a href={CAUSES_GUIDE_URL}>How it works</a>
+                    </p>
+                    <button class="primary" type="submit" disabled={busy || !text.trim()}>
+                        Read the text
+                    </button>
+                </form>
+            {:else if !read}
+                <div class="read">
+                    <p class="dim">
+                        Tumult looks for words it knows in the post-mortem below and asks you. No
+                        language model reads it. <a href={CAUSES_GUIDE_URL}>How it works</a>
+                    </p>
+                    <button
+                        class="primary"
+                        type="button"
+                        disabled={busy}
+                        onclick={() => readText()}
+                    >
+                        Read the post-mortem
+                    </button>
+                </div>
+            {/if}
             <form
                 class="by-hand"
                 onsubmit={(e) => {
@@ -224,8 +266,8 @@
                 </label>
                 <button class="btn" type="submit" disabled={busy || byHand === ''}>Confirm</button>
             </form>
-            {#if said}<p role="alert" data-testid="causes-said">{said}</p>{/if}
         {/if}
+        {#if said}<p role="alert" data-testid="causes-said">{said}</p>{/if}
     {/if}
 </Panel>
 
@@ -252,8 +294,12 @@
         border-left: var(--border-width-md) solid var(--border);
         overflow-wrap: anywhere;
     }
-    form {
+    form,
+    .read {
         margin-top: var(--space-4);
+    }
+    a.btn {
+        display: inline-block;
     }
     label {
         display: flex;
@@ -262,7 +308,8 @@
         font-size: var(--font-size-xs);
         color: var(--text-dim);
     }
-    form > button {
+    form > button,
+    .read > button {
         margin-top: var(--space-2);
     }
     .by-hand {

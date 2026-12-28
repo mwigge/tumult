@@ -28,6 +28,9 @@
         font-size: var(--font-size-xs);
         overflow-wrap: anywhere;
     }
+    a.btn {
+        display: inline-block;
+    }
     .dim {
         color: var(--text-dim);
     }

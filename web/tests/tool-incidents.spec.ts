@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test';
 
 import { EVIL, FEED, list, serveIncidents, toolDetail, toolIncident } from './incidents-data';
+import { CAUSES, READ } from './odd-data';
 import type { ToolIncident } from '../src/lib/types';
 
 const PATH = '/incidents/tool%3Apagerduty-team/PT4KHLK';
@@ -88,11 +89,60 @@ test('an Operator reads the post-mortem and links the incident to a service', as
     expect(asked).toContain(`POST /api${PATH}/links`);
 });
 
+test('one click reads the post-mortem, and one confirmation shows the missing test', async ({
+    page,
+}) => {
+    const detail = toolDetail('full', { post_mortem: 'The database had too many connections.' });
+    const answers = { detail, read: READ, confirmed: CAUSES };
+    const asked = await serveIncidents(page, 'operator', answers);
+    await page.goto(PATH);
+    const panel = page.getByTestId('causes');
+    // One panel says what is missing, by the title until a person says more.
+    await expect(page.getByRole('heading', { name: 'missing test' })).toHaveCount(1);
+    await expect(panel.getByTestId('incident-test')).toContainText('Stop orders-db');
+    await expect(panel.getByRole('textbox')).toHaveCount(0);
+
+    await panel.getByRole('button', { name: 'Read the post-mortem' }).click();
+
+    const proposal = panel.getByTestId('proposal');
+    await expect(proposal.locator('blockquote')).toHaveText(READ.proposals[0].sentence);
+    expect(asked).toContain('body {}');
+    await proposal.getByRole('button', { name: /^Confirm/ }).click();
+    await expect(panel.getByTestId('cause').first()).toContainText('confirmed by olga');
+    await expect(panel.getByTestId('incident-test')).toHaveCount(0);
+    await expect(panel.getByRole('link', { name: 'See the test' })).toHaveAttribute(
+        'href',
+        '/drafts/cand-0123456789abcdef',
+    );
+});
+
+test('without a post-mortem a person pastes one or names what went wrong', async ({ page }) => {
+    await serveIncidents(page, 'operator', { detail: toolDetail('full'), read: READ });
+    await page.goto(PATH);
+    const panel = page.getByTestId('causes');
+    await expect(panel.getByRole('button', { name: 'Read the post-mortem' })).toHaveCount(0);
+    await expect(panel.getByLabel('Or name it yourself')).toBeVisible();
+    await panel.getByLabel('Post-mortem').fill('The text');
+    await panel.getByRole('button', { name: 'Read the text' }).click();
+    await expect(panel.getByTestId('proposal')).toHaveCount(1);
+});
+
+test('while an incident is open the page says that no test counts yet', async ({ page }) => {
+    const over = { status: 'open' as const, ended_at: null };
+    const answers = { detail: toolDetail('full', over), causes: CAUSES };
+    await serveIncidents(page, 'operator', answers);
+    await page.goto(PATH);
+    await expect(page.getByTestId('not-over')).toHaveText(
+        'The incident is still open. A test counts when it runs after the end.',
+    );
+});
+
 test('a Viewer reads no text of the incident and is told so', async ({ page }) => {
     const over = { title: null };
     const answers = {
         ...withTools('outline', toolIncident(over)),
         detail: toolDetail('outline', over),
+        causes: CAUSES,
     };
     await serveIncidents(page, 'viewer', answers);
     await page.goto('/incidents');
@@ -101,6 +151,10 @@ test('a Viewer reads no text of the incident and is told so', async ({ page }) =
     await expect(page.getByTestId('outline-note')).toContainText('An Operator also reads');
     await expect(page.getByTestId('post-mortem')).toHaveCount(0);
     await expect(page.getByTestId('link-form')).toHaveCount(0);
+    const panel = page.getByTestId('causes');
+    await expect(panel.getByTestId('cause')).toHaveCount(2);
+    await expect(panel.getByRole('link', { name: 'See the test' })).toHaveCount(1);
+    await expect(panel.getByRole('button')).toHaveCount(0);
 });
 
 test('an incident whose connector is gone is not called open, and nobody says that it ended', async ({
@@ -136,8 +190,19 @@ test('an incident whose connector is gone is not called open, and nobody says th
 
 test('an incident that its tool took back has no text, and the page says why', async ({ page }) => {
     const back = { status: 'withdrawn' as const, title: null, post_mortem: null, links: [] };
-    await serveIncidents(page, 'operator', { detail: toolDetail('full', back) });
+    const why = { why_not: 'Its tool took it back.', what_to_do: 'Nothing.' };
+    const answers = {
+        detail: toolDetail('full', { ...back, test: { can_make: false, ...why } }),
+        causes: { ...CAUSES, services: [], tests: [], no_test: why },
+    };
+    await serveIncidents(page, 'operator', answers);
     await page.goto(PATH);
+    // What a person confirmed stays, and only a person takes it back.
+    const panel = page.getByTestId('causes');
+    await expect(panel.getByRole('button', { name: /^Take back/ })).toHaveCount(2);
+    await expect(panel.getByRole('button')).toHaveCount(2);
+    await expect(panel.getByTestId('no-test')).toHaveText('Its tool took it back.');
+    await expect(panel.getByTestId('no-service')).toHaveCount(0);
     await expect(page.getByTestId('tool-incident')).toContainText('taken back');
     await expect(page.getByText('so Tumult keeps no text of it')).toBeVisible();
     await expect(page.getByTestId('post-mortem')).toHaveCount(0);

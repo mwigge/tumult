@@ -1495,6 +1495,9 @@ export interface IncidentCauses {
     causes: IncidentCause[];
     services: string[];
     tests: CauseTest[];
+    /** Why no test is looked for: nobody can tell if the incident is over, or
+        its tool took it back. */
+    no_test: { why_not: string; what_to_do: string } | null;
     symptoms: { symptom: string; says: string }[];
 }
 

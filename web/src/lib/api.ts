@@ -358,8 +358,9 @@ export const api = {
             `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes`,
         ),
 
-    /** The symptoms a text may speak of. Nothing is stored (Operator). */
-    readCauses: (lei: string, reference: string, text: string) =>
+    /** The symptoms that `text` may speak of, or without one the post-mortem
+        that Tumult keeps. Nothing is stored (Operator). */
+    readCauses: (lei: string, reference: string, text?: string) =>
         send<CausesRead>(
             'POST',
             `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes/read`,

@@ -1,7 +1,7 @@
 // What `GET /api/odd-behaviour` and the causes of an incident answer, for the
 // mocked browser tests.
 
-import type { IncidentCauses, OddBehaviour } from '../src/lib/types';
+import type { CausesRead, IncidentCauses, OddBehaviour } from '../src/lib/types';
 
 const HOUR = 3_600 * 1e9;
 const DAY = 24 * HOUR;
@@ -83,6 +83,7 @@ export const NO_CAUSES: IncidentCauses = {
     causes: [],
     services: [],
     tests: [],
+    no_test: null,
     symptoms: [
         { symptom: 'connections-full', says: 'it has too many connections' },
         { symptom: 'disk', says: 'its disk is full or slow' },
@@ -137,6 +138,21 @@ export const CAUSES: IncidentCauses = {
             why_not:
                 'Tumult fills a disk in the folder of a rehearsal only, never the one of a service.',
             what_to_do: 'Practise the runbook with a rehearsal experiment.',
+        },
+    ],
+};
+
+/** What the read of a post-mortem with that cause finds. */
+export const READ: CausesRead = {
+    text_sha256: 'abc',
+    proposals: [
+        {
+            symptom: 'connections-full',
+            says: 'it has too many connections',
+            words: ['too many connections'],
+            sentence: 'The <img src=x> database had too many connections.',
+            under_a_cause: true,
+            sentences: 1,
         },
     ],
 };
