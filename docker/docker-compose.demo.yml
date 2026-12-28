@@ -496,6 +496,39 @@ services:
           memory: 64M
     restart: "no"
 
+  # ── dynatrace-stand-in: our own small server, not Dynatrace ───────
+  # Off by default: COMPOSE_PROFILES=dynatrace-stand-in make demo starts it.
+  # It answers what Tumult asks a Dynatrace, with values that we made up, and
+  # its page shows the events that Tumult sent. Nothing of the vendor is in
+  # it. with-connectors.sh then adds the connector dynatrace-stand-in.
+  dynatrace-stand-in:
+    profiles: ["dynatrace-stand-in"]
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+    container_name: demo-dynatrace-stand-in
+    user: "10001:10001"
+    init: true
+    command: ["python", "-B", "/server.py"]
+    ports:
+      - "127.0.0.1:${DYNATRACE_STAND_IN_PORT:-3302}:8080"
+    volumes:
+      - ./dynatrace-stand-in/server.py:/server.py:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          pids: 64
+          cpus: "0.25"
+          memory: 64M
+    restart: unless-stopped
+
   # ── Traffic generator — baseline load on demo-app ────────────────
   demo-traffic:
     build:

@@ -103,7 +103,7 @@ demo-check:
 
 # Stop every service of the stack and keep the data in its volumes.
 demo-stop:
-	$(COMPOSE_DEMO) --profile forecast down
+	$(COMPOSE_DEMO) --profile forecast --profile dynatrace-stand-in down
 
 # Delete all the data of the stack and start it again. The way back in when
 # a password is lost: everybody signs in with the password of the demo again.
@@ -145,7 +145,7 @@ demo-proof:
 # The profile forecast too, so forecastd goes as well, with all the data of
 # the stack: the demo, SigNoz and Krönika.
 demo-down:
-	$(COMPOSE_DEMO) --profile forecast down -v --remove-orphans 2>/dev/null || true
+	$(COMPOSE_DEMO) --profile forecast --profile dynatrace-stand-in down -v --remove-orphans 2>/dev/null || true
 
 down:
 	$(COMPOSE_FULL) down 2>/dev/null || true
