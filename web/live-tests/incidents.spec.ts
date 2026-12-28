@@ -206,7 +206,7 @@ test('the missing test opens its page in one click, and says why there is none b
     expect(JSON.parse(said), said).toMatchObject({ valid: true });
 
     await page.reload();
-    await expect(missing).toContainText('in live. It must be back within');
+    await expect(missing).toContainText('in live. Its container must run again within');
     await page.screenshot({ path: info.outputPath('incident-1440.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath('incident-390.png'), fullPage: true });
