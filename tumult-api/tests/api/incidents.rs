@@ -980,7 +980,11 @@ async fn with_no_registered_entity_the_list_names_none_and_is_empty() {
 
     let list = read(&srv.base, "/api/incidents").await;
 
-    assert_eq!(list, json!({"lei": null, "view": "full", "incidents": []}));
+    assert_eq!(
+        list,
+        json!({"lei": null, "view": "full", "incidents": [],
+            "from_tools": {"incidents": [], "truncated": false}})
+    );
 }
 
 const MINUTE: i64 = 60 * NS;
