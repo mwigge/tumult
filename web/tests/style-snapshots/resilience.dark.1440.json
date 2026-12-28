@@ -349,7 +349,7 @@
       "padding": "16px",
       "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > section.panel > h2[heading] \"SUGGESTED TESTS FROM ALERTS\"": {
+    "div.shell > main[main].main > section.panel > h2[heading] \"SUGGESTED TESTS FROM ALERTS AND INCIDENT…\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",

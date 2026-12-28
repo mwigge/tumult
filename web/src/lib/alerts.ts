@@ -139,10 +139,15 @@ export function alertsHref(service: string, environment: string): string {
 /** The suggestion `id` on the page Resilience. */
 export const suggestionHref = (id: string): string => `/resilience#${encodeURIComponent(id)}`;
 
-/** How many alerts came and when: "3 alerts, the last 5m ago". */
+const counted = (count: number, one: string): string[] =>
+    count === 0 ? [] : [`${count} ${one}${count === 1 ? '' : 's'}`];
+
+/** How many alerts and incidents came and when: "3 alerts and 1 incident, the last 5m ago". */
 export function cameText(came: AlertSuggestion['alerts']): string {
     const last = fmtAgo(came.last_started_at_ns);
-    return came.alerts === 1 ? `1 alert, ${last}` : `${came.alerts} alerts, the last ${last}`;
+    const both = [...counted(came.alerts, 'alert'), ...counted(came.incidents, 'incident')];
+    const one = came.alerts + came.incidents === 1;
+    return `${both.join(' and ')}, ${one ? '' : 'the last '}${last}`;
 }
 
 /** The names of the alerts, as text: `"PaymentsDown" and 2 more names`. */

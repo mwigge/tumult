@@ -37,10 +37,13 @@ import {
 import { answerOf, fullLake } from './dr-data';
 import { article24SloCost, dora, maturity, tree } from './dora-data';
 import {
+    FEED,
     LEI as INCIDENT_LEI,
     REFERENCE as INCIDENT,
     detail as incidentDetail,
     list as incidentList,
+    toolDetail,
+    toolIncident,
 } from './incidents-data';
 import { manualApi } from './manual-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
@@ -775,6 +778,22 @@ export const PAGES: SnapshotPage[] = [
         path: '/incidents',
         heading: 'Incidents',
         api: { '/api/incidents': incidentList('full') },
+    },
+    {
+        name: 'tool-incidents',
+        path: '/incidents?lei=',
+        heading: 'Incidents',
+        api: { '/api/incidents': incidentList('full', [], FEED, [toolIncident()]) },
+    },
+    {
+        name: 'tool-incident',
+        path: '/incidents/tool%3Apagerduty-team/PT4KHLK',
+        heading: 'PT4KHLK',
+        api: {
+            '/api/incidents/tool%3Apagerduty-team/PT4KHLK': toolDetail('full', {
+                post_mortem: '## Cause\n\nA lock on orders.',
+            }),
+        },
     },
     {
         name: 'incident',

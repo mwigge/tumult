@@ -1303,6 +1303,11 @@ export interface AlertSuggestion {
     alerts: {
         alerts: number;
         open: number;
+        /** The incidents of incident tools that show the same. */
+        incidents: number;
+        open_incidents: number;
+        /** The newest of them, at most three. */
+        incidents_named: { owner: string; reference: string }[];
         first_started_at_ns: number;
         last_started_at_ns: number;
         /** Text of others, the newest first. */
@@ -2991,12 +2996,44 @@ export interface IncidentList {
     /** Absent with no register; `null` for a legal entity not in it. */
     feed?: IncidentFeed | null;
     incidents: Incident[];
+    /** The incidents that connectors read from incident tools, the newest first. */
+    from_tools: { incidents: ToolIncident[]; truncated: boolean };
+}
+
+/** How an incident is in its tool. `withdrawn`: the tool says it was none. */
+export type ToolIncidentStatus = 'open' | 'over' | 'withdrawn';
+
+/** An incident that a connector read from an incident tool. */
+export interface ToolIncident {
+    /** `tool:` and the name of the connector, where another incident has its LEI. */
+    lei: string;
+    connector: string;
+    /** The kind of tool, such as `PagerDuty`. */
+    tool: string;
+    reference: string;
+    environment: string;
+    status: ToolIncidentStatus;
+    severity: string | null;
+    /** Text of others; `null` for a Viewer. */
+    title: string | null;
+    link: string | null;
+    started_at: string;
+    ended_at: string | null;
+    changed_at: string;
+    first_seen_at: string;
+    links: IncidentLink[];
+    /** The test it leads to. */
+    test: AlertTest;
+    /** Text of others: only in the detail, and only for an Operator and up. */
+    post_mortem?: string | null;
 }
 
 export interface IncidentDetail {
     lei: string;
     view: IncidentView;
-    incident: Incident & { history: IncidentVersion[] };
+    /** Absent for an incident of a tool. */
+    incident?: Incident & { history: IncidentVersion[] };
+    tool_incident?: ToolIncident;
 }
 
 // --- The DR view: `GET /api/dr` -------------------------------------------

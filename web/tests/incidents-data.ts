@@ -11,6 +11,7 @@ import type {
     IncidentLinkAdded,
     IncidentList,
     IncidentVersion,
+    ToolIncident,
 } from '../src/lib/types';
 
 export const LEI = '529900T8BM49AURSDO55';
@@ -130,9 +131,11 @@ export function list(
     view: 'full' | 'outline',
     incidents: Incident[] = [fullIncident()],
     feed: IncidentFeed | null = FEED,
+    fromTools: ToolIncident[] = [],
 ): IncidentList {
     const shown = view === 'full' ? incidents : incidents.map(outline);
-    return { lei: LEI, view, feed, incidents: shown };
+    const from_tools = { incidents: fromTools, truncated: false };
+    return { lei: LEI, view, feed, incidents: shown, from_tools };
 }
 
 export function detail(
@@ -143,6 +146,53 @@ export function detail(
     const history = view === 'full' ? reports : reports.map(outline);
     const incident = { ...fullIncident(over), history };
     return { lei: LEI, view, incident: view === 'full' ? incident : outline(incident) };
+}
+
+/** A title and a post-mortem that try to be more than text. */
+export const EVIL = '<img src=x onerror="window.owned=1"> [here](javascript:alert(1))';
+
+/** An incident of PagerDuty that is over, with a test, as an Operator reads it. */
+export function toolIncident(over: Partial<ToolIncident> = {}): ToolIncident {
+    return {
+        lei: 'tool:pagerduty-team',
+        connector: 'pagerduty-team',
+        tool: 'PagerDuty',
+        reference: 'PT4KHLK',
+        environment: 'staging',
+        status: 'over',
+        severity: 'P1',
+        title: 'orders-db is down',
+        link: 'https://team.pagerduty.example/incidents/PT4KHLK',
+        started_at: '2026-12-01T10:00:00Z',
+        ended_at: '2026-12-01T10:42:00Z',
+        changed_at: '2026-12-01T12:00:00Z',
+        first_seen_at: '2026-12-01T10:05:00Z',
+        links: [
+            {
+                kind: 'service',
+                target: 'orders-db',
+                added_by: 'connector pagerduty-team',
+                added_at: '2026-12-01T10:05:00Z',
+                import_id: 'read-0001',
+            },
+        ],
+        test: {
+            can_make: true,
+            suggestion: 'sug-1',
+            candidate: 'cand-1',
+            does: 'stops the container at once, and starts it again',
+        },
+        ...over,
+    };
+}
+
+/** The answer for one incident of a tool. */
+export function toolDetail(
+    view: 'full' | 'outline',
+    over: Partial<ToolIncident> = {},
+): IncidentDetail {
+    const tool_incident = toolIncident(over);
+    return { lei: tool_incident.lei, view, tool_incident };
 }
 
 const me = (role: 'viewer' | 'operator') => ({

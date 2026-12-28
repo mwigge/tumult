@@ -120,6 +120,24 @@ test('one that came back says who put it away and why', async ({ page }) => {
     );
 });
 
+test('one from an incident counts it and leads to it', async ({ page }) => {
+    const alerts = {
+        ...SUGGESTION.alerts,
+        incidents: 2,
+        open_incidents: 1,
+        incidents_named: [{ owner: 'tool:pagerduty-team', reference: 'PT4KHLK' }],
+    };
+    await serve(page, { list: suggestionList([{ ...SUGGESTION, alerts }]) });
+    await page.goto('/resilience');
+    const panel = page.getByTestId('alert-suggestions');
+    await expect(panel).toContainText('3 alerts and 2 incidents, the last');
+    await expect(panel).toContainText('2 open');
+    await expect(panel.getByRole('link', { name: 'PT4KHLK' })).toHaveAttribute(
+        'href',
+        '/incidents/tool%3Apagerduty-team/PT4KHLK',
+    );
+});
+
 test('an empty list says how to get a suggestion', async ({ page }) => {
     await serve(page, { list: suggestionList([], { without_a_test: 2 }) });
     await page.goto('/resilience');

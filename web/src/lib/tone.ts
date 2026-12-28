@@ -18,6 +18,7 @@ import type {
     Standing,
     TestBand,
     TestTypeSource,
+    ToolIncidentStatus,
 } from './types';
 
 /** How a status reads: good, in between, bad, or no judgement. */
@@ -220,6 +221,12 @@ export const TONES = {
      * 2024/1772: a limb that is met is the news to act on.
      */
     limb: { yes: 'fail', no: 'ok' },
+    /** How an incident is in its incident tool. */
+    toolincident: {
+        open: 'warn',
+        over: 'neutral',
+        withdrawn: 'neutral',
+    } satisfies Record<ToolIncidentStatus, Tone>,
     /** Whether a test closed the loop of an incident. */
     loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },
     /** Where an SLO stands: an active one counts, a draft waits for an approver. */
