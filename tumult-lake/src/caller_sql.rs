@@ -660,6 +660,7 @@ mod tests {
             "WITH RECURSIVE r AS (SELECT lei FROM incident_versions UNION ALL SELECT r.lei \
              FROM r JOIN incident_versions AS i ON i.records_json = r.lei) SELECT * FROM r",
             "SELECT stats(fields_json) FROM incident_versions",
+            "SELECT * FROM (SUMMARIZE incident_versions)",
             "SELECT lei FROM incident_versions UNION ALL SELECT fields_json FROM incident_versions",
             "SELECT fields_json FROM incident_latest",
         ] {

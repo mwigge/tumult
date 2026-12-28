@@ -268,7 +268,7 @@ impl Writer {
                 seen,
                 every,
                 asked,
-            } => self.keep_tool_incidents(feed, *source, (seen, *every), asked, read.asked_ns),
+            } => self.keep_tool_incidents(feed, *source, seen, *every, asked, read.asked_ns),
             OutsideFacts::Hours(hours) => {
                 let source = &feed.connector;
                 self.conn.execute(

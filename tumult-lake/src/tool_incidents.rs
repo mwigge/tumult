@@ -292,7 +292,8 @@ impl Writer {
         &self,
         feed: &ConnectorFeed,
         source: IncidentSource,
-        (incidents, every): (&[ToolIncident], Option<EveryIncident>),
+        incidents: &[ToolIncident],
+        every: Option<EveryIncident>,
         asked: &[String],
         asked_ns: i64,
     ) -> Result<(), StoreError> {

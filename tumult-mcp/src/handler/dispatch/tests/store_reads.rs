@@ -165,7 +165,7 @@ async fn a_viewer_reads_no_text_of_a_report_with_sql_and_an_operator_does() {
         "SELECT fields_json FROM incident_versions",
         "SELECT records_json AS stage FROM incident_versions",
         "SELECT * FROM incident_versions",
-        "FROM main.\"incident_versions\"",
+        "SELECT * FROM main.\"incident_versions\"",
         "SELECT v FROM incident_versions AS v",
         "SELECT * EXCLUDE (records_json) FROM incident_versions",
         "SELECT * FROM incident_latest",
@@ -190,6 +190,17 @@ async fn a_viewer_reads_no_text_of_a_report_with_sql_and_an_operator_does() {
     ] {
         let (is_error, text) = analyzed(&handler, "view-tok", sql).await;
         assert!(!is_error, "{sql}: {text}");
+    }
+    // Nor does an error of the run repeat it.
+    for sql in [
+        "WITH x AS MATERIALIZED (SELECT lei, CAST(fields_json AS INTEGER) AS f \
+         FROM incident_versions) SELECT a.lei FROM x AS a, x AS b",
+        "SELECT lei FROM (SELECT lei, CAST(g AS INTEGER) \
+         FROM incident_versions AS t (lei, b, c, d, e, f, g))",
+        "SELECT count(*) FROM (SELECT error(records_json) FROM incident_versions)",
+    ] {
+        let (_, text) = analyzed(&handler, "view-tok", sql).await;
+        assert!(!text.contains(REPORT_TEXT), "{sql}: {text}");
     }
     for token in ["op-tok", "approve-tok", "admin-tok"] {
         for sql in [

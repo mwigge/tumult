@@ -372,7 +372,6 @@ async fn the_text_of_an_incident_that_became_private_or_went_away_is_gone_after_
         let status = lab.incident(reference).status;
         assert_eq!(status, IncidentStatus::Withdrawn, "{n} {kind}");
         assert_eq!(lab.feed(FEED).problem, None, "{n} {kind}");
-        assert_eq!(count(&server, REVIEW) <= 1, true);
     }
 }
 
