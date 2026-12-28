@@ -41,6 +41,11 @@ pub enum Kind {
     Signoz,
     /// Grafana, your own or Grafana Cloud.
     Grafana,
+    /// `PagerDuty`.
+    PagerDuty,
+    /// incident.io.
+    #[serde(rename = "incident_io")]
+    IncidentIo,
 }
 
 impl Kind {
@@ -50,6 +55,8 @@ impl Kind {
         match self {
             Self::Signoz => "SigNoz",
             Self::Grafana => "Grafana",
+            Self::PagerDuty => "PagerDuty",
+            Self::IncidentIo => "incident.io",
         }
     }
 
@@ -62,7 +69,21 @@ impl Kind {
                 "Viewer to read, Editor to write back. With roles of your own, \
                  annotations:read and annotations:create are enough to write back"
             }
+            Self::PagerDuty => {
+                "a read-only API key. Tick Read-only API Key when you make it: it can then change \
+                 nothing"
+            }
+            Self::IncidentIo => {
+                "an API key with only the rights to view: viewer. Give it no right to create, \
+                 edit or manage anything"
+            }
         }
+    }
+
+    /// Whether Tumult only reads this kind of tool, and takes nothing from
+    /// it but its incidents.
+    const fn is_an_incident_tool(self) -> bool {
+        matches!(self, Self::PagerDuty | Self::IncidentIo)
     }
 }
 
@@ -107,6 +128,14 @@ pub struct Connector {
     /// Where Tumult tells the tool of its runs. `None`, when the file does
     /// not turn it on, sends nothing.
     pub write_back: Option<WriteBack>,
+}
+
+impl Connector {
+    /// The tool as a browser reaches it, when the file says so apart from
+    /// `url`: the address of an API has no page for a person.
+    pub(crate) fn pages_of_the_tool(&self) -> Option<Url> {
+        (self.browser_url != self.url).then(|| self.browser_url.clone())
+    }
 }
 
 /// The tools of one operator file.
@@ -316,6 +345,7 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
             "every_minutes is not valid. Write a number from 1 to {MOST_MINUTES}"
         ));
     }
+    gives_what_is_read(&written)?;
     is_for_its_kind(&written)?;
     if let Some(uid) = &written.metrics_source {
         if !is_a_uid(uid) {
@@ -342,6 +372,32 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
     })
 }
 
+/// Refuse to read what this kind of tool does not have, and to write to one
+/// that Tumult only reads.
+fn gives_what_is_read(written: &WrittenConnector) -> Result<(), String> {
+    let tool = written.kind.title();
+    let incidents = written.read.contains(&Feed::Incidents);
+    if !written.kind.is_an_incident_tool() {
+        if incidents {
+            return Err(format!(
+                "Tumult reads no incidents from {tool}. Take incidents out of read"
+            ));
+        }
+        return Ok(());
+    }
+    if written.read.iter().any(|feed| *feed != Feed::Incidents) {
+        return Err(format!(
+            "Tumult reads only incidents from {tool}. Write read = [\"incidents\"]"
+        ));
+    }
+    if written.write_back {
+        return Err(format!(
+            "Tumult only reads from {tool} and sends nothing back. Take write_back out"
+        ));
+    }
+    Ok(())
+}
+
 /// Refuse a field that only another kind of tool has.
 fn is_for_its_kind(written: &WrittenConnector) -> Result<(), String> {
     let of_signoz = [
@@ -353,8 +409,12 @@ fn is_for_its_kind(written: &WrittenConnector) -> Result<(), String> {
         ("write_key_file", written.write_key_file.is_some()),
     ];
     let of_others = match written.kind {
-        Kind::Signoz => of_grafana,
-        Kind::Grafana => of_signoz,
+        Kind::Signoz => of_grafana.to_vec(),
+        Kind::Grafana => of_signoz.to_vec(),
+        Kind::PagerDuty | Kind::IncidentIo => {
+            let link = [("kronika_url", written.kronika_url.is_some())];
+            [&of_signoz[..], &of_grafana[..], &link[..]].concat()
+        }
     };
     for (field, is_there) in of_others {
         if is_there {

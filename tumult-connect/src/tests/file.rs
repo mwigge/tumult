@@ -224,7 +224,10 @@ fn a_key_in_the_wrong_place_is_not_repeated() {
     let relative = refused(&with("/etc/tumult/keys/signoz", KEY));
     assert!(relative.contains("full path"), "{relative}");
     let kind = refused(&with("\"signoz\"", "\"zabbix\""));
-    assert_eq!(kind, "line 4: a value is not `signoz` or `grafana`");
+    assert_eq!(
+        kind,
+        "line 4: a value is not one of `signoz`, `grafana`, `pagerduty`, `incident_io`"
+    );
 }
 
 #[test]
@@ -366,4 +369,78 @@ fn a_field_of_another_kind_of_tool_is_refused() {
         assert!(reason.contains(words), "{words}: {reason}");
     }
     assert!(read(&in_grafana("prom-1_A", &"u".repeat(40))).is_ok());
+}
+
+/// An entry for the incident tool `kind`, with the lines `more`.
+fn incident_tool(kind: &str, more: &str) -> String {
+    format!(
+        "[[connector]]\nname = \"team\"\nkind = \"{kind}\"\nurl = \"https://api.example.com\"\n\
+         environment = \"production\"\nkey_file = \"/key\"\n{more}\n"
+    )
+}
+
+const INCIDENTS: &str = "read = [\"incidents\"]";
+
+#[test]
+fn an_incident_tool_is_read_only_and_gives_incidents() {
+    for (name, kind, title, role) in [
+        (
+            "pagerduty",
+            Kind::PagerDuty,
+            "PagerDuty",
+            "read-only API key",
+        ),
+        (
+            "incident_io",
+            Kind::IncidentIo,
+            "incident.io",
+            "only the rights to view",
+        ),
+    ] {
+        let connectors = read(&incident_tool(name, INCIDENTS)).unwrap();
+        let tool = &connectors.all()[0];
+        assert_eq!((tool.kind, tool.kind.title()), (kind, title));
+        assert!(tool.kind.least_role().contains(role));
+        assert_eq!(tool.read, [Feed::Incidents]);
+        assert_eq!(tool.write_back, None);
+        let off = format!("{INCIDENTS}\nwrite_back = false");
+        assert!(read(&incident_tool(name, &off)).is_ok());
+
+        for (more, words) in [
+            (
+                format!("{INCIDENTS}\nwrite_back = true"),
+                format!(
+                    "Tumult only reads from {title} and sends nothing back. Take write_back out"
+                ),
+            ),
+            (
+                "read = [\"incidents\", \"alerts\"]".into(),
+                format!("Tumult reads only incidents from {title}. Write read = [\"incidents\"]"),
+            ),
+            (
+                format!("{INCIDENTS}\notlp_url = \"https://x.example\""),
+                format!("otlp_url is not for {title}"),
+            ),
+            (
+                format!("{INCIDENTS}\nmetrics_source = \"prom\""),
+                format!("metrics_source is not for {title}"),
+            ),
+            (
+                format!("{INCIDENTS}\nkronika_url = \"https://x.example\""),
+                format!("kronika_url is not for {title}"),
+            ),
+        ] {
+            let told = refused(&incident_tool(name, &more));
+            assert!(told.contains(&words), "{told}");
+        }
+    }
+}
+
+#[test]
+fn incidents_are_read_from_an_incident_tool_only() {
+    for (kind, title) in [("signoz", "SigNoz"), ("grafana", "Grafana")] {
+        let told = refused(&incident_tool(kind, INCIDENTS));
+        let words = format!("Tumult reads no incidents from {title}. Take incidents out of read");
+        assert!(told.contains(&words), "{told}");
+    }
 }

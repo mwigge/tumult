@@ -1,9 +1,10 @@
-//! Tests of the guarded client, of `SigNoz` and of Grafana against a stand-in on
+//! Tests of the guarded client and of each kind of tool against a stand-in on
 //! 127.0.0.1, with a resolver of the test: no test reaches another host.
 
 mod bad_answers;
 mod file;
 mod grafana;
+mod incidents;
 mod reach;
 mod signoz;
 

@@ -64,6 +64,8 @@ pub(crate) struct Client {
     private_address: bool,
     /// `None` for an address that asks for no key.
     key: Option<KeyOf>,
+    /// The kind of answer that a request asks for.
+    accept: &'static str,
     limits: Limits,
     resolver: Arc<dyn Resolve>,
 }
@@ -80,9 +82,16 @@ impl Client {
             base,
             private_address,
             key,
+            accept: "application/json",
             limits,
             resolver,
         }
+    }
+
+    /// The same client for a tool whose requests name the version of its API
+    /// in the kind of answer they ask for.
+    pub(crate) fn that_accepts(self, accept: &'static str) -> Self {
+        Self { accept, ..self }
     }
 
     /// The JSON at `path` below the address of the connector.
@@ -181,7 +190,7 @@ impl Client {
             .map_err(no_client)?;
         let mut request = client
             .request(method.clone(), url)
-            .header(ACCEPT, "application/json");
+            .header(ACCEPT, self.accept);
         if let Some((of, key)) = &key {
             request = request.header(of.header.clone(), key.header(of.before)?);
         }
