@@ -59,6 +59,9 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
                 "  {feed:<11} the key may read them, but the tool warned that its answer is only \
                  a part. Look at the tool: one of its stores may be slow or off"
             ),
+            Access::Without(why) => {
+                crate::outln!("  {feed:<11} the key may read them, but {why}");
+            }
             Access::No(problem) => {
                 crate::outln!("  {feed:<11} not read: {problem}");
                 refused.push(feed);
@@ -67,7 +70,7 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
     }
     match &checked.write_back {
         None => {}
-        Some(Access::Yes | Access::Partial | Access::Nothing(_)) => {
+        Some(Access::Yes | Access::Partial | Access::Nothing(_) | Access::Without(_)) => {
             crate::outln!("  runs        the tool takes them");
         }
         Some(Access::No(problem)) => {
