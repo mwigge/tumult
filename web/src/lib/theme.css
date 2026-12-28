@@ -301,6 +301,50 @@ table.data tr.clickable:hover {
 .table-frame table.data td.num {
     text-align: right;
 }
+/* A framed table whose cells each say a state: a line that is 3:1 on the
+   panel around every cell, and the column of row headers stays in view
+   when the table scrolls sideways. The borders are separate, as a
+   collapsed one does not move with a cell that stays. */
+.table-frame.ruled {
+    border-color: var(--border-input);
+}
+.table-frame.ruled table.data {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.table-frame.ruled table.data tr > :is(th, td) {
+    border: none;
+    border-top: var(--border-width-sm) solid var(--border-input);
+    border-left: var(--border-width-sm) solid var(--border-input);
+    padding: var(--space-2);
+}
+.table-frame.ruled table.data tr > :first-child {
+    border-left: none;
+    border-right: var(--border-width-sm) solid var(--border-input);
+    position: sticky;
+    left: 0;
+    background: var(--bg-panel);
+    min-width: 96px;
+    overflow-wrap: anywhere;
+}
+.table-frame.ruled table.data tr > :nth-child(2) {
+    border-left: none;
+}
+.table-frame.ruled table.data thead tr:first-child > th {
+    border-top: none;
+}
+.table-frame.ruled table.data thead th {
+    background: var(--bg-panel);
+    text-transform: none;
+    letter-spacing: normal;
+    white-space: normal;
+}
+/* The line over a table that says what it shows. */
+.table-lead {
+    margin: 0 0 var(--space-3);
+    color: var(--text-dim);
+    font-size: var(--font-size-xs);
+}
 /* The link or the button in the cell that names a row that opens, so that
    the keyboard opens the row too (see rows.ts). It looks as the text of
    the cell: the row already shows that it opens. */

@@ -6,7 +6,7 @@
     import type { Overview } from '#lib/types.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { LegendItem } from '#lib/legend.js';
-    import { outcomeBars, outcomeLegend } from '#lib/overlays.js';
+    import { outcomeBarLegend, outcomeBars } from '#lib/overlays.js';
     import ChartLegend from '#lib/components/ChartLegend.svelte';
     import KpiCard from '#lib/components/KpiCard.svelte';
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
@@ -52,7 +52,7 @@
     // What the colours of the per-day chart stand for: the outcome of the
     // runs of each part of a bar, or the two ends of the calendar scale.
     const perDayLegend: LegendItem[] = $derived.by(() => {
-        if (range === '24h') return [{ label: 'runs by outcome:' }, ...outcomeLegend(tokens)];
+        if (range === '24h') return [{ label: 'runs by outcome:' }, ...outcomeBarLegend(tokens)];
         return [
             { label: 'runs per day:' },
             { label: '0', color: calendarHues[0] },
@@ -124,7 +124,6 @@
                             : f.fault_type,
                         value: f.count,
                     })),
-                    color: [tokens.warn, tokens.accent, tokens.fail, tokens.ok],
                 },
             ],
         };

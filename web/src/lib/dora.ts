@@ -276,10 +276,11 @@ export const heatmapHeight = (rows: number) => 70 + Math.max(rows, 1) * 34;
  */
 export function componentsOption(m: MaturityReport, theme: ChartTheme): EChartsCoreOption {
     const t = chartTokens(theme);
-    const names = COMPONENTS.map(
-        (c) => `${c.label} (${c.letter}) · weight ${m.weights[c.key].toFixed(2)}`,
-    );
     const capped = m.cap.component;
+    const names = COMPONENTS.map((c) => {
+        const name = `${c.label} (${c.letter}) · weight ${m.weights[c.key].toFixed(2)}`;
+        return capped === c.key ? `${name}\ncaps the level` : name;
+    });
     const data = COMPONENTS.map((c) => {
         const value = m.components[c.key];
         const state = m.component_states[c.key]?.state ?? 'unknown';

@@ -71,6 +71,17 @@ const shared = tokens.dark.chart;
 
 /** Text on a bright fill, such as a heatmap cell or a treemap tile. */
 export const INK_ON_FILL: string = shared['ink-on-fill'];
+/**
+ * The stripes over the bars of what failed, so that they are found without
+ * their colour: thin lines at a slant, as the legend mark `stripes`.
+ */
+export const STRIPES = {
+    symbol: 'rect',
+    color: INK_ON_FILL,
+    dashArrayX: [1, 0],
+    dashArrayY: [1.5, 5],
+    rotation: -Math.PI / 4,
+};
 /** The dot of a tooltip row whose colour is not one CSS can write. */
 export const NEUTRAL_DOT: string = shared['neutral-dot'];
 /** The bands of a score, and the coverage of a DORA cell from low to high. */

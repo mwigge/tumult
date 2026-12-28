@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { COVERAGE_STATES } from './coverage';
+import { VERDICT_STATES } from './objectives';
 import { tokens } from './tokens.gen';
 
 // WCAG 2.2 AA contrast in both themes (plan decision D6), from the colour
@@ -292,6 +294,45 @@ describe('the contrast of the colour roles', () => {
             }));
 
             expect(below(labels)).toEqual([]);
+        });
+
+        it(`draws the sign of each state of a table 3:1 or more, ${theme} theme`, () => {
+            const looks = [...Object.values(COVERAGE_STATES), ...Object.values(VERDICT_STATES)];
+            const pairs = looks.flatMap(({ word, color, filled }) => [
+                { what: `the colour of ${word} on bg-panel`, fg: color, bg: panel, bar: 3 },
+                {
+                    what: `the sign of ${word}`,
+                    fg: filled ? chart['ink-on-fill'] : color,
+                    bg: filled ? color : panel,
+                    bar: 3,
+                },
+            ]);
+
+            expect(looks).toHaveLength(6);
+            expect(below(pairs)).toEqual([]);
+        });
+
+        it(`draws the edge of every cell of a ruled table 3:1 or more on the panel, ${theme} theme`, () => {
+            const ruled = RULES.filter(
+                (rule) =>
+                    rule.file === THEME_CSS && rule.selectors.some((s) => s.includes('.ruled')),
+            );
+            const edges = ruled.flatMap((rule) =>
+                rule.declarations.flatMap((declaration) =>
+                    declaration.startsWith('border')
+                        ? [...declaration.matchAll(/var\(--(border(?!-width)[a-z-]*)\)/g)]
+                        : [],
+                ),
+            );
+            const pairs = edges.map(([, name]) => ({
+                what: name,
+                fg: role[name],
+                bg: panel,
+                bar: 3,
+            }));
+
+            expect(pairs.length).toBeGreaterThanOrEqual(3);
+            expect(below(pairs)).toEqual([]);
         });
 
         it(`draws every Star Map node and relation 3:1 or more on the panel, ${theme} theme`, () => {

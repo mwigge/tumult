@@ -38,7 +38,6 @@ const COLOURS = {
         bg: '#0b0e11',
         scale: ['#1c242c', '#3a6a91', '#5eb1ef'],
         accent: '#5eb1ef',
-        status: ['#fb504e', '#f59e0b', '#34d399'],
         series: ['#5eb1ef', '#E69F00', '#009E73', '#CC79A7', '#56B4E9', '#D55E00', '#F0E442'],
     },
     light: {
@@ -50,7 +49,6 @@ const COLOURS = {
         bg: '#f4f6f8',
         scale: ['#e9eef2', '#4a7ba4', '#1f6fb2'],
         accent: '#1f6fb2',
-        status: ['#be3729', '#ab4d04', '#097852'],
         // The Okabe-Ito hues that are below 3:1 on white are darker in light.
         series: ['#1f6fb2', '#c28600', '#009E73', '#CC79A7', '#1d9ae0', '#D55E00', '#9e940d'],
     },
@@ -83,12 +81,10 @@ const frameOf = (page: Page, id: string) =>
             axisLine?: { lineStyle?: Colour };
             axisLabel?: Colour;
             splitLine?: { lineStyle?: Colour };
-            axisName?: Colour;
         }
         interface Option {
             xAxis?: Axis[];
             yAxis?: Axis[];
-            radar?: Axis[];
             legend?: { textStyle?: Colour }[];
             series?: {
                 itemStyle?: { borderColor?: string };
@@ -105,13 +101,11 @@ const frameOf = (page: Page, id: string) =>
             .__tumultCharts;
         const o = charts?.[chart] as Option | undefined;
         if (!o?.series?.length) return null;
-        // A radar chart has its grid and axes on the radar, not on x and y.
-        const radar = o.radar?.[0];
         const marked = o.series.find((s) => s.markLine)?.markLine;
         const frame: Frame = {
-            grid: (o.yAxis?.[0] ?? radar)?.splitLine?.lineStyle?.color,
-            axis: (o.xAxis?.[0] ?? radar)?.axisLine?.lineStyle?.color,
-            label: o.xAxis?.[0]?.axisLabel?.color ?? radar?.axisName?.color,
+            grid: o.yAxis?.[0]?.splitLine?.lineStyle?.color,
+            axis: o.xAxis?.[0]?.axisLine?.lineStyle?.color,
+            label: o.xAxis?.[0]?.axisLabel?.color,
             legend: o.legend?.[0]?.textStyle?.color,
             border: o.series[0]?.itemStyle?.borderColor,
             calendar: o.calendar?.[0]?.itemStyle?.borderColor,
@@ -137,9 +131,6 @@ function framesIn(theme: Theme): Record<string, Frame> {
         metric: { ...axes, legend: c.text },
         'trace-durations': axes,
         'score-treemap': { border: c.bg, tooltip: c.tooltip },
-        coverage: { ...axes, scale: c.status },
-        'coverage-radar': { ...axes, line: c.accent },
-        nfr: { ...axes, scale: c.status },
         trend: { ...axes, line: c.text },
         perf: { ...axes, legend: c.text, mark: c.axis, markLabel: c.text, series: c.series },
     };
@@ -151,16 +142,12 @@ async function expectFrame(page: Page, id: string, theme: Theme) {
         .toMatchObject({ font: FONT, ...framesIn(theme)[id] });
 }
 
-// The coverage heatmap and radar and the objectives of the Resilience page.
-const RESILIENCE = ['coverage', 'coverage-radar', 'nfr'];
-
 const PAGES: { path: string; charts: string[] }[] = [
     { path: '/', charts: ['per-day', 'faults'] },
     { path: '/logs', charts: ['log-volume'] },
     { path: '/metrics?name=requests', charts: ['metric'] },
     { path: '/traces', charts: ['trace-durations'] },
     { path: '/scores', charts: ['score-treemap'] },
-    { path: '/resilience', charts: RESILIENCE },
     { path: '/performance?target=checkout&env=demo', charts: ['perf'] },
 ];
 
@@ -222,7 +209,6 @@ async function expectPicked(page: Page, path: string, charts: string[]) {
 
 const PICKED: { name: string; path: string; charts: string[] }[] = [
     { name: 'the overview', path: '/', charts: ['per-day', 'faults'] },
-    { name: 'the Resilience page', path: '/resilience', charts: RESILIENCE },
     {
         name: 'the Performance page',
         path: '/performance?target=checkout&env=demo',

@@ -159,7 +159,7 @@ async function logCharts(page: Page) {
 
 const DRAWN: { name: string; charts: string[] }[] = [
     { name: 'overview', charts: ['per-day', 'faults'] },
-    { name: 'resilience', charts: ['coverage', 'coverage-radar', 'trend'] },
+    { name: 'resilience', charts: ['trend'] },
 ];
 
 for (const { name, charts } of DRAWN) {

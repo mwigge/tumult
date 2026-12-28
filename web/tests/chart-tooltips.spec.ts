@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import { EVIL, expectShownAsText, installChartHooks, showTip } from './charts';
@@ -140,7 +140,7 @@ test('scores: a unit with markup in its path and band is text in the treemap too
     await expectShownAsText(page, tip, 'coverage 1/2');
 });
 
-test('resilience: targets, disciplines and objectives with markup are text in every tooltip', async ({
+test('resilience: targets, disciplines and objectives with markup are text in the tables', async ({
     page,
 }) => {
     const coverage = {
@@ -180,46 +180,12 @@ test('resilience: targets, disciplines and objectives with markup are text in ev
         '/api/risks': { as_of_ns: 1, risks: [], suppressed: [], summary, coverage },
     });
     await page.goto('/resilience');
-    const covered = await showTip(page, 'coverage', { seriesIndex: 0, cell: [0, 0] });
-    await expectShownAsText(page, covered, `${EVIL} · ${EVIL}`);
-    await expectShownAsText(page, covered, 'stale');
-    // The radar has ECharts' own tooltip, which names each discipline.
-    const radar = await showTip(page, 'coverage-radar', { seriesIndex: 0, dataIndex: 0 });
-    await expectShownAsText(page, radar);
-    const objective = await showTip(page, 'nfr', { seriesIndex: 0, cell: [0, 0] });
-    await expectShownAsText(page, objective, `${EVIL} · ${EVIL} (${EVIL})`);
-    await expectShownAsText(page, objective, `${EVIL} · observed 180 vs 250 · margin 70`);
-});
-
-test('resilience: the numbers of an objective in its tooltip are rounded as on the run page', async ({
-    page,
-}) => {
-    const coverage = { kinds: [], targets: [], portfolio: [] };
-    const summary = { total: 0, critical: 0, high: 0, medium: 0, low: 0, suppressed: 0 };
-    const nfr = {
-        target: 'ledger',
-        environment: 'prod',
-        experiment: 'failover',
-        nfr_id: 'rto',
-        kind: 'rto',
-        state: 'breached',
-        criticality: 'blocking',
-        threshold: 0.1 + 0.2,
-        observed: 2.5174061799999996,
-        margin: 0.30000000000000004 - 2.5174061799999996,
-    };
-    await mock(page, {
-        '/api/posture': {
-            as_of_ns: 1,
-            posture: { score: 50, band: 'fair', targets: [] },
-            summary,
-            coverage,
-            top_risks: [],
-            nfrs: [nfr],
-        },
-        '/api/risks': { as_of_ns: 1, risks: [], suppressed: [], summary, coverage },
-    });
-    await page.goto('/resilience');
-    const objective = await showTip(page, 'nfr', { seriesIndex: 0, cell: [0, 0] });
-    await expectShownAsText(page, objective, 'breached · observed 2.517 vs 0.3 · margin -2.217');
+    const tables = page.locator('.table-frame.ruled');
+    await expect(tables.nth(0).getByRole('columnheader', { name: EVIL })).toBeVisible();
+    await expect(tables.nth(0).getByRole('rowheader', { name: EVIL })).toBeVisible();
+    await expect(tables.nth(1).getByRole('cell', { name: EVIL })).toContainText(EVIL);
+    await expect(page.locator('img[src="x"]')).toHaveCount(0);
+    expect(
+        await page.evaluate(() => (window as Window & { __xss?: number }).__xss),
+    ).toBeUndefined();
 });

@@ -4,6 +4,7 @@ import { chartTokens } from '#lib/echarts.js';
 import {
     experimentOverlay,
     labelGap,
+    outcomeBarLegend,
     outcomeBars,
     outcomeColor,
     outcomeLegend,
@@ -245,5 +246,19 @@ describe('outcomeBars', () => {
                 parts.map((part) => ({ label: part.name, color: part.itemStyle.color })),
             ).toEqual(outcomeLegend(tokens));
         }
+    });
+
+    it('GIVEN a failed run WHEN stacked THEN its part has stripes in the bar and in the legend', () => {
+        const parts = outcomeBars(days, DARK) as { itemStyle: { decal?: object } }[];
+        expect(parts.map((part) => part.itemStyle.decal !== undefined)).toEqual([
+            false,
+            true,
+            false,
+        ]);
+        expect(outcomeBarLegend(DARK).map((item) => item.mark)).toEqual([
+            undefined,
+            'stripes',
+            undefined,
+        ]);
     });
 });

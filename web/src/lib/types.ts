@@ -2289,7 +2289,7 @@ export interface TargetPosture {
 }
 
 /** One objective verdict from the latest run of an experiment, for the
-    NFR heatmap (targets × objectives, hue = margin). */
+    table of objectives. */
 export interface NfrCell {
     target: string;
     environment: string | null;

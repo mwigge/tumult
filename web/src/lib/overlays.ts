@@ -9,6 +9,7 @@
 // width, so the Overview draws its runs per day as bars split by outcome
 // (`outcomeBars`), under the same legend.
 
+import { STRIPES } from '#lib/chart-theme.js';
 import type { chartTokens, EChartsCoreOption } from '#lib/echarts.js';
 import type { LegendItem } from '#lib/legend.js';
 import { RUN_TONE, runTone, type Tone } from '#lib/tone.js';
@@ -52,6 +53,10 @@ export function outcomeLegend(t: OverlayTokens): LegendItem[] {
     });
 }
 
+/** The legend of `outcomeBars`: the failed part has stripes, there as in the bar. */
+export const outcomeBarLegend = (t: OverlayTokens): LegendItem[] =>
+    outcomeLegend(t).map((item) => (item.color === t.fail ? { ...item, mark: 'stripes' } : item));
+
 /** The parts of a bar of runs, bottom up: each count of `DayRuns` and its tone. */
 const PARTS: { key: 'pass' | 'fail' | 'no_evidence'; tone: Tone }[] = [
     { key: 'pass', tone: 'ok' },
@@ -62,7 +67,7 @@ const PARTS: { key: 'pass' | 'fail' | 'no_evidence'; tone: Tone }[] = [
 /**
  * The runs of each day as one bar, split by outcome: the runs that passed,
  * failed, or prove nothing. Each part has the colour and the words of its
- * item of `outcomeLegend`, in the tokens `t`.
+ * item of `outcomeBarLegend`, in the tokens `t`.
  */
 export function outcomeBars(days: DayRuns[], t: OverlayTokens): Series[] {
     return PARTS.map(
@@ -72,7 +77,10 @@ export function outcomeBars(days: DayRuns[], t: OverlayTokens): Series[] {
                 name: toneWords(tone).join(', '),
                 stack: 'runs',
                 data: days.map((day) => day[key]),
-                itemStyle: { color: toneColor(tone, t) },
+                itemStyle: {
+                    color: toneColor(tone, t),
+                    ...(tone === 'fail' ? { decal: STRIPES } : {}),
+                },
                 barMaxWidth: 44,
             }) as Series,
     );

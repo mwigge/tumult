@@ -23,13 +23,8 @@
     let theme = $state(chartTheme());
     onMount(() => followTheme((next) => (theme = next)));
     const tokens = $derived(chartTokens(theme));
-    const palette = $derived([
-        tokens.accent,
-        tokens.ok,
-        tokens.warn,
-        tokens.fail,
-        ...tokens.extraSeries,
-    ]);
+    // A series is a name and no verdict: its colour is none of ok, warn or fail.
+    const palette = $derived([...tokens.series, ...tokens.extraSeries]);
 
     const filters = $derived({
         name: page.url.searchParams.get('name') ?? '',
