@@ -16,6 +16,7 @@ mod generate;
 mod knowledge;
 mod load;
 mod ownership;
+mod refusal;
 mod registered;
 mod rules;
 mod summary;
@@ -36,6 +37,7 @@ pub use generate::{
     DEFAULT_LIMIT, MAX_LIMIT, NOT_OFFERED_MAX,
 };
 pub use knowledge::{FaultRun, Knowledge, Loaded, Peak, SloOn};
+pub use refusal::Refusal;
 pub use registered::{
     registered_targets, suggest, target_of_definition, Lake, Readers, Registered,
 };

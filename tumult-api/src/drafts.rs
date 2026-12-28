@@ -118,7 +118,7 @@ async fn drafted(
             "no candidate with this id that you may see. Ask for the candidates again: a run \
              since may have answered it",
         ),
-        NotDrafted::Refused(reason) => unprocessable(reason),
+        NotDrafted::Refused(reason) => unprocessable(reason.to_string()),
     })
 }
 

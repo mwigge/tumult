@@ -292,7 +292,7 @@ fn outcome(table: &FitTable, file: &str) -> Result<Kept, String> {
             .not_offered
             .iter()
             .find(|n| n.function == function)
-            .map(|n| n.reason.clone())
+            .map(|n| n.reason.to_string())
             .or_else(|| table.never_offered(&fault.0, &fault.1).map(str::to_string))
             .unwrap_or_else(|| "no candidate".to_string());
         return Err(format!("{function} not offered: {why}"));

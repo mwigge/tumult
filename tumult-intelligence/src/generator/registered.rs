@@ -26,6 +26,7 @@ use super::ownership::{
     is_its_address, leave_out_other_systems, share_how_they_are_reached, take_its_server, StepRead,
     OF_NO_SERVER,
 };
+use super::refusal::Refusal;
 use super::rules::Fired;
 use super::target::{secret_in_address, Check, Table, Target};
 
@@ -530,13 +531,16 @@ impl Lake {
         };
         let environment = of(self)?.environment.value;
         let mut there = Self::read(&self.path, std::slice::from_ref(&environment))
-            .map_err(NotDrafted::Refused)?;
+            .map_err(|why| NotDrafted::Refused(Refusal::new(why, "Try again")))?;
         there.knowledge.as_of_ns = self.knowledge.as_of_ns;
         let mut candidate = match of(&there) {
             Err(NotDrafted::NoSuchCandidate) => {
-                return Err(NotDrafted::Refused(format!(
-                    "the reason for it names no environment, and a draft for {environment} says \
-                     only what holds there. Run it in {environment} once, or write the file"
+                return Err(NotDrafted::Refused(Refusal::new(
+                    format!(
+                        "the reason for it names no environment, and a draft for {environment} \
+                         says only what holds there"
+                    ),
+                    format!("Run it in {environment} once, or write the file"),
                 )))
             }
             drafted => drafted?,

@@ -191,7 +191,7 @@ fn passes(planned: Option<Planned>, reads: Reads) -> String {
 
 /// `seconds` as a person says it: `4 seconds`, `100 milliseconds` or `2
 /// minutes`.
-fn lasts(seconds: f64) -> String {
+pub(super) fn lasts(seconds: f64) -> String {
     let (many, one) = if seconds < 1.0 {
         ((seconds * 1_000.0).round(), "millisecond")
     } else if seconds >= 60.0 && seconds % 60.0 == 0.0 {

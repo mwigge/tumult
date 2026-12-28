@@ -5,8 +5,8 @@ symptoms[19]:
     tests[1]:
       - class: container
         function: "tumult-containers::kill-container"
-    no_test: "Tumult can take down a container that it knows by name. For this kind of system it has no such fault with a sure way back"
-    what_to_do: "Name the container of the service in a step of its experiment, or write the test yourself"
+    no_test: "Tumult can take down only a container that it knows by name, and it knows none of this service"
+    what_to_do: "Name the container of the service in a step of its experiment"
   - id: hangs
     says: "it does not answer, or is not healthy"
     words[23]: "not ready",unhealthy,"not healthy",unresponsive,"not responding","not answering",unreachable,"probe failed","health check failed","healthcheck failed","healthcheck failing","no response",timeout,timeouts,"timed out",hang,hangs,hanging,stuck,frozen,"cluster state not ok","low uptime","container waiting"
@@ -15,8 +15,8 @@ symptoms[19]:
         function: "tumult-db-redis::block-clients"
       - class: container
         function: "tumult-containers::pause-container"
-    no_test: "Tumult can freeze a container that it knows by name. For this kind of system it has no such fault with a sure way back"
-    what_to_do: "Name the container of the service in a step of its experiment, or write the test yourself"
+    no_test: "Tumult can freeze only a container that it knows by name, and it knows none of this service"
+    what_to_do: "Name the container of the service in a step of its experiment"
   - id: connections-full
     says: "it has too many connections"
     words[15]: "too many connections","max connections","max connections reached","connections exhausted","connection exhaustion","connection pool exhausted","pool exhausted","connection limit","connections limit","rejected connections","connections high","high connections","connections near limit","connection saturation","connections saturated"
@@ -24,7 +24,7 @@ symptoms[19]:
       - class: postgres
         function: "tumult-db-postgres::exhaust-connections"
     no_test: "Tumult can fill up the connections of PostgreSQL only"
-    what_to_do: "For another database, write a load test of the service that uses it"
+    what_to_do: "Write a load test of the service that uses this database"
   - id: connections-lost
     says: "it loses connections"
     words[14]: "connection lost","connections lost","lost connection","lost connections","connection reset","connections reset","connection dropped","connections dropped","connection errors","aborted connections","connections aborted","broken connections",disconnected,"connection terminated"
@@ -103,7 +103,7 @@ symptoms[19]:
     says: "a copy of its data is late, or another server leads"
     words[17]: "replication lag","replica lag","replication broken","replication slot","replication role changed",replication,replicas,"disconnected slaves","missing master","too many masters","master link down","slave replication lag","slave io thread not running","slave sql thread not running",failover,"split brain","out of sync"
     no_test: "A failover changes which server leads, so a person plans it"
-    what_to_do: "Plan a recovery test on the page Recovery"
+    what_to_do: "Plan a recovery test on the page Disaster recovery"
   - id: queue
     says: "messages wait in a queue"
     words[10]: "consumer lag","consumer group lag","group lag","queue length","queue depth","queue size","queue full","queue lag",backlog,"messages waiting"
@@ -113,12 +113,12 @@ symptoms[19]:
     says: "a certificate ends, or has ended"
     words[7]: certificate,certificates,cert,certs,"ssl certificate","tls certificate","certificate expired"
     no_test: "A certificate test needs the file of one certificate, which an alert does not name"
-    what_to_do: "Write the test yourself with tumult-timewarp"
+    what_to_do: "Write the test yourself with the plugin tumult-timewarp, and name the file of the certificate"
   - id: clock
     says: "its clock is wrong"
     words[6]: "clock skew","clock drift","time drift","clock not synchronising","clock not synchronized","ntp"
     no_test: "The clock tools change the time of one command, not the clock of a service"
-    what_to_do: "Write the test yourself with tumult-timewarp"
+    what_to_do: "Write a test of one command yourself, with the plugin tumult-timewarp"
   - id: errors
     says: "it answers with errors"
     words[14]: "error rate","high error rate","error rate high","5xx","4xx",errors,"high errors","error budget","error budget burn","burn rate","http failure","success rate","availability low","failed requests"

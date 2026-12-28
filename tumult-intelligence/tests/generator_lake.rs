@@ -236,7 +236,10 @@ fn user_of(definitions: &[Experiment], title: &str) -> Result<(String, String), 
     let not = not
         .clone()
         .find(|n| n.function == KILL && n.target == target);
-    Err(not.unwrap_or_else(|| panic!("{found:#?}")).reason.clone())
+    Err(not
+        .unwrap_or_else(|| panic!("{found:#?}"))
+        .reason
+        .to_string())
 }
 
 #[test]
@@ -358,7 +361,7 @@ fn a_server_that_asks_for_a_password_or_a_value_of_the_configuration_gets_no_dra
         "{by_password}"
     );
     assert!(
-        by_password.contains("Write this experiment yourself"),
+        by_password.contains("Write this test yourself"),
         "{by_password}"
     );
     assert!(!by_password.contains("hunter2"), "{by_password}");
@@ -520,7 +523,7 @@ fn the_reasons_of_a_draft_hold_nothing_of_another_environment() {
     assert_eq!(rules(&suggested), [FINDING_WITHOUT_RETEST]);
     let refused = lake.draft(&suggested.id, &values(&[])).unwrap_err();
     assert!(
-        matches!(&refused, NotDrafted::Refused(why) if why.contains("names no environment")),
+        matches!(&refused, NotDrafted::Refused(why) if why.why.contains("names no environment")),
         "{refused:?}"
     );
 }
@@ -545,9 +548,8 @@ fn a_draft_sets_only_how_hard_and_how_long_the_fault_acts() {
         (set.value.as_str(), set.source.as_str()),
         ("20", "the one who asked for the draft")
     );
-    let said = " This draft sets duration to 20.";
-    assert!(longer.blast_radius.ends_with(said), "{longer:?}");
-    assert!(!plain.blast_radius.contains("This draft sets"), "{plain:?}");
+    let said = "Freeze cache for 20 seconds.";
+    assert!(longer.blast_radius.contains(said), "{longer:?}");
     let read = tumult_core::engine::parse_experiment(&longer.draft).unwrap();
     let Provider::Script { arguments, .. } = &read.method[0].provider else {
         panic!("{read:?}");
@@ -574,6 +576,7 @@ fn a_draft_sets_only_how_hard_and_how_long_the_fault_acts() {
         let Err(NotDrafted::Refused(why)) = refused else {
             panic!("{name}={value}: {refused:?}");
         };
+        let why = why.to_string();
         assert!(why.contains("duration"), "it says what to set: {why}");
         assert!(value.len() < 3 || !why.contains(value), "{why}");
     }
@@ -610,10 +613,7 @@ fn a_name_from_outside_stays_text_and_one_that_a_run_would_fill_in_gives_no_draf
     let candidate = hang(&made.seen_by(&["staging"]));
     let read = tumult_core::engine::parse_experiment(&candidate.draft).unwrap();
     assert_eq!(read.target.unwrap().system, told);
-    assert_eq!(
-        read.title,
-        format!("simulate-hang on {told}: back within 15 s")
-    );
+    assert_eq!(read.title, format!("Freeze {told} for 5 seconds"));
 
     for (title, system, environment) in [
         ("a drill", "${secrets.db.password}", "staging"),
@@ -627,7 +627,7 @@ fn a_name_from_outside_stays_text_and_one_that_a_run_would_fill_in_gives_no_draf
         let [refused] = generated.not_offered.as_slice() else {
             panic!("{generated:#?}");
         };
-        assert!(refused.reason.contains("fill in"), "{refused:?}");
+        assert!(refused.reason.why.contains("fill in"), "{refused:?}");
     }
 }
 

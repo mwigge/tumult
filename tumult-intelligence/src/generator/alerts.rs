@@ -18,6 +18,7 @@ use super::fit::{FitTable, FunctionKind, TableError, TargetClass};
 use super::generate::Candidate;
 use super::knowledge::Knowledge;
 use super::load::LOAD;
+use super::refusal::Refusal;
 use super::rules::{last_load_on, last_pass_of};
 
 /// The table: one row for each symptom.
@@ -550,23 +551,23 @@ impl AlertSuggestions {
 }
 
 /// Why there is no test for `symptom` on a service, for the reasons `refused`
-/// that the generator gave.
-pub(super) fn no_test(symptom: &Symptom, refused: &BTreeSet<String>) -> NoTest {
-    if refused.is_empty() {
+/// that the generator gave. One reason is told: with several a reader could
+/// not tell which advice is for which, and what mends one gives a test.
+pub(super) fn no_test(symptom: &Symptom, refused: &BTreeSet<Refusal>) -> NoTest {
+    let Some(first) = refused.first() else {
         let Symptom {
             no_test,
             what_to_do,
             ..
         } = symptom;
         return NoTest::new(format!("{no_test}."), format!("{what_to_do}."));
-    }
-    let why: Vec<&str> = refused.iter().map(String::as_str).collect();
+    };
     NoTest::new(
         format!(
             "Tumult can not aim the test at this service: {}.",
-            why.join("; ")
+            first.why
         ),
-        "Read why, and change its experiment.",
+        format!("{}.", first.what_to_do),
     )
 }
 

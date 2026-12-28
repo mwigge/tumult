@@ -74,6 +74,20 @@ impl TargetClass {
         }
     }
 
+    /// What a person calls a target of the class.
+    pub(super) fn in_words(self) -> &'static str {
+        match self {
+            Self::Postgres => "PostgreSQL database",
+            Self::Mysql => "MySQL database",
+            Self::Redis => "Redis server",
+            Self::KafkaBroker => "Kafka broker",
+            Self::Container => "container",
+            Self::K8sWorkload => "Kubernetes workload",
+            Self::HttpService => "HTTP service",
+            Self::Host => "host",
+        }
+    }
+
     /// The class of the name `name`.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {

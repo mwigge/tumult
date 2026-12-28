@@ -336,7 +336,8 @@ fn a_fault_that_can_not_be_aimed_is_not_offered_and_says_why() {
         .expect("kill-connections is named");
     assert!(
         kill.reason
-            .contains("Tumult knows no container or host of it. Name one in a step"),
+            .why
+            .contains("Tumult knows no container or host of"),
         "{}",
         kill.reason
     );
@@ -345,7 +346,11 @@ fn a_fault_that_can_not_be_aimed_is_not_offered_and_says_why() {
         .iter()
         .find(|n| n.function == "tumult-db-postgres::inject-latency")
         .expect("inject-latency is named");
-    assert!(inject.reason.contains("pg_database"), "{}", inject.reason);
+    assert!(
+        inject.reason.why.contains("pg_database"),
+        "{}",
+        inject.reason
+    );
 }
 
 #[test]
@@ -460,7 +465,7 @@ fn a_node_whose_host_is_this_machine_gets_no_fault_and_a_named_container_still_d
             .find(|n| n.function == "tumult-db-redis::block-clients")
             .unwrap_or_else(|| panic!("{host}: block-clients is named"));
         assert!(
-            block.reason.contains("the machine that runs Tumult"),
+            block.reason.why.contains("the machine that runs Tumult"),
             "{host}: {}",
             block.reason
         );

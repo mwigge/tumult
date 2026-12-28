@@ -198,7 +198,10 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
     let drafted = lake.draft(&candidate.id, &longer).unwrap();
     let read = tumult_core::engine::parse_experiment(&drafted.draft).unwrap();
     assert_eq!(read.kind, TestKind::Performance);
-    assert_eq!(read.title, "the busiest minute of cart");
+    assert_eq!(
+        read.title,
+        "Send cart the traffic of its busiest minute for 5 minutes"
+    );
     assert_eq!(read.tags, ["load", "generated"]);
     assert_eq!(
         read.description.as_ref(),
@@ -237,7 +240,9 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
     };
     assert_eq!(arguments["seconds"], 300);
     assert_eq!(read.guards.len(), 1);
-    assert!(drafted.blast_radius.contains("at most 6 users for 300 s"));
+    assert!(drafted
+        .blast_radius
+        .contains("at most 6 users for 5 minutes"));
 }
 
 #[test]
@@ -347,7 +352,7 @@ fn a_service_with_little_traffic_no_address_or_this_machine_gets_no_load() {
             panic!("{generated:#?}");
         };
         assert_eq!(refused.function, "load::oha");
-        assert!(refused.reason.contains(said), "{refused:?}");
+        assert!(refused.reason.why.contains(said), "{refused:?}");
     }
 }
 

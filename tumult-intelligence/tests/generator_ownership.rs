@@ -111,7 +111,10 @@ fn no_pause(not: &[NotOffered], target: &str) -> String {
     let of_it = not
         .iter()
         .find(|n| n.target == target && n.function == PAUSE);
-    let why = of_it.unwrap_or_else(|| panic!("{not:#?}")).reason.clone();
+    let why = of_it
+        .unwrap_or_else(|| panic!("{not:#?}"))
+        .reason
+        .to_string();
     assert!(!why.contains("truncated"), "{why}");
     why
 }
@@ -778,7 +781,10 @@ fn a_container_and_a_host_are_one_server_only_by_the_same_name() {
     assert_eq!(aimed_at(&found, "cache-1").len(), 2, "{found:#?}");
     assert_eq!(aimed_at(&found, "10.0.0.7"), []);
     let hang = not.iter().find(|n| n.function.ends_with("simulate-hang"));
-    let why = &hang.expect("a reason for the fault by address").reason;
+    let why = hang
+        .expect("a reason for the fault by address")
+        .reason
+        .to_string();
     assert!(why.contains("two servers, cache-1 and 10.0.0.7"), "{why}");
 }
 
@@ -870,13 +876,13 @@ fn an_application_without_a_check_of_its_own_is_not_called_healthy() {
         let kill = kill.unwrap();
         assert_eq!(kill.probe.function, "tumult-containers::container-status");
         let draft = tumult_core::engine::parse_experiment(&kill.draft).unwrap();
-        assert!(
-            draft.title.contains("its container runs again"),
-            "{}",
-            draft.title
+        assert_eq!(
+            kill.summary.passes,
+            "Its container must run again within 10 seconds."
         );
         let said = &kill.proves.hypothesis;
-        assert!(said.contains("the container of web runs again"), "{said}");
+        assert_eq!(draft.description.as_ref(), Some(said));
+        assert!(said.contains("The container of web runs again"), "{said}");
         assert!(
             said.contains("does not look at the health of web"),
             "{said}"

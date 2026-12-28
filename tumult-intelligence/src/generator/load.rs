@@ -12,10 +12,11 @@ use tumult_plugin::discovery::DiscoveryReport;
 
 use super::draft::{
     activity, declared, guard, names_this_machine, passes_every_check, probe_step, Draft,
-    SetArgument, Step, GUARD_BREACHES, SET_BY_THE_CALLER,
+    SetArgument, Step, ANOTHER_VALUE, GUARD_BREACHES, SET_BY_THE_CALLER,
 };
 use super::fit::{FitTable, MaySet, Property};
 use super::knowledge::Peak;
+use super::refusal::Refusal;
 use super::summary;
 use super::target::Target;
 
@@ -82,9 +83,12 @@ pub(crate) fn may_set() -> Vec<MaySet> {
 }
 
 /// The seconds of the load: what a caller set, else the default.
-fn duration(values: &BTreeMap<String, String>) -> Result<(i64, &'static str), String> {
+fn duration(values: &BTreeMap<String, String>) -> Result<(i64, &'static str), Refusal> {
     if values.keys().any(|name| name != "duration_s") {
-        return Err(format!("values may set only duration_s of {LOAD}"));
+        return Err(Refusal::new(
+            format!("values may set only duration_s of {LOAD}"),
+            "Leave the others out",
+        ));
     }
     let Some(asked) = values.get("duration_s") else {
         return Ok((DURATION_S, "a rule of the generator"));
@@ -95,7 +99,12 @@ fn duration(values: &BTreeMap<String, String>) -> Result<(i64, &'static str), St
         .filter(|seconds| (MIN_DURATION_S..=MAX_DURATION_S).contains(seconds))
         .map(|seconds| (seconds, SET_BY_THE_CALLER))
         .ok_or_else(|| {
-            format!("duration_s: it must be a whole number, {MIN_DURATION_S} to {MAX_DURATION_S}")
+            Refusal::new(
+                format!(
+                    "duration_s: it must be a whole number, {MIN_DURATION_S} to {MAX_DURATION_S}"
+                ),
+                ANOTHER_VALUE,
+            )
         })
 }
 
@@ -114,7 +123,7 @@ pub(crate) fn draft(
     table: &FitTable,
     plugins: &DiscoveryReport,
     values: &BTreeMap<String, String>,
-) -> Result<Draft, String> {
+) -> Result<Draft, Refusal> {
     if let Some(reason) = target.uncarried() {
         return Err(reason);
     }
@@ -125,18 +134,22 @@ pub(crate) fn draft(
     let url = target.properties.get(&Property::Url).ok_or_else(|| {
         let left_out = target.left_out.get(&Property::Url).cloned();
         left_out.unwrap_or_else(|| {
-            format!(
-                "Tumult knows no address of {} to send a load to. Name its url in a step of its \
-                 experiment",
-                target.label
+            Refusal::new(
+                format!(
+                    "Tumult knows no address of {} to send a load to",
+                    target.label
+                ),
+                "Name its url in a step of its experiment",
             )
         })
     })?;
     if names_this_machine(&url.value) {
-        return Err(format!(
-            "{} is at {}, the machine that runs Tumult, so the load would go to that machine. Name \
-             the url of the target in its experiment",
-            target.label, url.value
+        return Err(Refusal::new(
+            format!(
+                "{} is at {}, the machine that runs Tumult, so the load would go to that machine",
+                target.label, url.value
+            ),
+            "Name the url of the target in its experiment",
         ));
     }
     let entry = table
@@ -172,8 +185,10 @@ pub(crate) fn draft(
         function: "hold".to_string(),
         arguments: HashMap::from([("seconds".to_string(), seconds.into())]),
     };
+    let lasts_s = seconds_as_float(seconds);
+    let summary = summary::of_a_load(&target.label, lasts_s, ERRORS * 100.0, slowest_ms(peak));
     let experiment = Experiment {
-        title: format!("the busiest minute of {}", target.label),
+        title: summary.does.clone(),
         description: Some(format!(
             "{} answers its busiest minute again, in time and with few errors.",
             target.label
@@ -188,17 +203,19 @@ pub(crate) fn draft(
         }),
         guards: vec![guard(target, check, GUARD_BREACHES)],
         blast_radius: Some(format!(
-            "One service, {}, in {environment}: at most {users} users for {seconds} s and at most \
+            "One service, {}, in {environment}: at most {users} users for {} and at most \
              {rate} requests a second, all to {}. In the minute it repeats they went to every \
              address of the service. The load ends by itself.",
-            target.label, url.value
+            target.label,
+            summary::lasts(lasts_s),
+            url.value
         )),
         method: vec![activity("hold-for-the-load", ActivityType::Probe, hold)],
         load: Some(LoadConfig {
             tool: LoadTool::Oha,
             script: url.value.clone().into(),
             vus: u32::try_from(users).ok(),
-            duration_s: Some(seconds_as_float(seconds)),
+            duration_s: Some(lasts_s),
             thresholds: HashMap::new(),
             profile: Some(LoadProfile::Ramp {
                 start_vus: 1,
@@ -217,12 +234,7 @@ pub(crate) fn draft(
         },
         probe,
         rollback: None,
-        summary: summary::of_a_load(
-            &target.label,
-            seconds_as_float(seconds),
-            ERRORS * 100.0,
-            slowest_ms(peak),
-        ),
+        summary,
     })
 }
 
@@ -328,7 +340,7 @@ mod tests {
             ("url", "http://other"),
         ] {
             let refused = set(name, value).unwrap_err();
-            assert!(refused.contains("duration_s"), "{refused}");
+            assert!(refused.why.contains("duration_s"), "{refused}");
         }
     }
 
