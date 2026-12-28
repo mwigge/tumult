@@ -38,7 +38,7 @@
 //!   as an import checks it, with the same `warnings`; a removal is not
 //!   checked, so any stored link can go.
 //!
-//! The causes that a person confirms are in [`causes`].
+//! The causes that a person confirms are in `causes.rs`.
 //!
 //! The text of an incident is confidential. Operator and up read every
 //! field and record (`"view": "full"`). A Viewer reads the ids, stages,
