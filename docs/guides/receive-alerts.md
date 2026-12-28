@@ -27,6 +27,10 @@ flowchart TD
 Tumult only listens. It never calls your Alertmanager or Grafana, never opens
 a link in an alert, never writes a silence and never starts a test.
 
+> Do you have SigNoz? Tumult can read its alerts with a key, and SigNoz needs no
+> webhook: see [Connect Tumult to your tools](../operate/connect-your-tools.md).
+> An alert that comes both ways is one alert.
+
 ## 1. Make a token for alerts
 
 Sign in to Krönika as an admin, open **Users**, and make a token. Choose
@@ -129,7 +133,7 @@ to its end.
 
 | Field | Where it comes from |
 |---|---|
-| Source | `alertmanager` for version 4 of the message, `grafana` for version 1 |
+| Source | `alertmanager` for version 4 of the message, `grafana` for version 1, `signoz` when a connector finds the alert there |
 | Environment | The token, never the alert |
 | Service | The first of these labels that is there: `service_name`, `service`, `deployment`, `container`, `job` |
 | Name, severity | The labels `alertname` and `severity` |

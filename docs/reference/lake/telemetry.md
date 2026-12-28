@@ -236,13 +236,13 @@ One row per change of a service that a person or a CI job recorded. A row is nev
 
 ## `alert_events`
 
-One row per alert that Alertmanager or Grafana sent, from its start to its end. A repeat, or the word that it ended, changes its row. An alert that fires again is a new row.
+One row per alert that Alertmanager or Grafana sent or that a connector found in its tool, from its start to its end. A repeat, or the word that it ended, changes its row. An alert that fires again is a new row.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
-| `id` | `VARCHAR` | no | The id of the alert: a hash of its source, environment, fingerprint and start. | `alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34` |
-| `source` | `VARCHAR` | no | The kind of tool that sent it: `alertmanager` or `grafana`. | `alertmanager` |
-| `environment` | `VARCHAR` | no | The environment of the token it came with. | `staging` |
+| `id` | `VARCHAR` | no | The id of the alert: a hash of the source that told of it first, its environment, fingerprint and start. | `alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34` |
+| `source` | `VARCHAR` | no | The kind of tool it is from: `alertmanager`, `grafana`, or `signoz` when a connector found it there. | `alertmanager` |
+| `environment` | `VARCHAR` | no | The environment of the token it came with, or of the connector. | `staging` |
 | `fingerprint` | `VARCHAR` | no | What the source calls the set of labels of the alert. | `c5c1bd8d2f1f2a11` |
 | `name` | `VARCHAR` | no | The label `alertname`. | `CheckoutSlow` |
 | `service` | `VARCHAR` | yes | The service it is about, from the first label of the setting KRONIKA_ALERT_SERVICE_LABELS that is there. NULL when none is. | `checkout` |
@@ -252,8 +252,90 @@ One row per alert that Alertmanager or Grafana sent, from its start to its end. 
 | `resolved_at_ns` | `BIGINT` | yes | When it ended, in ns since 1970 UTC. NULL while it is open. | `NULL` |
 | `first_seen_ns` | `BIGINT` | no | When the first notice came, in ns since 1970 UTC. | `1795000030000000000` |
 | `last_seen_ns` | `BIGINT` | no | When the last notice came, in ns since 1970 UTC. | `1795014430000000000` |
-| `notices` | `BIGINT` | no | How many notices came. | `2` |
+| `notices` | `BIGINT` | no | How many notices came. 0 when only a connector found it. | `2` |
 | `sent_json` | `VARCHAR` | no | What the source sent, as JSON: at most 40 labels, the description, and the links to the runbook and the rule. Text of the source. | `{"labels":{"service":"checkout"}}` |
+| `connector` | `VARCHAR` | yes | The connector that found it in its tool. NULL when only messages told of it. | `signoz-team` |
+| `confirmed_ns` | `BIGINT` | yes | When that connector last found it there, in ns since 1970 UTC. | `1795014430000000000` |
+
+## `outside_services`
+
+One row per service that a connector saw in its tool, for each connector and environment. Nothing here is declared, and the numbers of two connectors are never added up. See [Connect Tumult to your tools](../../operate/connect-your-tools.md).
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `source` | `VARCHAR` | no | The name of the connector in the connectors file. | `signoz-team` |
+| `environment` | `VARCHAR` | no | The environment that file gives the connector. | `staging` |
+| `service` | `VARCHAR` | no | The name of the service, as the tool writes it. | `checkout` |
+| `remote_id` | `VARCHAR` | yes | The id the tool has for it, when that is not its name. | `NULL` |
+| `calls_per_s` | `DOUBLE` | yes | Requests a second in the last window. NULL when the tool gives none. | `1.5` |
+| `error_share` | `DOUBLE` | yes | The share of them that failed, from 0 to 1. | `0.006` |
+| `p99_ns` | `DOUBLE` | yes | The time that 99 of 100 stay under, in ns. | `134904709.2` |
+| `first_seen_ns` | `BIGINT` | no | When the tool saw it first, as far as Tumult knows, in ns since 1970 UTC. | `1795000000000000000` |
+| `last_seen_ns` | `BIGINT` | no | The end of the last window in which the tool saw it, in ns since 1970 UTC. | `1795014430000000000` |
+| `confirmed_ns` | `BIGINT` | no | When Tumult last asked and it was there, in ns since 1970 UTC. | `1795014430000000000` |
+
+## `outside_calls`
+
+One row per pair of services that a connector saw call each other, for each connector and environment.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `source` | `VARCHAR` | no | The name of the connector in the connectors file. | `signoz-team` |
+| `environment` | `VARCHAR` | no | The environment that file gives the connector. | `staging` |
+| `client` | `VARCHAR` | no | The service that calls. | `checkout` |
+| `server` | `VARCHAR` | no | What it calls. SigNoz names a database by its kind. | `postgresql` |
+| `server_kind` | `VARCHAR` | yes | What the called end is: `service` or `peer`. NULL when the tool does not say, as SigNoz. | `NULL` |
+| `calls_per_s` | `DOUBLE` | yes | Calls a second in the last window. NULL when the tool gives none. | `1.5` |
+| `error_share` | `DOUBLE` | yes | The share of them that failed, from 0 to 1. | `0.006` |
+| `p99_ns` | `DOUBLE` | yes | The time that 99 of 100 stay under, in ns. | `134904709.2` |
+| `first_seen_ns` | `BIGINT` | no | When the tool saw it first, as far as Tumult knows, in ns since 1970 UTC. | `1795000000000000000` |
+| `last_seen_ns` | `BIGINT` | no | The end of the last window in which the tool saw it, in ns since 1970 UTC. | `1795014430000000000` |
+| `confirmed_ns` | `BIGINT` | no | When Tumult last asked and it was there, in ns since 1970 UTC. | `1795014430000000000` |
+
+## `outside_series_hourly`
+
+One row per complete UTC hour of one series of a service that Tumult knows. A connector adds at most 2,400 rows for one day, and a row goes after 400 days.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `source` | `VARCHAR` | no | The name of the connector in the connectors file. | `signoz-team` |
+| `environment` | `VARCHAR` | no | The environment that file gives the connector. | `staging` |
+| `service` | `VARCHAR` | no | The service. | `checkout` |
+| `series` | `VARCHAR` | no | What was measured: `spans_per_s` or `p99_ns`. | `p99_ns` |
+| `hour_ns` | `BIGINT` | no | The start of the hour, in ns since 1970 UTC. | `1794999600000000000` |
+| `low` | `DOUBLE` | no | The smallest value of the hour. | `98000000.0` |
+| `mean` | `DOUBLE` | no | The mean of the values. | `120000000.0` |
+| `high` | `DOUBLE` | no | The largest value. | `310000000.0` |
+| `points` | `BIGINT` | no | How many values the tool gave: 12 for a whole hour of SigNoz. | `12` |
+| `confirmed_ns` | `BIGINT` | no | When Tumult read the hour, in ns since 1970 UTC. | `1795003500000000000` |
+
+## `connector_feeds`
+
+One row per thing that a connector does: how far it is, and why the last try failed. A restart goes on from here.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `connector` | `VARCHAR` | no | The name of the connector. | `signoz-team` |
+| `environment` | `VARCHAR` | no | The environment of the connector. | `staging` |
+| `feed` | `VARCHAR` | no | What it does: `services`, `calls`, `alerts`, `metrics`, or `runs` for the runs that go back. | `services` |
+| `read_to_ns` | `BIGINT` | yes | The end of the last window that was read, in ns since 1970 UTC. For `runs`, the time from which finished runs are looked for. | `1795014430000000000` |
+| `last_try_ns` | `BIGINT` | no | When it last tried, in ns since 1970 UTC. | `1795014430000000000` |
+| `last_good_ns` | `BIGINT` | yes | When a try last went well, in ns since 1970 UTC. NULL before the first. | `1795014430000000000` |
+| `next_try_ns` | `BIGINT` | no | When it tries again, in ns since 1970 UTC. | `1795014730000000000` |
+| `failures` | `BIGINT` | no | How many tries in a row failed. | `0` |
+| `problem` | `VARCHAR` | yes | Why the last try failed, in plain words. NULL when it went well. | `NULL` |
+| `note` | `VARCHAR` | yes | What to know of a good try, such as that the answer was only a part. | `NULL` |
+| `facts` | `BIGINT` | no | How many facts the last good try brought. For `runs`, all runs that were sent. | `42` |
+
+## `connector_runs`
+
+One row per finished run that a connector told its tool of, so that none goes out twice.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `connector` | `VARCHAR` | no | The name of the connector. | `signoz-team` |
+| `run_id` | `VARCHAR` | no | The id of the run, `experiments.experiment_id`. | `7d0c1b52-2f0e-4c1c-9a53-6a4c2a9c3f10` |
+| `sent_at_ns` | `BIGINT` | no | When the tool took it, in ns since 1970 UTC. | `1795014430000000000` |
 
 ## `entity_versions`
 

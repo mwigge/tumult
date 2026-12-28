@@ -287,6 +287,8 @@ as a failure, so use an exec probe that sends the token, as
 | `tumultd_score_snapshots_skipped_total` | counter | Daily score snapshots not stored because the org file was refused. |
 | `tumultd_alert_messages_total` | counter | Messages of [alerts](../guides/receive-alerts.md#watch-the-receiver) from other tools, by `result`: `stored`, `refused`, `busy` or `failed`. |
 | `tumultd_alerts_not_kept_total` | counter | Alerts left out of a message by Tumult or by the sender. |
+| `tumultd_connector_tries_total` | counter | Tries of a [connector](connect-your-tools.md#watch-a-connector) to do one thing, by `connector`, `feed` and `result`: `good` or `failed`. Only there with a connector. |
+| `tumultd_connector_last_good_ns` | gauge | The last good try since the start, by `connector` and `feed`, in epoch nanoseconds. |
 | `tumultd_active_campaigns` | gauge | GameDay campaigns in progress. |
 | `tumultd_supervisor_last_tick_ns` | gauge | The last supervisor heartbeat, in epoch nanoseconds. |
 
@@ -313,6 +315,7 @@ Chaos runs fail on purpose, so alert on rates, not on one failure.
 | Webhook events lost | `increase(tumultd_webhook_dead_letters_total[15m]) > 0` | page |
 | Webhook failures | failed over all deliveries above 0.1 for 30 minutes | warn |
 | Run failures | `rate(tumultd_runs_failed_total[1h]) / rate(tumultd_runs_started_total[1h]) > 0.25` for an hour | warn |
+| A connector is behind | `time() - tumultd_connector_last_good_ns{feed!="metrics"} / 1e9 > 3600` | warn |
 | Schedules stalled | `rate(tumultd_schedule_fires_total[1h]) == 0` while schedules are enabled | warn |
 
 After webhook loss, replay the events from `run_audit` once the receiver is

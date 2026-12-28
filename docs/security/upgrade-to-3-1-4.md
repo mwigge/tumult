@@ -7,7 +7,7 @@ summary: "Every change of 3.1.4 that asks something of you: what changes, who it
 
 # Upgrade from 3.1.3 to 3.1.4
 
-The lake moves from schema v37 to v39 when the new build opens it. Each row
+The lake moves from schema v37 to v40 when the new build opens it. Each row
 below is one change that asks something of you. From 3.1.1 or older, read
 [Upgrade from 3.1.1 to 3.1.2](upgrade-to-3-1-2.md) first.
 
@@ -16,10 +16,10 @@ below is one change that asks something of you. From 3.1.1 or older, read
 1. Do what your rows below say.
 2. Wait until no run is active. Stop `tumultd` and the MCP server.
 3. Back up the lake: `tumult store backup --output <dir>`. The first open also
-   copies the lake to `lake.duckdb.v37-to-v39.bak` beside it, so keep as much
+   copies the lake to `lake.duckdb.v37-to-v40.bak` beside it, so keep as much
    disk free as the lake takes.
 4. Replace the services or their images, and start them.
-5. Check `GET /readyz` of the daemon: `"schema": 39`.
+5. Check `GET /readyz` of the daemon: `"schema": 40`.
 
 ## The MCP server
 
@@ -51,6 +51,15 @@ The topology you have belongs to the source `file` after the upgrade.
 | `tumult topology import` ends its line with the source | Scripts that read that line | Read the new end of the line |
 | `tumult topology suggest` writes what one source declares, `file` by default | Who writes the whole declared topology to a file with it | Run it once for each source, with `--source` |
 
+## Connectors
+
+No release before 3.1.4 reads another tool, so nothing changes until you write
+a connectors file. See [Connect Tumult to your tools](../operate/connect-your-tools.md).
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| `make demo` gives Krönika a key to read the SigNoz of the demo, and the demo sends its finished runs there | The demo | Nothing. `SIGNOZ=0` leaves SigNoz and the connector out |
+
 ## Images and compose files
 
 | What changes | Who it touches | What to do |
@@ -63,8 +72,8 @@ The topology you have belongs to the source `file` after the upgrade.
 
 ## Go back
 
-A 3.1.3 build refuses a lake of schema v39. Stop Tumult, copy
-`lake.duckdb.v37-to-v39.bak` to a new name and point `TUMULT_LAKE_PATH` at it.
+A 3.1.3 build refuses a lake of schema v40. Stop Tumult, copy
+`lake.duckdb.v37-to-v40.bak` to a new name and point `TUMULT_LAKE_PATH` at it.
 Then put the old binaries or images and the old settings back. Runs made after
 the upgrade are not in that copy.
 

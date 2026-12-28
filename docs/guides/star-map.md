@@ -58,14 +58,15 @@ The main fields of a node in the answer of `GET /api/starmap`:
 
 An edge has `id`, `from`, `to`, `rel` and `source`, and on a call also
 `weight` (calls), `errors` and `avg_duration_ns`. A `depends_on` edge has
-`declared_by`, the sources that declare it:
+`declared_by`, the sources that declare it. A `calls` edge has `seen_by`, the
+[connected tools](../operate/connect-your-tools.md) that saw it:
 
 | `rel` | Links | `source` |
 |---|---|---|
 | `owns` | An org unit to an entity | `telemetry` when `ict.entity.owner` names the unit, else `declared` |
 | `implements` | A service or a component to an entity, an entity to a system | `telemetry`, or `declared` for a service of a register function |
 | `runs_on` | A service to a workload or a host | `telemetry` |
-| `calls` | A service to a service or an external peer | `observed` (parent and child spans) |
+| `calls` | A service to a service or an external peer | `observed` (parent and child spans), else `reported` (only a connected tool saw it) |
 | `depends_on` | A service to what a topology file says it needs | `declared` |
 | `tested_by` | A system to a definition or a run, a run to its definition | `evidence` |
 | `broke` | A definition or a run that failed, to its system | `evidence` |
@@ -109,6 +110,11 @@ The API tests send these client spans, with `peer.service` set to
   `resilience.target.component`, `resilience.target.environment`,
   `ict.entity.id`). Without them it is matched to a system by its name or
   its `app` label.
+- A tool that Tumult reads, such as SigNoz, adds the services and the calls it
+  saw in the range of the map. `seen_by` on the node or the edge says which
+  tool, when it saw it first and last, and what it measured. These numbers
+  stand beside those of your telemetry and are never added to them. Nothing
+  such a tool says is a declaration, and it changes none.
 - An admin can send a topology file to `POST /api/topology` while the
   daemon runs. The next map shows its services and what they depend on.
   See [Topology and coverage gaps](star-map-files.md#topology-and-coverage-gaps).

@@ -7,7 +7,7 @@ summary: "The tables of the lake, what one row is, and how the tables link, with
 
 # What the lake holds
 
-The lake is one DuckDB file with 72 tables and 6 views. Read this before
+The lake is one DuckDB file with 80 tables and 6 views. Read this before
 you write a query, an export job or a report.
 
 ## How the tables link
@@ -172,7 +172,10 @@ How a draft, an approval and a token link to a run:
 | `metric_sums`, `metric_gauges`, `metric_histograms` | Point of a metric | `metric_name`, `experiment_name` | yes |
 | `service_version_sightings` | Version of a service seen in an environment | `service_name`, `environment` | yes |
 | `service_changes` | Change of a service that a person or a CI job recorded | `service_name` | yes |
-| `alert_events` | Alert that Alertmanager or Grafana sent, from its start to its end. See [Receive alerts](../guides/receive-alerts.md) | `service`, `environment` | yes |
+| `alert_events` | Alert that Alertmanager or Grafana sent, or that a connector found, from its start to its end. See [Receive alerts](../guides/receive-alerts.md) | `service`, `environment` | yes |
+| `outside_services`, `outside_calls` | Service, or pair of services, that a [connector](connect-your-tools.md) saw in its tool | `service`; `client`, `server` | yes |
+| `outside_series_hourly` | Hour of a series of a service, from a connector | `service` | yes |
+| `connector_feeds`, `connector_runs` | Thing a connector does, with how far it is; run it sent back | `connector`, `run_id` | yes |
 | `entity_versions` | Version of an entity the OTel Collector reported. See [Entity events](../guides/entity-events.md) | `entity_key`, `environment` | yes |
 
 ### The register, the score and DORA

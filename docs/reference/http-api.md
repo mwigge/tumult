@@ -430,6 +430,7 @@ flowchart LR
 | `POST /api/changes` | operator | Record a change of a service, such as a new version deployed. See [`tumult change`](../guides/cli-reference.md#tumult-change). |
 | `GET /api/alerts` | viewer | The [alerts](../guides/receive-alerts.md) of other tools, the one that started last first, each with the `run` it was noticed in. Query: `state` (`open` or `past`), `environment`, `service`, `source` (`alertmanager` or `grafana`), `range` (an open alert is listed whenever it started), `run`, `limit` (100, at most 1000). `sent`, what the source sent, is `null` for a viewer. `receiver` has the `state` and `last_notice_ns` of the receiver. `truncated` says more match. |
 | `POST /api/alerts/alertmanager` | viewer | Take the alerts of Alertmanager or Grafana. Only a [token for alerts](#a-token-for-alerts) opens it. Busy is a 503 with `Retry-After`. |
+| `GET /api/connectors` | viewer | How each [connector](../operate/connect-your-tools.md#watch-a-connector) of your environments is: `file` (`none`, `taken` or `not_taken`), and each connector with its `state` (`unknown`, `degraded`, `up`) and its `feeds`: `read_to_ns`, `last_good_ns`, `next_try_ns`, `facts`, `note`. `problem` says why a feed fails, for Operator and up. No address and no key is in it. |
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |

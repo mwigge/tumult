@@ -121,6 +121,7 @@ cause?
 | Part | What it shows | Data from |
 |---|---|---|
 | Receiver | Whether alerts come in, and when the last one came | `GET /api/alerts`; [`tokens`](../operate/lake-tables.md#access-and-the-schema), [`alert_events`](../operate/lake-tables.md#telemetry) |
+| Connector | One line for each tool that Tumult reads: how it is, what it does, when it last worked, and why something fails (Operator) | `GET /api/connectors`; [`connector_feeds`](../operate/lake-tables.md#telemetry) |
 | Alerts | One row per alert: open or past, severity, service, environment, start, how long, and its source. Open a row for its notices and, as an Operator, its labels, description and links | `GET /api/alerts`; `alert_events` |
 | During the run | The run on the same service whose fault came before it, with the time from the fault to the alert | `GET /api/alerts`; `alert_events`, [`run_roots`](../operate/lake-tables.md#the-views) |
 | Filters | Open or past, source, time, service and environment, kept in the URL. An open alert shows whenever it started | `GET /api/alerts` |
@@ -130,7 +131,7 @@ An alert is no [incident](#incidents): an incident is a report a legal entity
 files. How to connect a sender, and when an alert counts as noticed in a run,
 is in [Receive alerts](../guides/receive-alerts.md).
 
-- **API:** `GET /api/alerts`.
+- **API:** `GET /api/alerts`, `GET /api/connectors`.
 
 ### SLOs
 
