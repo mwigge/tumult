@@ -450,6 +450,8 @@ fn the_same_alert_again_raises_the_count_and_makes_no_second_suggestion() {
         "{why:?}"
     );
     assert!(why[0].says.contains("does not show what caused"), "{why:?}");
+    // Nobody is told of incidents when there are none.
+    assert!(!why[0].inputs.contains_key("incidents"), "{why:?}");
 }
 
 #[test]

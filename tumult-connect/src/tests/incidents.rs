@@ -219,6 +219,25 @@ async fn an_incident_of_incident_io_has_the_services_of_its_field_and_nobody_in_
 }
 
 #[tokio::test]
+async fn who_opened_an_incident_and_who_leads_it_stands_in_no_text_of_incident_io() {
+    let server = stand_in("incident_io");
+    let mut one = one_of_incident_io("INC-1", "closed", "public");
+    one["name"] = json!("Ada Example and Bo Sample see a slow shop");
+    one["creator"] = json!({"user": {"name": "Ada Example"}});
+    one["incident_role_assignments"] = json!([{"assignee": {"name": "Bo Sample"}}, {}]);
+    one["postmortem_document_ids"] = json!(["01STANDINDOC"]);
+    let page = json!({ "incidents": [one] }).to_string();
+    server.teach("GET", INCIDENT_IO, [Reply::json(200, &page)]);
+    let content = json!({"markdown": "Bo Sample stopped the job."}).to_string();
+    let path = format!("{DOCUMENT}/content");
+    server.teach("GET", &path, [Reply::json(200, &content)]);
+    let incidents = seen("incident_io", &server, &["INC-1"]).await;
+    let title = incidents[0].title.as_str();
+    assert_eq!(title, "(a person) and (a person) see a slow shop");
+    assert_eq!(text(&incidents[0]), "(a person) stopped the job.");
+}
+
+#[tokio::test]
 async fn an_incident_of_incident_io_that_is_over_has_its_end_and_its_post_mortem() {
     let incidents = seen("incident_io", &stand_in("incident_io"), &["INC-40"]).await;
     let over = &incidents[1];

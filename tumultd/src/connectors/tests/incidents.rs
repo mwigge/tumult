@@ -170,6 +170,29 @@ async fn one_read_asks_for_twenty_post_mortems_at_most() {
 }
 
 #[tokio::test]
+async fn a_post_mortem_is_not_asked_for_when_nothing_changed_for_thirty_days() {
+    let server = StandIn::pagerduty(KEY);
+    let mut lab = Lab::of("pagerduty", &server, READS);
+    // The stand-in changed its incident at 2026-12-27T12:00:00Z.
+    let changed = -(18 * HOUR_NS + 30 * MINUTE_NS);
+    lab.turn(0).await;
+    teach(&server, &[], &[]);
+    lab.turn(changed + 30 * DAY_NS).await;
+    let asked = |lab: &Lab| {
+        let row = &lab.rows("incident_versions")[1];
+        assert_eq!(row["incident_ref"], "PSTAND2");
+        row["text_asked_ns"].clone()
+    };
+    assert_eq!(asked(&lab), NOW + changed + 30 * DAY_NS);
+    lab.turn(changed + 30 * DAY_NS + HOUR_NS + 1).await;
+    assert_eq!(
+        asked(&lab),
+        NOW + changed + 30 * DAY_NS,
+        "it is too old now"
+    );
+}
+
+#[tokio::test]
 async fn an_incident_tool_that_was_away_for_long_is_asked_for_that_whole_time() {
     let since = |server: &StandIn| {
         let requests = server.requests();
@@ -192,6 +215,10 @@ async fn an_incident_tool_that_was_away_for_long_is_asked_for_that_whole_time() 
     assert_eq!(since(&server), "2026-11-28", "30 days at first");
     lab.turn(5 * MINUTE_NS).await;
     assert_eq!(since(&server), "2026-11-28", "and each time");
+    // The last good read is half a minute after midnight, and a tool can
+    // know of a change some time after it.
+    let midnight = 17 * HOUR_NS + 30 * MINUTE_NS;
+    lab.turn(midnight + MINUTE_NS / 2).await;
     lab.turn(50 * DAY_NS).await;
     assert_eq!(since(&server), "2026-12-28", "and since the last good read");
 }
