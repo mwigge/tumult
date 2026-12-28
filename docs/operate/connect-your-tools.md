@@ -2,7 +2,7 @@
 title: Connect Tumult to your tools
 parent: Operate
 nav_order: 3.5
-summary: "Let Tumult read the services, calls and alerts of your SigNoz, tell it of finished runs, and keep the keys safe"
+summary: "Let Tumult read the services, calls and alerts of your SigNoz or Dynatrace, tell it of finished runs, and keep the keys safe"
 ---
 
 # Connect Tumult to your tools
@@ -12,7 +12,12 @@ page says how to connect Tumult to it, what comes in, and what goes back.
 
 A connector reads what the tool knows, and the Star Map and the page Alerts show
 it with its source. When you turn it on, a connector also tells the tool of each
-finished run. The first kind is SigNoz.
+finished run.
+
+| Kind | Tested with |
+|---|---|
+| `signoz` | A real SigNoz, v0.157.2 |
+| `dynatrace` | **A stand-in that we wrote, and never a real Dynatrace.** See [what is not proven](#what-is-not-proven-for-dynatrace) |
 
 ```mermaid
 flowchart LR
@@ -84,9 +89,100 @@ Tumult was tested with SigNoz v0.157.2. The services and the calls come from
 two routes that the pages of SigNoz use and its API documents do not name. When
 a later version moves one, that part alone stops, and the page Alerts says so.
 
+## Connect Dynatrace
+
+> Tumult was tested against a stand-in, not against a real Dynatrace. Start with
+> an environment that is not production, and tell us what you find.
+{: .important }
+
+1. In Dynatrace, make a service user that can only read, and a platform token
+   for it with an end date. Give the token the scopes of what you want to read:
+
+   | `read` | Scopes | What a question costs |
+   |---|---|---|
+   | `services`, `calls` | `storage:buckets:read`, `storage:smartscape:read` | Nothing |
+   | `metrics` | Those, and `storage:metrics:read` | Nothing extra |
+   | `alerts` | Those of `services`, and `storage:events:read` | The data it reads. See [what a day costs](#what-a-day-of-dynatrace-costs) |
+
+2. Put the token in a file that only you can read, as in step 2 for SigNoz.
+3. Write the entry in `~/.tumult/connectors.toml`.
+
+   ```toml
+   [[connector]]
+   name = "dynatrace-team"
+   kind = "dynatrace"
+   url = "https://abc12345.apps.dynatrace.com"
+   environment = "staging"
+   key_file = "/home/you/.tumult/keys/dynatrace"
+   read = ["services", "calls", "alerts"]
+   ```
+
+4. Run `tumult connector check dynatrace-team`. It says for each part whether
+   the token may read it.
+
+| In Dynatrace | In Tumult |
+|---|---|
+| A service of the topology | A service on the Star Map. Its stable id is kept in `remote_id` |
+| Two services with one name | One name with no id, no series and no numbers: Tumult does not guess |
+| A call from a service to a service or a monitored database | An arrow on the Star Map. The topology has no numbers for it |
+| An open problem of the last 7 days | An alert, on the service that Dynatrace names as the root cause, else on the one service it affects. With more than one, no service is named. It has no link to Dynatrace, as we do not know the address of the page |
+| Requests a second, and p99 of the response time | `requests_per_s` and `p99_ns` for each hour |
+
+### What a day of Dynatrace costs
+
+Dynatrace charges for the data that a question reads. The topology and the
+metrics are free of that, so only `alerts` can cost. Tumult asks every 15
+minutes and sets a limit of 1 GB for each question:
+
+| | At the default pace | With `every_minutes = 60` |
+|---|---|---|
+| Questions for the problems in a day | 24 x 60 / 15 = 96 | 24 |
+| The most they can read in a day | 96 x 1 GB = 96 GB | 24 GB |
+| The most a day can cost | 96 x your price for 1 GB | 24 x your price for 1 GB |
+
+- **Your price** is in your contract with Dynatrace, on the line for queries of
+  events. We found no public price that we could check, so there is no sum in
+  money here. What is free and what is not is from the
+  [licence pages](https://docs.dynatrace.com/latest/administer/license/telemetry.md),
+  read on 2026-12-27. With Full-Stack Monitoring the problems are included.
+- This is the most, not what to expect: a question reads the problems of 7 days
+  and no more. Look at the use in your Dynatrace account after the first day.
+- At the limit Dynatrace stops and gives a part of the answer. Tumult then says
+  so on the page Alerts, and ends no alert on a part.
+- `tumult connector check` asks for the problems once too.
+- An event for a run is charged as data that you send, and is about 1 KB.
+
+### What is not proven for Dynatrace
+
+No real Dynatrace was asked. These come from its public pages, and some of them
+from what we know of the product:
+
+| What | When it is wrong |
+|---|---|
+| The form of the answers and of the questions | The feed fails, and the page Alerts says so |
+| The names of the two metrics, and microseconds for the response time | No series, or a wrong p99 |
+| An open problem is in the answer for 7 days at least | An alert ends too early |
+| The scope to send events. The pages of Dynatrace differ, and `openpipeline:events.davis:ingest` or the classic `events.ingest` is the best reading | The feed `runs` fails |
+| The address for events, `https://abc12345.live.dynatrace.com` | The feed `runs` fails |
+
+Dynatrace Managed is not supported.
+
+### Try it with no account
+
+The demo has a small server of our own in the place of Dynatrace. It is off by
+default, its values are made up, and its name is `dynatrace-stand-in` on every
+page:
+
+```bash
+COMPOSE_PROFILES=dynatrace-stand-in make demo
+```
+
+Its page, <http://localhost:3302/>, shows the event of each run.
+
 ## What Tumult reads
 
-Each only when `read` names it.
+Each only when `read` names it. The numbers are those of SigNoz; the
+[table for Dynatrace](#connect-dynatrace) says what differs.
 
 | `read` | What comes | Where you see it | Kept |
 |---|---|---|---|
@@ -98,8 +194,8 @@ Each only when `read` names it.
 Traces, logs and single values stay in SigNoz. The largest set, 5,000 services
 with 20,000 calls read every 5 minutes, made the lake 4 MB larger in a day.
 
-- **How often.** Every 5 minutes, one question at a time, and the metrics once an
-  hour. `every_minutes` changes it.
+- **How often.** Every 5 minutes for SigNoz and every 15 for Dynatrace, one
+  question at a time, and the metrics once an hour. `every_minutes` changes it.
 - **After a stop.** Tumult goes on where it was, for a day at most. What a tool
   saw before that is not read.
 - **After a failure.** It waits longer each time, 15 minutes at most, or as long
@@ -111,10 +207,10 @@ with 20,000 calls read every 5 minutes, made the lake 4 MB larger in a day.
 - **Which services have series?** Those that a run tested, that a
   [topology](../guides/chaosgraph.md#declare-your-topology) declares, or that
   send spans to Tumult in the same environment.
-- **When does an alert end?** When SigNoz no longer lists it, at the time Tumult
+- **When does an alert end?** When the tool no longer lists it, at the time Tumult
   asked. An alert that starts and ends between two questions is not seen. Send
-  the [messages](../guides/receive-alerts.md) too when that matters: an alert
-  that comes both ways is one alert.
+  the [messages](../guides/receive-alerts.md) too when that matters: an alert of
+  SigNoz that comes both ways is one alert.
 
 The tables:
 [`outside_services`](../reference/lake/telemetry.md#outside_services) and the
@@ -123,8 +219,11 @@ ones after it.
 ## What goes back
 
 With `write_back = true` each finished run of the environment goes to the tool,
-usually within a minute. SigNoz has no way to mark a run on a chart, so the run
-is one OpenTelemetry span:
+usually within a minute.
+
+### To SigNoz: one span
+
+SigNoz has no way to mark a run on a chart, so the run is one OpenTelemetry span:
 
 | Part of the span | Value |
 |---|---|
@@ -150,6 +249,32 @@ write_back = true
 otlp_url = "http://signoz-ingester:4318"
 kronika_url = "https://tumult.example.com"
 ```
+
+### To Dynatrace: one event
+
+The run is one event of the type `CUSTOM_INFO`, with the start and the end of
+the run. This type opens no problem, so it pages nobody.
+
+| Part of the event | Value |
+|---|---|
+| Title | `Tumult: Stop the cache, completed` |
+| Where it is | On the service with the name of the target. When there is none, on the whole environment |
+| `tumult.run.id`, `tumult.experiment`, `tumult.environment` | The id, the name and the environment of the run |
+| `tumult.target`, `tumult.fault`, `tumult.outcome` | What it tested, the kind of fault, and how the run ended |
+| `tumult.run.url` | The page of the run in Krönika, when `kronika_url` is set |
+
+That is the whole list here too. It needs a second token, in a file of its own,
+that may send events and do nothing else:
+
+```toml
+write_back = true
+events_key_file = "/home/you/.tumult/keys/dynatrace-events"
+kronika_url = "https://tumult.example.com"
+```
+
+A platform token and a classic token both work here. When the daemon stops in
+the moment between the answer of Dynatrace and its own note, the event goes out
+once more, with the same `tumult.run.id`.
 
 ## Watch a connector
 
@@ -181,20 +306,22 @@ A tool that is away does not make `tumultd` unready, and it stops no run.
 | Field | Needed | What it says |
 |---|---|---|
 | `name` | Yes | The name in commands and logs: letters, digits, dots, `-` and `_`, at most 64 |
-| `kind` | Yes | The kind of tool: `signoz` |
-| `url` | Yes | The address of the tool, and the only one Tumult reads from. No user, no password, and nothing after `?` or `#` |
+| `kind` | Yes | The kind of tool: `signoz` or `dynatrace` |
+| `url` | Yes | The address of the tool, and the only one Tumult reads from. No user, no password, and nothing after `?` or `#`. For Dynatrace `https://<your environment>.apps.dynatrace.com` |
 | `environment` | Yes | The environment its facts belong to, such as `staging` |
 | `key_file` | Yes | The full path of the file that holds the key |
 | `read` | Yes | What Tumult reads: `alerts`, `services`, `calls`, `metrics` |
 | `private_address` | No, `false` | `true` when the tool is on this machine or in your own network |
-| `browser_url` | No, `url` | The tool as a browser reaches it, for the link from an alert to its rule |
-| `every_minutes` | No, `5` | The minutes between two reads, 1 to 60 |
-| `write_back` | No, `false` | `true` sends each finished run of the environment to the tool. It needs `otlp_url` |
-| `otlp_url` | With `write_back` | Where the tool takes OTLP over HTTP, without `/v1/traces` |
-| `otlp_key_file` | No | The full path of the file with the key to send with. SigNoz Cloud asks for one, which goes out as `signoz-ingestion-key` |
+| `browser_url` | No, `url` | SigNoz only: the tool as a browser reaches it, for the link from an alert to its rule |
+| `every_minutes` | No, `5`; `15` for Dynatrace | The minutes between two reads, 1 to 60 |
+| `write_back` | No, `false` | `true` sends each finished run of the environment to the tool. SigNoz needs `otlp_url` for it, and Dynatrace `events_key_file` |
+| `otlp_url` | With `write_back` | SigNoz only: where the tool takes OTLP over HTTP, without `/v1/traces` |
+| `otlp_key_file` | No | SigNoz only: the full path of the file with the key to send with. SigNoz Cloud asks for one, which goes out as `signoz-ingestion-key` |
+| `events_key_file` | With `write_back` | Dynatrace only: the full path of the file with the token that may send events |
 | `kronika_url` | No | Krönika as a browser reaches it, for the link in each run |
 
-A field that Tumult does not know refuses the file.
+A field that Tumult does not know, or that the kind has no use for, refuses the
+file.
 
 | Who reads it | Where |
 |---|---|
@@ -221,8 +348,11 @@ key back in an answer, Tumult shows `[key]` in its place.
 
 ## Where a request may go
 
-- Only to the host and the port in `url`, and in `otlp_url` with write back. Tumult follows no redirect and uses
-  no proxy.
+- Only to the host and the port in `url`, and with write back in `otlp_url` or to
+  the events address of the same Dynatrace environment. Tumult follows no
+  redirect and uses no proxy.
+- For Dynatrace only to `<your environment>.apps.dynatrace.com` and
+  `<your environment>.live.dynatrace.com`, or to a private address that you name.
 - Never to a link-local or a cloud metadata address, whatever the file says.
   The address behind a name is judged too.
 - To a private address only with `private_address = true`.
@@ -230,7 +360,8 @@ key back in an answer, Tumult shows `[key]` in its place.
   for a private address.
 - One try takes 15 seconds at most, and an answer has 8 MiB at most. A busy
   server is asked three times at most. When it asks to wait longer than 10
-  seconds, Tumult stops and says how long to wait. A run is sent once in a try.
+  seconds, Tumult stops and says how long to wait. A run is sent once in a try,
+  and so is a question to Dynatrace, since each one can cost.
 
 Is the certificate of your tool from a CA of your own? Add the CA to the
 certificates of the system, or name its PEM file in `SSL_CERT_FILE`.
